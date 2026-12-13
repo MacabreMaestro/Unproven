@@ -1,0 +1,34 @@
+class_name GameInfo
+extends RefCounted
+## Single source for the game's identity. To rename the game, change
+## Project Settings → Application → Config → Name (and Version). Nothing else.
+
+const TAGLINE := "Build against the coming storm."   # placeholder tagline
+
+
+static func title() -> String:
+	return str(ProjectSettings.get_setting("application/config/name", "Untitled"))
+
+
+static func version() -> String:
+	return str(ProjectSettings.get_setting("application/config/version", "0.0.0"))
+
+
+## Info from the C++ extension (empty dictionary if it isn't loaded).
+static func native_info() -> Dictionary:
+	if not Engine.has_singleton("BGInfo"):
+		return {}
+	var info: Object = Engine.get_singleton("BGInfo")
+	return {
+		"core_version": info.call("get_version"),
+		"jolt_version": info.call("get_jolt_version"),
+		"build": info.call("get_build_type"),
+		"double_precision": info.call("is_double_precision"),
+	}
+
+
+static func version_string() -> String:
+	var native := native_info()
+	if native.is_empty():
+		return "v%s  ·  native: NOT LOADED" % version()
+	return "v%s  ·  core %s (%s)  ·  Jolt %s" % [version(), native.core_version, native.build, native.jolt_version]

@@ -23,4 +23,12 @@ powershell -File tools\run_tests.ps1        # build + C++ unit tests + headless 
 ```
 In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to launch Godot under the C++ debugger.
 
-See `docs/architecture.md` for the layering rules and the roadmap.
+Dev shortcuts: **F3** debug overlay · **Esc** pause / back · `& $env:GODOT4_CONSOLE --path project -- --screenshot=C:/temp/shot.png` captures the screen after 3 s.
+
+## Docs
+* `docs/SETUP_GUIDE.md`: full toolchain setup and troubleshooting
+* `docs/architecture.md`: layering rules, what exists, roadmap
+* `docs/EXTENDING.md`: recipes (new C++ node, singleton, scene, input action, setting, rename, version bump)
+* `docs/decisions/`: decision records
+
+"BuildGame" is the internal codename; the player-facing name lives in Project Settings → Application → Config → Name.

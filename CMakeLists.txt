@@ -49,6 +49,7 @@ file(GLOB_RECURSE BG_CORE_SOURCES CONFIGURE_DEPENDS src/core/*.cpp src/core/*.h)
 add_library(bg_core STATIC ${BG_CORE_SOURCES})
 target_include_directories(bg_core PUBLIC src)
 target_link_libraries(bg_core PUBLIC Jolt)   # PUBLIC: Jolt's defines (JPH_DOUBLE_PRECISION...) propagate
+target_compile_definitions(bg_core PRIVATE BG_VERSION_STRING="${PROJECT_VERSION}")  # keep = project.godot version
 bg_configure_target(bg_core)
 
 # ------------------------------------------------------------- buildgame (the GDExtension DLL)

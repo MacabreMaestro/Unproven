@@ -25,6 +25,12 @@ func _ready() -> void:
 		_meshes.append(mesh)
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"pause"):   # Esc → back to the menu (test scene has no pause menu)
+		get_viewport().set_input_as_handled()
+		Game.goto_main_menu()
+
+
 func _process(_delta: float) -> void:
 	for i in _ids.size():
 		_meshes[i].global_transform = world.get_body_transform(_ids[i])

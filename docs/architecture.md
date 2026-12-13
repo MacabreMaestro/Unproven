@@ -23,6 +23,23 @@
 
 ## Scene flow
 `boot.tscn` → `main_menu.tscn` → (New/Load) → `loading` → `world.tscn`, with pause and settings as overlays.
+All navigation goes through `Game.change_scene()` (fade + double-transition guard).
+
+## What exists today (v0.1.0)
+| Piece | File(s) | Role |
+|---|---|---|
+| `Settings` autoload | `project/autoload/settings.gd` | `user://settings.cfg` load/save/apply (display, audio buses). Registers default input actions |
+| `Game` autoload | `project/autoload/game.gd` | State machine (BOOT/MAIN_MENU/LOADING/IN_GAME/PAUSED), fades, pause toggle (Esc), F3 debug overlay, `--screenshot=` dev flag |
+| `GameInfo` | `project/scripts/core/game_info.gd` | Title/version from Project Settings + native info from C++ |
+| `InputActions` | `project/scripts/core/input_actions.gd` | Default bindings (WASD, Space, Shift, Ctrl, E, B, R, LMB/RMB, Esc, F3) |
+| `Spinner` | `project/scripts/components/spinner.gd` | Reusable spin/bob component (menu cube) |
+| Theme | `project/assets/ui/main_theme.tres` | Project-wide UI theme; variations `TitleBlock`, `TitleLabel`, `SubtitleLabel`, `VersionLabel` |
+| Audio buses | `project/default_bus_layout.tres` | Master → Music, SFX, UI |
+| `BGInfo` (C++ singleton) | `src/gdext/singletons/bg_info.*` | Core/Jolt version, build type, precision |
+| `BGPhysicsWorld` (C++ node) | `src/gdext/nodes/bg_physics_world.*` | Owns a Jolt world, steps on physics tick |
+| CI | `.github/workflows/ci.yml` | Windows build + unit tests + Godot headless smoke test on push/PR |
+
+See `docs/EXTENDING.md` for step-by-step recipes.
 
 ## Decisions
 Record each significant decision as `docs/decisions/NNNN-title.md`.

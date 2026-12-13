@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GODOT_VERSION: 4.6.1-stable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure (dev preset)
+        run: cmake --preset dev
+
+      - name: Build
+        run: cmake --build --preset dev
+
+      - name: C++ unit tests
+        run: ctest --preset dev
+
+      - name: Godot headless smoke test
+        shell: pwsh
+        run: |
+          $zip = "Godot_v$env:GODOT_VERSION`_win64.exe.zip"
+          Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/$env:GODOT_VERSION/$zip" -OutFile godot.zip
+          Expand-Archive godot.zip -DestinationPath "$env:RUNNER_TEMP\godot"
+          $g = "$env:RUNNER_TEMP\godot\Godot_v$env:GODOT_VERSION`_win64_console.exe"
+          & $g --headless --path project --editor --quit-after 300 | Out-Null
+          & $g --headless --path project res://scenes/tests/physics_smoke_test.tscn -- --smoke-test
+          exit $LASTEXITCODE
