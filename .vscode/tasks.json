@@ -1,0 +1,25 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "CMake: build",
+      "type": "cmake",
+      "command": "build",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$msCompile"]
+    },
+    {
+      "label": "CMake: unit tests",
+      "type": "cmake",
+      "command": "test",
+      "group": "test"
+    },
+    {
+      "label": "Full test (unit + Godot smoke)",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File ${workspaceFolder}/tools/run_tests.ps1",
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

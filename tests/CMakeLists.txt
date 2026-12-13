@@ -1,0 +1,6 @@
+file(GLOB_RECURSE BG_TEST_SOURCES CONFIGURE_DEPENDS *.cpp)
+add_executable(bg_tests ${BG_TEST_SOURCES})
+target_link_libraries(bg_tests PRIVATE bg_core)
+target_include_directories(bg_tests SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/extern/doctest)
+bg_configure_target(bg_tests)
+add_test(NAME bg_tests COMMAND bg_tests)

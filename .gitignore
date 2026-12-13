@@ -1,0 +1,29 @@
+# Build trees
+/build/
+/out/
+
+# Godot cache (regenerated). NOTE: *.import files MUST be committed in Godot 4.
+.godot/
+
+# Compiled extension (rebuilt from source); keep the .gdextension file
+/project/bin/*/
+
+# MSVC by-products
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.obj
+
+# Local build/test logs
+*.log
+
+# Editors / OS
+.vs/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+Thumbs.db
+.DS_Store

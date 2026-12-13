@@ -1,0 +1,15 @@
+{
+  "cmake.useCMakePresets": "always",
+  "cmake.configureOnOpen": true,
+  "cmake.buildBeforeRun": true,
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "C_Cpp.intelliSenseEngine": "default",
+
+  "godotTools.editorPath.godot4": "C:\\Tools\\Godot\\Godot_v4.6.1-stable_win64.exe",
+  "godotTools.lsp.serverPort": 6005,
+
+  "files.associations": { "*.gdextension": "ini", "*.tscn": "ini", "*.tres": "ini" },
+  "files.exclude": { "**/.godot": true, "build": true },
+  "search.exclude": { "extern/**": true, "build/**": true },
+  "files.watcherExclude": { "**/build/**": true, "**/.godot/**": true, "**/extern/**": true }
+}

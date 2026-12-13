@@ -1,0 +1,47 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Game (C++ debugger)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${env:GODOT4}",
+      "args": ["--path", "${workspaceFolder}/project"],
+      "cwd": "${workspaceFolder}/project",
+      "console": "externalTerminal",
+      "preLaunchTask": "CMake: build"
+    },
+    {
+      "name": "Physics smoke test scene (C++ debugger)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${env:GODOT4}",
+      "args": ["--path", "${workspaceFolder}/project", "res://scenes/tests/physics_smoke_test.tscn"],
+      "cwd": "${workspaceFolder}/project",
+      "console": "externalTerminal",
+      "preLaunchTask": "CMake: build"
+    },
+    {
+      "name": "Godot editor (C++ debugger; for future editor tooling)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${env:GODOT4}",
+      "args": ["--path", "${workspaceFolder}/project", "--editor"],
+      "cwd": "${workspaceFolder}/project",
+      "console": "externalTerminal",
+      "preLaunchTask": "CMake: build"
+    },
+    {
+      "name": "Attach C++ debugger to running Godot",
+      "type": "cppvsdbg",
+      "request": "attach",
+      "processId": "${command:pickProcess}"
+    },
+    {
+      "name": "GDScript: launch game",
+      "type": "godot",
+      "request": "launch",
+      "project": "${workspaceFolder}/project"
+    }
+  ]
+}

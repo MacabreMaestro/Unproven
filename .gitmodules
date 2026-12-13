@@ -1,0 +1,9 @@
+[submodule "extern/godot-cpp"]
+	path = extern/godot-cpp
+	url = https://github.com/godotengine/godot-cpp
+[submodule "extern/JoltPhysics"]
+	path = extern/JoltPhysics
+	url = https://github.com/jrouwe/JoltPhysics
+[submodule "extern/doctest"]
+	path = extern/doctest
+	url = https://github.com/doctest/doctest
