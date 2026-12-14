@@ -2,148 +2,173 @@
 
 [ext_resource type="Script" path="res://scenes/menus/main_menu.gd" id="1_menu"]
 [ext_resource type="Script" path="res://scripts/components/spinner.gd" id="2_spinner"]
-
-[sub_resource type="ProceduralSkyMaterial" id="SkyMat_storm"]
-sky_top_color = Color(0.05, 0.065, 0.1, 1)
-sky_horizon_color = Color(0.2, 0.24, 0.31, 1)
-ground_bottom_color = Color(0.015, 0.018, 0.025, 1)
-ground_horizon_color = Color(0.2, 0.24, 0.31, 1)
-
-[sub_resource type="Sky" id="Sky_storm"]
-sky_material = SubResource("SkyMat_storm")
-
-[sub_resource type="Environment" id="Env_storm"]
-background_mode = 2
-sky = SubResource("Sky_storm")
-ambient_light_source = 3
-ambient_light_energy = 0.6
-tonemap_mode = 3
-glow_enabled = true
-fog_enabled = true
-fog_light_color = Color(0.17, 0.2, 0.26, 1)
-fog_density = 0.015
+[ext_resource type="Script" path="res://scripts/render/lighting_rig.gd" id="3_rig"]
+[ext_resource type="Script" path="res://scripts/ui/components/ui_title_block.gd" id="4_title"]
+[ext_resource type="Script" path="res://scripts/ui/components/ui_button.gd" id="5_button"]
 
 [sub_resource type="StandardMaterial3D" id="Mat_cube"]
-albedo_color = Color(0.42, 0.5, 0.62, 1)
-metallic = 0.65
-roughness = 0.32
-rim_enabled = true
-rim = 0.4
+albedo_color = Color(0.58, 0.64, 0.74, 1)
+metallic = 0.35
+roughness = 0.38
+clearcoat_enabled = true
+clearcoat = 0.4
+clearcoat_roughness = 0.2
 
 [sub_resource type="BoxMesh" id="Mesh_cube"]
 material = SubResource("Mat_cube")
-size = Vector3(1.6, 1.6, 1.6)
+size = Vector3(1.7, 1.7, 1.7)
+
+[sub_resource type="StandardMaterial3D" id="Mat_floor"]
+albedo_color = Color(0.09, 0.1, 0.12, 1)
+metallic = 0.1
+roughness = 0.55
+
+[sub_resource type="PlaneMesh" id="Mesh_floor"]
+material = SubResource("Mat_floor")
+size = Vector2(120, 120)
 
 [node name="MainMenu" type="Node3D"]
 script = ExtResource("1_menu")
 
-[node name="Background" type="Node3D" parent="."]
+[node name="LightingRig" type="Node3D" parent="."]
+script = ExtResource("3_rig")
+preset = 0
+sun_rotation_degrees = Vector3(-42, -28, 0)
+sun_energy = 2.0
+lightning = true
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="Background"]
-environment = SubResource("Env_storm")
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.996195, 0.0871557, 0, -0.0871557, 0.996195, -2.4, 0.75, 6.6)
+fov = 48.0
 
-[node name="Camera3D" type="Camera3D" parent="Background"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.2, 0.35, 6.4)
-fov = 50.0
-
-[node name="KeyLight" type="DirectionalLight3D" parent="Background"]
-transform = Transform3D(0.866025, -0.321394, 0.383022, 0, 0.766044, 0.642788, -0.5, -0.55667, 0.663414, 0, 4, 0)
-light_color = Color(0.85, 0.9, 1, 1)
-light_energy = 1.2
-shadow_enabled = true
-
-[node name="StormRim" type="OmniLight3D" parent="Background"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 1.8, -1.5)
-light_color = Color(0.45, 0.6, 1, 1)
-light_energy = 3.0
-omni_range = 8.0
-
-[node name="Cube" type="MeshInstance3D" parent="Background"]
-transform = Transform3D(0.92388, 0, 0.382683, 0, 1, 0, -0.382683, 0, 0.92388, 0, 0.2, 0)
+[node name="Cube" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.92388, 0, 0.382683, 0, 1, 0, -0.382683, 0, 0.92388, 0, 0.35, 0)
 mesh = SubResource("Mesh_cube")
 script = ExtResource("2_spinner")
 
+[node name="Floor" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.5, 0)
+mesh = SubResource("Mesh_floor")
+
 [node name="UI" type="CanvasLayer" parent="."]
 
-[node name="Root" type="MarginContainer" parent="UI"]
+[node name="Root" type="Control" parent="UI"]
+layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/margin_left = 80
-theme_override_constants/margin_top = 64
-theme_override_constants/margin_right = 80
-theme_override_constants/margin_bottom = 40
+mouse_filter = 2
 
-[node name="Layout" type="VBoxContainer" parent="UI/Root"]
+[node name="Margin" type="MarginContainer" parent="UI/Root"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 72
+theme_override_constants/margin_top = 56
+theme_override_constants/margin_right = 72
+theme_override_constants/margin_bottom = 56
+
+[node name="Columns" type="HBoxContainer" parent="UI/Root/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 40
+mouse_filter = 2
 
-[node name="TitleBlock" type="PanelContainer" parent="UI/Root/Layout"]
+[node name="Left" type="VBoxContainer" parent="UI/Root/Margin/Columns"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/separation = 48
+
+[node name="TitleBlock" type="PanelContainer" parent="UI/Root/Margin/Columns/Left"]
+layout_mode = 2
+size_flags_vertical = 3
+script = ExtResource("4_title")
+
+[node name="ButtonArea" type="VBoxContainer" parent="UI/Root/Margin/Columns/Left"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="Buttons" type="VBoxContainer" parent="UI/Root/Margin/Columns/Left/ButtonArea"]
+custom_minimum_size = Vector2(420, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_type_variation = &"TitleBlock"
+theme_override_constants/separation = 12
 
-[node name="TitleText" type="VBoxContainer" parent="UI/Root/Layout/TitleBlock"]
-layout_mode = 2
-theme_override_constants/separation = 2
-
-[node name="Title" type="Label" parent="UI/Root/Layout/TitleBlock/TitleText"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_type_variation = &"TitleLabel"
-text = "BuildGame"
-
-[node name="Subtitle" type="Label" parent="UI/Root/Layout/TitleBlock/TitleText"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_type_variation = &"SubtitleLabel"
-text = "Tagline"
-
-[node name="Buttons" type="VBoxContainer" parent="UI/Root/Layout"]
-custom_minimum_size = Vector2(320, 0)
-layout_mode = 2
-size_flags_horizontal = 0
-theme_override_constants/separation = 10
-
-[node name="NewGame" type="Button" parent="UI/Root/Layout/Buttons"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "New Game"
-alignment = 0
-
-[node name="PhysicsTest" type="Button" parent="UI/Root/Layout/Buttons"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "Physics Test"
-alignment = 0
-
-[node name="Settings" type="Button" parent="UI/Root/Layout/Buttons"]
+[node name="Continue" type="Button" parent="UI/Root/Margin/Columns/Left/ButtonArea/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
 disabled = true
 tooltip_text = "Coming soon"
+text = "Continue"
+alignment = 0
+script = ExtResource("5_button")
+
+[node name="LoadSave" type="Button" parent="UI/Root/Margin/Columns/Left/ButtonArea/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+disabled = true
+tooltip_text = "Coming soon"
+text = "Load Save"
+alignment = 0
+script = ExtResource("5_button")
+
+[node name="NewGame" type="Button" parent="UI/Root/Margin/Columns/Left/ButtonArea/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+disabled = true
+tooltip_text = "Coming soon"
+text = "New Game"
+alignment = 0
+script = ExtResource("5_button")
+
+[node name="Settings" type="Button" parent="UI/Root/Margin/Columns/Left/ButtonArea/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
 text = "Settings"
 alignment = 0
+script = ExtResource("5_button")
 
-[node name="Quit" type="Button" parent="UI/Root/Layout/Buttons"]
+[node name="About" type="Button" parent="UI/Root/Margin/Columns/Left/ButtonArea/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "About"
+alignment = 0
+script = ExtResource("5_button")
+
+[node name="Quit" type="Button" parent="UI/Root/Margin/Columns/Left/ButtonArea/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Quit"
 alignment = 0
+script = ExtResource("5_button")
+requires_confirmation = true
 
-[node name="Spacer" type="Control" parent="UI/Root/Layout"]
+[node name="RightSpace" type="Control" parent="UI/Root/Margin/Columns"]
 layout_mode = 2
-size_flags_vertical = 3
+size_flags_horizontal = 3
+mouse_filter = 2
 
-[node name="Version" type="Label" parent="UI/Root/Layout"]
+[node name="Version" type="Label" parent="UI/Root"]
 unique_name_in_owner = true
-layout_mode = 2
-theme_type_variation = &"VersionLabel"
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -520.0
+offset_top = -48.0
+offset_right = -28.0
+offset_bottom = -20.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_type_variation = &"Caption"
 text = "v0.0.0"
 horizontal_alignment = 2
-
-[connection signal="pressed" from="UI/Root/Layout/Buttons/NewGame" to="." method="_on_new_game_pressed"]
-[connection signal="pressed" from="UI/Root/Layout/Buttons/PhysicsTest" to="." method="_on_physics_test_pressed"]
-[connection signal="pressed" from="UI/Root/Layout/Buttons/Quit" to="." method="_on_quit_pressed"]
+vertical_alignment = 2

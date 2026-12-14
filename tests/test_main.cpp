@@ -4,9 +4,9 @@
 #include "core/physics/jolt_runtime.h"
 
 int main(int argc, char **argv) {
-	bg::physics::JoltRuntime::init();
+	sw::physics::JoltRuntime::init();
 	doctest::Context context(argc, argv);
 	const int result = context.run();
-	bg::physics::JoltRuntime::shutdown();
+	sw::physics::JoltRuntime::shutdown();
 	return result;
 }

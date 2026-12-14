@@ -1,0 +1,96 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scenes/menus/about_page.gd" id="1_page"]
+[ext_resource type="Script" path="res://scripts/ui/components/ui_background.gd" id="2_bg"]
+[ext_resource type="Script" path="res://scripts/ui/components/ui_button.gd" id="3_button"]
+[ext_resource type="Script" path="res://scripts/ui/components/ui_text_block.gd" id="4_text"]
+[ext_resource type="Script" path="res://scripts/ui/components/ui_title_block.gd" id="5_title"]
+
+[node name="AboutPage" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_page")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_bg")
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 96
+theme_override_constants/margin_top = 64
+theme_override_constants/margin_right = 96
+theme_override_constants/margin_bottom = 56
+
+[node name="Columns" type="HBoxContainer" parent="Margin"]
+layout_mode = 2
+theme_override_constants/separation = 64
+
+[node name="Left" type="VBoxContainer" parent="Margin/Columns"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.1
+theme_override_constants/separation = 22
+
+[node name="Heading" type="Label" parent="Margin/Columns/Left"]
+layout_mode = 2
+theme_type_variation = &"Heading"
+text = "About"
+
+[node name="Credits" type="PanelContainer" parent="Margin/Columns/Left"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("4_text")
+
+[node name="Engine" type="PanelContainer" parent="Margin/Columns/Left"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("4_text")
+
+[node name="Physics" type="PanelContainer" parent="Margin/Columns/Left"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("4_text")
+
+[node name="Spacer" type="Control" parent="Margin/Columns/Left"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="Build" type="Label" parent="Margin/Columns/Left"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Caption"
+
+[node name="Back" type="Button" parent="Margin/Columns/Left"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(260, 0)
+layout_mode = 2
+size_flags_horizontal = 0
+text = "Back"
+alignment = 0
+script = ExtResource("3_button")
+
+[node name="Right" type="VBoxContainer" parent="Margin/Columns"]
+layout_mode = 2
+size_flags_horizontal = 3
+alignment = 1
+
+[node name="TitleBlock" type="PanelContainer" parent="Margin/Columns/Right"]
+layout_mode = 2
+script = ExtResource("5_title")
+max_title_size = 120

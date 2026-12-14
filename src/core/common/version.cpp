@@ -2,13 +2,13 @@
 
 #include "core/common/version.h"
 
-#ifndef BG_VERSION_STRING
-#define BG_VERSION_STRING "0.0.0-dev"
+#ifndef SW_VERSION_STRING
+#define SW_VERSION_STRING "0.0.0-dev"
 #endif
 
-namespace bg {
+namespace sw {
 
-const char *version() { return BG_VERSION_STRING; }
+const char *version() { return SW_VERSION_STRING; }
 
 std::string jolt_version() {
 	return std::to_string(JPH_VERSION_MAJOR) + "." + std::to_string(JPH_VERSION_MINOR) + "." +
@@ -23,4 +23,4 @@ bool is_double_precision() {
 #endif
 }
 
-} // namespace bg
+} // namespace sw

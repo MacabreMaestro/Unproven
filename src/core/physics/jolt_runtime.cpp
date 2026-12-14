@@ -9,7 +9,7 @@
 #include <cstdarg>
 #include <cstdio>
 
-namespace bg::physics {
+namespace sw::physics {
 
 namespace {
 JoltRuntime::LogFn g_log = nullptr;
@@ -70,4 +70,4 @@ void JoltRuntime::shutdown() {
 
 bool JoltRuntime::is_initialized() { return g_initialized; }
 
-} // namespace bg::physics
+} // namespace sw::physics

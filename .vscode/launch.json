@@ -12,11 +12,11 @@
       "preLaunchTask": "CMake: build"
     },
     {
-      "name": "Physics smoke test scene (C++ debugger)",
+      "name": "Performance benchmark scene (C++ debugger)",
       "type": "cppvsdbg",
       "request": "launch",
       "program": "${env:GODOT4}",
-      "args": ["--path", "${workspaceFolder}/project", "res://scenes/tests/physics_smoke_test.tscn"],
+      "args": ["--path", "${workspaceFolder}/project", "res://scenes/benchmark/performance_benchmark.tscn"],
       "cwd": "${workspaceFolder}/project",
       "console": "externalTerminal",
       "preLaunchTask": "CMake: build"

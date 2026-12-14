@@ -2,14 +2,14 @@
 #include <godot_cpp/classes/object.hpp>
 #include <godot_cpp/variant/string.hpp>
 
-namespace bg::gdext {
+namespace sw::gdext {
 using namespace godot;
 
-// Engine singleton "BGInfo": build/version info about the native side.
-// GDScript: Engine.get_singleton("BGInfo").get_version()  (see GameInfo.native_info()).
+// Engine singleton "SWInfo": build/version info about the native side.
+// GDScript: Engine.get_singleton("SWInfo").get_version()  (see GameInfo.native_info()).
 // Pattern to copy for future engine-wide C++ services (save system, settings bridge, ...).
-class BGInfo : public Object {
-	GDCLASS(BGInfo, Object)
+class SWInfo : public Object {
+	GDCLASS(SWInfo, Object)
 
 public:
 	String get_version() const;
@@ -21,4 +21,4 @@ protected:
 	static void _bind_methods();
 };
 
-} // namespace bg::gdext
+} // namespace sw::gdext

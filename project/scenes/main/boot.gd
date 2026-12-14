@@ -4,8 +4,8 @@ extends Node
 
 
 func _ready() -> void:
-	if not ClassDB.class_exists("BGPhysicsWorld"):
-		push_error("buildgame GDExtension not loaded. Build the C++ first (tools/build.ps1).")
+	if not ClassDB.class_exists("SWPhysicsWorld"):
+		push_error("stormwright GDExtension not loaded. Build the C++ first (tools/build.ps1).")
 		get_tree().quit(1)
 		return
 

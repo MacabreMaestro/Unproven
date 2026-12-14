@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <memory>
 
-namespace bg::physics {
+namespace sw::physics {
 
 struct WorldSettings {
 	JPH::uint max_bodies = 65536;
@@ -31,7 +31,8 @@ public:
 	PhysicsWorld &operator=(const PhysicsWorld &) = delete;
 
 	JPH::BodyID create_static_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents);
-	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents);
+	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
+			JPH::QuatArg rotation = JPH::Quat::sIdentity());
 	void remove_body(const JPH::BodyID &id);
 	void optimize_broad_phase();
 
@@ -39,12 +40,18 @@ public:
 
 	JPH::RVec3 get_position(const JPH::BodyID &id) const;
 	JPH::Quat get_rotation(const JPH::BodyID &id) const;
+	JPH::RMat44 get_world_transform(const JPH::BodyID &id) const;
 	JPH::uint get_body_count() const;
+	JPH::uint get_active_body_count() const;
+
+	// Wall-clock duration of the last step() in milliseconds (for profiling HUDs/benchmarks).
+	double get_last_step_ms() const { return m_last_step_ms; }
 
 	JPH::PhysicsSystem &system() { return *m_system; }
 
 private:
 	WorldSettings m_settings;
+	double m_last_step_ms = 0.0;
 	// Filters must outlive m_system (members destroy in reverse order).
 	BPLayerInterface m_bp_layers;
 	ObjectVsBroadPhaseFilter m_obj_vs_bp;
@@ -54,4 +61,4 @@ private:
 	std::unique_ptr<JPH::PhysicsSystem> m_system;
 };
 
-} // namespace bg::physics
+} // namespace sw::physics

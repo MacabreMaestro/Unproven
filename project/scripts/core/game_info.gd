@@ -3,7 +3,8 @@ extends RefCounted
 ## Single source for the game's identity. To rename the game, change
 ## Project Settings → Application → Config → Name (and Version). Nothing else.
 
-const TAGLINE := "Build against the coming storm."   # placeholder tagline
+const TAGLINE := "Build against the coming storm."
+const STUDIO := "Nitty Gritty"
 
 
 static func title() -> String:
@@ -16,9 +17,9 @@ static func version() -> String:
 
 ## Info from the C++ extension (empty dictionary if it isn't loaded).
 static func native_info() -> Dictionary:
-	if not Engine.has_singleton("BGInfo"):
+	if not Engine.has_singleton("SWInfo"):
 		return {}
-	var info: Object = Engine.get_singleton("BGInfo")
+	var info: Object = Engine.get_singleton("SWInfo")
 	return {
 		"core_version": info.call("get_version"),
 		"jolt_version": info.call("get_jolt_version"),
@@ -32,3 +33,20 @@ static func version_string() -> String:
 	if native.is_empty():
 		return "v%s  ·  native: NOT LOADED" % version()
 	return "v%s  ·  core %s (%s)  ·  Jolt %s" % [version(), native.core_version, native.build, native.jolt_version]
+
+
+## Short form for the main menu corner: "v0.1.1  ·  core 0.1.1 (dev)".
+static func short_version_string() -> String:
+	var native := native_info()
+	if native.is_empty():
+		return "v%s" % version()
+	return "v%s  ·  core %s (%s)" % [version(), native.core_version, native.build]
+
+
+## "4.8.0" style engine version (plus status if not stable).
+static func godot_version() -> String:
+	var info := Engine.get_version_info()
+	var text := "%d.%d.%d" % [info.major, info.minor, info.patch]
+	if str(info.status) != "stable":
+		text += "-%s" % info.status
+	return text

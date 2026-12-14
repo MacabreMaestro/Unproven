@@ -5,7 +5,7 @@
 #include <Jolt/Physics/Collision/ObjectLayer.h>
 
 // Collision layers. Extend later: STRUCTURE, DEBRIS, CHARACTER, TERRAIN, SENSOR...
-namespace bg::physics {
+namespace sw::physics {
 
 namespace Layers {
 inline constexpr JPH::ObjectLayer NON_MOVING = 0;
@@ -65,4 +65,4 @@ public:
 	}
 };
 
-} // namespace bg::physics
+} // namespace sw::physics

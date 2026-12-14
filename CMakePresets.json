@@ -24,7 +24,7 @@
     },
     {
       "name": "release", "inherits": "base", "displayName": "Release (template_release)",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "GODOTCPP_TARGET": "template_release", "BG_BUILD_TESTS": "OFF" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "GODOTCPP_TARGET": "template_release", "SW_BUILD_TESTS": "OFF" }
     }
   ],
   "buildPresets": [

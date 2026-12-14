@@ -1,6 +1,7 @@
 extends Node
 ## Persistent user settings (user://settings.cfg) and default input actions.
 ## Add a setting: put its default in DEFAULTS and handle it in _apply().
+## Autoload order matters: UI → Settings → Game (Settings applies the saved palette via UI).
 
 signal changed(section: String, key: String, value: Variant)
 
@@ -8,27 +9,39 @@ signal changed(section: String, key: String, value: Variant)
 const _InputActions := preload("res://scripts/core/input_actions.gd")
 
 const PATH := "user://settings.cfg"
+const QUALITY_TIERS: Array[String] = ["low", "medium", "high", "ultra"]
+const UI_SCALES: Array[float] = [0.85, 1.0, 1.15, 1.3]
+
 const DEFAULTS := {
 	"display": {"fullscreen": false, "vsync": true, "max_fps": 0},
+	"graphics": {"quality": "high"},
 	"audio": {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 1.0},   # keys = audio bus names
+	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false},
 }
 
 var _cfg := ConfigFile.new()
+## `-- --default-settings`: ignore user://settings.cfg and never write it (screenshots, tests).
+var _ephemeral := false
 
 
 func _ready() -> void:
+	_ephemeral = "--default-settings" in OS.get_cmdline_user_args()
 	_InputActions.register_defaults()
 	load_settings()
 	apply_all()
 
 
 func load_settings() -> void:
+	if _ephemeral:
+		return
 	var err := _cfg.load(PATH)
 	if err != OK and err != ERR_FILE_NOT_FOUND:
 		push_warning("Couldn't read %s (error %d); using defaults." % [PATH, err])
 
 
 func save() -> void:
+	if _ephemeral:
+		return
 	var err := _cfg.save(PATH)
 	if err != OK:
 		push_warning("Couldn't save %s (error %d)." % [PATH, err])
@@ -39,11 +52,13 @@ func get_value(section: String, key: String) -> Variant:
 	return _cfg.get_value(section, key, defaults.get(key))
 
 
-func set_value(section: String, key: String, value: Variant, apply_now: bool = true) -> void:
+## Changes a setting, applies it immediately and (by default) saves to disk.
+func set_value(section: String, key: String, value: Variant, persist: bool = true) -> void:
 	_cfg.set_value(section, key, value)
-	if apply_now:
-		_apply(section, key)
+	_apply(section, key)
 	changed.emit(section, key, value)
+	if persist:
+		save()
 
 
 func apply_all() -> void:
@@ -55,9 +70,10 @@ func apply_all() -> void:
 
 func _apply(section: String, key: String) -> void:
 	var value: Variant = get_value(section, key)
+	var headless := DisplayServer.get_name() == "headless"
 	match section:
 		"display":
-			if DisplayServer.get_name() == "headless":
+			if headless:
 				return
 			match key:
 				"fullscreen":
@@ -68,7 +84,38 @@ func _apply(section: String, key: String) -> void:
 						DisplayServer.VSYNC_ENABLED if value else DisplayServer.VSYNC_DISABLED)
 				"max_fps":
 					Engine.max_fps = int(value)
+		"graphics":
+			if key == "quality":
+				_apply_render_quality(str(value))
 		"audio":
 			var bus := AudioServer.get_bus_index(key)
 			if bus >= 0:
 				AudioServer.set_bus_volume_db(bus, linear_to_db(clampf(float(value), 0.0, 1.0)))
+		"interface":
+			match key:
+				"palette":
+					UI.set_palette_by_name(str(value))
+				"ui_scale":
+					get_tree().root.content_scale_factor = clampf(float(value), 0.5, 2.0)
+
+
+## Global (per-viewport / RenderingServer) quality knobs. Per-scene effects live in LightingRig.
+func _apply_render_quality(quality: String) -> void:
+	var tier := maxi(0, QUALITY_TIERS.find(quality))
+	var shadow_quality: Array[RenderingServer.ShadowQuality] = [
+		RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH]
+	RenderingServer.directional_soft_shadow_filter_set_quality(shadow_quality[tier])
+	RenderingServer.positional_soft_shadow_filter_set_quality(shadow_quality[tier])
+	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 4096, 8192][tier], true)
+	var ssao_quality: Array[RenderingServer.EnvironmentSSAOQuality] = [
+		RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW,
+		RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH]
+	RenderingServer.environment_set_ssao_quality(ssao_quality[tier], tier < 2, 0.5, 2, 50.0, 300.0)
+
+	var viewport := get_viewport()
+	var msaa: Array[Viewport.MSAA] = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X]
+	viewport.msaa_3d = msaa[tier]
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if tier == 0 else Viewport.SCREEN_SPACE_AA_DISABLED
+	viewport.use_debanding = tier >= 1
+	viewport.mesh_lod_threshold = [4.0, 2.0, 1.0, 0.5][tier]

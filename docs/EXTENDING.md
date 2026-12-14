@@ -3,41 +3,51 @@
 Short, repeatable steps for the most common additions. Follow `docs/architecture.md` for the layering rules.
 
 ## Add C++ simulation code (no Godot)
-1. Create `src/core/<area>/<thing>.h/.cpp` (namespace `bg::<area>`). If it uses Jolt, `#include <Jolt/Jolt.h>` goes **first** in the .cpp.
+1. Create `src/core/<area>/<thing>.h/.cpp` (namespace `sw::<area>`). If it uses Jolt, `#include <Jolt/Jolt.h>` goes **first** in the .cpp.
 2. Add `tests/test_<thing>.cpp` with doctest `TEST_CASE`s.
 3. Build. CMake globs pick up new files (`CONFIGURE_DEPENDS`); if a new file isn't seen, run **CMake: Configure**.
 
 ## Expose C++ to Godot as a node
-1. `src/gdext/nodes/bg_<thing>.h/.cpp`: `class BG<Thing> : public Node3D { GDCLASS(BG<Thing>, Node3D) ... }`.
-   Keep Jolt out of the header (forward-declare and use `std::unique_ptr`, like `BGPhysicsWorld`).
+1. `src/gdext/nodes/sw_<thing>.h/.cpp`: `class SW<Thing> : public Node3D { GDCLASS(SW<Thing>, Node3D) ... }`.
+   Keep Jolt out of the header (forward-declare and use `std::unique_ptr`, like `SWPhysicsWorld`).
 2. Bind methods, properties and signals in `_bind_methods()`.
-3. Register it in `src/gdext/register_types.cpp`: `GDREGISTER_CLASS(bg::gdext::BG<Thing>);`
+3. Register it in `src/gdext/register_types.cpp`: `GDREGISTER_CLASS(sw::gdext::SW<Thing>);`
 4. Build. It appears in Godot's **Add Node** dialog after the editor reloads the extension (or restart the editor).
 
 ## Add an engine-wide C++ service (singleton)
-Copy the `BGInfo` pattern: an `Object` subclass, `GDREGISTER_CLASS`, then
-`Engine::get_singleton()->register_singleton("BGName", memnew(...))` at init and unregister/`memdelete` at uninit.
-GDScript access: `Engine.get_singleton("BGName")`.
+Copy the `SWInfo` pattern: an `Object` subclass, `GDREGISTER_CLASS`, then
+`Engine::get_singleton()->register_singleton("SWName", memnew(...))` at init and unregister/`memdelete` at uninit.
+GDScript access: `Engine.get_singleton("SWName")`.
 
 ## Add a data type designers tune in the inspector
-Make a C++ `Resource` subclass (`BGPartDefinition`, for example) with bound properties, then create `.tres` files in `project/data/`.
+Make a C++ `Resource` subclass (`SWPartDefinition`, for example) with bound properties, then create `.tres` files in `project/data/`.
 
 ## Add a screen / scene
 1. Create `project/scenes/<area>/<name>.tscn` (+ `.gd`).
-2. Add a path constant and a navigation function to `autoload/game.gd`. Always navigate via `Game.change_scene()` (fades, guards double-transitions).
+2. Add a path constant and a navigation function to `autoload/game.gd`. Always navigate via `Game.change_scene()` (fades, guards double-transitions), or `Game.load_with_loading_screen()` for heavy scenes.
 3. Set `Game.set_state(...)` in the scene's `_ready()` if it changes the game state.
 
 ## Add an input action
 Add it to `scripts/core/input_actions.gd` (`KEYS` or `MOUSE_BUTTONS`). Use `event.is_action_pressed(&"name")`. Defaults are registered at startup, and a future rebinding screen can save overrides through `Settings`.
 
 ## Add a user setting
-Add a default to `Settings.DEFAULTS[section][key]` and handle it in `Settings._apply()`. Read it with `Settings.get_value()` and change it with `Settings.set_value()`. Saved to `user://settings.cfg` on quit.
+Add a default to `Settings.DEFAULTS[section][key]` and handle it in `Settings._apply()`. Read it with `Settings.get_value()` and change it with `Settings.set_value()` (applies and saves). Add a control for it in `scenes/menus/settings_menu.gd` with `_add_toggle` / `_add_slider` / `_add_choice` (one line each).
 
-## Style UI
-Everything uses `project/assets/ui/main_theme.tres` (set as the project theme). Add *type variations* there (for example `TitleLabel`, `TitleBlock`) and set `theme_type_variation` on controls instead of per-node overrides.
+## Build UI
+* Buttons: attach `scripts/ui/components/ui_button.gd` (or `UiButton.new()`), connect **`activated`** (not `pressed`). Set `requires_confirmation = true` for anything destructive: first press shows a red, white-outlined "Are you sure?", the second confirms, it reverts after 3 s.
+* Titles / text: `UiTitleBlock` (big two-tone title, auto-fits its width), `UiTextBlock` (heading + body), labels with `theme_type_variation` `Heading`, `Body`, `Caption`, `Tagline`.
+* Full-screen pages: extend `UiPage` (Esc → back), add a `UiBackground`.
+* Keyboard: nothing to do. Every visible, enabled control with `focus_mode = ALL` joins Tab order automatically, sorted top-left → bottom-right. Never call `grab_focus()` on open. For a modal, `UI.push_focus_scope(dialog)` / `UI.pop_focus_scope(dialog)`.
+* Sizes are in 1920×1080 units; the window scales them.
+
+## Change the colour scheme
+Edit the defaults in `scripts/ui/ui_palette.gd` (that is the `storm` scheme), or add a preset: a `static func my_scheme() -> UiPalette`, plus an entry in `PRESETS`, `from_name()` and `settings_menu.gd` → `PALETTE_LABELS`. At runtime: `UI.set_palette(UiPalette.ember())`. Widget styling (borders, margins, sizes) lives in `scripts/ui/ui_theme_builder.gd`. Afterwards run `tools\regenerate_theme.ps1` so the editor preview matches.
+
+## Light a 3D scene
+Add a `Node3D` with `scripts/render/lighting_rig.gd`, pick a preset (MENU / LOADING / OUTDOOR), set the sun angle. Don't add your own WorldEnvironment or sun: the rig follows the quality setting and palette.
 
 ## Bump the version
-Change **both** `project(BuildGame VERSION x.y.z)` in `CMakeLists.txt` and Project Settings → Application → Config → **Version**. `boot.gd` warns if they differ.
+Change **both** `project(Stormwright VERSION x.y.z)` in `CMakeLists.txt` and Project Settings → Application → Config → **Version**. `boot.gd` warns if they differ.
 
 ## Rename the game
-Project Settings → Application → Config → **Name**. The title block, window title and version line all read from there. The internal codename (`BuildGame`, `buildgame.dll`, `BG` prefixes, repo name) can stay as is.
+Project Settings → Application → Config → **Name** (and `accent_word` on `UiTitleBlock` for the two-tone split). The title block, window title, About page and version line all read from there.
