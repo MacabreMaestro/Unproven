@@ -47,7 +47,7 @@ Edit the defaults in `scripts/ui/ui_palette.gd` (that is the `storm` scheme), or
 Add an entry to `BlockCatalog.TYPES` (`scripts/game/block_catalog.gd`: density kg/m³, friction, restitution, colour, description) and a material of the same id in `MaterialLibrary`. The hotbar, saves and physics pick it up; add a `hotbar_N` action in `input_actions.gd` for a number key.
 
 ## Add a world system
-Add a node to `scenes/world/world.tscn` with exported references to what it needs (`physics_world`, `blocks`, `player`...). If it has state worth keeping, add a `serialize()` / `deserialize()` pair and call them from `world.gd` `collect_save_data()` / `restore()`. For a format change, bump `SaveSystem.FORMAT_VERSION` and upgrade old data in `SaveSystem._migrate()`. Extend the `--smoke-test` in `world.gd` with a check.
+Add a node to `scenes/world/world.tscn` with exported references to what it needs (`physics_world`, `blocks`, `player`...). If it has state worth keeping, add a `serialize()` / `deserialize()` pair and call them from `world.gd` `collect_state()` / `restore()`. For a format change, bump `SaveSystem.FORMAT_VERSION` and upgrade old data in `SaveSystem._migrate()`. Extend the `--smoke-test` in `world.gd` with a check.
 
 ## Tune the storm
 `Storm.PROFILES` (`scenes/world/storm.gd`) holds phase durations, wind speed, gustiness, the drag multiplier and lightning interval per intensity setting. Visual response lives in `LightingRig._apply_storm()` and `WeatherEffects`.
@@ -60,3 +60,9 @@ Change **both** `project(Stormwright VERSION x.y.z)` in `CMakeLists.txt` and Pro
 
 ## Rename the game
 Project Settings → Application → Config → **Name** (and `accent_word` on `UiTitleBlock` for the two-tone split). The title block, window title, About page and version line all read from there.
+
+## Add a game mode or world setting
+Game modes are `WorldConfig.PRESETS` (`scripts/game/world_config.gd`): label, description, the world parameters they set and the gameplay switches they imply (read in the world with `WorldConfig.preset_flag(config, "storms")`). A new world setting goes into `WorldConfig.create()` and `sanitize()` (so old saves get a default), a row in `scenes/menus/new_world_page.gd` (`_add_row` with a title, control and description), and is read from `config` in `world.gd`. The config is saved in each world's `world.json`.
+
+## Change world generation
+`src/core/worldgen/world_map.cpp` builds the map in numbered steps (continent placement, lobes, islands, coast noise, sea level, relief). Keep it deterministic: only `sw::worldgen::Rng` and the hash noise, no `std::rand` or unordered iteration. `tests/test_worldgen.cpp` checks the land fraction, continent counts by size and spawn search; bump nothing in saves when tuning (maps are stored, not regenerated).

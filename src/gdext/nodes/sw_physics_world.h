@@ -32,6 +32,8 @@ public:
 
 	// --- Bodies (bootstrap-level API; structures/parts come later) ---
 	void create_ground(const Vector3 &half_extents);
+	// Fixed, invisible box (e.g. the boundary of the playable area). Returns the body id.
+	int64_t add_static_box(const Vector3 &position, const Vector3 &half_extents);
 	int64_t spawn_box(const Vector3 &position, const Vector3 &half_extents, const Quaternion &rotation);
 	Transform3D get_body_transform(int64_t body_id) const;
 	// Dynamic box with a physical material (density kg/m^3, friction, restitution).

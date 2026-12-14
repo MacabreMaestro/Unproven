@@ -4,6 +4,7 @@
 #include "core/physics/jolt_runtime.h"
 #include "gdext/nodes/sw_physics_world.h"
 #include "gdext/resources/sw_terrain.h"
+#include "gdext/resources/sw_world_map.h"
 #include "gdext/singletons/sw_info.h"
 
 #include <gdextension_interface.h>
@@ -34,6 +35,7 @@ void initialize_stormwright(ModuleInitializationLevel level) {
 	// --- Classes (add new nodes/resources here) ---
 	GDREGISTER_CLASS(sw::gdext::SWInfo);
 	GDREGISTER_CLASS(sw::gdext::SWPhysicsWorld);
+	GDREGISTER_CLASS(sw::gdext::SWWorldMap);
 	GDREGISTER_CLASS(sw::gdext::SWTerrain);
 	// Later: SWStructure, SWWorldChunk, SWWorldStreamer, SWPartDefinition...
 

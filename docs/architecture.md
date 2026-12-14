@@ -16,7 +16,7 @@
 ## Roadmap → folders
 | Project | Done (v0.2) | Next |
 |---|---|---|
-| Generative world | `worldgen/heightmap` (value-noise hills, ridged mountains, central plateau), `worldgen/terrain_mesh` → `SWTerrain`; Jolt height field | chunks / streaming, biomes, world-settings menu |
+| Generative world | `worldgen/world_map` (seeded square world map: continents as chains of lobes, warped coasts, island arcs and clusters, ridged ranges, sea level at the water-fraction quantile) → `SWWorldMap`; `worldgen/local_terrain` (1 m playable area + 32 m scenery ring sampled from the map) → `SWTerrain`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); Jolt height field | chunks / streaming, earth curvature, lakes / rivers, biomes, map editor |
 | Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `SWPhysicsWorld`; `scenes/world/player.gd` | crouch, swimming, rebinding |
 | Basic editor | `scenes/world/build_tool.gd` (face snapping, ground grid, rotation, overlap checks), `block_store.gd` | move placement into `src/core/building/`, undo, blueprints, more shapes |
 | Basic physics | Jolt dynamic blocks with per-material density/friction/restitution, wind drag (`apply_wind`), impulses | `building/` structure graph, joints between blocks, stress/breakage |
@@ -40,7 +40,7 @@ Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): bloc
 ## Game world (`scenes/world/`)
 | Node / script | Role |
 |---|---|
-| `world.gd` | Builds terrain + water from the seed, spawns, wires systems, save/load (`collect_save_data()` / `restore()`), `--smoke-test` |
+| `world.gd` | Loads the slot's map + config, builds the playable terrain (physics + invisible boundary walls), horizon scenery and sea, spawns, wires systems, save/load (`collect_state()` / `restore()`), `--smoke-test` |
 | `SWPhysicsWorld` | The Jolt world: terrain height field, blocks, player character; steps after game logic (priority 100) |
 | `player.gd` | First-person controller over the C++ character; camera interpolated between physics ticks |
 | `block_store.gd` | Every placed block: Jolt body + one MultiMesh per material; serialize / deserialize |
@@ -48,7 +48,7 @@ Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): bloc
 | `storm.gd` | Calm → warning → storm cycle, wind (C++ drag on all bodies), lightning strikes, survived count |
 | `weather_effects.gd` | Rain particles (stop on roofs), bolts, wet terrain, choppy water |
 | `hud.gd`, `pause_menu.gd` | HUD (storm panel, hotbar, toasts) and the pause overlay |
-| `scripts/game/` | `BlockCatalog` (material data), `SaveSystem` (versioned JSON, atomic writes) |
+| `scripts/game/` | `BlockCatalog` (material data), `WorldConfig` (game-mode presets, linked day/month/size scaling, seed parsing), `SaveSystem` (one folder per world: versioned JSON + compressed map, atomic writes) |
 
 ## What exists today (v0.2.0)
 | Piece | File(s) | Role |
@@ -61,12 +61,13 @@ Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): bloc
 | UI template | `project/scripts/ui/` | Palette, theme builder, components (see UI system) |
 | `LightingRig` | `project/scripts/render/lighting_rig.gd` | Shared quality-aware lighting / environment |
 | `Spinner` | `project/scripts/components/spinner.gd` | Spin/bob component (menu cube, loading sphere) |
-| Menus | `project/scenes/menus/` | Main menu, Settings (General, Audio, Graphics, Controls, Gameplay, Accessibility), About |
+| Menus | `project/scenes/menus/` | Main menu, New World (presets, linked day/month/size, map preview generated on a worker thread, seed, start location), Load World (saved worlds: play / delete), Settings (General, Audio, Graphics, Controls, Gameplay, Accessibility), About |
 | Loading screen | `project/scenes/loading/` | Threaded load, spinning sphere, minimum display time |
 | Performance Benchmark | `project/scenes/benchmark/` | 1000 Jolt cubes, MultiMesh rendering synced by C++ (`sync_multimesh`), HUD, `--smoke-test` |
 | UI self test | `project/scenes/tests/ui_self_test.*` | Headless checks of focus order, Tab/Enter, mouse clicks, confirm buttons, palette swap, settings draft / Apply / Reset |
 | Game world | `project/scenes/world/` | See "Game world" above; world smoke test walks, builds, storms, saves/reloads, pauses |
-| `SWTerrain` (C++ resource) | `src/gdext/resources/sw_terrain.*` | Seeded heightmap generation, height queries, terrain ArrayMesh |
+| `SWWorldMap` (C++ resource) | `src/gdext/resources/sw_world_map.*` | World-map generation (thread-safe), elevation / land queries, start-point search, map image, raw data for saves |
+| `SWTerrain` (C++ resource) | `src/gdext/resources/sw_terrain.*` | Local terrain from a world map (playable area, scenery ring), height queries, terrain ArrayMesh |
 | `SWInfo` (C++ singleton) | `src/gdext/singletons/sw_info.*` | Core/Jolt version, build type, precision |
 | `SWPhysicsWorld` (C++ node) | `src/gdext/nodes/sw_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, blocks with materials, terrain, raycasts, wind, impulses, characters |
 | CI | `.github/workflows/ci.yml` | Windows build + unit tests + headless benchmark, UI and world tests on push/PR |

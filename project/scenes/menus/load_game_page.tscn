@@ -1,0 +1,128 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scenes/menus/load_game_page.gd" id="1_page"]
+[ext_resource type="Script" path="res://scripts/ui/components/ui_background.gd" id="2_bg"]
+[ext_resource type="Script" path="res://scripts/ui/components/ui_button.gd" id="3_button"]
+
+[node name="LoadGamePage" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_page")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_bg")
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 96
+theme_override_constants/margin_top = 64
+theme_override_constants/margin_right = 96
+theme_override_constants/margin_bottom = 56
+
+[node name="Column" type="VBoxContainer" parent="Margin"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 28
+
+[node name="Title" type="Label" parent="Margin/Column"]
+layout_mode = 2
+theme_type_variation = &"Heading"
+text = "Load World"
+
+[node name="Body" type="HBoxContainer" parent="Margin/Column"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/separation = 32
+
+[node name="Scroll" type="ScrollContainer" parent="Margin/Column/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+horizontal_scroll_mode = 0
+follow_focus = true
+
+[node name="List" type="VBoxContainer" parent="Margin/Column/Body/Scroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="Empty" type="Label" parent="Margin/Column/Body/Scroll/List"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"Body"
+text = "No saved worlds yet. Create one with New world."
+
+[node name="Side" type="VBoxContainer" parent="Margin/Column/Body"]
+custom_minimum_size = Vector2(480, 0)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Info" type="PanelContainer" parent="Margin/Column/Body/Side"]
+layout_mode = 2
+theme_type_variation = &"TextBlock"
+
+[node name="InfoColumn" type="VBoxContainer" parent="Margin/Column/Body/Side/Info"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="InfoTitle" type="Label" parent="Margin/Column/Body/Side/Info/InfoColumn"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 30
+autowrap_mode = 3
+
+[node name="InfoMap" type="TextureRect" parent="Margin/Column/Body/Side/Info/InfoColumn"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 400)
+layout_mode = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="InfoBody" type="Label" parent="Margin/Column/Body/Side/Info/InfoColumn"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+theme_type_variation = &"Body"
+autowrap_mode = 3
+
+[node name="Footer" type="HBoxContainer" parent="Margin/Column"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="Back" type="Button" parent="Margin/Column/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(280, 0)
+layout_mode = 2
+text = "Back"
+alignment = 0
+script = ExtResource("3_button")
+
+[node name="NewWorld" type="Button" parent="Margin/Column/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(280, 0)
+layout_mode = 2
+text = "New world"
+alignment = 0
+script = ExtResource("3_button")

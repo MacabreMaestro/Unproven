@@ -111,8 +111,6 @@ script = ExtResource("5_button")
 [node name="LoadSave" type="Button" parent="UI/Root/Margin/Columns/Left/ButtonArea/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
-disabled = true
-tooltip_text = "Coming soon"
 text = "Load Save"
 alignment = 0
 script = ExtResource("5_button")

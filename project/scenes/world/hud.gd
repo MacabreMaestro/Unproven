@@ -67,8 +67,12 @@ func _process(_delta: float) -> void:
 	_phase_label.add_theme_color_override(&"font_color",
 		UI.palette.danger if _storm.phase == Storm.Phase.STORM else
 		(UI.palette.highlight if _storm.phase == Storm.Phase.WARNING else UI.palette.text))
+	_phase_bar.visible = _storm.enabled
 	_phase_bar.value = 100.0 * clampf(_storm.time_left / maxf(_storm.phase_duration(), 0.001), 0.0, 1.0)
-	_wind_label.text = "Wind %d km/h  ·  next change in %s" % [roundi(_storm.wind_velocity.length() * 3.6), _format_time(_storm.time_left)]
+	if _storm.enabled:
+		_wind_label.text = "Wind %d km/h  ·  next change in %s" % [roundi(_storm.wind_velocity.length() * 3.6), _format_time(_storm.time_left)]
+	else:
+		_wind_label.text = "Creative world: build freely"
 	_survived_label.text = "Storms weathered: %d   ·   Blocks: %d" % [_storm.storms_survived, _blocks.count() if _blocks else 0]
 
 

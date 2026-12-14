@@ -33,6 +33,7 @@ void SWPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("remove_body", "body_id"), &SWPhysicsWorld::remove_body);
 	ClassDB::bind_method(D_METHOD("is_body_valid", "body_id"), &SWPhysicsWorld::is_body_valid);
 	ClassDB::bind_method(D_METHOD("add_terrain", "terrain"), &SWPhysicsWorld::add_terrain);
+	ClassDB::bind_method(D_METHOD("add_static_box", "position", "half_extents"), &SWPhysicsWorld::add_static_box);
 	ClassDB::bind_method(D_METHOD("raycast", "from", "to", "ignore_body_id"), &SWPhysicsWorld::raycast, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("apply_wind", "wind_velocity", "ground_height", "drag_scale"), &SWPhysicsWorld::apply_wind,
 			DEFVAL(0.0f), DEFVAL(1.0f));
@@ -146,6 +147,13 @@ void SWPhysicsWorld::remove_body(int64_t body_id) {
 
 bool SWPhysicsWorld::is_body_valid(int64_t body_id) const {
 	return m_world && body_id >= 0 && m_world->is_valid(to_body_id(body_id));
+}
+
+int64_t SWPhysicsWorld::add_static_box(const Vector3 &position, const Vector3 &half_extents) {
+	ensure_world();
+	const JPH::BodyID id = m_world->create_static_box(to_jolt_rvec3(position), to_jolt_vec3(half_extents));
+	ERR_FAIL_COND_V_MSG(id.IsInvalid(), -1, "add_static_box: Jolt rejected the box.");
+	return from_body_id(id);
 }
 
 int64_t SWPhysicsWorld::add_terrain(const Ref<SWTerrain> &terrain) {

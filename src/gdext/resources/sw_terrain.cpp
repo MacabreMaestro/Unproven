@@ -1,5 +1,6 @@
 #include "gdext/resources/sw_terrain.h"
 
+#include "core/worldgen/local_terrain.h"
 #include "core/worldgen/terrain_mesh.h"
 
 #include <godot_cpp/core/class_db.hpp>
@@ -13,27 +14,48 @@
 namespace sw::gdext {
 
 void SWTerrain::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("generate", "seed", "sample_count", "cell_size"), &SWTerrain::generate,
-			DEFVAL(256), DEFVAL(1.0f));
+	ClassDB::bind_method(D_METHOD("generate_local", "map", "center_km", "seed", "sample_count", "cell_size"),
+			&SWTerrain::generate_local, DEFVAL(256), DEFVAL(1.0f));
+	ClassDB::bind_method(D_METHOD("generate_surroundings", "map", "center_km", "seed", "sample_count", "cell_size",
+								 "ring_sample_count", "ring_cell_size"),
+			&SWTerrain::generate_surroundings, DEFVAL(256), DEFVAL(1.0f), DEFVAL(161), DEFVAL(32.0f));
 	ClassDB::bind_method(D_METHOD("is_generated"), &SWTerrain::is_generated);
-	ClassDB::bind_method(D_METHOD("get_seed"), &SWTerrain::get_seed);
 	ClassDB::bind_method(D_METHOD("get_sample_count"), &SWTerrain::get_sample_count);
 	ClassDB::bind_method(D_METHOD("get_cell_size"), &SWTerrain::get_cell_size);
 	ClassDB::bind_method(D_METHOD("get_extent"), &SWTerrain::get_extent);
 	ClassDB::bind_method(D_METHOD("get_origin"), &SWTerrain::get_origin);
 	ClassDB::bind_method(D_METHOD("get_height", "world_x", "world_z"), &SWTerrain::get_height);
-	ClassDB::bind_method(D_METHOD("get_plateau_height"), &SWTerrain::get_plateau_height);
-	ClassDB::bind_method(D_METHOD("get_plateau_radius"), &SWTerrain::get_plateau_radius);
 	ClassDB::bind_method(D_METHOD("build_mesh", "water_level"), &SWTerrain::build_mesh);
 }
 
-void SWTerrain::generate(int64_t seed, int sample_count, float cell_size) {
-	m_seed = seed;
-	m_settings = sw::worldgen::TerrainSettings();
-	m_settings.seed = std::uint32_t(seed & 0xFFFFFFFF) ^ std::uint32_t(seed >> 32);
-	m_settings.sample_count = std::max(4, sample_count + (sample_count & 1));
-	m_settings.cell_size = std::max(0.1f, cell_size);
-	m_map = sw::worldgen::generate_heightmap(m_settings);
+namespace {
+
+sw::worldgen::LocalTerrainSettings local_settings(const Vector2 &center_km, int64_t seed, int sample_count, float cell_size) {
+	sw::worldgen::LocalTerrainSettings s;
+	s.seed = std::uint32_t(seed & 0xFFFFFFFF) ^ std::uint32_t(uint64_t(seed) >> 32);
+	s.center_x_km = center_km.x;
+	s.center_y_km = center_km.y;
+	s.sample_count = std::max(4, sample_count + (sample_count & 1));
+	s.cell_size = std::max(0.1f, cell_size);
+	return s;
+}
+
+} // namespace
+
+bool SWTerrain::generate_local(const Ref<SWWorldMap> &map, const Vector2 &center_km, int64_t seed, int sample_count,
+		float cell_size) {
+	ERR_FAIL_COND_V_MSG(map.is_null() || !map->is_generated(), false, "generate_local: map not generated.");
+	m_map = sw::worldgen::generate_local_terrain(map->world_map(), local_settings(center_km, seed, sample_count, cell_size));
+	return true;
+}
+
+bool SWTerrain::generate_surroundings(const Ref<SWWorldMap> &map, const Vector2 &center_km, int64_t seed,
+		int sample_count, float cell_size, int ring_sample_count, float ring_cell_size) {
+	ERR_FAIL_COND_V_MSG(map.is_null() || !map->is_generated(), false, "generate_surroundings: map not generated.");
+	ERR_FAIL_COND_V_MSG(ring_sample_count < 2 || ring_cell_size <= 0.0f, false, "generate_surroundings: bad ring size.");
+	m_map = sw::worldgen::generate_surroundings(map->world_map(), local_settings(center_km, seed, sample_count, cell_size),
+			ring_sample_count, ring_cell_size);
+	return true;
 }
 
 float SWTerrain::get_height(float world_x, float world_z) const {

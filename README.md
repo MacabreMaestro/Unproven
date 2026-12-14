@@ -27,7 +27,7 @@ powershell -File tools\regenerate_theme.ps1 # after editing UiPalette / UiThemeB
 In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to launch Godot under the C++ debugger.
 
 ## Playing
-**New Game** generates a world (terrain, lake, a flat building plateau) and drops you on the plateau. A storm cycle runs: *Calm skies* → *Storm approaching* → *Storm* (gusting wind that pushes every block by its real aerodynamic drag, rain, lightning that prefers the tallest block). Build something that survives. Heavier materials resist wind; timber is light and cheap to stack but flies away.
+**New Game** opens the New World page: pick a game mode (Default, Creative, Missions, Warfare), the day length (which, while *Link* is ticked, also sets the days per month and the world size: 1 min → 5-day months, 400 km world; 24 h → 30-day months, 40,000 km world), the world seed and where to start. Open the (spoiler) map panel to see the world before you create it. Every world is a square map of continents, islands and oceans grown from its seed; you start in a 255 m playable area at your start point, with the surrounding land visible out to a hazy horizon about 2.5 km away. A storm cycle runs (not in Creative): *Calm skies* → *Storm approaching* → *Storm* (gusting wind that pushes every block by its real aerodynamic drag, rain, lightning that prefers the tallest block). Build something that survives. Heavier materials resist wind; timber is light and cheap to stack but flies away.
 
 | Keys | |
 |---|---|
@@ -42,10 +42,10 @@ In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to la
 | **Tab / Shift+Tab**, **Enter** | move through / activate any UI; the mouse works everywhere too |
 | **F3** | FPS / debug overlay |
 
-Saves: one slot at `user://saves/world.json` (**Continue** on the main menu; **New Game** asks before overwriting it). Storm strength is Settings → Gameplay → Storm intensity.
+Saves: one folder per world in `user://saves/` (`meta.json`, `world.json`, `map.png`, `map.bin`). **Continue** plays the most recently played world; **Load Save** lists every world (play or delete; deleting moves it to the Recycle Bin). Storm strength is Settings → Gameplay → Storm intensity.
 
 ## Dev flags
-After `--`: `--screenshot=C:/temp/shot.png` saves the screen after a few seconds and quits; add `--goto=settings|about|benchmark|new_game` to navigate first. `--default-settings` ignores and never writes your `user://settings.cfg`. In the world: `--storm-now` starts mid-storm, `--pause-now` opens the pause menu, `--smoke-test` runs the automated world check. Example:
+After `--`: `--screenshot=C:/temp/shot.png` saves the screen after a few seconds and quits; add `--goto=settings|about|benchmark|new_world|load|play` (`play` starts a throwaway default world) to navigate first. `--default-settings` ignores and never writes your `user://settings.cfg`. In the world: `--storm-now` starts mid-storm, `--pause-now` opens the pause menu, `--smoke-test` runs the automated world check. Example:
 ```powershell
 & $env:GODOT4_CONSOLE --path project --resolution 1600x900 -- --default-settings --goto=about --screenshot=C:/temp/about.png
 ```

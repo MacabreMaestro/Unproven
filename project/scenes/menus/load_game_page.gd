@@ -1,0 +1,155 @@
+extends UiPage
+## Load World: every saved world, most recently played first. Each row has Play and Delete
+## (Delete asks first and moves the save to the system trash where there is one).
+## Hovering or focusing a row shows its map and details in the side panel.
+
+@onready var _list: VBoxContainer = %List
+@onready var _empty: Label = %Empty
+@onready var _info_title: Label = %InfoTitle
+@onready var _info_map: TextureRect = %InfoMap
+@onready var _info_body: Label = %InfoBody
+
+var _rows: Array[Dictionary] = []   # { row: PanelContainer, meta: Dictionary, play: UiButton }
+var _active_slot := ""
+var _thumbnails := {}               # slot -> ImageTexture (loaded on first show)
+
+
+func _ready() -> void:
+	super()
+	(%Back as UiButton).activated.connect(go_back)
+	(%NewWorld as UiButton).activated.connect(Game.open_new_world)
+	refresh()
+
+
+## Rebuilds the list from disk.
+func refresh() -> void:
+	for entry in _rows:
+		(entry.row as Node).queue_free()
+	_rows.clear()
+	var slots := SaveSystem.list_slots()
+	_empty.visible = slots.is_empty()
+	for meta in slots:
+		_add_row(meta)
+	_show_info({} if slots.is_empty() else slots[0])
+
+
+func row_count() -> int:
+	return _rows.size()
+
+
+func play(slot: String) -> void:
+	Game.play_slot(slot)
+
+
+func delete(slot: String) -> void:
+	var err := SaveSystem.delete_slot(slot)
+	if err != OK:
+		push_error("Deleting save '%s' failed: %s" % [slot, error_string(err)])
+	_thumbnails.erase(slot)
+	refresh()
+	if not _rows.is_empty():
+		(_rows[0].play as Control).grab_focus()
+	else:
+		(%NewWorld as Control).grab_focus()
+
+
+func _add_row(meta: Dictionary) -> void:
+	var slot := str(meta.slot)
+	var row := PanelContainer.new()
+	row.theme_type_variation = &"SettingRow"
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 24)
+	row.add_child(box)
+
+	var text := VBoxContainer.new()
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.add_theme_constant_override(&"separation", 2)
+	box.add_child(text)
+	var title := Label.new()
+	title.text = _display_name(meta)
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	text.add_child(title)
+	var details := Label.new()
+	details.theme_type_variation = &"Caption"
+	details.text = "%s  ·  %s  ·  played %s" % [_preset_label(meta), _format_play_time(float(meta.get("play_time", 0.0))),
+		_format_date(int(meta.get("last_played", 0)))]
+	text.add_child(details)
+
+	var play_button := UiButton.new()
+	play_button.text = "Play"
+	play_button.custom_minimum_size = Vector2(160, 0)
+	play_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	play_button.activated.connect(play.bind(slot))
+	box.add_child(play_button)
+	var delete_button := UiButton.new()
+	delete_button.text = "Delete"
+	delete_button.requires_confirmation = true
+	delete_button.confirm_text = "Delete world?"
+	delete_button.custom_minimum_size = Vector2(200, 0)
+	delete_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	delete_button.activated.connect(delete.bind(slot))
+	box.add_child(delete_button)
+
+	_list.add_child(row)
+	_rows.append({"row": row, "meta": meta, "play": play_button})
+	var show := func() -> void: _show_info(meta)
+	for node: Control in [row, play_button, delete_button]:
+		node.mouse_entered.connect(show)
+	play_button.focus_entered.connect(show)
+	delete_button.focus_entered.connect(show)
+
+
+func _show_info(meta: Dictionary) -> void:
+	_active_slot = str(meta.get("slot", ""))
+	for entry in _rows:
+		var on: bool = str(entry.meta.slot) == _active_slot
+		(entry.row as PanelContainer).theme_type_variation = &"SettingRowActive" if on else &"SettingRow"
+	if meta.is_empty():
+		_info_title.text = "No saved worlds"
+		_info_map.visible = false
+		_info_body.text = "Every world you create is saved in its own slot. Press New world to make one."
+		return
+	_info_title.text = _display_name(meta)
+	_info_map.texture = _thumbnail(_active_slot)
+	_info_map.visible = _info_map.texture != null
+	_info_body.text = "\n".join([
+		"Mode: %s" % _preset_label(meta),
+		"World: %s × %s" % [WorldConfig.format_km(float(meta.get("size_km", 0.0))), WorldConfig.format_km(float(meta.get("size_km", 0.0)))],
+		"Day length: %s  (full day %s)" % [WorldConfig.format_duration(float(meta.get("day_minutes", 0.0))),
+			WorldConfig.format_duration(2.0 * float(meta.get("day_minutes", 0.0)))],
+		"Seed: %d" % int(meta.get("seed", 0)),
+		"Created: %s" % _format_date(int(meta.get("created", 0))),
+		"Played: %s" % _format_play_time(float(meta.get("play_time", 0.0))),
+	])
+
+
+func _thumbnail(slot: String) -> Texture2D:
+	if not _thumbnails.has(slot):
+		var image := SaveSystem.load_map_image(slot)
+		_thumbnails[slot] = ImageTexture.create_from_image(image) if image else null
+	return _thumbnails[slot]
+
+
+static func _display_name(meta: Dictionary) -> String:
+	var n := str(meta.get("name", "")).strip_edges()
+	return n if not n.is_empty() else "Untitled world"
+
+
+static func _preset_label(meta: Dictionary) -> String:
+	var preset: Dictionary = WorldConfig.PRESETS.get(str(meta.get("preset", "")), {})
+	return str(preset.get("label", "Unknown mode"))
+
+
+static func _format_play_time(seconds: float) -> String:
+	if seconds < 60.0:
+		return "under a minute"
+	return WorldConfig.format_duration(seconds / 60.0)
+
+
+static func _format_date(unix: int) -> String:
+	if unix <= 0:
+		return "never"
+	var local := unix + int(Time.get_time_zone_from_system().get("bias", 0)) * 60
+	var d := Time.get_datetime_dict_from_unix_time(local)
+	return "%04d-%02d-%02d %02d:%02d" % [d.year, d.month, d.day, d.hour, d.minute]

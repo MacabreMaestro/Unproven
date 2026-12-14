@@ -4,6 +4,7 @@
 
 #include "core/physics/physics_world.h"
 
+#include <cmath>
 #include <vector>
 
 TEST_CASE("a dynamic box falls and comes to rest on the ground") {
@@ -51,11 +52,14 @@ TEST_CASE("1000-box pile settles without bodies escaping the ground") {
 #include "core/worldgen/heightmap.h"
 
 namespace {
+// Gentle, hand-made rolling ground (independent of world generation).
 sw::worldgen::Heightmap flat_test_terrain(sw::physics::PhysicsWorld &world) {
-	sw::worldgen::TerrainSettings settings;
-	settings.sample_count = 64;
-	settings.seed = 3;
-	sw::worldgen::Heightmap map = sw::worldgen::generate_heightmap(settings);
+	sw::worldgen::Heightmap map(64, 1.0f);
+	for (int z = 0; z < 64; ++z) {
+		for (int x = 0; x < 64; ++x) {
+			map.at(x, z) = 2.0f + 0.5f * std::sin(float(x) * 0.2f) * std::cos(float(z) * 0.15f);
+		}
+	}
 	world.create_height_field(map.heights().data(), JPH::uint(map.sample_count()), map.cell_size(),
 			JPH::RVec3(map.origin(), 0, map.origin()));
 	world.optimize_broad_phase();

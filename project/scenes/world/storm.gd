@@ -25,6 +25,8 @@ const PHASE_NAMES := {Phase.CALM: "Calm skies", Phase.WARNING: "Storm approachin
 @export var blocks: BlockStore
 @export var player: Player
 
+## Off in Creative worlds: permanently calm, no wind or lightning.
+var enabled := true
 var phase: Phase = Phase.CALM
 var time_left := 0.0
 var storms_survived := 0
@@ -57,7 +59,7 @@ func _ready() -> void:
 
 
 func phase_name() -> String:
-	return PHASE_NAMES[phase]
+	return PHASE_NAMES[phase] if enabled else "Storms off"
 
 
 func phase_duration() -> float:
@@ -104,7 +106,23 @@ func _enter(new_phase: Phase) -> void:
 	phase_changed.emit(phase)
 
 
+## Turns the storm cycle on or off (off = calm skies for good).
+func set_enabled(on: bool) -> void:
+	enabled = on
+	if not on:
+		phase = Phase.CALM
+		level = 0.0
+		wind_velocity = Vector3.ZERO
+		if player:
+			player.external_push = Vector3.ZERO
+		if lighting:
+			lighting.set_storm_level(0.0)
+		phase_changed.emit(phase)
+
+
 func _physics_process(delta: float) -> void:
+	if not enabled:
+		return
 	_time += delta
 	time_left -= delta
 	if time_left <= 0.0:

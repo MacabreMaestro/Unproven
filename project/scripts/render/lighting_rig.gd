@@ -98,7 +98,7 @@ func _build() -> void:
 		environment.fog_enabled = true
 		environment.fog_aerial_perspective = 0.2
 		environment.fog_sky_affect = 0.55
-		environment.fog_density = 0.014 if preset == Preset.MENU else 0.0016
+		environment.fog_density = 0.014 if preset == Preset.MENU else 0.0007   # world: haze toward the ~2.5 km horizon
 		environment.volumetric_fog_density = 0.012 if preset == Preset.MENU else 0.003
 		environment.volumetric_fog_anisotropy = 0.45
 		environment.volumetric_fog_length = 80.0

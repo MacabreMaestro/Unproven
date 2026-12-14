@@ -13,6 +13,8 @@ const _SaveSystem := preload("res://scripts/game/save_system.gd")
 const SCENE_MAIN_MENU := "res://scenes/menus/main_menu.tscn"
 const SCENE_SETTINGS := "res://scenes/menus/settings_menu.tscn"
 const SCENE_ABOUT := "res://scenes/menus/about_page.tscn"
+const SCENE_NEW_WORLD := "res://scenes/menus/new_world_page.tscn"
+const SCENE_LOAD_GAME := "res://scenes/menus/load_game_page.tscn"
 const SCENE_LOADING := "res://scenes/loading/loading_screen.tscn"
 const SCENE_BENCHMARK := "res://scenes/benchmark/performance_benchmark.tscn"
 const SCENE_WORLD := "res://scenes/world/world.tscn"
@@ -23,7 +25,7 @@ var state: State = State.BOOT
 var loading_target := ""
 
 var _state_after_loading: State = State.IN_GAME
-# What the world scene should start with: { "seed": int, "save": Dictionary ({} = new game) }.
+# What the world scene should open: { "slot": String }. Empty = a throwaway world (dev runs).
 var _session := {}
 var _fade: ColorRect
 var _debug_label: Label
@@ -53,10 +55,6 @@ func set_state(new_state: State) -> void:
 	state_changed.emit(old_state, new_state)
 
 
-func has_world_scene() -> bool:
-	return ResourceLoader.exists(SCENE_WORLD)
-
-
 func is_transitioning() -> bool:
 	return _transitioning
 
@@ -80,32 +78,41 @@ func open_benchmark() -> void:
 	load_with_loading_screen(SCENE_BENCHMARK, State.IN_GAME)
 
 
-## New world. `world_seed` < 0 picks a random one.
-func start_new_game(world_seed: int = -1) -> void:
-	if not has_world_scene():
-		push_error("Missing world scene %s" % SCENE_WORLD)
+func open_new_world() -> void:
+	change_scene(SCENE_NEW_WORLD)
+
+
+func open_load_game() -> void:
+	change_scene(SCENE_LOAD_GAME)
+
+
+## Plays a saved world (a new world is saved before it's played, so this is the only way in).
+func play_slot(slot: String) -> void:
+	if slot.is_empty():
+		push_error("play_slot: no slot given.")
 		return
-	_session = {"seed": world_seed if world_seed >= 0 else randi(), "save": {}}
+	_SaveSystem.touch(slot)
+	_session = {"slot": slot}
 	load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
 
 
-## Loads the save slot. Returns false (and stays put) if there is no readable save.
+## Plays the most recently played world. Returns false (and stays put) if there is none.
 func continue_game() -> bool:
-	var data := _SaveSystem.load_game()
-	if data.is_empty():
+	var slot := _SaveSystem.latest_slot()
+	if slot.is_empty():
 		push_warning("No save to continue.")
 		return false
-	_session = {"seed": int(data.get("seed", 0)), "save": data}
-	load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
+	play_slot(slot)
 	return true
 
 
-func has_save() -> bool:
-	return _SaveSystem.has_save()
+func has_saves() -> bool:
+	return _SaveSystem.has_slots()
 
 
 ## Called once by the world scene; returns the session and clears it.
-## Empty when the world scene was started directly (editor F6): the world then makes a new one.
+## Empty when the world scene was started directly (editor F6, --goto=play): the world then
+## makes a throwaway default world, which is saved to a new slot only if you save it.
 func take_session() -> Dictionary:
 	var session := _session
 	_session = {}
@@ -169,7 +176,7 @@ func toggle_pause() -> void:
 		State.PAUSED:
 			set_state(State.IN_GAME)
 			get_tree().paused = false
-	# A pause-menu overlay scene listens to state_changed (later milestone).
+	# The world's PauseMenu listens to state_changed and shows itself.
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -216,7 +223,7 @@ func _process(_delta: float) -> void:
 
 # --------------------------------------------------------------- dev tools
 
-## `godot --path project -- --screenshot=C:/path/shot.png [--goto=settings|about|benchmark|new_game]`
+## `godot --path project -- --screenshot=C:/path/shot.png [--goto=settings|about|benchmark|new_world|load|play]`
 ## saves a PNG after ~3 s (after navigating, if --goto is given), then quits.
 func _handle_screenshot_arg() -> void:
 	var shot_path := ""
@@ -234,8 +241,10 @@ func _handle_screenshot_arg() -> void:
 			"settings": open_settings()
 			"about": open_about()
 			"benchmark": open_benchmark()
-			"new_game": start_new_game()
-		await get_tree().create_timer(4.0 if goto in ["benchmark", "new_game"] else 1.0).timeout
+			"new_world": open_new_world()
+			"load": open_load_game()
+			"play": load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
+		await get_tree().create_timer(4.0 if goto in ["benchmark", "play"] else 1.0).timeout
 	await get_tree().create_timer(3.0).timeout
 	await RenderingServer.frame_post_draw
 	var err := get_viewport().get_texture().get_image().save_png(shot_path)
