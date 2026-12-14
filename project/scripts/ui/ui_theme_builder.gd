@@ -153,8 +153,6 @@ static func _buttons(t: Theme, p: UiPalette, bold: Font) -> void:
 	t.set_color(&"font_pressed_color", &"Button", p.highlight)
 	t.set_color(&"font_hover_pressed_color", &"Button", p.highlight)
 	t.set_color(&"font_disabled_color", &"Button", p.text_disabled)
-	t.set_color(&"font_outline_color", &"Button", p.danger_outline)
-	t.set_constant(&"outline_size", &"Button", 0)
 	t.set_constant(&"h_separation", &"Button", 12)
 
 	t.set_type_variation(&"DangerButton", &"Button")
@@ -184,28 +182,44 @@ static func _tabs(t: Theme, p: UiPalette, bold: Font) -> void:
 
 
 static func _inputs(t: Theme, p: UiPalette) -> void:
-	# CheckBox / CheckButton: no button frame, just text + icon, accent on hover.
+	# CheckBox / CheckButton: framed exactly like buttons, so every selectable item looks selectable.
+	var m := Vector4(20, 8, 16, 8)
 	for type: StringName in [&"CheckBox", &"CheckButton"]:
-		var empty := StyleBoxEmpty.new()
-		empty.content_margin_left = 4
-		empty.content_margin_right = 4
-		t.set_stylebox(&"normal", type, empty)
-		t.set_stylebox(&"pressed", type, empty)
-		t.set_stylebox(&"hover", type, _box(Color(p.accent, 0.08), Color.TRANSPARENT, Vector4i.ZERO, 3, Vector4(4, 2, 4, 2)))
-		t.set_stylebox(&"hover_pressed", type, _box(Color(p.accent, 0.08), Color.TRANSPARENT, Vector4i.ZERO, 3, Vector4(4, 2, 4, 2)))
-		t.set_stylebox(&"disabled", type, empty)
+		t.set_stylebox(&"normal", type, _box(p.surface, p.border, Vector4i(2, 0, 0, 0), 3, m))
+		t.set_stylebox(&"pressed", type, _box(p.surface, p.highlight, Vector4i(2, 0, 0, 0), 3, m))
+		t.set_stylebox(&"hover", type, _box(p.surface_hover, p.accent, Vector4i(5, 0, 0, 0), 3, m))
+		t.set_stylebox(&"hover_pressed", type, _box(p.surface_hover, p.highlight, Vector4i(5, 0, 0, 0), 3, m))
+		t.set_stylebox(&"disabled", type, _box(p.surface.darkened(0.25), Color(p.border, 0.25), Vector4i(2, 0, 0, 0), 3, m))
 		t.set_stylebox(&"focus", type, _focus_ring(p, 3))
 		t.set_font_size(&"font_size", type, p.font(SIZE_BODY))
-		t.set_color(&"font_color", type, p.text)
+		t.set_color(&"font_color", type, p.text_muted)
 		t.set_color(&"font_hover_color", type, Color.WHITE)
 		t.set_color(&"font_pressed_color", type, p.text)
 		t.set_color(&"font_hover_pressed_color", type, Color.WHITE)
 		t.set_color(&"font_focus_color", type, Color.WHITE)
+		t.set_color(&"font_disabled_color", type, p.text_disabled)
+
+	# Framed field for controls that aren't buttons (sliders): same look as a button,
+	# "Active" while hovered or focused.
+	t.set_type_variation(&"FieldFrame", &"PanelContainer")
+	t.set_stylebox(&"panel", &"FieldFrame", _box(p.surface, p.border, Vector4i(2, 0, 0, 0), 3, Vector4(20, 6, 16, 6)))
+	t.set_type_variation(&"FieldFrameActive", &"PanelContainer")
+	t.set_stylebox(&"panel", &"FieldFrameActive", _box(p.surface_hover, p.accent, Vector4i(5, 0, 0, 0), 3, Vector4(17, 6, 16, 6)))
+
+	# A settings row (label + control): transparent, faint tint while hovered/focused.
+	t.set_type_variation(&"SettingRow", &"PanelContainer")
+	t.set_stylebox(&"panel", &"SettingRow", _box(Color.TRANSPARENT, Color.TRANSPARENT, Vector4i.ZERO, 4, Vector4(14, 4, 6, 4)))
+	t.set_type_variation(&"SettingRowActive", &"PanelContainer")
+	t.set_stylebox(&"panel", &"SettingRowActive", _box(Color(p.accent, 0.07), Color.TRANSPARENT, Vector4i.ZERO, 4, Vector4(14, 4, 6, 4)))
 
 	t.set_stylebox(&"slider", &"HSlider", _box(Color(p.border, 0.5), Color.TRANSPARENT, Vector4i.ZERO, 3, Vector4(0, 3, 0, 3)))
 	t.set_stylebox(&"grabber_area", &"HSlider", _box(p.accent, Color.TRANSPARENT, Vector4i.ZERO, 3, Vector4(0, 3, 0, 3)))
 	t.set_stylebox(&"grabber_area_highlight", &"HSlider", _box(p.highlight, Color.TRANSPARENT, Vector4i.ZERO, 3, Vector4(0, 3, 0, 3)))
 	t.set_stylebox(&"focus", &"HSlider", _focus_ring(p, 3))
+
+	t.set_stylebox(&"background", &"ProgressBar", _box(Color(p.surface_strong, 0.9), p.border, Vector4i(1, 1, 1, 1), 3, Vector4.ZERO))
+	t.set_stylebox(&"fill", &"ProgressBar", _box(p.accent, Color.TRANSPARENT, Vector4i.ZERO, 3, Vector4.ZERO))
+	t.set_color(&"font_color", &"ProgressBar", p.text)
 
 	t.set_stylebox(&"normal", &"OptionButton", _box(p.surface, p.border, Vector4i(2, 0, 0, 0), 3, Vector4(20, 8, 20, 8)))
 	t.set_stylebox(&"hover", &"OptionButton", _box(p.surface_hover, p.accent, Vector4i(4, 0, 0, 0), 3, Vector4(20, 8, 20, 8)))

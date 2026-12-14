@@ -14,10 +14,14 @@ const UI_SCALES: Array[float] = [0.85, 1.0, 1.15, 1.3]
 
 const DEFAULTS := {
 	"display": {"fullscreen": false, "vsync": true, "max_fps": 0},
-	"graphics": {"quality": "high"},
+	"graphics": {"quality": "ultra"},
 	"audio": {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 1.0},   # keys = audio bus names
 	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false},
+	# Read directly by gameplay code (player, storm); live changes arrive through `changed`.
+	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0, "storm_intensity": "normal"},
 }
+const STORM_INTENSITIES: Array[String] = ["calm", "normal", "severe"]
+const MAX_FPS_CHOICES: Array[int] = [0, 30, 60, 120, 144, 240]
 
 var _cfg := ConfigFile.new()
 ## `-- --default-settings`: ignore user://settings.cfg and never write it (screenshots, tests).
@@ -113,9 +117,31 @@ func _apply_render_quality(quality: String) -> void:
 		RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH]
 	RenderingServer.environment_set_ssao_quality(ssao_quality[tier], tier < 2, 0.5, 2, 50.0, 300.0)
 
+	var ssil_quality: Array[RenderingServer.EnvironmentSSILQuality] = [
+		RenderingServer.ENV_SSIL_QUALITY_VERY_LOW, RenderingServer.ENV_SSIL_QUALITY_LOW,
+		RenderingServer.ENV_SSIL_QUALITY_MEDIUM, RenderingServer.ENV_SSIL_QUALITY_HIGH]
+	RenderingServer.environment_set_ssil_quality(ssil_quality[tier], tier < 2, 0.5, 4, 50.0, 300.0)
+	RenderingServer.environment_glow_set_use_bicubic_upscale(tier >= 2)
+	RenderingServer.environment_set_volumetric_fog_volume_size([64, 64, 96, 128][tier], [32, 64, 96, 128][tier])
+	RenderingServer.environment_set_volumetric_fog_filter_active(tier >= 1)
+	RenderingServer.environment_set_sdfgi_ray_count(
+		RenderingServer.ENV_SDFGI_RAY_COUNT_64 if tier >= 3 else RenderingServer.ENV_SDFGI_RAY_COUNT_32)
+	RenderingServer.sub_surface_scattering_set_quality(
+		RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_HIGH if tier >= 3 else RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_LOW)
+	RenderingServer.screen_space_roughness_limiter_set_active(true, 0.25, 0.18)
+
 	var viewport := get_viewport()
 	var msaa: Array[Viewport.MSAA] = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X]
 	viewport.msaa_3d = msaa[tier]
-	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if tier == 0 else Viewport.SCREEN_SPACE_AA_DISABLED
+	viewport.screen_space_aa = _screen_space_aa(tier)
 	viewport.use_debanding = tier >= 1
 	viewport.mesh_lod_threshold = [4.0, 2.0, 1.0, 0.5][tier]
+
+
+## FXAA on Low; SMAA (sharper, Godot 4.5+) on High/Ultra when the engine has it.
+static func _screen_space_aa(tier: int) -> Viewport.ScreenSpaceAA:
+	if tier == 0:
+		return Viewport.SCREEN_SPACE_AA_FXAA
+	if tier >= 2 and ClassDB.class_has_integer_constant(&"Viewport", &"SCREEN_SPACE_AA_SMAA"):
+		return ClassDB.class_get_integer_constant(&"Viewport", &"SCREEN_SPACE_AA_SMAA") as Viewport.ScreenSpaceAA
+	return Viewport.SCREEN_SPACE_AA_DISABLED

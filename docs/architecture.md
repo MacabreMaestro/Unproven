@@ -14,33 +14,48 @@
 * Anything that must collide with structures (player, vehicles, projectiles) lives in our Jolt world, not Godot's.
 
 ## Roadmap → folders
-| Project | Core (`src/core/…`) | Glue (`src/gdext/…`) | Godot (`project/…`) |
-|---|---|---|---|
-| Generative world | `worldgen/` noise, chunks, heightfields | `SWWorldStreamer`, `SWWorldChunk` | `scenes/world/world.tscn`, world-settings menu |
-| Player | `physics/` CharacterVirtual wrapper | `SWPlayerBody` | input map, camera rig |
-| Basic editor | `building/` placement, snapping, undo, blueprints | `SWBuildTool` | build UI, `addons/` |
-| Basic physics | `building/` structure graph, constraints, stress/breakage | `SWStructure`, `SWPartDefinition` (Resource) | part catalog, `data/*.tres` |
+| Project | Done (v0.2) | Next |
+|---|---|---|
+| Generative world | `worldgen/heightmap` (value-noise hills, ridged mountains, central plateau), `worldgen/terrain_mesh` → `SWTerrain`; Jolt height field | chunks / streaming, biomes, world-settings menu |
+| Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `SWPhysicsWorld`; `scenes/world/player.gd` | crouch, swimming, rebinding |
+| Basic editor | `scenes/world/build_tool.gd` (face snapping, ground grid, rotation, overlap checks), `block_store.gd` | move placement into `src/core/building/`, undo, blueprints, more shapes |
+| Basic physics | Jolt dynamic blocks with per-material density/friction/restitution, wind drag (`apply_wind`), impulses | `building/` structure graph, joints between blocks, stress/breakage |
 
 ## Scene flow
-`boot.tscn` → `main_menu.tscn` → Settings / About (fade) · Performance Benchmark (fade → `loading_screen` → benchmark) → later New/Load → `loading_screen` → `world.tscn`.
+`boot.tscn` → `main_menu.tscn` → Settings / About (fade) · Performance Benchmark (fade → `loading_screen` → benchmark) · New Game / Continue (`Game.start_new_game()` / `continue_game()` store a session → `loading_screen` → `world.tscn`, which reads it with `Game.take_session()`). In game, Esc → pause menu; its Settings opens the normal settings page as an **overlay** (`UiPage.overlay`), so nothing is reloaded.
 All navigation goes through `Game` (`change_scene()` = fade + double-transition guard; `load_with_loading_screen()` = threaded load behind the spinner).
 
 ## UI system
 * **Palette** (`scripts/ui/ui_palette.gd`): every UI colour. Presets `storm` (default), `ember`, `high_contrast`. Switch with `UI.set_palette(...)` or the Accessibility tab.
 * **Theme** (`scripts/ui/ui_theme_builder.gd`): builds the whole Theme from the palette at runtime (`UI` autoload sets it on the root window). `assets/ui/generated_theme.tres` is only an editor-preview snapshot (`tools/regenerate_theme.ps1`).
 * **Scaling**: base resolution 1920×1080, stretch `canvas_items` / `expand`; all sizes are authored in 1080p units. Interface scale (85–130 %) is a setting.
-* **Focus**: `UI` autoload handles Tab / Shift+Tab across all visible, enabled controls of the current scene in reading order (top-left → bottom-right), never auto-focuses, and drops focus after mouse clicks so only hover highlights for mouse users. `UI.push_focus_scope(node)` restricts Tab to a dialog.
-* **Components** (`scripts/ui/components/`): `UiButton` (connect `activated`; `requires_confirmation` → red "Are you sure?"), `UiTitleBlock` (auto-fitting two-tone title), `UiTextBlock`, `UiBackground`, `UiPage` (Esc → back).
+* **Focus**: `UI` autoload handles Tab / Shift+Tab across all visible, enabled controls of the current scene in reading order (top-left → bottom-right), never auto-focuses, and drops focus once a mouse click is *released* (dropping it on press cancels the click: Godot's BaseButton aborts a press when it loses focus) so only hover highlights for mouse users. `UI.push_focus_scope(node)` restricts Tab to a dialog.
+* **Settings page**: edits are staged in a draft; **Apply** (greyed out until something changes) commits them, **Close** asks before discarding unapplied changes, **Reset to defaults** (confirm) stages the recommended defaults. Hovering or tabbing onto a setting shows its description in the side panel.
+* **Components** (`scripts/ui/components/`): `UiButton` (connect `activated`; `requires_confirmation` → red "Are you sure?"; `trigger()` = click from code), `UiTitleBlock` (auto-fitting two-tone title), `UiTextBlock`, `UiBackground`, `UiPage` (Esc → back; `overlay` mode for pages opened over the game).
 
 ## Rendering
-`LightingRig` (`scripts/render/lighting_rig.gd`) is dropped into every 3D scene with a preset (MENU / LOADING / OUTDOOR): AgX tonemapping, sky and fog derived from the palette, soft PCSS sun shadows (`light_angular_distance`), 4 blended cascades, cool fill light, optional lightning. Graphics quality (Low / Medium / High / Ultra) scales shadow atlas and filter quality, SSAO / SSIL, volumetric fog, SDFGI (Ultra, outdoor), MSAA / FXAA and mesh LOD (`Settings._apply_render_quality()` + `LightingRig.apply_quality()`).
+`LightingRig` (`scripts/render/lighting_rig.gd`) is dropped into every 3D scene with a preset (MENU / LOADING / OUTDOOR): AgX tonemapping, procedural sky (palette-derived in the menu, natural daylight outdoors), depth + volumetric fog with sun shafts, soft PCSS sun shadows, 4 blended cascades, cool fill light, glare (soft-light glow), screen-space reflections, lightning (`flash()`), and weather (`set_storm_level(0..1)` darkens sun and sky and thickens fog). Graphics quality (Low / Medium / High / Ultra, default Ultra) scales shadows, SSAO / SSIL / SSR, volumetric fog, SDFGI (Ultra, outdoor), MSAA + FXAA/SMAA and mesh LOD (`Settings._apply_render_quality()` + `LightingRig.apply_quality()`).
+Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): block materials, refractive glass, the terrain shader (grass / sand / rock by slope and height, darkens when wet) and the water shader (screen-space refraction, depth absorption, Fresnel, wind-driven ripples) in `assets/shaders/`.
 
-## What exists today (v0.1.1)
+## Game world (`scenes/world/`)
+| Node / script | Role |
+|---|---|
+| `world.gd` | Builds terrain + water from the seed, spawns, wires systems, save/load (`collect_save_data()` / `restore()`), `--smoke-test` |
+| `SWPhysicsWorld` | The Jolt world: terrain height field, blocks, player character; steps after game logic (priority 100) |
+| `player.gd` | First-person controller over the C++ character; camera interpolated between physics ticks |
+| `block_store.gd` | Every placed block: Jolt body + one MultiMesh per material; serialize / deserialize |
+| `build_tool.gd` | Aim → snap → ghost preview → place / remove; hotbar selection |
+| `storm.gd` | Calm → warning → storm cycle, wind (C++ drag on all bodies), lightning strikes, survived count |
+| `weather_effects.gd` | Rain particles (stop on roofs), bolts, wet terrain, choppy water |
+| `hud.gd`, `pause_menu.gd` | HUD (storm panel, hotbar, toasts) and the pause overlay |
+| `scripts/game/` | `BlockCatalog` (material data), `SaveSystem` (versioned JSON, atomic writes) |
+
+## What exists today (v0.2.0)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |
-| `Settings` autoload | `project/autoload/settings.gd` | `user://settings.cfg` load/save/apply (display, graphics quality, audio buses, palette, UI scale, debug overlay). `--default-settings` = ephemeral |
-| `Game` autoload | `project/autoload/game.gd` | State machine, fades, loading-screen flow, pause (Esc), F3 overlay, `--screenshot=` / `--goto=` dev flags |
+| `Settings` autoload | `project/autoload/settings.gd` | `user://settings.cfg` load/save/apply (display, frame-rate limit, graphics quality, audio buses, gameplay, palette, UI scale, debug overlay). `--default-settings` = ephemeral |
+| `Game` autoload | `project/autoload/game.gd` | State machine, fades, loading-screen flow, new game / continue sessions, pause (Esc), F3 overlay, `--screenshot=` / `--goto=` dev flags |
 | `GameInfo` | `project/scripts/core/game_info.gd` | Title, tagline, studio, versions (game, core, Jolt, Godot) |
 | `InputActions` | `project/scripts/core/input_actions.gd` | Default bindings |
 | UI template | `project/scripts/ui/` | Palette, theme builder, components (see UI system) |
@@ -49,10 +64,12 @@ All navigation goes through `Game` (`change_scene()` = fade + double-transition 
 | Menus | `project/scenes/menus/` | Main menu, Settings (General, Audio, Graphics, Controls, Gameplay, Accessibility), About |
 | Loading screen | `project/scenes/loading/` | Threaded load, spinning sphere, minimum display time |
 | Performance Benchmark | `project/scenes/benchmark/` | 1000 Jolt cubes, MultiMesh rendering synced by C++ (`sync_multimesh`), HUD, `--smoke-test` |
-| UI self test | `project/scenes/tests/ui_self_test.*` | Headless checks of focus order, Tab/Enter, confirm buttons, palette swap |
+| UI self test | `project/scenes/tests/ui_self_test.*` | Headless checks of focus order, Tab/Enter, mouse clicks, confirm buttons, palette swap, settings draft / Apply / Reset |
+| Game world | `project/scenes/world/` | See "Game world" above; world smoke test walks, builds, storms, saves/reloads, pauses |
+| `SWTerrain` (C++ resource) | `src/gdext/resources/sw_terrain.*` | Seeded heightmap generation, height queries, terrain ArrayMesh |
 | `SWInfo` (C++ singleton) | `src/gdext/singletons/sw_info.*` | Core/Jolt version, build type, precision |
-| `SWPhysicsWorld` (C++ node) | `src/gdext/nodes/sw_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, step timing / active bodies |
-| CI | `.github/workflows/ci.yml` | Windows build + unit tests + headless benchmark + UI self test on push/PR |
+| `SWPhysicsWorld` (C++ node) | `src/gdext/nodes/sw_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, blocks with materials, terrain, raycasts, wind, impulses, characters |
+| CI | `.github/workflows/ci.yml` | Windows build + unit tests + headless benchmark, UI and world tests on push/PR |
 
 See `docs/EXTENDING.md` for step-by-step recipes.
 

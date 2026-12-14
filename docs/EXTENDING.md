@@ -31,17 +31,26 @@ Make a C++ `Resource` subclass (`SWPartDefinition`, for example) with bound prop
 Add it to `scripts/core/input_actions.gd` (`KEYS` or `MOUSE_BUTTONS`). Use `event.is_action_pressed(&"name")`. Defaults are registered at startup, and a future rebinding screen can save overrides through `Settings`.
 
 ## Add a user setting
-Add a default to `Settings.DEFAULTS[section][key]` and handle it in `Settings._apply()`. Read it with `Settings.get_value()` and change it with `Settings.set_value()` (applies and saves). Add a control for it in `scenes/menus/settings_menu.gd` with `_add_toggle` / `_add_slider` / `_add_choice` (one line each).
+Add a default to `Settings.DEFAULTS[section][key]` and handle it in `Settings._apply()` (or listen to `Settings.changed` where it's used, as the player does for FOV). Read it with `Settings.get_value()` and change it with `Settings.set_value()` (applies and saves). Add a control for it in `scenes/menus/settings_menu.gd` with `_add_toggle` / `_add_slider` / `_add_choice`, giving a short title + description (shown in the side panel on hover/focus). The page stages changes until Apply; Reset uses `DEFAULTS`, so the default *is* the recommended value.
 
 ## Build UI
-* Buttons: attach `scripts/ui/components/ui_button.gd` (or `UiButton.new()`), connect **`activated`** (not `pressed`). Set `requires_confirmation = true` for anything destructive: first press shows a red, white-outlined "Are you sure?", the second confirms, it reverts after 3 s.
+* Buttons: attach `scripts/ui/components/ui_button.gd` (or `UiButton.new()`), connect **`activated`** (not `pressed`). Set `requires_confirmation = true` for anything destructive: first press shows a red "Are you sure?" (or `confirm_text`), the second confirms, it reverts after 3 s.
 * Titles / text: `UiTitleBlock` (big two-tone title, auto-fits its width), `UiTextBlock` (heading + body), labels with `theme_type_variation` `Heading`, `Body`, `Caption`, `Tagline`.
-* Full-screen pages: extend `UiPage` (Esc → back), add a `UiBackground`.
+* Full-screen pages: extend `UiPage` (Esc → back), add a `UiBackground`. To show a page over the running game, instance it with `overlay = true` and listen to `closed`.
 * Keyboard: nothing to do. Every visible, enabled control with `focus_mode = ALL` joins Tab order automatically, sorted top-left → bottom-right. Never call `grab_focus()` on open. For a modal, `UI.push_focus_scope(dialog)` / `UI.pop_focus_scope(dialog)`.
 * Sizes are in 1920×1080 units; the window scales them.
 
 ## Change the colour scheme
 Edit the defaults in `scripts/ui/ui_palette.gd` (that is the `storm` scheme), or add a preset: a `static func my_scheme() -> UiPalette`, plus an entry in `PRESETS`, `from_name()` and `settings_menu.gd` → `PALETTE_LABELS`. At runtime: `UI.set_palette(UiPalette.ember())`. Widget styling (borders, margins, sizes) lives in `scripts/ui/ui_theme_builder.gd`. Afterwards run `tools\regenerate_theme.ps1` so the editor preview matches.
+
+## Add a block material
+Add an entry to `BlockCatalog.TYPES` (`scripts/game/block_catalog.gd`: density kg/m³, friction, restitution, colour, description) and a material of the same id in `MaterialLibrary`. The hotbar, saves and physics pick it up; add a `hotbar_N` action in `input_actions.gd` for a number key.
+
+## Add a world system
+Add a node to `scenes/world/world.tscn` with exported references to what it needs (`physics_world`, `blocks`, `player`...). If it has state worth keeping, add a `serialize()` / `deserialize()` pair and call them from `world.gd` `collect_save_data()` / `restore()`. For a format change, bump `SaveSystem.FORMAT_VERSION` and upgrade old data in `SaveSystem._migrate()`. Extend the `--smoke-test` in `world.gd` with a check.
+
+## Tune the storm
+`Storm.PROFILES` (`scenes/world/storm.gd`) holds phase durations, wind speed, gustiness, the drag multiplier and lightning interval per intensity setting. Visual response lives in `LightingRig._apply_storm()` and `WeatherEffects`.
 
 ## Light a 3D scene
 Add a `Node3D` with `scripts/render/lighting_rig.gd`, pick a preset (MENU / LOADING / OUTDOOR), set the sun angle. Don't add your own WorldEnvironment or sun: the rig follows the quality setting and palette.

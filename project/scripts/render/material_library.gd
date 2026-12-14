@@ -1,0 +1,122 @@
+class_name MaterialLibrary
+extends RefCounted
+## Shared materials, created once and cached (same Material = fewer GPU state changes).
+## Everything is procedural (noise textures), so the game needs no texture assets yet.
+##   MaterialLibrary.get_material(&"timber")   blocks: timber, stone, steel, glass
+##   MaterialLibrary.terrain() / water() / ghost(valid); get_material(&"rain") / (&"lightning")
+
+const TERRAIN_SHADER := preload("res://assets/shaders/terrain.gdshader")
+const WATER_SHADER := preload("res://assets/shaders/water.gdshader")
+const GLASS_SHADER := preload("res://assets/shaders/glass.gdshader")
+
+static var _cache := {}
+
+
+static func get_material(material_name: StringName) -> Material:
+	if not _cache.has(material_name):
+		_cache[material_name] = _create(material_name)
+	return _cache[material_name]
+
+
+static func terrain() -> ShaderMaterial:
+	return get_material(&"terrain") as ShaderMaterial
+
+
+static func water() -> ShaderMaterial:
+	return get_material(&"water") as ShaderMaterial
+
+
+static func ghost(valid: bool) -> Material:
+	return get_material(&"ghost_valid" if valid else &"ghost_invalid")
+
+
+static func _noise_texture(frequency: float, seamless := true, as_normal := false,
+		stretch := Vector2.ONE) -> NoiseTexture2D:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = frequency
+	noise.fractal_octaves = 4
+	var texture := NoiseTexture2D.new()
+	texture.width = int(512 * stretch.x)
+	texture.height = int(512 * stretch.y)
+	texture.seamless = seamless
+	texture.as_normal_map = as_normal
+	texture.bump_strength = 6.0
+	texture.generate_mipmaps = true
+	texture.noise = noise
+	return texture
+
+
+static func _create(material_name: StringName) -> Material:
+	match material_name:
+		&"terrain":
+			var m := ShaderMaterial.new()
+			m.shader = TERRAIN_SHADER
+			m.set_shader_parameter(&"detail_noise", _noise_texture(0.012))
+			return m
+		&"water":
+			var m := ShaderMaterial.new()
+			m.shader = WATER_SHADER
+			m.set_shader_parameter(&"ripple_normal", _noise_texture(0.02, true, true))
+			return m
+		&"timber":
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(0.62, 0.45, 0.28)
+			m.albedo_texture = _noise_texture(0.03, true, false, Vector2(0.25, 1.0))   # stretched = grain
+			m.roughness = 0.72
+			m.normal_enabled = true
+			m.normal_texture = _noise_texture(0.05, true, true, Vector2(0.25, 1.0))
+			m.normal_scale = 0.35
+			return m
+		&"stone":
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(0.58, 0.57, 0.55)
+			m.albedo_texture = _noise_texture(0.04)
+			m.roughness = 0.9
+			m.normal_enabled = true
+			m.normal_texture = _noise_texture(0.06, true, true)
+			m.normal_scale = 0.8
+			return m
+		&"steel":
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(0.56, 0.6, 0.66)
+			m.metallic = 1.0
+			m.roughness = 0.32
+			m.roughness_texture = _noise_texture(0.08)
+			m.anisotropy_enabled = true
+			m.anisotropy = 0.4
+			return m
+		&"glass":
+			# Real screen-space refraction (see glass.gdshader): what's behind is bent by the block.
+			var m := ShaderMaterial.new()
+			m.shader = GLASS_SHADER
+			m.set_shader_parameter(&"waviness", _noise_texture(0.02, true, true))
+			return m
+		&"ghost_valid", &"ghost_invalid":
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			var color := Color(0.45, 0.95, 0.6, 0.32) if material_name == &"ghost_valid" else Color(1.0, 0.3, 0.3, 0.32)
+			m.albedo_color = color
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			m.no_depth_test = false
+			return m
+		&"rain":
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_color = Color(0.7, 0.76, 0.84, 0.16)
+			m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+			m.billboard_keep_scale = true
+			return m
+		&"lightning":
+			# Shaded + strong emission (unshaded output is capped at 1.0 and wouldn't glare).
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color.BLACK
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.emission_enabled = true
+			m.emission = Color(0.8, 0.88, 1.0)
+			m.emission_energy_multiplier = 12.0
+			return m
+	push_error("MaterialLibrary: unknown material '%s'" % material_name)
+	return StandardMaterial3D.new()

@@ -1,0 +1,50 @@
+#pragma once
+// Player movement: a Jolt CharacterVirtual (capsule) that walks on terrain and structures,
+// climbs small steps, sticks to slopes, jumps and pushes dynamic blocks around.
+// Game code sets the desired horizontal velocity and a jump request each tick; update() does
+// the rest. Lives alongside (not inside) the PhysicsSystem, so PhysicsWorld drives it.
+#include <Jolt/Jolt.h>
+
+#include <Jolt/Physics/Character/CharacterVirtual.h>
+
+namespace sw::physics {
+
+class PhysicsWorld;
+
+struct CharacterSettings {
+	float radius = 0.35f;
+	float height = 1.8f;           // total, feet to top of head
+	float mass = 80.0f;            // kg; how hard the player shoves blocks
+	float max_push_force = 400.0f; // N
+	float max_slope_degrees = 50.0f;
+	float jump_speed = 5.2f;       // m/s
+	float air_control = 0.25f;     // 0 = no steering in the air, 1 = full
+	float step_height = 0.45f;     // stairs / small ledges climbed automatically
+};
+
+class CharacterController {
+public:
+	CharacterController(PhysicsWorld &world, JPH::RVec3Arg feet_position, const CharacterSettings &settings = {});
+	~CharacterController();
+	CharacterController(const CharacterController &) = delete;
+	CharacterController &operator=(const CharacterController &) = delete;
+
+	// Desired horizontal velocity (y ignored) and a one-shot jump request for the next update.
+	void set_input(JPH::Vec3Arg horizontal_velocity, bool jump);
+	void update(float dt);
+
+	JPH::RVec3 get_feet_position() const;
+	void set_feet_position(JPH::RVec3Arg position); // teleport, clears velocity
+	JPH::Vec3 get_velocity() const;
+	bool is_on_ground() const;
+	const CharacterSettings &settings() const { return m_settings; }
+
+private:
+	PhysicsWorld &m_world;
+	CharacterSettings m_settings;
+	JPH::Ref<JPH::CharacterVirtual> m_character;
+	JPH::Vec3 m_desired = JPH::Vec3::sZero();
+	bool m_jump_requested = false;
+};
+
+} // namespace sw::physics

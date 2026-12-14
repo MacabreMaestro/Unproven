@@ -31,7 +31,7 @@ TEST_CASE("1000-box pile settles without bodies escaping the ground") {
 			for (int x = 0; x < 10; ++x) {
 				const JPH::Quat rot = JPH::Quat::sRotation(JPH::Vec3(0.3f, 1.0f, 0.2f).Normalized(), 0.37f * (x + y + z));
 				ids.push_back(world.create_dynamic_box(
-						JPH::RVec3(x * 1.3 - 6.0, 2.0 + y * 1.4, z * 1.3 - 6.0), JPH::Vec3(0.5f, 0.5f, 0.5f), rot));
+						JPH::RVec3(x * 1.3f - 6.0f, 2.0f + y * 1.4f, z * 1.3f - 6.0f), JPH::Vec3(0.5f, 0.5f, 0.5f), rot));
 			}
 		}
 	}
@@ -45,4 +45,106 @@ TEST_CASE("1000-box pile settles without bodies escaping the ground") {
 		REQUIRE((double)world.get_position(id).GetY() > -0.1); // nothing tunneled through the ground
 	}
 	CHECK(world.get_last_step_ms() >= 0.0);
+}
+
+#include "core/physics/character_controller.h"
+#include "core/worldgen/heightmap.h"
+
+namespace {
+sw::worldgen::Heightmap flat_test_terrain(sw::physics::PhysicsWorld &world) {
+	sw::worldgen::TerrainSettings settings;
+	settings.sample_count = 64;
+	settings.seed = 3;
+	sw::worldgen::Heightmap map = sw::worldgen::generate_heightmap(settings);
+	world.create_height_field(map.heights().data(), JPH::uint(map.sample_count()), map.cell_size(),
+			JPH::RVec3(map.origin(), 0, map.origin()));
+	world.optimize_broad_phase();
+	return map;
+}
+} // namespace
+
+TEST_CASE("height field: boxes land on the terrain surface, rays hit it") {
+	sw::physics::PhysicsWorld world;
+	const sw::worldgen::Heightmap map = flat_test_terrain(world);
+	REQUIRE(world.get_body_count() == 1);
+
+	const sw::physics::RayHit hit = world.cast_ray(JPH::RVec3(0, 50, 0), JPH::Vec3(0, -1, 0), 100.0f);
+	REQUIRE(hit.hit);
+	CHECK(double(hit.position.GetY()) == doctest::Approx(map.sample(0, 0)).epsilon(0.01));
+	CHECK(hit.normal.GetY() > 0.9f);
+	CHECK_FALSE(world.cast_ray(JPH::RVec3(0, 50, 0), JPH::Vec3(0, 1, 0), 100.0f).hit);
+
+	const JPH::BodyID box = world.create_dynamic_box(JPH::RVec3(1, 6, 1), JPH::Vec3(0.5f, 0.5f, 0.5f),
+			JPH::Quat::sIdentity(), sw::physics::BodyMaterial{ 600.0f, 0.7f, 0.0f });
+	for (int i = 0; i < 180; ++i) {
+		world.step(1.0f / 60.0f);
+	}
+	CHECK(double(world.get_position(box).GetY()) == doctest::Approx(map.sample(1, 1) + 0.5).epsilon(0.05));
+
+	// The ray now hits the box first; ignoring it reaches the ground again.
+	const sw::physics::RayHit on_box = world.cast_ray(JPH::RVec3(1, 50, 1), JPH::Vec3(0, -1, 0), 100.0f);
+	CHECK(on_box.body == box);
+	CHECK(world.cast_ray(JPH::RVec3(1, 50, 1), JPH::Vec3(0, -1, 0), 100.0f, box).body != box);
+
+	world.remove_body(box);
+	CHECK_FALSE(world.is_valid(box));
+	world.remove_body(box); // removing twice is harmless
+	CHECK(world.get_body_count() == 1);
+}
+
+TEST_CASE("wind pushes light, exposed blocks more than heavy ones") {
+	sw::physics::PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(100, 1, 100));
+	const JPH::BodyID wood = world.create_dynamic_box(JPH::RVec3(-5, 0.5, 0), JPH::Vec3(0.5f, 0.5f, 0.5f),
+			JPH::Quat::sIdentity(), sw::physics::BodyMaterial{ 150.0f, 0.3f, 0.0f });
+	const JPH::BodyID stone = world.create_dynamic_box(JPH::RVec3(5, 0.5, 0), JPH::Vec3(0.5f, 0.5f, 0.5f),
+			JPH::Quat::sIdentity(), sw::physics::BodyMaterial{ 2600.0f, 0.3f, 0.0f });
+	for (int i = 0; i < 30; ++i) {
+		world.step(1.0f / 60.0f);
+	}
+	const double wood_x0 = world.get_position(wood).GetX();
+	const double stone_x0 = world.get_position(stone).GetX();
+	for (int i = 0; i < 120; ++i) {
+		world.apply_wind(JPH::Vec3(35, 0, 0), 0.0f, 4.0f); // storm gust, gameplay-amplified
+		world.step(1.0f / 60.0f);
+	}
+	const double wood_moved = world.get_position(wood).GetX() - wood_x0;
+	const double stone_moved = world.get_position(stone).GetX() - stone_x0;
+	CHECK(wood_moved > 0.5);
+	CHECK(stone_moved < 0.05); // heavy stone holds its ground
+	world.apply_wind(JPH::Vec3::sZero()); // no wind = no-op
+
+	const double stone_y = world.get_position(stone).GetY();
+	world.apply_impulse(stone, JPH::Vec3(0, 2600.0f * 6.0f, 0)); // 6 m/s upward kick
+	world.step(1.0f / 60.0f);
+	CHECK(double(world.get_position(stone).GetY()) > stone_y + 0.05);
+}
+
+TEST_CASE("character walks, lands, jumps and stays on the terrain") {
+	sw::physics::PhysicsWorld world;
+	const sw::worldgen::Heightmap map = flat_test_terrain(world);
+	sw::physics::CharacterController player(world, JPH::RVec3(0, map.sample(0, 0) + 2.0f, 0));
+
+	auto tick = [&](int frames, JPH::Vec3 input, bool jump) {
+		for (int i = 0; i < frames; ++i) {
+			player.set_input(input, jump && i == 0);
+			player.update(1.0f / 60.0f);
+			world.step(1.0f / 60.0f);
+		}
+	};
+	tick(90, JPH::Vec3::sZero(), false); // fall and land
+	CHECK(player.is_on_ground());
+	CHECK(double(player.get_feet_position().GetY()) == doctest::Approx(map.sample(0, 0)).epsilon(0.05));
+
+	tick(60, JPH::Vec3(4, 0, 0), false); // walk 1 s at 4 m/s
+	CHECK(double(player.get_feet_position().GetX()) == doctest::Approx(4.0).epsilon(0.15));
+
+	const double ground_y = player.get_feet_position().GetY();
+	tick(15, JPH::Vec3::sZero(), true); // jump
+	CHECK(double(player.get_feet_position().GetY()) > ground_y + 0.5);
+	tick(90, JPH::Vec3::sZero(), false);
+	CHECK(player.is_on_ground());
+
+	player.set_feet_position(JPH::RVec3(2.0f, map.sample(2, 2) + 0.05f, 2.0f));
+	CHECK(player.get_velocity().Length() == doctest::Approx(0.0f));
 }

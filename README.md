@@ -20,15 +20,32 @@ Godot 4.6+ front end (developed on 4.8), C++ GDExtension back end with its own J
 ## Build / run / test
 ```powershell
 powershell -File tools\build.ps1            # preset: dev (default) | debug | release
-powershell -File tools\run_tests.ps1        # build + C++ unit tests + headless benchmark + UI self test
+powershell -File tools\run_tests.ps1        # build + C++ unit tests + headless benchmark, UI and world tests
 powershell -File tools\regenerate_theme.ps1 # after editing UiPalette / UiThemeBuilder (editor preview only)
 & $env:GODOT4 --path project --editor       # open the Godot editor
 ```
 In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to launch Godot under the C++ debugger.
 
-Keys: **Tab / Shift+Tab** move through any UI, **Enter** activates · **F3** debug overlay · **Esc** pause / back.
+## Playing
+**New Game** generates a world (terrain, lake, a flat building plateau) and drops you on the plateau. A storm cycle runs: *Calm skies* → *Storm approaching* → *Storm* (gusting wind that pushes every block by its real aerodynamic drag, rain, lightning that prefers the tallest block). Build something that survives. Heavier materials resist wind; timber is light and cheap to stack but flies away.
 
-Dev flags (after `--`): `--screenshot=C:/temp/shot.png` saves the screen after ~3 s and quits; add `--goto=settings|about|benchmark` to navigate first. `--default-settings` ignores and never writes your `user://settings.cfg`. Example:
+| Keys | |
+|---|---|
+| **WASD** / **Space** / **Shift** | move / jump / sprint |
+| **Mouse** | look (sensitivity, invert Y and FOV in Settings → Gameplay) |
+| **LMB** / **RMB** | place / remove the block you aim at (blocks snap flush to the face you look at, or to a 1 m ground grid) |
+| **R** | rotate ground placements a quarter turn |
+| **1-4** / **wheel** | timber · stone · steel · glass |
+| **B** | build mode on/off |
+| **F5** | quick save (also autosaves after each storm, and on Save & quit) |
+| **Esc** | pause menu (Resume, Save, Settings, Save & quit, Quit) |
+| **Tab / Shift+Tab**, **Enter** | move through / activate any UI; the mouse works everywhere too |
+| **F3** | FPS / debug overlay |
+
+Saves: one slot at `user://saves/world.json` (**Continue** on the main menu; **New Game** asks before overwriting it). Storm strength is Settings → Gameplay → Storm intensity.
+
+## Dev flags
+After `--`: `--screenshot=C:/temp/shot.png` saves the screen after a few seconds and quits; add `--goto=settings|about|benchmark|new_game` to navigate first. `--default-settings` ignores and never writes your `user://settings.cfg`. In the world: `--storm-now` starts mid-storm, `--pause-now` opens the pause menu, `--smoke-test` runs the automated world check. Example:
 ```powershell
 & $env:GODOT4_CONSOLE --path project --resolution 1600x900 -- --default-settings --goto=about --screenshot=C:/temp/about.png
 ```

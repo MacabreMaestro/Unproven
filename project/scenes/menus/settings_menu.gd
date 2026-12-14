@@ -1,18 +1,62 @@
 extends UiPage
-## Settings: one tab per category. Switching tabs is instant (no fade); leaving the page fades.
-## Add a setting: add a row in the tab's _build_*() using the _add_* helpers below; the
-## value lives in Settings.DEFAULTS and is applied by Settings._apply().
+## Settings. Changes are staged as a draft: nothing takes effect until Apply.
+##   Close  → leaves; asks "Discard changes?" first only if something is staged.
+##   Apply  → greyed out until a setting differs from the saved value; applies + saves all.
+##   Reset  → (confirm) loads the recommended defaults into the page; Apply keeps them.
+## Hovering or Tab-focusing a row shows its description in the side panel.
+##
+## Add a setting: default in Settings.DEFAULTS, handling in Settings._apply(), then one
+## _add_toggle / _add_slider / _add_choice line in the matching _build_*() below.
 
-const QUALITY_LABELS := ["Low", "Medium", "High", "Ultra"]
-const PALETTE_LABELS := {"storm": "Storm (default)", "ember": "Ember", "high_contrast": "High contrast"}
+const CONTROL_WIDTH := 420.0
+
+const TAB_INFO := {
+	"General": "Diagnostics and general options.",
+	"Audio": "Volume of each part of the game's sound.",
+	"Graphics": "Display mode and rendering quality.",
+	"Controls": "Current key bindings.",
+	"Gameplay": "Camera, controls feel and how hard the storms hit.",
+	"Accessibility": "Colours and interface size.",
+}
+
+const QUALITY_INFO := {
+	"low": "Basic shadows, no ambient occlusion, reflections or fog effects. For older or integrated GPUs.",
+	"medium": "Soft shadows, ambient occlusion and glow. A balance for mid-range hardware.",
+	"high": "Adds screen-space reflections, bounce light (SSIL), volumetric fog and refraction.",
+	"ultra": "Everything on: global illumination (SDFGI), long-range soft shadows, auto exposure and the best filtering. Recommended for modern GPUs.",
+}
+
+const PALETTE_INFO := {
+	"storm": ["Storm (recommended)", "Cool slate blues with amber highlights: the house style."],
+	"ember": ["Ember", "Warm browns and oranges, easier on the eyes at night."],
+	"high_contrast": ["High contrast", "Black, white, yellow and cyan for maximum legibility."],
+}
+
+const STORM_INFO := {
+	"calm": "Rare, gentle storms. Plenty of time to build; structures are rarely tested.",
+	"normal": "The intended experience: regular storms that punish weak builds.",
+	"severe": "Frequent, violent storms. Only solid engineering survives.",
+}
 
 @onready var _tabs: TabContainer = %Tabs
-@onready var _back: UiButton = %Back
+@onready var _close: UiButton = %Close
+@onready var _apply: UiButton = %Apply
+@onready var _reset: UiButton = %Reset
+@onready var _info_title: Label = %InfoTitle
+@onready var _info_body: Label = %InfoBody
+
+var _draft := {}      # "section/key" -> staged value
+var _displays := {}   # "section/key" -> Callable(value) that shows a value in its control
+var _rows: Array[Dictionary] = []   # { row, control, frame, info: Callable -> [title, body] }
+var _hovered_row: Control
+var _notice := ""
 
 
 func _ready() -> void:
 	super()
-	_back.activated.connect(go_back)
+	_close.activated.connect(_leave)
+	_apply.activated.connect(_apply_draft)
+	_reset.activated.connect(_load_defaults)
 	_build_general(_add_tab("General"))
 	_build_audio(_add_tab("Audio"))
 	_build_graphics(_add_tab("Graphics"))
@@ -20,54 +64,73 @@ func _ready() -> void:
 	_build_gameplay(_add_tab("Gameplay"))
 	_build_accessibility(_add_tab("Accessibility"))
 	_tabs.current_tab = 0
+	_tabs.tab_changed.connect(func(_i: int) -> void:
+		_hovered_row = null
+		_refresh_info())
+	_refresh_footer()
+	_refresh_info()
 
 
+## Esc behaves exactly like the Close button (including its unsaved-changes confirmation).
 func go_back() -> void:
-	Settings.save()
-	super()
+	_close.trigger()
+
+
+func _leave() -> void:
+	super.go_back()
+
+
+func is_dirty() -> bool:
+	return not _draft.is_empty()
 
 
 # ------------------------------------------------------------------ tabs
 
 func _build_general(page: VBoxContainer) -> void:
-	_add_section(page, "Diagnostics")
 	var bench := UiButton.new()
-	bench.text = "Performance Benchmark"
+	bench.text = "Run"
 	bench.requires_confirmation = true
-	bench.tooltip_text = "Drops ~1000 physics cubes and shows FPS / physics timing. Esc returns."
-	bench.custom_minimum_size = Vector2(460, 0)
-	bench.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	bench.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	bench.activated.connect(Game.open_benchmark)
-	page.add_child(bench)
-	_add_note(page, "Loads a stress scene: 1000 rigid cubes simulated by the C++ Jolt core.")
-	_add_toggle(page, "Show FPS / debug overlay (F3)", "interface", "show_debug_overlay")
+	_add_row(page, "Performance Benchmark", bench, _fixed_info("Performance Benchmark",
+		"Drops 1000 physics cubes and shows frame rate and physics timing. Press twice to start; Esc returns."))
+	_add_toggle(page, "FPS / debug overlay", "interface", "show_debug_overlay",
+		"Shows frame rate and game state in the top-left corner. F3 toggles it anywhere.")
 
 
 func _build_audio(page: VBoxContainer) -> void:
-	_add_section(page, "Volume")
-	for bus: String in ["Master", "Music", "SFX", "UI"]:
-		_add_slider(page, bus, "audio", bus)
+	var info := {
+		"Master": "Overall volume of everything.",
+		"Music": "Background music.",
+		"SFX": "World sounds: building, impacts, wind and thunder.",
+		"UI": "Menu clicks and interface sounds.",
+	}
+	for bus: String in info:
+		_add_slider(page, bus, "audio", bus, info[bus], 0.0, 1.0, 0.05,
+			func(v: float) -> String: return "%d%%" % roundi(v * 100.0))
 
 
 func _build_graphics(page: VBoxContainer) -> void:
-	_add_section(page, "Display")
-	_add_toggle(page, "Fullscreen", "display", "fullscreen")
-	_add_toggle(page, "V-Sync", "display", "vsync")
-	_add_section(page, "Quality")
-	var keys: Array = []
-	keys.assign(Settings.QUALITY_TIERS)
-	_add_choice(page, "Graphics quality", "graphics", "quality", keys, QUALITY_LABELS)
-	_add_note(page, "High: soft shadows, SSAO + SSIL, volumetric fog.  Ultra adds SDFGI global illumination.")
+	_add_toggle(page, "Fullscreen", "display", "fullscreen", "Fill the whole screen instead of a window.")
+	_add_toggle(page, "V-Sync", "display", "vsync",
+		"Locks the frame rate to the monitor's refresh rate. Prevents tearing; can add a little input delay.")
+	var fps_values: Array = []
+	fps_values.assign(Settings.MAX_FPS_CHOICES)
+	_add_choice(page, "Frame rate limit", "display", "max_fps", fps_values,
+		fps_values.map(func(v: int) -> String: return "Unlimited" if v == 0 else "%d FPS" % v),
+		"Caps how many frames are drawn per second. Lower limits save power and heat.")
+	var tiers: Array = []
+	tiers.assign(Settings.QUALITY_TIERS)
+	_add_choice(page, "Graphics quality", "graphics", "quality", tiers,
+		tiers.map(func(t: String) -> String: return t.capitalize() + (" (recommended)" if t == "ultra" else "")),
+		"Overall rendering quality: shadows, lighting, reflections and effects.", QUALITY_INFO)
 
 
 func _build_controls(page: VBoxContainer) -> void:
-	_add_section(page, "Key bindings")
-	_add_note(page, "Rebinding arrives with the player milestone. Current bindings:")
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override(&"h_separation", 48)
-	grid.add_theme_constant_override(&"v_separation", 6)
+	grid.add_theme_constant_override(&"v_separation", 8)
 	page.add_child(grid)
 	for action: StringName in InputMap.get_actions():
 		if str(action).begins_with("ui_"):
@@ -83,21 +146,137 @@ func _build_controls(page: VBoxContainer) -> void:
 		key_label.text = ", ".join(events.map(func(e: InputEvent) -> String:
 			return e.as_text().trim_suffix(" (Physical)")))
 		grid.add_child(key_label)
+	var note := Label.new()
+	note.theme_type_variation = &"Caption"
+	note.text = "Rebinding comes in a later update."
+	page.add_child(note)
 
 
 func _build_gameplay(page: VBoxContainer) -> void:
-	_add_section(page, "Gameplay")
-	_add_note(page, "Gameplay options (difficulty, storm intensity, autosave) arrive with the world milestone.")
+	_add_slider(page, "Mouse sensitivity", "gameplay", "mouse_sensitivity",
+		"How fast the camera turns when you move the mouse.", 0.25, 2.5, 0.05,
+		func(v: float) -> String: return "%.2f×" % v)
+	_add_toggle(page, "Invert vertical look", "gameplay", "invert_y", "Moving the mouse up looks down.")
+	_add_slider(page, "Field of view", "gameplay", "fov",
+		"How wide the camera sees. Wider shows more but makes things look smaller.", 60.0, 100.0, 1.0,
+		func(v: float) -> String: return "%d°" % roundi(v))
+	var levels: Array = []
+	levels.assign(Settings.STORM_INTENSITIES)
+	_add_choice(page, "Storm intensity", "gameplay", "storm_intensity", levels,
+		levels.map(func(l: String) -> String: return l.capitalize()),
+		"How often storms arrive and how hard the wind blows.", STORM_INFO)
 
 
 func _build_accessibility(page: VBoxContainer) -> void:
-	_add_section(page, "Interface")
-	_add_choice(page, "Colour scheme", "interface", "palette",
-		PALETTE_LABELS.keys(), PALETTE_LABELS.values())
+	var palette_items := {}
+	for key: String in PALETTE_INFO:
+		palette_items[key] = PALETTE_INFO[key][1]
+	_add_choice(page, "Colour scheme", "interface", "palette", PALETTE_INFO.keys(),
+		PALETTE_INFO.values().map(func(v: Array) -> String: return v[0]),
+		"Colours used by every menu and HUD.", palette_items)
 	var scales: Array = []
 	scales.assign(Settings.UI_SCALES)
 	_add_choice(page, "Interface scale", "interface", "ui_scale", scales,
-		scales.map(func(s: float) -> String: return "%d%%" % roundi(s * 100.0)))
+		scales.map(func(s: float) -> String: return "%d%%" % roundi(s * 100.0)),
+		"Makes all menus and text larger or smaller.")
+
+
+# ------------------------------------------------------------------ draft / footer
+
+func _key(section: String, key: String) -> String:
+	return section + "/" + key
+
+
+func _value(section: String, key: String) -> Variant:
+	var k := _key(section, key)
+	return _draft[k] if _draft.has(k) else Settings.get_value(section, key)
+
+
+func _stage(section: String, key: String, value: Variant) -> void:
+	var k := _key(section, key)
+	if _same(value, Settings.get_value(section, key)):
+		_draft.erase(k)
+	else:
+		_draft[k] = value
+	_notice = ""
+	_refresh_footer()
+	_refresh_info()
+
+
+static func _same(a: Variant, b: Variant) -> bool:
+	var numeric := (a is int or a is float) and (b is int or b is float)
+	if numeric:
+		return is_equal_approx(float(a), float(b))
+	return typeof(a) == typeof(b) and a == b
+
+
+func _refresh_footer() -> void:
+	_apply.disabled = not is_dirty()
+	_close.requires_confirmation = is_dirty()
+	if not is_dirty():
+		_close.cancel_confirmation()
+
+
+func _apply_draft() -> void:
+	for k: String in _draft:
+		var parts := k.split("/")
+		Settings.set_value(parts[0], parts[1], _draft[k], false)
+	Settings.save()
+	_draft.clear()
+	_notice = "Settings applied."
+	_refresh_footer()
+	_refresh_info()
+
+
+func _load_defaults() -> void:
+	for k: String in _displays:
+		var parts := k.split("/")
+		var value: Variant = Settings.DEFAULTS[parts[0]][parts[1]]
+		(_displays[k] as Callable).call(value)
+		_stage(parts[0], parts[1], value)
+	_notice = "Recommended defaults loaded. Press Apply to keep them." if is_dirty() else "Already using the recommended defaults."
+	_refresh_info()
+
+
+# ------------------------------------------------------------------ description panel
+
+func _fixed_info(title: String, body: String) -> Callable:
+	return func() -> Array: return [title, body]
+
+
+func _active_row() -> Dictionary:
+	var focus := get_viewport().gui_get_focus_owner()
+	for entry in _rows:
+		if entry.row == _hovered_row:
+			return entry
+	for entry in _rows:
+		if focus and (focus == entry.control or (entry.control as Node).is_ancestor_of(focus)):
+			return entry
+	return {}
+
+
+func _refresh_info() -> void:
+	if not is_node_ready():
+		return
+	var active := _active_row()
+	for entry in _rows:
+		var on: bool = entry == active
+		(entry.row as PanelContainer).theme_type_variation = &"SettingRowActive" if on else &"SettingRow"
+		if entry.frame:
+			(entry.frame as PanelContainer).theme_type_variation = &"FieldFrameActive" if on else &"FieldFrame"
+	var info: Array
+	if not active.is_empty():
+		info = (active.info as Callable).call()
+	else:
+		var tab_name := str(_tabs.get_tab_title(_tabs.current_tab))
+		info = [tab_name, TAB_INFO.get(tab_name, "")]
+	_info_title.text = info[0]
+	_info_body.text = info[1] if _notice.is_empty() or not active.is_empty() else "%s\n\n%s" % [info[1], _notice]
+
+
+func _show_item_info(title: String, body: String) -> void:
+	_info_title.text = title
+	_info_body.text = body
 
 
 # ------------------------------------------------------------------ row helpers
@@ -106,80 +285,130 @@ func _add_tab(title: String) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.name = title
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
 	_tabs.add_child(scroll)
 	var page := VBoxContainer.new()
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page.add_theme_constant_override(&"separation", 14)
+	page.add_theme_constant_override(&"separation", 10)
 	scroll.add_child(page)
 	return page
 
 
-func _add_section(page: VBoxContainer, title: String) -> void:
+## One row: name on the left, framed control on the right. `frame` (optional) is the
+## FieldFrame wrapping a non-button control so it highlights with the row.
+func _add_row(page: VBoxContainer, title: String, control: Control, info: Callable,
+		frame: PanelContainer = null) -> void:
+	var row := PanelContainer.new()
+	row.theme_type_variation = &"SettingRow"
+	row.mouse_filter = Control.MOUSE_FILTER_PASS   # let the wheel reach the ScrollContainer
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 24)
+	row.add_child(box)
 	var label := Label.new()
 	label.text = title
-	label.theme_type_variation = &"Heading"
-	label.add_theme_font_size_override(&"font_size", UI.palette.font(30))
-	label.add_theme_color_override(&"font_color", UI.palette.highlight)
-	page.add_child(label)
-
-
-func _add_note(page: VBoxContainer, text: String) -> void:
-	var label := Label.new()
-	label.text = text
-	label.theme_type_variation = &"Body"
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	page.add_child(label)
-
-
-func _row(page: VBoxContainer, label_text: String) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 24)
-	var label := Label.new()
-	label.text = label_text
-	label.custom_minimum_size = Vector2(340, 0)
-	row.add_child(label)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	box.add_child(label)
+	var shown: Control = frame if frame else control
+	shown.custom_minimum_size = Vector2(CONTROL_WIDTH, shown.custom_minimum_size.y)
+	box.add_child(shown)
 	page.add_child(row)
-	return row
+	_rows.append({"row": row, "control": control, "frame": frame, "info": info})
+
+	var on_enter := func() -> void:
+		_hovered_row = row
+		_refresh_info()
+	var on_exit := func() -> void:
+		_leave_row.call_deferred(row)
+	row.mouse_entered.connect(on_enter)
+	row.mouse_exited.connect(on_exit)
+	var hover_sources: Array[Control] = [control]
+	if shown != control:
+		hover_sources.append(shown)
+	for node in hover_sources:
+		node.mouse_entered.connect(on_enter)
+		node.mouse_exited.connect(on_exit)
+	control.focus_entered.connect(_refresh_info)
+	control.focus_exited.connect(_refresh_info.call_deferred)
 
 
-func _add_toggle(page: VBoxContainer, label_text: String, section: String, key: String) -> void:
+func _leave_row(row: Control) -> void:
+	if _hovered_row == row and not row.get_global_rect().has_point(row.get_global_mouse_position()):
+		_hovered_row = null
+		_refresh_info()
+
+
+func _add_toggle(page: VBoxContainer, title: String, section: String, key: String, description: String) -> void:
 	var check := CheckButton.new()
-	check.text = label_text
-	check.button_pressed = bool(Settings.get_value(section, key))
-	check.toggled.connect(func(on: bool) -> void: Settings.set_value(section, key, on))
-	check.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	page.add_child(check)
+	var display := func(value: Variant) -> void:
+		check.set_pressed_no_signal(bool(value))
+		check.text = "On" if bool(value) else "Off"
+	display.call(_value(section, key))
+	check.toggled.connect(func(on: bool) -> void:
+		check.text = "On" if on else "Off"
+		_stage(section, key, on))
+	_displays[_key(section, key)] = display
+	_add_row(page, title, check, _fixed_info(title, description))
 
 
-func _add_slider(page: VBoxContainer, label_text: String, section: String, key: String) -> void:
-	var row := _row(page, label_text)
+func _add_slider(page: VBoxContainer, title: String, section: String, key: String, description: String,
+		min_value: float, max_value: float, step: float, format: Callable) -> void:
+	var frame := PanelContainer.new()
+	frame.theme_type_variation = &"FieldFrame"
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 16)
+	frame.add_child(box)
 	var slider := HSlider.new()
-	slider.min_value = 0.0
-	slider.max_value = 1.0
-	slider.step = 0.05
-	slider.custom_minimum_size = Vector2(420, 32)
-	slider.value = float(Settings.get_value(section, key))
+	slider.min_value = min_value
+	slider.max_value = max_value
+	slider.step = step
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.custom_minimum_size = Vector2(0, 36)
+	box.add_child(slider)
 	var readout := Label.new()
 	readout.theme_type_variation = &"Body"
-	readout.custom_minimum_size = Vector2(80, 0)
-	readout.text = "%d%%" % roundi(slider.value * 100.0)
+	readout.custom_minimum_size = Vector2(76, 0)
+	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	box.add_child(readout)
+	var display := func(value: Variant) -> void:
+		slider.set_value_no_signal(float(value))
+		readout.text = format.call(float(value))
+	display.call(_value(section, key))
 	slider.value_changed.connect(func(v: float) -> void:
-		readout.text = "%d%%" % roundi(v * 100.0)
-		Settings.set_value(section, key, v, false))
-	slider.drag_ended.connect(func(_changed: bool) -> void: Settings.save())
-	row.add_child(slider)
-	row.add_child(readout)
+		readout.text = format.call(v)
+		_stage(section, key, v))
+	_displays[_key(section, key)] = display
+	_add_row(page, title, slider, _fixed_info(title, description), frame)
 
 
-func _add_choice(page: VBoxContainer, label_text: String, section: String, key: String,
-		values: Array, labels: Array) -> void:
-	var row := _row(page, label_text)
+## `item_info` (optional): value -> description, shown for the selected item, and for the
+## highlighted item while the list is open.
+func _add_choice(page: VBoxContainer, title: String, section: String, key: String,
+		values: Array, labels: Array, description: String, item_info := {}) -> void:
 	var option := OptionButton.new()
-	option.custom_minimum_size = Vector2(320, 0)
 	for i in values.size():
 		option.add_item(str(labels[i]), i)
-	var current: Variant = Settings.get_value(section, key)
-	option.selected = maxi(0, values.find(current))
-	option.item_selected.connect(func(index: int) -> void:
-		Settings.set_value(section, key, values[index]))
-	row.add_child(option)
+	var display := func(value: Variant) -> void:
+		var index := -1
+		for i in values.size():
+			if _same(values[i], value):
+				index = i
+		option.select(maxi(0, index))
+	display.call(_value(section, key))
+	option.item_selected.connect(func(index: int) -> void: _stage(section, key, values[index]))
+	_displays[_key(section, key)] = display
+
+	var info := func() -> Array:
+		var body := description
+		var current: Variant = values[maxi(0, option.selected)]
+		if item_info.has(current):
+			body += "\n\n%s: %s" % [labels[option.selected], item_info[current]]
+		return [title, body]
+	if not item_info.is_empty():
+		var popup := option.get_popup()
+		popup.id_focused.connect(func(id: int) -> void:
+			var value: Variant = values[id]
+			_show_item_info(str(labels[id]), str(item_info.get(value, description))))
+		popup.popup_hide.connect(_refresh_info.call_deferred)
+	_add_row(page, title, option, info)

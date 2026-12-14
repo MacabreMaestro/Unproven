@@ -6,6 +6,7 @@ extends Resource
 ## Or by name (saved in settings):  UI.set_palette_by_name("high_contrast")
 ## Add a scheme: write a static func below and add it to PRESETS.
 
+## Order = order shown in Settings. The first entry is the recommended default.
 const PRESETS := ["storm", "ember", "high_contrast"]
 
 ## Screen / page background (also the 3D clear color and menu fog tint).
@@ -28,8 +29,7 @@ const PRESETS := ["storm", "ember", "high_contrast"]
 ## Secondary "lightning" accent: title highlight, accent bars.
 @export var highlight := Color(1.0, 0.78, 0.33)
 ## Destructive / confirmation state ("Are you sure?").
-@export var danger := Color(0.92, 0.2, 0.22)
-@export var danger_outline := Color(1, 1, 1)
+@export var danger := Color(0.95, 0.27, 0.27)
 @export var success := Color(0.45, 0.85, 0.55)
 
 ## Multiplies every font size (accessibility / UI scale).

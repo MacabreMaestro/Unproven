@@ -3,7 +3,7 @@ extends Button
 ## Standard game button. Connect to `activated` (not `pressed`).
 ##
 ## With `requires_confirmation` on, the first press turns the label into a red
-## "Are you sure?" (white outline); a second press within `confirm_timeout`
+## "Are you sure?"; a second press within `confirm_timeout`
 ## emits `activated`. Otherwise it reverts. This is the default for any confirm-type action.
 
 signal activated
@@ -25,6 +25,17 @@ func _ready() -> void:
 
 func is_armed() -> bool:
 	return _armed
+
+
+## Same as a click (used for keyboard shortcuts such as Esc → Close).
+func trigger() -> void:
+	if not disabled:
+		_on_pressed()
+
+
+## Drop a pending "Are you sure?" without firing.
+func cancel_confirmation() -> void:
+	_disarm()
 
 
 func _on_pressed() -> void:
@@ -65,10 +76,6 @@ func _apply_armed_style() -> void:
 	if _armed:
 		for color_name in color_names:
 			add_theme_color_override(color_name, UI.palette.danger)
-		add_theme_color_override(&"font_outline_color", UI.palette.danger_outline)
-		add_theme_constant_override(&"outline_size", 6)
 	else:
 		for color_name in color_names:
 			remove_theme_color_override(color_name)
-		remove_theme_color_override(&"font_outline_color")
-		remove_theme_constant_override(&"outline_size")

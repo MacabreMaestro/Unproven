@@ -20,4 +20,8 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 Write-Host '== Godot headless UI self test (focus order, Tab/Enter, confirm buttons) ==' -ForegroundColor Cyan
 & $env:GODOT4_CONSOLE --headless --path "$root\project" 'res://scenes/tests/ui_self_test.tscn' -- --default-settings
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+Write-Host '== Godot headless world smoke test (walk, build, storm, save/load, pause) ==' -ForegroundColor Cyan
+& $env:GODOT4_CONSOLE --headless --path "$root\project" 'res://scenes/world/world.tscn' -- --smoke-test --default-settings
 exit $LASTEXITCODE

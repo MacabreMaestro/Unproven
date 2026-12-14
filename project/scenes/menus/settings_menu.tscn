@@ -30,6 +30,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+mouse_filter = 2
 theme_override_constants/margin_left = 96
 theme_override_constants/margin_top = 64
 theme_override_constants/margin_right = 96
@@ -37,6 +38,7 @@ theme_override_constants/margin_bottom = 56
 
 [node name="Column" type="VBoxContainer" parent="Margin"]
 layout_mode = 2
+mouse_filter = 2
 theme_override_constants/separation = 28
 
 [node name="Title" type="Label" parent="Margin/Column"]
@@ -44,16 +46,81 @@ layout_mode = 2
 theme_type_variation = &"Heading"
 text = "Settings"
 
-[node name="Tabs" type="TabContainer" parent="Margin/Column"]
-unique_name_in_owner = true
+[node name="Body" type="HBoxContainer" parent="Margin/Column"]
 layout_mode = 2
 size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/separation = 32
 
-[node name="Back" type="Button" parent="Margin/Column"]
+[node name="Tabs" type="TabContainer" parent="Margin/Column/Body"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(260, 0)
 layout_mode = 2
-size_flags_horizontal = 0
-text = "Back"
+size_flags_horizontal = 3
+
+[node name="Side" type="VBoxContainer" parent="Margin/Column/Body"]
+custom_minimum_size = Vector2(480, 0)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="TabSpacer" type="Control" parent="Margin/Column/Body/Side"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Info" type="PanelContainer" parent="Margin/Column/Body/Side"]
+layout_mode = 2
+theme_type_variation = &"TextBlock"
+
+[node name="InfoColumn" type="VBoxContainer" parent="Margin/Column/Body/Side/Info"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="InfoTitle" type="Label" parent="Margin/Column/Body/Side/Info/InfoColumn"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 30
+autowrap_mode = 3
+
+[node name="InfoBody" type="Label" parent="Margin/Column/Body/Side/Info/InfoColumn"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 120)
+layout_mode = 2
+theme_type_variation = &"Body"
+autowrap_mode = 3
+
+[node name="Footer" type="HBoxContainer" parent="Margin/Column"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="Close" type="Button" parent="Margin/Column/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(280, 0)
+layout_mode = 2
+tooltip_text = "Leave settings. Asks first if you have unapplied changes."
+text = "Close"
 alignment = 0
 script = ExtResource("3_button")
+confirm_text = "Discard changes?"
+
+[node name="Apply" type="Button" parent="Margin/Column/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(280, 0)
+layout_mode = 2
+disabled = true
+tooltip_text = "Apply and save your changes."
+text = "Apply"
+alignment = 0
+script = ExtResource("3_button")
+
+[node name="Reset" type="Button" parent="Margin/Column/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(340, 0)
+layout_mode = 2
+tooltip_text = "Load the recommended defaults. Press Apply to keep them."
+text = "Reset to defaults"
+alignment = 0
+script = ExtResource("3_button")
+requires_confirmation = true
+confirm_text = "Reset everything?"

@@ -17,6 +17,11 @@ const KEYS := {
 	&"interact": [KEY_E],
 	&"build_toggle_mode": [KEY_B],
 	&"build_rotate": [KEY_R],
+	&"hotbar_1": [KEY_1],
+	&"hotbar_2": [KEY_2],
+	&"hotbar_3": [KEY_3],
+	&"hotbar_4": [KEY_4],
+	&"quick_save": [KEY_F5],
 }
 
 const MOUSE_BUTTONS := {

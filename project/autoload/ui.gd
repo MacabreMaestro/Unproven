@@ -21,6 +21,7 @@ var palette: UiPalette
 var theme: Theme
 
 var _focus_scopes: Array[Node] = []
+var _mouse_was_down := false
 
 
 func _ready() -> void:
@@ -122,13 +123,20 @@ func _input(event: InputEvent) -> void:
 			return   # TextEdit uses Tab for indentation
 		move_focus(-1 if key.shift_pressed else 1)
 		get_viewport().set_input_as_handled()
-		return
-	var mouse := event as InputEventMouseButton
-	if mouse and mouse.pressed:
-		_release_click_focus.call_deferred()
+
+
+## Mouse users should only ever see the hover highlight, never a lingering focus ring.
+## Focus is dropped AFTER the click completes: releasing it during the press would make
+## BaseButton cancel the press, and the click would do nothing. Polled here (not in _input)
+## so releases inside popup windows (OptionButton lists) count too.
+func _process(_delta: float) -> void:
+	var down := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	if _mouse_was_down and not down:
+		_release_click_focus()
+	_mouse_was_down = down
 
 
 func _release_click_focus() -> void:
 	var owner := get_viewport().gui_get_focus_owner()
-	if owner is BaseButton or owner is TabBar:
+	if owner is BaseButton or owner is TabBar or owner is Range:
 		owner.release_focus()
