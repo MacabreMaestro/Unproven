@@ -1,12 +1,14 @@
 #pragma once
-// The world map for GDScript: generate from a seed (safe on a worker thread), show it as an
-// Image, find spawn points, and save/restore the raw elevation. All logic is in sw::worldgen.
+// The world map for GDScript: generate it from settings (safe on a worker thread), paint on it,
+// show it as an Image, find spawn points, and save/restore it. All logic is in sw::worldgen.
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/core/binder_common.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
-#include <godot_cpp/variant/packed_float32_array.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/vector2.hpp>
 
+#include "core/worldgen/map_painter.h"
 #include "core/worldgen/world_map.h"
 
 namespace sw::gdext {
@@ -16,35 +18,64 @@ class SWWorldMap : public RefCounted {
 	GDCLASS(SWWorldMap, RefCounted)
 
 public:
-	// Deterministic: same arguments, same map. Takes ~0.1-0.5 s at 1024 px: call it from a
-	// WorkerThreadPool task to keep menus responsive (don't read the map until it finishes).
-	void generate(int64_t seed, float size_km, float water_fraction, int resolution);
+	enum Brush { // same order as sw::worldgen::Brush
+		BRUSH_OCEAN,
+		BRUSH_LAND,
+		BRUSH_PLAINS,
+		BRUSH_HILLS,
+		BRUSH_MOUNTAINS,
+		BRUSH_GRASSLAND,
+		BRUSH_DESERT,
+		BRUSH_ARCTIC,
+		BRUSH_SMOOTH,
+	};
+
+	// Settings (missing ones use their defaults): seed, size_km, water_fraction,
+	// arctic_fraction, desert_fraction, continents (0 = automatic), islands, blank, resolution.
+	// Deterministic: same settings, same map. Call it from a WorkerThreadPool task to keep menus
+	// responsive (don't touch the map until it finishes).
+	void generate(const Dictionary &settings);
+	// The settings the map was made with (in range), in the same format.
+	Dictionary get_settings() const;
 
 	bool is_generated() const { return !m_map.empty(); }
-	int64_t get_seed() const { return m_seed; }
+	// True once painted: the settings alone no longer reproduce the map.
+	bool is_painted() const { return m_map.painted(); }
+	int64_t get_seed() const { return int64_t(m_map.settings().seed); }
 	float get_size_km() const { return m_map.size_km(); }
-	float get_water_fraction() const { return m_water_fraction; }
+	// Stretches the same map over a different world size.
+	void set_size_km(float size_km) { m_map.set_size_km(size_km); }
 	int get_resolution() const { return m_map.resolution(); }
-	float get_km_per_pixel() const { return m_map.km_per_pixel(); }
 
 	// Map kilometres: origin at the map centre, +x east, +y south.
 	float get_elevation_m(const Vector2 &position_km) const;
 	bool is_land(const Vector2 &position_km) const;
+	// "Ocean", "Arctic", "Desert" or "Grassland".
+	String get_biome_name(const Vector2 &position_km) const;
 	// Nearest good starting point (land, gentle, off the shore). Returns `near_km` if no land.
 	Vector2 find_spawn(const Vector2 &near_km) const;
 	Vector2 random_spawn(int64_t seed) const;
 	// Map pixel (fractional) for map kilometres, e.g. to draw a marker on the map image.
 	Vector2 km_to_pixel(const Vector2 &position_km) const;
 
-	// { "continents": int, "islands": int, "land_fraction": float }
+	// continents, islands, land_fraction (of the map), arctic_fraction, desert_fraction (of land)
 	Dictionary get_stats() const;
-	// Shaded relief map, RGBA8, resolution x resolution.
+	// The map picture, RGBA8, resolution x resolution.
 	Ref<Image> to_image() const;
 
-	// Raw normalised elevation (row-major) for saving, and restoring it.
-	PackedFloat32Array get_elevation_data() const;
-	bool set_elevation_data(int64_t seed, float size_km, float water_fraction, int resolution,
-			const PackedFloat32Array &data);
+	// Painting (see core/worldgen/map_painter.h). Positions and radius in map pixels.
+	void begin_stroke(Brush brush);
+	void paint(const Vector2 &pixel, float radius, float strength);
+	void refresh_stroke(); // show the stroke so far
+	bool end_stroke();     // false if it changed nothing
+	bool undo() { return m_painter.undo(m_map); }
+	bool redo() { return m_painter.redo(m_map); }
+	bool can_undo() const { return m_painter.can_undo(); }
+	bool can_redo() const { return m_painter.can_redo(); }
+
+	// All layers for saving; unpack restores exactly the same map.
+	PackedByteArray pack() const;
+	bool unpack(const Dictionary &settings, bool painted, const PackedByteArray &data);
 
 	const sw::worldgen::WorldMap &world_map() const { return m_map; }
 
@@ -52,9 +83,10 @@ protected:
 	static void _bind_methods();
 
 private:
-	int64_t m_seed = 0;
-	float m_water_fraction = 0.7f;
 	sw::worldgen::WorldMap m_map;
+	sw::worldgen::MapPainter m_painter;
 };
 
 } // namespace sw::gdext
+
+VARIANT_ENUM_CAST(sw::gdext::SWWorldMap::Brush);

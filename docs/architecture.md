@@ -16,7 +16,7 @@
 ## Roadmap → folders
 | Project | Done (v0.2) | Next |
 |---|---|---|
-| Generative world | `worldgen/world_map` (seeded square world map: continents as chains of lobes, warped coasts, island arcs and clusters, ridged ranges, sea level at the water-fraction quantile) → `SWWorldMap`; `worldgen/local_terrain` (1 m playable area + 32 m scenery ring sampled from the map) → `SWTerrain`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); Jolt height field | chunks / streaming, earth curvature, lakes / rivers, biomes, map editor |
+| Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, ocean border, biomes, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo) → `SWWorldMap`; `worldgen/local_terrain` (1 m playable area + 32 m scenery ring sampled from the map) → `SWTerrain`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); Jolt height field | chunks / streaming, lakes / rivers, biomes in the 3D terrain |
 | Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `SWPhysicsWorld`; `scenes/world/player.gd` | crouch, swimming, rebinding |
 | Basic editor | `scenes/world/build_tool.gd` (face snapping, ground grid, rotation, overlap checks), `block_store.gd` | move placement into `src/core/building/`, undo, blueprints, more shapes |
 | Basic physics | Jolt dynamic blocks with per-material density/friction/restitution, wind drag (`apply_wind`), impulses | `building/` structure graph, joints between blocks, stress/breakage |
@@ -61,12 +61,13 @@ Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): bloc
 | UI template | `project/scripts/ui/` | Palette, theme builder, components (see UI system) |
 | `LightingRig` | `project/scripts/render/lighting_rig.gd` | Shared quality-aware lighting / environment |
 | `Spinner` | `project/scripts/components/spinner.gd` | Spin/bob component (menu cube, loading sphere) |
-| Menus | `project/scenes/menus/` | Main menu, New World (presets, linked day/month/size, map preview generated on a worker thread, seed, start location), Load World (saved worlds: play / delete), Settings (General, Audio, Graphics, Controls, Gameplay, Accessibility), About |
+| Menus | `project/scenes/menus/` | Main menu, New World (presets, linked day/month/size, map preview, seed, start location), Map Editor (generate, paint, saved maps), Load World (saved worlds: play / rename / delete), Settings (General, Audio, Graphics, Controls, Gameplay, Accessibility), About |
+| World setup | `project/scripts/game/` | `WorldConfig` (rules for a world's settings), `WorldDraft` (the world being set up, kept in `Game` for the session), `MapGenerator` (generates its map on a worker thread), `SaveSystem` (worlds), `MapLibrary` (saved maps), `MapFile` (map.bin / map.png), `Storage` (safe file writes) |
 | Loading screen | `project/scenes/loading/` | Threaded load, spinning sphere, minimum display time |
 | Performance Benchmark | `project/scenes/benchmark/` | 1000 Jolt cubes, MultiMesh rendering synced by C++ (`sync_multimesh`), HUD, `--smoke-test` |
 | UI self test | `project/scenes/tests/ui_self_test.*` | Headless checks of focus order, Tab/Enter, mouse clicks, confirm buttons, palette swap, settings draft / Apply / Reset |
 | Game world | `project/scenes/world/` | See "Game world" above; world smoke test walks, builds, storms, saves/reloads, pauses |
-| `SWWorldMap` (C++ resource) | `src/gdext/resources/sw_world_map.*` | World-map generation (thread-safe), elevation / land queries, start-point search, map image, raw data for saves |
+| `SWWorldMap` (C++ resource) | `src/gdext/resources/sw_world_map.*` | World-map generation from a settings dictionary (thread-safe), painting with undo, elevation / biome / land queries, start-point search, map image, `pack()` / `unpack()` for saves |
 | `SWTerrain` (C++ resource) | `src/gdext/resources/sw_terrain.*` | Local terrain from a world map (playable area, scenery ring), height queries, terrain ArrayMesh |
 | `SWInfo` (C++ singleton) | `src/gdext/singletons/sw_info.*` | Core/Jolt version, build type, precision |
 | `SWPhysicsWorld` (C++ node) | `src/gdext/nodes/sw_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, blocks with materials, terrain, raycasts, wind, impulses, characters |

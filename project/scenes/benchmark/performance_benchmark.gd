@@ -97,7 +97,7 @@ func _process(delta: float) -> void:
 	_place_camera()
 	_sync()
 	var frames := maxi(_frames, 1)
-	hud.text = "PERFORMANCE BENCHMARK\n%d FPS   ·   frame %.1f ms\nphysics step %.2f ms  (avg %.2f, max %.2f)\nbodies %d   ·   active %d\nquality %s   ·   Esc: back to menu" % [
+	hud.text = "PERFORMANCE BENCHMARK\n%d FPS   ·   Frame %.1f ms\nPhysics step %.2f ms  (avg %.2f, max %.2f)\nBodies %d   ·   Active %d\nQuality %s   ·   Esc: Back to menu" % [
 		Engine.get_frames_per_second(), delta * 1000.0,
 		world.get_last_step_ms(), _step_ms_sum / frames, _step_ms_max,
 		world.get_body_count(), world.get_active_body_count(),

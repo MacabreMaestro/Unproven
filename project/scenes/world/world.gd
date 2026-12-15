@@ -47,7 +47,7 @@ func _ready() -> void:
 		_make_throwaway_world()
 	else:
 		var data := SaveSystem.load_world(slot)
-		world_map = SaveSystem.load_map(slot)
+		world_map = MapFile.load_from(SaveSystem.slot_dir(slot))
 		if data.is_empty() or world_map == null:
 			push_error("World save '%s' is missing or damaged." % slot)
 			Game.goto_main_menu.call_deferred()
@@ -87,9 +87,9 @@ func _ready() -> void:
 ## Default world with a random seed, starting at the nearest good spot to the map centre.
 func _make_throwaway_world() -> void:
 	config = WorldConfig.create("default")
-	config.name = "Untitled world"
+	config.name = SaveSystem.unused_name()
 	world_map = SWWorldMap.new()
-	world_map.generate(config.seed, config.size_km, config.water_fraction, WorldConfig.MAP_RESOLUTION)
+	world_map.generate(WorldConfig.map_settings(config))
 	var spawn := world_map.find_spawn(Vector2.ZERO)
 	config.spawn_km = [spawn.x, spawn.y]
 
@@ -172,7 +172,7 @@ func save_game(message := "Game saved") -> bool:
 	var err := OK
 	if slot.is_empty():
 		slot = SaveSystem.create_slot(str(config.name))
-		err = ERR_CANT_CREATE if slot.is_empty() else SaveSystem.save_map(slot, world_map)
+		err = ERR_CANT_CREATE if slot.is_empty() else MapFile.save(SaveSystem.slot_dir(slot), world_map)
 	if err == OK:
 		err = SaveSystem.save_world(slot, config, collect_state())
 	if err != OK:
@@ -205,7 +205,7 @@ func _physics_frames(count: int) -> void:
 func _run_smoke_test() -> void:
 	var failures: PackedStringArray = []
 	SaveSystem.root = "user://test_saves"   # never touch real saves
-	SaveSystem.use_trash = false
+	Storage.use_trash = false
 	if not world_map.is_land(spawn_km()):
 		failures.append("start point %s is not on land" % spawn_km())
 
@@ -256,11 +256,11 @@ func _run_smoke_test() -> void:
 	if not save_game():
 		failures.append("save failed")
 	var data := SaveSystem.load_world(slot)
-	var reloaded_map := SaveSystem.load_map(slot)
+	var reloaded_map := MapFile.load_from(SaveSystem.slot_dir(slot))
 	if data.is_empty() or reloaded_map == null:
 		failures.append("saved world didn't load back")
 	else:
-		if reloaded_map.get_elevation_data() != world_map.get_elevation_data():
+		if reloaded_map.pack() != world_map.pack():
 			failures.append("reloaded map differs from the saved one")
 		if WorldConfig.sanitize(data.config) != WorldConfig.sanitize(config):
 			failures.append("reloaded config differs")

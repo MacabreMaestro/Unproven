@@ -31,8 +31,8 @@ static func native_info() -> Dictionary:
 static func version_string() -> String:
 	var native := native_info()
 	if native.is_empty():
-		return "v%s  ·  native: NOT LOADED" % version()
-	return "v%s  ·  core %s (%s)  ·  Jolt %s" % [version(), native.core_version, native.build, native.jolt_version]
+		return "v%s  ·  Native: NOT LOADED" % version()
+	return "v%s  ·  Core %s (%s)  ·  Jolt %s" % [version(), native.core_version, native.build, native.jolt_version]
 
 
 ## Short form for the main menu corner: "v0.1.1  ·  core 0.1.1 (dev)".
@@ -40,7 +40,7 @@ static func short_version_string() -> String:
 	var native := native_info()
 	if native.is_empty():
 		return "v%s" % version()
-	return "v%s  ·  core %s (%s)" % [version(), native.core_version, native.build]
+	return "v%s  ·  Core %s (%s)" % [version(), native.core_version, native.build]
 
 
 ## "4.8.0" style engine version (plus status if not stable).

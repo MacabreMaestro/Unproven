@@ -58,7 +58,8 @@ func _click(control: Control) -> void:
 func _run() -> void:
 	# Saves live in a scratch folder for the whole test: real saves are never read or touched.
 	SaveSystem.root = "user://test_saves_ui"
-	SaveSystem.use_trash = false
+	MapLibrary.root = "user://test_maps_ui"
+	Storage.use_trash = false
 	_clear_test_saves()
 
 	# The menu is added as the current scene so UI's Tab navigation scopes to it.
@@ -146,6 +147,7 @@ func _run() -> void:
 
 	await _test_settings_page(menu)
 	var slot: String = await _test_new_world_page()
+	await _test_map_editor()
 	await _test_load_page(slot)
 	_clear_test_saves()
 
@@ -191,12 +193,26 @@ func _test_settings_page(menu: Node) -> void:
 		"Settings: applying the defaults didn't restore them")
 
 
+	# Opened over a paused world, the benchmark can't be started (it would end that world).
+	var bench: UiButton = page.find_children("*", "UiButton", true, false).filter(
+		func(b: UiButton) -> bool: return b.text == "Run").front()
+	_check(bench != null and not bench.disabled, "Settings: benchmark isn't available from the main menu")
+	var over: Control = load("res://scenes/menus/settings_menu.tscn").instantiate()
+	over.overlay = true
+	get_tree().root.add_child(over)
+	await get_tree().process_frame
+	bench = over.find_children("*", "UiButton", true, false).filter(
+		func(b: UiButton) -> bool: return b.text == "Run").front()
+	_check(bench != null and bench.disabled, "Settings: benchmark can be started over a running world")
+	over.queue_free()
+
+
 func _clear_test_saves() -> void:
-	if not DirAccess.dir_exists_absolute(SaveSystem.root):
-		return
-	for leftover in DirAccess.get_directories_at(SaveSystem.root):
-		SaveSystem.delete_slot(leftover)
-	DirAccess.remove_absolute(SaveSystem.root)
+	for root: String in [SaveSystem.root, MapLibrary.root]:
+		if DirAccess.dir_exists_absolute(root):
+			for leftover in DirAccess.get_directories_at(root):
+				Storage.delete_folder(root.path_join(leftover))
+			DirAccess.remove_absolute(root)
 
 
 func _open_page(path: String) -> Control:
@@ -211,71 +227,198 @@ func _open_page(path: String) -> Control:
 	return page
 
 
+func _wait_for_map(page: Control) -> void:
+	for i in 900:
+		if not page.is_generating():
+			return
+		await get_tree().process_frame
+	_failures.append("%s: the map never finished generating" % page.name)
+
+
 ## Returns the slot it saved (for the Load page test).
 func _test_new_world_page() -> String:
 	var page: Control = await _open_page("res://scenes/menus/new_world_page.tscn")
 	var config: Dictionary = page.config
-	_check(config.preset == "default" and is_equal_approx(config.day_minutes, 8.0), "New World: doesn't open on Default / 8 min")
-	_check(config.linked and not page.is_month_editable(), "New World: month/size aren't locked while linked")
-	_check(not page.is_apply_preset_enabled(), "New World: Apply preset enabled while matching the preset")
+	_check(config.preset == "default" and is_equal_approx(config.cycle_minutes, 16.0), "New World: doesn't open on Default / 16 min")
+	_check(is_equal_approx(config.size_km, 400.0), "New World: default size is %.0f km, not 400" % config.size_km)
+	for id in WorldConfig.PRESET_ORDER:
+		_check(is_equal_approx(WorldConfig.preset_parameters(id).size_km, 400.0), "Preset %s isn't 400 km" % id)
+	_check(config.linked and not page._month_slider.editable, "New World: month/size aren't locked while linked")
+	_check(page._apply_preset.disabled, "New World: Apply preset enabled while matching the preset")
 
-	page.set_day_minutes(1440.0)
-	_check(config.days_per_month == 30 and is_equal_approx(config.size_km, 40000.0),
-		"New World: 24 h day gave %d days, %.0f km (expected 30, 40000)" % [config.days_per_month, config.size_km])
-	page.set_day_minutes(1.0)
-	_check(config.days_per_month == 5 and is_equal_approx(config.size_km, 400.0),
-		"New World: 1 min day gave %d days, %.0f km (expected 5, 400)" % [config.days_per_month, config.size_km])
-	_check(page.is_apply_preset_enabled(), "New World: Apply preset still greyed out after a change")
+	page.set_cycle_minutes(1440.0)
+	_check(config.days_per_month == 30 and is_equal_approx(config.size_km, 1000.0),
+		"New World: 24 h day gave %d days, %.0f km (expected 30, 1000)" % [config.days_per_month, config.size_km])
+	_check(page._summary.text.contains("360 days (360 d of play)"), "New World: wrong year in '%s'" % page._summary.text)
+	page.set_cycle_minutes(1.0)
+	_check(config.days_per_month == 5 and is_equal_approx(config.size_km, 200.0),
+		"New World: 1 min day gave %d days, %.0f km (expected 5, 200)" % [config.days_per_month, config.size_km])
+	_check(page._summary.text.contains("60 days (1 h of play)"), "New World: wrong year in '%s'" % page._summary.text)
+	_check(not page._apply_preset.disabled, "New World: Apply preset still greyed out after a change")
 	page.apply_preset()
-	_check(is_equal_approx(config.day_minutes, 8.0) and not page.is_apply_preset_enabled(), "New World: Apply preset didn't restore the preset")
+	_check(is_equal_approx(config.cycle_minutes, 16.0) and page._apply_preset.disabled, "New World: Apply preset didn't restore the preset")
 
 	page.set_linked(false)
-	_check(page.is_month_editable(), "New World: unlinking didn't unlock days per month")
+	_check(page._month_slider.editable, "New World: unlinking didn't unlock days per month")
 	page.set_days_per_month(20)
-	page.set_size_km(5000.0)
-	_check(config.days_per_month == 20 and is_equal_approx(config.size_km, 5000.0) and is_equal_approx(config.day_minutes, 8.0),
+	page.set_size_km(700.0)
+	_check(config.days_per_month == 20 and is_equal_approx(config.size_km, 700.0) and is_equal_approx(config.cycle_minutes, 16.0),
 		"New World: unlinked values aren't independent")
 	page.set_linked(true)
-	_check(config.days_per_month == WorldConfig.linked_days_per_month(8.0), "New World: relinking didn't re-derive the month")
+	_check(config.days_per_month == WorldConfig.linked_days_per_month(16.0), "New World: relinking didn't re-derive the month")
 	page.select_preset("creative")
-	_check(config.preset == "creative" and not page.is_apply_preset_enabled(), "New World: picking Creative failed")
+	_check(config.preset == "creative" and page._apply_preset.disabled, "New World: picking Creative failed")
 
-	var seed_before := int(config.seed)
-	page.type_seed(str(seed_before))
-	_check(not page.is_seed_apply_enabled(), "New World: Apply world seed enabled for the current seed")
+	page.type_seed(str(int(config.seed)))
+	_check(page._seed_apply.disabled, "New World: Apply world seed enabled for the current seed")
 	page.type_seed("12a34")
-	_check(page.is_seed_apply_enabled(), "New World: Apply world seed not enabled for a new seed")
+	_check(not page._seed_apply.disabled, "New World: Apply world seed not enabled for a new seed")
 	page.apply_seed()
-	_check(int(config.seed) == 1234 and not page.is_seed_apply_enabled(), "New World: seed not applied (%d)" % int(config.seed))
+	_check(int(config.seed) == 1234 and page._seed_apply.disabled, "New World: seed not applied (%d)" % int(config.seed))
 
 	page.set_map_shown(true)
 	_check(page.is_generating(), "New World: opening the map didn't start generating it")
-	var waited := 0
-	while page.is_generating() and waited < 600:
-		await get_tree().process_frame
-		waited += 1
-	var map: SWWorldMap = page.current_map()
+	await _wait_for_map(page)
+	var map: SWWorldMap = page.draft.map
 	_check(map != null and map.get_seed() == 1234 and is_equal_approx(map.get_size_km(), float(config.size_km)),
 		"New World: map didn't generate for the applied seed")
 	page.new_seed()
 	_check(int(config.seed) != 1234 and page.is_generating(), "New World: new seed didn't regenerate the open map")
 
-	(page.get_node("%Create") as Control).grab_focus()   # name field keeps its default
+	# Leaving and coming back keeps everything.
+	page.set_cycle_minutes(30.0)
+	page.type_name("First world")
+	var kept_seed := int(config.seed)
+	page = await _open_page("res://scenes/menus/new_world_page.tscn")
+	config = page.config
+	_check(int(config.seed) == kept_seed and is_equal_approx(config.cycle_minutes, 30.0) and config.preset == "creative"
+		and page._name_edit.text == "First world" and page._preset_option.selected == WorldConfig.PRESET_ORDER.find("creative"),
+		"New World: settings were lost by leaving the page")
+
+	(page.get_node("%Create") as Control).grab_focus()
 	var slot: String = page.save_new_world()
 	_check(not slot.is_empty(), "New World: saving the new world failed")
 	var data := SaveSystem.load_world(slot)
-	var saved_map := SaveSystem.load_map(slot)
+	var saved_map := MapFile.load_from(SaveSystem.slot_dir(slot))
 	_check(not data.is_empty() and data.config.preset == "creative", "New World: saved config is missing or wrong")
-	_check(saved_map != null and saved_map.get_seed() == int(config.seed), "New World: saved map is missing or wrong")
+	_check(saved_map != null and saved_map.pack() == page.draft.map.pack(), "New World: saved map is missing or differs")
 	if saved_map:
 		var spawn := Vector2(float(data.config.spawn_km[0]), float(data.config.spawn_km[1]))
 		_check(saved_map.is_land(spawn), "New World: start point %s isn't on land" % spawn)
+
+	# A second world never silently overwrites the first.
+	var create: UiButton = page.get_node("%Create")
+	page.type_name("first WORLD ")
+	_check(create.requires_confirmation, "New World: Create doesn't warn about replacing a save")
+	page.type_name("Second world")
+	_check(not create.requires_confirmation, "New World: Create warns although the name is free")
+	var second: String = page.save_new_world()
+	_check(second != slot and SaveSystem.list_slots().size() == 2, "New World: second world didn't get its own save")
+	var replacement: String = page.save_new_world()   # same name: confirmed replacement
+	_check(SaveSystem.list_slots().size() == 2 and SaveSystem.find_slot("Second world") == replacement,
+		"New World: replacing a world left %d saves" % SaveSystem.list_slots().size())
+	SaveSystem.delete_slot(replacement)
+	page.draft.start_next_world()
+	_check(is_equal_approx(page.config.cycle_minutes, 30.0) and int(page.config.seed) != kept_seed,
+		"New World: the next world should keep the settings but get a new seed")
 	return slot
 
 
+func _test_map_editor() -> void:
+	var page: Control = await _open_page("res://scenes/menus/map_editor_page.tscn")
+	var draft: WorldDraft = page.draft
+	await _wait_for_map(page)
+	_check(draft.map_is_current(), "Editor: didn't open with the world's map")
+
+	# Biome shares always add up to 100%.
+	page.set_biome_share(60.0, "arctic")
+	var config: Dictionary = page.config
+	var total: float = page._biomes.arctic.value + page._biomes.grass.value + page._biomes.desert.value
+	_check(is_equal_approx(config.arctic_fraction, 0.6) and absf(total - 100.0) < 1.5, "Editor: biome shares add up to %.1f%%" % total)
+	await _wait_for_map(page)
+	_check(absf(draft.map.get_stats().arctic_fraction - 0.6) < 0.05, "Editor: map has %.2f arctic, not 0.6" % draft.map.get_stats().arctic_fraction)
+
+	# Paint from scratch.
+	page.start_blank()
+	await _wait_for_map(page)
+	_check(draft.map.get_stats().land_fraction == 0.0, "Editor: start from scratch isn't empty ocean")
+	var saves := SaveSystem.list_slots().size()
+	var setup: Control = await _open_page("res://scenes/menus/new_world_page.tscn")
+	_check(setup.save_new_world().is_empty() and SaveSystem.list_slots().size() == saves, "New World: an all-ocean world was created")
+	page = await _open_page("res://scenes/menus/map_editor_page.tscn")
+	page.select_tab(1)
+	page.select_tool(SWWorldMap.BRUSH_LAND)
+	page.set_brush_size(100.0)
+	page.paint_line(Vector2(350, 512), Vector2(650, 512))
+	_check(draft.has_unsaved_painting() and draft.map.is_land(Vector2.ZERO), "Editor: painting land did nothing")
+	page.select_tool(SWWorldMap.BRUSH_DESERT)
+	page.paint_line(Vector2(512, 512), Vector2(512, 512))
+	_check(draft.map.get_biome_name(Vector2.ZERO).containsn("desert"), "Editor: painted desert is '%s'" % draft.map.get_biome_name(Vector2.ZERO))
+	page.undo()
+	_check(not draft.map.get_biome_name(Vector2.ZERO).containsn("desert"), "Editor: undo didn't remove the desert")
+	page.redo()
+	_check(draft.map.get_biome_name(Vector2.ZERO).containsn("desert"), "Editor: redo didn't bring the desert back")
+	_check(page._generate.requires_confirmation, "Editor: Generate would discard painting without asking")
+
+	# Start point: land only.
+	page.select_tool(page.SPAWN_TOOL)
+	page._on_map_pressed(Vector2(60, 60))
+	_check(draft.custom_spawn == null, "Editor: start point allowed in the ocean")
+	page._on_map_pressed(Vector2(512, 512))
+	_check(draft.custom_spawn is Vector2 and config.spawn_mode == "custom", "Editor: start point wasn't set")
+
+	# Library: save, change, load back exactly, rename, delete.
+	page._name_edit.text = "My map"
+	page.save_map()
+	var saved := draft.map.pack()
+	var id := MapLibrary.find("my map")
+	_check(not id.is_empty() and not draft.has_unsaved_painting(), "Editor: saving the map failed")
+	page.use_seed(77)
+	await _wait_for_map(page)
+	_check(not draft.map.is_painted() and draft.map.get_seed() == 77, "Editor: a new seed didn't replace the painted map")
+	page.load_map(id)
+	_check(draft.map.is_painted() and draft.map.pack() == saved, "Editor: loaded map differs from the saved one")
+	_check(page.rename_map("Renamed map", id).is_empty() and MapLibrary.find("Renamed map") == id and draft.map_name == "Renamed map",
+		"Editor: renaming a map failed")
+	_check(not page.rename_map("", id).is_empty(), "Editor: empty map name accepted")
+	page.delete_map(id)
+	_check(MapLibrary.list_maps().is_empty() and draft.has_unsaved_painting(), "Editor: deleting a map failed")
+
+	# The New World page uses the painted map, also at another size.
+	page = await _open_page("res://scenes/menus/new_world_page.tscn")
+	page.set_map_shown(true)
+	_check(draft.has_painted_map() and page._seed_new.requires_confirmation, "New World: painted map isn't protected")
+	page.set_linked(false)
+	page.set_size_km(800.0)
+	page._update_map()
+	_check(draft.map.is_painted() and is_equal_approx(draft.map.get_size_km(), 800.0), "New World: painted map didn't take the new size")
+
+
 func _test_load_page(slot: String) -> void:
+	# A world from an incompatible version: listed, but can only be deleted.
+	var old := SaveSystem.create_slot("Old world")
+	Storage.write_json(SaveSystem.slot_dir(old).path_join("meta.json"), {"format": 2, "name": "Old world", "last_played": 9e9})
+	_check(SaveSystem.latest_slot() == slot, "Load: Continue would pick an unplayable world")
+
 	var page: Control = await _open_page("res://scenes/menus/load_game_page.tscn")
-	_check(page.row_count() == 1, "Load: expected 1 saved world, found %d" % page.row_count())
+	_check(page.row_count() == 2, "Load: expected 2 saved worlds, found %d" % page.row_count())
+	_check(page._rows[0].play.disabled and not page._rows[1].play.disabled, "Load: wrong worlds can be played")
+	_check(not page.rename("old world", slot).is_empty(), "Load: renaming to a taken name was accepted")
+
+	# Rename the way a player does: the field opens with the name selected, type, Enter.
+	var title: Label = page._rows[1].title
+	var field := UiRename.start(title, page.rename.bind(slot))
+	field.text = "Renamed world"
+	await _key(KEY_ENTER)
+	_check(title.text == "Renamed world" and title.visible and SaveSystem.find_slot("Renamed world") == slot,
+		"Load: renaming the world failed")
+	_check(SaveSystem.load_world(slot).config.name == "Renamed world", "Load: the world itself kept its old name")
+	field = UiRename.start(title, page.rename.bind(slot))
+	field.text = "Nope"
+	await _key(KEY_ESCAPE)
+	_check(title.text == "Renamed world" and page.is_inside_tree(), "Load: Esc didn't just cancel the rename")
+
+	page.delete(old)
 	page.delete(slot)
 	await get_tree().process_frame
 	_check(page.row_count() == 0 and not DirAccess.dir_exists_absolute(SaveSystem.slot_dir(slot)),

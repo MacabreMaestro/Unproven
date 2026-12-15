@@ -8,12 +8,15 @@ enum State { BOOT, MAIN_MENU, LOADING, IN_GAME, PAUSED }
 
 # Autoloads preload helpers instead of relying on class_name (robust before the editor's class cache exists).
 const _GameInfo := preload("res://scripts/core/game_info.gd")
-const _SaveSystem := preload("res://scripts/game/save_system.gd")
+# These use class_name scripts themselves, so they are loaded on first use.
+const _SAVE_SYSTEM := "res://scripts/game/save_system.gd"
+const _WORLD_DRAFT := "res://scripts/game/world_draft.gd"
 
 const SCENE_MAIN_MENU := "res://scenes/menus/main_menu.tscn"
 const SCENE_SETTINGS := "res://scenes/menus/settings_menu.tscn"
 const SCENE_ABOUT := "res://scenes/menus/about_page.tscn"
 const SCENE_NEW_WORLD := "res://scenes/menus/new_world_page.tscn"
+const SCENE_MAP_EDITOR := "res://scenes/menus/map_editor_page.tscn"
 const SCENE_LOAD_GAME := "res://scenes/menus/load_game_page.tscn"
 const SCENE_LOADING := "res://scenes/loading/loading_screen.tscn"
 const SCENE_BENCHMARK := "res://scenes/benchmark/performance_benchmark.tscn"
@@ -23,6 +26,14 @@ const FADE_SECONDS := 0.25
 var state: State = State.BOOT
 ## Scene the loading screen is currently loading (read by loading_screen.gd).
 var loading_target := ""
+
+## The New World page's settings and map. Kept for the whole session, so leaving the page (or
+## opening the map editor) never loses them. A WorldDraft, made on first use.
+var world_draft: RefCounted:
+	get:
+		if world_draft == null:
+			world_draft = load(_WORLD_DRAFT).new()
+		return world_draft
 
 var _state_after_loading: State = State.IN_GAME
 # What the world scene should open: { "slot": String }. Empty = a throwaway world (dev runs).
@@ -74,12 +85,20 @@ func open_about() -> void:
 	change_scene(SCENE_ABOUT)
 
 
+## Only from the main menu: it replaces the current scene, which would end a running world.
 func open_benchmark() -> void:
+	if state != State.MAIN_MENU:
+		push_warning("The benchmark only runs from the main menu.")
+		return
 	load_with_loading_screen(SCENE_BENCHMARK, State.IN_GAME)
 
 
 func open_new_world() -> void:
 	change_scene(SCENE_NEW_WORLD)
+
+
+func open_map_editor() -> void:
+	change_scene(SCENE_MAP_EDITOR)
 
 
 func open_load_game() -> void:
@@ -91,23 +110,19 @@ func play_slot(slot: String) -> void:
 	if slot.is_empty():
 		push_error("play_slot: no slot given.")
 		return
-	_SaveSystem.touch(slot)
+	load(_SAVE_SYSTEM).touch(slot)
 	_session = {"slot": slot}
 	load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
 
 
 ## Plays the most recently played world. Returns false (and stays put) if there is none.
 func continue_game() -> bool:
-	var slot := _SaveSystem.latest_slot()
+	var slot: String = load(_SAVE_SYSTEM).latest_slot()
 	if slot.is_empty():
 		push_warning("No save to continue.")
 		return false
 	play_slot(slot)
 	return true
-
-
-func has_saves() -> bool:
-	return _SaveSystem.has_slots()
 
 
 ## Called once by the world scene; returns the session and clears it.
@@ -223,7 +238,7 @@ func _process(_delta: float) -> void:
 
 # --------------------------------------------------------------- dev tools
 
-## `godot --path project -- --screenshot=C:/path/shot.png [--goto=settings|about|benchmark|new_world|load|play]`
+## `godot --path project -- --screenshot=C:/path/shot.png [--goto=settings|about|benchmark|new_world|map_editor|load|play]`
 ## saves a PNG after ~3 s (after navigating, if --goto is given), then quits.
 func _handle_screenshot_arg() -> void:
 	var shot_path := ""
@@ -242,6 +257,7 @@ func _handle_screenshot_arg() -> void:
 			"about": open_about()
 			"benchmark": open_benchmark()
 			"new_world": open_new_world()
+			"map_editor": open_map_editor()
 			"load": open_load_game()
 			"play": load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
 		await get_tree().create_timer(4.0 if goto in ["benchmark", "play"] else 1.0).timeout

@@ -65,4 +65,14 @@ Project Settings → Application → Config → **Name** (and `accent_word` on `
 Game modes are `WorldConfig.PRESETS` (`scripts/game/world_config.gd`): label, description, the world parameters they set and the gameplay switches they imply (read in the world with `WorldConfig.preset_flag(config, "storms")`). A new world setting goes into `WorldConfig.create()` and `sanitize()` (so old saves get a default), a row in `scenes/menus/new_world_page.gd` (`_add_row` with a title, control and description), and is read from `config` in `world.gd`. The config is saved in each world's `world.json`.
 
 ## Change world generation
-`src/core/worldgen/world_map.cpp` builds the map in numbered steps (continent placement, lobes, islands, coast noise, sea level, relief). Keep it deterministic: only `sw::worldgen::Rng` and the hash noise, no `std::rand` or unordered iteration. `tests/test_worldgen.cpp` checks the land fraction, continent counts by size and spawn search; bump nothing in saves when tuning (maps are stored, not regenerated).
+A map is four layers: `shape` (signed distance to the coast), `arctic` and `desert` weights (grassland is the rest) and `rugged` (0 plains, about 0.4 hills, 1 tall mountains). Elevation is always derived from them plus the seed, so generated and painted maps follow the same rules.
+
+* `world_generator.cpp` fills the layers from a seed: continents, islands, coastline and sea level, biomes, ruggedness.
+* `relief.cpp` derives elevation (mountain ridges, cliffs, beaches, sea floor) and fills enclosed seas.
+* `map_painter.cpp` edits the layers with brushes, with undo. `world_map.cpp` holds the data, the map colours and queries.
+
+Keep it deterministic: only `sw::worldgen::Rng` and the hash noise, no `std::rand` or unordered iteration, and no results that depend on thread order. `tests/test_worldgen.cpp` checks land and biome shares, continent counts, the ocean border, enclosed seas, painting and packing. Saves store the layers, so tuning never changes existing worlds; changing the layers themselves needs a new `_VERSION` in `map_file.gd`.
+
+## Add a map setting or brush
+* **Setting:** field in `WorldMapSettings` (and `sanitized()`), key in `SWWorldMap::generate` / `get_settings`, default in `WorldConfig.MAP_DEFAULTS` and range in `sanitize()`, control in `map_editor_page.gd` `_build_generate()` / `_show_settings()`.
+* **Brush:** value in `sw::worldgen::Brush`, its blend in `map_painter.cpp`, the enum constant in `sw_world_map.*`, an entry in `TOOLS` in `map_editor_page.gd`.

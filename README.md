@@ -27,7 +27,7 @@ powershell -File tools\regenerate_theme.ps1 # after editing UiPalette / UiThemeB
 In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to launch Godot under the C++ debugger.
 
 ## Playing
-**New Game** opens the New World page: pick a game mode (Default, Creative, Missions, Warfare), the day length (which, while *Link* is ticked, also sets the days per month and the world size: 1 min → 5-day months, 400 km world; 24 h → 30-day months, 40,000 km world), the world seed and where to start. Open the (spoiler) map panel to see the world before you create it. Every world is a square map of continents, islands and oceans grown from its seed; you start in a 255 m playable area at your start point, with the surrounding land visible out to a hazy horizon about 2.5 km away. A storm cycle runs (not in Creative): *Calm skies* → *Storm approaching* → *Storm* (gusting wind that pushes every block by its real aerodynamic drag, rain, lightning that prefers the tallest block). Build something that survives. Heavier materials resist wind; timber is light and cheap to stack but flies away.
+**New Game** opens the New World page: pick a game mode (Default, Creative, Missions, Warfare), the day length (one full day/night cycle, which, while *Link* is ticked, also sets the days per month and the world size: 1 min → 5-day months, 200 km world; 16 min (default) → 15-day months, 400 km world; 24 h → 30-day months, 1,000 km world), the world seed and where to start. Open the (spoiler) map panel to see the world before you create it, and click it to open the map editor. Your settings stay as you left them until you close the game. Every world is a square map of continents and islands surrounded by ocean, with arctic in the north, grassland and hills in the middle and desert in the south. The same seed and settings always give the same map; you start in a 255 m playable area at your start point, with the surrounding land visible out to a hazy horizon about 2.5 km away. A storm cycle runs (not in Creative): *Calm skies* → *Storm approaching* → *Storm* (gusting wind that pushes every block by its real aerodynamic drag, rain, lightning that prefers the tallest block). Build something that survives. Heavier materials resist wind; timber is light and cheap to stack but flies away.
 
 | Keys | |
 |---|---|
@@ -42,10 +42,13 @@ In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to la
 | **Tab / Shift+Tab**, **Enter** | move through / activate any UI; the mouse works everywhere too |
 | **F3** | FPS / debug overlay |
 
-Saves: one folder per world in `user://saves/` (`meta.json`, `world.json`, `map.png`, `map.bin`). **Continue** plays the most recently played world; **Load Save** lists every world (play or delete; deleting moves it to the Recycle Bin). Storm strength is Settings → Gameplay → Storm intensity.
+Saves: one folder per world in `user://saves/` (`meta.json`, `world.json`, `map.png`, `map.bin`). **Continue** plays the most recently played world; **Load Save** lists every world (play, rename or delete; deleting moves it to the Recycle Bin). Creating a world under a name that is already taken asks before replacing that save. Saves from before the biome maps (format 2) are listed but can only be deleted. Storm strength is Settings → Gameplay → Storm intensity.
+
+## Map editor
+Click the map on the New World page. **Generate** sets the seed, water, biome shares, continents and islands. **Paint** has brushes for land, ocean, plains, hills, mountains, smoothing and each biome, plus the start point (`[` `]` brush size, Ctrl+Z / Ctrl+Y undo / redo, wheel zooms, right or middle drag pans); *Start from scratch* gives you an empty ocean. **Saved maps** loads, renames and deletes maps you saved with *Save map*. Maps live in `user://maps/`, one folder each, with all their settings.
 
 ## Dev flags
-After `--`: `--screenshot=C:/temp/shot.png` saves the screen after a few seconds and quits; add `--goto=settings|about|benchmark|new_world|load|play` (`play` starts a throwaway default world) to navigate first. `--default-settings` ignores and never writes your `user://settings.cfg`. In the world: `--storm-now` starts mid-storm, `--pause-now` opens the pause menu, `--smoke-test` runs the automated world check. Example:
+After `--`: `--screenshot=C:/temp/shot.png` saves the screen after a few seconds and quits; add `--goto=settings|about|benchmark|new_world|map_editor|load|play` (`play` starts a throwaway default world) to navigate first. `--default-settings` ignores and never writes your `user://settings.cfg`. In the world: `--storm-now` starts mid-storm, `--pause-now` opens the pause menu, `--smoke-test` runs the automated world check. Example:
 ```powershell
 & $env:GODOT4_CONSOLE --path project --resolution 1600x900 -- --default-settings --goto=about --screenshot=C:/temp/about.png
 ```

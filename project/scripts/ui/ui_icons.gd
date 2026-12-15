@@ -5,8 +5,9 @@ extends RefCounted
 
 const _SVG := {
 	# Circular arrow ("new / regenerate").
-	"refresh": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M19 12a7 7 0 1 1-2.05-4.95' fill='none' stroke='{c}' stroke-width='2.6' stroke-linecap='round'/><path d='M20.5 3.5v6h-6z' fill='{c}'/></svg>",
+	"refresh": "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='3 2.5 18.5 18.5'><path d='M19 12a7 7 0 1 1-2.05-4.95' fill='none' stroke='{c}' stroke-width='2.6' stroke-linecap='round'/><path d='M20.5 3.5v6h-6z' fill='{c}'/></svg>",
 	"warning": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 2.5 23 21.5H1z' fill='{c}'/><path d='M12 9v6' stroke='#000' stroke-opacity='0.75' stroke-width='2.4' stroke-linecap='round'/><circle cx='12' cy='18.2' r='1.4' fill='#000' fill-opacity='0.75'/></svg>",
+	"dot": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='10' fill='{c}'/></svg>",
 	"chevron_right": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M9 5l7 7-7 7' fill='none' stroke='{c}' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/></svg>",
 	"chevron_down": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M5 9l7 7 7-7' fill='none' stroke='{c}' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/></svg>",
 }

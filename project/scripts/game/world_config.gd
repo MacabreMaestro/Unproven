@@ -3,30 +3,40 @@ extends RefCounted
 ## A world's start conditions: chosen on the New World page, stored in each save's world.json.
 ## A config is a plain Dictionary (JSON-friendly); this class holds the rules for it.
 ##
-##   name            world name shown on the Load page
+##   name            world name, unique among saves
 ##   preset          game mode: "default" | "creative" | "missions" | "warfare"
-##   day_minutes     length of daytime (and of night) in real minutes; full cycle = 2x
-##   days_per_month  5..30
-##   size_km         side of the square world, 400..40,000 km
-##   linked          day length drives days per month and world size
-##   seed            world seed (digits): continents, islands, oceans
-##   water_fraction  share of the map under water (map editor setting later; Earth ~0.7)
-##   spawn_mode      "center" | "random" | "custom" (custom needs the map editor)
-##   spawn_km        [x, y] chosen start point on the map (km from the centre), set on creation
+##   cycle_minutes   one full day/night cycle in real minutes (half day, half night)
+##   days_per_month  5..30; a year is always 12 months
+##   size_km         side of the square world, 200..1,000 km
+##   linked          cycle length drives days per month and world size
+##   spawn_mode      "center" | "random" | "custom" (set in the map editor)
+##   spawn_km        [x, y] start point on the map (km from the centre), filled in on creation
+##   and the map settings (MAP_DEFAULTS), used when the map is generated from its seed
 ##
-## Linked scaling (log scale between the two anchors the slider spans):
-##   1 min day  ->  5-day months,     400 x 400 km world
-##   24 h day   ->  30-day months, 40,000 x 40,000 km world (about Earth's circumference)
+## Linked values, on a log scale of the cycle length:
+##   1 min -> 5-day months, 200 km;  16 min -> 15-day months, 400 km;  24 h -> 30-day months, 1,000 km
 
-const MIN_DAY_MINUTES := 1.0
-const MAX_DAY_MINUTES := 1440.0
+const MIN_CYCLE_MINUTES := 1.0
+const DEFAULT_CYCLE_MINUTES := 16.0
+const MAX_CYCLE_MINUTES := 1440.0
 const MIN_DAYS_PER_MONTH := 5
 const MAX_DAYS_PER_MONTH := 30
-const MIN_SIZE_KM := 400.0
-const MAX_SIZE_KM := 40000.0
-const DEFAULT_WATER_FRACTION := 0.7
-const MAP_RESOLUTION := 1024
-const MAX_SEED_DIGITS := 18   # fits a 64-bit integer
+const MONTHS_PER_YEAR := 12
+const MIN_SIZE_KM := 200.0
+const DEFAULT_SIZE_KM := 400.0
+const MAX_SIZE_KM := 1000.0
+const MAX_SEED_DIGITS := 15   # JSON numbers are exact up to 2^53, about 16 digits
+
+## Settings of the generated map (see SWWorldMap.generate). Size comes from size_km above.
+const MAP_DEFAULTS := {
+	"seed": 1,
+	"water_fraction": 0.7,
+	"arctic_fraction": 0.25,
+	"desert_fraction": 0.25,
+	"continents": 0,
+	"islands": 1.0,
+	"blank": false,
+}
 
 const PRESET_ORDER: Array[String] = ["default", "creative", "missions", "warfare"]
 ## Each preset's world parameters, and the gameplay switches it implies. Missions, economy and
@@ -35,25 +45,25 @@ const PRESETS := {
 	"default": {
 		"label": "Default",
 		"summary": "A default world with a mix of both missions and war.",
-		"day_minutes": 8.0, "linked": true,
+		"cycle_minutes": 16.0, "linked": true,
 		"storms": true, "missions": "mixed", "economy": true, "war": true,
 	},
 	"creative": {
 		"label": "Creative",
 		"summary": "A blank world, great for building freely. No storms.",
-		"day_minutes": 8.0, "linked": true,
+		"cycle_minutes": 16.0, "linked": true,
 		"storms": false, "missions": "none", "economy": false, "war": false,
 	},
 	"missions": {
 		"label": "Missions",
 		"summary": "Frequent missions and tasks, a full economy, and no war-related missions.",
-		"day_minutes": 8.0, "linked": true,
+		"cycle_minutes": 16.0, "linked": true,
 		"storms": true, "missions": "frequent", "economy": true, "war": false,
 	},
 	"warfare": {
 		"label": "Warfare",
-		"summary": "No civilian missions. All-out war: try to survive.",
-		"day_minutes": 8.0, "linked": true,
+		"summary": "No civilian missions. All-out war: Try to survive.",
+		"cycle_minutes": 16.0, "linked": true,
 		"storms": true, "missions": "war_only", "economy": true, "war": true,
 	},
 }
@@ -66,23 +76,23 @@ static func create(preset_id := "default") -> Dictionary:
 	var config := {
 		"name": "",
 		"preset": preset_id if PRESETS.has(preset_id) else "default",
-		"seed": random_seed(),
-		"water_fraction": DEFAULT_WATER_FRACTION,
 		"spawn_mode": "center",
 		"spawn_km": [0.0, 0.0],
 	}
-	config.merge(preset_parameters(config.preset), true)
+	config.merge(MAP_DEFAULTS)
+	config["seed"] = random_seed()
+	config.merge(preset_parameters(config.preset))
 	return config
 
 
-## The world parameters a preset sets: day_minutes, days_per_month, size_km, linked.
+## The world parameters a preset sets: cycle_minutes, days_per_month, size_km, linked.
 static func preset_parameters(preset_id: String) -> Dictionary:
 	var preset: Dictionary = PRESETS.get(preset_id, PRESETS["default"])
-	var day: float = preset.day_minutes
+	var cycle: float = preset.cycle_minutes
 	return {
-		"day_minutes": day,
-		"days_per_month": linked_days_per_month(day),
-		"size_km": linked_size_km(day),
+		"cycle_minutes": cycle,
+		"days_per_month": linked_days_per_month(cycle),
+		"size_km": linked_size_km(cycle),
 		"linked": bool(preset.linked),
 	}
 
@@ -90,10 +100,10 @@ static func preset_parameters(preset_id: String) -> Dictionary:
 ## True if the config's world parameters are exactly what the preset sets.
 static func matches_preset(config: Dictionary, preset_id: String) -> bool:
 	var target := preset_parameters(preset_id)
-	return is_equal_approx(float(config.get("day_minutes", 0.0)), target.day_minutes) \
-		and int(config.get("days_per_month", 0)) == target.days_per_month \
-		and is_equal_approx(float(config.get("size_km", 0.0)), target.size_km) \
-		and bool(config.get("linked", false)) == target.linked
+	return is_equal_approx(config.cycle_minutes, target.cycle_minutes) \
+		and int(config.days_per_month) == target.days_per_month \
+		and is_equal_approx(config.size_km, target.size_km) \
+		and bool(config.linked) == target.linked
 
 
 ## Gameplay switch from the config's preset, e.g. preset_flag(config, "storms").
@@ -102,49 +112,91 @@ static func preset_flag(config: Dictionary, flag: String) -> Variant:
 	return preset.get(flag)
 
 
-## 0 at a 1-minute day, 1 at a 24-hour day (log scale).
-static func day_fraction(day_minutes: float) -> float:
-	var d := clampf(day_minutes, MIN_DAY_MINUTES, MAX_DAY_MINUTES)
-	return log(d / MIN_DAY_MINUTES) / log(MAX_DAY_MINUTES / MIN_DAY_MINUTES)
+## The config's map settings, as SWWorldMap.generate() takes them.
+static func map_settings(config: Dictionary) -> Dictionary:
+	var out := {"size_km": float(config.size_km)}
+	for key: String in MAP_DEFAULTS:
+		out[key] = config[key]
+	return out
 
 
-static func linked_days_per_month(day_minutes: float) -> int:
-	return roundi(lerpf(MIN_DAYS_PER_MONTH, MAX_DAYS_PER_MONTH, day_fraction(day_minutes)))
+## Copies a map's own settings into the config, size included. Sizes that no longer follow the
+## cycle length unlink it.
+static func adopt_map(config: Dictionary, map: SWWorldMap) -> void:
+	var settings := map.get_settings()
+	for key: String in MAP_DEFAULTS:
+		config[key] = settings[key]
+	config.size_km = settings.size_km
+	if not is_equal_approx(config.size_km, linked_size_km(config.cycle_minutes)):
+		config.linked = false
 
 
-static func linked_size_km(day_minutes: float) -> float:
-	return snap_size_km(MIN_SIZE_KM * pow(MAX_SIZE_KM / MIN_SIZE_KM, day_fraction(day_minutes)))
+## True if generating from the config's settings would give this map.
+static func describes_map(config: Dictionary, map: SWWorldMap) -> bool:
+	var actual := map.get_settings()
+	var wanted := map_settings(config)
+	for key: String in wanted:
+		if wanted[key] is float:
+			if absf(float(wanted[key]) - float(actual[key])) > 0.0001:
+				return false
+		elif wanted[key] != actual[key]:
+			return false
+	return true
+
+
+## 0 at the shortest cycle, 1 at the longest (log scale).
+static func cycle_fraction(minutes: float) -> float:
+	var m := clampf(minutes, MIN_CYCLE_MINUTES, MAX_CYCLE_MINUTES)
+	return log(m / MIN_CYCLE_MINUTES) / log(MAX_CYCLE_MINUTES / MIN_CYCLE_MINUTES)
+
+
+static func linked_days_per_month(cycle_minutes: float) -> int:
+	return roundi(lerpf(MIN_DAYS_PER_MONTH, MAX_DAYS_PER_MONTH, cycle_fraction(cycle_minutes)))
+
+
+static func linked_size_km(cycle_minutes: float) -> float:
+	var t := cycle_fraction(cycle_minutes)
+	var middle := cycle_fraction(DEFAULT_CYCLE_MINUTES)
+	if t <= middle:
+		return snap_size_km(MIN_SIZE_KM * pow(DEFAULT_SIZE_KM / MIN_SIZE_KM, t / middle))
+	return snap_size_km(DEFAULT_SIZE_KM * pow(MAX_SIZE_KM / DEFAULT_SIZE_KM, (t - middle) / (1.0 - middle)))
+
+
+static func days_per_year(config: Dictionary) -> int:
+	return int(config.days_per_month) * MONTHS_PER_YEAR
 
 
 ## Rounds to values that read well: whole minutes, then 5 and 15 minute steps.
-static func snap_day_minutes(minutes: float) -> float:
-	var m := clampf(minutes, MIN_DAY_MINUTES, MAX_DAY_MINUTES)
-	if m < 60.0:
-		return maxf(MIN_DAY_MINUTES, roundf(m))
-	if m < 180.0:
-		return roundf(m / 5.0) * 5.0
-	return minf(MAX_DAY_MINUTES, roundf(m / 15.0) * 15.0)
+static func snap_cycle_minutes(minutes: float) -> float:
+	var m := clampf(minutes, MIN_CYCLE_MINUTES, MAX_CYCLE_MINUTES)
+	var step := 1.0 if m < 60.0 else (5.0 if m < 180.0 else 15.0)
+	return clampf(snappedf(m, step), MIN_CYCLE_MINUTES, MAX_CYCLE_MINUTES)
 
 
 static func snap_size_km(km: float) -> float:
-	var k := clampf(km, MIN_SIZE_KM, MAX_SIZE_KM)
-	var step := 10.0 if k < 2000.0 else (100.0 if k < 10000.0 else 1000.0)
-	return clampf(roundf(k / step) * step, MIN_SIZE_KM, MAX_SIZE_KM)
+	return clampf(snappedf(km, 10.0), MIN_SIZE_KM, MAX_SIZE_KM)
 
 
 ## Fills in anything missing and clamps everything into range (for configs read from saves).
 static func sanitize(config: Dictionary) -> Dictionary:
 	var out := create(str(config.get("preset", "default")))
-	out.merge(config, true)
+	for key: String in out:
+		if config.has(key):
+			out[key] = config[key]
 	if not PRESETS.has(str(out.preset)):
 		out.preset = "default"
-	out.name = str(out.name).strip_edges().left(48)
-	out.day_minutes = clampf(float(out.day_minutes), MIN_DAY_MINUTES, MAX_DAY_MINUTES)
+	out.name = Storage.clean_name(str(out.name))
+	out.cycle_minutes = clampf(float(out.cycle_minutes), MIN_CYCLE_MINUTES, MAX_CYCLE_MINUTES)
 	out.days_per_month = clampi(int(out.days_per_month), MIN_DAYS_PER_MONTH, MAX_DAYS_PER_MONTH)
 	out.size_km = clampf(float(out.size_km), MIN_SIZE_KM, MAX_SIZE_KM)
 	out.linked = bool(out.linked)
 	out.seed = absi(int(out.seed))
-	out.water_fraction = clampf(float(out.water_fraction), 0.05, 0.95)
+	out.water_fraction = clampf(float(out.water_fraction), 0.4, 0.95)
+	out.arctic_fraction = clampf(float(out.arctic_fraction), 0.0, 1.0)
+	out.desert_fraction = clampf(float(out.desert_fraction), 0.0, 1.0 - out.arctic_fraction)
+	out.continents = clampi(int(out.continents), 0, 8)
+	out.islands = clampf(float(out.islands), 0.0, 3.0)
+	out.blank = bool(out.blank)
 	if not str(out.spawn_mode) in SPAWN_MODES:
 		out.spawn_mode = "center"
 	var spawn: Variant = out.spawn_km
@@ -161,31 +213,52 @@ static func random_seed() -> int:
 ## Parses typed seed text: digits only, at most MAX_SEED_DIGITS. -1 if invalid.
 static func parse_seed(text: String) -> int:
 	var t := text.strip_edges()
-	if t.is_empty() or t.length() > MAX_SEED_DIGITS or not t.is_valid_int() or t.begins_with("-") or t.begins_with("+"):
+	if t.is_empty() or t.length() > MAX_SEED_DIGITS or digits_only(t) != t:
 		return -1
 	return t.to_int()
 
 
-## "45 s", "16 min", "3 h 12 min", "2 d 6 h".
+static func digits_only(text: String) -> String:
+	var out := ""
+	for c in text:
+		if c >= "0" and c <= "9":
+			out += c
+	return out
+
+
+## A span of real time: "45 s", "7 min 30 s", "3 h 12 min", "2 d 6 h".
 static func format_duration(minutes: float) -> String:
-	if minutes < 1.0:
-		return "%d s" % roundi(minutes * 60.0)
+	var seconds := roundi(minutes * 60.0)
+	if seconds < 3600:
+		var parts: PackedStringArray = []
+		if seconds >= 60:
+			parts.append("%d min" % (seconds / 60))
+		if seconds % 60 > 0 or seconds == 0:
+			parts.append("%d s" % (seconds % 60))
+		return " ".join(parts)
 	var total := roundi(minutes)
-	if total < 60:
-		return "%d min" % total
 	var days := total / 1440
 	var hours := (total % 1440) / 60
 	var mins := total % 60
 	if days > 0:
-		return "%d d %d h" % [days, hours] if hours > 0 else "%d d" % days
+		return "%s d %d h" % [group_digits(days), hours] if hours > 0 else "%s d" % group_digits(days)
 	return "%d h %d min" % [hours, mins] if mins > 0 else "%d h" % hours
 
 
-## "1,490 km"
+## "1,000 km"
 static func format_km(km: float) -> String:
-	var s := str(roundi(km))
+	return group_digits(roundi(km)) + " km"
+
+
+## "400 km × 400 km"
+static func format_area(size_km: float) -> String:
+	return "%s × %s" % [format_km(size_km), format_km(size_km)]
+
+
+static func group_digits(value: int) -> String:
+	var s := str(value)
 	var out := ""
 	while s.length() > 3:
 		out = "," + s.right(3) + out
 		s = s.left(s.length() - 3)
-	return s + out + " km"
+	return s + out

@@ -1,10 +1,13 @@
 #include <doctest/doctest.h>
 
 #include "core/worldgen/local_terrain.h"
+#include "core/worldgen/map_painter.h"
 #include "core/worldgen/noise.h"
+#include "core/worldgen/relief.h"
 #include "core/worldgen/terrain_mesh.h"
 #include "core/worldgen/world_map.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -12,7 +15,7 @@ using namespace sw::worldgen;
 
 namespace {
 
-WorldMap small_map(std::uint64_t seed, float size_km = 1500.0f, int resolution = 256) {
+WorldMap small_map(std::uint64_t seed, float size_km = 400.0f, int resolution = 256) {
 	WorldMapSettings settings;
 	settings.seed = seed;
 	settings.size_km = size_km;
@@ -63,39 +66,163 @@ TEST_CASE("rng: same seed, same sequence; ranges hold") {
 
 TEST_CASE("world map: deterministic, seed-dependent, right amount of water") {
 	const WorldMap a = small_map(42);
-	const WorldMap b = small_map(42);
 	REQUIRE(a.resolution() == 256);
-	CHECK(a.data() == b.data());
-	CHECK(small_map(43).data() != a.data());
+	CHECK(a.pack() == small_map(42).pack());
+	CHECK(small_map(43).elevation() != a.elevation());
 
 	for (std::uint64_t seed : { 1ull, 7ull, 1234567890ull }) {
-		for (float size : { 400.0f, 1500.0f, 40000.0f }) {
-			const LandmassStats stats = small_map(seed, size).landmass_stats();
-			CHECK(stats.land_fraction == doctest::Approx(0.3f).epsilon(0.1)); // 0.27 .. 0.33
+		for (float size : { 200.0f, 400.0f, 1000.0f }) {
+			const MapStats stats = small_map(seed, size).stats();
+			CHECK(stats.land_fraction == doctest::Approx(0.3f).epsilon(0.03));
 			CHECK(stats.continents >= 1);
+			CHECK(stats.continents <= 6);
 		}
 	}
-	// Elevation stays normalised.
-	for (float e : a.data()) {
+	for (float e : a.elevation()) {
 		CHECK(e >= -1.0f);
 		CHECK(e <= 1.0f);
 	}
 }
 
 TEST_CASE("world map: continent counts scale with world size") {
-	for (std::uint64_t seed = 0; seed < 60; ++seed) {
-		const int small = automatic_continent_count(seed, 400.0f);
+	for (std::uint64_t seed = 0; seed < 100; ++seed) {
+		const int small = automatic_continent_count(seed, WorldMap::kMinSizeKm);
 		CHECK(small >= 2);
 		CHECK(small <= 3);
-		const int large = automatic_continent_count(seed, 40000.0f);
-		CHECK(large >= 6);
-		CHECK(large <= 8);
+		const int large = automatic_continent_count(seed, WorldMap::kMaxSizeKm);
+		CHECK(large >= 3);
+		CHECK(large <= 5);
 	}
-	// Small worlds really end up with only a few large landmasses.
-	for (std::uint64_t seed = 0; seed < 6; ++seed) {
-		const LandmassStats stats = small_map(seed, 400.0f).landmass_stats();
-		CHECK(stats.continents <= 4);
+}
+
+TEST_CASE("world map: ocean surrounds the land and has no enclosed seas") {
+	for (std::uint64_t seed = 0; seed < 8; ++seed) {
+		WorldMap map = small_map(seed);
+		const int res = map.resolution();
+		const int margin = int(WorldMap::kOceanMargin * float(res));
+		for (int i = 0; i < res; ++i) {
+			for (int k = 0; k < margin; ++k) {
+				CHECK(map.at(i, k) < 0.0f);
+				CHECK(map.at(i, res - 1 - k) < 0.0f);
+				CHECK(map.at(k, i) < 0.0f);
+				CHECK(map.at(res - 1 - k, i) < 0.0f);
+			}
+		}
+		CHECK(fill_enclosed_seas(map.shape(), res) == 0);
 	}
+}
+
+TEST_CASE("world map: biomes have their share of the land, north to south, without hard edges") {
+	for (std::uint64_t seed : { 3ull, 50ull, 777ull }) {
+		const WorldMap map = small_map(seed);
+		const MapStats stats = map.stats();
+		CHECK(stats.arctic_fraction == doctest::Approx(0.25f).epsilon(0.15));
+		CHECK(stats.desert_fraction == doctest::Approx(0.25f).epsilon(0.15));
+		const int res = map.resolution();
+		double arctic_y = 0.0, arctic = 0.0, desert_y = 0.0, desert = 0.0;
+		float steepest = 0.0f;
+		for (int y = 0; y < res; ++y) {
+			for (int x = 0; x < res; ++x) {
+				const std::size_t i = std::size_t(y) * res + x;
+				arctic += map.arctic()[i];
+				arctic_y += double(map.arctic()[i]) * y;
+				desert += map.desert()[i];
+				desert_y += double(map.desert()[i]) * y;
+				CHECK(map.arctic()[i] + map.desert()[i] <= 1.0001f);
+				if (y > 0) {
+					steepest = std::max(steepest, std::fabs(map.arctic()[i] - map.arctic()[i - res]));
+				}
+				if (map.desert()[i] > 0.9f) {
+					CHECK(map.elevation()[i] < 0.4f); // no tall or snowcapped desert mountains
+				}
+			}
+		}
+		CHECK(arctic_y / arctic < desert_y / desert);
+		CHECK(steepest < 0.35f);
+	}
+	WorldMapSettings all;
+	all.seed = 5;
+	all.resolution = 128;
+	all.arctic_fraction = 0.0f;
+	all.desert_fraction = 1.0f;
+	CHECK(generate_world_map(all).stats().desert_fraction == doctest::Approx(1.0f));
+}
+
+TEST_CASE("world map: pack and unpack restore it exactly") {
+	const WorldMap map = small_map(8);
+	const std::vector<std::uint8_t> bytes = map.pack();
+	WorldMap copy(map.settings());
+	REQUIRE(copy.unpack(bytes.data(), bytes.size()));
+	CHECK(copy.shape() == map.shape());
+	CHECK(copy.arctic() == map.arctic());
+	CHECK(copy.desert() == map.desert());
+	CHECK(copy.rugged() == map.rugged());
+	CHECK(copy.elevation() == map.elevation());
+	CHECK_FALSE(copy.unpack(bytes.data(), bytes.size() - 1));
+}
+
+TEST_CASE("map painter: brushes, undo, redo, ocean rules") {
+	WorldMapSettings settings;
+	settings.seed = 12;
+	settings.resolution = 256;
+	settings.blank = true;
+	WorldMap map = generate_world_map(settings);
+	CHECK(map.stats().land_fraction == 0.0f);
+	const std::vector<std::uint8_t> blank = map.pack();
+	MapPainter painter;
+	const auto stroke = [&](Brush brush, float x0, float y0, float x1, float y1, float radius) {
+		painter.begin_stroke(map, brush);
+		for (int i = 0; i <= 40; ++i) {
+			const float t = float(i) / 40.0f;
+			painter.dab(map, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, radius, 1.0f);
+		}
+		return painter.end_stroke(map);
+	};
+	REQUIRE(stroke(Brush::Land, 100, 128, 160, 128, 30));
+	CHECK(map.painted());
+	CHECK(map.at(128, 128) > 0.0f);
+	const float flat = map.at(128, 128);
+	REQUIRE(stroke(Brush::Mountains, 110, 128, 150, 128, 20));
+	float highest = 0.0f;
+	for (int x = 110; x < 150; ++x) {
+		highest = std::max(highest, map.at(x, 128));
+	}
+	CHECK(highest > flat + 0.2f);
+	REQUIRE(stroke(Brush::Desert, 120, 128, 140, 128, 20));
+	CHECK(map.desert()[128 * 256 + 130] > 0.95f);
+	const std::vector<std::uint8_t> painted = map.pack();
+
+	// Loading what was saved gives the same heights as deriving them again.
+	WorldMap reloaded(map.settings());
+	REQUIRE(reloaded.unpack(painted.data(), painted.size()));
+	commit_layers(reloaded, ReliefNoise(reloaded.settings()));
+	CHECK(reloaded.pack() == painted);
+
+	int undone = 0;
+	while (painter.undo(map)) {
+		++undone;
+	}
+	CHECK(undone == 3);
+	CHECK(map.pack() == blank);
+	CHECK_FALSE(map.painted());
+	while (painter.redo(map)) {
+	}
+	CHECK(map.pack() == painted);
+
+	// Land can't reach the map edge, and a ring of land leaves no sea inside it.
+	stroke(Brush::Land, 0, 60, 255, 60, 20);
+	CHECK(map.at(0, 60) < 0.0f);
+	CHECK(map.at(255, 60) < 0.0f);
+	stroke(Brush::Land, 60, 170, 200, 170, 12);
+	stroke(Brush::Land, 200, 170, 200, 230, 12);
+	stroke(Brush::Land, 200, 230, 60, 230, 12);
+	stroke(Brush::Land, 60, 230, 60, 170, 12);
+	CHECK(map.at(130, 200) > 0.0f);
+	// Ocean cuts through to the open sea.
+	stroke(Brush::Ocean, 130, 255, 130, 200, 14);
+	CHECK(map.at(130, 200) < 0.0f);
+	// A stroke that changes nothing leaves no undo step.
+	CHECK_FALSE(stroke(Brush::Ocean, 5, 5, 6, 6, 3));
 }
 
 TEST_CASE("world map: spawn points are on land") {
@@ -126,6 +253,18 @@ TEST_CASE("world map: full-size generation is fast enough for the menu") {
 	MESSAGE("1024x1024 world map: " << seconds << " s");
 	CHECK(map.resolution() == 1024);
 	CHECK(seconds < 5.0);
+	WorldMap painted = map;
+	MapPainter painter;
+	painter.begin_stroke(painted, Brush::Land);
+	painter.refresh(painted); // the first call prepares the noise
+	const auto paint_start = std::chrono::steady_clock::now();
+	for (int i = 0; i < 10; ++i) {
+		painter.dab(painted, 500.0f + float(i) * 8.0f, 500.0f, 60.0f, 1.0f);
+		painter.refresh(painted);
+		CHECK(painted.to_rgba().size() == painted.pixel_count() * 4);
+	}
+	const double frame = std::chrono::duration<double>(std::chrono::steady_clock::now() - paint_start).count() / 10.0;
+	MESSAGE("painting, per update: " << frame * 1000.0 << " ms");
 }
 
 TEST_CASE("local terrain follows the map and meets its surroundings without a seam") {

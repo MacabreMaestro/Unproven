@@ -1,0 +1,728 @@
+extends UiPage
+## Map editor: changes the map of the world being set up (Game.world_draft), so "Use this map"
+## and Esc simply return to the New World page with whatever is shown here.
+##
+##   Generate    seed, water, biome shares, continents, islands. The map follows every change,
+##               until it has been painted: then Generate asks before replacing the painting.
+##   Paint       land, ocean, terrain and biome brushes, smoothing, start point, undo / redo.
+##   Saved maps  the map library: load, rename, delete. Save map (top) stores the current map
+##               with all its settings.
+##
+## Wheel zooms, right or middle drag pans.
+
+const REGENERATE_DELAY := 0.25
+const MIN_BRUSH := 6.0     # radius in map pixels
+const MAX_BRUSH := 160.0
+const SPAWN_TOOL := -1
+const PAINT_TAB := 1
+
+## Tool id (SWWorldMap brush or SPAWN_TOOL) -> [label, colour, hint]
+const TOOLS := {
+	SWWorldMap.BRUSH_LAND: ["Land", Color("7ea052"), "Raises land out of the sea. Coasts get a natural, ragged edge."],
+	SWWorldMap.BRUSH_OCEAN: ["Ocean", Color("1e4a7e"), "Sinks land below the sea. Water that isn't connected to the open ocean fills in again."],
+	SWWorldMap.BRUSH_PLAINS: ["Plains", Color("a9b977"), "Flattens hills and mountains."],
+	SWWorldMap.BRUSH_HILLS: ["Hills", Color("46703c"), "Rolling hills."],
+	SWWorldMap.BRUSH_MOUNTAINS: ["Mountains", Color("7a7266"), "Mountain ranges. Wide areas grow the tallest peaks; by the sea they form cliffs."],
+	SWWorldMap.BRUSH_SMOOTH: ["Smooth", Color("8fa3c4"), "Evens out coasts, terrain and biome borders."],
+	SWWorldMap.BRUSH_GRASSLAND: ["Grassland", Color("7ea052"), "Turns land into grassland. The land keeps its shape."],
+	SWWorldMap.BRUSH_DESERT: ["Desert", Color("d6a05c"), "Turns land into desert. Mountains in a desert stay low and never have snow."],
+	SWWorldMap.BRUSH_ARCTIC: ["Arctic", Color("d6dee0"), "Turns land into arctic."],
+	SPAWN_TOOL: ["Set start", Color("ffc754"), "Click on land to choose where you start in this world."],
+}
+const TERRAIN_TOOLS := [SWWorldMap.BRUSH_LAND, SWWorldMap.BRUSH_OCEAN, SWWorldMap.BRUSH_SMOOTH,
+	SWWorldMap.BRUSH_PLAINS, SWWorldMap.BRUSH_HILLS, SWWorldMap.BRUSH_MOUNTAINS]
+const BIOME_TOOLS := [SWWorldMap.BRUSH_GRASSLAND, SWWorldMap.BRUSH_DESERT, SWWorldMap.BRUSH_ARCTIC]
+
+const CONTINENT_LABELS := ["Automatic", "1", "2", "3", "4", "5", "6", "7", "8"]
+const ISLAND_LEVELS := {"None": 0.0, "Few": 0.5, "Normal": 1.0, "Many": 2.0}
+
+@onready var _view: MapView = %Map
+@onready var _status: Label = %Status
+@onready var _name_edit: LineEdit = %MapName
+@onready var _save: UiButton = %Save
+@onready var _tabs: TabContainer = %Tabs
+@onready var _hint: Label = %Hint
+
+var draft: WorldDraft
+var config: Dictionary:
+	get: return draft.config
+
+var _generator: MapGenerator
+var _timer: Timer
+
+var _seed_edit: LineEdit
+var _seed_apply: UiButton
+var _seed_new: UiButton
+var _generate: UiButton
+var _blank: UiButton
+var _water: HSlider
+var _biomes := {}             # "arctic" | "grass" | "desert" -> HSlider (percent of land)
+var _readouts := {}           # HSlider -> Label
+var _continents: OptionButton
+var _islands: OptionButton
+
+var _tool: int = SWWorldMap.BRUSH_LAND
+var _tool_buttons := {}       # tool id -> Button
+var _size: HSlider            # brush radius in map pixels
+var _strength: HSlider
+var _undo: UiButton
+var _redo: UiButton
+var _painting := false
+var _stroke_dirty := false    # dabs not shown yet
+var _last_dab := Vector2.ZERO
+
+var _library: VBoxContainer
+var _load_buttons: Array[UiButton] = []
+var _stats := ""
+
+
+func _ready() -> void:
+	super()
+	draft = Game.world_draft
+	_generator = MapGenerator.new(draft)
+	_generator.started.connect(_refresh)
+	_generator.map_changed.connect(func() -> void:
+		_show_map()
+		_show_settings())
+	add_child(_generator)
+	_timer = Timer.new()
+	_timer.one_shot = true
+	_timer.wait_time = REGENERATE_DELAY
+	_timer.timeout.connect(_generator.update)
+	add_child(_timer)
+
+	_build_generate(_add_tab("Generate"))
+	_build_paint(_add_tab("Paint"))
+	_library = _add_tab("Saved maps")
+	_refresh_library()
+	_tabs.tab_changed.connect(func(_i: int) -> void: _refresh_tool())
+
+	_view.interactive = true
+	_view.pressed.connect(_on_map_pressed)
+	_view.dragged.connect(_on_map_dragged)
+	_view.released.connect(_end_stroke)
+	_view.hovered.connect(_on_map_hovered)
+	_view.unhovered.connect(func() -> void: _status.text = _stats)
+	_name_edit.text = draft.map_name
+	_name_edit.text_changed.connect(func(_t: String) -> void: _refresh())
+	_name_edit.text_submitted.connect(func(_t: String) -> void: _save.trigger())
+	_save.confirm_text = "Replace it?"
+	_save.activated.connect(save_map)
+	(%Done as UiButton).activated.connect(go_back)
+
+	_show_settings()
+	_refresh_tool()
+	if draft.map_is_current():
+		_show_map()
+	else:
+		_generator.update()
+
+
+## Esc and "Use this map": back to the New World page.
+func go_back() -> void:
+	_end_stroke()
+	if draft.has_painted_map():
+		WorldConfig.adopt_map(config, draft.map)   # drop Generate changes that weren't used
+	Game.open_new_world()
+
+
+func _process(_delta: float) -> void:
+	if _stroke_dirty:
+		_stroke_dirty = false
+		draft.map.refresh_stroke()
+		_view.show_map(draft.map)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed:
+		return
+	if key.is_command_or_control_pressed() and key.keycode == KEY_Z:
+		if key.shift_pressed:
+			redo()
+		else:
+			undo()
+	elif key.is_command_or_control_pressed() and key.keycode == KEY_Y:
+		redo()
+	elif key.keycode == KEY_BRACKETLEFT:
+		_size.value -= 5.0
+	elif key.keycode == KEY_BRACKETRIGHT:
+		_size.value += 5.0
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+# ------------------------------------------------------------------ public (also used by tests)
+
+func is_generating() -> bool:
+	return _generator.is_running() or not _timer.is_stopped()
+
+
+func select_tab(index: int) -> void:
+	_tabs.current_tab = index
+
+
+func select_tool(tool: int) -> void:
+	(_tool_buttons[tool] as Button).button_pressed = true
+
+
+func set_brush_size(radius: float) -> void:
+	_size.value = radius
+
+
+## One whole stroke along a line, in map pixels.
+func paint_line(from: Vector2, to: Vector2) -> void:
+	_on_map_pressed(from)
+	_on_map_dragged(to)
+	_end_stroke()
+
+
+func undo() -> void:
+	if not _painting and _can_edit() and draft.map.undo():
+		_map_edited()
+
+
+func redo() -> void:
+	if not _painting and _can_edit() and draft.map.redo():
+		_map_edited()
+
+
+## Saves the map to the library under the name at the top.
+func save_map() -> void:
+	_end_stroke()
+	_timer.stop()
+	_generator.finish()
+	var map_name := Storage.clean_name(_name_edit.text)
+	if MapLibrary.save(map_name, draft.map).is_empty():
+		_hint.text = "The map couldn't be saved. Check that there is free disk space."
+		return
+	draft.map_name = map_name
+	draft.map_saved = true
+	_name_edit.text = map_name
+	_show_map()
+	_refresh_library()
+	_hint.text = "Saved \"%s\" with all its settings." % map_name
+
+
+func load_map(id: String) -> void:
+	var map := MapLibrary.load_map(id)
+	if map == null:
+		_hint.text = "This map couldn't be read. The file may be damaged."
+		return
+	_end_stroke()
+	_timer.stop()
+	_generator.finish()   # so a map still being made can't replace the loaded one
+	var map_name := ""
+	for meta in MapLibrary.list_maps():
+		if meta.id == id:
+			map_name = str(meta.get("name", ""))
+	draft.use_map(map, map_name)
+	_name_edit.text = map_name
+	_view.reset_view()
+	_show_settings()
+	_show_map()
+	_refresh_library()
+	_hint.text = "Loaded \"%s\"." % map_name
+
+
+## Returns "" or why the name wasn't accepted.
+func rename_map(new_name: String, id: String) -> String:
+	var was_current := not draft.map_name.is_empty() and MapLibrary.find(draft.map_name) == id
+	match MapLibrary.rename(id, new_name):
+		OK:
+			if was_current:
+				draft.map_name = new_name
+				_name_edit.text = new_name
+			_refresh()
+			return ""
+		ERR_ALREADY_EXISTS: return "Another map already has this name."
+		ERR_INVALID_PARAMETER: return "Enter a name."
+	return "The map couldn't be renamed."
+
+
+func delete_map(id: String) -> void:
+	var was_current := not draft.map_name.is_empty() and MapLibrary.find(draft.map_name) == id
+	if MapLibrary.delete(id) != OK:
+		_hint.text = "The map couldn't be deleted."
+	elif was_current:
+		draft.map_name = ""      # the map stays open, but is no longer stored anywhere
+		draft.map_saved = false
+	_refresh_library()
+	_refresh()
+
+
+## Open ocean only, to paint a world from scratch.
+func start_blank() -> void:
+	config.blank = true
+	_replace_map()
+	_view.reset_view()
+
+
+## Generates from the current settings, replacing a painted map.
+func generate() -> void:
+	config.blank = false
+	_replace_map()
+
+
+# ------------------------------------------------------------------ generate tab
+
+func _build_generate(page: VBoxContainer) -> void:
+	var seed_row := HBoxContainer.new()
+	seed_row.add_theme_constant_override(&"separation", 10)
+	_seed_edit = LineEdit.new()
+	_seed_edit.max_length = WorldConfig.MAX_SEED_DIGITS
+	_seed_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_seed_edit.tooltip_text = "The same seed and settings always make exactly the same map."
+	_seed_edit.text_changed.connect(_on_seed_text_changed)
+	_seed_edit.text_submitted.connect(func(_t: String) -> void: _seed_apply.trigger())
+	seed_row.add_child(_seed_edit)
+	_seed_apply = _small_button("Apply seed", func() -> void: use_seed(WorldConfig.parse_seed(_seed_edit.text)))
+	_seed_apply.confirm_text = "Discard painting?"
+	seed_row.add_child(_seed_apply)
+	_seed_new = _small_button("", func() -> void: use_seed(WorldConfig.random_seed()))
+	_seed_new.icon = UiIcons.get_icon("refresh", UI.palette.text, 32)
+	_seed_new.confirm_text = "Discard?"
+	_seed_new.tooltip_text = "New random seed"
+	seed_row.add_child(_seed_new)
+	_add_field(page, "Seed", seed_row)
+
+	_water = _add_slider(page, "Water", 40.0, 95.0, "Share of the map that is ocean, the open ocean around the edge included.")
+	_water.value_changed.connect(func(v: float) -> void:
+		config.water_fraction = v / 100.0
+		_settings_changed())
+	for biome: Array in [["arctic", "Arctic", "Share of the land that is arctic. The other biomes make room."],
+			["grass", "Grassland", "Share of the land that is grassland and hills. The other biomes make room."],
+			["desert", "Desert", "Share of the land that is desert. The other biomes make room."]]:
+		var slider := _add_slider(page, biome[1], 0.0, 100.0, biome[2])
+		slider.value_changed.connect(set_biome_share.bind(biome[0]))
+		_biomes[biome[0]] = slider
+
+	_continents = OptionButton.new()
+	for label: String in CONTINENT_LABELS:
+		_continents.add_item(label)
+	_continents.tooltip_text = "How many continents to place. Some may merge into one. Automatic picks by world size."
+	_continents.item_selected.connect(func(i: int) -> void:
+		config.continents = i
+		_settings_changed())
+	_add_field(page, "Continents", _continents)
+	_islands = OptionButton.new()
+	for label: String in ISLAND_LEVELS:
+		_islands.add_item(label)
+	_islands.item_selected.connect(func(i: int) -> void:
+		config.islands = ISLAND_LEVELS.values()[i]
+		_settings_changed())
+	_add_field(page, "Islands", _islands)
+
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override(&"separation", 10)
+	_generate = _small_button("Generate map", generate)
+	_generate.tooltip_text = "Replaces your painting with a map made from these settings."
+	_generate.confirm_text = "Discard painting?"
+	_generate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(_generate)
+	_blank = _small_button("Start from scratch", start_blank)
+	_blank.tooltip_text = "Empty ocean to paint your own world on."
+	_blank.confirm_text = "Discard painting?"
+	_blank.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(_blank)
+	page.add_child(buttons)
+
+
+## The three biome shares always add up to 100%: the other two keep their proportion.
+func set_biome_share(percent: float, biome: String) -> void:
+	var shares := {"arctic": float(config.arctic_fraction), "desert": float(config.desert_fraction)}
+	shares["grass"] = maxf(0.0, 1.0 - shares.arctic - shares.desert)
+	var wanted := clampf(percent / 100.0, 0.0, 1.0)
+	var others: float = 1.0 - shares[biome]
+	for other: String in shares:
+		if other != biome:
+			shares[other] = (1.0 - wanted) * (shares[other] / others if others > 0.0001 else 0.5)
+	shares[biome] = wanted
+	config.arctic_fraction = snappedf(shares.arctic, 0.0001)
+	config.desert_fraction = minf(snappedf(shares.desert, 0.0001), 1.0 - config.arctic_fraction)
+	_show_biomes()
+	_settings_changed()
+
+
+func _on_seed_text_changed(text: String) -> void:
+	var digits := WorldConfig.digits_only(text)
+	if digits != text:
+		var caret := _seed_edit.caret_column - (text.length() - digits.length())
+		_seed_edit.text = digits
+		_seed_edit.caret_column = maxi(0, caret)
+	_refresh()
+
+
+func use_seed(value: int) -> void:
+	if value < 0:
+		return
+	config.seed = value
+	_seed_edit.text = str(value)
+	generate()
+
+
+## A Generate setting changed: an unpainted map follows, a painted one waits for Generate.
+func _settings_changed() -> void:
+	config.blank = false
+	if not draft.has_painted_map():
+		_timer.start()
+	_refresh()
+
+
+func _replace_map() -> void:
+	_end_stroke()
+	_timer.stop()
+	if draft.has_painted_map():
+		draft.discard_map()
+	_generator.update()
+	_show_settings()
+
+
+## Puts every setting from `config` into its control.
+func _show_settings() -> void:
+	if not _seed_edit.has_focus():
+		_seed_edit.text = str(config.seed)
+	_set_slider(_water, config.water_fraction * 100.0)
+	_show_biomes()
+	_continents.select(clampi(int(config.continents), 0, CONTINENT_LABELS.size() - 1))
+	var level := ISLAND_LEVELS.values().find(float(config.islands))
+	_islands.select(level if level >= 0 else 2)
+	_refresh_readout(_size)   # in km, so it depends on the world size
+	_refresh()
+
+
+func _show_biomes() -> void:
+	_set_slider(_biomes.arctic, config.arctic_fraction * 100.0)
+	_set_slider(_biomes.desert, config.desert_fraction * 100.0)
+	_set_slider(_biomes.grass, maxf(0.0, 1.0 - config.arctic_fraction - config.desert_fraction) * 100.0)
+
+
+# ------------------------------------------------------------------ paint tab
+
+func _build_paint(page: VBoxContainer) -> void:
+	var group := ButtonGroup.new()
+	_add_tools(page, "Land and terrain", TERRAIN_TOOLS, group)
+	_add_tools(page, "Biomes", BIOME_TOOLS, group)
+	_add_tools(page, "Start location", [SPAWN_TOOL], group)
+
+	_size = _add_slider(page, "Brush size", MIN_BRUSH, MAX_BRUSH, "Width of the brush on the map. The [ and ] keys change it too.")
+	_size.value = 40.0
+	_size.value_changed.connect(func(_v: float) -> void: _refresh_tool())
+	_strength = _add_slider(page, "Strength", 10.0, 100.0, "How fully terrain and biome brushes apply.")
+	_strength.value = 100.0
+
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override(&"separation", 10)
+	_undo = _small_button("Undo", undo)
+	_undo.tooltip_text = "Ctrl+Z"
+	_undo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(_undo)
+	_redo = _small_button("Redo", redo)
+	_redo.tooltip_text = "Ctrl+Y"
+	_redo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(_redo)
+	page.add_child(buttons)
+
+
+func _add_tools(page: VBoxContainer, title: String, tools: Array, group: ButtonGroup) -> void:
+	var label := Label.new()
+	label.theme_type_variation = &"Body"
+	label.text = title
+	page.add_child(label)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override(&"h_separation", 8)
+	grid.add_theme_constant_override(&"v_separation", 8)
+	page.add_child(grid)
+	for id: int in tools:
+		var button := Button.new()
+		button.theme_type_variation = &"SmallButton"
+		button.toggle_mode = true
+		button.button_group = group
+		button.text = TOOLS[id][0]
+		button.icon = UiIcons.get_icon("dot", TOOLS[id][1], 18)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.tooltip_text = TOOLS[id][2]
+		button.button_pressed = id == _tool
+		button.toggled.connect(func(on: bool) -> void:
+			if on:
+				_tool = id
+				_refresh_tool())
+		grid.add_child(button)
+		_tool_buttons[id] = button
+
+
+func _can_edit() -> bool:
+	return draft.map != null and draft.map.is_generated() and not is_generating()
+
+
+func _on_map_pressed(pixel: Vector2) -> void:
+	if _tabs.current_tab != PAINT_TAB or not _can_edit():
+		return
+	if _tool == SPAWN_TOOL:
+		_place_start(pixel)
+		return
+	_painting = true
+	draft.map.begin_stroke(_tool)
+	_last_dab = pixel
+	_dab(pixel)
+
+
+func _on_map_dragged(pixel: Vector2) -> void:
+	if not _painting:
+		return
+	# Evenly spaced dabs, so fast strokes have no gaps.
+	var spacing := maxf(1.0, _size.value * 0.2)
+	while _last_dab.distance_to(pixel) >= spacing:
+		_last_dab = _last_dab.move_toward(pixel, spacing)
+		_dab(_last_dab)
+
+
+func _dab(pixel: Vector2) -> void:
+	draft.map.paint(pixel, _size.value, _strength.value / 100.0)
+	_stroke_dirty = true
+
+
+func _end_stroke() -> void:
+	if not _painting:
+		return
+	_painting = false
+	_stroke_dirty = false
+	draft.map.end_stroke()
+	_map_edited()
+
+
+func _map_edited() -> void:
+	draft.map_saved = false
+	if draft.custom_spawn is Vector2 and not draft.map.is_land(draft.custom_spawn_km()):
+		draft.custom_spawn = null
+		if config.spawn_mode == "custom":
+			config.spawn_mode = "center"
+		_hint.text = "Your start point is under water now, so it was removed."
+	if draft.has_painted_map():
+		WorldConfig.adopt_map(config, draft.map)
+	_show_map()
+	_show_settings()
+
+
+func _place_start(pixel: Vector2) -> void:
+	var km := _pixel_to_km(pixel)
+	if not draft.map.is_land(km):
+		_hint.text = "You can't start in the ocean. Click on land."
+		return
+	draft.set_custom_spawn(km)
+	_refresh_marker()
+	_hint.text = "Start set at %s. You begin on the closest flat ground." % _format_position(km)
+
+
+func _refresh_tool() -> void:
+	var painting := _tabs.current_tab == PAINT_TAB
+	_view.brush_radius = _size.value if painting and _tool != SPAWN_TOOL else 0.0
+	if painting:
+		_hint.text = TOOLS[_tool][2]
+	elif _tabs.current_tab == 0:
+		_hint.text = "The map updates as you change settings. Use the Paint tab to shape it by hand."
+	else:
+		_hint.text = "Saved maps keep their settings and painting, and can be used for any new world."
+	_refresh()
+
+
+# ------------------------------------------------------------------ saved maps tab
+
+func _refresh_library() -> void:
+	_load_buttons.clear()
+	for child in _library.get_children():
+		_library.remove_child(child)
+		child.queue_free()
+	var maps := MapLibrary.list_maps()
+	if maps.is_empty():
+		var empty := Label.new()
+		empty.theme_type_variation = &"Body"
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty.text = "No saved maps yet. Name this map above and press Save map."
+		_library.add_child(empty)
+	for meta in maps:
+		_library.add_child(_library_row(meta))
+
+
+func _library_row(meta: Dictionary) -> Control:
+	var id := str(meta.id)
+	var row := PanelContainer.new()
+	row.theme_type_variation = &"SettingRow"
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 16)
+	row.add_child(box)
+	var picture := TextureRect.new()
+	picture.texture = MapFile.load_picture(MapLibrary.map_dir(id))
+	picture.custom_minimum_size = Vector2(112, 112)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	box.add_child(picture)
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(column)
+	var title := Label.new()
+	title.text = str(meta.get("name", ""))
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	column.add_child(title)
+	var details := Label.new()
+	details.theme_type_variation = &"Caption"
+	details.text = "%s  ·  %s  ·  %s" % ["Painted" if meta.get("painted", false) else "Seed %d" % int(meta.get("seed", 0)),
+		WorldConfig.format_km(float(meta.get("size_km", 0.0))), Storage.format_date(float(meta.get("modified", 0.0)))]
+	details.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	column.add_child(details)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override(&"separation", 8)
+	column.add_child(buttons)
+	var load_button := _small_button("Load", load_map.bind(id))
+	load_button.requires_confirmation = draft.has_unsaved_painting()
+	load_button.confirm_text = "Discard painting?"
+	_load_buttons.append(load_button)
+	buttons.add_child(load_button)
+	buttons.add_child(_small_button("Rename", func() -> void: UiRename.start(title, rename_map.bind(id))))
+	var delete_button := _small_button("Delete", delete_map.bind(id))
+	delete_button.requires_confirmation = true
+	delete_button.confirm_text = "Delete map?"
+	buttons.add_child(delete_button)
+	return row
+
+
+# ------------------------------------------------------------------ shared
+
+func _show_map() -> void:
+	_view.show_map(draft.map)
+	var stats := draft.map.get_stats()
+	var arctic: float = stats.arctic_fraction
+	var desert: float = stats.desert_fraction
+	_stats = "%s  ·  Continents: %d  ·  Islands: %d  ·  Water: %d%%" % [WorldConfig.format_area(draft.map.get_size_km()),
+		stats.continents, stats.islands, roundi(100.0 - stats.land_fraction * 100.0)]
+	if stats.land_fraction > 0.0:
+		_stats += "  ·  Arctic: %d%%  ·  Grassland: %d%%  ·  Desert: %d%%" % [
+			roundi(arctic * 100.0), roundi((1.0 - arctic - desert) * 100.0), roundi(desert * 100.0)]
+	_status.text = _stats
+	_refresh_marker()
+	_refresh()
+
+
+func _refresh_marker() -> void:
+	var has_start: bool = config.spawn_mode != "random" and draft.map != null and draft.map.get_stats().land_fraction > 0.0
+	_view.marker = draft.start_point(0) / draft.map.get_size_km() if has_start else null
+
+
+## Which buttons are available, and which must ask first.
+func _refresh() -> void:
+	if _redo == null:
+		return   # still building
+	var painted := draft.has_painted_map()
+	var editable := _can_edit()
+	var value := WorldConfig.parse_seed(_seed_edit.text)
+	_seed_apply.disabled = value < 0 or (value == int(config.seed) and not painted and not config.blank)
+	for button: UiButton in [_seed_apply, _seed_new, _generate, _blank]:
+		button.requires_confirmation = painted
+	_generate.disabled = not painted and not config.blank
+	_undo.disabled = not editable or not draft.map.can_undo()
+	_redo.disabled = not editable or not draft.map.can_redo()
+
+	var map_name := Storage.clean_name(_name_edit.text)
+	_save.disabled = map_name.is_empty()
+	_save.requires_confirmation = not Storage.same_name(map_name, draft.map_name) and not MapLibrary.find(map_name).is_empty()
+	if not _save.requires_confirmation:
+		_save.cancel_confirmation()
+	for button in _load_buttons:
+		button.requires_confirmation = draft.has_unsaved_painting()
+	if _generator.is_running():
+		_status.text = "Generating map…"
+
+
+func _on_map_hovered(pixel: Vector2) -> void:
+	if draft.map == null or _generator.is_running():
+		return
+	var km := _pixel_to_km(pixel)
+	var height := draft.map.get_elevation_m(km)
+	_status.text = "%s  ·  %s  ·  %s m %s" % [_format_position(km), draft.map.get_biome_name(km),
+		WorldConfig.group_digits(absi(roundi(height))), "high" if height > 0.0 else "deep"]
+
+
+func _pixel_to_km(pixel: Vector2) -> Vector2:
+	var map := draft.map
+	return ((pixel + Vector2(0.5, 0.5)) / float(map.get_resolution()) - Vector2(0.5, 0.5)) * map.get_size_km()
+
+
+## "12 km east, 40 km north" of the map centre.
+func _format_position(km: Vector2) -> String:
+	return "%d km %s, %d km %s" % [absi(roundi(km.x)), "east" if km.x >= 0.0 else "west",
+		absi(roundi(km.y)), "south" if km.y >= 0.0 else "north"]
+
+
+func _add_tab(title: String) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = title
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	_tabs.add_child(scroll)
+	var page := VBoxContainer.new()
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override(&"separation", 14)
+	scroll.add_child(page)
+	return page
+
+
+func _add_field(page: VBoxContainer, title: String, control: Control) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 16)
+	var label := Label.new()
+	label.text = title
+	label.custom_minimum_size = Vector2(160, 0)
+	row.add_child(label)
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(control)
+	page.add_child(row)
+
+
+func _add_slider(page: VBoxContainer, title: String, low: float, high: float, tip: String) -> HSlider:
+	var frame := PanelContainer.new()
+	frame.theme_type_variation = &"FieldFrame"
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 14)
+	frame.add_child(box)
+	var slider := HSlider.new()
+	slider.min_value = low
+	slider.max_value = high
+	slider.tooltip_text = tip
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.custom_minimum_size = Vector2(0, 34)
+	box.add_child(slider)
+	var readout := Label.new()
+	readout.theme_type_variation = &"Body"
+	readout.custom_minimum_size = Vector2(90, 0)
+	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	box.add_child(readout)
+	_readouts[slider] = readout
+	slider.value_changed.connect(func(_v: float) -> void: _refresh_readout(slider))
+	_refresh_readout(slider)
+	_add_field(page, title, frame)
+	return slider
+
+
+func _set_slider(slider: HSlider, value: float) -> void:
+	slider.set_value_no_signal(value)
+	_refresh_readout(slider)
+
+
+func _refresh_readout(slider: HSlider) -> void:
+	var text := "%d%%" % roundi(slider.value)
+	if slider == _size:   # brush width on the map
+		text = "%d km" % maxi(1, roundi(slider.value * 2.0 / 1024.0 * float(config.size_km)))
+	(_readouts[slider] as Label).text = text
+
+
+func _small_button(text: String, action: Callable) -> UiButton:
+	var button := UiButton.new()
+	button.theme_type_variation = &"SmallButton"
+	button.text = text
+	button.activated.connect(action)
+	return button

@@ -11,6 +11,6 @@ func _ready() -> void:
 
 	(%Credits as UiTextBlock).set_text("Made by %s" % GameInfo.STUDIO, GameInfo.TAGLINE)
 	(%Engine as UiTextBlock).set_text("Made with Godot", "Godot Engine %s  ·  godotengine.org" % GameInfo.godot_version())
-	(%Physics as UiTextBlock).set_text("With Jolt Physics", "Jolt Physics %s  ·  simulated in the native C++ core" % jolt)
-	(%Build as Label).text = "%s v%s  ·  core %s (%s)" % [
+	(%Physics as UiTextBlock).set_text("With Jolt Physics", "Jolt Physics %s  ·  Simulated in the native C++ core" % jolt)
+	(%Build as Label).text = "%s v%s  ·  Core %s (%s)" % [
 		GameInfo.title(), GameInfo.version(), core, native.get("build", "?")]

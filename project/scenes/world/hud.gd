@@ -70,9 +70,9 @@ func _process(_delta: float) -> void:
 	_phase_bar.visible = _storm.enabled
 	_phase_bar.value = 100.0 * clampf(_storm.time_left / maxf(_storm.phase_duration(), 0.001), 0.0, 1.0)
 	if _storm.enabled:
-		_wind_label.text = "Wind %d km/h  ·  next change in %s" % [roundi(_storm.wind_velocity.length() * 3.6), _format_time(_storm.time_left)]
+		_wind_label.text = "Wind %d km/h  ·  Next change in %s" % [roundi(_storm.wind_velocity.length() * 3.6), _format_time(_storm.time_left)]
 	else:
-		_wind_label.text = "Creative world: build freely"
+		_wind_label.text = "Creative world: Build freely"
 	_survived_label.text = "Storms weathered: %d   ·   Blocks: %d" % [_storm.storms_survived, _blocks.count() if _blocks else 0]
 
 

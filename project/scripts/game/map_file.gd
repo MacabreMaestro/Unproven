@@ -1,0 +1,61 @@
+class_name MapFile
+extends RefCounted
+## Reads and writes a world map in a folder (a world save or a library map):
+##   map.bin  settings + every map layer, zstd-compressed: loads back exactly as it was
+##   map.png  the picture, for lists
+
+const _MAGIC := 0x504D5753   # "SWMP"
+const _VERSION := 2
+
+
+static func save(dir: String, map: SWWorldMap) -> Error:
+	if map == null or not map.is_generated():
+		return ERR_INVALID_PARAMETER
+	var path := dir.path_join("map.bin")
+	var file := FileAccess.open_compressed(path + ".tmp", FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_32(_MAGIC)
+	file.store_32(_VERSION)
+	file.store_var(map.get_settings())
+	file.store_8(1 if map.is_painted() else 0)
+	var layers := map.pack()
+	file.store_32(layers.size())
+	file.store_buffer(layers)
+	var write_error := file.get_error()
+	file.close()
+	if write_error != OK:
+		return write_error
+	var err := Storage.swap_in(path)
+	if err != OK:
+		return err
+	var picture := dir.path_join("map.png")
+	err = map.to_image().save_png(picture + ".tmp")
+	return Storage.swap_in(picture) if err == OK else err
+
+
+## The map, or null if it's missing, damaged or from an older version.
+static func load_from(dir: String) -> SWWorldMap:
+	var path := dir.path_join("map.bin")
+	if not FileAccess.file_exists(path):
+		return null
+	var file := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	if file == null or file.get_32() != _MAGIC or file.get_32() != _VERSION:
+		return null
+	var settings: Variant = file.get_var()
+	var painted := file.get_8() == 1
+	var size := file.get_32()
+	if not settings is Dictionary or size > 10 * 4096 * 4096:
+		return null
+	var layers := file.get_buffer(size)
+	var map := SWWorldMap.new()
+	return map if map.unpack(settings, painted, layers) else null
+
+
+## The map picture as a texture, or null.
+static func load_picture(dir: String) -> Texture2D:
+	var path := dir.path_join("map.png")
+	if not FileAccess.file_exists(path):
+		return null
+	var image := Image.load_from_file(path)
+	return ImageTexture.create_from_image(image) if image else null

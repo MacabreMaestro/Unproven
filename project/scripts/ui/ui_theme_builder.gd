@@ -155,6 +155,15 @@ static func _buttons(t: Theme, p: UiPalette, bold: Font) -> void:
 	t.set_color(&"font_disabled_color", &"Button", p.text_disabled)
 	t.set_constant(&"h_separation", &"Button", 12)
 
+	# For dense tool panels (map editor, list rows).
+	t.set_type_variation(&"SmallButton", &"Button")
+	var small := Vector4(16, 7, 16, 7)
+	t.set_stylebox(&"normal", &"SmallButton", _box(p.surface, p.border, Vector4i(2, 0, 0, 0), 3, small))
+	t.set_stylebox(&"hover", &"SmallButton", _box(p.surface_hover, p.accent, Vector4i(4, 0, 0, 0), 3, small))
+	t.set_stylebox(&"pressed", &"SmallButton", _box(p.surface_hover.lightened(0.08), p.highlight, Vector4i(4, 0, 0, 0), 3, small))
+	t.set_stylebox(&"disabled", &"SmallButton", _box(p.surface.darkened(0.25), Color(p.border, 0.25), Vector4i(2, 0, 0, 0), 3, small))
+	t.set_font_size(&"font_size", &"SmallButton", p.font(SIZE_BODY))
+
 	t.set_type_variation(&"DangerButton", &"Button")
 	t.set_color(&"font_color", &"DangerButton", p.danger)
 	t.set_color(&"font_hover_color", &"DangerButton", p.danger.lightened(0.2))
@@ -216,6 +225,15 @@ static func _inputs(t: Theme, p: UiPalette) -> void:
 	t.set_stylebox(&"grabber_area", &"HSlider", _box(p.accent, Color.TRANSPARENT, Vector4i.ZERO, 3, Vector4(0, 3, 0, 3)))
 	t.set_stylebox(&"grabber_area_highlight", &"HSlider", _box(p.highlight, Color.TRANSPARENT, Vector4i.ZERO, 3, Vector4(0, 3, 0, 3)))
 	t.set_stylebox(&"focus", &"HSlider", _focus_ring(p, 3))
+
+	t.set_stylebox(&"normal", &"LineEdit", _box(p.surface, p.border, Vector4i(2, 0, 0, 0), 3, Vector4(20, 8, 16, 8)))
+	t.set_stylebox(&"read_only", &"LineEdit", _box(p.surface.darkened(0.25), Color(p.border, 0.25), Vector4i(2, 0, 0, 0), 3, Vector4(20, 8, 16, 8)))
+	t.set_stylebox(&"focus", &"LineEdit", _focus_ring(p, 3))
+	t.set_font_size(&"font_size", &"LineEdit", p.font(SIZE_BODY))
+	t.set_color(&"font_color", &"LineEdit", p.text)
+	t.set_color(&"font_placeholder_color", &"LineEdit", p.text_disabled)
+	t.set_color(&"caret_color", &"LineEdit", p.highlight)
+	t.set_color(&"selection_color", &"LineEdit", Color(p.accent, 0.35))
 
 	t.set_stylebox(&"background", &"ProgressBar", _box(Color(p.surface_strong, 0.9), p.border, Vector4i(1, 1, 1, 1), 3, Vector4.ZERO))
 	t.set_stylebox(&"fill", &"ProgressBar", _box(p.accent, Color.TRANSPARENT, Vector4i.ZERO, 3, Vector4.ZERO))

@@ -1,6 +1,7 @@
 extends UiPage
-## Load World: every saved world, most recently played first. Each row has Play and Delete
-## (Delete asks first and moves the save to the system trash where there is one).
+## Load World: every saved world, most recently played first. Each row has Play, Rename and
+## Delete (Delete asks first and moves the save to the system trash where there is one).
+## Worlds from an incompatible older version are listed too, but can only be deleted.
 ## Hovering or focusing a row shows its map and details in the side panel.
 
 @onready var _list: VBoxContainer = %List
@@ -9,7 +10,7 @@ extends UiPage
 @onready var _info_map: TextureRect = %InfoMap
 @onready var _info_body: Label = %InfoBody
 
-var _rows: Array[Dictionary] = []   # { row: PanelContainer, meta: Dictionary, play: UiButton }
+var _rows: Array[Dictionary] = []   # { row, meta, title, play }
 var _active_slot := ""
 var _thumbnails := {}               # slot -> ImageTexture (loaded on first show)
 
@@ -39,6 +40,20 @@ func row_count() -> int:
 
 func play(slot: String) -> void:
 	Game.play_slot(slot)
+
+
+## Returns "" or why the name wasn't accepted.
+func rename(new_name: String, slot: String) -> String:
+	match SaveSystem.rename_slot(slot, new_name):
+		OK:
+			for entry in _rows:
+				if entry.meta.slot == slot:
+					entry.meta["name"] = new_name
+					_show_info(entry.meta)
+			return ""
+		ERR_ALREADY_EXISTS: return "Another world already has this name."
+		ERR_INVALID_PARAMETER: return "Enter a name."
+	return "The world couldn't be renamed."
 
 
 func delete(slot: String) -> void:
@@ -72,16 +87,26 @@ func _add_row(meta: Dictionary) -> void:
 	text.add_child(title)
 	var details := Label.new()
 	details.theme_type_variation = &"Caption"
-	details.text = "%s  ·  %s  ·  played %s" % [_preset_label(meta), _format_play_time(float(meta.get("play_time", 0.0))),
-		_format_date(int(meta.get("last_played", 0)))]
+	var playable := SaveSystem.is_playable(meta)
+	details.text = "%s  ·  %s  ·  Played %s" % [_preset_label(meta), _format_play_time(float(meta.get("play_time", 0.0))),
+		Storage.format_date(float(meta.get("last_played", 0)))] if playable else "Made with an older version. It can't be played any more."
 	text.add_child(details)
 
 	var play_button := UiButton.new()
 	play_button.text = "Play"
-	play_button.custom_minimum_size = Vector2(160, 0)
+	play_button.disabled = not playable
+	play_button.custom_minimum_size = Vector2(140, 0)
 	play_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	play_button.activated.connect(play.bind(slot))
 	box.add_child(play_button)
+	var rename_button := UiButton.new()
+	rename_button.text = "Rename"
+	rename_button.disabled = not playable
+	rename_button.custom_minimum_size = Vector2(170, 0)
+	rename_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rename_button.activated.connect(func() -> void:
+		UiRename.start(title, rename.bind(slot)))
+	box.add_child(rename_button)
 	var delete_button := UiButton.new()
 	delete_button.text = "Delete"
 	delete_button.requires_confirmation = true
@@ -92,11 +117,12 @@ func _add_row(meta: Dictionary) -> void:
 	box.add_child(delete_button)
 
 	_list.add_child(row)
-	_rows.append({"row": row, "meta": meta, "play": play_button})
+	_rows.append({"row": row, "meta": meta, "title": title, "play": play_button})
 	var show := func() -> void: _show_info(meta)
-	for node: Control in [row, play_button, delete_button]:
+	for node: Control in [row, play_button, rename_button, delete_button]:
 		node.mouse_entered.connect(show)
 	play_button.focus_entered.connect(show)
+	rename_button.focus_entered.connect(show)
 	delete_button.focus_entered.connect(show)
 
 
@@ -113,21 +139,22 @@ func _show_info(meta: Dictionary) -> void:
 	_info_title.text = _display_name(meta)
 	_info_map.texture = _thumbnail(_active_slot)
 	_info_map.visible = _info_map.texture != null
+	if not SaveSystem.is_playable(meta):
+		_info_body.text = "This world was made with an older version of the game, before worlds were built from the new maps. It can only be deleted."
+		return
 	_info_body.text = "\n".join([
 		"Mode: %s" % _preset_label(meta),
-		"World: %s × %s" % [WorldConfig.format_km(float(meta.get("size_km", 0.0))), WorldConfig.format_km(float(meta.get("size_km", 0.0)))],
-		"Day length: %s  (full day %s)" % [WorldConfig.format_duration(float(meta.get("day_minutes", 0.0))),
-			WorldConfig.format_duration(2.0 * float(meta.get("day_minutes", 0.0)))],
+		"World: %s" % WorldConfig.format_area(float(meta.get("size_km", 0.0))),
+		"Day/night cycle: %s" % WorldConfig.format_duration(float(meta.get("cycle_minutes", 0.0))),
 		"Seed: %d" % int(meta.get("seed", 0)),
-		"Created: %s" % _format_date(int(meta.get("created", 0))),
+		"Created: %s" % Storage.format_date(float(meta.get("created", 0))),
 		"Played: %s" % _format_play_time(float(meta.get("play_time", 0.0))),
 	])
 
 
 func _thumbnail(slot: String) -> Texture2D:
 	if not _thumbnails.has(slot):
-		var image := SaveSystem.load_map_image(slot)
-		_thumbnails[slot] = ImageTexture.create_from_image(image) if image else null
+		_thumbnails[slot] = MapFile.load_picture(SaveSystem.slot_dir(slot))
 	return _thumbnails[slot]
 
 
@@ -143,13 +170,5 @@ static func _preset_label(meta: Dictionary) -> String:
 
 static func _format_play_time(seconds: float) -> String:
 	if seconds < 60.0:
-		return "under a minute"
+		return "Under a minute"
 	return WorldConfig.format_duration(seconds / 60.0)
-
-
-static func _format_date(unix: int) -> String:
-	if unix <= 0:
-		return "never"
-	var local := unix + int(Time.get_time_zone_from_system().get("bias", 0)) * 60
-	var d := Time.get_datetime_dict_from_unix_time(local)
-	return "%04d-%02d-%02d %02d:%02d" % [d.year, d.month, d.day, d.hour, d.minute]

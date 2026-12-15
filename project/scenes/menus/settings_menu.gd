@@ -23,18 +23,18 @@ const QUALITY_INFO := {
 	"low": "Basic shadows, no ambient occlusion, reflections or fog effects. For older or integrated GPUs.",
 	"medium": "Soft shadows, ambient occlusion and glow. A balance for mid-range hardware.",
 	"high": "Adds screen-space reflections, bounce light (SSIL), volumetric fog and refraction.",
-	"ultra": "Everything on: global illumination (SDFGI), long-range soft shadows, auto exposure and the best filtering. Recommended for modern GPUs.",
+	"ultra": "Everything on: Global illumination (SDFGI), long-range soft shadows, auto exposure and the best filtering. Recommended for modern GPUs.",
 }
 
 const PALETTE_INFO := {
-	"storm": ["Storm (recommended)", "Cool slate blues with amber highlights: the house style."],
+	"storm": ["Storm (recommended)", "Cool slate blues with amber highlights: The house style."],
 	"ember": ["Ember", "Warm browns and oranges, easier on the eyes at night."],
 	"high_contrast": ["High contrast", "Black, white, yellow and cyan for maximum legibility."],
 }
 
 const STORM_INFO := {
 	"calm": "Rare, gentle storms. Plenty of time to build; structures are rarely tested.",
-	"normal": "The intended experience: regular storms that punish weak builds.",
+	"normal": "The intended experience: Regular storms that punish weak builds.",
 	"severe": "Frequent, violent storms. Only solid engineering survives.",
 }
 
@@ -92,8 +92,11 @@ func _build_general(page: VBoxContainer) -> void:
 	bench.requires_confirmation = true
 	bench.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	bench.activated.connect(Game.open_benchmark)
+	# It replaces the current scene, so not while a world is open behind this page.
+	bench.disabled = overlay
 	_add_row(page, "Performance Benchmark", bench, _fixed_info("Performance Benchmark",
-		"Drops 1000 physics cubes and shows frame rate and physics timing. Press twice to start; Esc returns."))
+		"Drops 1,000 physics cubes and shows frame rate and physics timing. " + (
+			"Only available from the main menu." if overlay else "Press twice to start; Esc returns.")))
 	_add_toggle(page, "FPS / debug overlay", "interface", "show_debug_overlay",
 		"Shows frame rate and game state in the top-left corner. F3 toggles it anywhere.")
 
@@ -102,7 +105,7 @@ func _build_audio(page: VBoxContainer) -> void:
 	var info := {
 		"Master": "Overall volume of everything.",
 		"Music": "Background music.",
-		"SFX": "World sounds: building, impacts, wind and thunder.",
+		"SFX": "World sounds: Building, impacts, wind and thunder.",
 		"UI": "Menu clicks and interface sounds.",
 	}
 	for bus: String in info:
@@ -123,7 +126,7 @@ func _build_graphics(page: VBoxContainer) -> void:
 	tiers.assign(Settings.QUALITY_TIERS)
 	_add_choice(page, "Graphics quality", "graphics", "quality", tiers,
 		tiers.map(func(t: String) -> String: return t.capitalize() + (" (recommended)" if t == "ultra" else "")),
-		"Overall rendering quality: shadows, lighting, reflections and effects.", QUALITY_INFO)
+		"Overall rendering quality: Shadows, lighting, reflections and effects.", QUALITY_INFO)
 
 
 func _build_controls(page: VBoxContainer) -> void:
