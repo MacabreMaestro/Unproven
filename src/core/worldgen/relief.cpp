@@ -5,7 +5,7 @@
 
 #include <cmath>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 namespace {
 
@@ -208,4 +208,4 @@ void commit_layers(WorldMap &map, const ReliefNoise &noise) {
 	derive_elevation(map, noise);
 }
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

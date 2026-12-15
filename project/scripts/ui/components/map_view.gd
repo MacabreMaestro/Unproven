@@ -47,7 +47,7 @@ func _init() -> void:
 	resized.connect(queue_redraw)
 
 
-func show_map(map: SWWorldMap) -> void:
+func show_map(map: UnpWorldMap) -> void:
 	if map == null or not map.is_generated():
 		_texture = null
 	else:

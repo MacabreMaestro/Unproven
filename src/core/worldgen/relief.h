@@ -5,7 +5,7 @@
 
 #include "core/worldgen/world_map.h"
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 // The seed's noise for every pixel. Costs far more than the rest, so painting keeps it around.
 struct ReliefNoise {
@@ -29,4 +29,4 @@ void derive_elevation(WorldMap &map, const ReliefNoise &noise);
 // to what is stored, and derives elevation.
 void commit_layers(WorldMap &map, const ReliefNoise &noise);
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

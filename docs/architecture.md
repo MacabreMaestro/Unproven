@@ -8,16 +8,16 @@
 ## Rules
 * `#include <Jolt/Jolt.h>` is the first include in every .cpp that touches Jolt.
 * Jolt options are set only through CMake (`CMakeLists.txt`), never with manual `#define JPH_...`.
-* Positions are `JPH::RVec3` (ready for `SW_DOUBLE_PRECISION`).
+* Positions are `JPH::RVec3` (ready for `UNP_DOUBLE_PRECISION`).
 * Simulation runs on a fixed tick. Rendering reads or interpolates.
-* Bound classes use the `SW` prefix. Namespaces: `sw::physics`, `sw::building`, `sw::worldgen`, `sw::sim`, `sw::gdext`.
+* Bound classes use the `Unp` prefix. Namespaces: `unp::physics`, `unp::building`, `unp::worldgen`, `unp::sim`, `unp::gdext`.
 * Anything that must collide with structures (player, vehicles, projectiles) lives in our Jolt world, not Godot's.
 
 ## Roadmap → folders
 | Project | Done (v0.2) | Next |
 |---|---|---|
-| Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, ocean border, biomes, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo) → `SWWorldMap`; `worldgen/local_terrain` (1 m playable area + 32 m scenery ring sampled from the map) → `SWTerrain`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); Jolt height field | chunks / streaming, lakes / rivers, biomes in the 3D terrain |
-| Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `SWPhysicsWorld`; `scenes/world/player.gd` | crouch, swimming, rebinding |
+| Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, ocean border, biomes, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo) → `UnpWorldMap`; `worldgen/local_terrain` (1 m playable area + 32 m scenery ring sampled from the map) → `UnpTerrain`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); Jolt height field | chunks / streaming, lakes / rivers, biomes in the 3D terrain |
+| Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `UnpPhysicsWorld`; `scenes/world/player.gd` | crouch, swimming, rebinding |
 | Basic editor | `scenes/world/build_tool.gd` (face snapping, ground grid, rotation, overlap checks), `block_store.gd` | move placement into `src/core/building/`, undo, blueprints, more shapes |
 | Basic physics | Jolt dynamic blocks with per-material density/friction/restitution, wind drag (`apply_wind`), impulses | `building/` structure graph, joints between blocks, stress/breakage |
 
@@ -41,7 +41,7 @@ Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): bloc
 | Node / script | Role |
 |---|---|
 | `world.gd` | Loads the slot's map + config, builds the playable terrain (physics + invisible boundary walls), horizon scenery and sea, spawns, wires systems, save/load (`collect_state()` / `restore()`), `--smoke-test` |
-| `SWPhysicsWorld` | The Jolt world: terrain height field, blocks, player character; steps after game logic (priority 100) |
+| `UnpPhysicsWorld` | The Jolt world: terrain height field, blocks, player character; steps after game logic (priority 100) |
 | `player.gd` | First-person controller over the C++ character; camera interpolated between physics ticks |
 | `block_store.gd` | Every placed block: Jolt body + one MultiMesh per material; serialize / deserialize |
 | `build_tool.gd` | Aim → snap → ghost preview → place / remove; hotbar selection |
@@ -50,7 +50,7 @@ Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): bloc
 | `hud.gd`, `pause_menu.gd` | HUD (storm panel, hotbar, toasts) and the pause overlay |
 | `scripts/game/` | `BlockCatalog` (material data), `WorldConfig` (game-mode presets, linked day/month/size scaling, seed parsing), `SaveSystem` (one folder per world: versioned JSON + compressed map, atomic writes) |
 
-## What exists today (v0.2.0)
+## What exists today (v0.1.13)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |
@@ -67,10 +67,10 @@ Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): bloc
 | Performance Benchmark | `project/scenes/benchmark/` | 1000 Jolt cubes, MultiMesh rendering synced by C++ (`sync_multimesh`), HUD, `--smoke-test` |
 | UI self test | `project/scenes/tests/ui_self_test.*` | Headless checks of focus order, Tab/Enter, mouse clicks, confirm buttons, palette swap, settings draft / Apply / Reset |
 | Game world | `project/scenes/world/` | See "Game world" above; world smoke test walks, builds, storms, saves/reloads, pauses |
-| `SWWorldMap` (C++ resource) | `src/gdext/resources/sw_world_map.*` | World-map generation from a settings dictionary (thread-safe), painting with undo, elevation / biome / land queries, start-point search, map image, `pack()` / `unpack()` for saves |
-| `SWTerrain` (C++ resource) | `src/gdext/resources/sw_terrain.*` | Local terrain from a world map (playable area, scenery ring), height queries, terrain ArrayMesh |
-| `SWInfo` (C++ singleton) | `src/gdext/singletons/sw_info.*` | Core/Jolt version, build type, precision |
-| `SWPhysicsWorld` (C++ node) | `src/gdext/nodes/sw_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, blocks with materials, terrain, raycasts, wind, impulses, characters |
+| `UnpWorldMap` (C++ resource) | `src/gdext/resources/unp_world_map.*` | World-map generation from a settings dictionary (thread-safe), painting with undo, elevation / biome / land queries, start-point search, map image, `pack()` / `unpack()` for saves |
+| `UnpTerrain` (C++ resource) | `src/gdext/resources/unp_terrain.*` | Local terrain from a world map (playable area, scenery ring), height queries, terrain ArrayMesh |
+| `UnpInfo` (C++ singleton) | `src/gdext/singletons/unp_info.*` | Core/Jolt version, build type, precision |
+| `UnpPhysicsWorld` (C++ node) | `src/gdext/nodes/unp_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, blocks with materials, terrain, raycasts, wind, impulses, characters |
 | CI | `.github/workflows/ci.yml` | Windows build + unit tests + headless benchmark, UI and world tests on push/PR |
 
 See `docs/EXTENDING.md` for step-by-step recipes.

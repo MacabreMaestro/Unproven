@@ -53,7 +53,7 @@ static func unused_name() -> String:
 
 ## Saves a new world. A world that already has this name is replaced, but only once the new one
 ## is safely written. Returns the new slot, or "" on failure.
-static func create_world(config: Dictionary, map: SWWorldMap) -> String:
+static func create_world(config: Dictionary, map: UnpWorldMap) -> String:
 	var replaced := find_slot(str(config.name))
 	var slot := create_slot(str(config.name))
 	if slot.is_empty():

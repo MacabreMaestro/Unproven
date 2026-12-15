@@ -9,7 +9,7 @@
 
 #include <algorithm>
 
-namespace sw::physics {
+namespace unp::physics {
 
 CharacterController::CharacterController(PhysicsWorld &world, JPH::RVec3Arg feet_position,
 		const CharacterSettings &settings) :
@@ -87,4 +87,4 @@ bool CharacterController::is_on_ground() const {
 	return m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
 }
 
-} // namespace sw::physics
+} // namespace unp::physics

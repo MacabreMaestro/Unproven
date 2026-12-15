@@ -12,7 +12,7 @@
 
 #include <cstdint>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 struct LocalTerrainSettings {
 	std::uint32_t seed = 1;
@@ -35,4 +35,4 @@ Heightmap generate_local_terrain(const WorldMap &map, const LocalTerrainSettings
 Heightmap generate_surroundings(const WorldMap &map, const LocalTerrainSettings &settings,
 		int sample_count, float cell_size);
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

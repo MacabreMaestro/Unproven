@@ -1,5 +1,5 @@
 extends Node3D
-## Performance Benchmark: ~1000 rigid cubes simulated by the C++ Jolt core (SWPhysicsWorld),
+## Performance Benchmark: ~1000 rigid cubes simulated by the C++ Jolt core (UnpPhysicsWorld),
 ## rendered with MultiMeshes whose transform buffers are filled by C++ in one call per frame.
 ##
 ## Keys: Esc → main menu.
@@ -15,7 +15,7 @@ const SMOKE_FRAMES := 600
 const ORBIT_SPEED := 0.06                 # radians / second
 const MATERIAL_COLORS := [Color(0.55, 0.6, 0.68), Color(0.72, 0.5, 0.32), Color(0.32, 0.4, 0.5)]
 
-@onready var world: SWPhysicsWorld = $SWPhysicsWorld
+@onready var world: UnpPhysicsWorld = $UnpPhysicsWorld
 @onready var camera: Camera3D = $Camera3D
 @onready var hud: Label = %Hud
 
@@ -105,7 +105,7 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	# Runs after SWPhysicsWorld's own _physics_process (child first), so this frame's step is timed.
+	# Runs after UnpPhysicsWorld's own _physics_process (child first), so this frame's step is timed.
 	_frames += 1
 	var step_ms := world.get_last_step_ms()
 	_step_ms_sum += step_ms

@@ -2,13 +2,13 @@
 
 #include "core/common/version.h"
 
-#ifndef SW_VERSION_STRING
-#define SW_VERSION_STRING "0.0.0-dev"
+#ifndef UNP_VERSION_STRING
+#define UNP_VERSION_STRING "0.0.0-dev"
 #endif
 
-namespace sw {
+namespace unp {
 
-const char *version() { return SW_VERSION_STRING; }
+const char *version() { return UNP_VERSION_STRING; }
 
 std::string jolt_version() {
 	return std::to_string(JPH_VERSION_MAJOR) + "." + std::to_string(JPH_VERSION_MINOR) + "." +
@@ -23,4 +23,4 @@ bool is_double_precision() {
 #endif
 }
 
-} // namespace sw
+} // namespace unp

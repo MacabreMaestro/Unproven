@@ -1,6 +1,6 @@
 class_name Player
 extends Node3D
-## First-person player. Movement and collision are a C++ Jolt character (SWPhysicsWorld);
+## First-person player. Movement and collision are a C++ Jolt character (UnpPhysicsWorld);
 ## this script turns input into a desired velocity and places the camera, interpolated between
 ## physics ticks so it stays smooth at any frame rate. Reads mouse/FOV options from Settings live.
 
@@ -10,7 +10,7 @@ const SPRINT_SPEED := 7.5
 const MOUSE_DEGREES_PER_PIXEL := 0.1
 const RESPAWN_BELOW := -30.0
 
-@export var physics_world: SWPhysicsWorld
+@export var physics_world: UnpPhysicsWorld
 
 ## Extra velocity added by the environment (storm wind), set by the world each tick.
 var external_push := Vector3.ZERO

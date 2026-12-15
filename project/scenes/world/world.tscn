@@ -13,7 +13,7 @@
 [node name="World" type="Node3D"]
 script = ExtResource("1_world")
 
-[node name="SWPhysicsWorld" type="SWPhysicsWorld" parent="."]
+[node name="UnpPhysicsWorld" type="UnpPhysicsWorld" parent="."]
 
 [node name="LightingRig" type="Node3D" parent="."]
 script = ExtResource("2_rig")
@@ -29,7 +29,7 @@ sun_angular_size = 1.0
 
 [node name="Player" type="Node3D" parent="." node_paths=PackedStringArray("physics_world")]
 script = ExtResource("3_player")
-physics_world = NodePath("../SWPhysicsWorld")
+physics_world = NodePath("../UnpPhysicsWorld")
 
 [node name="Camera" type="Camera3D" parent="Player"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, 0)
@@ -40,17 +40,17 @@ far = 3000.0
 
 [node name="Blocks" type="Node3D" parent="." node_paths=PackedStringArray("physics_world")]
 script = ExtResource("4_blocks")
-physics_world = NodePath("../SWPhysicsWorld")
+physics_world = NodePath("../UnpPhysicsWorld")
 
 [node name="BuildTool" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "blocks", "player")]
 script = ExtResource("5_build")
-physics_world = NodePath("../SWPhysicsWorld")
+physics_world = NodePath("../UnpPhysicsWorld")
 blocks = NodePath("../Blocks")
 player = NodePath("../Player")
 
 [node name="Storm" type="Node" parent="." node_paths=PackedStringArray("physics_world", "lighting", "blocks", "player")]
 script = ExtResource("6_storm")
-physics_world = NodePath("../SWPhysicsWorld")
+physics_world = NodePath("../UnpPhysicsWorld")
 lighting = NodePath("../LightingRig")
 blocks = NodePath("../Blocks")
 player = NodePath("../Player")

@@ -7,7 +7,7 @@
 #include <cmath>
 #include <functional>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 namespace {
 
@@ -346,4 +346,4 @@ bool WorldMap::random_spawn(std::uint64_t seed, float &out_x_km, float &out_y_km
 	return find_spawn(rng.range(-half, half), rng.range(-half, half), out_x_km, out_y_km);
 }
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

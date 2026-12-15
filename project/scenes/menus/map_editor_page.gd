@@ -16,22 +16,22 @@ const MAX_BRUSH := 160.0
 const SPAWN_TOOL := -1
 const PAINT_TAB := 1
 
-## Tool id (SWWorldMap brush or SPAWN_TOOL) -> [label, colour, hint]
+## Tool id (UnpWorldMap brush or SPAWN_TOOL) -> [label, colour, hint]
 const TOOLS := {
-	SWWorldMap.BRUSH_LAND: ["Land", Color("7ea052"), "Raises land out of the sea. Coasts get a natural, ragged edge."],
-	SWWorldMap.BRUSH_OCEAN: ["Ocean", Color("1e4a7e"), "Sinks land below the sea. Water that isn't connected to the open ocean fills in again."],
-	SWWorldMap.BRUSH_PLAINS: ["Plains", Color("a9b977"), "Flattens hills and mountains."],
-	SWWorldMap.BRUSH_HILLS: ["Hills", Color("46703c"), "Rolling hills."],
-	SWWorldMap.BRUSH_MOUNTAINS: ["Mountains", Color("7a7266"), "Mountain ranges. Wide areas grow the tallest peaks; by the sea they form cliffs."],
-	SWWorldMap.BRUSH_SMOOTH: ["Smooth", Color("8fa3c4"), "Evens out coasts, terrain and biome borders."],
-	SWWorldMap.BRUSH_GRASSLAND: ["Grassland", Color("7ea052"), "Turns land into grassland. The land keeps its shape."],
-	SWWorldMap.BRUSH_DESERT: ["Desert", Color("d6a05c"), "Turns land into desert. Mountains in a desert stay low and never have snow."],
-	SWWorldMap.BRUSH_ARCTIC: ["Arctic", Color("d6dee0"), "Turns land into arctic."],
+	UnpWorldMap.BRUSH_LAND: ["Land", Color("7ea052"), "Raises land out of the sea. Coasts get a natural, ragged edge."],
+	UnpWorldMap.BRUSH_OCEAN: ["Ocean", Color("1e4a7e"), "Sinks land below the sea. Water that isn't connected to the open ocean fills in again."],
+	UnpWorldMap.BRUSH_PLAINS: ["Plains", Color("a9b977"), "Flattens hills and mountains."],
+	UnpWorldMap.BRUSH_HILLS: ["Hills", Color("46703c"), "Rolling hills."],
+	UnpWorldMap.BRUSH_MOUNTAINS: ["Mountains", Color("7a7266"), "Mountain ranges. Wide areas grow the tallest peaks; by the sea they form cliffs."],
+	UnpWorldMap.BRUSH_SMOOTH: ["Smooth", Color("8fa3c4"), "Evens out coasts, terrain and biome borders."],
+	UnpWorldMap.BRUSH_GRASSLAND: ["Grassland", Color("7ea052"), "Turns land into grassland. The land keeps its shape."],
+	UnpWorldMap.BRUSH_DESERT: ["Desert", Color("d6a05c"), "Turns land into desert. Mountains in a desert stay low and never have snow."],
+	UnpWorldMap.BRUSH_ARCTIC: ["Arctic", Color("d6dee0"), "Turns land into arctic."],
 	SPAWN_TOOL: ["Set start", Color("ffc754"), "Click on land to choose where you start in this world."],
 }
-const TERRAIN_TOOLS := [SWWorldMap.BRUSH_LAND, SWWorldMap.BRUSH_OCEAN, SWWorldMap.BRUSH_SMOOTH,
-	SWWorldMap.BRUSH_PLAINS, SWWorldMap.BRUSH_HILLS, SWWorldMap.BRUSH_MOUNTAINS]
-const BIOME_TOOLS := [SWWorldMap.BRUSH_GRASSLAND, SWWorldMap.BRUSH_DESERT, SWWorldMap.BRUSH_ARCTIC]
+const TERRAIN_TOOLS := [UnpWorldMap.BRUSH_LAND, UnpWorldMap.BRUSH_OCEAN, UnpWorldMap.BRUSH_SMOOTH,
+	UnpWorldMap.BRUSH_PLAINS, UnpWorldMap.BRUSH_HILLS, UnpWorldMap.BRUSH_MOUNTAINS]
+const BIOME_TOOLS := [UnpWorldMap.BRUSH_GRASSLAND, UnpWorldMap.BRUSH_DESERT, UnpWorldMap.BRUSH_ARCTIC]
 
 const CONTINENT_LABELS := ["Automatic", "1", "2", "3", "4", "5", "6", "7", "8"]
 const ISLAND_LEVELS := {"None": 0.0, "Few": 0.5, "Normal": 1.0, "Many": 2.0}
@@ -61,7 +61,7 @@ var _readouts := {}           # HSlider -> Label
 var _continents: OptionButton
 var _islands: OptionButton
 
-var _tool: int = SWWorldMap.BRUSH_LAND
+var _tool: int = UnpWorldMap.BRUSH_LAND
 var _tool_buttons := {}       # tool id -> Button
 var _size: HSlider            # brush radius in map pixels
 var _strength: HSlider

@@ -8,7 +8,7 @@ extends RefCounted
 
 var config := WorldConfig.create("default")
 ## Null until generated (the New World page only needs it once the map is opened).
-var map: SWWorldMap
+var map: UnpWorldMap
 ## Name in the map library, if the map was saved or loaded there.
 var map_name := ""
 ## True once painted work is stored in the map library.
@@ -39,7 +39,7 @@ func map_is_current() -> bool:
 
 
 ## Takes over a map and its settings.
-func use_map(new_map: SWWorldMap, library_name := "") -> void:
+func use_map(new_map: UnpWorldMap, library_name := "") -> void:
 	map = new_map
 	map_name = library_name
 	map_saved = not library_name.is_empty()
@@ -51,7 +51,7 @@ func use_map(new_map: SWWorldMap, library_name := "") -> void:
 
 ## Puts a freshly generated map in place of the old one. A custom start point stays if it is
 ## still on land.
-func replace_map(new_map: SWWorldMap) -> void:
+func replace_map(new_map: UnpWorldMap) -> void:
 	map = new_map
 	map_name = ""
 	map_saved = false

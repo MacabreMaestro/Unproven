@@ -14,7 +14,7 @@
 #include <cmath>
 #include <thread>
 
-namespace sw::physics {
+namespace unp::physics {
 
 PhysicsWorld::PhysicsWorld(const WorldSettings &settings) :
 		m_settings(settings) {
@@ -200,4 +200,4 @@ JPH::uint PhysicsWorld::get_active_body_count() const {
 	return m_system->GetNumActiveBodies(JPH::EBodyType::RigidBody);
 }
 
-} // namespace sw::physics
+} // namespace unp::physics

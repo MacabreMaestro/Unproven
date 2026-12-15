@@ -27,7 +27,7 @@ const DEFAULT_SIZE_KM := 400.0
 const MAX_SIZE_KM := 1000.0
 const MAX_SEED_DIGITS := 15   # JSON numbers are exact up to 2^53, about 16 digits
 
-## Settings of the generated map (see SWWorldMap.generate). Size comes from size_km above.
+## Settings of the generated map (see UnpWorldMap.generate). Size comes from size_km above.
 const MAP_DEFAULTS := {
 	"seed": 1,
 	"water_fraction": 0.7,
@@ -112,7 +112,7 @@ static func preset_flag(config: Dictionary, flag: String) -> Variant:
 	return preset.get(flag)
 
 
-## The config's map settings, as SWWorldMap.generate() takes them.
+## The config's map settings, as UnpWorldMap.generate() takes them.
 static func map_settings(config: Dictionary) -> Dictionary:
 	var out := {"size_km": float(config.size_km)}
 	for key: String in MAP_DEFAULTS:
@@ -122,7 +122,7 @@ static func map_settings(config: Dictionary) -> Dictionary:
 
 ## Copies a map's own settings into the config, size included. Sizes that no longer follow the
 ## cycle length unlink it.
-static func adopt_map(config: Dictionary, map: SWWorldMap) -> void:
+static func adopt_map(config: Dictionary, map: UnpWorldMap) -> void:
 	var settings := map.get_settings()
 	for key: String in MAP_DEFAULTS:
 		config[key] = settings[key]
@@ -132,7 +132,7 @@ static func adopt_map(config: Dictionary, map: SWWorldMap) -> void:
 
 
 ## True if generating from the config's settings would give this map.
-static func describes_map(config: Dictionary, map: SWWorldMap) -> bool:
+static func describes_map(config: Dictionary, map: UnpWorldMap) -> bool:
 	var actual := map.get_settings()
 	var wanted := map_settings(config)
 	for key: String in wanted:

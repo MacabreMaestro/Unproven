@@ -11,7 +11,7 @@
 #include <chrono>
 #include <cmath>
 
-using namespace sw::worldgen;
+using namespace unp::worldgen;
 
 namespace {
 

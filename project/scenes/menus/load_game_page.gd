@@ -140,7 +140,7 @@ func _show_info(meta: Dictionary) -> void:
 	_info_map.texture = _thumbnail(_active_slot)
 	_info_map.visible = _info_map.texture != null
 	if not SaveSystem.is_playable(meta):
-		_info_body.text = "This world was made with an older version of the game, before worlds were built from the new maps. It can only be deleted."
+		_info_body.text = "This world was made with an incompatible version of the game. It can only be deleted."
 		return
 	_info_body.text = "\n".join([
 		"Mode: %s" % _preset_label(meta),

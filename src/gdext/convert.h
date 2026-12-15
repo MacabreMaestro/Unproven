@@ -6,7 +6,7 @@
 #include <godot_cpp/variant/transform3d.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
-namespace sw::gdext {
+namespace unp::gdext {
 
 inline godot::Vector3 to_godot(JPH::RVec3Arg v) {
 	return godot::Vector3((real_t)v.GetX(), (real_t)v.GetY(), (real_t)v.GetZ());
@@ -22,4 +22,4 @@ inline JPH::Quat to_jolt_quat(const godot::Quaternion &q) {
 	return j.LengthSq() > 1.0e-12f ? j.Normalized() : JPH::Quat::sIdentity();
 }
 
-} // namespace sw::gdext
+} // namespace unp::gdext

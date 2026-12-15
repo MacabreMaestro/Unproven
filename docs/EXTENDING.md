@@ -3,24 +3,24 @@
 Short, repeatable steps for the most common additions. Follow `docs/architecture.md` for the layering rules.
 
 ## Add C++ simulation code (no Godot)
-1. Create `src/core/<area>/<thing>.h/.cpp` (namespace `sw::<area>`). If it uses Jolt, `#include <Jolt/Jolt.h>` goes **first** in the .cpp.
+1. Create `src/core/<area>/<thing>.h/.cpp` (namespace `unp::<area>`). If it uses Jolt, `#include <Jolt/Jolt.h>` goes **first** in the .cpp.
 2. Add `tests/test_<thing>.cpp` with doctest `TEST_CASE`s.
 3. Build. CMake globs pick up new files (`CONFIGURE_DEPENDS`); if a new file isn't seen, run **CMake: Configure**.
 
 ## Expose C++ to Godot as a node
-1. `src/gdext/nodes/sw_<thing>.h/.cpp`: `class SW<Thing> : public Node3D { GDCLASS(SW<Thing>, Node3D) ... }`.
-   Keep Jolt out of the header (forward-declare and use `std::unique_ptr`, like `SWPhysicsWorld`).
+1. `src/gdext/nodes/unp_<thing>.h/.cpp`: `class Unp<Thing> : public Node3D { GDCLASS(Unp<Thing>, Node3D) ... }`.
+   Keep Jolt out of the header (forward-declare and use `std::unique_ptr`, like `UnpPhysicsWorld`).
 2. Bind methods, properties and signals in `_bind_methods()`.
-3. Register it in `src/gdext/register_types.cpp`: `GDREGISTER_CLASS(sw::gdext::SW<Thing>);`
+3. Register it in `src/gdext/register_types.cpp`: `GDREGISTER_CLASS(unp::gdext::Unp<Thing>);`
 4. Build. It appears in Godot's **Add Node** dialog after the editor reloads the extension (or restart the editor).
 
 ## Add an engine-wide C++ service (singleton)
-Copy the `SWInfo` pattern: an `Object` subclass, `GDREGISTER_CLASS`, then
-`Engine::get_singleton()->register_singleton("SWName", memnew(...))` at init and unregister/`memdelete` at uninit.
-GDScript access: `Engine.get_singleton("SWName")`.
+Copy the `UnpInfo` pattern: an `Object` subclass, `GDREGISTER_CLASS`, then
+`Engine::get_singleton()->register_singleton("UnpName", memnew(...))` at init and unregister/`memdelete` at uninit.
+GDScript access: `Engine.get_singleton("UnpName")`.
 
 ## Add a data type designers tune in the inspector
-Make a C++ `Resource` subclass (`SWPartDefinition`, for example) with bound properties, then create `.tres` files in `project/data/`.
+Make a C++ `Resource` subclass (`UnpPartDefinition`, for example) with bound properties, then create `.tres` files in `project/data/`.
 
 ## Add a screen / scene
 1. Create `project/scenes/<area>/<name>.tscn` (+ `.gd`).
@@ -56,7 +56,9 @@ Add a node to `scenes/world/world.tscn` with exported references to what it need
 Add a `Node3D` with `scripts/render/lighting_rig.gd`, pick a preset (MENU / LOADING / OUTDOOR), set the sun angle. Don't add your own WorldEnvironment or sun: the rig follows the quality setting and palette.
 
 ## Bump the version
-Change **both** `project(Stormwright VERSION x.y.z)` in `CMakeLists.txt` and Project Settings → Application → Config → **Version**. `boot.gd` warns if they differ.
+Change **both** `project(Unproven VERSION x.y.z)` in `CMakeLists.txt` and Project Settings → Application → Config → **Version**. `boot.gd` warns if they differ.
+
+The game is in 0.1: raise the last number (0.1.13 → 0.1.14) with each batch of changes, and the middle one only for a milestone.
 
 ## Rename the game
 Project Settings → Application → Config → **Name** (and `accent_word` on `UiTitleBlock` for the two-tone split). The title block, window title, About page and version line all read from there.
@@ -71,8 +73,8 @@ A map is four layers: `shape` (signed distance to the coast), `arctic` and `dese
 * `relief.cpp` derives elevation (mountain ridges, cliffs, beaches, sea floor) and fills enclosed seas.
 * `map_painter.cpp` edits the layers with brushes, with undo. `world_map.cpp` holds the data, the map colours and queries.
 
-Keep it deterministic: only `sw::worldgen::Rng` and the hash noise, no `std::rand` or unordered iteration, and no results that depend on thread order. `tests/test_worldgen.cpp` checks land and biome shares, continent counts, the ocean border, enclosed seas, painting and packing. Saves store the layers, so tuning never changes existing worlds; changing the layers themselves needs a new `_VERSION` in `map_file.gd`.
+Keep it deterministic: only `unp::worldgen::Rng` and the hash noise, no `std::rand` or unordered iteration, and no results that depend on thread order. `tests/test_worldgen.cpp` checks land and biome shares, continent counts, the ocean border, enclosed seas, painting and packing. Saves store the layers, so tuning never changes existing worlds; changing the layers themselves needs a new `_VERSION` in `map_file.gd`.
 
 ## Add a map setting or brush
-* **Setting:** field in `WorldMapSettings` (and `sanitized()`), key in `SWWorldMap::generate` / `get_settings`, default in `WorldConfig.MAP_DEFAULTS` and range in `sanitize()`, control in `map_editor_page.gd` `_build_generate()` / `_show_settings()`.
-* **Brush:** value in `sw::worldgen::Brush`, its blend in `map_painter.cpp`, the enum constant in `sw_world_map.*`, an entry in `TOOLS` in `map_editor_page.gd`.
+* **Setting:** field in `WorldMapSettings` (and `sanitized()`), key in `UnpWorldMap::generate` / `get_settings`, default in `WorldConfig.MAP_DEFAULTS` and range in `sanitize()`, control in `map_editor_page.gd` `_build_generate()` / `_show_settings()`.
+* **Brush:** value in `unp::worldgen::Brush`, its blend in `map_painter.cpp`, the enum constant in `unp_world_map.*`, an entry in `TOOLS` in `map_editor_page.gd`.

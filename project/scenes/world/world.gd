@@ -18,7 +18,7 @@ const SCENERY_SAMPLES := 161         # 5.1 km square, 32 m cells (lines up with 
 const SCENERY_CELL := 32.0
 const AUTOSAVE_AFTER_STORM := true
 
-@onready var physics_world: SWPhysicsWorld = $SWPhysicsWorld
+@onready var physics_world: UnpPhysicsWorld = $UnpPhysicsWorld
 @onready var lighting: LightingRig = $LightingRig
 @onready var terrain_instance: MeshInstance3D = $Terrain
 @onready var scenery_instance: MeshInstance3D = $Scenery
@@ -32,8 +32,8 @@ const AUTOSAVE_AFTER_STORM := true
 @onready var pause_menu: PauseMenu = $PauseMenu
 
 var config := {}          # WorldConfig dictionary
-var world_map: SWWorldMap
-var terrain: SWTerrain
+var world_map: UnpWorldMap
+var terrain: UnpTerrain
 var slot := ""            # save slot; "" = not saved yet
 var play_time := 0.0
 
@@ -88,7 +88,7 @@ func _ready() -> void:
 func _make_throwaway_world() -> void:
 	config = WorldConfig.create("default")
 	config.name = SaveSystem.unused_name()
-	world_map = SWWorldMap.new()
+	world_map = UnpWorldMap.new()
 	world_map.generate(WorldConfig.map_settings(config))
 	var spawn := world_map.find_spawn(Vector2.ZERO)
 	config.spawn_km = [spawn.x, spawn.y]
@@ -100,14 +100,14 @@ func spawn_km() -> Vector2:
 
 func _build_world() -> void:
 	var local_seed := int(config.seed)
-	terrain = SWTerrain.new()
+	terrain = UnpTerrain.new()
 	terrain.generate_local(world_map, spawn_km(), local_seed, PLAYABLE_SAMPLES, 1.0)
 	terrain_instance.mesh = terrain.build_mesh(SEA_LEVEL)
 	terrain_instance.material_override = MaterialLibrary.terrain()
 	physics_world.add_terrain(terrain)
 
 	# Scenery to the horizon (no physics): same heights, meets the playable edge exactly.
-	var scenery := SWTerrain.new()
+	var scenery := UnpTerrain.new()
 	scenery.generate_surroundings(world_map, spawn_km(), local_seed, PLAYABLE_SAMPLES, 1.0, SCENERY_SAMPLES, SCENERY_CELL)
 	scenery_instance.mesh = scenery.build_mesh(SEA_LEVEL)
 	scenery_instance.material_override = terrain_instance.material_override

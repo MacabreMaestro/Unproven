@@ -6,7 +6,7 @@
 #include <thread>
 #include <vector>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 // Calls fn(first_row, end_row) for bands covering [0, rows).
 template <typename Fn>
@@ -27,4 +27,4 @@ void parallel_rows(int rows, const Fn &fn) {
 	}
 }
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

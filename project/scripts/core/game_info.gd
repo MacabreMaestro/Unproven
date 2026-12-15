@@ -17,9 +17,9 @@ static func version() -> String:
 
 ## Info from the C++ extension (empty dictionary if it isn't loaded).
 static func native_info() -> Dictionary:
-	if not Engine.has_singleton("SWInfo"):
+	if not Engine.has_singleton("UnpInfo"):
 		return {}
-	var info: Object = Engine.get_singleton("SWInfo")
+	var info: Object = Engine.get_singleton("UnpInfo")
 	return {
 		"core_version": info.call("get_version"),
 		"jolt_version": info.call("get_jolt_version"),

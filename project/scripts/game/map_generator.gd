@@ -9,7 +9,7 @@ signal map_changed
 var draft: WorldDraft
 
 var _task := -1
-var _result: SWWorldMap
+var _result: UnpWorldMap
 
 
 func _init(world_draft: WorldDraft) -> void:
@@ -33,7 +33,7 @@ func update() -> void:
 		draft.map.set_size_km(draft.config.size_km)
 		map_changed.emit()
 		return
-	_result = SWWorldMap.new()
+	_result = UnpWorldMap.new()
 	_task = WorkerThreadPool.add_task(_result.generate.bind(WorldConfig.map_settings(draft.config)),
 		false, "Generate world map")
 	started.emit()

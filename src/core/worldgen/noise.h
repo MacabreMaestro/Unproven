@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 // Integer hash of (seed, x, z) -> [0, 1).
 float hash01(std::uint32_t seed, std::int32_t x, std::int32_t z);
@@ -40,4 +40,4 @@ private:
 
 float smoothstep(float edge0, float edge1, float x);
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

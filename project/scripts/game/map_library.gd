@@ -25,7 +25,7 @@ static func find(map_name: String) -> String:
 
 
 ## Saves under a name, replacing the map that already has it. Returns the id, or "" on failure.
-static func save(map_name: String, map: SWWorldMap) -> String:
+static func save(map_name: String, map: UnpWorldMap) -> String:
 	var title := Storage.clean_name(map_name)
 	if title.is_empty() or map == null or not map.is_generated():
 		return ""
@@ -53,7 +53,7 @@ static func save(map_name: String, map: SWWorldMap) -> String:
 	return id
 
 
-static func load_map(id: String) -> SWWorldMap:
+static func load_map(id: String) -> UnpWorldMap:
 	return MapFile.load_from(map_dir(id))
 
 

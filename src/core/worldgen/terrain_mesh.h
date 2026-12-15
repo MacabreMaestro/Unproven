@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 struct TerrainMesh {
 	std::vector<float> positions;    // xyz per vertex
@@ -22,4 +22,4 @@ struct TerrainMesh {
 
 TerrainMesh build_terrain_mesh(const Heightmap &map, float water_level);
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

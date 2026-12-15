@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 Heightmap::Heightmap(int sample_count, float cell_size) :
 		m_sample_count(sample_count), m_cell_size(cell_size), m_heights(std::size_t(sample_count) * sample_count, 0.0f) {}
@@ -23,4 +23,4 @@ float Heightmap::sample(float world_x, float world_z) const {
 	return a + (b - a) * tz;
 }
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

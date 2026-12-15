@@ -10,7 +10,7 @@
 
 #include <memory>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 enum class Brush {
 	Ocean,
@@ -72,4 +72,4 @@ private:
 	std::vector<Step> m_undo, m_redo;
 };
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

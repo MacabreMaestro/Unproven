@@ -2,10 +2,10 @@
 
 #include "core/common/version.h"
 #include "core/physics/jolt_runtime.h"
-#include "gdext/nodes/sw_physics_world.h"
-#include "gdext/resources/sw_terrain.h"
-#include "gdext/resources/sw_world_map.h"
-#include "gdext/singletons/sw_info.h"
+#include "gdext/nodes/unp_physics_world.h"
+#include "gdext/resources/unp_terrain.h"
+#include "gdext/resources/unp_world_map.h"
+#include "gdext/singletons/unp_info.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/classes/engine.hpp>
@@ -17,54 +17,54 @@
 using namespace godot;
 
 namespace {
-sw::gdext::SWInfo *g_info = nullptr;
+unp::gdext::UnpInfo *g_info = nullptr;
 
-void sw_log(const char *message) {
+void unp_log(const char *message) {
 	UtilityFunctions::print(String(message));
 }
 } // namespace
 
 // Registration order: core runtime → classes → engine singletons. Unregister in reverse.
-void initialize_stormwright(ModuleInitializationLevel level) {
+void initialize_unproven(ModuleInitializationLevel level) {
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
-	sw::physics::JoltRuntime::set_log_function(sw_log);
-	sw::physics::JoltRuntime::init();
+	unp::physics::JoltRuntime::set_log_function(unp_log);
+	unp::physics::JoltRuntime::init();
 
 	// --- Classes (add new nodes/resources here) ---
-	GDREGISTER_CLASS(sw::gdext::SWInfo);
-	GDREGISTER_CLASS(sw::gdext::SWPhysicsWorld);
-	GDREGISTER_CLASS(sw::gdext::SWWorldMap);
-	GDREGISTER_CLASS(sw::gdext::SWTerrain);
-	// Later: SWStructure, SWWorldChunk, SWWorldStreamer, SWPartDefinition...
+	GDREGISTER_CLASS(unp::gdext::UnpInfo);
+	GDREGISTER_CLASS(unp::gdext::UnpPhysicsWorld);
+	GDREGISTER_CLASS(unp::gdext::UnpWorldMap);
+	GDREGISTER_CLASS(unp::gdext::UnpTerrain);
+	// Later: UnpStructure, UnpWorldChunk, UnpWorldStreamer, UnpPartDefinition...
 
 	// --- Engine singletons ---
-	g_info = memnew(sw::gdext::SWInfo);
-	Engine::get_singleton()->register_singleton("SWInfo", g_info);
+	g_info = memnew(unp::gdext::UnpInfo);
+	Engine::get_singleton()->register_singleton("UnpInfo", g_info);
 
-	UtilityFunctions::print(String("[stormwright] extension loaded: core ") + sw::version() +
-			", Jolt " + String(sw::jolt_version().c_str()));
+	UtilityFunctions::print(String("[unproven] extension loaded: core ") + unp::version() +
+			", Jolt " + String(unp::jolt_version().c_str()));
 }
 
-void uninitialize_stormwright(ModuleInitializationLevel level) {
+void uninitialize_unproven(ModuleInitializationLevel level) {
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
 	if (g_info) {
-		Engine::get_singleton()->unregister_singleton("SWInfo");
+		Engine::get_singleton()->unregister_singleton("UnpInfo");
 		memdelete(g_info);
 		g_info = nullptr;
 	}
-	sw::physics::JoltRuntime::shutdown();
+	unp::physics::JoltRuntime::shutdown();
 }
 
 extern "C" {
-GDExtensionBool GDE_EXPORT stormwright_library_init(GDExtensionInterfaceGetProcAddress get_proc_address,
+GDExtensionBool GDE_EXPORT unproven_library_init(GDExtensionInterfaceGetProcAddress get_proc_address,
 		const GDExtensionClassLibraryPtr library, GDExtensionInitialization *initialization) {
 	GDExtensionBinding::InitObject init_obj(get_proc_address, library, initialization);
-	init_obj.register_initializer(initialize_stormwright);
-	init_obj.register_terminator(uninitialize_stormwright);
+	init_obj.register_initializer(initialize_unproven);
+	init_obj.register_terminator(uninitialize_unproven);
 	init_obj.set_minimum_library_initialization_level(MODULE_INITIALIZATION_LEVEL_SCENE);
 	return init_obj.init();
 }

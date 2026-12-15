@@ -20,7 +20,7 @@ const PROFILES := {
 }
 const PHASE_NAMES := {Phase.CALM: "Calm skies", Phase.WARNING: "Storm approaching", Phase.STORM: "Storm"}
 
-@export var physics_world: SWPhysicsWorld
+@export var physics_world: UnpPhysicsWorld
 @export var lighting: LightingRig
 @export var blocks: BlockStore
 @export var player: Player

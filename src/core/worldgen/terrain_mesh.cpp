@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 namespace {
 float smoothstep(float edge0, float edge1, float x) {
@@ -69,4 +69,4 @@ TerrainMesh build_terrain_mesh(const Heightmap &map, float water_level) {
 	return mesh;
 }
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

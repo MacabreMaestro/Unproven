@@ -9,23 +9,23 @@
 #include <memory>
 #include <vector>
 
-namespace sw::physics {
+namespace unp::physics {
 class PhysicsWorld;
 class CharacterController;
 }
 
-namespace sw::gdext {
+namespace unp::gdext {
 using namespace godot;
 
-class SWTerrain;
+class UnpTerrain;
 
 // Scene node that owns one C++ Jolt world and steps it on Godot's physics tick.
-class SWPhysicsWorld : public Node3D {
-	GDCLASS(SWPhysicsWorld, Node3D)
+class UnpPhysicsWorld : public Node3D {
+	GDCLASS(UnpPhysicsWorld, Node3D)
 
 public:
-	SWPhysicsWorld();
-	~SWPhysicsWorld() override;
+	UnpPhysicsWorld();
+	~UnpPhysicsWorld() override;
 
 	void _ready() override;
 	void _physics_process(double delta) override;
@@ -42,7 +42,7 @@ public:
 	void remove_body(int64_t body_id);
 	bool is_body_valid(int64_t body_id) const;
 	// Static terrain collision from generated heights. Returns the body id (-1 on failure).
-	int64_t add_terrain(const Ref<SWTerrain> &terrain);
+	int64_t add_terrain(const Ref<UnpTerrain> &terrain);
 
 	// --- Queries ---
 	// { hit: bool, body_id: int, position: Vector3, normal: Vector3, distance: float }
@@ -78,11 +78,11 @@ protected:
 
 private:
 	void ensure_world();
-	sw::physics::CharacterController *character(int64_t handle) const;
-	std::unique_ptr<sw::physics::PhysicsWorld> m_world;
+	unp::physics::CharacterController *character(int64_t handle) const;
+	std::unique_ptr<unp::physics::PhysicsWorld> m_world;
 	// Declared after m_world so they are destroyed first (they reference it).
-	std::vector<std::unique_ptr<sw::physics::CharacterController>> m_characters;
+	std::vector<std::unique_ptr<unp::physics::CharacterController>> m_characters;
 	bool m_simulating = true;
 };
 
-} // namespace sw::gdext
+} // namespace unp::gdext

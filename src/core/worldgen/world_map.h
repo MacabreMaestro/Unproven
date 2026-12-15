@@ -16,7 +16,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 struct WorldMapSettings {
 	std::uint64_t seed = 1;
@@ -122,4 +122,4 @@ int automatic_continent_count(std::uint64_t seed, float size_km);
 // Deterministic: the same settings always give exactly the same map.
 WorldMap generate_world_map(const WorldMapSettings &settings);
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

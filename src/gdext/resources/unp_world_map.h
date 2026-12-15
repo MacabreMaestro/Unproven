@@ -1,6 +1,6 @@
 #pragma once
 // The world map for GDScript: generate it from settings (safe on a worker thread), paint on it,
-// show it as an Image, find spawn points, and save/restore it. All logic is in sw::worldgen.
+// show it as an Image, find spawn points, and save/restore it. All logic is in unp::worldgen.
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/core/binder_common.hpp>
@@ -11,14 +11,14 @@
 #include "core/worldgen/map_painter.h"
 #include "core/worldgen/world_map.h"
 
-namespace sw::gdext {
+namespace unp::gdext {
 using namespace godot;
 
-class SWWorldMap : public RefCounted {
-	GDCLASS(SWWorldMap, RefCounted)
+class UnpWorldMap : public RefCounted {
+	GDCLASS(UnpWorldMap, RefCounted)
 
 public:
-	enum Brush { // same order as sw::worldgen::Brush
+	enum Brush { // same order as unp::worldgen::Brush
 		BRUSH_OCEAN,
 		BRUSH_LAND,
 		BRUSH_PLAINS,
@@ -77,16 +77,16 @@ public:
 	PackedByteArray pack() const;
 	bool unpack(const Dictionary &settings, bool painted, const PackedByteArray &data);
 
-	const sw::worldgen::WorldMap &world_map() const { return m_map; }
+	const unp::worldgen::WorldMap &world_map() const { return m_map; }
 
 protected:
 	static void _bind_methods();
 
 private:
-	sw::worldgen::WorldMap m_map;
-	sw::worldgen::MapPainter m_painter;
+	unp::worldgen::WorldMap m_map;
+	unp::worldgen::MapPainter m_painter;
 };
 
-} // namespace sw::gdext
+} // namespace unp::gdext
 
-VARIANT_ENUM_CAST(sw::gdext::SWWorldMap::Brush);
+VARIANT_ENUM_CAST(unp::gdext::UnpWorldMap::Brush);

@@ -8,7 +8,7 @@
 #include <vector>
 
 TEST_CASE("a dynamic box falls and comes to rest on the ground") {
-	sw::physics::PhysicsWorld world;
+	unp::physics::PhysicsWorld world;
 	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50)); // top surface at y = 0
 	const JPH::BodyID box = world.create_dynamic_box(JPH::RVec3(0, 5, 0), JPH::Vec3(0.5f, 0.5f, 0.5f));
 	world.optimize_broad_phase();
@@ -24,7 +24,7 @@ TEST_CASE("a dynamic box falls and comes to rest on the ground") {
 }
 
 TEST_CASE("1000-box pile settles without bodies escaping the ground") {
-	sw::physics::PhysicsWorld world;
+	unp::physics::PhysicsWorld world;
 	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(60, 1, 60));
 	std::vector<JPH::BodyID> ids;
 	for (int y = 0; y < 10; ++y) {
@@ -53,8 +53,8 @@ TEST_CASE("1000-box pile settles without bodies escaping the ground") {
 
 namespace {
 // Gentle, hand-made rolling ground (independent of world generation).
-sw::worldgen::Heightmap flat_test_terrain(sw::physics::PhysicsWorld &world) {
-	sw::worldgen::Heightmap map(64, 1.0f);
+unp::worldgen::Heightmap flat_test_terrain(unp::physics::PhysicsWorld &world) {
+	unp::worldgen::Heightmap map(64, 1.0f);
 	for (int z = 0; z < 64; ++z) {
 		for (int x = 0; x < 64; ++x) {
 			map.at(x, z) = 2.0f + 0.5f * std::sin(float(x) * 0.2f) * std::cos(float(z) * 0.15f);
@@ -68,25 +68,25 @@ sw::worldgen::Heightmap flat_test_terrain(sw::physics::PhysicsWorld &world) {
 } // namespace
 
 TEST_CASE("height field: boxes land on the terrain surface, rays hit it") {
-	sw::physics::PhysicsWorld world;
-	const sw::worldgen::Heightmap map = flat_test_terrain(world);
+	unp::physics::PhysicsWorld world;
+	const unp::worldgen::Heightmap map = flat_test_terrain(world);
 	REQUIRE(world.get_body_count() == 1);
 
-	const sw::physics::RayHit hit = world.cast_ray(JPH::RVec3(0, 50, 0), JPH::Vec3(0, -1, 0), 100.0f);
+	const unp::physics::RayHit hit = world.cast_ray(JPH::RVec3(0, 50, 0), JPH::Vec3(0, -1, 0), 100.0f);
 	REQUIRE(hit.hit);
 	CHECK(double(hit.position.GetY()) == doctest::Approx(map.sample(0, 0)).epsilon(0.01));
 	CHECK(hit.normal.GetY() > 0.9f);
 	CHECK_FALSE(world.cast_ray(JPH::RVec3(0, 50, 0), JPH::Vec3(0, 1, 0), 100.0f).hit);
 
 	const JPH::BodyID box = world.create_dynamic_box(JPH::RVec3(1, 6, 1), JPH::Vec3(0.5f, 0.5f, 0.5f),
-			JPH::Quat::sIdentity(), sw::physics::BodyMaterial{ 600.0f, 0.7f, 0.0f });
+			JPH::Quat::sIdentity(), unp::physics::BodyMaterial{ 600.0f, 0.7f, 0.0f });
 	for (int i = 0; i < 180; ++i) {
 		world.step(1.0f / 60.0f);
 	}
 	CHECK(double(world.get_position(box).GetY()) == doctest::Approx(map.sample(1, 1) + 0.5).epsilon(0.05));
 
 	// The ray now hits the box first; ignoring it reaches the ground again.
-	const sw::physics::RayHit on_box = world.cast_ray(JPH::RVec3(1, 50, 1), JPH::Vec3(0, -1, 0), 100.0f);
+	const unp::physics::RayHit on_box = world.cast_ray(JPH::RVec3(1, 50, 1), JPH::Vec3(0, -1, 0), 100.0f);
 	CHECK(on_box.body == box);
 	CHECK(world.cast_ray(JPH::RVec3(1, 50, 1), JPH::Vec3(0, -1, 0), 100.0f, box).body != box);
 
@@ -97,12 +97,12 @@ TEST_CASE("height field: boxes land on the terrain surface, rays hit it") {
 }
 
 TEST_CASE("wind pushes light, exposed blocks more than heavy ones") {
-	sw::physics::PhysicsWorld world;
+	unp::physics::PhysicsWorld world;
 	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(100, 1, 100));
 	const JPH::BodyID wood = world.create_dynamic_box(JPH::RVec3(-5, 0.5, 0), JPH::Vec3(0.5f, 0.5f, 0.5f),
-			JPH::Quat::sIdentity(), sw::physics::BodyMaterial{ 150.0f, 0.3f, 0.0f });
+			JPH::Quat::sIdentity(), unp::physics::BodyMaterial{ 150.0f, 0.3f, 0.0f });
 	const JPH::BodyID stone = world.create_dynamic_box(JPH::RVec3(5, 0.5, 0), JPH::Vec3(0.5f, 0.5f, 0.5f),
-			JPH::Quat::sIdentity(), sw::physics::BodyMaterial{ 2600.0f, 0.3f, 0.0f });
+			JPH::Quat::sIdentity(), unp::physics::BodyMaterial{ 2600.0f, 0.3f, 0.0f });
 	for (int i = 0; i < 30; ++i) {
 		world.step(1.0f / 60.0f);
 	}
@@ -125,9 +125,9 @@ TEST_CASE("wind pushes light, exposed blocks more than heavy ones") {
 }
 
 TEST_CASE("character walks, lands, jumps and stays on the terrain") {
-	sw::physics::PhysicsWorld world;
-	const sw::worldgen::Heightmap map = flat_test_terrain(world);
-	sw::physics::CharacterController player(world, JPH::RVec3(0, map.sample(0, 0) + 2.0f, 0));
+	unp::physics::PhysicsWorld world;
+	const unp::worldgen::Heightmap map = flat_test_terrain(world);
+	unp::physics::CharacterController player(world, JPH::RVec3(0, map.sample(0, 0) + 2.0f, 0));
 
 	auto tick = [&](int frames, JPH::Vec3 input, bool jump) {
 		for (int i = 0; i < frames; ++i) {

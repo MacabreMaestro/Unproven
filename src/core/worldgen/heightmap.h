@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 class Heightmap {
 public:
@@ -31,4 +31,4 @@ private:
 	std::vector<float> m_heights; // row-major: index = z * sample_count + x
 };
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

@@ -12,11 +12,11 @@ signal block_removed(body_id: int)
 
 const REACH := 7.0
 
-@export var physics_world: SWPhysicsWorld
+@export var physics_world: UnpPhysicsWorld
 @export var blocks: BlockStore
 @export var player: Player
 
-var terrain: SWTerrain
+var terrain: UnpTerrain
 var selected := 0
 var build_mode := true
 var rotation_steps := 0   # quarter turns around Y for blocks placed on the ground

@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <memory>
 
-namespace sw::physics {
+namespace unp::physics {
 
 // Physical material of a dynamic body.
 struct BodyMaterial {
@@ -102,4 +102,4 @@ private:
 	std::unique_ptr<JPH::PhysicsSystem> m_system;
 };
 
-} // namespace sw::physics
+} // namespace unp::physics

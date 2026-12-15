@@ -5,11 +5,11 @@ extends PanelContainer
 ## sized freely by its container (e.g. "top-left half of the screen").
 ##
 ##   title_text   — empty = the game's name (Project Settings → Application → Config → Name)
-##   accent_word  — the part of the title drawn in the highlight colour ("wright" → Storm|wright)
+##   accent_word  — the part of the title drawn in the highlight colour ("proven" → Un|proven)
 ##   tagline      — empty = GameInfo.TAGLINE
 
 @export var title_text := ""
-@export var accent_word := "wright"
+@export var accent_word := "proven"
 @export var tagline := ""
 ## Upper bound for the auto-fitted title size (base 1080p units).
 @export var max_title_size := 220
@@ -32,13 +32,6 @@ func _ready() -> void:
 	UI.palette_changed.connect(_apply_palette)
 	resized.connect(_fit_title)
 	_fit_title.call_deferred()
-
-
-func set_title(value: String) -> void:
-	title_text = value
-	if is_node_ready():
-		_refresh_text()
-		_fit_title()
 
 
 func _build() -> void:

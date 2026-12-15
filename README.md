@@ -1,4 +1,4 @@
-# Stormwright
+# Unproven
 
 *Build against the coming storm.* A physics-based building game by Nitty Gritty.
 
@@ -6,8 +6,8 @@ Godot 4.6+ front end (developed on 4.8), C++ GDExtension back end with its own J
 
 | Part | Where |
 |---|---|
-| Pure C++ simulation (Jolt, no Godot) | `src/core/` → static lib `sw_core` |
-| Godot-facing C++ glue | `src/gdext/` → `project/bin/windows/stormwright.*.dll` |
+| Pure C++ simulation (Jolt, no Godot) | `src/core/` → static lib `unp_core` |
+| Godot-facing C++ glue | `src/gdext/` → `project/bin/windows/unproven.*.dll` |
 | Godot project (scenes, menus, GDScript flow/UI) | `project/` |
 | C++ unit tests (doctest) | `tests/` |
 | Pinned dependencies (git submodules) | `extern/godot-cpp` @ 10.0.0-stable, `extern/JoltPhysics` @ v5.7.0, `extern/doctest` |
@@ -42,7 +42,7 @@ In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to la
 | **Tab / Shift+Tab**, **Enter** | move through / activate any UI; the mouse works everywhere too |
 | **F3** | FPS / debug overlay |
 
-Saves: one folder per world in `user://saves/` (`meta.json`, `world.json`, `map.png`, `map.bin`). **Continue** plays the most recently played world; **Load Save** lists every world (play, rename or delete; deleting moves it to the Recycle Bin). Creating a world under a name that is already taken asks before replacing that save. Saves from before the biome maps (format 2) are listed but can only be deleted. Storm strength is Settings → Gameplay → Storm intensity.
+Saves: one folder per world in `user://saves/` (`meta.json`, `world.json`, `map.png`, `map.bin`). **Continue** plays the most recently played world; **Load Save** lists every world (play, rename or delete; deleting moves it to the Recycle Bin). Creating a world under a name that is already taken asks before replacing that save. Saves from an incompatible version are listed but can only be deleted. Storm strength is Settings → Gameplay → Storm intensity.
 
 ## Map editor
 Click the map on the New World page. **Generate** sets the seed, water, biome shares, continents and islands. **Paint** has brushes for land, ocean, plains, hills, mountains, smoothing and each biome, plus the start point (`[` `]` brush size, Ctrl+Z / Ctrl+Y undo / redo, wheel zooms, right or middle drag pans); *Start from scratch* gives you an empty ocean. **Saved maps** loads, renames and deletes maps you saved with *Save map*. Maps live in `user://maps/`, one folder each, with all their settings.
@@ -59,4 +59,4 @@ After `--`: `--screenshot=C:/temp/shot.png` saves the screen after a few seconds
 * `docs/EXTENDING.md`: recipes (new C++ node, singleton, scene, input action, setting, rename, version bump)
 * `docs/decisions/`: decision records
 
-The player-facing name lives in Project Settings → Application → Config → Name; code identifiers use `stormwright` / the `SW` / `sw::` prefixes.
+The player-facing name lives in Project Settings → Application → Config → Name; code identifiers use `unproven`, C++ classes the `Unp` prefix, and the namespace is `unp::`.

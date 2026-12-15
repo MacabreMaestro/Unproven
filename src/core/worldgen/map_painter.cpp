@@ -6,7 +6,7 @@
 #include <cmath>
 #include <utility>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 namespace {
 
@@ -228,4 +228,4 @@ bool MapPainter::redo(WorldMap &map) {
 	return move_step(map, m_redo, m_undo);
 }
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

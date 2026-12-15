@@ -279,7 +279,7 @@ func _test_new_world_page() -> String:
 	page.set_map_shown(true)
 	_check(page.is_generating(), "New World: opening the map didn't start generating it")
 	await _wait_for_map(page)
-	var map: SWWorldMap = page.draft.map
+	var map: UnpWorldMap = page.draft.map
 	_check(map != null and map.get_seed() == 1234 and is_equal_approx(map.get_size_km(), float(config.size_km)),
 		"New World: map didn't generate for the applied seed")
 	page.new_seed()
@@ -347,11 +347,11 @@ func _test_map_editor() -> void:
 	_check(setup.save_new_world().is_empty() and SaveSystem.list_slots().size() == saves, "New World: an all-ocean world was created")
 	page = await _open_page("res://scenes/menus/map_editor_page.tscn")
 	page.select_tab(1)
-	page.select_tool(SWWorldMap.BRUSH_LAND)
+	page.select_tool(UnpWorldMap.BRUSH_LAND)
 	page.set_brush_size(100.0)
 	page.paint_line(Vector2(350, 512), Vector2(650, 512))
 	_check(draft.has_unsaved_painting() and draft.map.is_land(Vector2.ZERO), "Editor: painting land did nothing")
-	page.select_tool(SWWorldMap.BRUSH_DESERT)
+	page.select_tool(UnpWorldMap.BRUSH_DESERT)
 	page.paint_line(Vector2(512, 512), Vector2(512, 512))
 	_check(draft.map.get_biome_name(Vector2.ZERO).containsn("desert"), "Editor: painted desert is '%s'" % draft.map.get_biome_name(Vector2.ZERO))
 	page.undo()

@@ -7,7 +7,7 @@
 
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 
-namespace sw::physics {
+namespace unp::physics {
 
 class PhysicsWorld;
 
@@ -47,4 +47,4 @@ private:
 	bool m_jump_requested = false;
 };
 
-} // namespace sw::physics
+} // namespace unp::physics

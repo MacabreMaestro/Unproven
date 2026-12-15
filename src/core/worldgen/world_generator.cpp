@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 namespace {
 
@@ -407,4 +407,4 @@ WorldMap generate_world_map(const WorldMapSettings &settings) {
 	return map;
 }
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

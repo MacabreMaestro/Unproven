@@ -1,6 +1,6 @@
 class_name BlockStore
 extends Node3D
-## Owns every placed block: creates/removes the physics bodies (C++ SWPhysicsWorld) and draws
+## Owns every placed block: creates/removes the physics bodies (C++ UnpPhysicsWorld) and draws
 ## them with one MultiMesh per block type, refreshed from C++ in a single call per type per frame.
 
 signal blocks_changed(count: int)
@@ -8,7 +8,7 @@ signal blocks_changed(count: int)
 ## Blocks that fall below this height (off the map) are removed.
 const KILL_HEIGHT := -40.0
 
-@export var physics_world: SWPhysicsWorld
+@export var physics_world: UnpPhysicsWorld
 
 var _types: Array[Dictionary] = []      # per type: { ids: Array (body ids), packed: PackedInt64Array, multimesh }
 var _type_of := {}                       # body id -> type index

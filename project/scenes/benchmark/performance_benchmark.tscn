@@ -15,7 +15,7 @@ size = Vector2(160, 160)
 [node name="PerformanceBenchmark" type="Node3D"]
 script = ExtResource("1_bench")
 
-[node name="SWPhysicsWorld" type="SWPhysicsWorld" parent="."]
+[node name="UnpPhysicsWorld" type="UnpPhysicsWorld" parent="."]
 
 [node name="LightingRig" type="Node3D" parent="."]
 script = ExtResource("2_rig")

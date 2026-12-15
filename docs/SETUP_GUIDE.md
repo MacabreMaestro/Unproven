@@ -2,7 +2,7 @@
 
 **Target machine:** Windows 11 with Visual Studio Community 2026 (installed, but the C++ workload isn't) and Godot 4.6.1 (.NET build) in `Documents\Godot`.
 
-> ✅ **Verified 2026-12-13:** this exact setup was scaffolded in `C:\Dev\Stormwright` and built cleanly with the `dev`, `debug` and `release` presets (MSVC 14.50, CMake 4.4.4, Ninja 1.13.2, Python 3.13). The unit test and the Godot headless smoke test pass, and the editor and game launch without errors.
+> ✅ **Verified 2026-12-13:** this exact setup was scaffolded in `C:\Dev\Unproven` and built cleanly with the `dev`, `debug` and `release` presets (MSVC 14.50, CMake 4.4.4, Ninja 1.13.2, Python 3.13). The unit test and the Godot headless smoke test pass, and the editor and game launch without errors.
 >
 > ℹ️ The code listings below are the **bootstrap snapshot** (v0.1.0) used to set the toolchain up. The repository has moved on since (UI template, menus, benchmark, lighting); the files in the repo are authoritative. See `docs/architecture.md` for what exists now. The old smoke-test scene is now `scenes/benchmark/performance_benchmark.tscn`.
 
@@ -51,15 +51,15 @@ There are two ways to use Jolt from C++:
 │            physics, building, worldgen, sim, serialization   │    structures, generation
 └──────────────────────────────────────────────────────────────┘
 ```
-* `sw_core` is a **static library** that doesn't depend on Godot. You can unit-test it in milliseconds without launching Godot, profile it on its own, and later run it on a dedicated server or a worker thread.
-* `stormwright` (the DLL Godot loads) = `sw_core` + godot-cpp + glue.
+* `unp_core` is a **static library** that doesn't depend on Godot. You can unit-test it in milliseconds without launching Godot, profile it on its own, and later run it on a dedicated server or a worker thread.
+* `unproven` (the DLL Godot loads) = `unp_core` + godot-cpp + glue.
 * GDScript only does flow, UI and data wiring. It never loops over bodies every frame in shipped code.
 
 ### 0.3 Build system: CMake (not SCons)
 godot-cpp supports both. **CMake** wins here because Jolt is CMake-native, VS Code's CMake Tools works with presets, `ctest` runs the unit tests, and you get one `CMakePresets.json` for VS Code, the terminal and CI. godot-cpp's code generator still needs **Python**, but you don't need SCons.
 
 ### 0.4 Precision
-Jolt can store positions as doubles (`DOUBLE_PRECISION`), which helps for large generated worlds. Godot can stay single-precision. You convert to float for rendering and later add a floating origin. **This guide starts with it OFF but wires a switch (`SW_DOUBLE_PRECISION`).** Always write positions as `JPH::RVec3` / `JPH::RMat44` (never `Vec3`) so turning it on later is a recompile, not a rewrite.
+Jolt can store positions as doubles (`DOUBLE_PRECISION`), which helps for large generated worlds. Godot can stay single-precision. You convert to float for rendering and later add a floating origin. **This guide starts with it OFF but wires a switch (`UNP_DOUBLE_PRECISION`).** Always write positions as `JPH::RVec3` / `JPH::RMat44` (never `Vec3`) so turning it on later is a recompile, not a rewrite.
 
 ---
 
@@ -125,7 +125,7 @@ Expected: git 2.x, cmake ≥ 3.25, ninja 1.x, Python 3.x, `4.6.1.stable.official
 
 | Repo | URL | How it's used |
 |---|---|---|
-| **Your game** | `https://github.com/<you>/Stormwright` (private; you create it) | Root repo |
+| **Your game** | `https://github.com/<you>/Unproven` (private; you create it) | Root repo |
 | godot-cpp | `https://github.com/godotengine/godot-cpp` | git submodule, tag `10.0.0-stable` |
 | JoltPhysics | `https://github.com/jrouwe/JoltPhysics` | git submodule, tag `v5.7.0` |
 | doctest | `https://github.com/doctest/doctest` | git submodule, latest `v2.4.x` tag |
@@ -141,7 +141,7 @@ Submodules pin exact versions, so every machine and CI run builds the same thing
 > Put the repo **outside OneDrive-synced folders** (Documents and Desktop are often synced). OneDrive locks DLLs and slows builds. Use `C:\Dev`.
 
 ```powershell
-New-Item -ItemType Directory -Force C:\Dev\Stormwright; Set-Location C:\Dev\Stormwright; git init -b main
+New-Item -ItemType Directory -Force C:\Dev\Unproven; Set-Location C:\Dev\Unproven; git init -b main
 ```
 ```powershell
 git submodule add https://github.com/godotengine/godot-cpp extern/godot-cpp; git -C extern/godot-cpp checkout 10.0.0-stable
@@ -161,25 +161,25 @@ Create the folders:
 
 ### Final layout (✅ = created in this guide, 🔜 = placeholder for later projects)
 ```
-C:\Dev\Stormwright\                     ← git root; open THIS folder in VS Code
+C:\Dev\Unproven\                     ← git root; open THIS folder in VS Code
 ├─ .vscode\                           ✅ settings, tasks, launch, extensions
 ├─ extern\                            ✅ submodules (never edit)
 │  ├─ godot-cpp\  JoltPhysics\  doctest\
 ├─ src\
-│  ├─ core\                           ← pure C++ + Jolt (static lib sw_core). No Godot includes!
+│  ├─ core\                           ← pure C++ + Jolt (static lib unp_core). No Godot includes!
 │  │  ├─ physics\                     ✅ jolt_runtime, layers, physics_world
 │  │  ├─ building\                    🔜 part defs, structure graph, joints, stress/breakage
 │  │  ├─ worldgen\                    🔜 noise, chunks, heightfield/mesh shapes
 │  │  ├─ sim\                         🔜 fixed-step clock, command queue, save/load
 │  │  └─ common\                      🔜 ids, math helpers, logging
-│  └─ gdext\                          ← Godot-facing glue (stormwright.dll)
+│  └─ gdext\                          ← Godot-facing glue (unproven.dll)
 │     ├─ register_types.h/.cpp        ✅ extension entry point
 │     ├─ convert.h                    ✅ Jolt ↔ Godot math
-│     └─ nodes\sw_physics_world.*     ✅ first node; later SWStructure, SWWorldChunk, SWBuildTool…
-├─ tests\                             ✅ doctest unit tests for sw_core
+│     └─ nodes\unp_physics_world.*     ✅ first node; later UnpStructure, UnpWorldChunk, UnpBuildTool…
+├─ tests\                             ✅ doctest unit tests for unp_core
 ├─ project\                           ← Godot project; open THIS folder in Godot
 │  ├─ project.godot
-│  ├─ bin\stormwright.gdextension       ✅ (bin\windows\*.dll is build output, git-ignored)
+│  ├─ bin\unproven.gdextension       ✅ (bin\windows\*.dll is build output, git-ignored)
 │  ├─ autoload\game.gd                ✅ global flow/state
 │  ├─ scenes\main\boot.tscn           ✅ entry scene
 │  ├─ scenes\menus\                   ✅ main_menu (stub), 🔜 pause, settings, load
@@ -273,7 +273,7 @@ indent_size = 2
 ## 5. Create the Godot project
 
 1. Run `C:\Tools\Godot\Godot_v4.6.1-stable_win64.exe` → **Create**.
-2. **Project Path:** `C:\Dev\Stormwright\project`. **Renderer:** Forward+. **Version Control Metadata:** **None** (you already made the git files).
+2. **Project Path:** `C:\Dev\Unproven\project`. **Renderer:** Forward+. **Version Control Metadata:** **None** (you already made the git files).
 3. Once the editor opens, go to **Project → Project Settings** and turn on **Advanced Settings**:
    * **Physics → 3D → Physics Engine** = `Jolt Physics` (probably already set). Click **Save & Restart** if you changed it.
    * **Physics → Common → Physics Ticks per Second** = `60`. **Max Physics Steps per Frame** = `8`.
@@ -287,7 +287,7 @@ indent_size = 2
 ### `CMakeLists.txt` (repo root)
 ```cmake
 cmake_minimum_required(VERSION 3.25)
-project(Stormwright VERSION 0.1.0 LANGUAGES CXX)
+project(Unproven VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -301,16 +301,16 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # Debug info embedded in .obj (/Z7): avoids PDB-locking with parallel Ninja builds.
 set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "Embedded")
 
-set(SW_GODOT_PROJECT_DIR "${CMAKE_SOURCE_DIR}/project")
-option(SW_BUILD_TESTS       "Build C++ unit tests"                    ON)
-option(SW_DOUBLE_PRECISION  "Jolt stores positions as doubles"        OFF)
+set(UNP_GODOT_PROJECT_DIR "${CMAKE_SOURCE_DIR}/project")
+option(UNP_BUILD_TESTS       "Build C++ unit tests"                    ON)
+option(UNP_DOUBLE_PRECISION  "Jolt stores positions as doubles"        OFF)
 
 # ------------------------------------------------------------- godot-cpp
 set(GODOTCPP_API_VERSION "4.6" CACHE STRING "Oldest Godot version this extension supports")
 add_subdirectory(extern/godot-cpp SYSTEM)
 
 # ------------------------------------------------------------- Jolt
-set(DOUBLE_PRECISION               ${SW_DOUBLE_PRECISION} CACHE BOOL "" FORCE)
+set(DOUBLE_PRECISION               ${UNP_DOUBLE_PRECISION} CACHE BOOL "" FORCE)
 set(USE_STATIC_MSVC_RUNTIME_LIBRARY ON  CACHE BOOL "" FORCE)  # same runtime as above
 set(ENABLE_ALL_WARNINGS            OFF CACHE BOOL "" FORCE)  # don't let a new MSVC break Jolt's -Werror
 set(INTERPROCEDURAL_OPTIMIZATION   OFF CACHE BOOL "" FORCE)  # faster iteration; enable for shipping
@@ -323,7 +323,7 @@ endforeach()
 add_subdirectory(extern/JoltPhysics/Build ${CMAKE_BINARY_DIR}/jolt SYSTEM)
 
 # ------------------------------------------------------------- shared settings
-function(sw_configure_target t)
+function(unp_configure_target t)
   set_target_properties(${t} PROPERTIES CXX_VISIBILITY_PRESET hidden)
   if(MSVC)
     target_compile_options(${t} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
@@ -332,34 +332,34 @@ function(sw_configure_target t)
   endif()
 endfunction()
 
-# ------------------------------------------------------------- sw_core (pure C++, no Godot)
-file(GLOB_RECURSE SW_CORE_SOURCES CONFIGURE_DEPENDS src/core/*.cpp src/core/*.h)
-add_library(sw_core STATIC ${SW_CORE_SOURCES})
-target_include_directories(sw_core PUBLIC src)
-target_link_libraries(sw_core PUBLIC Jolt)   # PUBLIC: Jolt's defines (JPH_DOUBLE_PRECISION…) propagate
-sw_configure_target(sw_core)
+# ------------------------------------------------------------- unp_core (pure C++, no Godot)
+file(GLOB_RECURSE UNP_CORE_SOURCES CONFIGURE_DEPENDS src/core/*.cpp src/core/*.h)
+add_library(unp_core STATIC ${UNP_CORE_SOURCES})
+target_include_directories(unp_core PUBLIC src)
+target_link_libraries(unp_core PUBLIC Jolt)   # PUBLIC: Jolt's defines (JPH_DOUBLE_PRECISION…) propagate
+unp_configure_target(unp_core)
 
-# ------------------------------------------------------------- stormwright (the GDExtension DLL)
-file(GLOB_RECURSE SW_GDEXT_SOURCES CONFIGURE_DEPENDS src/gdext/*.cpp src/gdext/*.h)
-add_library(stormwright SHARED ${SW_GDEXT_SOURCES})
-target_link_libraries(stormwright PRIVATE sw_core godot-cpp)
-sw_configure_target(stormwright)
+# ------------------------------------------------------------- unproven (the GDExtension DLL)
+file(GLOB_RECURSE UNP_GDEXT_SOURCES CONFIGURE_DEPENDS src/gdext/*.cpp src/gdext/*.h)
+add_library(unproven SHARED ${UNP_GDEXT_SOURCES})
+target_link_libraries(unproven PRIVATE unp_core godot-cpp)
+unp_configure_target(unproven)
 
 get_target_property(GODOTCPP_SUFFIX   godot::cpp GODOTCPP_SUFFIX)    # e.g. .windows.template_debug.x86_64
 get_target_property(GODOTCPP_PLATFORM godot::cpp GODOTCPP_PLATFORM)  # e.g. windows
-set(SW_BIN_DIR "${SW_GODOT_PROJECT_DIR}/bin/${GODOTCPP_PLATFORM}")
-set_target_properties(stormwright PROPERTIES
+set(UNP_BIN_DIR "${UNP_GODOT_PROJECT_DIR}/bin/${GODOTCPP_PLATFORM}")
+set_target_properties(unproven PROPERTIES
   PREFIX ""
-  OUTPUT_NAME "stormwright${GODOTCPP_SUFFIX}"
-  RUNTIME_OUTPUT_DIRECTORY "$<1:${SW_BIN_DIR}>"   # $<1:> = no per-config subfolder
-  LIBRARY_OUTPUT_DIRECTORY "$<1:${SW_BIN_DIR}>"
-  PDB_OUTPUT_DIRECTORY     "$<1:${SW_BIN_DIR}>")
+  OUTPUT_NAME "unproven${GODOTCPP_SUFFIX}"
+  RUNTIME_OUTPUT_DIRECTORY "$<1:${UNP_BIN_DIR}>"   # $<1:> = no per-config subfolder
+  LIBRARY_OUTPUT_DIRECTORY "$<1:${UNP_BIN_DIR}>"
+  PDB_OUTPUT_DIRECTORY     "$<1:${UNP_BIN_DIR}>")
 if(MSVC)
-  target_link_options(stormwright PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF)  # PDB even in Release builds
+  target_link_options(unproven PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF)  # PDB even in Release builds
 endif()
 
 # ------------------------------------------------------------- tests
-if(SW_BUILD_TESTS)
+if(UNP_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
 endif()
@@ -367,12 +367,12 @@ endif()
 
 ### `tests/CMakeLists.txt`
 ```cmake
-file(GLOB_RECURSE SW_TEST_SOURCES CONFIGURE_DEPENDS *.cpp)
-add_executable(sw_tests ${SW_TEST_SOURCES})
-target_link_libraries(sw_tests PRIVATE sw_core)
-target_include_directories(sw_tests SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/extern/doctest)
-sw_configure_target(sw_tests)
-add_test(NAME sw_tests COMMAND sw_tests)
+file(GLOB_RECURSE UNP_TEST_SOURCES CONFIGURE_DEPENDS *.cpp)
+add_executable(unp_tests ${UNP_TEST_SOURCES})
+target_link_libraries(unp_tests PRIVATE unp_core)
+target_include_directories(unp_tests SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/extern/doctest)
+unp_configure_target(unp_tests)
+add_test(NAME unp_tests COMMAND unp_tests)
 ```
 
 ### `CMakePresets.json`
@@ -384,7 +384,7 @@ Three presets. Note that `GODOTCPP_TARGET` is a configure-time choice, so each p
 | `debug` | Debug | template_debug | Stepping through code, Jolt asserts on. Physics runs much slower |
 | `release` | Release | template_release | Exported builds |
 
-`dev` and `debug` both write `stormwright.windows.template_debug.x86_64.dll`, so whichever you built last is the one Godot loads.
+`dev` and `debug` both write `unproven.windows.template_debug.x86_64.dll`, so whichever you built last is the one Godot loads.
 
 ```json
 {
@@ -413,7 +413,7 @@ Three presets. Note that `GODOTCPP_TARGET` is a configure-time choice, so each p
     },
     {
       "name": "release", "inherits": "base", "displayName": "Release (template_release)",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "GODOTCPP_TARGET": "template_release", "SW_BUILD_TESTS": "OFF" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "GODOTCPP_TARGET": "template_release", "UNP_BUILD_TESTS": "OFF" }
     }
   ],
   "buildPresets": [
@@ -430,18 +430,18 @@ Three presets. Note that `GODOTCPP_TARGET` is a configure-time choice, so each p
 
 ---
 
-## 7. The `.gdextension` file: `project/bin/stormwright.gdextension`
+## 7. The `.gdextension` file: `project/bin/unproven.gdextension`
 ```ini
 [configuration]
-entry_symbol = "stormwright_library_init"
+entry_symbol = "unproven_library_init"
 compatibility_minimum = "4.6"
 reloadable = true
 
 [libraries]
-windows.debug.x86_64   = "res://bin/windows/stormwright.windows.template_debug.x86_64.dll"
-windows.release.x86_64 = "res://bin/windows/stormwright.windows.template_release.x86_64.dll"
-linux.debug.x86_64     = "res://bin/linux/stormwright.linux.template_debug.x86_64.so"
-linux.release.x86_64   = "res://bin/linux/stormwright.linux.template_release.x86_64.so"
+windows.debug.x86_64   = "res://bin/windows/unproven.windows.template_debug.x86_64.dll"
+windows.release.x86_64 = "res://bin/windows/unproven.windows.template_release.x86_64.dll"
+linux.debug.x86_64     = "res://bin/linux/unproven.linux.template_debug.x86_64.so"
+linux.release.x86_64   = "res://bin/linux/unproven.linux.template_release.x86_64.so"
 ```
 * The editor and debug runs load `*.debug.*`. Exported release games load `*.release.*`.
 * `reloadable = true` lets you rebuild while the Godot **editor** is open. Godot loads a copy of the DLL, so the original isn't locked. **Stop the running game** before rebuilding, though.
@@ -457,7 +457,7 @@ linux.release.x86_64   = "res://bin/linux/stormwright.linux.template_release.x86
 ```cpp
 #pragma once
 
-namespace sw::physics {
+namespace unp::physics {
 
 // Process-wide Jolt setup. Call init() once before creating any PhysicsWorld,
 // shutdown() after the last one is destroyed.
@@ -471,7 +471,7 @@ public:
 	static bool is_initialized();
 };
 
-} // namespace sw::physics
+} // namespace unp::physics
 ```
 
 ### `src/core/physics/jolt_runtime.cpp`
@@ -487,7 +487,7 @@ public:
 #include <cstdarg>
 #include <cstdio>
 
-namespace sw::physics {
+namespace unp::physics {
 
 namespace {
 JoltRuntime::LogFn g_log = nullptr;
@@ -548,7 +548,7 @@ void JoltRuntime::shutdown() {
 
 bool JoltRuntime::is_initialized() { return g_initialized; }
 
-} // namespace sw::physics
+} // namespace unp::physics
 ```
 
 ### `src/core/physics/layers.h`
@@ -560,7 +560,7 @@ bool JoltRuntime::is_initialized() { return g_initialized; }
 #include <Jolt/Physics/Collision/ObjectLayer.h>
 
 // Collision layers. Extend later: STRUCTURE, DEBRIS, CHARACTER, TERRAIN, SENSOR…
-namespace sw::physics {
+namespace unp::physics {
 
 namespace Layers {
 inline constexpr JPH::ObjectLayer NON_MOVING = 0;
@@ -620,7 +620,7 @@ public:
 	}
 };
 
-} // namespace sw::physics
+} // namespace unp::physics
 ```
 
 ### `src/core/physics/physics_world.h`
@@ -637,7 +637,7 @@ public:
 #include <cstddef>
 #include <memory>
 
-namespace sw::physics {
+namespace unp::physics {
 
 struct WorldSettings {
 	JPH::uint max_bodies = 65536;
@@ -681,7 +681,7 @@ private:
 	std::unique_ptr<JPH::PhysicsSystem> m_system;
 };
 
-} // namespace sw::physics
+} // namespace unp::physics
 ```
 
 ### `src/core/physics/physics_world.cpp`
@@ -696,7 +696,7 @@ private:
 #include <algorithm>
 #include <thread>
 
-namespace sw::physics {
+namespace unp::physics {
 
 PhysicsWorld::PhysicsWorld(const WorldSettings &settings) :
 		m_settings(settings) {
@@ -754,7 +754,7 @@ JPH::Quat PhysicsWorld::get_rotation(const JPH::BodyID &id) const {
 
 JPH::uint PhysicsWorld::get_body_count() const { return m_system->GetNumBodies(); }
 
-} // namespace sw::physics
+} // namespace unp::physics
 ```
 
 ### `src/gdext/convert.h`
@@ -767,7 +767,7 @@ JPH::uint PhysicsWorld::get_body_count() const { return m_system->GetNumBodies()
 #include <godot_cpp/variant/transform3d.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
-namespace sw::gdext {
+namespace unp::gdext {
 
 inline godot::Vector3 to_godot(JPH::RVec3Arg v) {
 	return godot::Vector3((real_t)v.GetX(), (real_t)v.GetY(), (real_t)v.GetZ());
@@ -778,10 +778,10 @@ inline godot::Quaternion to_godot(JPH::QuatArg q) {
 inline JPH::Vec3 to_jolt_vec3(const godot::Vector3 &v) { return JPH::Vec3(v.x, v.y, v.z); }
 inline JPH::RVec3 to_jolt_rvec3(const godot::Vector3 &v) { return JPH::RVec3(v.x, v.y, v.z); }
 
-} // namespace sw::gdext
+} // namespace unp::gdext
 ```
 
-### `src/gdext/nodes/sw_physics_world.h`
+### `src/gdext/nodes/unp_physics_world.h`
 ```cpp
 #pragma once
 // No Jolt here on purpose: Godot-facing headers stay light (pimpl).
@@ -789,20 +789,20 @@ inline JPH::RVec3 to_jolt_rvec3(const godot::Vector3 &v) { return JPH::RVec3(v.x
 
 #include <memory>
 
-namespace sw::physics {
+namespace unp::physics {
 class PhysicsWorld;
 }
 
-namespace sw::gdext {
+namespace unp::gdext {
 using namespace godot;
 
 // Scene node that owns one C++ Jolt world and steps it on Godot's physics tick.
-class SWPhysicsWorld : public Node3D {
-	GDCLASS(SWPhysicsWorld, Node3D)
+class UnpPhysicsWorld : public Node3D {
+	GDCLASS(UnpPhysicsWorld, Node3D)
 
 public:
-	SWPhysicsWorld();
-	~SWPhysicsWorld() override;
+	UnpPhysicsWorld();
+	~UnpPhysicsWorld() override;
 
 	void _ready() override;
 	void _physics_process(double delta) override;
@@ -818,17 +818,17 @@ protected:
 
 private:
 	void ensure_world();
-	std::unique_ptr<sw::physics::PhysicsWorld> m_world;
+	std::unique_ptr<unp::physics::PhysicsWorld> m_world;
 };
 
-} // namespace sw::gdext
+} // namespace unp::gdext
 ```
 
-### `src/gdext/nodes/sw_physics_world.cpp`
+### `src/gdext/nodes/unp_physics_world.cpp`
 ```cpp
 #include <Jolt/Jolt.h> // must be first
 
-#include "gdext/nodes/sw_physics_world.h"
+#include "gdext/nodes/unp_physics_world.h"
 
 #include "core/physics/physics_world.h"
 #include "gdext/convert.h"
@@ -836,50 +836,50 @@ private:
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
-namespace sw::gdext {
+namespace unp::gdext {
 
-SWPhysicsWorld::SWPhysicsWorld() = default;
-SWPhysicsWorld::~SWPhysicsWorld() = default; // defined here: PhysicsWorld is complete
+UnpPhysicsWorld::UnpPhysicsWorld() = default;
+UnpPhysicsWorld::~UnpPhysicsWorld() = default; // defined here: PhysicsWorld is complete
 
-void SWPhysicsWorld::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("create_ground", "half_extents"), &SWPhysicsWorld::create_ground);
-	ClassDB::bind_method(D_METHOD("spawn_box", "position", "half_extents"), &SWPhysicsWorld::spawn_box);
-	ClassDB::bind_method(D_METHOD("get_body_transform", "body_id"), &SWPhysicsWorld::get_body_transform);
-	ClassDB::bind_method(D_METHOD("get_body_count"), &SWPhysicsWorld::get_body_count);
+void UnpPhysicsWorld::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("create_ground", "half_extents"), &UnpPhysicsWorld::create_ground);
+	ClassDB::bind_method(D_METHOD("spawn_box", "position", "half_extents"), &UnpPhysicsWorld::spawn_box);
+	ClassDB::bind_method(D_METHOD("get_body_transform", "body_id"), &UnpPhysicsWorld::get_body_transform);
+	ClassDB::bind_method(D_METHOD("get_body_count"), &UnpPhysicsWorld::get_body_count);
 }
 
-void SWPhysicsWorld::ensure_world() {
+void UnpPhysicsWorld::ensure_world() {
 	if (!m_world) {
-		m_world = std::make_unique<sw::physics::PhysicsWorld>();
+		m_world = std::make_unique<unp::physics::PhysicsWorld>();
 	}
 }
 
-void SWPhysicsWorld::_ready() {
+void UnpPhysicsWorld::_ready() {
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return; // never simulate inside the editor
 	}
 	ensure_world();
 }
 
-void SWPhysicsWorld::_physics_process(double delta) {
+void UnpPhysicsWorld::_physics_process(double delta) {
 	if (m_world) {
 		m_world->step((float)delta);
 	}
 }
 
-void SWPhysicsWorld::create_ground(const Vector3 &half_extents) {
+void UnpPhysicsWorld::create_ground(const Vector3 &half_extents) {
 	ensure_world();
 	m_world->create_static_box(JPH::RVec3(0, -half_extents.y, 0), to_jolt_vec3(half_extents));
 	m_world->optimize_broad_phase();
 }
 
-int64_t SWPhysicsWorld::spawn_box(const Vector3 &position, const Vector3 &half_extents) {
+int64_t UnpPhysicsWorld::spawn_box(const Vector3 &position, const Vector3 &half_extents) {
 	ensure_world();
 	const JPH::BodyID id = m_world->create_dynamic_box(to_jolt_rvec3(position), to_jolt_vec3(half_extents));
 	return id.IsInvalid() ? -1 : (int64_t)id.GetIndexAndSequenceNumber();
 }
 
-Transform3D SWPhysicsWorld::get_body_transform(int64_t body_id) const {
+Transform3D UnpPhysicsWorld::get_body_transform(int64_t body_id) const {
 	if (!m_world || body_id < 0) {
 		return Transform3D();
 	}
@@ -887,11 +887,11 @@ Transform3D SWPhysicsWorld::get_body_transform(int64_t body_id) const {
 	return Transform3D(Basis(to_godot(m_world->get_rotation(id))), to_godot(m_world->get_position(id)));
 }
 
-int SWPhysicsWorld::get_body_count() const {
+int UnpPhysicsWorld::get_body_count() const {
 	return m_world ? (int)m_world->get_body_count() : 0;
 }
 
-} // namespace sw::gdext
+} // namespace unp::gdext
 ```
 
 ### `src/gdext/register_types.h`
@@ -899,8 +899,8 @@ int SWPhysicsWorld::get_body_count() const {
 #pragma once
 #include <godot_cpp/core/class_db.hpp>
 
-void initialize_stormwright(godot::ModuleInitializationLevel level);
-void uninitialize_stormwright(godot::ModuleInitializationLevel level);
+void initialize_unproven(godot::ModuleInitializationLevel level);
+void uninitialize_unproven(godot::ModuleInitializationLevel level);
 ```
 
 ### `src/gdext/register_types.cpp`
@@ -908,7 +908,7 @@ void uninitialize_stormwright(godot::ModuleInitializationLevel level);
 #include "gdext/register_types.h"
 
 #include "core/physics/jolt_runtime.h"
-#include "gdext/nodes/sw_physics_world.h"
+#include "gdext/nodes/unp_physics_world.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/core/defs.hpp>
@@ -917,36 +917,36 @@ void uninitialize_stormwright(godot::ModuleInitializationLevel level);
 
 using namespace godot;
 
-static void sw_log(const char *message) {
+static void unp_log(const char *message) {
 	UtilityFunctions::print(String(message));
 }
 
-void initialize_stormwright(ModuleInitializationLevel level) {
+void initialize_unproven(ModuleInitializationLevel level) {
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
-	sw::physics::JoltRuntime::set_log_function(sw_log);
-	sw::physics::JoltRuntime::init();
+	unp::physics::JoltRuntime::set_log_function(unp_log);
+	unp::physics::JoltRuntime::init();
 
-	GDREGISTER_CLASS(sw::gdext::SWPhysicsWorld);
-	// Later: GDREGISTER_CLASS(SWStructure), (SWWorldChunk), (SWBuildTool), (SWPartDefinition)…
+	GDREGISTER_CLASS(unp::gdext::UnpPhysicsWorld);
+	// Later: GDREGISTER_CLASS(UnpStructure), (UnpWorldChunk), (UnpBuildTool), (UnpPartDefinition)…
 
-	UtilityFunctions::print("[stormwright] extension loaded");
+	UtilityFunctions::print("[unproven] extension loaded");
 }
 
-void uninitialize_stormwright(ModuleInitializationLevel level) {
+void uninitialize_unproven(ModuleInitializationLevel level) {
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
-	sw::physics::JoltRuntime::shutdown();
+	unp::physics::JoltRuntime::shutdown();
 }
 
 extern "C" {
-GDExtensionBool GDE_EXPORT stormwright_library_init(GDExtensionInterfaceGetProcAddress get_proc_address,
+GDExtensionBool GDE_EXPORT unproven_library_init(GDExtensionInterfaceGetProcAddress get_proc_address,
 		const GDExtensionClassLibraryPtr library, GDExtensionInitialization *initialization) {
 	GDExtensionBinding::InitObject init_obj(get_proc_address, library, initialization);
-	init_obj.register_initializer(initialize_stormwright);
-	init_obj.register_terminator(uninitialize_stormwright);
+	init_obj.register_initializer(initialize_unproven);
+	init_obj.register_terminator(uninitialize_unproven);
 	init_obj.set_minimum_library_initialization_level(MODULE_INITIALIZATION_LEVEL_SCENE);
 	return init_obj.init();
 }
@@ -962,10 +962,10 @@ GDExtensionBool GDE_EXPORT stormwright_library_init(GDExtensionInterfaceGetProcA
 #include "core/physics/jolt_runtime.h"
 
 int main(int argc, char **argv) {
-	sw::physics::JoltRuntime::init();
+	unp::physics::JoltRuntime::init();
 	doctest::Context context(argc, argv);
 	const int result = context.run();
-	sw::physics::JoltRuntime::shutdown();
+	unp::physics::JoltRuntime::shutdown();
 	return result;
 }
 ```
@@ -979,7 +979,7 @@ int main(int argc, char **argv) {
 #include "core/physics/physics_world.h"
 
 TEST_CASE("a dynamic box falls and comes to rest on the ground") {
-	sw::physics::PhysicsWorld world;
+	unp::physics::PhysicsWorld world;
 	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50)); // top surface at y = 0
 	const JPH::BodyID box = world.create_dynamic_box(JPH::RVec3(0, 5, 0), JPH::Vec3(0.5f, 0.5f, 0.5f));
 	world.optimize_broad_phase();
@@ -1030,8 +1030,8 @@ extends Node
 ## First scene. Verifies the C++ extension loaded, then hands off to the menu.
 
 func _ready() -> void:
-	if not ClassDB.class_exists("SWPhysicsWorld"):
-		push_error("stormwright GDExtension not loaded. Build the C++ first (tools/build.ps1).")
+	if not ClassDB.class_exists("UnpPhysicsWorld"):
+		push_error("unproven GDExtension not loaded. Build the C++ first (tools/build.ps1).")
 		get_tree().quit(1)
 		return
 	Game.goto_main_menu()
@@ -1059,7 +1059,7 @@ extends Node3D
 ## Visual + automated smoke test for the C++ Jolt world.
 ## Per-frame syncing from GDScript is fine for a test. Real rendering sync moves to C++ later.
 
-@onready var world: SWPhysicsWorld = $SWPhysicsWorld
+@onready var world: UnpPhysicsWorld = $UnpPhysicsWorld
 
 var _ids: Array[int] = []
 var _meshes: Array[MeshInstance3D] = []
@@ -1097,7 +1097,7 @@ func _physics_process(_delta: float) -> void:
 ```
 
 ### `project/scenes/tests/physics_smoke_test.tscn`
-Save this as text, or build the same tree in the editor: `Node3D` (script) → `SWPhysicsWorld`, `Ground` (MeshInstance3D with a 100×100 PlaneMesh), `Camera3D`, `Sun` (DirectionalLight3D).
+Save this as text, or build the same tree in the editor: `Node3D` (script) → `UnpPhysicsWorld`, `Ground` (MeshInstance3D with a 100×100 PlaneMesh), `Camera3D`, `Sun` (DirectionalLight3D).
 ```
 [gd_scene format=3]
 
@@ -1109,7 +1109,7 @@ size = Vector2(100, 100)
 [node name="PhysicsSmokeTest" type="Node3D"]
 script = ExtResource("1")
 
-[node name="SWPhysicsWorld" type="SWPhysicsWorld" parent="."]
+[node name="UnpPhysicsWorld" type="UnpPhysicsWorld" parent="."]
 
 [node name="Ground" type="MeshInstance3D" parent="."]
 mesh = SubResource("PlaneMesh_ground")
@@ -1304,12 +1304,12 @@ code --install-extension ms-vscode.cpptools; code --install-extension ms-vscode.
 In Godot: **Editor → Editor Settings → Text Editor → External**:
 * **Use External Editor:** On
 * **Exec Path:** `C:\Users\<you>\AppData\Local\Programs\Microsoft VS Code\Code.exe` (find it with `(Get-Command code).Source`, then swap `bin\code.cmd` for `Code.exe`)
-* **Exec Flags:** `C:\Dev\Stormwright --goto {file}:{line}:{col}`
+* **Exec Flags:** `C:\Dev\Unproven --goto {file}:{line}:{col}`
 
 Passing the repo root instead of `{project}` makes VS Code open the whole repo (C++ + GDScript), not just `project/`.
 
 ### 11.7 First open
-1. `code C:\Dev\Stormwright`
+1. `code C:\Dev\Unproven`
 2. CMake Tools asks for a **configure preset** → pick **Dev**. It loads the VS 2026 x64 environment automatically.
 3. Status bar → **Build** (or `Ctrl+Shift+B`).
 
@@ -1319,25 +1319,25 @@ Passing the repo root instead of `{project}` makes VS Code open the whole repo (
 
 | # | Action | Expected result |
 |---|---|---|
-| 1 | `powershell -File tools\build.ps1` (or Build in VS Code) | First run takes a few minutes: godot-cpp generates bindings, then godot-cpp and Jolt compile. Ends with `project\bin\windows\stormwright.windows.template_debug.x86_64.dll` |
+| 1 | `powershell -File tools\build.ps1` (or Build in VS Code) | First run takes a few minutes: godot-cpp generates bindings, then godot-cpp and Jolt compile. Ends with `project\bin\windows\unproven.windows.template_debug.x86_64.dll` |
 | 2 | `ctest --preset dev` | `100% tests passed` |
-| 3 | Open the project in Godot (`& $env:GODOT4 --path C:\Dev\Stormwright\project --editor`) | Output panel shows `[stormwright] extension loaded`. **Add Node** dialog lists `SWPhysicsWorld` |
+| 3 | Open the project in Godot (`& $env:GODOT4 --path C:\Dev\Unproven\project --editor`) | Output panel shows `[unproven] extension loaded`. **Add Node** dialog lists `UnpPhysicsWorld` |
 | 4 | Open `scenes/tests/physics_smoke_test.tscn` → **Run Current Scene** (F6) | Ten boxes drop and pile up on the ground |
 | 5 | Press **F5** (runs `boot.tscn`) | Main menu appears. "Physics Test" opens the test scene |
 | 6 | `powershell -File tools\run_tests.ps1` | Unit tests pass, then `SMOKE TEST PASS ...`, exit code 0 |
-| 7 | In VS Code, set a breakpoint in `SWPhysicsWorld::spawn_box` → F5 **Physics smoke test scene** | Breakpoint hits with locals visible |
+| 7 | In VS Code, set a breakpoint in `UnpPhysicsWorld::spawn_box` → F5 **Physics smoke test scene** | Breakpoint hits with locals visible |
 
 Then commit:
 ```powershell
 git add -A; git commit -m "Bootstrap: Godot 4.6 + godot-cpp 10 + Jolt 5.7 GDExtension, tests, VS Code"
 ```
-Create an **empty private repo** at github.com/new named `Stormwright` (no README or .gitignore), then:
+Create an **empty private repo** at github.com/new named `Unproven` (no README or .gitignore), then:
 ```powershell
-git remote add origin https://github.com/<you>/Stormwright.git; git push -u origin main
+git remote add origin https://github.com/<you>/Unproven.git; git push -u origin main
 ```
 Cloning on another machine:
 ```powershell
-git clone --recurse-submodules https://github.com/<you>/Stormwright.git
+git clone --recurse-submodules https://github.com/<you>/Unproven.git
 ```
 
 ### Daily loop
@@ -1356,8 +1356,8 @@ git clone --recurse-submodules https://github.com/<you>/Stormwright.git
 | `Could NOT find Python3` during configure | Install Python (Step 1.1) and turn off the Store aliases. Delete `build\` and reconfigure |
 | `LNK2038: mismatch detected for 'RuntimeLibrary'` | MSVC runtime mismatch. Make sure `CMAKE_MSVC_RUNTIME_LIBRARY` is set **before** `add_subdirectory(extern/godot-cpp)` and that `USE_STATIC_MSVC_RUNTIME_LIBRARY` is ON. Delete `build\<preset>` and rebuild |
 | Godot: "GDExtension requires a newer Godot" | `GODOTCPP_API_VERSION` / `compatibility_minimum` is higher than your Godot. Set both to your Godot's minor version |
-| Godot: "Can't open dynamic library" | A path in `stormwright.gdextension` doesn't match the DLL name in `project\bin\windows\`. Compare them exactly |
-| Jolt "Version mismatch" / abort at startup | Code was compiled with different `JPH_*` defines than the library. Only set Jolt options through CMake (never `#define JPH_...` yourself) and keep `sw_core → Jolt` linked **PUBLIC** |
+| Godot: "Can't open dynamic library" | A path in `unproven.gdextension` doesn't match the DLL name in `project\bin\windows\`. Compare them exactly |
+| Jolt "Version mismatch" / abort at startup | Code was compiled with different `JPH_*` defines than the library. Only set Jolt options through CMake (never `#define JPH_...` yourself) and keep `unp_core → Jolt` linked **PUBLIC** |
 | `LNK1104: cannot open file ...dll` | The game (or a non-reloadable editor) holds the DLL. Stop the game. Keep `reloadable = true` |
 | Many `D9025 overriding '/Zi' with '/Z7'` warnings | Harmless (debug-info flags from submodules) |
 | Physics extremely slow | You're on the `debug` preset. Use `dev` |
@@ -1372,14 +1372,14 @@ git clone --recurse-submodules https://github.com/<you>/Stormwright.git
 ### 14.1 Responsibility split
 | System | C++ `src/core` | C++ `src/gdext` | Godot / GDScript |
 |---|---|---|---|
-| Physics world | Jolt world, layers, step listeners, queries (raycast/shape cast) | `SWPhysicsWorld` node, bound query API | — |
-| **Building** | Part definitions → bodies/shapes; structure graph; joints = Jolt constraints; stress solver; breakage; welding/merging into compound shapes | `SWStructure` node; `SWPartDefinition` **Resource** (designers tune in the inspector, saved as `.tres` in `project/data/`) | Part catalog UI, hotbar |
-| **Generative world** | Noise, chunk generation (on worker threads), Jolt `HeightFieldShape`/`MeshShape` per chunk, streaming, later floating origin | `SWWorldChunk` / `SWWorldStreamer` nodes; mesh building to `ArrayMesh` | Seed/world-settings menu |
-| **Player** | `JPH::CharacterVirtual` in *your* world, so it collides with structures | `SWPlayerBody` node exposing move/jump | Input map, camera rig, animation |
-| **Basic editor** | Placement validation, snapping math, undo/redo commands, blueprint serialization | `SWBuildTool` (raycast → ghost → place) | Build-mode UI, gizmo visuals; `project/addons/` for in-editor tooling |
+| Physics world | Jolt world, layers, step listeners, queries (raycast/shape cast) | `UnpPhysicsWorld` node, bound query API | — |
+| **Building** | Part definitions → bodies/shapes; structure graph; joints = Jolt constraints; stress solver; breakage; welding/merging into compound shapes | `UnpStructure` node; `UnpPartDefinition` **Resource** (designers tune in the inspector, saved as `.tres` in `project/data/`) | Part catalog UI, hotbar |
+| **Generative world** | Noise, chunk generation (on worker threads), Jolt `HeightFieldShape`/`MeshShape` per chunk, streaming, later floating origin | `UnpWorldChunk` / `UnpWorldStreamer` nodes; mesh building to `ArrayMesh` | Seed/world-settings menu |
+| **Player** | `JPH::CharacterVirtual` in *your* world, so it collides with structures | `UnpPlayerBody` node exposing move/jump | Input map, camera rig, animation |
+| **Basic editor** | Placement validation, snapping math, undo/redo commands, blueprint serialization | `UnpBuildTool` (raycast → ghost → place) | Build-mode UI, gizmo visuals; `project/addons/` for in-editor tooling |
 | Rendering of many parts | — | Sync transforms in C++ to `MultiMeshInstance3D` / `RenderingServer` (never per-body GDScript) | Materials, lighting, VFX |
-| Save/load | Binary serialization of world + structures (versioned) | `SWSaveSystem` singleton | Save/load menus |
-| Debug | Jolt `DebugRenderer` (compiled in non-shipping builds) | `SWDebugDraw` → `ImmediateMesh` | Debug overlay toggle (F3) |
+| Save/load | Binary serialization of world + structures (versioned) | `UnpSaveSystem` singleton | Save/load menus |
+| Debug | Jolt `DebugRenderer` (compiled in non-shipping builds) | `UnpDebugDraw` → `ImmediateMesh` | Debug overlay toggle (F3) |
 
 ### 14.2 Scene flow
 ```
@@ -1392,11 +1392,11 @@ boot.tscn ──► main_menu.tscn ──► (New / Load) ──► loading.tscn
 ### 14.3 Planned `world.tscn`
 ```
 World (Node3D, world.gd: thin glue only)
-├─ SWPhysicsWorld        C++: authoritative simulation (fixed 60 Hz)
-├─ SWWorldStreamer       C++: generative terrain chunks                 [world-gen project]
-├─ Structures (Node3D)   C++: SWStructure instances + MultiMesh render  [physics/editor projects]
-├─ Player                C++: SWPlayerBody (CharacterVirtual) + camera  [player project]
-├─ SWBuildTool           C++ logic + GDScript UI                         [editor project]
+├─ UnpPhysicsWorld        C++: authoritative simulation (fixed 60 Hz)
+├─ UnpWorldStreamer       C++: generative terrain chunks                 [world-gen project]
+├─ Structures (Node3D)   C++: UnpStructure instances + MultiMesh render  [physics/editor projects]
+├─ Player                C++: UnpPlayerBody (CharacterVirtual) + camera  [player project]
+├─ UnpBuildTool           C++ logic + GDScript UI                         [editor project]
 ├─ Environment           WorldEnvironment, DirectionalLight3D (Godot)
 └─ UI (CanvasLayer)      HUD, build menu, pause (GDScript)
 ```
@@ -1408,7 +1408,7 @@ Input (Godot) ─► commands queue (C++) ─► fixed step: Jolt Update + struc
 ```
 
 ### 14.5 Conventions to keep from day one
-* Prefix bound classes with `SW`. Use namespaces `sw::physics`, `sw::building`, `sw::worldgen`, `sw::sim`, `sw::gdext`.
+* Prefix bound classes with `Unp`. Use namespaces `unp::physics`, `unp::building`, `unp::worldgen`, `unp::sim`, `unp::gdext`.
 * `src/core` never includes Godot. Every new core feature gets a doctest in `tests/`.
 * Positions are `JPH::RVec3`. Simulation runs on a fixed tick. Rendering interpolates.
 * Tunable data lives in Godot Resources (`.tres`), so you don't recompile to tweak.

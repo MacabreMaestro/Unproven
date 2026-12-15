@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 namespace {
 
@@ -139,4 +139,4 @@ float smoothstep(float edge0, float edge1, float x) {
 	return t * t * (3.0f - 2.0f * t);
 }
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen

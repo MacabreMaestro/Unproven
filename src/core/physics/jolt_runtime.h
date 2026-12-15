@@ -1,6 +1,6 @@
 #pragma once
 
-namespace sw::physics {
+namespace unp::physics {
 
 // Process-wide Jolt setup. Call init() once before creating any PhysicsWorld,
 // shutdown() after the last one is destroyed.
@@ -14,4 +14,4 @@ public:
 	static bool is_initialized();
 };
 
-} // namespace sw::physics
+} // namespace unp::physics

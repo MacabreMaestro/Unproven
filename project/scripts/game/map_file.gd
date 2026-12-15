@@ -4,11 +4,11 @@ extends RefCounted
 ##   map.bin  settings + every map layer, zstd-compressed: loads back exactly as it was
 ##   map.png  the picture, for lists
 
-const _MAGIC := 0x504D5753   # "SWMP"
+const _MAGIC := 0x4D504E55   # "UNPM"
 const _VERSION := 2
 
 
-static func save(dir: String, map: SWWorldMap) -> Error:
+static func save(dir: String, map: UnpWorldMap) -> Error:
 	if map == null or not map.is_generated():
 		return ERR_INVALID_PARAMETER
 	var path := dir.path_join("map.bin")
@@ -35,7 +35,7 @@ static func save(dir: String, map: SWWorldMap) -> Error:
 
 
 ## The map, or null if it's missing, damaged or from an older version.
-static func load_from(dir: String) -> SWWorldMap:
+static func load_from(dir: String) -> UnpWorldMap:
 	var path := dir.path_join("map.bin")
 	if not FileAccess.file_exists(path):
 		return null
@@ -48,7 +48,7 @@ static func load_from(dir: String) -> SWWorldMap:
 	if not settings is Dictionary or size > 10 * 4096 * 4096:
 		return null
 	var layers := file.get_buffer(size)
-	var map := SWWorldMap.new()
+	var map := UnpWorldMap.new()
 	return map if map.unpack(settings, painted, layers) else null
 
 

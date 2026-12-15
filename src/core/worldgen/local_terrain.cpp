@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace sw::worldgen {
+namespace unp::worldgen {
 
 namespace {
 
@@ -59,4 +59,4 @@ Heightmap generate_surroundings(const WorldMap &map, const LocalTerrainSettings 
 	return out;
 }
 
-} // namespace sw::worldgen
+} // namespace unp::worldgen
