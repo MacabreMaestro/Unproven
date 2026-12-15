@@ -1,16 +1,20 @@
 class_name BuildTool
 extends Node3D
 ## Places and removes blocks where the player looks.
-##   LMB place · RMB remove · R rotate · 1-4 / mouse wheel pick block · B build mode on/off
+##   LMB place · RMB remove (hold to repeat) · Ctrl+Z undo · R rotate
+##   1-4 / mouse wheel choose a block · MMB choose the block you look at · B build mode on/off
 ## Aiming at a block snaps the new one flush against the face you look at (same orientation),
 ## so structures stay tidy even after they've settled. Aiming at the ground snaps to a 1 m grid.
 
 signal selection_changed(index: int)
 signal build_mode_changed(enabled: bool)
-signal block_placed(body_id: int)
-signal block_removed(body_id: int)
+## Short message for the player, e.g. what was undone.
+signal notice(text: String)
 
 const REACH := 7.0
+const REPEAT_DELAY := 0.35      # seconds a button is held before it repeats
+const REPEAT_INTERVAL := 0.14
+const MAX_UNDO := 100
 
 @export var physics_world: UnpPhysicsWorld
 @export var blocks: BlockStore
@@ -25,6 +29,10 @@ var rotation_steps := 0   # quarter turns around Y for blocks placed on the grou
 var target := {}
 
 var _ghost: MeshInstance3D
+var _held: StringName = &""      # build_place / build_cancel while held down, else empty
+var _repeat_in := 0.0
+## Newest last: { id } for a placed block, { id, type, transform } for a removed one.
+var _history: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -53,7 +61,7 @@ func place_at_target() -> int:
 		return -1
 	var id := blocks.place(selected, target.position, target.rotation)
 	if id >= 0:
-		block_placed.emit(id)
+		_remember({"id": id})
 	return id
 
 
@@ -61,22 +69,90 @@ func place_at_target() -> int:
 func remove_at_target() -> int:
 	var id: int = target.get("hovered_block", -1)
 	if id >= 0 and blocks.has_block(id):
+		_remember({"id": id, "type": blocks.type_index_of(id), "transform": blocks.get_transform_of(id)})
 		blocks.remove(id)
-		block_removed.emit(id)
 		return id
 	return -1
 
 
-func _process(_delta: float) -> void:
+## Selects the kind of block being aimed at.
+func pick_at_target() -> void:
+	var type := blocks.type_index_of(int(target.get("hovered_block", -1)))
+	if type >= 0:
+		select(type)
+
+
+## Takes back the last block placed or removed. Returns false if there was nothing to undo.
+func undo() -> bool:
+	while not _history.is_empty():
+		var step: Dictionary = _history.pop_back()
+		if not step.has("type"):
+			if not blocks.has_block(step.id):
+				continue   # it's gone already (fell off the world)
+			blocks.remove(step.id)
+			notice.emit("Undo: Block removed")
+			return true
+		var place: Transform3D = step.transform
+		if not _is_free(place.origin):
+			_history.append(step)
+			notice.emit("Can't undo: Something is in the way")
+			return false
+		var id := blocks.place(step.type, place.origin, place.basis.get_rotation_quaternion())
+		if id < 0:
+			return false
+		for earlier in _history:   # the block is back under a new id
+			if earlier.id == step.id:
+				earlier.id = id
+		notice.emit("Undo: Block restored")
+		return true
+	notice.emit("Nothing to undo")
+	return false
+
+
+## Forgets the undo steps (the blocks they refer to were replaced, e.g. by loading).
+func clear_history() -> void:
+	_history.clear()
+
+
+func _remember(step: Dictionary) -> void:
+	_history.append(step)
+	if _history.size() > MAX_UNDO:
+		_history.pop_front()
+
+
+func _process(delta: float) -> void:
 	if not build_mode or Game.state != Game.State.IN_GAME or player == null:
 		_ghost.visible = false
+		_held = &""
 		target = {}
 		return
 	update_target(player.camera.global_position, player.look_direction())
+	_repeat_held(delta)
 	_ghost.visible = target.has("position")
 	if _ghost.visible:
 		_ghost.global_transform = Transform3D(Basis(target.rotation as Quaternion), target.position)
 		_ghost.material_override = MaterialLibrary.ghost(target.valid)
+
+
+## Repeats placing / removing while its button stays down.
+func _repeat_held(delta: float) -> void:
+	if _held.is_empty():
+		return
+	if not Input.is_action_pressed(_held):
+		_held = &""
+		return
+	_repeat_in -= delta
+	if _repeat_in > 0.0:
+		return
+	_repeat_in = REPEAT_INTERVAL
+	var changed := place_at_target() if _held == &"build_place" else remove_at_target()
+	if changed >= 0:   # aim again, so the preview never shows the old state
+		update_target(player.camera.global_position, player.look_direction())
+
+
+func _hold(action: StringName) -> void:
+	_held = action
+	_repeat_in = REPEAT_DELAY
 
 
 ## Works out where a block would go when looking from `origin` along `direction`.
@@ -147,10 +223,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_build_mode(not build_mode)
 	elif event.is_action_pressed(&"build_rotate"):
 		rotation_steps = (rotation_steps + 1) % 4
+	elif event.is_action_pressed(&"build_undo", true):
+		undo()
 	elif event.is_action_pressed(&"build_place"):
 		place_at_target()
+		_hold(&"build_place")
 	elif event.is_action_pressed(&"build_cancel"):
 		remove_at_target()
+		_hold(&"build_cancel")
+	elif event.is_action_pressed(&"build_pick"):
+		pick_at_target()
 	else:
 		for i in BlockCatalog.count():
 			if event.is_action_pressed(StringName("hotbar_%d" % (i + 1))):

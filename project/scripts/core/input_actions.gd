@@ -13,20 +13,21 @@ const KEYS := {
 	&"move_right": [KEY_D],
 	&"jump": [KEY_SPACE],
 	&"sprint": [KEY_SHIFT],
-	&"crouch": [KEY_CTRL],
-	&"interact": [KEY_E],
 	&"build_toggle_mode": [KEY_B],
 	&"build_rotate": [KEY_R],
+	&"build_undo": [KEY_MASK_CTRL | KEY_Z],
 	&"hotbar_1": [KEY_1],
 	&"hotbar_2": [KEY_2],
 	&"hotbar_3": [KEY_3],
 	&"hotbar_4": [KEY_4],
 	&"quick_save": [KEY_F5],
+	&"toggle_controls_hint": [KEY_F1],
 }
 
 const MOUSE_BUTTONS := {
 	&"build_place": [MOUSE_BUTTON_LEFT],
 	&"build_cancel": [MOUSE_BUTTON_RIGHT],
+	&"build_pick": [MOUSE_BUTTON_MIDDLE],
 }
 
 
@@ -35,7 +36,8 @@ static func register_defaults() -> void:
 		if _create(action):
 			for code: int in KEYS[action]:
 				var ev := InputEventKey.new()
-				ev.physical_keycode = code as Key
+				ev.physical_keycode = (code & KEY_CODE_MASK) as Key
+				ev.ctrl_pressed = (code & KEY_MASK_CTRL) != 0
 				InputMap.action_add_event(action, ev)
 	for action: StringName in MOUSE_BUTTONS:
 		if _create(action):

@@ -33,13 +33,16 @@ In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to la
 |---|---|
 | **WASD** / **Space** / **Shift** | move / jump / sprint |
 | **Mouse** | look (sensitivity, invert Y and FOV in Settings → Gameplay) |
-| **LMB** / **RMB** | place / remove the block you aim at (blocks snap flush to the face you look at, or to a 1 m ground grid) |
+| **LMB** / **RMB** | place / remove the block you aim at, hold to repeat (blocks snap flush to the face you look at, or to a 1 m ground grid) |
+| **Ctrl+Z** | undo the last block placed or removed |
+| **MMB** | choose the kind of block you look at |
 | **R** | rotate ground placements a quarter turn |
 | **1-4** / **wheel** | timber · stone · steel · glass |
 | **B** | build mode on/off |
-| **F5** | quick save (also autosaves after each storm, and on Save & quit) |
-| **Esc** | pause menu (Resume, Save, Settings, Save & quit, Quit) |
+| **F5** | quick save (also autosaves after each storm, every 5 minutes (Settings → General) and when you close the window) |
+| **Esc** | pause menu (Resume, Save, Settings, Save & quit, Quit without saving); opens by itself when you switch to another window |
 | **Tab / Shift+Tab**, **Enter** | move through / activate any UI; the mouse works everywhere too |
+| **F1** | show / hide the controls help |
 | **F3** | FPS / debug overlay |
 
 Saves: one folder per world in `user://saves/` (`meta.json`, `world.json`, `map.png`, `map.bin`). **Continue** plays the most recently played world; **Load Save** lists every world (play, rename or delete; deleting moves it to the Recycle Bin). Creating a world under a name that is already taken asks before replacing that save. Saves from an incompatible version are listed but can only be deleted. Storm strength is Settings → Gameplay → Storm intensity.

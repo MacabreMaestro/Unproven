@@ -13,7 +13,7 @@ var _wind_label: Label
 var _survived_label: Label
 var _slots: Array[PanelContainer] = []
 var _block_info: Label
-var _hint: Label
+var _hint: PanelContainer
 var _toast: Label
 var _toast_tween: Tween
 var _crosshair: Control
@@ -28,6 +28,9 @@ func _ready() -> void:
 	_build_hint()
 	_build_toast()
 	UI.palette_changed.connect(func(_p: UiPalette) -> void: _refresh_hotbar())
+	Settings.changed.connect(func(section: String, key: String, value: Variant) -> void:
+		if section == "interface" and key == "show_controls_hint":
+			_hint.visible = bool(value))
 
 
 func bind(storm: Storm, build: BuildTool, blocks: BlockStore) -> void:
@@ -40,6 +43,7 @@ func bind(storm: Storm, build: BuildTool, blocks: BlockStore) -> void:
 	_build.build_mode_changed.connect(func(on: bool) -> void:
 		_crosshair.modulate.a = 1.0 if on else 0.4
 		show_toast("Build mode on" if on else "Build mode off"))
+	_build.notice.connect(func(text: String) -> void: show_toast(text, 1.2))
 	_storm.phase_changed.connect(func(phase: Storm.Phase) -> void:
 		if phase == Storm.Phase.WARNING:
 			show_toast("A storm is coming. Brace your build!")
@@ -173,10 +177,21 @@ func _build_hotbar() -> void:
 
 
 func _build_hint() -> void:
-	_hint = Label.new()
-	_hint.theme_type_variation = &"Caption"
-	_anchor(_hint, Vector2(0, 0), Rect2(28, 24, 0, 0), Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_END)
-	_hint.text = "WASD move · Space jump · Shift sprint · LMB place · RMB remove · R rotate · 1-4 / wheel block · B build mode · F5 save · Esc pause"
+	_hint = PanelContainer.new()
+	_hint.theme_type_variation = &"TextBlock"
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anchor(_hint, Vector2(0, 0), Rect2(28, 28, 0, 0), Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_END)
+	var label := Label.new()
+	label.theme_type_variation = &"Caption"
+	_hint.add_child(label)
+	label.text = "\n".join([
+		"WASD: Move  ·  Space: Jump  ·  Shift: Sprint",
+		"LMB: Place  ·  RMB: Remove  (hold to repeat)  ·  Ctrl+Z: Undo",
+		"1-4 / Wheel: Choose block  ·  MMB: Pick the block you look at",
+		"R: Rotate  ·  B: Build mode  ·  F5: Save  ·  Esc: Pause",
+		"F1: Show or hide this help",
+	])
+	_hint.visible = bool(Settings.get_value("interface", "show_controls_hint"))
 	add_child(_hint)
 
 

@@ -37,6 +37,8 @@ var terrain: UnpTerrain
 var slot := ""            # save slot; "" = not saved yet
 var play_time := 0.0
 
+var _since_save := 0.0    # seconds played since the last save
+
 
 func _ready() -> void:
 	Game.set_state(Game.State.IN_GAME)
@@ -69,9 +71,17 @@ func _ready() -> void:
 		restore(state)
 
 	pause_menu.save_requested.connect(func() -> void: save_game())
+	# If saving fails, stay in the world: the HUD says why, and nothing is lost.
 	pause_menu.quit_to_menu_requested.connect(func() -> void:
-		save_game()
-		Game.goto_main_menu())
+		if save_game():
+			Game.goto_main_menu()
+		else:
+			Game.toggle_pause())
+	pause_menu.quit_to_desktop_requested.connect(func() -> void:
+		if save_game():
+			Game.quit_game()
+		else:
+			Game.toggle_pause())
 	storm.storm_survived.connect(func(_count: int) -> void:
 		if AUTOSAVE_AFTER_STORM:
 			save_game("Autosaved"))
@@ -141,13 +151,35 @@ func _spawn_new() -> void:
 
 
 func _process(delta: float) -> void:
-	if Game.state == Game.State.IN_GAME:
-		play_time += delta
+	if Game.state != Game.State.IN_GAME:
+		return
+	play_time += delta
+	_since_save += delta
+	# A world that was never saved (started from the editor) stays a throwaway.
+	var minutes := int(Settings.get_value("gameplay", "autosave_minutes"))
+	if minutes > 0 and _since_save >= minutes * 60.0 and not slot.is_empty():
+		save_game("Autosaved")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if Game.state == Game.State.IN_GAME and not Game.is_transitioning() \
+				and bool(Settings.get_value("gameplay", "pause_on_focus_loss")):
+			Game.toggle_pause()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if is_node_ready() and not slot.is_empty() and Game.state in [Game.State.IN_GAME, Game.State.PAUSED]:
+			save_game()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed(&"quick_save") and Game.state == Game.State.IN_GAME:
+	if Game.state != Game.State.IN_GAME:
+		return
+	if event.is_action_pressed(&"quick_save"):
 		save_game("Quick saved")
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"toggle_controls_hint"):
+		Settings.set_value("interface", "show_controls_hint",
+			not bool(Settings.get_value("interface", "show_controls_hint")))
 		get_viewport().set_input_as_handled()
 
 
@@ -169,6 +201,7 @@ func collect_state() -> Dictionary:
 
 ## Saves into this world's slot (a throwaway world gets its own slot on its first save).
 func save_game(message := "Game saved") -> bool:
+	_since_save = 0.0   # also after a failure, so autosave doesn't retry every frame
 	var err := OK
 	if slot.is_empty():
 		slot = SaveSystem.create_slot(str(config.name))
@@ -193,6 +226,7 @@ func restore(state: Dictionary) -> void:
 	if storm.enabled:
 		storm.deserialize(state.get("storm", {}))
 	blocks.deserialize(state.get("blocks", []))
+	build_tool.clear_history()
 
 
 # ------------------------------------------------------------------ automated smoke test
@@ -240,6 +274,31 @@ func _run_smoke_test() -> void:
 	var hovered: int = build_tool.target.get("hovered_block", -1)
 	if hovered < 0 or build_tool.remove_at_target() != hovered or blocks.count() != 1:
 		failures.append("removing the aimed-at block failed (target %s)" % build_tool.target)
+
+	# Undo brings the removed block back, then takes back both placements.
+	if not build_tool.undo() or blocks.count() != 2:
+		failures.append("undo didn't restore the removed block")
+	if not build_tool.undo() or not build_tool.undo() or blocks.count() != 0 or build_tool.undo():
+		failures.append("undo didn't take back the placed blocks (%d left)" % blocks.count())
+	# Holding the button repeats; picking selects the block type you look at.
+	build_tool.select(2)
+	build_tool.update_target(eye, Vector3(0, -0.45, -1))
+	var stone := build_tool.place_at_target()
+	await _physics_frames(30)
+	build_tool.select(0)
+	if stone >= 0:
+		build_tool.update_target(eye, blocks.get_transform_of(stone).origin - eye)
+	build_tool.pick_at_target()
+	if build_tool.selected != 2:
+		failures.append("picking the aimed-at block chose type %d, not 2" % build_tool.selected)
+	var held_before := blocks.count()
+	Input.action_press(&"build_place")
+	build_tool._hold(&"build_place")
+	player.pitch = deg_to_rad(-35.0)
+	await _physics_frames(90)
+	Input.action_release(&"build_place")
+	if blocks.count() <= held_before:
+		failures.append("holding the place button didn't place blocks")
 
 	# 4. A tower of timber, then a storm.
 	for i in 4:

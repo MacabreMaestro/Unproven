@@ -5,6 +5,7 @@ extends CanvasLayer
 
 signal save_requested
 signal quit_to_menu_requested
+signal quit_to_desktop_requested
 
 const SettingsScene := preload("res://scenes/menus/settings_menu.tscn")
 
@@ -52,7 +53,8 @@ func _build() -> void:
 	_save_button = _add_button(column, "Save game", false, func() -> void: save_requested.emit())
 	_add_button(column, "Settings", false, open_settings)
 	_add_button(column, "Save & quit to menu", false, func() -> void: quit_to_menu_requested.emit())
-	_add_button(column, "Quit to desktop", true, Game.quit_game, "Quit without saving?")
+	_add_button(column, "Save & quit to desktop", false, func() -> void: quit_to_desktop_requested.emit())
+	_add_button(column, "Quit without saving", true, Game.quit_game, "Lose unsaved progress?")
 
 
 func _add_button(parent: Control, text: String, confirm: bool, action: Callable, confirm_text := "") -> UiButton:

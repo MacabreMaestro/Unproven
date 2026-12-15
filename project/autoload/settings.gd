@@ -16,11 +16,14 @@ const DEFAULTS := {
 	"display": {"fullscreen": false, "vsync": true, "max_fps": 0},
 	"graphics": {"quality": "ultra"},
 	"audio": {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 1.0},   # keys = audio bus names
-	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false},
-	# Read directly by gameplay code (player, storm); live changes arrive through `changed`.
-	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0, "storm_intensity": "normal"},
+	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false,
+		"show_controls_hint": true},
+	# Read directly by gameplay code (player, storm, world); live changes arrive through `changed`.
+	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0, "storm_intensity": "normal",
+		"autosave_minutes": 5, "pause_on_focus_loss": true},
 }
 const STORM_INTENSITIES: Array[String] = ["calm", "normal", "severe"]
+const AUTOSAVE_CHOICES: Array[int] = [0, 2, 5, 10, 20]   # minutes; 0 = only after storms
 const MAX_FPS_CHOICES: Array[int] = [0, 30, 60, 120, 144, 240]
 
 var _cfg := ConfigFile.new()

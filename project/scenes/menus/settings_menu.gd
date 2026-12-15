@@ -99,6 +99,15 @@ func _build_general(page: VBoxContainer) -> void:
 			"Only available from the main menu." if overlay else "Press twice to start; Esc returns.")))
 	_add_toggle(page, "FPS / debug overlay", "interface", "show_debug_overlay",
 		"Shows frame rate and game state in the top-left corner. F3 toggles it anywhere.")
+	_add_toggle(page, "Controls help", "interface", "show_controls_hint",
+		"Lists the controls in the top-left corner while you play. F1 toggles it in a world.")
+	var minutes: Array = []
+	minutes.assign(Settings.AUTOSAVE_CHOICES)
+	_add_choice(page, "Autosave", "gameplay", "autosave_minutes", minutes,
+		minutes.map(func(m: int) -> String: return "After storms only" if m == 0 else "Every %d minutes" % m),
+		"How often a world saves itself while you play. It always saves after a storm, and when you close the window.")
+	_add_toggle(page, "Pause in background", "gameplay", "pause_on_focus_loss",
+		"Pauses the game when you switch to another window.")
 
 
 func _build_audio(page: VBoxContainer) -> void:
@@ -147,7 +156,7 @@ func _build_controls(page: VBoxContainer) -> void:
 		var key_label := Label.new()
 		key_label.theme_type_variation = &"Body"
 		key_label.text = ", ".join(events.map(func(e: InputEvent) -> String:
-			return e.as_text().trim_suffix(" (Physical)")))
+			return e.as_text().trim_suffix(" (Physical)").trim_suffix(" - Physical")))
 		grid.add_child(key_label)
 	var note := Label.new()
 	note.theme_type_variation = &"Caption"
