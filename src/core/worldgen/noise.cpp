@@ -38,13 +38,13 @@ float hash01(std::uint32_t seed, std::int32_t x, std::int32_t z) {
 	return float(hash_u32(seed, x, z) & 0x00FFFFFFu) / float(0x01000000u);
 }
 
-float value_noise(std::uint32_t seed, float x, float z) {
-	const float fx = std::floor(x);
-	const float fz = std::floor(z);
+float value_noise(std::uint32_t seed, double x, double z) {
+	const double fx = std::floor(x);
+	const double fz = std::floor(z);
 	const auto ix = std::int32_t(fx);
 	const auto iz = std::int32_t(fz);
-	const float tx = quintic(x - fx);
-	const float tz = quintic(z - fz);
+	const float tx = quintic(float(x - fx));
+	const float tz = quintic(float(z - fz));
 	const float a = hash01(seed, ix, iz);
 	const float b = hash01(seed, ix + 1, iz);
 	const float c = hash01(seed, ix, iz + 1);
@@ -54,10 +54,10 @@ float value_noise(std::uint32_t seed, float x, float z) {
 	return (top + (bottom - top) * tz) * 2.0f - 1.0f;
 }
 
-float fractal_noise(std::uint32_t seed, float x, float z, int octaves, float persistence, float lacunarity) {
+float fractal_noise(std::uint32_t seed, double x, double z, int octaves, float persistence, float lacunarity) {
 	float sum = 0.0f;
 	float amplitude = 1.0f;
-	float frequency = 1.0f;
+	double frequency = 1.0;
 	float norm = 0.0f;
 	for (int i = 0; i < octaves; ++i) {
 		sum += value_noise(seed + std::uint32_t(i) * 1013u, x * frequency, z * frequency) * amplitude;
@@ -68,13 +68,13 @@ float fractal_noise(std::uint32_t seed, float x, float z, int octaves, float per
 	return norm > 0.0f ? sum / norm : 0.0f;
 }
 
-float gradient_noise(std::uint32_t seed, float x, float z) {
-	const float fx = std::floor(x);
-	const float fz = std::floor(z);
+float gradient_noise(std::uint32_t seed, double x, double z) {
+	const double fx = std::floor(x);
+	const double fz = std::floor(z);
 	const auto ix = std::int32_t(fx);
 	const auto iz = std::int32_t(fz);
-	const float dx = x - fx;
-	const float dz = z - fz;
+	const float dx = float(x - fx);
+	const float dz = float(z - fz);
 	const float a = corner(seed, ix, iz, dx, dz);
 	const float b = corner(seed, ix + 1, iz, dx - 1.0f, dz);
 	const float c = corner(seed, ix, iz + 1, dx, dz - 1.0f);
@@ -87,15 +87,15 @@ float gradient_noise(std::uint32_t seed, float x, float z) {
 	return std::clamp((top + (bottom - top) * tz) * 1.41f, -1.0f, 1.0f);
 }
 
-float gradient_fbm(std::uint32_t seed, float x, float z, int octaves, float persistence, float lacunarity) {
+float gradient_fbm(std::uint32_t seed, double x, double z, int octaves, float persistence, float lacunarity) {
 	float sum = 0.0f;
 	float amplitude = 1.0f;
-	float frequency = 1.0f;
+	double frequency = 1.0;
 	float norm = 0.0f;
 	for (int i = 0; i < octaves; ++i) {
 		// Offset each octave so their lattices don't line up at the origin.
-		sum += gradient_noise(seed + std::uint32_t(i) * 7919u, x * frequency + float(i) * 13.17f,
-					   z * frequency - float(i) * 7.31f) *
+		sum += gradient_noise(seed + std::uint32_t(i) * 7919u, x * frequency + double(i) * 13.17,
+					   z * frequency - double(i) * 7.31) *
 				amplitude;
 		norm += amplitude;
 		amplitude *= persistence;
@@ -104,17 +104,17 @@ float gradient_fbm(std::uint32_t seed, float x, float z, int octaves, float pers
 	return norm > 0.0f ? sum / norm : 0.0f;
 }
 
-float ridged_fbm(std::uint32_t seed, float x, float z, int octaves) {
+float ridged_fbm(std::uint32_t seed, double x, double z, int octaves) {
 	float sum = 0.0f;
 	float amplitude = 1.0f;
-	float frequency = 1.0f;
+	double frequency = 1.0;
 	float norm = 0.0f;
 	for (int i = 0; i < octaves; ++i) {
 		const float n = 1.0f - std::fabs(gradient_noise(seed + std::uint32_t(i) * 104729u, x * frequency, z * frequency));
 		sum += n * n * amplitude;
 		norm += amplitude;
 		amplitude *= 0.5f;
-		frequency *= 2.0f;
+		frequency *= 2.0;
 	}
 	return norm > 0.0f ? sum / norm : 0.0f;
 }

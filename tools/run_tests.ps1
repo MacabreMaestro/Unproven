@@ -8,20 +8,21 @@ Write-Host '== C++ unit tests (no Godot) ==' -ForegroundColor Cyan
 Set-Location $root
 ctest --preset $Preset;  if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-if (-not $env:GODOT4_CONSOLE) { throw 'Set the GODOT4_CONSOLE environment variable to Godot''s *_console.exe (see README).' }
-Write-Host '== Godot headless benchmark smoke test (1000 cubes) ==' -ForegroundColor Cyan
+. "$PSScriptRoot\find_godot.ps1"
+$project = "--headless --path `"$root\project`""
+function Test-Scene([string]$Title, [string]$Scene, [string]$Flags) {
+    Write-Host "== $Title ==" -ForegroundColor Cyan
+    # --default-settings: ignore (and never overwrite) your own user://settings.cfg.
+    $code = Invoke-Godot "$project $Scene -- $Flags --default-settings"
+    if ($code) { exit $code }
+}
+
 # Let the editor scan the project so imports and the global class_name cache are current
 # (a script pull can add new class_name scripts that a plain game run won't see).
-# Not `--import`: Godot 4.6.1 crashes on exit in that mode when a GDExtension class is registered.
-& $env:GODOT4_CONSOLE --headless --path "$root\project" --editor --quit-after 300 | Out-Null
-# --default-settings: ignore (and never overwrite) your own user://settings.cfg.
-& $env:GODOT4_CONSOLE --headless --path "$root\project" 'res://scenes/benchmark/performance_benchmark.tscn' -- --smoke-test --default-settings
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
+# Not `--import`: Godot 4.6.1 crashed on exit in that mode with a GDExtension class registered.
+Invoke-Godot "$project --editor --quit-after 300" 6>$null | Out-Null
 
-Write-Host '== Godot headless UI self test (focus order, Tab/Enter, confirm buttons) ==' -ForegroundColor Cyan
-& $env:GODOT4_CONSOLE --headless --path "$root\project" 'res://scenes/tests/ui_self_test.tscn' -- --default-settings
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-Write-Host '== Godot headless world smoke test (walk, build, storm, save/load, pause) ==' -ForegroundColor Cyan
-& $env:GODOT4_CONSOLE --headless --path "$root\project" 'res://scenes/world/world.tscn' -- --smoke-test --default-settings
-exit $LASTEXITCODE
+Test-Scene 'Benchmark smoke test (1000 cubes)' 'res://scenes/benchmark/performance_benchmark.tscn' '--smoke-test'
+Test-Scene 'UI self test' 'res://scenes/tests/ui_self_test.tscn' ''
+Test-Scene 'World smoke test' 'res://scenes/world/world.tscn' '--smoke-test'
+Write-Host 'All tests passed.' -ForegroundColor Green

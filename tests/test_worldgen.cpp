@@ -112,6 +112,32 @@ TEST_CASE("world map: ocean surrounds the land and has no enclosed seas") {
 	}
 }
 
+TEST_CASE("world map: coasts are smooth and stay put when the map is committed again") {
+	WorldMap map = small_map(31, 400.0f, 512);
+	const int res = map.resolution();
+	// Beside a smooth coast the distance field changes by one pixel per pixel everywhere.
+	const float pixel = 1.0f / (WorldMap::kShapeRange * float(res));
+	int coast = 0;
+	int rough = 0;
+	for (int y = 2; y < res - 2; ++y) {
+		for (int x = 2; x < res - 2; ++x) {
+			const auto s = [&](int dx, int dy) { return map.shape()[std::size_t(y + dy) * res + x + dx]; };
+			if (std::fabs(s(0, 0)) > 1.5f * pixel) {
+				continue;
+			}
+			++coast;
+			const float slope = std::hypot(s(1, 0) - s(-1, 0), s(0, 1) - s(0, -1)) / (2.0f * pixel);
+			rough += slope < 0.75f ? 1 : 0; // a point, notch or speck
+		}
+	}
+	CHECK(coast > 1000);
+	CHECK(float(rough) / float(coast) < 0.06f);
+
+	const std::vector<std::uint8_t> before = map.pack();
+	commit_layers(map, ReliefNoise(map.settings()));
+	CHECK(map.pack() == before);
+}
+
 TEST_CASE("world map: biomes have their share of the land, north to south, without hard edges") {
 	for (std::uint64_t seed : { 3ull, 50ull, 777ull }) {
 		const WorldMap map = small_map(seed);

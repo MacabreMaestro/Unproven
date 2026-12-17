@@ -16,7 +16,13 @@ struct ReliefNoise {
 };
 
 // Distance (in map widths) from every pixel to the coast: positive on land, negative at sea.
+// `shape` must already hold true distances beside the coast (see measure_coast); measuring the
+// result again changes nothing, so edits never make untouched coasts drift.
 std::vector<float> coast_distance(const std::vector<float> &shape, int res);
+
+// For a field that only has the right sign: replaces the values beside the coast with their
+// distance to it (as WorldMap::shape stores it), so the coast runs smoothly between pixels.
+void measure_coast(std::vector<float> &shape, int res);
 
 // Ocean that is cut off from the map edge becomes land: all sea water connects to the ocean.
 // Returns how many pixels were filled.

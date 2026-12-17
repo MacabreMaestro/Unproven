@@ -384,9 +384,15 @@ func _test_map_editor() -> void:
 	page.delete_map(id)
 	_check(MapLibrary.list_maps().is_empty() and draft.has_unsaved_painting(), "Editor: deleting a map failed")
 
-	# The New World page uses the painted map, also at another size.
+	# The New World page uses the painted map, also at another size. It shows the map until you
+	# leave the page for something other than the map editor.
+	draft.map_shown = false
 	page = await _open_page("res://scenes/menus/new_world_page.tscn")
+	_check(not page.is_map_shown(), "New World: the map isn't closed at first")
 	page.set_map_shown(true)
+	page = await _open_page("res://scenes/menus/map_editor_page.tscn")
+	page = await _open_page("res://scenes/menus/new_world_page.tscn")
+	_check(page.is_map_shown(), "New World: the map closed itself after a visit to the map editor")
 	_check(draft.has_painted_map() and page._seed_new.requires_confirmation, "New World: painted map isn't protected")
 	page.set_linked(false)
 	page.set_size_km(800.0)

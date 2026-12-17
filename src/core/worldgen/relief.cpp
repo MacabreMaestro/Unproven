@@ -4,6 +4,7 @@
 #include "core/worldgen/parallel.h"
 
 #include <cmath>
+#include <thread>
 
 namespace unp::worldgen {
 
@@ -11,11 +12,11 @@ namespace {
 
 // Mountain crests, 0..1: ridged noise whose finer octaves only show on the crests of coarser
 // ones, so spurs branch off long ridgelines and valley floors stay smooth.
-float mountain_ridges(std::uint32_t seed, float x, float y) {
+float mountain_ridges(std::uint32_t seed, double x, double y) {
 	float sum = 0.0f;
 	float norm = 0.0f;
 	float amplitude = 1.0f;
-	float frequency = 1.0f;
+	double frequency = 1.0;
 	float weight = 1.0f;
 	for (int octave = 0; octave < 5; ++octave) {
 		float n = 1.0f - std::fabs(gradient_noise(seed + std::uint32_t(octave) * 104729u, x * frequency, y * frequency));
@@ -24,69 +25,39 @@ float mountain_ridges(std::uint32_t seed, float x, float y) {
 		norm += amplitude;
 		weight = std::clamp(n * 1.3f - 0.1f, 0.0f, 1.0f);
 		amplitude *= 0.55f;
-		frequency *= 2.1f;
+		frequency *= 2.1;
 	}
 	const float t = std::clamp((sum / norm - 0.12f) / 0.78f, 0.0f, 1.0f);
 	return t * t;
 }
 
-// Squared distance transform of one line (Felzenszwalb & Huttenlocher): d[q] = min (q-p)^2 + f[p].
-void distance_line(const float *f, float *d, int n, int *v, float *z) {
-	int k = 0;
-	v[0] = 0;
-	z[0] = -1e20f;
-	z[1] = 1e20f;
-	for (int q = 1; q < n; ++q) {
-		const auto crossing = [&](int p) {
-			return ((f[q] + float(q) * float(q)) - (f[p] + float(p) * float(p))) / float(2 * (q - p));
-		};
-		float s = crossing(v[k]);
-		while (k > 0 && s <= z[k]) {
-			--k;
-			s = crossing(v[k]);
+// One pass of the distance solver: carries distances (in pixels) away from the coast toward
+// (step_x, step_y). Straight lines from the coast stay in one quadrant, so four passes, one per
+// diagonal direction, cover every pixel.
+void sweep(std::vector<float> &distance, const std::vector<std::uint8_t> &coast, int res, int step_x, int step_y) {
+	const float far = 4.0f * float(res);
+	for (int row = 0; row < res; ++row) {
+		const int y = step_y > 0 ? row : res - 1 - row;
+		for (int column = 0; column < res; ++column) {
+			const int x = step_x > 0 ? column : res - 1 - column;
+			const std::size_t i = std::size_t(y) * res + x;
+			if (coast[i]) {
+				continue;
+			}
+			const float a = column > 0 ? distance[i - std::size_t(std::ptrdiff_t(step_x))] : far;
+			const float b = row > 0 ? distance[i - std::size_t(std::ptrdiff_t(step_y) * res)] : far;
+			const float gap = a - b;
+			distance[i] = std::fabs(gap) >= 1.0f ? std::min(a, b) + 1.0f : 0.5f * (a + b + std::sqrt(2.0f - gap * gap));
 		}
-		++k;
-		v[k] = q;
-		z[k] = s;
-		z[k + 1] = 1e20f;
-	}
-	k = 0;
-	for (int q = 0; q < n; ++q) {
-		while (z[k + 1] < float(q)) {
-			++k;
-		}
-		d[q] = float(q - v[k]) * float(q - v[k]) + f[v[k]];
 	}
 }
 
-// Squared pixel distance to the nearest pixel that is land (or water).
-std::vector<float> squared_distance_to(const std::vector<float> &shape, int res, bool to_land) {
-	const float far = 4.0f * float(res) * float(res);
-	std::vector<float> columns(shape.size());
-	parallel_rows(res, [&](int begin, int end) { // each "row" here is one column, stored transposed
-		std::vector<float> f(static_cast<std::size_t>(res));
-		std::vector<int> v(static_cast<std::size_t>(res));
-		std::vector<float> z(static_cast<std::size_t>(res) + 1);
-		for (int x = begin; x < end; ++x) {
-			for (int y = 0; y < res; ++y) {
-				f[std::size_t(y)] = (shape[std::size_t(y) * res + x] > 0.0f) == to_land ? 0.0f : far;
-			}
-			distance_line(f.data(), &columns[std::size_t(x) * res], res, v.data(), z.data());
-		}
-	});
-	std::vector<float> out(shape.size());
-	parallel_rows(res, [&](int begin, int end) {
-		std::vector<float> f(static_cast<std::size_t>(res));
-		std::vector<int> v(static_cast<std::size_t>(res));
-		std::vector<float> z(static_cast<std::size_t>(res) + 1);
-		for (int y = begin; y < end; ++y) {
-			for (int x = 0; x < res; ++x) {
-				f[std::size_t(x)] = columns[std::size_t(x) * res + y];
-			}
-			distance_line(f.data(), &out[std::size_t(y) * res], res, v.data(), z.data());
-		}
-	});
-	return out;
+// True if a 4-neighbour is on the other side of the coast.
+bool touches_coast(const std::vector<float> &shape, int res, int x, int y) {
+	const std::size_t i = std::size_t(y) * res + x;
+	const bool land = shape[i] > 0.0f;
+	return (x > 0 && (shape[i - 1] > 0.0f) != land) || (x < res - 1 && (shape[i + 1] > 0.0f) != land) ||
+			(y > 0 && (shape[i - res] > 0.0f) != land) || (y < res - 1 && (shape[i + res] > 0.0f) != land);
 }
 
 } // namespace
@@ -120,14 +91,72 @@ ReliefNoise::ReliefNoise(const WorldMapSettings &settings) {
 }
 
 std::vector<float> coast_distance(const std::vector<float> &shape, int res) {
-	const std::vector<float> to_water = squared_distance_to(shape, res, false);
-	const std::vector<float> to_land = squared_distance_to(shape, res, true);
+	// Pixels beside the coast keep their own distance, which places the coast between them
+	// exactly; everything else is measured from there.
+	const float pixels = WorldMap::kShapeRange * float(res);
+	std::vector<std::uint8_t> coast(shape.size(), 0);
+	std::vector<float> start(shape.size(), 4.0f * float(res));
+	parallel_rows(res, [&](int begin, int end) {
+		for (int y = begin; y < end; ++y) {
+			for (int x = 0; x < res; ++x) {
+				const std::size_t i = std::size_t(y) * res + x;
+				if (touches_coast(shape, res, x, y)) {
+					coast[i] = 1;
+					start[i] = std::min(std::fabs(shape[i]) * pixels, 1.0f);
+				}
+			}
+		}
+	});
+	std::vector<float> passes[4] = { start, start, start, start };
+	{
+		std::thread threads[3];
+		for (int k = 0; k < 3; ++k) {
+			threads[k] = std::thread([&, k] { sweep(passes[k], coast, res, k & 1 ? 1 : -1, k & 2 ? 1 : -1); });
+		}
+		sweep(passes[3], coast, res, 1, 1);
+		for (std::thread &thread : threads) {
+			thread.join();
+		}
+	}
 	std::vector<float> out(shape.size());
 	for (std::size_t i = 0; i < out.size(); ++i) {
-		// The coast runs between pixels, hence the half pixel.
-		out[i] = shape[i] > 0.0f ? (std::sqrt(to_water[i]) - 0.5f) / float(res) : -(std::sqrt(to_land[i]) - 0.5f) / float(res);
+		const float d = std::min(std::min(passes[0][i], passes[1][i]), std::min(passes[2][i], passes[3][i])) / float(res);
+		out[i] = shape[i] > 0.0f ? d : -d;
 	}
 	return out;
+}
+
+void measure_coast(std::vector<float> &shape, int res) {
+	const std::vector<float> field = shape;
+	const float pixels = WorldMap::kShapeRange * float(res);
+	parallel_rows(res, [&](int begin, int end) {
+		for (int y = begin; y < end; ++y) {
+			for (int x = 0; x < res; ++x) {
+				const std::size_t i = std::size_t(y) * res + x;
+				if (!touches_coast(field, res, x, y)) {
+					continue;
+				}
+				// How far along each axis the field reaches zero, in pixels.
+				const auto crossing = [&](int step, int at) {
+					float nearest = 1e6f;
+					for (const int side : { -1, 1 }) {
+						if (at + side < 0 || at + side >= res) {
+							continue;
+						}
+						const float other = field[i + std::size_t(std::ptrdiff_t(side) * step)];
+						if ((other > 0.0f) != (field[i] > 0.0f)) {
+							nearest = std::min(nearest, std::fabs(field[i]) / std::max(std::fabs(field[i]) + std::fabs(other), 1e-9f));
+						}
+					}
+					return std::max(nearest, 0.01f);
+				};
+				const float dx = crossing(1, x);
+				const float dy = crossing(res, y);
+				const float d = 1.0f / std::sqrt(1.0f / (dx * dx) + 1.0f / (dy * dy));
+				shape[i] = (field[i] > 0.0f ? d : -d) / pixels;
+			}
+		}
+	});
 }
 
 std::size_t fill_enclosed_seas(std::vector<float> &shape, int res) {
@@ -199,6 +228,13 @@ void derive_elevation(WorldMap &map, const ReliefNoise &noise) {
 }
 
 void commit_layers(WorldMap &map, const ReliefNoise &noise) {
+	// Only the values beside the coast count (at most a pixel). Rounding them first means that
+	// committing the result again gives exactly the same map.
+	const float pixel = 1.0f / (WorldMap::kShapeRange * float(map.resolution()));
+	for (float &s : map.shape()) {
+		s = std::clamp(s, -pixel, pixel);
+	}
+	map.quantize();
 	fill_enclosed_seas(map.shape(), map.resolution());
 	map.shape() = coast_distance(map.shape(), map.resolution());
 	for (float &s : map.shape()) {

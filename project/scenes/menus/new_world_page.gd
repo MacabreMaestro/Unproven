@@ -105,6 +105,7 @@ func _ready() -> void:
 	_refresh_map_controls()
 	_refresh_create()
 	_refresh_info()
+	set_map_shown(draft.map_shown)   # still open after a visit to the map editor
 
 
 # ------------------------------------------------------------------ public (also used by tests)
@@ -181,6 +182,7 @@ func create_world() -> void:
 		_creating = false
 		return
 	draft.start_next_world()
+	draft.map_shown = false
 	Game.play_slot(slot)
 
 
@@ -454,6 +456,8 @@ func _build_map_panel() -> void:
 	_map_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_map_overlay.text = "Edit map /\nSet spawn location"
 	_map_overlay.clip_text = true   # never wider than the map
+	_map_overlay.add_theme_color_override(&"font_outline_color", Color(0, 0, 0, 0.8))
+	_map_overlay.add_theme_constant_override(&"outline_size", 10)   # readable on snow too
 	_map_overlay.modulate.a = 0.0
 	_map_overlay.pressed.connect(open_map_editor)
 	var reveal := func() -> void: _map_overlay.modulate.a = 1.0 if _map_view.has_map() else 0.0
@@ -473,6 +477,18 @@ func _build_map_panel() -> void:
 		return ["World map", "The whole world: Arctic in the north, grassland and hills in the middle, desert in the south, and open ocean around it all. If you leave it closed, the map is made when you press Create world.\n\n"
 			+ "The marker shows where you start, unless the start is random.\n\n"
 			+ "Click the map to open the map editor. There you can change how it is generated, paint your own, set a start point, and save or load maps."])
+	# Once it is in the tree, so it has the page's theme.
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"]:
+		_map_overlay.add_theme_stylebox_override(state, _see_through(_map_overlay.get_theme_stylebox(state)))
+
+
+## The button style with half the background, so the map stays visible under it.
+func _see_through(style: StyleBox) -> StyleBox:
+	var flat := style.duplicate() as StyleBoxFlat
+	if flat == null:
+		return style
+	flat.bg_color.a *= 0.5
+	return flat
 
 
 func _build_seed() -> void:
@@ -501,7 +517,7 @@ func _build_seed() -> void:
 	_seed_new.activated.connect(new_seed)
 	box.add_child(_seed_new)
 	_add_row("World seed", box, [_seed_edit, _seed_apply, _seed_new], func() -> Array:
-		var body := "The number the whole map is grown from. The same seed and settings always make exactly the same world.\n\nCurrent seed: %d. Type another (digits only) and press Apply world seed, or press the arrow for a random one." % int(config.seed)
+		var body := "The number the whole map is generated from. The same seed and settings always make exactly the same world.\n\nCurrent seed: %d. Type another (digits only) and press Apply world seed, or press the arrow for a random one." % int(config.seed)
 		if draft.has_painted_map():
 			body += "\n\nYou painted this map, so a new seed would replace your work. The buttons ask first."
 		return ["World seed", body])
@@ -530,6 +546,12 @@ func open_map_editor() -> void:
 	Game.open_map_editor()
 
 
+## Leaving the page closes the map again; only the map editor comes back to it open.
+func go_back() -> void:
+	draft.map_shown = false
+	super()
+
+
 func _on_seed_text_changed(text: String) -> void:
 	var digits := WorldConfig.digits_only(text)
 	if digits != text:
@@ -551,6 +573,7 @@ func _use_seed(value: int) -> void:
 
 
 func _on_map_toggled(shown: bool) -> void:
+	draft.map_shown = shown
 	_map_area.visible = shown
 	_map_toggle.text = "Hide world map" if shown else "Show world map"
 	_map_toggle.icon = UiIcons.get_icon("chevron_down" if shown else "chevron_right", UI.palette.text, 22)

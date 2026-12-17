@@ -18,7 +18,7 @@ const PAINT_TAB := 1
 
 ## Tool id (UnpWorldMap brush or SPAWN_TOOL) -> [label, colour, hint]
 const TOOLS := {
-	UnpWorldMap.BRUSH_LAND: ["Land", Color("7ea052"), "Raises land out of the sea. Coasts get a natural, ragged edge."],
+	UnpWorldMap.BRUSH_LAND: ["Land", Color("7ea052"), "Raises land out of the sea. Coasts come out smooth."],
 	UnpWorldMap.BRUSH_OCEAN: ["Ocean", Color("1e4a7e"), "Sinks land below the sea. Water that isn't connected to the open ocean fills in again."],
 	UnpWorldMap.BRUSH_PLAINS: ["Plains", Color("a9b977"), "Flattens hills and mountains."],
 	UnpWorldMap.BRUSH_HILLS: ["Hills", Color("46703c"), "Rolling hills."],
@@ -27,7 +27,7 @@ const TOOLS := {
 	UnpWorldMap.BRUSH_GRASSLAND: ["Grassland", Color("7ea052"), "Turns land into grassland. The land keeps its shape."],
 	UnpWorldMap.BRUSH_DESERT: ["Desert", Color("d6a05c"), "Turns land into desert. Mountains in a desert stay low and never have snow."],
 	UnpWorldMap.BRUSH_ARCTIC: ["Arctic", Color("d6dee0"), "Turns land into arctic."],
-	SPAWN_TOOL: ["Set start", Color("ffc754"), "Click on land to choose where you start in this world."],
+	SPAWN_TOOL: ["Set starting location", Color("ffc754"), "Click on land to choose where you start in this world."],
 }
 const TERRAIN_TOOLS := [UnpWorldMap.BRUSH_LAND, UnpWorldMap.BRUSH_OCEAN, UnpWorldMap.BRUSH_SMOOTH,
 	UnpWorldMap.BRUSH_PLAINS, UnpWorldMap.BRUSH_HILLS, UnpWorldMap.BRUSH_MOUNTAINS]

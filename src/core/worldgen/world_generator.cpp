@@ -194,7 +194,7 @@ std::vector<float> island_field(const WorldMapSettings &s, Rng &rng, const std::
 	const float max_island = 0.28f * std::sqrt(s.size_km) / s.size_km; // radius in map widths
 	const auto island_radius = [&]() {
 		const float u = rng.uniform();
-		return max_island * (0.25f + 0.75f * u * u); // mostly small, a few medium
+		return max_island * (0.4f + 0.75f * u * u); // mostly small, a few medium
 	};
 	if (s.island_amount > 0.0f) {
 		for (const Continent &c : continents) {
@@ -242,35 +242,34 @@ void make_shape(WorldMap &map, Rng &rng) {
 	const std::vector<float> islands = island_field(s, rng, continents);
 	const std::uint32_t warp_seed = rng.next_u32();
 	const std::uint32_t detail_seed = rng.next_u32();
-	const int octaves = std::clamp(int(std::log2(float(res) / 16.0f)) + 1, 3, 9);
+	const std::uint32_t crag_seed = rng.next_u32();
 	std::vector<float> raw(std::size_t(res) * res);
 	parallel_rows(res, [&](int begin, int end) {
 		for (int y = begin; y < end; ++y) {
 			const float v = (float(y) + 0.5f) / float(res);
 			for (int x = 0; x < res; ++x) {
 				const float u = (float(x) + 0.5f) / float(res);
-				// Large-scale warp bends whole coastlines; a finer one makes them ragged.
-				const float wx = gradient_fbm(warp_seed, u * 3.0f, v * 3.0f, 4) * 0.14f +
-						gradient_fbm(warp_seed ^ 0x1B873593u, u * 14.0f, v * 14.0f, 3) * 0.018f;
-				const float wy = gradient_fbm(warp_seed ^ 0x68E31DA4u, u * 3.0f + 5.2f, v * 3.0f + 1.3f, 4) * 0.14f +
-						gradient_fbm(warp_seed ^ 0xCC9E2D51u, u * 14.0f + 2.7f, v * 14.0f - 8.1f, 3) * 0.018f;
+				// The warp bends whole coastlines, so lobes never show as circles.
+				const float wx = gradient_fbm(warp_seed, u * 3.0f, v * 3.0f, 3) * 0.14f;
+				const float wy = gradient_fbm(warp_seed ^ 0x68E31DA4u, u * 3.0f + 5.2f, v * 3.0f + 1.3f, 3) * 0.14f;
 				const float b = sample_field(base, res, u + wx, v + wy);
 				const float i = sample_field(islands, res,
-						u + wx * 0.12f + gradient_fbm(warp_seed ^ 0x7F4A7C15u, u * 60.0f, v * 60.0f, 3) * 0.014f,
-						v + wy * 0.12f + gradient_fbm(warp_seed ^ 0x94D049BBu, u * 60.0f, v * 60.0f, 3) * 0.014f);
+						u + wx * 0.12f + gradient_fbm(warp_seed ^ 0x7F4A7C15u, u * 30.0f, v * 30.0f, 2) * 0.012f,
+						v + wy * 0.12f + gradient_fbm(warp_seed ^ 0x94D049BBu, u * 30.0f, v * 30.0f, 2) * 0.012f);
 				const float l = 1.0f - (1.0f - b) * (1.0f - i);
-				// Strong near and on land (bays, peninsulas, ragged coasts), faint in open ocean,
-				// and tapering inland so continents don't fill with holes.
-				const float d = gradient_fbm(detail_seed, u * 5.0f, v * 5.0f, octaves, 0.6f);
+				// Bays and peninsulas: strong near and on land, faint in open ocean, and tapering
+				// inland so continents don't fill with holes. Few octaves keep coasts smooth.
+				const float d = gradient_fbm(detail_seed, u * 5.0f, v * 5.0f, 5, 0.52f);
 				// Land fades out toward the map edge: open ocean rings every map (with the
 				// shores it wears back, a little over a fifth of the map).
 				const float edge = std::min(std::min(u, 1.0f - u), std::min(v, 1.0f - v));
 				const float inside = smoothstep(WorldMap::kOceanMargin, 0.1f, edge + d * 0.02f);
 				float value = (l + d * (0.05f + 3.5f * l * (1.0f - 0.7f * l))) * inside - (1.0f - inside) * 0.5f;
-				raw[std::size_t(y) * res + x] = edge <= WorldMap::kOceanMargin ? -10.0f : value;
+				raw[std::size_t(y) * res + x] = edge <= WorldMap::kOceanMargin ? -1.0f : value;
 			}
 		}
 	});
+	raw = blurred(raw, res, 0.0022f); // rounds off sharp points and drops specks of land
 	// Filling enclosed seas adds land, so raise the sea until the total is right.
 	float target = s.water_fraction;
 	for (int round = 0; round < 4; ++round) {
@@ -286,6 +285,19 @@ void make_shape(WorldMap &map, Rng &rng) {
 		}
 		target = std::clamp(target + error, 0.0f, 0.999f);
 	}
+	// A hint of cragginess: coasts wander by about a pixel either way.
+	measure_coast(map.shape(), res);
+	map.shape() = coast_distance(map.shape(), res);
+	for (int y = 0; y < res; ++y) {
+		for (int x = 0; x < res; ++x) {
+			const double u = (double(x) + 0.5) / double(res);
+			const double v = (double(y) + 0.5) / double(res);
+			const double edge = std::min(std::min(u, 1.0 - u), std::min(v, 1.0 - v));
+			float &d = map.shape()[std::size_t(y) * res + x];
+			d = edge <= WorldMap::kOceanMargin ? -std::fabs(d) : d + gradient_fbm(crag_seed, u * 55.0, v * 55.0, 2) * 0.0015f;
+		}
+	}
+	measure_coast(map.shape(), res);
 }
 
 // 4. Biomes by climate: arctic in the north, desert in the south, grassland between. Borders

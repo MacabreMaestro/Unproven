@@ -13,6 +13,8 @@
 // centre of the map, +x east, +y south (the same directions as world x / z in Godot).
 // Elevation is normalised: (0, 1] land, [-1, 0) water.
 
+#include "core/worldgen/field.h"
+
 #include <cstdint>
 #include <vector>
 
@@ -111,9 +113,6 @@ private:
 	bool m_painted = false;
 	std::vector<float> m_shape, m_arctic, m_desert, m_rugged, m_elevation;
 };
-
-// Bilinear sample of a res x res field at map units (0..1; pixel centres at (i + 0.5) / res).
-float sample_field(const std::vector<float> &field, int res, float u, float v);
 
 // Continent count used when WorldMapSettings::continent_count is 0: 2-3 on the smallest worlds,
 // 3-5 on the largest. Some of them may merge into one landmass.

@@ -10,32 +10,8 @@ namespace unp::worldgen {
 
 namespace {
 
-constexpr float kSmoothRadius = 0.008f; // map widths
-
-// Three box blurs, close to a Gaussian.
-std::vector<float> blurred(const std::vector<float> &field, int res) {
-	const int r = std::max(1, int(std::lround(kSmoothRadius * float(res))));
-	std::vector<float> a = field;
-	std::vector<float> b(field.size());
-	for (int pass = 0; pass < 6; ++pass) { // each pass blurs rows and transposes
-		parallel_rows(res, [&](int begin, int end) {
-			for (int y = begin; y < end; ++y) {
-				const float *row = &a[std::size_t(y) * res];
-				const auto at = [&](int x) { return row[std::clamp(x, 0, res - 1)]; };
-				float sum = 0.0f;
-				for (int x = -r; x <= r; ++x) {
-					sum += at(x);
-				}
-				for (int x = 0; x < res; ++x) {
-					b[std::size_t(x) * res + y] = sum / float(2 * r + 1);
-					sum += at(x + r + 1) - at(x - r);
-				}
-			}
-		});
-		std::swap(a, b);
-	}
-	return a;
-}
+constexpr float kSmoothRadius = 0.008f; // Smooth brush, map widths
+constexpr float kFillet = 0.12f;        // rounds the corners where painted coasts meet (shape units)
 
 } // namespace
 
@@ -65,8 +41,8 @@ void MapPainter::begin_stroke(WorldMap &map, Brush brush) {
 	m_mask.assign(map.pixel_count(), brush == Brush::Land || brush == Brush::Ocean ? -1.0f : 0.0f);
 	if (brush == Brush::Smooth) {
 		const int res = map.resolution();
-		m_target = { blurred(m_before.shape, res), blurred(m_before.arctic, res),
-			blurred(m_before.desert, res), blurred(m_before.rugged, res) };
+		m_target = { blurred(m_before.shape, res, kSmoothRadius), blurred(m_before.arctic, res, kSmoothRadius),
+			blurred(m_before.desert, res, kSmoothRadius), blurred(m_before.rugged, res, kSmoothRadius) };
 	}
 }
 
@@ -82,16 +58,17 @@ void MapPainter::dab(WorldMap &map, float cx, float cy, float radius, float stre
 	const int x1 = std::min(res - 1, int(std::ceil(cx + reach)));
 	const int y0 = std::max(0, int(std::floor(cy - reach)));
 	const int y1 = std::min(res - 1, int(std::ceil(cy + reach)));
+	const float fillet = std::min(kFillet, 0.5f * radius / width / WorldMap::kShapeRange);
 	strength = std::clamp(strength, 0.0f, 1.0f);
 	for (int y = y0; y <= y1; ++y) {
 		for (int x = x0; x <= x1; ++x) {
 			const std::size_t i = std::size_t(y) * res + x;
 			const float d = std::hypot(float(x) - cx, float(y) - cy);
 			if (coast) {
-				// Noise roughens the rim, so painted coasts look natural instead of round.
+				// A slow wobble, so the rim is smooth but not a perfect circle.
 				const float u = (float(x) + 0.5f) / width;
 				const float v = (float(y) + 0.5f) / width;
-				const float rough = gradient_fbm(m_edge_seed, u * 26.0f, v * 26.0f, 5) * std::min(radius * 1.2f, 0.05f * width);
+				const float rough = gradient_fbm(m_edge_seed, u * 14.0f, v * 14.0f, 2) * std::min(radius * 0.35f, 0.02f * width);
 				float inside = (radius - d + rough) / width; // > 0 inside the brush
 				if (m_brush == Brush::Land) {
 					const float edge = std::min(std::min(u, 1.0f - u), std::min(v, 1.0f - v));
@@ -100,7 +77,8 @@ void MapPainter::dab(WorldMap &map, float cx, float cy, float radius, float stre
 				const float amount = std::clamp(inside / WorldMap::kShapeRange, -1.0f, 1.0f);
 				if (amount > m_mask[i]) {
 					m_mask[i] = amount;
-					map.shape()[i] = m_brush == Brush::Land ? std::max(m_before.shape[i], amount) : std::min(m_before.shape[i], -amount);
+					map.shape()[i] = std::clamp(m_brush == Brush::Land ? smooth_max(m_before.shape[i], amount, fillet)
+							: smooth_min(m_before.shape[i], -amount, fillet), -1.0f, 1.0f);
 				}
 				continue;
 			}

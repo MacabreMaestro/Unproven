@@ -48,20 +48,6 @@ WorldMapSettings WorldMapSettings::sanitized() const {
 	return s;
 }
 
-float sample_field(const std::vector<float> &field, int res, float u, float v) {
-	const float max_index = float(res - 1);
-	const float px = std::clamp(u * float(res) - 0.5f, 0.0f, max_index);
-	const float py = std::clamp(v * float(res) - 0.5f, 0.0f, max_index);
-	const int x0 = std::min(int(px), res - 2);
-	const int y0 = std::min(int(py), res - 2);
-	const float tx = px - float(x0);
-	const float ty = py - float(y0);
-	const auto at = [&](int x, int y) { return field[std::size_t(y) * res + x]; };
-	const float a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx;
-	const float b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
-	return a + (b - a) * ty;
-}
-
 WorldMap::WorldMap(const WorldMapSettings &settings) : m_settings(settings.sanitized()) {
 	const std::size_t total = std::size_t(m_settings.resolution) * m_settings.resolution;
 	m_shape.assign(total, -1.0f);
@@ -169,10 +155,11 @@ std::vector<std::uint8_t> WorldMap::to_rgba() const {
 			for (int x = 0; x < res; ++x) {
 				const std::size_t i = std::size_t(y) * res + x;
 				const float e = m_elevation[i];
-				Rgb c;
-				if (e <= 0.0f) {
-					c = mix(mix(shelf, ocean, smoothstep(0.0f, 0.13f, -e)), deep, smoothstep(0.1f, 0.7f, -e));
-				} else {
+				// How much of the pixel is land, from how close the coast is.
+				const float land = std::clamp(0.5f + m_shape[i] * kShapeRange * float(res), 0.0f, 1.0f);
+				const Rgb sea = mix(mix(shelf, ocean, smoothstep(0.0f, 0.13f, -e)), deep, smoothstep(0.1f, 0.7f, -e));
+				Rgb c = sea;
+				if (land > 0.0f) {
 					const float shore = 1.0f - smoothstep(0.004f, 0.009f, e);
 					const float hilly = smoothstep(0.045f, 0.11f, e);
 					const float rocky = smoothstep(0.13f, 0.3f, e);
@@ -191,7 +178,7 @@ std::vector<std::uint8_t> WorldMap::to_rgba() const {
 					const float dx = land_height(x + 1, y) - land_height(x - 1, y);
 					const float dy = land_height(x, y + 1) - land_height(x, y - 1);
 					const float shade = std::clamp(1.0f - (dx + dy) * slope_scale * 0.5f, 0.55f, 1.22f);
-					c = { c.r * shade, c.g * shade, c.b * shade };
+					c = mix(sea, { c.r * shade, c.g * shade, c.b * shade }, land);
 				}
 				std::uint8_t *p = &out[i * 4];
 				p[0] = std::uint8_t(std::clamp(c.r, 0.0f, 255.0f));

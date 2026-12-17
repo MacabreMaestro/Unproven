@@ -10,17 +10,19 @@ namespace unp::worldgen {
 // Integer hash of (seed, x, z) -> [0, 1).
 float hash01(std::uint32_t seed, std::int32_t x, std::int32_t z);
 
+// Coordinates are doubles, so noise stays exact at metre detail anywhere on a 1,000 km world.
+
 // Smooth value noise in [-1, 1].
-float value_noise(std::uint32_t seed, float x, float z);
+float value_noise(std::uint32_t seed, double x, double z);
 // Fractal (fBm) value noise, normalised to roughly [-1, 1].
-float fractal_noise(std::uint32_t seed, float x, float z, int octaves, float persistence, float lacunarity);
+float fractal_noise(std::uint32_t seed, double x, double z, int octaves, float persistence, float lacunarity);
 
 // Gradient (Perlin-style) noise, roughly [-1, 1]. Fewer grid artefacts than value noise.
-float gradient_noise(std::uint32_t seed, float x, float z);
+float gradient_noise(std::uint32_t seed, double x, double z);
 // Fractal gradient noise, normalised to roughly [-1, 1].
-float gradient_fbm(std::uint32_t seed, float x, float z, int octaves, float persistence = 0.5f, float lacunarity = 2.0f);
+float gradient_fbm(std::uint32_t seed, double x, double z, int octaves, float persistence = 0.5f, float lacunarity = 2.0f);
 // Ridged fractal noise in [0, 1]: sharp crests (mountain ranges) where the noise crosses zero.
-float ridged_fbm(std::uint32_t seed, float x, float z, int octaves);
+float ridged_fbm(std::uint32_t seed, double x, double z, int octaves);
 
 // splitmix64: tiny, fast, and identical everywhere.
 class Rng {

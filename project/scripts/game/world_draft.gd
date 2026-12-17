@@ -15,6 +15,8 @@ var map_name := ""
 var map_saved := false
 ## Start point set in the map editor, in map widths from the centre; null if none.
 var custom_spawn: Variant = null
+## True while the New World page shows the map (it stays open across the map editor).
+var map_shown := false
 
 
 func _init() -> void:
