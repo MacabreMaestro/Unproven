@@ -1,5 +1,6 @@
 extends Node
-## Persistent user settings (user://settings.cfg) and default input actions.
+## Persistent user settings (user://settings.cfg), key bindings included ("controls" section:
+## action -> bindings, see InputActions).
 ## Add a setting: put its default in DEFAULTS and handle it in _apply().
 ## Autoload order matters: UI → Settings → Game (Settings applies the saved palette via UI).
 
@@ -20,10 +21,11 @@ const DEFAULTS := {
 		"show_controls_hint": true},
 	# Read directly by gameplay code (player, storm, world); live changes arrive through `changed`.
 	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0, "storm_intensity": "normal",
-		"autosave_minutes": 5, "pause_on_focus_loss": true},
+		"autosave_minutes": 5, "autosave_keep": 10, "pause_on_focus_loss": true},
 }
 const STORM_INTENSITIES: Array[String] = ["calm", "normal", "severe"]
-const AUTOSAVE_CHOICES: Array[int] = [0, 2, 5, 10, 20]   # minutes; 0 = only after storms
+const AUTOSAVE_CHOICES: Array[int] = [0, 2, 5, 10, 20]   # minutes; 0 = not by the clock
+const MAX_AUTOSAVES := 50   # most autosaves kept per world
 const MAX_FPS_CHOICES: Array[int] = [0, 30, 60, 120, 144, 240]
 
 var _cfg := ConfigFile.new()
@@ -33,7 +35,6 @@ var _ephemeral := false
 
 func _ready() -> void:
 	_ephemeral = "--default-settings" in OS.get_cmdline_user_args()
-	_InputActions.register_defaults()
 	load_settings()
 	apply_all()
 
@@ -55,8 +56,13 @@ func save() -> void:
 
 
 func get_value(section: String, key: String) -> Variant:
-	var defaults: Dictionary = DEFAULTS.get(section, {})
-	return _cfg.get_value(section, key, defaults.get(key))
+	return _cfg.get_value(section, key, default_value(section, key))
+
+
+func default_value(section: String, key: String) -> Variant:
+	if section == "controls":
+		return _InputActions.defaults_for(key)
+	return (DEFAULTS.get(section, {}) as Dictionary).get(key)
 
 
 ## Changes a setting, applies it immediately and (by default) saves to disk.
@@ -73,6 +79,8 @@ func apply_all() -> void:
 		var keys: Dictionary = DEFAULTS[section]
 		for key: String in keys:
 			_apply(section, key)
+	for action in _InputActions.action_ids():
+		_apply("controls", action)
 
 
 func _apply(section: String, key: String) -> void:
@@ -98,6 +106,9 @@ func _apply(section: String, key: String) -> void:
 			var bus := AudioServer.get_bus_index(key)
 			if bus >= 0:
 				AudioServer.set_bus_volume_db(bus, linear_to_db(clampf(float(value), 0.0, 1.0)))
+		"controls":
+			if value is Array:
+				_InputActions.apply(key, value)
 		"interface":
 			match key:
 				"palette":

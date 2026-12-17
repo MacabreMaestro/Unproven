@@ -118,6 +118,8 @@ func _reading_order(a: Control, b: Control) -> bool:
 
 func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		return   # playing: Tab may be bound to something
 	if key and key.pressed and key.keycode == KEY_TAB and not key.ctrl_pressed and not key.alt_pressed:
 		if get_viewport().gui_get_focus_owner() is TextEdit:
 			return   # TextEdit uses Tab for indentation

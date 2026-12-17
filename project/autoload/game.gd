@@ -8,6 +8,7 @@ enum State { BOOT, MAIN_MENU, LOADING, IN_GAME, PAUSED }
 
 # Autoloads preload helpers instead of relying on class_name (robust before the editor's class cache exists).
 const _GameInfo := preload("res://scripts/core/game_info.gd")
+const _InputActions := preload("res://scripts/core/input_actions.gd")
 # These use class_name scripts themselves, so they are loaded on first use.
 const _SAVE_SYSTEM := "res://scripts/game/save_system.gd"
 const _WORLD_DRAFT := "res://scripts/game/world_draft.gd"
@@ -36,7 +37,7 @@ var world_draft: RefCounted:
 		return world_draft
 
 var _state_after_loading: State = State.IN_GAME
-# What the world scene should open: { "slot": String }. Empty = a throwaway world (dev runs).
+# What the world scene should open: { "slot": String, "autosave": String ("" = the save itself) }. Empty = a throwaway world (dev runs).
 var _session := {}
 var _fade: ColorRect
 var _debug_label: Label
@@ -102,16 +103,18 @@ func open_map_editor() -> void:
 
 
 func open_load_game() -> void:
+	get_tree().paused = false
 	change_scene(SCENE_LOAD_GAME)
 
 
-## Plays a saved world (a new world is saved before it's played, so this is the only way in).
-func play_slot(slot: String) -> void:
+## Plays a saved world (a new world is saved before it's played, so this is the only way in),
+## optionally from one of its autosaves.
+func play_slot(slot: String, autosave := "") -> void:
 	if slot.is_empty():
 		push_error("play_slot: no slot given.")
 		return
 	load(_SAVE_SYSTEM).touch(slot)
-	_session = {"slot": slot}
+	_session = {"slot": slot, "autosave": autosave}
 	load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
 
 
@@ -197,10 +200,10 @@ func toggle_pause() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _transitioning:
 		return
-	if event.is_action_pressed(&"toggle_debug_overlay"):
+	if _InputActions.triggered(event, &"toggle_debug_overlay"):
 		Settings.set_value("interface", "show_debug_overlay", not _debug_label.visible)
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed(&"pause"):
+	elif state in [State.IN_GAME, State.PAUSED] and (_InputActions.triggered(event, &"pause") or _InputActions.is_escape(event)):
 		toggle_pause()
 		get_viewport().set_input_as_handled()
 

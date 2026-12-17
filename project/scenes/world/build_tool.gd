@@ -1,8 +1,7 @@
 class_name BuildTool
 extends Node3D
 ## Places and removes blocks where the player looks.
-##   LMB place · RMB remove (hold to repeat) · Ctrl+Z undo · R rotate
-##   1-4 / mouse wheel choose a block · MMB choose the block you look at · B build mode on/off
+## Its controls are in InputActions ("building" and "editing").
 ## Aiming at a block snaps the new one flush against the face you look at (same orientation),
 ## so structures stay tidy even after they've settled. Aiming at the ground snaps to a 1 m grid.
 
@@ -23,16 +22,23 @@ const MAX_UNDO := 100
 var terrain: UnpTerrain
 var selected := 0
 var build_mode := true
+## Off while something else has the controls (photo mode).
+var active := true:
+	set(value):
+		active = value
+		if not value:
+			_held = &""
 var rotation_steps := 0   # quarter turns around Y for blocks placed on the ground
 
 ## Current aim: { valid: bool, position, rotation, hovered_block: int (-1 = none) }
 var target := {}
 
 var _ghost: MeshInstance3D
-var _held: StringName = &""      # build_place / build_cancel while held down, else empty
+var _held: StringName = &""      # build_place / build_remove while held down, else empty
 var _repeat_in := 0.0
 ## Newest last: { id } for a placed block, { id, type, transform } for a removed one.
 var _history: Array[Dictionary] = []
+var _undone: Array[Dictionary] = []   # same, for redo
 
 
 func _ready() -> void:
@@ -69,7 +75,7 @@ func place_at_target() -> int:
 func remove_at_target() -> int:
 	var id: int = target.get("hovered_block", -1)
 	if id >= 0 and blocks.has_block(id):
-		_remember({"id": id, "type": blocks.type_index_of(id), "transform": blocks.get_transform_of(id)})
+		_remember(_removal_step(id))
 		blocks.remove(id)
 		return id
 	return -1
@@ -84,44 +90,62 @@ func pick_at_target() -> void:
 
 ## Takes back the last block placed or removed. Returns false if there was nothing to undo.
 func undo() -> bool:
-	while not _history.is_empty():
-		var step: Dictionary = _history.pop_back()
-		if not step.has("type"):
+	return _move_step(_history, _undone, "Undo")
+
+
+## Does again what undo took back.
+func redo() -> bool:
+	return _move_step(_undone, _history, "Redo")
+
+
+## Reverses the newest step in `from` and adds the opposite step to `to`.
+func _move_step(from: Array[Dictionary], to: Array[Dictionary], verb: String) -> bool:
+	while not from.is_empty():
+		var step: Dictionary = from.pop_back()
+		if not step.has("type"):   # the block is there now: take it away
 			if not blocks.has_block(step.id):
-				continue   # it's gone already (fell off the world)
+				continue   # it's gone already
+			to.append(_removal_step(step.id))
 			blocks.remove(step.id)
-			notice.emit("Undo: Block removed")
+			notice.emit("%s: Block removed" % verb)
 			return true
 		var place: Transform3D = step.transform
 		if not _is_free(place.origin):
-			_history.append(step)
-			notice.emit("Can't undo: Something is in the way")
+			from.append(step)
+			notice.emit("Can't %s: Something is in the way" % verb.to_lower())
 			return false
 		var id := blocks.place(step.type, place.origin, place.basis.get_rotation_quaternion())
 		if id < 0:
 			return false
-		for earlier in _history:   # the block is back under a new id
-			if earlier.id == step.id:
-				earlier.id = id
-		notice.emit("Undo: Block restored")
+		for other in _history + _undone:   # the block is back under a new id
+			if other.id == step.id:
+				other.id = id
+		to.append({"id": id})
+		notice.emit("%s: Block placed" % verb)
 		return true
-	notice.emit("Nothing to undo")
+	notice.emit("Nothing to %s" % verb.to_lower())
 	return false
 
 
 ## Forgets the undo steps (the blocks they refer to were replaced, e.g. by loading).
 func clear_history() -> void:
 	_history.clear()
+	_undone.clear()
+
+
+func _removal_step(id: int) -> Dictionary:
+	return {"id": id, "type": blocks.type_index_of(id), "transform": blocks.get_transform_of(id)}
 
 
 func _remember(step: Dictionary) -> void:
+	_undone.clear()
 	_history.append(step)
 	if _history.size() > MAX_UNDO:
 		_history.pop_front()
 
 
 func _process(delta: float) -> void:
-	if not build_mode or Game.state != Game.State.IN_GAME or player == null:
+	if not build_mode or not active or Game.state != Game.State.IN_GAME or player == null:
 		_ghost.visible = false
 		_held = &""
 		target = {}
@@ -217,30 +241,32 @@ func _is_free(position: Vector3) -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if Game.state != Game.State.IN_GAME:
+	if Game.state != Game.State.IN_GAME or not active:
 		return
-	if event.is_action_pressed(&"build_toggle_mode"):
+	if InputActions.triggered(event, &"build_toggle_mode"):
 		set_build_mode(not build_mode)
-	elif event.is_action_pressed(&"build_rotate"):
+	elif InputActions.triggered(event, &"build_rotate"):
 		rotation_steps = (rotation_steps + 1) % 4
-	elif event.is_action_pressed(&"build_undo", true):
+	elif InputActions.triggered(event, &"redo", true):
+		redo()
+	elif InputActions.triggered(event, &"undo", true):
 		undo()
-	elif event.is_action_pressed(&"build_place"):
+	elif build_mode and InputActions.triggered(event, &"build_place"):
 		place_at_target()
 		_hold(&"build_place")
-	elif event.is_action_pressed(&"build_cancel"):
+	elif build_mode and InputActions.triggered(event, &"build_remove"):
 		remove_at_target()
-		_hold(&"build_cancel")
-	elif event.is_action_pressed(&"build_pick"):
+		_hold(&"build_remove")
+	elif build_mode and InputActions.triggered(event, &"build_pick"):
 		pick_at_target()
+	elif InputActions.triggered(event, &"hotbar_next"):
+		select(selected + 1)
+	elif InputActions.triggered(event, &"hotbar_previous"):
+		select(selected - 1)
 	else:
 		for i in BlockCatalog.count():
-			if event.is_action_pressed(StringName("hotbar_%d" % (i + 1))):
+			if InputActions.triggered(event, StringName("hotbar_%d" % (i + 1))):
 				select(i)
 				return
-		var wheel := event as InputEventMouseButton
-		if wheel and wheel.pressed:
-			if wheel.button_index == MOUSE_BUTTON_WHEEL_UP:
-				select(selected - 1)
-			elif wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				select(selected + 1)
+		return
+	get_viewport().set_input_as_handled()

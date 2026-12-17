@@ -4,6 +4,8 @@ extends RefCounted
 ##   meta.json   name, mode, size, seed, created / last played, play time (Load page reads only this)
 ##   world.json  { format, config (WorldConfig), state (player, blocks, storm, ...) }
 ##   map.bin/png the world map the 3D world is built from (MapFile)
+##   autosaves/<id>/  meta.json { saved, reason, play_time } + world.json, newest few only
+## Autosaves never touch the world's own save; loading one continues the same world from there.
 ## World names are unique: saving a new world under a taken name replaces that world, so the
 ## New World page asks first. Bump FORMAT_VERSION when a save can't be read by older code.
 
@@ -131,13 +133,50 @@ static func save_world(slot: String, config: Dictionary, state: Dictionary) -> E
 
 
 ## { config, state }, or {} if the slot is missing, unreadable or from an incompatible version.
-static func load_world(slot: String) -> Dictionary:
-	var data := Storage.read_json(slot_dir(slot).path_join("world.json"))
+## With `autosave`, the state comes from that autosave instead of the save itself.
+static func load_world(slot: String, autosave := "") -> Dictionary:
+	var folder := slot_dir(slot) if autosave.is_empty() else autosave_dir(slot).path_join(autosave)
+	var data := Storage.read_json(folder.path_join("world.json"))
 	if int(data.get("format", 0)) != FORMAT_VERSION or not data.get("config") is Dictionary:
 		return {}
 	if not data.get("state") is Dictionary:
 		data["state"] = {}
 	return data
+
+
+# ------------------------------------------------------------------ autosaves
+
+static func autosave_dir(slot: String) -> String:
+	return slot_dir(slot).path_join("autosaves")
+
+
+## Every autosave of a world, newest first: { id, saved, reason, play_time }.
+static func list_autosaves(slot: String) -> Array[Dictionary]:
+	return Storage.list_folders(autosave_dir(slot), "id", "saved")
+
+
+## Adds an autosave and deletes the oldest ones beyond `keep`.
+static func write_autosave(slot: String, config: Dictionary, state: Dictionary, reason: String, keep: int) -> Error:
+	if slot.is_empty() or not DirAccess.dir_exists_absolute(slot_dir(slot)):
+		return ERR_FILE_NOT_FOUND
+	var id := Storage.create_folder(autosave_dir(slot), "autosave", "autosave")
+	if id.is_empty():
+		return ERR_CANT_CREATE
+	var folder := autosave_dir(slot).path_join(id)
+	var err := Storage.write_json(folder.path_join("world.json"), {"format": FORMAT_VERSION, "config": config, "state": state})
+	if err == OK:   # last, so an unfinished autosave is never listed
+		err = Storage.write_json(folder.path_join("meta.json"),
+			{"saved": Storage.now(), "reason": reason, "play_time": float(state.get("play_time", 0.0))})
+	if err != OK:
+		Storage.delete_folder(folder, true)
+		return err
+	for old in list_autosaves(slot).slice(maxi(1, keep)):
+		Storage.delete_folder(autosave_dir(slot).path_join(old.id), true)
+	return OK
+
+
+static func delete_autosave(slot: String, id: String) -> Error:
+	return Storage.delete_folder(autosave_dir(slot).path_join(id)) if not id.is_empty() else ERR_DOES_NOT_EXIST
 
 
 ## Marks the slot as just played (Continue picks the most recent).

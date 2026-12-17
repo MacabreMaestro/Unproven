@@ -8,7 +8,7 @@ extends UiPage
 ##   Saved maps  the map library: load, rename, delete. Save map (top) stores the current map
 ##               with all its settings.
 ##
-## Wheel zooms, right or middle drag pans.
+## Its controls (painting, zoom, pan, brush size, undo / redo) are in InputActions.
 
 const REGENERATE_DELAY := 0.25
 const MIN_BRUSH := 6.0     # radius in map pixels
@@ -133,22 +133,17 @@ func _process(_delta: float) -> void:
 		_view.show_map(draft.map)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if key == null or not key.pressed:
-		return
-	if key.is_command_or_control_pressed() and key.keycode == KEY_Z:
-		if key.shift_pressed:
-			redo()
-		else:
-			undo()
-	elif key.is_command_or_control_pressed() and key.keycode == KEY_Y:
+func _unhandled_input(event: InputEvent) -> void:
+	if InputActions.triggered(event, &"redo", true):
 		redo()
-	elif key.keycode == KEY_BRACKETLEFT:
+	elif InputActions.triggered(event, &"undo", true):
+		undo()
+	elif InputActions.triggered(event, &"brush_smaller", true):
 		_size.value -= 5.0
-	elif key.keycode == KEY_BRACKETRIGHT:
+	elif InputActions.triggered(event, &"brush_larger", true):
 		_size.value += 5.0
 	else:
+		super(event)
 		return
 	get_viewport().set_input_as_handled()
 
@@ -406,7 +401,7 @@ func _build_paint(page: VBoxContainer) -> void:
 	_add_tools(page, "Biomes", BIOME_TOOLS, group)
 	_add_tools(page, "Start location", [SPAWN_TOOL], group)
 
-	_size = _add_slider(page, "Brush size", MIN_BRUSH, MAX_BRUSH, "Width of the brush on the map. The [ and ] keys change it too.")
+	_size = _add_slider(page, "Brush size", MIN_BRUSH, MAX_BRUSH, "Width of the brush on the map. Keys: %s smaller, %s larger." % [InputActions.text(&"brush_smaller"), InputActions.text(&"brush_larger")])
 	_size.value = 40.0
 	_size.value_changed.connect(func(_v: float) -> void: _refresh_tool())
 	_strength = _add_slider(page, "Strength", 10.0, 100.0, "How fully terrain and biome brushes apply.")
@@ -415,11 +410,11 @@ func _build_paint(page: VBoxContainer) -> void:
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override(&"separation", 10)
 	_undo = _small_button("Undo", undo)
-	_undo.tooltip_text = "Ctrl+Z"
+	_undo.tooltip_text = InputActions.text(&"undo", true)
 	_undo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(_undo)
 	_redo = _small_button("Redo", redo)
-	_redo.tooltip_text = "Ctrl+Y"
+	_redo.tooltip_text = InputActions.text(&"redo", true)
 	_redo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(_redo)
 	page.add_child(buttons)

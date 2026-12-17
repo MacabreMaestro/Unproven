@@ -3,6 +3,7 @@ extends UiPage
 ## Delete (Delete asks first and moves the save to the system trash where there is one).
 ## Worlds from an incompatible older version are listed too, but can only be deleted.
 ## Hovering or focusing a row shows its map and details in the side panel.
+## The Autosaves tab lists every world's autosaves, grouped under the world's name.
 
 @onready var _list: VBoxContainer = %List
 @onready var _empty: Label = %Empty
@@ -32,6 +33,70 @@ func refresh() -> void:
 	for meta in slots:
 		_add_row(meta)
 	_show_info({} if slots.is_empty() else slots[0])
+	_list_autosaves(slots)
+
+
+func _list_autosaves(slots: Array[Dictionary]) -> void:
+	var list := %AutosaveList as VBoxContainer
+	for child in list.get_children():
+		list.remove_child(child)
+		child.queue_free()
+	for meta in slots:
+		var autosaves := SaveSystem.list_autosaves(meta.slot)
+		if autosaves.is_empty() or not SaveSystem.is_playable(meta):
+			continue
+		var group := UiCollapsible.create("%s  (%d)" % [_display_name(meta), autosaves.size()], true)
+		group.header.mouse_entered.connect(_show_info.bind(meta))
+		list.add_child(group)
+		for autosave: Dictionary in autosaves:
+			_add_autosave_row(group.body, meta, autosave)
+	if list.get_child_count() == 0:
+		var empty := Label.new()
+		empty.theme_type_variation = &"Body"
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty.text = "No autosaves yet. The game makes them while you play: on a timer, after storms and as you build. Settings → General sets how often and how many."
+		list.add_child(empty)
+
+
+func _add_autosave_row(parent: Container, meta: Dictionary, autosave: Dictionary) -> void:
+	var row := PanelContainer.new()
+	row.theme_type_variation = &"SettingRow"
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.mouse_entered.connect(_show_info.bind(meta))
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 24)
+	row.add_child(box)
+	var text := VBoxContainer.new()
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(text)
+	var title := Label.new()
+	title.text = Storage.format_date(float(autosave.get("saved", 0.0)))
+	text.add_child(title)
+	var details := Label.new()
+	details.theme_type_variation = &"Caption"
+	details.text = "%s  ·  %s played" % [autosave.get("reason", "Autosave"), _format_play_time(float(autosave.get("play_time", 0.0)))]
+	text.add_child(details)
+	var play_button := UiButton.new()
+	play_button.text = "Play"
+	play_button.tooltip_text = "Continue from here. Your save stays as it is until you save."
+	play_button.custom_minimum_size = Vector2(140, 0)
+	play_button.activated.connect(func() -> void: Game.play_slot(meta.slot, autosave.id))
+	box.add_child(play_button)
+	var delete_button := UiButton.new()
+	delete_button.text = "Delete"
+	delete_button.requires_confirmation = true
+	delete_button.custom_minimum_size = Vector2(230, 0)
+	delete_button.activated.connect(func() -> void:
+		if SaveSystem.delete_autosave(meta.slot, autosave.id) != OK:
+			push_error("Deleting autosave %s of '%s' failed." % [autosave.id, meta.slot])
+		refresh())
+	box.add_child(delete_button)
+	parent.add_child(row)
+
+
+## Autosaves listed, over all worlds (tests).
+func autosave_count() -> int:
+	return %AutosaveList.find_children("*", "PanelContainer", true, false).size()
 
 
 func row_count() -> int:
@@ -50,6 +115,7 @@ func rename(new_name: String, slot: String) -> String:
 				if entry.meta.slot == slot:
 					entry.meta["name"] = new_name
 					_show_info(entry.meta)
+			_list_autosaves(SaveSystem.list_slots())   # their heading has the name
 			return ""
 		ERR_ALREADY_EXISTS: return "Another world already has this name."
 		ERR_INVALID_PARAMETER: return "Enter a name."

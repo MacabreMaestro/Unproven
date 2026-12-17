@@ -1,7 +1,7 @@
 class_name UiPage
 extends Control
 ## Base for full-screen menu pages (Settings, About, ...).
-## Esc (pause action) or ui_cancel → go_back(). Override go_back() for a different target.
+## Esc → go_back(). Override go_back() for a different target.
 ##
 ## Normally a page is a scene of its own and "back" returns to the main menu. With `overlay`
 ## on (e.g. Settings opened from the in-game pause menu) it sits on top of the current scene
@@ -36,6 +36,6 @@ func go_back() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed(&"pause") or event.is_action_pressed(&"ui_cancel"):
+	if InputActions.is_escape(event):
 		get_viewport().set_input_as_handled()
 		go_back()

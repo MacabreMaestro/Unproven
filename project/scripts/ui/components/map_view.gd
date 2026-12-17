@@ -1,8 +1,7 @@
 class_name MapView
 extends Control
 ## Shows a world map, as large as fits (always square), with an optional start marker, brush
-## outline, wheel zoom and panning (middle or right mouse button). Positions in signals are map
-## pixels.
+## outline, zoom and panning (see InputActions, "map_editor"). Positions in signals are map pixels.
 
 signal pressed(pixel: Vector2)
 signal dragged(pixel: Vector2)
@@ -94,22 +93,7 @@ func _gui_input(event: InputEvent) -> void:
 	if not interactive or _texture == null:
 		return
 	if event is InputEventMouseButton:
-		match event.button_index:
-			MOUSE_BUTTON_LEFT:
-				if event.pressed and map_rect().has_point(event.position):
-					_pressing = true
-					pressed.emit(to_pixel(event.position))
-				elif not event.pressed and _pressing:
-					_pressing = false
-					released.emit()
-			MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT:
-				_panning = event.pressed
-			MOUSE_BUTTON_WHEEL_UP:
-				if event.pressed:
-					_zoom_at(event.position, 1.25)
-			MOUSE_BUTTON_WHEEL_DOWN:
-				if event.pressed:
-					_zoom_at(event.position, 0.8)
+		_use_controls(event, event.position)
 		accept_event()
 	elif event is InputEventMouseMotion:
 		if _panning:
@@ -124,6 +108,34 @@ func _gui_input(event: InputEvent) -> void:
 			unhovered.emit()
 		queue_redraw()
 		accept_event()
+
+
+## Keys work too, at the mouse position.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if interactive and _texture != null and is_visible_in_tree():
+		if _use_controls(event, _mouse if _mouse != null else Vector2(-1, -1)):
+			get_viewport().set_input_as_handled()
+
+
+func _use_controls(event: InputEvent, at: Vector2) -> bool:
+	var over := map_rect().has_point(at)
+	if InputActions.triggered(event, &"map_paint") and over:
+		_pressing = true
+		pressed.emit(to_pixel(at))
+	elif event.is_action_released(&"map_paint") and _pressing:
+		_pressing = false
+		released.emit()
+	elif InputActions.triggered(event, &"map_pan") and over:
+		_panning = true
+	elif event.is_action_released(&"map_pan") and _panning:
+		_panning = false
+	elif InputActions.triggered(event, &"map_zoom_in") and over:
+		_zoom_at(at, 1.25)
+	elif InputActions.triggered(event, &"map_zoom_out") and over:
+		_zoom_at(at, 0.8)
+	else:
+		return false
+	return true
 
 
 func _zoom_at(local: Vector2, factor: float) -> void:

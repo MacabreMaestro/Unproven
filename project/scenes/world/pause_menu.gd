@@ -1,16 +1,19 @@
 class_name PauseMenu
 extends CanvasLayer
-## Pause overlay (Esc in game). Runs while the tree is paused. Settings open on top as an
-## overlay page, so changes (FOV, sensitivity, quality...) apply to the running game.
+## Pause overlay (Esc, or the Pause control). Runs while the tree is paused. Settings open on top
+## as an overlay page, so changes (FOV, sensitivity, quality...) apply to the running game.
+## Everything that leaves the world asks whether to save it first.
 
 signal save_requested
-signal quit_to_menu_requested
-signal quit_to_desktop_requested
+## The player chose to leave. If `save` is on and saving fails, the world stays open.
+signal leave_requested(destination: Destination, save: bool)
+
+enum Destination { LOAD_PAGE, MAIN_MENU, DESKTOP }
 
 const SettingsScene := preload("res://scenes/menus/settings_menu.tscn")
 
 var _root: Control
-var _save_button: UiButton
+var _dialog: UiDialog
 var _settings_page: UiPage
 
 
@@ -49,24 +52,35 @@ func _build() -> void:
 	title.theme_type_variation = &"Heading"
 	column.add_child(title)
 
-	_add_button(column, "Resume", false, Game.toggle_pause)
-	_save_button = _add_button(column, "Save game", false, func() -> void: save_requested.emit())
-	_add_button(column, "Settings", false, open_settings)
-	_add_button(column, "Save & quit to menu", false, func() -> void: quit_to_menu_requested.emit())
-	_add_button(column, "Save & quit to desktop", false, func() -> void: quit_to_desktop_requested.emit())
-	_add_button(column, "Quit without saving", true, Game.quit_game, "Lose unsaved progress?")
+	_add_button(column, "Resume", Game.toggle_pause)
+	_add_button(column, "Save Game", func() -> void: save_requested.emit())
+	_add_button(column, "Load Game", ask_to_leave.bind(Destination.LOAD_PAGE))
+	_add_button(column, "Settings", open_settings)
+	_add_button(column, "Quit to Main Menu", ask_to_leave.bind(Destination.MAIN_MENU))
+	_add_button(column, "Quit to Desktop", ask_to_leave.bind(Destination.DESKTOP))
+	var hint := Label.new()
+	hint.theme_type_variation = &"Caption"
+	hint.text = "Press Esc to go back to the game."
+	column.add_child(hint)
 
 
-func _add_button(parent: Control, text: String, confirm: bool, action: Callable, confirm_text := "") -> UiButton:
+## Yes saves and leaves, No leaves without saving, Esc stays.
+func ask_to_leave(destination: Destination) -> UiDialog:
+	var where: String = ["open the Load page", "quit to the main menu", "quit to the desktop"][destination]
+	_dialog = UiDialog.ask(_root, "Save this world first?",
+		"You are about to %s.\n\nYes: Save the world, then %s.\nNo: Leave without saving. Anything since your last save is lost." % [where, where], {
+		"Yes": func() -> void: leave_requested.emit(destination, true),
+		"No": func() -> void: leave_requested.emit(destination, false),
+	})
+	return _dialog
+
+
+func _add_button(parent: Control, text: String, action: Callable) -> void:
 	var button := UiButton.new()
 	button.text = text
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.requires_confirmation = confirm
-	if not confirm_text.is_empty():
-		button.confirm_text = confirm_text
 	button.activated.connect(action)
 	parent.add_child(button)
-	return button
 
 
 func is_open() -> bool:
@@ -78,6 +92,8 @@ func _set_open(open: bool) -> void:
 	if not open and _settings_page:
 		_settings_page.queue_free()
 		_settings_page = null
+	if not open and is_instance_valid(_dialog):
+		_dialog.close()
 	_root.visible = open and _settings_page == null
 	if open:
 		UI.push_focus_scope(_root)
@@ -90,12 +106,19 @@ func _set_open(open: bool) -> void:
 func open_settings() -> UiPage:
 	_settings_page = SettingsScene.instantiate() as UiPage
 	_settings_page.overlay = true
-	_settings_page.closed.connect(func() -> void:
+	var page := _settings_page
+	page.closed.connect(func() -> void:
 		_settings_page = null
 		_root.visible = visible)
 	_root.visible = false
 	add_child(_settings_page)
 	return _settings_page
+
+
+func close_settings() -> void:
+	if _settings_page:
+		_settings_page.closed.emit()
+		_settings_page.queue_free()
 
 
 func is_showing_buttons() -> bool:

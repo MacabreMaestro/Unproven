@@ -47,12 +47,14 @@ static func create_folder(root: String, title: String, fallback: String) -> Stri
 	return folder
 
 
-## Moves a folder (of files only) to the trash, or deletes it if there is none.
-static func delete_folder(path: String) -> Error:
+## Moves a folder to the trash, or deletes it if there is none or `for_good` is set.
+static func delete_folder(path: String, for_good := false) -> Error:
 	if not DirAccess.dir_exists_absolute(path):
 		return ERR_DOES_NOT_EXIST
-	if use_trash and OS.move_to_trash(ProjectSettings.globalize_path(path)) == OK:
+	if use_trash and not for_good and OS.move_to_trash(ProjectSettings.globalize_path(path)) == OK:
 		return OK
+	for folder in DirAccess.get_directories_at(path):
+		delete_folder(path.path_join(folder), true)
 	for file in DirAccess.get_files_at(path):
 		DirAccess.remove_absolute(path.path_join(file))
 	return DirAccess.remove_absolute(path)

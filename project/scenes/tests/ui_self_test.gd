@@ -146,6 +146,7 @@ func _run() -> void:
 	UI.set_palette(UiPalette.storm())
 
 	await _test_settings_page(menu)
+	await _test_controls()
 	var slot: String = await _test_new_world_page()
 	await _test_map_editor()
 	await _test_load_page(slot)
@@ -205,6 +206,69 @@ func _test_settings_page(menu: Node) -> void:
 		func(b: UiButton) -> bool: return b.text == "Run").front()
 	_check(bench != null and bench.disabled, "Settings: benchmark can be started over a running world")
 	over.queue_free()
+
+
+## Rebinding, the way a player does it: click a box, press keys.
+func _test_controls() -> void:
+	var page: Control = await _open_page("res://scenes/menus/settings_menu.tscn")
+	var tabs: TabContainer = page.get_node("%Tabs")
+	tabs.current_tab = 3
+	var rows := {}
+	for row: UiKeyBindings in page.find_children("*", "UiKeyBindings", true, false):
+		rows[row.action] = row
+	_check(rows.size() == InputActions.action_ids().size(), "Controls: %d of %d controls are listed" % [rows.size(), InputActions.action_ids().size()])
+	for section: UiCollapsible in page.find_children("*", "UiCollapsible", true, false):
+		_check(not section.is_open(), "Controls: group '%s' doesn't start collapsed" % section.header.text)
+		if section.is_ancestor_of(rows[&"redo"]):
+			section.header.button_pressed = true
+	for i in 2:
+		await get_tree().process_frame
+	var redo: UiKeyBindings = rows[&"redo"]
+	_check(redo.boxes[0].text == "Ctrl+Y" and redo.boxes[1].text == "Ctrl+Shift+Z" and redo.boxes[2].text == "-",
+		"Controls: redo shows %s" % [redo.boxes.map(func(b: Button) -> String: return b.text)])
+
+	# An empty box listens at once; a combination; Apply makes it work.
+	await _click(redo.boxes[2])
+	await _key(KEY_J)
+	_check(redo.boxes[2].text == "J" and not redo.is_busy(), "Controls: empty box didn't take a key (%s)" % redo.boxes[2].text)
+	# A filled box asks first; Esc cancels without leaving the page.
+	await _click(redo.boxes[2])
+	_check(redo.is_busy() and redo.boxes[2].text.begins_with("Replace"), "Controls: filled box doesn't ask before replacing")
+	await _key(KEY_ESCAPE)
+	_check(not redo.is_busy() and redo.boxes[2].text == "J" and page.is_inside_tree(), "Controls: Esc didn't cancel")
+	# A binding that is taken warns and needs another click.
+	await _click(redo.boxes[2])
+	await _click(redo.boxes[2])
+	await _key(KEY_B)
+	_check(redo.is_busy() and redo._message.text.contains("Build mode"), "Controls: no warning for a key in use (%s)" % redo._message.text)
+	await _click(redo.boxes[2])
+	_check(redo.boxes[2].text == "B", "Controls: confirming a shared key didn't keep it")
+	# A modifier by itself.
+	await _click(redo.boxes[2])
+	await _click(redo.boxes[2])
+	await _key(KEY_ALT)
+	_check(redo.boxes[2].text == "Alt", "Controls: a modifier alone wasn't accepted (%s)" % redo.boxes[2].text)
+	await _click(page.get_node("%Apply"))
+	var alt := InputActions.to_event("key:%d" % KEY_ALT)
+	alt.pressed = true
+	_check(alt.is_action_pressed(&"redo"), "Controls: Apply didn't change the binding")
+	page._load_defaults()
+	_check(redo.boxes[2].text == "-", "Controls: Reset didn't restore the default bindings")
+	await _click(page.get_node("%Apply"))
+
+	# Ctrl+Shift+Z redoes and doesn't also undo; holding Shift doesn't block other keys.
+	var combo := InputActions.to_event("ctrl+shift+key:%d" % KEY_Z)
+	combo.pressed = true
+	_check(InputActions.triggered(combo, &"redo") and not InputActions.triggered(combo, &"undo"), "Controls: Ctrl+Shift+Z isn't just redo")
+	var sprinting := InputActions.to_event("shift+key:%d" % KEY_1)
+	sprinting.pressed = true
+	_check(InputActions.triggered(sprinting, &"hotbar_1"), "Controls: Shift blocks the number keys")
+	# The defaults never clash.
+	for action in InputActions.action_ids():
+		for binding: String in InputActions.defaults_for(action):
+			if not binding.is_empty():
+				var others := InputActions.conflicts(action, binding, InputActions.defaults_for)
+				_check(others.is_empty(), "Controls: default %s of %s is shared with %s" % [InputActions.binding_text(binding), action, others])
 
 
 func _clear_test_saves() -> void:
@@ -406,7 +470,11 @@ func _test_load_page(slot: String) -> void:
 	Storage.write_json(SaveSystem.slot_dir(old).path_join("meta.json"), {"format": 2, "name": "Old world", "last_played": 9e9})
 	_check(SaveSystem.latest_slot() == slot, "Load: Continue would pick an unplayable world")
 
+	var world := SaveSystem.load_world(slot)
+	for i in 2:
+		_check(SaveSystem.write_autosave(slot, world.config, world.state, "Test", 10) == OK, "Load: writing an autosave failed")
 	var page: Control = await _open_page("res://scenes/menus/load_game_page.tscn")
+	_check(page.autosave_count() == 2, "Load: %d autosaves listed, expected 2" % page.autosave_count())
 	_check(page.row_count() == 2, "Load: expected 2 saved worlds, found %d" % page.row_count())
 	_check(page._rows[0].play.disabled and not page._rows[1].play.disabled, "Load: wrong worlds can be played")
 	_check(not page.rename("old world", slot).is_empty(), "Load: renaming to a taken name was accepted")

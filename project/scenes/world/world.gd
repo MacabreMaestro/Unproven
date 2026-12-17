@@ -16,7 +16,6 @@ const SEA_LEVEL := 0.0
 const PLAYABLE_SAMPLES := 256        # 255 m square, 1 m cells
 const SCENERY_SAMPLES := 161         # 5.1 km square, 32 m cells (lines up with the playable edge)
 const SCENERY_CELL := 32.0
-const AUTOSAVE_AFTER_STORM := true
 
 @onready var physics_world: UnpPhysicsWorld = $UnpPhysicsWorld
 @onready var lighting: LightingRig = $LightingRig
@@ -37,7 +36,8 @@ var terrain: UnpTerrain
 var slot := ""            # save slot; "" = not saved yet
 var play_time := 0.0
 
-var _since_save := 0.0    # seconds played since the last save
+var _autosave := AutosavePolicy.new()
+var _closing := false     # the window was closed once; closing it again quits
 
 
 func _ready() -> void:
@@ -48,13 +48,14 @@ func _ready() -> void:
 	if slot.is_empty():
 		_make_throwaway_world()
 	else:
-		var data := SaveSystem.load_world(slot)
+		var data := SaveSystem.load_world(slot, str(session.get("autosave", "")))
 		world_map = MapFile.load_from(SaveSystem.slot_dir(slot))
 		if data.is_empty() or world_map == null:
 			push_error("World save '%s' is missing or damaged." % slot)
 			Game.goto_main_menu.call_deferred()
 			return
 		config = WorldConfig.sanitize(data.config)
+		config.name = str(SaveSystem.read_meta(slot).get("name", config.name))   # an autosave may carry an old name
 		state = data.state
 
 	_build_world()
@@ -71,20 +72,10 @@ func _ready() -> void:
 		restore(state)
 
 	pause_menu.save_requested.connect(func() -> void: save_game())
-	# If saving fails, stay in the world: the HUD says why, and nothing is lost.
-	pause_menu.quit_to_menu_requested.connect(func() -> void:
-		if save_game():
-			Game.goto_main_menu()
-		else:
-			Game.toggle_pause())
-	pause_menu.quit_to_desktop_requested.connect(func() -> void:
-		if save_game():
-			Game.quit_game()
-		else:
-			Game.toggle_pause())
-	storm.storm_survived.connect(func(_count: int) -> void:
-		if AUTOSAVE_AFTER_STORM:
-			save_game("Autosaved"))
+	pause_menu.leave_requested.connect(leave)
+	storm.storm_survived.connect(func(_count: int) -> void: autosave("After a storm"))
+	blocks.blocks_changed.connect(func(_count: int) -> void: _autosave.block_changed())
+	get_tree().auto_accept_quit = false   # closing the window asks first (_notification)
 
 	if "--storm-now" in OS.get_cmdline_user_args():   # dev: skip straight to a storm
 		storm.skip_to(Storm.Phase.STORM)
@@ -154,11 +145,9 @@ func _process(delta: float) -> void:
 	if Game.state != Game.State.IN_GAME:
 		return
 	play_time += delta
-	_since_save += delta
-	# A world that was never saved (started from the editor) stays a throwaway.
-	var minutes := int(Settings.get_value("gameplay", "autosave_minutes"))
-	if minutes > 0 and _since_save >= minutes * 60.0 and not slot.is_empty():
-		save_game("Autosaved")
+	var reason := _autosave.advance(delta)
+	if not reason.is_empty():
+		autosave(reason)
 
 
 func _notification(what: int) -> void:
@@ -167,17 +156,44 @@ func _notification(what: int) -> void:
 				and bool(Settings.get_value("gameplay", "pause_on_focus_loss")):
 			Game.toggle_pause()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
-		if is_node_ready() and not slot.is_empty() and Game.state in [Game.State.IN_GAME, Game.State.PAUSED]:
-			save_game()
+		_on_window_close()
+
+
+func _exit_tree() -> void:
+	get_tree().auto_accept_quit = true
+
+
+## The first time, asks whether to save (after an autosave, just in case). The second time, quits.
+func _on_window_close() -> void:
+	if _closing or Game.is_transitioning() or not Game.state in [Game.State.IN_GAME, Game.State.PAUSED]:
+		Game.quit_game()
+		return
+	_closing = true
+	autosave("Window closed")
+	if Game.state == Game.State.IN_GAME:
+		Game.toggle_pause()
+	pause_menu.close_settings()
+	pause_menu.ask_to_leave(PauseMenu.Destination.DESKTOP).closed.connect(func() -> void: _closing = false)
+
+
+## Leaves the world. If it should be saved but can't be, stays: the HUD says why, nothing is lost.
+func leave(destination: PauseMenu.Destination, save: bool) -> void:
+	if save and not save_game():
+		Game.toggle_pause()
+		return
+	match destination:
+		PauseMenu.Destination.LOAD_PAGE: Game.open_load_game()
+		PauseMenu.Destination.MAIN_MENU: Game.goto_main_menu()
+		PauseMenu.Destination.DESKTOP: Game.quit_game()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if Game.state != Game.State.IN_GAME:
 		return
-	if event.is_action_pressed(&"quick_save"):
+	if InputActions.triggered(event, &"quick_save"):
 		save_game("Quick saved")
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed(&"toggle_controls_hint"):
+	elif InputActions.triggered(event, &"toggle_controls_hint"):
 		Settings.set_value("interface", "show_controls_hint",
 			not bool(Settings.get_value("interface", "show_controls_hint")))
 		get_viewport().set_input_as_handled()
@@ -201,7 +217,7 @@ func collect_state() -> Dictionary:
 
 ## Saves into this world's slot (a throwaway world gets its own slot on its first save).
 func save_game(message := "Game saved") -> bool:
-	_since_save = 0.0   # also after a failure, so autosave doesn't retry every frame
+	_autosave.saved()
 	var err := OK
 	if slot.is_empty():
 		slot = SaveSystem.create_slot(str(config.name))
@@ -214,6 +230,18 @@ func save_game(message := "Game saved") -> bool:
 		return false
 	hud.show_toast(message)
 	return true
+
+
+## Keeps the world as it is now next to its save, without touching the save itself. A world that
+## was never saved (started from the editor) has nowhere to keep it.
+func autosave(reason: String) -> void:
+	_autosave.saved()
+	if slot.is_empty():
+		return
+	var err := SaveSystem.write_autosave(slot, config, collect_state(), reason, int(Settings.get_value("gameplay", "autosave_keep")))
+	if err != OK:
+		push_error("Autosaving world '%s' failed: %s" % [slot, error_string(err)])
+	hud.show_toast("Autosaved" if err == OK else "Autosave failed (%s)" % error_string(err), 1.2)
 
 
 func restore(state: Dictionary) -> void:
@@ -280,6 +308,8 @@ func _run_smoke_test() -> void:
 		failures.append("undo didn't restore the removed block")
 	if not build_tool.undo() or not build_tool.undo() or blocks.count() != 0 or build_tool.undo():
 		failures.append("undo didn't take back the placed blocks (%d left)" % blocks.count())
+	if not build_tool.redo() or not build_tool.redo() or blocks.count() != 2 or not build_tool.undo() or not build_tool.undo():
+		failures.append("redo didn't put the blocks back (%d blocks)" % blocks.count())
 	# Holding the button repeats; picking selects the block type you look at.
 	build_tool.select(2)
 	build_tool.update_target(eye, Vector3(0, -0.45, -1))
@@ -329,6 +359,15 @@ func _run_smoke_test() -> void:
 			failures.append("reload restored %d blocks, expected %d" % [blocks.count(), count_before])
 		if storm.phase != storm_phase:
 			failures.append("reload changed the storm phase")
+	# Autosaves sit beside the save, and only the newest are kept.
+	for i in 4:
+		play_time = 100.0 + i
+		SaveSystem.write_autosave(slot, config, collect_state(), "Test", 3)
+	var autosaves := SaveSystem.list_autosaves(slot)
+	if autosaves.size() != 3 or float(SaveSystem.load_world(slot, autosaves[0].id).state.play_time) != 103.0:
+		failures.append("autosaves: kept %d of 3, or the newest isn't first" % autosaves.size())
+	if float(SaveSystem.load_world(slot).state.play_time) >= 100.0:
+		failures.append("an autosave replaced the real save")
 	if SaveSystem.list_slots().size() != 1:
 		failures.append("expected exactly one test save, found %d" % SaveSystem.list_slots().size())
 	for entry in SaveSystem.list_slots():
@@ -357,6 +396,17 @@ func _run_smoke_test() -> void:
 	await get_tree().process_frame
 	if is_instance_valid(page) or not pause_menu.is_showing_buttons() or Game.state != Game.State.PAUSED:
 		failures.append("closing the settings overlay didn't return to the pause menu")
+	var dialog := pause_menu.ask_to_leave(PauseMenu.Destination.MAIN_MENU)
+	await get_tree().process_frame
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.physical_keycode = KEY_ESCAPE
+	escape.pressed = true
+	Input.parse_input_event(escape)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(dialog) or Game.state != Game.State.PAUSED:
+		failures.append("Esc in the save question didn't just go back to the pause menu")
 	Game.toggle_pause()
 	await get_tree().process_frame
 	if get_tree().paused or pause_menu.is_open() or Game.state != Game.State.IN_GAME:

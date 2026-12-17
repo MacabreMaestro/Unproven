@@ -14,7 +14,7 @@ const TAB_INFO := {
 	"General": "Diagnostics and general options.",
 	"Audio": "Volume of each part of the game's sound.",
 	"Graphics": "Display mode and rendering quality.",
-	"Controls": "Current key bindings.",
+	"Controls": "Every key and mouse button the game uses. Open a group, then click a box to change it. Each control can have up to three.",
 	"Gameplay": "Camera, controls feel and how hard the storms hit.",
 	"Accessibility": "Colours and interface size.",
 }
@@ -104,8 +104,11 @@ func _build_general(page: VBoxContainer) -> void:
 	var minutes: Array = []
 	minutes.assign(Settings.AUTOSAVE_CHOICES)
 	_add_choice(page, "Autosave", "gameplay", "autosave_minutes", minutes,
-		minutes.map(func(m: int) -> String: return "After storms only" if m == 0 else "Every %d minutes" % m),
-		"How often a world saves itself while you play. It always saves after a storm, and when you close the window.")
+		minutes.map(func(m: int) -> String: return "Not on a timer" if m == 0 else "Every %d minutes" % m),
+		"How often the game makes an autosave while you play. It also makes one after a storm and after every %d blocks you place or remove. Autosaves never replace your own save; find them on the Load page." % AutosavePolicy.BLOCK_CHANGES)
+	_add_slider(page, "Autosaves to keep", "gameplay", "autosave_keep",
+		"How many autosaves each world keeps. The oldest is deleted when there are more.", 1.0, float(Settings.MAX_AUTOSAVES), 1.0,
+		func(v: float) -> String: return "%d" % roundi(v))
 	_add_toggle(page, "Pause in background", "gameplay", "pause_on_focus_loss",
 		"Pauses the game when you switch to another window.")
 
@@ -139,29 +142,25 @@ func _build_graphics(page: VBoxContainer) -> void:
 
 
 func _build_controls(page: VBoxContainer) -> void:
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override(&"h_separation", 48)
-	grid.add_theme_constant_override(&"v_separation", 8)
-	page.add_child(grid)
-	for action: StringName in InputMap.get_actions():
-		if str(action).begins_with("ui_"):
-			continue
-		var events := InputMap.action_get_events(action)
-		if events.is_empty():
-			continue
-		var name_label := Label.new()
-		name_label.text = str(action).capitalize()
-		grid.add_child(name_label)
-		var key_label := Label.new()
-		key_label.theme_type_variation = &"Body"
-		key_label.text = ", ".join(events.map(func(e: InputEvent) -> String:
-			return e.as_text().trim_suffix(" (Physical)").trim_suffix(" - Physical")))
-		grid.add_child(key_label)
-	var note := Label.new()
-	note.theme_type_variation = &"Caption"
-	note.text = "Rebinding comes in a later update."
-	page.add_child(note)
+	var bindings_of := func(action: StringName) -> Array: return _value("controls", action)
+	for group: String in InputActions.GROUPS:
+		var info: Dictionary = InputActions.GROUPS[group]
+		var section := UiCollapsible.create(info.title)
+		page.add_child(section)
+		if info.has("note"):
+			var note := Label.new()
+			note.theme_type_variation = &"Caption"
+			note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			note.text = info.note
+			section.body.add_child(note)
+		for action: StringName in info.actions:
+			var boxes := UiKeyBindings.new(action, bindings_of)
+			var label := InputActions.label_of(action)
+			_add_row(section.body, label, boxes, _fixed_info(label,
+				"Click an empty box to add a key, a combination such as Ctrl+Shift+Z, or a mouse button. Click a filled box twice to replace it.\n\nFn combinations work if your keyboard turns them into a key the game can see; most don't report Fn itself."))
+			boxes.changed.connect(func(bindings: Array) -> void: _stage("controls", action, bindings))
+			_displays[_key("controls", action)] = boxes.show_bindings
+			boxes.show_bindings(_value("controls", action))
 
 
 func _build_gameplay(page: VBoxContainer) -> void:
@@ -243,7 +242,7 @@ func _apply_draft() -> void:
 func _load_defaults() -> void:
 	for k: String in _displays:
 		var parts := k.split("/")
-		var value: Variant = Settings.DEFAULTS[parts[0]][parts[1]]
+		var value: Variant = Settings.default_value(parts[0], parts[1])
 		(_displays[k] as Callable).call(value)
 		_stage(parts[0], parts[1], value)
 	_notice = "Recommended defaults loaded. Press Apply to keep them." if is_dirty() else "Already using the recommended defaults."

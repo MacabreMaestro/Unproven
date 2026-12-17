@@ -131,6 +131,6 @@ func _finish_smoke_test() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed(&"pause"):
+	if InputActions.is_escape(event):
 		get_viewport().set_input_as_handled()
 		Game.goto_main_menu()

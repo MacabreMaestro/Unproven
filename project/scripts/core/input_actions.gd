@@ -1,55 +1,281 @@
 class_name InputActions
 extends RefCounted
-## Default input actions, registered at runtime (from the Settings autoload) so they can be
-## rebound and saved later. An action already defined in Project Settings → Input Map is
-## left untouched.
+## Every control in the game: what it's called, its default bindings and where it applies.
+## Settings registers them as input actions at startup, stores what the player changes
+## ("controls" section) and Settings → Controls lists them, so no key is ever hidden.
+##
+## Add a control: one line in GROUPS. It can then be rebound and is saved automatically. Read it
+## with InputActions.triggered() for one-off presses, Input.is_action_pressed() for held keys.
+##
+## A binding is text, so it can be saved: "ctrl+shift+key:90", "mouse:2", or "" for an empty box.
+## Keys are physical positions: the WASD cluster stays in place on every keyboard layout.
+## Esc is fixed: it always goes back or opens the pause menu, and can't be bound.
 
-const KEYS := {
-	&"pause": [KEY_ESCAPE],
-	&"toggle_debug_overlay": [KEY_F3],
-	&"move_forward": [KEY_W],
-	&"move_back": [KEY_S],
-	&"move_left": [KEY_A],
-	&"move_right": [KEY_D],
-	&"jump": [KEY_SPACE],
-	&"sprint": [KEY_SHIFT],
-	&"build_toggle_mode": [KEY_B],
-	&"build_rotate": [KEY_R],
-	&"build_undo": [KEY_MASK_CTRL | KEY_Z],
-	&"hotbar_1": [KEY_1],
-	&"hotbar_2": [KEY_2],
-	&"hotbar_3": [KEY_3],
-	&"hotbar_4": [KEY_4],
-	&"quick_save": [KEY_F5],
-	&"toggle_controls_hint": [KEY_F1],
+const SLOTS := 3   # bindings per control
+
+## Group id -> title, note (optional, shown under it) and controls: id -> [label, bindings...]
+const GROUPS := {
+	"general": {"title": "General", "note": "Esc always works as Pause / Back, and menus use Tab, Enter and the arrow keys. Those can't be changed.", "actions": {
+		&"pause": ["Pause", "key:P"],
+		&"quick_save": ["Quick save", "key:F5"],
+		&"photo_mode": ["Photo mode", "key:X"],
+		&"toggle_controls_hint": ["Show / hide controls help", "key:F1"],
+		&"toggle_debug_overlay": ["Show / hide debug overlay", "key:F3"],
+	}},
+	"editing": {"title": "Undo and redo", "note": "Used for building and in the map editor.", "actions": {
+		&"undo": ["Undo", "ctrl+key:Z"],
+		&"redo": ["Redo", "ctrl+key:Y", "ctrl+shift+key:Z"],
+	}},
+	"movement": {"title": "Movement", "actions": {
+		&"move_forward": ["Forward", "key:W"],
+		&"move_back": ["Back", "key:S"],
+		&"move_left": ["Left", "key:A"],
+		&"move_right": ["Right", "key:D"],
+		&"jump": ["Jump / swim up", "key:Space"],
+		&"sprint": ["Sprint", "key:Shift"],
+	}},
+	"camera": {"title": "Camera", "note": "While build mode is on, the right mouse button removes blocks, so use the second binding to zoom.", "actions": {
+		&"zoom": ["Zoom (hold)", "mouse:2", "key:Z"],
+	}},
+	"building": {"title": "Building", "actions": {
+		&"build_toggle_mode": ["Build mode on / off", "key:B"],
+		&"build_place": ["Place block (hold to repeat)", "mouse:1"],
+		&"build_remove": ["Remove block (hold to repeat)", "mouse:2"],
+		&"build_pick": ["Pick the block you look at", "mouse:3"],
+		&"build_rotate": ["Rotate", "key:R"],
+		&"hotbar_next": ["Next block type", "mouse:5"],
+		&"hotbar_previous": ["Previous block type", "mouse:4"],
+		&"hotbar_1": ["Block type 1", "key:1"],
+		&"hotbar_2": ["Block type 2", "key:2"],
+		&"hotbar_3": ["Block type 3", "key:3"],
+		&"hotbar_4": ["Block type 4", "key:4"],
+	}},
+	"photo": {"title": "Photo mode and flying", "note": "Hold both speed controls to fly extremely fast.", "actions": {
+		&"fly_forward": ["Fly forward", "key:W"],
+		&"fly_back": ["Fly back", "key:S"],
+		&"fly_left": ["Fly left", "key:A"],
+		&"fly_right": ["Fly right", "key:D"],
+		&"fly_up": ["Fly up", "key:E"],
+		&"fly_down": ["Fly down", "key:Q"],
+		&"fly_fast": ["Fly faster (hold)", "key:Shift"],
+		&"fly_faster": ["Fly much faster (hold)", "key:Ctrl"],
+		&"photo_look": ["Look around while the panel is open (hold)", "mouse:1"],
+		&"photo_panel": ["Show / hide the photo panel", "key:H"],
+		&"photo_capture": ["Take a picture", "key:F12"],
+	}},
+	"map_editor": {"title": "Map editor", "actions": {
+		&"map_paint": ["Paint / set starting location", "mouse:1"],
+		&"map_pan": ["Move the map (hold)", "mouse:2", "mouse:3"],
+		&"map_zoom_in": ["Zoom in", "mouse:4"],
+		&"map_zoom_out": ["Zoom out", "mouse:5"],
+		&"brush_smaller": ["Smaller brush", "key:BracketLeft"],
+		&"brush_larger": ["Larger brush", "key:BracketRight"],
+	}},
+	"vehicles": {"title": "Vehicles", "note": "Vehicles come in a later update.", "actions": {}},
 }
 
-const MOUSE_BUTTONS := {
-	&"build_place": [MOUSE_BUTTON_LEFT],
-	&"build_cancel": [MOUSE_BUTTON_RIGHT],
-	&"build_pick": [MOUSE_BUTTON_MIDDLE],
-}
+## Groups that are in use at the same time. "general" and "editing" apply everywhere.
+const _EVERYWHERE: Array[String] = ["general", "editing"]
+const _TOGETHER: Array[Array] = [["movement", "camera", "building"], ["photo", "camera"]]
+## Pairs that may share a binding: one of them always gives way to the other.
+const _SHARED: Array[Array] = [[&"zoom", &"build_remove"]]
+
+const _MODIFIERS: Array[String] = ["ctrl", "shift", "alt", "meta"]
+const _MODIFIER_KEYS: Array[int] = [KEY_CTRL, KEY_SHIFT, KEY_ALT, KEY_META]
+const _MOUSE_NAMES: Array[String] = ["", "Left mouse", "Right mouse", "Middle mouse", "Wheel up", "Wheel down",
+	"Wheel left", "Wheel right", "Mouse 4", "Mouse 5"]
 
 
-static func register_defaults() -> void:
-	for action: StringName in KEYS:
-		if _create(action):
-			for code: int in KEYS[action]:
-				var ev := InputEventKey.new()
-				ev.physical_keycode = (code & KEY_CODE_MASK) as Key
-				ev.ctrl_pressed = (code & KEY_MASK_CTRL) != 0
-				InputMap.action_add_event(action, ev)
-	for action: StringName in MOUSE_BUTTONS:
-		if _create(action):
-			for button: int in MOUSE_BUTTONS[action]:
-				var ev := InputEventMouseButton.new()
-				ev.button_index = button as MouseButton
-				InputMap.action_add_event(action, ev)
+static func action_ids() -> Array[StringName]:
+	var out: Array[StringName] = []
+	for group: String in GROUPS:
+		out.append_array(GROUPS[group].actions.keys())
+	return out
 
 
-## Returns true if the action was newly created (so defaults should be added).
-static func _create(action: StringName) -> bool:
-	if InputMap.has_action(action):
+static func group_of(action: StringName) -> String:
+	for group: String in GROUPS:
+		if GROUPS[group].actions.has(action):
+			return group
+	return ""
+
+
+static func label_of(action: StringName) -> String:
+	var group := group_of(action)
+	return "" if group.is_empty() else str(GROUPS[group].actions[action][0])
+
+
+## SLOTS bindings, empty boxes included.
+static func defaults_for(action: StringName) -> Array:
+	var entry: Array = GROUPS[group_of(action)].actions[action]
+	var out: Array = []
+	for i in SLOTS:
+		out.append(_normalized(entry[i + 1]) if i + 1 < entry.size() else "")
+	return out
+
+
+## Makes `bindings` (text) the action's input events. Unreadable ones are skipped.
+static func apply(action: StringName, bindings: Array) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	InputMap.action_erase_events(action)
+	for binding: Variant in bindings:
+		var event := to_event(str(binding))
+		if event:
+			InputMap.action_add_event(action, event)
+
+
+# ------------------------------------------------------------------ reading input
+
+## True if `event` presses this action. When several bindings fit, only the one with the most
+## modifiers counts: Ctrl+Shift+Z redoes without also undoing, yet holding Shift to sprint
+## doesn't block the number keys.
+static func triggered(event: InputEvent, action: StringName, allow_echo := false) -> bool:
+	if not event.is_action_pressed(action, allow_echo):
 		return false
-	InputMap.add_action(action)
+	var own := _modifiers_matched(event, action)
+	for other in action_ids():
+		if other != action and _overlap(group_of(action), group_of(other)) and _modifiers_matched(event, other) > own:
+			return false
 	return true
+
+
+static func is_escape(event: InputEvent) -> bool:
+	return event.is_action_pressed(&"ui_cancel")
+
+
+## Most modifiers among the action's bindings that fit the event, or -1 if none does.
+static func _modifiers_matched(event: InputEvent, action: StringName) -> int:
+	var best := -1
+	for bound in InputMap.action_get_events(action):
+		if event.is_match(bound, false) and _has_modifiers(event, bound):
+			best = maxi(best, _modifier_count(bound))
+	return best
+
+
+static func _has_modifiers(event: InputEvent, bound: InputEvent) -> bool:
+	var e := event as InputEventWithModifiers
+	var b := bound as InputEventWithModifiers
+	return e != null and b != null and (e.get_modifiers_mask() & b.get_modifiers_mask()) == b.get_modifiers_mask()
+
+
+static func _modifier_count(event: InputEvent) -> int:
+	var e := event as InputEventWithModifiers
+	return int(e.ctrl_pressed) + int(e.shift_pressed) + int(e.alt_pressed) + int(e.meta_pressed)
+
+
+# ------------------------------------------------------------------ bindings as text
+
+static func to_event(binding: String) -> InputEvent:
+	var parts := binding.split("+")
+	var last := parts[parts.size() - 1]
+	var event: InputEventWithModifiers
+	if last.begins_with("key:"):
+		var key := InputEventKey.new()
+		key.physical_keycode = _key_code(last.trim_prefix("key:"))
+		if key.physical_keycode == KEY_NONE:
+			return null
+		event = key
+	elif last.begins_with("mouse:"):
+		var button := InputEventMouseButton.new()
+		button.button_index = last.trim_prefix("mouse:").to_int() as MouseButton
+		if button.button_index <= 0:
+			return null
+		event = button
+	else:
+		return null
+	event.ctrl_pressed = parts.has("ctrl")
+	event.shift_pressed = parts.has("shift")
+	event.alt_pressed = parts.has("alt")
+	event.meta_pressed = parts.has("meta")
+	return event
+
+
+## The binding for a pressed key or mouse button, or "" if the event can't be bound.
+static func from_event(event: InputEvent) -> String:
+	var code := ""
+	var held := event as InputEventWithModifiers
+	if event is InputEventKey:
+		var physical: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		if physical in [KEY_NONE, KEY_ESCAPE]:
+			return ""
+		code = "key:%d" % physical
+		if physical in _MODIFIER_KEYS:
+			return code   # a modifier by itself
+	elif event is InputEventMouseButton:
+		code = "mouse:%d" % event.button_index
+	else:
+		return ""
+	var pressed := [held.ctrl_pressed, held.shift_pressed, held.alt_pressed, held.meta_pressed]
+	var out := ""
+	for i in _MODIFIERS.size():
+		if pressed[i]:
+			out += _MODIFIERS[i] + "+"
+	return out + code
+
+
+static func is_modifier_key(event: InputEvent) -> bool:
+	return event is InputEventKey and (event.physical_keycode in _MODIFIER_KEYS or event.keycode in _MODIFIER_KEYS)
+
+
+## How a binding reads on screen, e.g. "Ctrl+Shift+Z".
+static func binding_text(binding: String) -> String:
+	var event := to_event(binding)
+	if event == null:
+		return ""
+	var out := ""
+	for modifier in _MODIFIERS:
+		if binding.split("+").has(modifier):
+			out += ("Win" if modifier == "meta" else modifier.capitalize()) + "+"
+	if event is InputEventMouseButton:
+		var index := int(event.button_index)
+		return out + (_MOUSE_NAMES[index] if index < _MOUSE_NAMES.size() else "Mouse %d" % index)
+	var code: Key = (event as InputEventKey).physical_keycode
+	if DisplayServer.get_name() != "headless":   # what is printed on this keyboard
+		var label := DisplayServer.keyboard_get_label_from_physical(code)
+		if label != KEY_NONE:
+			code = label
+	return out + {KEY_BRACKETLEFT: "[", KEY_BRACKETRIGHT: "]"}.get(code, OS.get_keycode_string(code))
+
+
+## The action's first binding (or all of them) as text, for hints. "Unbound" if it has none.
+static func text(action: StringName, all := false) -> String:
+	var names: PackedStringArray = []
+	for event in InputMap.action_get_events(action):
+		names.append(binding_text(from_event(event)))
+	if names.is_empty():
+		return "Unbound"
+	return " / ".join(names) if all else names[0]
+
+
+## Other actions that would react to the same binding at the same time.
+## `bindings_of` gives an action's current bindings: Callable(StringName) -> Array.
+static func conflicts(action: StringName, binding: String, bindings_of: Callable) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for other in action_ids():
+		if other == action or not _overlap(group_of(action), group_of(other)):
+			continue
+		if [action, other] in _SHARED or [other, action] in _SHARED:
+			continue
+		if binding in bindings_of.call(other):
+			out.append(other)
+	return out
+
+
+static func _overlap(a: String, b: String) -> bool:
+	if a == b or a in _EVERYWHERE or b in _EVERYWHERE:
+		return true
+	for together in _TOGETHER:
+		if a in together and b in together:
+			return true
+	return false
+
+
+## "key:Z" (readable, for the table above) -> "key:90" (as saved).
+static func _normalized(binding: String) -> String:
+	var event := to_event(binding)
+	return from_event(event) if event else ""
+
+
+static func _key_code(name: String) -> Key:
+	return name.to_int() as Key if name.is_valid_int() and name.length() > 1 else OS.find_keycode_from_string(name)

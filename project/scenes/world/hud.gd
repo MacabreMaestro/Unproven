@@ -14,6 +14,7 @@ var _survived_label: Label
 var _slots: Array[PanelContainer] = []
 var _block_info: Label
 var _hint: PanelContainer
+var _hint_label: Label
 var _toast: Label
 var _toast_tween: Tween
 var _crosshair: Control
@@ -30,7 +31,9 @@ func _ready() -> void:
 	UI.palette_changed.connect(func(_p: UiPalette) -> void: _refresh_hotbar())
 	Settings.changed.connect(func(section: String, key: String, value: Variant) -> void:
 		if section == "interface" and key == "show_controls_hint":
-			_hint.visible = bool(value))
+			_hint.visible = bool(value)
+		elif section == "controls":
+			_refresh_hint())
 
 
 func bind(storm: Storm, build: BuildTool, blocks: BlockStore) -> void:
@@ -181,18 +184,27 @@ func _build_hint() -> void:
 	_hint.theme_type_variation = &"TextBlock"
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_anchor(_hint, Vector2(0, 0), Rect2(28, 28, 0, 0), Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_END)
-	var label := Label.new()
-	label.theme_type_variation = &"Caption"
-	_hint.add_child(label)
-	label.text = "\n".join([
-		"WASD: Move  ·  Space: Jump  ·  Shift: Sprint",
-		"LMB: Place  ·  RMB: Remove  (hold to repeat)  ·  Ctrl+Z: Undo",
-		"1-4 / Wheel: Choose block  ·  MMB: Pick the block you look at",
-		"R: Rotate  ·  B: Build mode  ·  F5: Save  ·  Esc: Pause",
-		"F1: Show or hide this help",
-	])
+	_hint_label = Label.new()
+	_hint_label.theme_type_variation = &"Caption"
+	_hint.add_child(_hint_label)
+	_refresh_hint()
 	_hint.visible = bool(Settings.get_value("interface", "show_controls_hint"))
 	add_child(_hint)
+
+
+## The controls as they are bound right now.
+func _refresh_hint() -> void:
+	var key := InputActions.text
+	var move: Array = [&"move_forward", &"move_left", &"move_back", &"move_right"].map(
+		func(a: StringName) -> String: return InputActions.text(a))
+	_hint_label.text = "\n".join([
+		"%s: Move  ·  %s: Jump  ·  %s: Sprint  ·  %s: Zoom" % [" ".join(move), key.call(&"jump"), key.call(&"sprint"), InputActions.text(&"zoom", true)],
+		"%s: Place  ·  %s: Remove  (hold to repeat)" % [key.call(&"build_place"), key.call(&"build_remove")],
+		"%s: Undo  ·  %s: Redo  ·  %s: Rotate  ·  %s: Build mode" % [key.call(&"undo"), key.call(&"redo"), key.call(&"build_rotate"), key.call(&"build_toggle_mode")],
+		"%s - %s: Choose block  ·  %s: Pick the block you look at" % [key.call(&"hotbar_1"), key.call(&"hotbar_4"), key.call(&"build_pick")],
+		"%s: Photo mode  ·  %s: Save  ·  Esc / %s: Pause" % [key.call(&"photo_mode"), key.call(&"quick_save"), key.call(&"pause")],
+		"%s: Show or hide this help" % key.call(&"toggle_controls_hint"),
+	])
 
 
 func _build_toast() -> void:
