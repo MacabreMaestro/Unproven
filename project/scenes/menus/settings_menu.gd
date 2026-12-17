@@ -134,6 +134,12 @@ func _build_graphics(page: VBoxContainer) -> void:
 	_add_choice(page, "Frame rate limit", "display", "max_fps", fps_values,
 		fps_values.map(func(v: int) -> String: return "Unlimited" if v == 0 else "%d FPS" % v),
 		"Caps how many frames are drawn per second. Lower limits save power and heat.")
+	_add_slider(page, "View distance", "graphics", "view_distance",
+		"How far you see the ground, buildings, vehicles and players. Mountains still show beyond it when they rise above the horizon. Far is great for flying, but needs a strong graphics card.",
+		2.0, 100.0, 1.0, func(v: float) -> String: return "%d km" % roundi(v))
+	_add_slider(page, "Object distance", "graphics", "object_distance",
+		"How far you see small things: Grass, stones and shrubs, and later doors and people. Zooming in shows them further away.",
+		100.0, 2000.0, 50.0, func(v: float) -> String: return "%d m" % roundi(v))
 	var tiers: Array = []
 	tiers.assign(Settings.QUALITY_TIERS)
 	_add_choice(page, "Graphics quality", "graphics", "quality", tiers,

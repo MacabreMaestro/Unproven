@@ -10,9 +10,23 @@ extends Node3D
 ##   high    + SSIL, screen-space reflections, volumetric fog + light shafts, 4 cascades
 ##   ultra   + SDFGI global illumination, longest shadow distance, menu auto exposure (default)
 ## Refraction lives in materials: see MaterialLibrary (water, glass).
-## Weather: set_storm_level(0..1) darkens sky and sun and thickens fog; flash() = lightning.
+## Outdoors, set_time_of_day(0..1) moves the sun and moon and colours the sky, the haze and the
+## light; set_storm_level(0..1) darkens them. Distance haze itself is WorldView's job.
+## flash() = lightning.
 
 enum Preset { MENU, LOADING, OUTDOOR }
+
+const SKY_SHADER := preload("res://assets/shaders/sky.gdshader")
+const SUN_PATH_TILT := deg_to_rad(28.0)   # the sun passes this far from straight up at noon
+
+## Outdoor colours by the sun's height (sine of its angle above the horizon): sky, light, ambient.
+const _SKY_KEYS: Array[Dictionary] = [
+	{"at": -0.22, "zenith": Color(0.07, 0.1, 0.2), "horizon": Color(0.16, 0.21, 0.33), "glow": Color(0, 0, 0), "cloud": Color(0.17, 0.21, 0.31), "ambient": 1.6},
+	{"at": -0.06, "zenith": Color(0.1, 0.15, 0.33), "horizon": Color(0.42, 0.34, 0.42), "glow": Color(0.5, 0.2, 0.12), "cloud": Color(0.34, 0.28, 0.36), "ambient": 0.85},
+	{"at": 0.06, "zenith": Color(0.2, 0.32, 0.58), "horizon": Color(0.82, 0.6, 0.47), "glow": Color(0.85, 0.42, 0.16), "cloud": Color(0.9, 0.66, 0.55), "ambient": 0.8},
+	{"at": 0.3, "zenith": Color(0.2, 0.38, 0.68), "horizon": Color(0.7, 0.77, 0.83), "glow": Color(0.36, 0.3, 0.2), "cloud": Color(0.95, 0.94, 0.92), "ambient": 0.75},
+	{"at": 1.0, "zenith": Color(0.16, 0.35, 0.68), "horizon": Color(0.64, 0.75, 0.85), "glow": Color(0.25, 0.24, 0.2), "cloud": Color(0.97, 0.98, 1.0), "ambient": 0.75},
+]
 
 @export var preset: Preset = Preset.OUTDOOR
 @export var sun_rotation_degrees := Vector3(-50.0, 32.0, 0.0)
@@ -32,7 +46,22 @@ var fill: DirectionalLight3D
 ## 0 = clear, 1 = full storm (set by the Storm system via set_storm_level).
 var storm_level := 0.0
 
-var _sky_material: ProceduralSkyMaterial
+## 0 = midnight, 0.5 = noon. Set with set_time_of_day().
+var time_of_day := 0.5
+## Share of the sky covered by clouds in clear weather.
+var cloudiness := 0.35
+## Linear colours of the sky right now; WorldView hands them to the haze.
+var horizon_color := Vector3.ONE
+var zenith_color := Vector3.ONE
+var sun_glow := Vector3.ZERO
+
+var _sky_material: ProceduralSkyMaterial   # menu
+var _outdoor_sky: ShaderMaterial           # outdoors
+var _light_energy := 1.0                   # of the sun or moon before the storm dims it
+var _ambient := 0.75
+var _cloud_time := 0.0
+var _exposure := 1.0
+var _sky_age := 0.0
 var _lightning_light: DirectionalLight3D
 var _flash_tween: Tween
 var _rng := RandomNumberGenerator.new()
@@ -85,6 +114,28 @@ func _build() -> void:
 		environment.background_mode = Environment.BG_COLOR
 		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		environment.ambient_light_energy = 0.45
+	elif preset == Preset.OUTDOOR:
+		_outdoor_sky = ShaderMaterial.new()
+		_outdoor_sky.shader = SKY_SHADER
+		_outdoor_sky.set_shader_parameter(&"cloud_noise", MaterialLibrary.noise_texture(0.008))
+		var sky := Sky.new()
+		sky.sky_material = _outdoor_sky
+		sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+		environment.background_mode = Environment.BG_SKY
+		environment.sky = sky
+		environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		# Objects without a shader of their own fade like the ground does (see WorldView).
+		environment.fog_enabled = true
+		environment.fog_mode = Environment.FOG_MODE_DEPTH
+		environment.fog_density = 1.0
+		environment.fog_depth_begin = 7000.0
+		environment.fog_depth_end = 10000.0
+		environment.fog_sky_affect = 0.0
+		environment.volumetric_fog_density = 0.0015
+		environment.volumetric_fog_anisotropy = 0.45
+		environment.volumetric_fog_length = 80.0
+		environment.volumetric_fog_gi_inject = 0.6
+		environment.volumetric_fog_sky_affect = 0.0
 	else:
 		_sky_material = ProceduralSkyMaterial.new()
 		_sky_material.sun_angle_max = 25.0
@@ -98,8 +149,8 @@ func _build() -> void:
 		environment.fog_enabled = true
 		environment.fog_aerial_perspective = 0.2
 		environment.fog_sky_affect = 0.55
-		environment.fog_density = 0.014 if preset == Preset.MENU else 0.0007   # world: haze toward the ~2.5 km horizon
-		environment.volumetric_fog_density = 0.012 if preset == Preset.MENU else 0.003
+		environment.fog_density = 0.014
+		environment.volumetric_fog_density = 0.012
 		environment.volumetric_fog_anisotropy = 0.45
 		environment.volumetric_fog_length = 80.0
 		environment.volumetric_fog_gi_inject = 0.6
@@ -152,21 +203,16 @@ func _apply_palette(p: UiPalette) -> void:
 		environment.ambient_light_color = bg.lightened(0.45)
 		return
 	if preset == Preset.OUTDOOR:
-		# Natural daylight; the palette only nudges the haze so schemes still feel distinct.
-		_sky_material.sky_top_color = Color(0.22, 0.4, 0.68)
-		_sky_material.sky_horizon_color = Color(0.66, 0.74, 0.82).lerp(p.accent, 0.06)
-		_sky_material.ground_horizon_color = Color(0.5, 0.52, 0.5)
-		_sky_material.ground_bottom_color = Color(0.16, 0.16, 0.15)
-		environment.fog_light_color = Color(0.62, 0.7, 0.8)
-		environment.volumetric_fog_albedo = Color(0.85, 0.88, 0.92)
-	else:
-		# Menu: moody sky derived from the palette background (darker zenith, hazy horizon).
-		_sky_material.sky_top_color = bg.darkened(0.45)
-		_sky_material.sky_horizon_color = bg.lightened(0.18)
-		_sky_material.ground_horizon_color = bg.lightened(0.1)
-		_sky_material.ground_bottom_color = bg.darkened(0.7)
-		environment.fog_light_color = bg.lightened(0.12)
-		environment.volumetric_fog_albedo = bg.lightened(0.55)
+		fill.light_energy = 0.0   # the sky lights the shade
+		_apply_storm()
+		return
+	# Menu: moody sky derived from the palette background (darker zenith, hazy horizon).
+	_sky_material.sky_top_color = bg.darkened(0.45)
+	_sky_material.sky_horizon_color = bg.lightened(0.18)
+	_sky_material.ground_horizon_color = bg.lightened(0.1)
+	_sky_material.ground_bottom_color = bg.darkened(0.7)
+	environment.fog_light_color = bg.lightened(0.12)
+	environment.volumetric_fog_albedo = bg.lightened(0.55)
 	_base = {
 		"sky_top": _sky_material.sky_top_color,
 		"sky_horizon": _sky_material.sky_horizon_color,
@@ -181,7 +227,39 @@ func _apply_palette(p: UiPalette) -> void:
 	_apply_storm()
 
 
-# ------------------------------------------------------------------ weather
+# ------------------------------------------------------------------ time and weather
+
+## 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset. Cheap enough to call every frame.
+func set_time_of_day(time: float) -> void:
+	time_of_day = fposmod(time, 1.0)
+	var angle := (time_of_day - 0.25) * TAU
+	var toward_sun := Vector3(cos(angle), sin(angle), 0.0).rotated(Vector3.RIGHT, SUN_PATH_TILT)
+	_point_sun(toward_sun)
+
+
+## Direction to the sun from its light's rotation, for scenes that don't have a time of day.
+func _sun_from_rotation() -> Vector3:
+	return Basis.from_euler(sun_rotation_degrees * (PI / 180.0)).z
+
+
+## One shadowed light does both: the sun by day, the moon (opposite) by night. It is dark for a
+## moment in between, so the change doesn't show.
+func _point_sun(toward_sun: Vector3) -> void:
+	var day := toward_sun.y > -0.07
+	var toward_light := toward_sun if day else -toward_sun
+	var up := Vector3.UP if absf(toward_light.y) < 0.99 else Vector3.RIGHT
+	sun.basis = Basis.looking_at(-toward_light, up)
+	var warm := clampf(toward_sun.y / 0.35, 0.0, 1.0)
+	if day:
+		_light_energy = sun_energy * smoothstep(-0.07, 0.14, toward_sun.y)
+		_base["sun_color"] = Color(1.0, 0.62, 0.36).lerp(Color(1.0, 0.97, 0.92), warm)
+	else:
+		_light_energy = sun_energy * 0.22 * smoothstep(0.07, 0.2, -toward_sun.y)
+		_base["sun_color"] = Color(0.62, 0.72, 1.0)
+	_base["toward_sun"] = toward_sun
+	_base["toward_light"] = toward_light
+	_apply_outdoor()
+
 
 func set_storm_level(level: float) -> void:
 	level = clampf(level, 0.0, 1.0)
@@ -192,7 +270,14 @@ func set_storm_level(level: float) -> void:
 
 
 func _apply_storm() -> void:
-	if preset == Preset.LOADING or _base.is_empty():
+	if preset == Preset.LOADING:
+		return
+	if preset == Preset.OUTDOOR:
+		if not _base.has("toward_sun"):
+			_point_sun(_sun_from_rotation())
+		_apply_outdoor()
+		return
+	if _base.is_empty():
 		return
 	var t := storm_level
 	var slate := Color(0.2, 0.23, 0.27)   # heavy storm cloud
@@ -206,6 +291,74 @@ func _apply_storm() -> void:
 	environment.fog_density = float(_base.fog_density) * lerpf(1.0, 6.0, t)
 	environment.volumetric_fog_density = float(_base.volumetric_density) * lerpf(1.0, 4.0, t)
 	environment.ambient_light_energy = float(_base.ambient) * lerpf(1.0, 0.5, t)
+
+
+## Light and sky colours for the sun's height and the storm. The sky's own material follows a few
+## times a second (_process): every change makes Godot redo the reflections.
+func _apply_outdoor() -> void:
+	var height := (_base.toward_sun as Vector3).y
+	var key := 0
+	while key < _SKY_KEYS.size() - 2 and height > float(_SKY_KEYS[key + 1].at):
+		key += 1
+	var a := _SKY_KEYS[key]
+	var b := _SKY_KEYS[key + 1]
+	var t := smoothstep(float(a.at), float(b.at), height)
+	# Storm clouds: grey, and as bright as the daylight they let through.
+	var daylight := smoothstep(-0.2, 0.2, height)
+	var slate := Color(0.03, 0.035, 0.045).lerp(Color(0.3, 0.34, 0.39), daylight)
+	var s := storm_level
+	var horizon := (a.horizon as Color).lerp(b.horizon, t).lerp(slate, s)
+	var zenith := (a.zenith as Color).lerp(b.zenith, t).lerp(slate.darkened(0.45), s)
+	horizon_color = _linear(horizon)
+	zenith_color = _linear(zenith)
+	sun_glow = _linear((a.glow as Color).lerp(b.glow, t)) * (1.0 - s)
+	_base["cloud"] = (a.cloud as Color).lerp(b.cloud, t).lerp(slate.darkened(0.15), s)
+	_base["stars"] = smoothstep(0.02, -0.2, height) * (1.0 - s)
+	_ambient = lerpf(float(a.ambient), float(b.ambient), t)
+
+	sun.light_energy = _light_energy * lerpf(1.0, 0.2, s)
+	sun.visible = sun.light_energy > 0.001
+	sun.light_color = (_base.sun_color as Color).lerp(Color(0.62, 0.68, 0.76), s)
+	environment.ambient_light_energy = _ambient * lerpf(1.0, 0.7, s)
+	environment.fog_light_color = horizon
+	environment.volumetric_fog_albedo = horizon.lerp(Color.WHITE, 0.4)
+	environment.volumetric_fog_density = 0.0015 * lerpf(1.0, 5.0, s)
+	if not is_inside_tree() or _sky_age == 0.0:
+		_update_sky()
+
+
+static func _linear(color: Color) -> Vector3:
+	var c := color.srgb_to_linear()
+	return Vector3(c.r, c.g, c.b)
+
+
+func _update_sky() -> void:
+	_sky_age = 0.001
+	_outdoor_sky.set_shader_parameter(&"horizon_color", horizon_color)
+	_outdoor_sky.set_shader_parameter(&"zenith_color", zenith_color)
+	_outdoor_sky.set_shader_parameter(&"glow", sun_glow)
+	_outdoor_sky.set_shader_parameter(&"sun_direction", _base.toward_sun)
+	_outdoor_sky.set_shader_parameter(&"moon_direction", -(_base.toward_sun as Vector3))
+	var disc := _linear(_base.sun_color) * 14.0 * (1.0 - storm_level)
+	_outdoor_sky.set_shader_parameter(&"disc_color", disc)
+	_outdoor_sky.set_shader_parameter(&"cloud_color", _linear(_base.cloud))
+	_outdoor_sky.set_shader_parameter(&"stars", _base.stars)
+	_outdoor_sky.set_shader_parameter(&"clouds", lerpf(cloudiness, 1.0, storm_level))
+	_outdoor_sky.set_shader_parameter(&"cloud_offset", Vector2(0.0011, 0.0006) * _cloud_time)
+
+
+func _process(delta: float) -> void:
+	if preset != Preset.OUTDOOR:
+		return
+	_cloud_time = fmod(_cloud_time + delta * (1.0 + 5.0 * storm_level), 100000.0)
+	_sky_age += delta
+	if _sky_age > 0.1:
+		_update_sky()
+
+
+## Where the light that casts the shadows comes from (sun or moon).
+func light_direction() -> Vector3:
+	return _base.get("toward_light", Vector3.UP)
 
 
 func apply_quality(quality: String) -> void:
@@ -230,6 +383,8 @@ func apply_quality(quality: String) -> void:
 	camera_attributes.auto_exposure_enabled = tier >= 3 and preset == Preset.MENU
 	camera_attributes.dof_blur_far_enabled = tier >= 2 and preset == Preset.MENU
 
+	sun.shadow_bias = 0.08 if tier <= 1 else 0.03   # coarser shadows need more to stay off flat ground
+	sun.shadow_normal_bias = [4.0, 2.5, 1.2, 1.2][tier]
 	sun.light_angular_distance = 0.0 if tier == 0 else sun_angular_size
 	sun.directional_shadow_mode = (DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if tier == 0
 		else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
@@ -251,19 +406,25 @@ func _ensure_lightning_light() -> void:
 	add_child(_lightning_light)
 
 
+## Brightness of the picture, 1 = normal.
+func set_exposure(value: float) -> void:
+	_exposure = value
+	environment.tonemap_exposure = value
+
+
 ## One lightning strike's light: 1-3 quick flickers of sky light and exposure.
 func flash(strength := 1.0) -> void:
 	_ensure_lightning_light()
 	if _flash_tween and _flash_tween.is_valid():
 		_flash_tween.kill()
-	environment.tonemap_exposure = 1.0
+	environment.tonemap_exposure = _exposure
 	_flash_tween = create_tween()
 	for i in _rng.randi_range(1, 3):
 		var peak := _rng.randf_range(2.5, 5.0) * strength
 		_flash_tween.tween_property(_lightning_light, "light_energy", peak, 0.03)
-		_flash_tween.parallel().tween_property(environment, "tonemap_exposure", 1.0 + 0.25 * strength, 0.03)
+		_flash_tween.parallel().tween_property(environment, "tonemap_exposure", _exposure * (1.0 + 0.25 * strength), 0.03)
 		_flash_tween.tween_property(_lightning_light, "light_energy", 0.0, _rng.randf_range(0.08, 0.18))
-		_flash_tween.parallel().tween_property(environment, "tonemap_exposure", 1.0, 0.15)
+		_flash_tween.parallel().tween_property(environment, "tonemap_exposure", _exposure, 0.15)
 		_flash_tween.tween_interval(_rng.randf_range(0.04, 0.12))
 
 

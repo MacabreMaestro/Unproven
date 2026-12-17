@@ -1,10 +1,8 @@
 #include <doctest/doctest.h>
 
-#include "core/worldgen/local_terrain.h"
 #include "core/worldgen/map_painter.h"
 #include "core/worldgen/noise.h"
 #include "core/worldgen/relief.h"
-#include "core/worldgen/terrain_mesh.h"
 #include "core/worldgen/world_map.h"
 
 #include <algorithm>
@@ -291,55 +289,4 @@ TEST_CASE("world map: full-size generation is fast enough for the menu") {
 	}
 	const double frame = std::chrono::duration<double>(std::chrono::steady_clock::now() - paint_start).count() / 10.0;
 	MESSAGE("painting, per update: " << frame * 1000.0 << " ms");
-}
-
-TEST_CASE("local terrain follows the map and meets its surroundings without a seam") {
-	const WorldMap map = small_map(11);
-	LocalTerrainSettings s;
-	s.seed = 11;
-	REQUIRE(map.find_spawn(0.0f, 0.0f, s.center_x_km, s.center_y_km));
-	s.sample_count = 64;
-	const Heightmap near = generate_local_terrain(map, s);
-	CHECK(near.heights() == generate_local_terrain(map, s).heights());
-	// Centre ~ map elevation (plus a little relief); spawn is on land.
-	CHECK(near.sample(0.0f, 0.0f) == doctest::Approx(map.elevation_m(s.center_x_km, s.center_y_km)).epsilon(0.02));
-	CHECK(near.sample(0.0f, 0.0f) > 0.0f);
-	// The edge is exactly the map height (no relief).
-	const float edge = near.origin();
-	CHECK(near.at(0, 10) == doctest::Approx(map.elevation_m(s.center_x_km + edge * 0.001f,
-										 s.center_y_km + (near.origin() + 10.0f) * 0.001f)));
-	// Surroundings: cells of 31.5 m put a vertex exactly on the playable edge (63 * 0.5 m).
-	const Heightmap far = generate_surroundings(map, s, 33, 31.5f);
-	CHECK(far.at(16, 16) < local_height(map, s, 0.0f, 0.0f) - 3.0f);              // centre: hidden below
-	CHECK(far.at(15, 16) == doctest::Approx(near.sample(-31.5f, 0.0f)).epsilon(0.001)); // edge: identical
-	CHECK(far.at(14, 16) == doctest::Approx(local_height(map, s, -63.0f, 0.0f)));    // outside: true height
-}
-
-TEST_CASE("terrain mesh matches the heightmap") {
-	const WorldMap map = small_map(21);
-	LocalTerrainSettings s;
-	REQUIRE(map.find_spawn(0.0f, 0.0f, s.center_x_km, s.center_y_km));
-	s.sample_count = 32;
-	const Heightmap terrain = generate_local_terrain(map, s);
-	const TerrainMesh mesh = build_terrain_mesh(terrain, 0.0f);
-	CHECK(mesh.vertex_count() == 32u * 32u);
-	CHECK(mesh.normals.size() == mesh.positions.size());
-	CHECK(mesh.weights.size() == mesh.vertex_count() * 4);
-	CHECK(mesh.indices.size() == std::size_t(31 * 31 * 6));
-	// Vertex (x=5, z=9) is at the heightmap sample.
-	const std::size_t v = 9 * 32 + 5;
-	CHECK(mesh.positions[v * 3 + 1] == terrain.at(5, 9));
-	CHECK(mesh.positions[v * 3 + 0] == doctest::Approx(terrain.origin() + 5.0f));
-	// Normals are unit length and point up-ish; weights sum to 1.
-	for (std::size_t i = 0; i < mesh.vertex_count(); ++i) {
-		const float nx = mesh.normals[i * 3], ny = mesh.normals[i * 3 + 1], nz = mesh.normals[i * 3 + 2];
-		CHECK(std::sqrt(nx * nx + ny * ny + nz * nz) == doctest::Approx(1.0f).epsilon(0.001));
-		CHECK(ny > 0.0f);
-		const float sum = mesh.weights[i * 4] + mesh.weights[i * 4 + 1] + mesh.weights[i * 4 + 2];
-		CHECK(sum == doctest::Approx(1.0f).epsilon(0.001));
-	}
-	// First triangle is clockwise seen from above (Godot's front face).
-	CHECK(mesh.indices[0] == 0);
-	CHECK(mesh.indices[1] == 1);
-	CHECK(mesh.indices[2] == 32);
 }

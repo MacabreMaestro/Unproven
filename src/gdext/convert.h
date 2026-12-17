@@ -8,14 +8,12 @@
 
 namespace unp::gdext {
 
-inline godot::Vector3 to_godot(JPH::RVec3Arg v) {
-	return godot::Vector3((real_t)v.GetX(), (real_t)v.GetY(), (real_t)v.GetZ());
-}
+// Positions are converted by UnpPhysicsWorld, which knows the scene's origin.
+
 inline godot::Quaternion to_godot(JPH::QuatArg q) {
 	return godot::Quaternion(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
 }
 inline JPH::Vec3 to_jolt_vec3(const godot::Vector3 &v) { return JPH::Vec3(v.x, v.y, v.z); }
-inline JPH::RVec3 to_jolt_rvec3(const godot::Vector3 &v) { return JPH::RVec3(v.x, v.y, v.z); }
 // Normalized; a zero quaternion (Godot's Quaternion() default is identity, but guard anyway) maps to identity.
 inline JPH::Quat to_jolt_quat(const godot::Quaternion &q) {
 	const JPH::Quat j((float)q.x, (float)q.y, (float)q.z, (float)q.w);

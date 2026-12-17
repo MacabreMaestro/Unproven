@@ -19,7 +19,6 @@ const MAX_UNDO := 100
 @export var blocks: BlockStore
 @export var player: Player
 
-var terrain: UnpTerrain
 var selected := 0
 var build_mode := true
 ## Off while something else has the controls (photo mode).
@@ -49,6 +48,7 @@ func _ready() -> void:
 	_ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ghost.visible = false
 	add_child(_ghost)
+	player.building = build_mode
 
 
 func select(index: int) -> void:
@@ -58,6 +58,7 @@ func select(index: int) -> void:
 
 func set_build_mode(enabled: bool) -> void:
 	build_mode = enabled
+	player.building = enabled
 	build_mode_changed.emit(enabled)
 
 
@@ -131,6 +132,13 @@ func _move_step(from: Array[Dictionary], to: Array[Dictionary], verb: String) ->
 func clear_history() -> void:
 	_history.clear()
 	_undone.clear()
+
+
+## The scene's origin moved (WorldView.origin_shifted).
+func shift(offset: Vector3) -> void:
+	for step in _history + _undone:
+		if step.has("transform"):
+			step.transform = (step.transform as Transform3D).translated(offset)
 
 
 func _removal_step(id: int) -> Dictionary:
@@ -219,12 +227,10 @@ func _dominant_axis(v: Vector3) -> Vector3:
 
 
 func _ground_height_under(center: Vector3, rotation: Quaternion) -> float:
-	if terrain == null:
-		return center.y
 	var highest := -INF
 	for corner: Vector3 in [Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, 0.5), Vector3.ZERO]:
 		var p := center + rotation * corner
-		highest = maxf(highest, terrain.get_height(p.x, p.z))
+		highest = maxf(highest, physics_world.get_ground_height(p))
 	return highest
 
 

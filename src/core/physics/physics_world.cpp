@@ -7,7 +7,6 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
-#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 
 #include <algorithm>
 #include <chrono>
@@ -27,6 +26,7 @@ PhysicsWorld::PhysicsWorld(const WorldSettings &settings) :
 }
 
 PhysicsWorld::~PhysicsWorld() {
+	m_ground.reset();
 	JPH::BodyIDVector ids;
 	m_system->GetBodies(ids);
 	JPH::BodyInterface &bi = m_system->GetBodyInterface();
@@ -61,17 +61,56 @@ JPH::BodyID PhysicsWorld::create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Ar
 	return m_system->GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
 }
 
-JPH::BodyID PhysicsWorld::create_height_field(const float *heights, JPH::uint sample_count, float cell_size,
-		JPH::RVec3Arg offset) {
-	JPH::HeightFieldShapeSettings settings(heights, JPH::Vec3::sZero(), JPH::Vec3(cell_size, 1.0f, cell_size), sample_count);
-	settings.mBitsPerSample = 12; // keep collision within millimetres of the render mesh
-	const JPH::ShapeSettings::ShapeResult result = settings.Create();
-	if (result.HasError()) {
-		return JPH::BodyID();
+void PhysicsWorld::set_ground(std::shared_ptr<const GroundSource> ground, bool sea) {
+	m_ground = ground ? std::make_unique<GroundCollision>(*m_system, std::move(ground)) : nullptr;
+	m_sea = sea;
+}
+
+void PhysicsWorld::prepare_bodies(float dt) {
+	m_active.clear();
+	m_system->GetActiveBodies(JPH::EBodyType::RigidBody, m_active);
+	for (const JPH::BodyID &id : m_active) {
+		JPH::BodyLockWrite lock(m_system->GetBodyLockInterface(), id);
+		if (!lock.Succeeded() || !lock.GetBody().IsDynamic()) {
+			continue;
+		}
+		JPH::Body &body = lock.GetBody();
+		const JPH::AABox box = body.GetWorldSpaceBounds();
+		const JPH::RVec3 at = body.GetCenterOfMassPosition();
+		const JPH::Vec3 half = box.GetExtent();
+		const double reach = std::max(half.GetX(), half.GetZ()) + collision_reach(body.GetLinearVelocity().Length());
+		lock.ReleaseLock(); // adding ground tiles locks bodies itself
+		if (m_ground) {
+			m_ground->require(double(at.GetX()), double(at.GetZ()), reach);
+		}
+		if (m_sea && box.mMin.GetY() < 0.0f) {
+			JPH::BodyLockWrite again(m_system->GetBodyLockInterface(), id);
+			if (again.Succeeded()) {
+				JPH::Body &wet = again.GetBody();
+				const float density = 1.0f / (wet.GetMotionProperties()->GetInverseMass() * std::max(wet.GetShape()->GetVolume(), 1e-6f));
+				wet.ApplyBuoyancyImpulse(JPH::RVec3(at.GetX(), 0, at.GetZ()), JPH::Vec3::sAxisY(), 1000.0f / density, 0.5f, 0.05f,
+						JPH::Vec3::sZero(), m_system->GetGravity(), dt);
+			}
+		}
 	}
-	JPH::BodyCreationSettings bcs(result.Get(), offset, JPH::Quat::sIdentity(), JPH::EMotionType::Static, Layers::NON_MOVING);
-	bcs.mFriction = 0.8f;
-	return m_system->GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
+}
+
+// A fast object or a hard push can end up under the surface. It rises out again: quickly from
+// deep down, gently near the top.
+void PhysicsWorld::raise_buried() {
+	JPH::BodyInterface &bodies = m_system->GetBodyInterface();
+	for (const JPH::BodyID &id : m_active) {
+		if (!bodies.IsAdded(id) || bodies.GetMotionType(id) != JPH::EMotionType::Dynamic) {
+			continue;
+		}
+		const JPH::RVec3 at = bodies.GetCenterOfMassPosition(id);
+		const float depth = m_ground->ground().height(double(at.GetX()), double(at.GetZ())) - float(at.GetY());
+		if (depth > 0.05f) {
+			JPH::Vec3 velocity = bodies.GetLinearVelocity(id);
+			velocity.SetY(std::min(1.5f + 6.0f * depth, 60.0f)); // set, not added: it must not shoot out
+			bodies.SetLinearVelocity(id, velocity);
+		}
+	}
 }
 
 bool PhysicsWorld::is_valid(const JPH::BodyID &id) const {
@@ -120,7 +159,7 @@ RayHit PhysicsWorld::cast_ray(JPH::RVec3Arg origin, JPH::Vec3Arg direction, floa
 	return out;
 }
 
-void PhysicsWorld::apply_wind(JPH::Vec3Arg wind_velocity, float ground_height, float drag_scale) {
+void PhysicsWorld::apply_wind(JPH::Vec3Arg wind_velocity, float drag_scale) {
 	const float speed = wind_velocity.Length();
 	if (speed < 1.0e-3f) {
 		return;
@@ -145,7 +184,11 @@ void PhysicsWorld::apply_wind(JPH::Vec3Arg wind_velocity, float ground_height, f
 			}
 			const JPH::AABox bounds = lock.GetBody().GetWorldSpaceBounds();
 			extent = bounds.GetSize();
-			height = float(bounds.GetCenter().GetY()) - ground_height;
+			const JPH::RVec3 at = lock.GetBody().GetCenterOfMassPosition();
+			height = float(at.GetY());
+			if (m_ground) {
+				height -= m_ground->ground().height(double(at.GetX()), double(at.GetZ()));
+			}
 		}
 		const float area = std::fabs(wind_dir.GetX()) * extent.GetY() * extent.GetZ() +
 				std::fabs(wind_dir.GetZ()) * extent.GetY() * extent.GetX() +
@@ -178,7 +221,14 @@ void PhysicsWorld::optimize_broad_phase() { m_system->OptimizeBroadPhase(); }
 
 void PhysicsWorld::step(float dt) {
 	const auto start = std::chrono::steady_clock::now();
+	if (m_ground || m_sea) {
+		prepare_bodies(dt);
+	}
 	m_system->Update(dt, m_settings.collision_steps, m_temp.get(), m_jobs.get());
+	if (m_ground) {
+		raise_buried();
+		m_ground->advance(dt);
+	}
 	m_last_step_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 

@@ -2,7 +2,7 @@
 
 *Build against the coming storm.* A physics-based building game by Nitty Gritty.
 
-Godot 4.6+ front end (developed on 4.8), C++ GDExtension back end with its own Jolt Physics world.
+Godot 4.8 front end, C++ GDExtension back end with its own Jolt Physics world.
 
 | Part | Where |
 |---|---|
@@ -27,25 +27,31 @@ powershell -File tools\regenerate_theme.ps1 # after editing UiPalette / UiThemeB
 In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to launch Godot under the C++ debugger.
 
 ## Playing
-**New Game** opens the New World page: pick a game mode (Default, Creative, Missions, Warfare), the day length (one full day/night cycle, which, while *Link* is ticked, also sets the days per month and the world size: 1 min → 5-day months, 200 km world; 16 min (default) → 15-day months, 400 km world; 24 h → 30-day months, 1,000 km world), the world seed and where to start. Open the (spoiler) map panel to see the world before you create it, and click it to open the map editor. Your settings stay as you left them until you close the game. Every world is a square map of continents and islands surrounded by ocean, with arctic in the north, grassland and hills in the middle and desert in the south. The same seed and settings always give the same map; you start in a 255 m playable area at your start point, with the surrounding land visible out to a hazy horizon about 2.5 km away. A storm cycle runs (not in Creative): *Calm skies* → *Storm approaching* → *Storm* (gusting wind that pushes every block by its real aerodynamic drag, rain, lightning that prefers the tallest block). Build something that survives. Heavier materials resist wind; timber is light and cheap to stack but flies away.
+**New Game** opens the New World page: pick a game mode (Default, Creative, Missions, Warfare), the day length (one full day/night cycle, which, while *Link* is ticked, also sets the days per month and the world size: 1 min → 5-day months, 200 km world; 16 min (default) → 15-day months, 400 km world; 24 h → 30-day months, 1,000 km world), the world seed and where to start. Open the (spoiler) map panel to see the world before you create it, and click it to open the map editor. Your settings stay as you left them until you close the game. Every world is a square map of continents and islands surrounded by ocean, with arctic in the north, grassland and hills in the middle and desert in the south. The same seed and settings always give the same map; the whole map is one world you can walk, swim and fly over: plains, dunes, snow, beaches that slope down to 100 m under the sea, and mountains that end in sheer cliffs at the coast. How far you see is up to you (below). Day and night follow the day length you chose. A storm cycle runs (not in Creative): *Calm skies* → *Storm approaching* → *Storm* (gusting wind that pushes every block by its real aerodynamic drag, rain, lightning that prefers the tallest block). Build something that survives. Heavier materials resist wind; timber is light and cheap to stack but flies away.
 
-| Keys | |
+| Keys (defaults) | |
 |---|---|
-| **WASD** / **Space** / **Shift** | move / jump / sprint |
+| **WASD** / **Space** / **Shift** | move / jump, swim up / sprint |
 | **Mouse** | look (sensitivity, invert Y and FOV in Settings → Gameplay) |
+| **Z**, or **RMB** while build mode is off | zoom (hold) |
 | **LMB** / **RMB** | place / remove the block you aim at, hold to repeat (blocks snap flush to the face you look at, or to a 1 m ground grid) |
-| **Ctrl+Z** | undo the last block placed or removed |
-| **MMB** | choose the kind of block you look at |
-| **R** | rotate ground placements a quarter turn |
+| **Ctrl+Z** / **Ctrl+Y**, **Ctrl+Shift+Z** | undo / redo |
+| **MMB** / **R** | choose the kind of block you look at / rotate ground placements a quarter turn |
 | **1-4** / **wheel** | timber · stone · steel · glass |
 | **B** | build mode on/off |
-| **F5** | quick save (also autosaves after each storm, every 5 minutes (Settings → General) and when you close the window) |
-| **Esc** | pause menu (Resume, Save, Settings, Save & quit, Quit without saving); opens by itself when you switch to another window |
+| **X** | photo mode: **WASD** fly, **Q** / **E** down / up, **Shift**, **Ctrl** or both to go faster, **H** panel, **F12** picture |
+| **F5** | quick save |
+| **P** / **Esc** | pause (Esc also goes back everywhere) |
 | **Tab / Shift+Tab**, **Enter** | move through / activate any UI; the mouse works everywhere too |
-| **F1** | show / hide the controls help |
-| **F3** | FPS / debug overlay |
+| **F1** / **F3** | show / hide the controls help / FPS and debug overlay |
 
-Saves: one folder per world in `user://saves/` (`meta.json`, `world.json`, `map.png`, `map.bin`). **Continue** plays the most recently played world; **Load Save** lists every world (play, rename or delete; deleting moves it to the Recycle Bin). Creating a world under a name that is already taken asks before replacing that save. Saves from an incompatible version are listed but can only be deleted. Storm strength is Settings → Gameplay → Storm intensity.
+Everything except Esc and the menu keys can be changed in Settings → Controls, up to three bindings each, modifiers included.
+
+**How far you see** (Settings → Graphics): *View distance* (2 to 100 km, 10 by default) is for the ground, buildings, vehicles and players; *Object distance* (100 to 2,000 m) for grass, stones and other small things. Haze hides the last part. The world curves away like the Earth, so mountains stay in sight beyond the view distance for as long as they stand above the horizon. Zooming in shows everything further away.
+
+**Photo mode** leaves your character where it stands. Its panel changes the time of day, weather, filter, brightness and field of view, freezes the world or hides the character. None of that lasts after you leave it. Pictures go to `user://pictures/`.
+
+Saves: one folder per world in `user://saves/` (`meta.json`, `world.json`, `map.png`, `map.bin`). Autosaves (after storms, every few minutes, after 50 changed blocks, when the window closes) are kept beside the save without touching it; the Load page lists them by world in their own tab, 10 per world unless you change it in Settings → General. Leaving a world asks whether to save it. **Continue** plays the most recently played world; **Load Save** lists every world (play, rename or delete; deleting moves it to the Recycle Bin). Creating a world under a name that is already taken asks before replacing that save. Saves since 0.1.14 are upgraded when you open them; older ones are listed but can only be deleted. Storm strength is Settings → Gameplay → Storm intensity.
 
 ## Map editor
 Click the map on the New World page. **Generate** sets the seed, water, biome shares, continents and islands. **Paint** has brushes for land, ocean, plains, hills, mountains, smoothing and each biome, plus the start point (`[` `]` brush size, Ctrl+Z / Ctrl+Y undo / redo, wheel zooms, right or middle drag pans); *Start from scratch* gives you an empty ocean. **Saved maps** loads, renames and deletes maps you saved with *Save map*. Maps live in `user://maps/`, one folder each, with all their settings.

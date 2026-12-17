@@ -5,7 +5,7 @@ extends RefCounted
 ##   map.png  the picture, for lists
 
 const _MAGIC := 0x4D504E55   # "UNPM"
-const _VERSION := 2
+const _VERSION := 3
 
 
 static func save(dir: String, map: UnpWorldMap) -> Error:
@@ -40,7 +40,10 @@ static func load_from(dir: String) -> UnpWorldMap:
 	if not FileAccess.file_exists(path):
 		return null
 	var file := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-	if file == null or file.get_32() != _MAGIC or file.get_32() != _VERSION:
+	if file == null or file.get_32() != _MAGIC:
+		return null
+	var version := file.get_32()
+	if not version in [2, _VERSION]:
 		return null
 	var settings: Variant = file.get_var()
 	var painted := file.get_8() == 1
@@ -48,6 +51,8 @@ static func load_from(dir: String) -> UnpWorldMap:
 	if not settings is Dictionary or size > 10 * 4096 * 4096:
 		return null
 	var layers := file.get_buffer(size)
+	if version == 2:   # a fifth layer, the height, came last; it now follows from the others
+		layers = layers.slice(0, layers.size() / 5 * 4)
 	var map := UnpWorldMap.new()
 	return map if map.unpack(settings, painted, layers) else null
 

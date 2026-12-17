@@ -1,0 +1,36 @@
+#pragma once
+// The world's ground for GDScript (see core/worldgen/world_surface.h). Create one per world and
+// give it to UnpPhysicsWorld.set_ground() and UnpTerrainView.set_surface().
+// Positions here are world metres from the map centre (64-bit numbers), not scene positions.
+#include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/color.hpp>
+
+#include "core/worldgen/world_surface.h"
+#include "gdext/resources/unp_world_map.h"
+
+#include <memory>
+
+namespace unp::gdext {
+using namespace godot;
+
+class UnpWorldSurface : public RefCounted {
+	GDCLASS(UnpWorldSurface, RefCounted)
+
+public:
+	// Copies what it needs: painting on the map afterwards doesn't change the ground.
+	bool create(const Ref<UnpWorldMap> &map);
+	bool is_created() const { return m_surface != nullptr; }
+	double get_height(double x, double z) const;
+	// r rock, g desert, b arctic, a cliff; grassland is what is left.
+	Color get_materials(double x, double z) const;
+
+	const std::shared_ptr<const unp::worldgen::WorldSurface> &surface() const { return m_surface; }
+
+protected:
+	static void _bind_methods();
+
+private:
+	std::shared_ptr<const unp::worldgen::WorldSurface> m_surface;
+};
+
+} // namespace unp::gdext

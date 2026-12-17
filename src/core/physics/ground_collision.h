@@ -1,0 +1,56 @@
+#pragma once
+// Collision with the ground, only where something can touch it: small tiles (Jolt height fields)
+// are made around moving bodies and players and dropped when nothing needs them. Nothing exists
+// below the surface; whatever ends up there is brought back up (PhysicsWorld::raise_buried).
+//
+// Later: tunnels need places where that rule doesn't hold. This class and raise_buried() are the
+// only two that know the ground is closed.
+#include <Jolt/Jolt.h>
+
+#include <Jolt/Physics/Body/BodyID.h>
+
+#include "core/common/ground_source.h"
+
+#include <cstddef>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace JPH {
+class PhysicsSystem;
+}
+
+namespace unp::physics {
+
+class GroundCollision {
+public:
+	static constexpr int kTileMeters = 32;
+
+	GroundCollision(JPH::PhysicsSystem &system, std::shared_ptr<const GroundSource> ground);
+	~GroundCollision();
+	GroundCollision(const GroundCollision &) = delete;
+	GroundCollision &operator=(const GroundCollision &) = delete;
+
+	const GroundSource &ground() const { return *m_ground; }
+	// Makes sure the square x, z +- radius is solid. Cheap if it already is.
+	void require(double x, double z, double radius);
+	// Call once per step: drops tiles that haven't been required for a few seconds.
+	void advance(float dt);
+	std::size_t tile_count() const { return m_tiles.size(); }
+
+private:
+	struct Tile {
+		JPH::BodyID body;
+		double last_required = 0.0;
+	};
+	JPH::BodyID make_tile(std::int64_t x, std::int64_t z);
+
+	JPH::PhysicsSystem &m_system;
+	std::shared_ptr<const GroundSource> m_ground;
+	std::unordered_map<std::uint64_t, Tile> m_tiles;
+	std::vector<float> m_heights;
+	double m_time = 0.0;
+	double m_next_sweep = 0.0;
+};
+
+} // namespace unp::physics

@@ -3,10 +3,12 @@ extends RefCounted
 ## Shared materials, created once and cached (same Material = fewer GPU state changes).
 ## Everything is procedural (noise textures), so the game needs no texture assets yet.
 ##   MaterialLibrary.get_material(&"timber")   blocks: timber, stone, steel, glass
+##   get_material(&"grass") / (&"shrub") / (&"pebble") small things on the ground, (&"player")
 ##   MaterialLibrary.terrain() / water() / ghost(valid); get_material(&"rain") / (&"lightning")
 
 const TERRAIN_SHADER := preload("res://assets/shaders/terrain.gdshader")
 const WATER_SHADER := preload("res://assets/shaders/water.gdshader")
+const SCATTER_SHADER := preload("res://assets/shaders/scatter.gdshader")
 const GLASS_SHADER := preload("res://assets/shaders/glass.gdshader")
 
 static var _cache := {}
@@ -30,7 +32,8 @@ static func ghost(valid: bool) -> Material:
 	return get_material(&"ghost_valid" if valid else &"ghost_invalid")
 
 
-static func _noise_texture(frequency: float, seamless := true, as_normal := false,
+## Tiling noise, made in the background the first time it is drawn.
+static func noise_texture(frequency: float, seamless := true, as_normal := false,
 		stretch := Vector2.ONE) -> NoiseTexture2D:
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -52,29 +55,48 @@ static func _create(material_name: StringName) -> Material:
 		&"terrain":
 			var m := ShaderMaterial.new()
 			m.shader = TERRAIN_SHADER
-			m.set_shader_parameter(&"detail_noise", _noise_texture(0.012))
+			m.set_shader_parameter(&"detail_noise", noise_texture(0.012))
 			return m
 		&"water":
 			var m := ShaderMaterial.new()
 			m.shader = WATER_SHADER
-			m.set_shader_parameter(&"ripple_normal", _noise_texture(0.02, true, true))
+			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true, true))
+			return m
+		&"grass", &"shrub", &"pebble":
+			var m := ShaderMaterial.new()
+			m.shader = SCATTER_SHADER
+			match material_name:
+				&"shrub":
+					m.set_shader_parameter(&"color_bottom", Color(0.2, 0.19, 0.1))
+					m.set_shader_parameter(&"color_top", Color(0.42, 0.43, 0.24))
+					m.set_shader_parameter(&"sway", 0.4)
+				&"pebble":
+					m.set_shader_parameter(&"color_bottom", Color(0.3, 0.29, 0.28))
+					m.set_shader_parameter(&"color_top", Color(0.46, 0.45, 0.43))
+					m.set_shader_parameter(&"sway", 0.0)
+					m.set_shader_parameter(&"lit_from_above", false)
+			return m
+		&"player":
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(0.78, 0.42, 0.2)
+			m.roughness = 0.7
 			return m
 		&"timber":
 			var m := StandardMaterial3D.new()
 			m.albedo_color = Color(0.62, 0.45, 0.28)
-			m.albedo_texture = _noise_texture(0.03, true, false, Vector2(0.25, 1.0))   # stretched = grain
+			m.albedo_texture = noise_texture(0.03, true, false, Vector2(0.25, 1.0))   # stretched = grain
 			m.roughness = 0.72
 			m.normal_enabled = true
-			m.normal_texture = _noise_texture(0.05, true, true, Vector2(0.25, 1.0))
+			m.normal_texture = noise_texture(0.05, true, true, Vector2(0.25, 1.0))
 			m.normal_scale = 0.35
 			return m
 		&"stone":
 			var m := StandardMaterial3D.new()
 			m.albedo_color = Color(0.58, 0.57, 0.55)
-			m.albedo_texture = _noise_texture(0.04)
+			m.albedo_texture = noise_texture(0.04)
 			m.roughness = 0.9
 			m.normal_enabled = true
-			m.normal_texture = _noise_texture(0.06, true, true)
+			m.normal_texture = noise_texture(0.06, true, true)
 			m.normal_scale = 0.8
 			return m
 		&"steel":
@@ -82,7 +104,7 @@ static func _create(material_name: StringName) -> Material:
 			m.albedo_color = Color(0.56, 0.6, 0.66)
 			m.metallic = 1.0
 			m.roughness = 0.32
-			m.roughness_texture = _noise_texture(0.08)
+			m.roughness_texture = noise_texture(0.08)
 			m.anisotropy_enabled = true
 			m.anisotropy = 0.4
 			return m
@@ -90,7 +112,7 @@ static func _create(material_name: StringName) -> Material:
 			# Real screen-space refraction (see glass.gdshader): what's behind is bent by the block.
 			var m := ShaderMaterial.new()
 			m.shader = GLASS_SHADER
-			m.set_shader_parameter(&"waviness", _noise_texture(0.02, true, true))
+			m.set_shader_parameter(&"waviness", noise_texture(0.02, true, true))
 			return m
 		&"ghost_valid", &"ghost_invalid":
 			var m := StandardMaterial3D.new()

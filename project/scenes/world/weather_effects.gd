@@ -8,9 +8,7 @@ const RAIN_AMOUNT := 9000
 const BOLT_SECONDS := 0.28
 
 @export var storm: Storm
-@export var follow: Node3D
-@export var terrain_material: ShaderMaterial
-@export var water_material: ShaderMaterial
+@export var view: WorldView
 
 var _rain: GPUParticles3D
 var _rain_process: ParticleProcessMaterial
@@ -75,10 +73,11 @@ func _build_rain() -> void:
 func _process(delta: float) -> void:
 	if storm == null:
 		return
-	var level := storm.level
-	if follow:
-		_rain.global_position = follow.global_position + Vector3(0, 18, 0)
-	var ratio := clampf((level - 0.25) / 0.75, 0.0, 1.0) * _quality_scale
+	var level := storm.look()
+	var camera := get_viewport().get_camera_3d()
+	if camera:
+		_rain.global_position = camera.global_position + Vector3(0, 16, 0)
+	var ratio := 0.0 if view.underwater else clampf((level - 0.25) / 0.75, 0.0, 1.0) * _quality_scale
 	_rain.amount_ratio = ratio
 	_rain.emitting = ratio > 0.01
 	# Rain slants with the wind.
@@ -86,10 +85,21 @@ func _process(delta: float) -> void:
 	_rain_process.gravity = Vector3(wind.x * 0.6, -9.8, wind.z * 0.6)
 
 	_wetness = move_toward(_wetness, 1.0 if level > 0.4 else 0.0, delta * (0.05 if level > 0.4 else 0.01))
-	if terrain_material:
-		terrain_material.set_shader_parameter(&"wetness", _wetness)
-	if water_material:
-		water_material.set_shader_parameter(&"choppiness", 0.15 + 0.85 * level)
+	MaterialLibrary.terrain().set_shader_parameter(&"wetness", _wetness)
+	MaterialLibrary.water().set_shader_parameter(&"choppiness", 0.15 + 0.85 * level)
+	var breeze := Vector2(1.5, 0.6) + Vector2(wind.x, wind.z)
+	for kind: StringName in [&"grass", &"shrub"]:
+		(MaterialLibrary.get_material(kind) as ShaderMaterial).set_shader_parameter(&"wind", breeze)
+
+
+## Stops the rain in mid-air (photo mode).
+func set_frozen(on: bool) -> void:
+	_rain.speed_scale = 0.0 if on else 1.0
+
+
+## The scene's origin moved (WorldView.origin_shifted): start the rain again around the camera.
+func shift(_offset: Vector3) -> void:
+	_rain.restart()
 
 
 ## A jagged bolt from the clouds to `target`, with a light burst at the impact.

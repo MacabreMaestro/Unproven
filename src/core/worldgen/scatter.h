@@ -1,0 +1,71 @@
+#pragma once
+// Small things on the ground: grass, stones, shrubs. Like the ground they follow from the seed
+// and the place alone, so every player sees the same ones and nothing needs to be saved or sent.
+// They come in square cells that are loaded within the second, shorter view distance.
+
+#include "core/common/build_queue.h"
+#include "core/worldgen/terrain_streamer.h"
+#include "core/worldgen/world_surface.h"
+
+#include <cstdint>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace unp::worldgen {
+
+enum class ScatterKind { Grass, Stone, Shrub, Count };
+constexpr int kScatterKinds = int(ScatterKind::Count);
+
+struct ScatterItem {
+	float x, y, z; // from the cell's corner; y = height
+	float yaw;     // radians
+	float scale;
+};
+
+struct ScatterKey {
+	std::int32_t x = 0;
+	std::int32_t z = 0;
+	bool operator==(const ScatterKey &o) const { return x == o.x && z == o.z; }
+};
+struct ScatterKeyHash {
+	std::size_t operator()(const ScatterKey &k) const { return ChunkKeyHash()({ 0, k.x, k.z }); }
+};
+
+struct ScatterCell {
+	static constexpr int kSide = 32; // metres
+	ScatterKey key;
+	// In random order: drawing only the first part thins a cell out evenly.
+	std::vector<ScatterItem> items[kScatterKinds];
+};
+
+ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key);
+
+// Which cells a camera needs: all around within kAllAround, further away only in and just
+// outside the view, so nothing pops up when the camera swings round.
+class ScatterStreamer {
+public:
+	static constexpr double kAllAround = 70.0;
+	static constexpr double kMargin = 0.35; // radians beyond the edge of the view
+
+	ScatterStreamer(std::shared_ptr<const WorldSurface> surface, int threads);
+
+	// `reach`: how far cells are loaded. Uses the view's position, direction and above_ground.
+	void update(const TerrainView &view, double reach);
+	bool take(ScatterCell &out);
+	std::vector<ScatterKey> expired();
+	int missing() const { return m_missing; }
+
+private:
+	struct Cell {
+		bool loaded = false;
+		int last_needed = 0;
+	};
+	std::shared_ptr<const WorldSurface> m_surface;
+	std::unordered_map<ScatterKey, Cell, ScatterKeyHash> m_cells;
+	int m_round = 0;
+	int m_missing = 0;
+	BuildQueue<ScatterKey, ScatterKeyHash, ScatterCell> m_queue; // last: its threads use the rest
+};
+
+} // namespace unp::worldgen

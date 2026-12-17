@@ -8,7 +8,9 @@
 ## Rules
 * `#include <Jolt/Jolt.h>` is the first include in every .cpp that touches Jolt.
 * Jolt options are set only through CMake (`CMakeLists.txt`), never with manual `#define JPH_...`.
-* Positions are `JPH::RVec3` (ready for `UNP_DOUBLE_PRECISION`).
+* Positions are `JPH::RVec3`, 64-bit (`UNP_DOUBLE_PRECISION`), in **world metres** from the centre of the map. The Godot scene is drawn relative to a movable origin; `UnpPhysicsWorld.to_world()` / `from_world()` convert. Save, send and compare world positions only.
+* Godot's own physics is switched off (`physics_engine = "Dummy"`). Nothing may use its bodies, areas or ray casts.
+* Anything another player must see has to follow from the world's map and seed, or from state that can be sent. See [multiplayer.md](multiplayer.md).
 * Simulation runs on a fixed tick. Rendering reads or interpolates.
 * Bound classes use the `Unp` prefix. Namespaces: `unp::physics`, `unp::building`, `unp::worldgen`, `unp::sim`, `unp::gdext`.
 * Anything that must collide with structures (player, vehicles, projectiles) lives in our Jolt world, not Godot's.
@@ -16,9 +18,9 @@
 ## Roadmap → folders
 | Project | Done (v0.2) | Next |
 |---|---|---|
-| Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, ocean border, biomes, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo) → `UnpWorldMap`; `worldgen/local_terrain` (1 m playable area + 32 m scenery ring sampled from the map) → `UnpTerrain`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); Jolt height field | chunks / streaming, lakes / rivers, biomes in the 3D terrain |
-| Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `UnpPhysicsWorld`; `scenes/world/player.gd` | crouch, swimming, rebinding |
-| Basic editor | `scenes/world/build_tool.gd` (face snapping, ground grid, rotation, overlap checks), `block_store.gd` | move placement into `src/core/building/`, undo, blueprints, more shapes |
+| Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, ocean border, biomes, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo) → `UnpWorldMap`; `worldgen/world_surface` (the ground of the whole world as one function) → `UnpWorldSurface`; `terrain_chunk`, `terrain_streamer`, `scatter` → `UnpTerrainView`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); `physics/ground_collision` (solid ground around moving things) | lakes / rivers, tunnels, tracks and footprints |
+| Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `UnpPhysicsWorld`; `scenes/world/player.gd` | crouch, a real body |
+| Basic editor | `scenes/world/build_tool.gd` (face snapping, ground grid, rotation, overlap checks), `block_store.gd` | move placement into `src/core/building/`, blueprints, more shapes, a separate building editor |
 | Basic physics | Jolt dynamic blocks with per-material density/friction/restitution, wind drag (`apply_wind`), impulses | `building/` structure graph, joints between blocks, stress/breakage |
 
 ## Scene flow
@@ -34,14 +36,16 @@ All navigation goes through `Game` (`change_scene()` = fade + double-transition 
 * **Components** (`scripts/ui/components/`): `UiButton` (connect `activated`; `requires_confirmation` → red "Are you sure?"; `trigger()` = click from code), `UiTitleBlock` (auto-fitting two-tone title), `UiTextBlock`, `UiBackground`, `UiPage` (Esc → back; `overlay` mode for pages opened over the game).
 
 ## Rendering
-`LightingRig` (`scripts/render/lighting_rig.gd`) is dropped into every 3D scene with a preset (MENU / LOADING / OUTDOOR): AgX tonemapping, procedural sky (palette-derived in the menu, natural daylight outdoors), depth + volumetric fog with sun shafts, soft PCSS sun shadows, 4 blended cascades, cool fill light, glare (soft-light glow), screen-space reflections, lightning (`flash()`), and weather (`set_storm_level(0..1)` darkens sun and sky and thickens fog). Graphics quality (Low / Medium / High / Ultra, default Ultra) scales shadows, SSAO / SSIL / SSR, volumetric fog, SDFGI (Ultra, outdoor), MSAA + FXAA/SMAA and mesh LOD (`Settings._apply_render_quality()` + `LightingRig.apply_quality()`).
-Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): block materials, refractive glass, the terrain shader (grass / sand / rock by slope and height, darkens when wet) and the water shader (screen-space refraction, depth absorption, Fresnel, wind-driven ripples) in `assets/shaders/`.
+`LightingRig` (`scripts/render/lighting_rig.gd`) is dropped into every 3D scene with a preset (MENU / LOADING / OUTDOOR): AgX tonemapping, procedural sky (palette-derived in the menu, outdoors a day and night cycle with sun, moon, stars and clouds: `set_time_of_day()`), depth + volumetric fog with sun shafts, soft PCSS sun shadows, 4 blended cascades, cool fill light, glare (soft-light glow), screen-space reflections, lightning (`flash()`), and weather (`set_storm_level(0..1)` darkens sun and sky and thickens fog). Graphics quality (Low / Medium / High / Ultra, default Ultra) scales shadows, SSAO / SSIL / SSR, volumetric fog, SDFGI (Ultra, outdoor), MSAA + FXAA/SMAA and mesh LOD (`Settings._apply_render_quality()` + `LightingRig.apply_quality()`).
+Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): block materials, refractive glass, the terrain shader (biomes, beaches, rock and snow, flat-shaded triangles) and the water shader (screen-space refraction, depth absorption, Fresnel, wind-driven ripples) in `assets/shaders/`.
 
 ## Game world (`scenes/world/`)
 | Node / script | Role |
 |---|---|
-| `world.gd` | Loads the slot's map + config, builds the playable terrain (physics + invisible boundary walls), horizon scenery and sea, spawns, wires systems, save/load (`collect_state()` / `restore()`), `--smoke-test` |
-| `UnpPhysicsWorld` | The Jolt world: terrain height field, blocks, player character; steps after game logic (priority 100) |
+| `world.gd` | Loads the slot's map + config, builds the ground, keeps the clock, spawns, wires systems, save/load (`collect_state()` / `restore()`), `--smoke-test` |
+| `UnpPhysicsWorld` | The Jolt world: ground, sea, blocks, player character; converts between world and scene positions; steps after game logic (priority 100) |
+| `world_view.gd` | What the current camera sees: ground and scatter (`UnpTerrainView`), sea, haze, view distances, zoom, origin shifts |
+| `photo_mode.gd` | Free camera, photo panel, filters, pictures |
 | `player.gd` | First-person controller over the C++ character; camera interpolated between physics ticks |
 | `block_store.gd` | Every placed block: Jolt body + one MultiMesh per material; serialize / deserialize |
 | `build_tool.gd` | Aim → snap → ghost preview → place / remove; hotbar selection |
@@ -50,14 +54,22 @@ Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): bloc
 | `hud.gd`, `pause_menu.gd` | HUD (storm panel, hotbar, toasts) and the pause overlay |
 | `scripts/game/` | `BlockCatalog` (material data), `WorldConfig` (game-mode presets, linked day/month/size scaling, seed parsing), `SaveSystem` (one folder per world: versioned JSON + compressed map, atomic writes) |
 
-## What exists today (v0.1.16)
+### The ground
+The ground behaves as one mesh of 1 m triangles for the whole map, but a 400 km world would need 320 billion of them. So nothing stores it: `WorldSurface` computes the height at any point from the map layers and seed, always the same on every machine, and everything is built from it on demand.
+
+* **Seen:** `TerrainStreamer` keeps a quadtree of square tiles around the camera, built on worker threads. Level 0 has 1 m triangles; each level doubles the size and reaches twice as far. Every vertex also carries its height in the next level, and the shader slides toward it with distance, so levels change without a jump and neighbours meet exactly. Rock uses 2 m triangles for a more jagged face. Past the view distance only tiles that clear the horizon are built (`horizon.h`, Earth's radius).
+* **Solid:** `GroundCollision` makes 32 m collision tiles within a few metres of moving bodies and players (further for fast ones) and drops them when nothing needs them. Nothing exists below: whatever gets under the surface rises back out (`PhysicsWorld::raise_buried`). Tunnels will have to change those two places.
+* **Small things:** `ScatterStreamer` places grass, stones and shrubs in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
+* **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
+
+## What exists today (v0.1.17)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |
 | `Settings` autoload | `project/autoload/settings.gd` | `user://settings.cfg` load/save/apply (display, frame-rate limit, graphics quality, audio buses, gameplay, palette, UI scale, debug overlay). `--default-settings` = ephemeral |
 | `Game` autoload | `project/autoload/game.gd` | State machine, fades, loading-screen flow, new game / continue sessions, pause (Esc), F3 overlay, `--screenshot=` / `--goto=` dev flags |
 | `GameInfo` | `project/scripts/core/game_info.gd` | Title, tagline, studio, versions (game, core, Jolt, Godot) |
-| `InputActions` | `project/scripts/core/input_actions.gd` | Default bindings |
+| `InputActions` | `project/scripts/core/input_actions.gd` | Every control: default bindings, rebinding, reading input |
 | UI template | `project/scripts/ui/` | Palette, theme builder, components (see UI system) |
 | `LightingRig` | `project/scripts/render/lighting_rig.gd` | Shared quality-aware lighting / environment |
 | `Spinner` | `project/scripts/components/spinner.gd` | Spin/bob component (menu cube, loading sphere) |
@@ -68,9 +80,10 @@ Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): bloc
 | UI self test | `project/scenes/tests/ui_self_test.*` | Headless checks of focus order, Tab/Enter, mouse clicks, confirm buttons, palette swap, settings draft / Apply / Reset |
 | Game world | `project/scenes/world/` | See "Game world" above; world smoke test walks, builds, storms, saves/reloads, pauses |
 | `UnpWorldMap` (C++ resource) | `src/gdext/resources/unp_world_map.*` | World-map generation from a settings dictionary (thread-safe), painting with undo, elevation / biome / land queries, start-point search, map image, `pack()` / `unpack()` for saves |
-| `UnpTerrain` (C++ resource) | `src/gdext/resources/unp_terrain.*` | Local terrain from a world map (playable area, scenery ring), height queries, terrain ArrayMesh |
+| `UnpWorldSurface` (C++ resource) | `src/gdext/resources/unp_world_surface.*` | The ground of a world map: height and materials anywhere |
+| `UnpTerrainView` (C++ node) | `src/gdext/nodes/unp_terrain_view.*` | Draws ground and scatter around a camera |
 | `UnpInfo` (C++ singleton) | `src/gdext/singletons/unp_info.*` | Core/Jolt version, build type, precision |
-| `UnpPhysicsWorld` (C++ node) | `src/gdext/nodes/unp_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, blocks with materials, terrain, raycasts, wind, impulses, characters |
+| `UnpPhysicsWorld` (C++ node) | `src/gdext/nodes/unp_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, blocks with materials, ground and sea, raycasts, wind, impulses, characters |
 | CI | `.github/workflows/ci.yml` | Windows build + unit tests + headless benchmark, UI and world tests on push/PR |
 
 See `docs/EXTENDING.md` for step-by-step recipes.

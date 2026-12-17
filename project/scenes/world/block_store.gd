@@ -5,10 +5,8 @@ extends Node3D
 
 signal blocks_changed(count: int)
 
-## Blocks that fall below this height (off the map) are removed.
-const KILL_HEIGHT := -40.0
-
 @export var physics_world: UnpPhysicsWorld
+@export var view: WorldView
 
 var _types: Array[Dictionary] = []      # per type: { ids: Array (body ids), packed: PackedInt64Array, multimesh }
 var _type_of := {}                       # body id -> type index
@@ -16,6 +14,7 @@ var _dirty_ids := true
 
 
 func _ready() -> void:
+	process_priority = 110   # after WorldView: the scene's origin may have moved
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3.ONE * BlockCatalog.SIZE
 	for i in BlockCatalog.count():
@@ -101,13 +100,14 @@ func highest_block() -> int:
 	return best
 
 
+## Positions are saved in world metres (see UnpPhysicsWorld).
 func serialize() -> Array:
 	var out: Array = []
 	for id: int in _type_of:
 		var t := physics_world.get_body_transform(id)
 		out.append({
 			"type": str(BlockCatalog.get_type(_type_of[id]).id),
-			"position": SaveSystem.vec3_to_array(t.origin),
+			"position": Array(physics_world.to_world(t.origin)),
 			"rotation": SaveSystem.quat_to_array(t.basis.get_rotation_quaternion()),
 		})
 	return out
@@ -121,7 +121,9 @@ func deserialize(blocks: Array) -> void:
 		var type_index := BlockCatalog.index_of(StringName(str(entry.get("type", ""))))
 		if type_index < 0:
 			continue
-		place(type_index, SaveSystem.array_to_vec3(entry.get("position")), SaveSystem.array_to_quat(entry.get("rotation")))
+		var position: Variant = entry.get("position")
+		if position is Array and position.size() == 3:
+			place(type_index, physics_world.from_world(position[0], position[1], position[2]), SaveSystem.array_to_quat(entry.get("rotation")))
 
 
 func _mark_changed() -> void:
@@ -134,17 +136,8 @@ func _process(_delta: float) -> void:
 		for t in _types:
 			t.packed = PackedInt64Array(t.ids)
 		_dirty_ids = false
-	for t in _types:
-		physics_world.sync_multimesh(t.multimesh, t.packed)
-
-
-func _physics_process(_delta: float) -> void:
-	# Cull blocks that fell off the world (cheap: a handful per second at most).
-	if Engine.get_physics_frames() % 30 != 0:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
 		return
-	var fallen: Array[int] = []
-	for id: int in _type_of:
-		if physics_world.get_body_transform(id).origin.y < KILL_HEIGHT:
-			fallen.append(id)
-	for id in fallen:
-		remove(id)
+	for t in _types:
+		physics_world.sync_multimesh(t.multimesh, t.packed, camera.global_position, view.view_distance())

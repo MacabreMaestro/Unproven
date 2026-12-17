@@ -11,7 +11,8 @@
       "toolset": { "value": "host=x64", "strategy": "external" },
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "cl",
-        "GODOTCPP_API_VERSION": "4.6"
+        "GODOTCPP_API_VERSION": "4.6",
+        "UNP_DOUBLE_PRECISION": "ON"
       }
     },
     {

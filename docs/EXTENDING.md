@@ -28,7 +28,7 @@ Make a C++ `Resource` subclass (`UnpPartDefinition`, for example) with bound pro
 3. Set `Game.set_state(...)` in the scene's `_ready()` if it changes the game state.
 
 ## Add an input action
-Add it to `scripts/core/input_actions.gd` (`KEYS` or `MOUSE_BUTTONS`). Use `event.is_action_pressed(&"name")`. Defaults are registered at startup, and a future rebinding screen can save overrides through `Settings`.
+One line in `InputActions.GROUPS` (`scripts/core/input_actions.gd`): label and default bindings. It shows up in Settings → Controls, can be rebound and is saved. Read it with `InputActions.triggered(event, &"name")`, or `Input.is_action_pressed(&"name")` for held keys. Never read a key directly.
 
 ## Add a user setting
 Add a default to `Settings.DEFAULTS[section][key]` and handle it in `Settings._apply()` (or listen to `Settings.changed` where it's used, as the player does for FOV). Read it with `Settings.get_value()` and change it with `Settings.set_value()` (applies and saves). Add a control for it in `scenes/menus/settings_menu.gd` with `_add_toggle` / `_add_slider` / `_add_choice`, giving a short title + description (shown in the side panel on hover/focus). The page stages changes until Apply; Reset uses `DEFAULTS`, so the default *is* the recommended value.
@@ -47,7 +47,7 @@ Edit the defaults in `scripts/ui/ui_palette.gd` (that is the `storm` scheme), or
 Add an entry to `BlockCatalog.TYPES` (`scripts/game/block_catalog.gd`: density kg/m³, friction, restitution, colour, description) and a material of the same id in `MaterialLibrary`. The hotbar, saves and physics pick it up; add a `hotbar_N` action in `input_actions.gd` for a number key.
 
 ## Add a world system
-Add a node to `scenes/world/world.tscn` with exported references to what it needs (`physics_world`, `blocks`, `player`...). If it has state worth keeping, add a `serialize()` / `deserialize()` pair and call them from `world.gd` `collect_state()` / `restore()`. For a format change, bump `SaveSystem.FORMAT_VERSION` and upgrade old data in `SaveSystem._migrate()`. Extend the `--smoke-test` in `world.gd` with a check.
+Add a node to `scenes/world/world.tscn` with exported references to what it needs (`physics_world`, `blocks`, `player`...). If it has state worth keeping, add a `serialize()` / `deserialize()` pair and call them from `world.gd` `collect_state()` / `restore()`. Save positions with `UnpPhysicsWorld.to_world()`. If it remembers scene positions, give it a `shift(offset)` and call it from `world.gd` `_on_origin_shifted()`. For a format change, bump `SaveSystem.FORMAT_VERSION` and upgrade old data in `world.gd` `upgrade_state()`. Extend the `--smoke-test` in `world.gd` with a check.
 
 ## Tune the storm
 `Storm.PROFILES` (`scenes/world/storm.gd`) holds phase durations, wind speed, gustiness, the drag multiplier and lightning interval per intensity setting. Visual response lives in `LightingRig._apply_storm()` and `WeatherEffects`.
@@ -70,10 +70,10 @@ Game modes are `WorldConfig.PRESETS` (`scripts/game/world_config.gd`): label, de
 A map is four layers: `shape` (signed distance to the coast), `arctic` and `desert` weights (grassland is the rest) and `rugged` (0 plains, about 0.4 hills, 1 tall mountains). Elevation is always derived from them plus the seed, so generated and painted maps follow the same rules.
 
 * `world_generator.cpp` fills the layers from a seed: continents, islands, coastline and sea level, biomes, ruggedness.
-* `relief.cpp` derives elevation (mountain ridges, cliffs, beaches, sea floor) and fills enclosed seas.
+* `relief.cpp` shapes the ground (`shape_ground`: one formula for map and 3D world), derives elevation (mountain ridges, cliffs, beaches, sea floor) and fills enclosed seas.
 * `map_painter.cpp` edits the layers with brushes, with undo. `world_map.cpp` holds the data, the map colours and queries.
 
-Keep it deterministic: only `unp::worldgen::Rng` and the hash noise, no `std::rand` or unordered iteration, and no results that depend on thread order. `tests/test_worldgen.cpp` checks land and biome shares, continent counts, the ocean border, enclosed seas, painting and packing. Saves store the layers, so tuning never changes existing worlds; changing the layers themselves needs a new `_VERSION` in `map_file.gd`.
+Keep it deterministic: only `unp::worldgen::Rng` and the hash noise, no `std::rand` or unordered iteration, and no results that depend on thread order. `tests/test_worldgen.cpp` checks land and biome shares, continent counts, the ocean border, enclosed seas, painting and packing. Saves store the layers, so tuning the generator never changes existing worlds. Changing `relief.cpp` or `world_surface.cpp` does: it moves the ground under what people have built there. Changing the layers themselves needs a new `_VERSION` in `map_file.gd`.
 
 ## Add a map setting or brush
 * **Setting:** field in `WorldMapSettings` (and `sanitized()`), key in `UnpWorldMap::generate` / `get_settings`, default in `WorldConfig.MAP_DEFAULTS` and range in `sanitize()`, control in `map_editor_page.gd` `_build_generate()` / `_show_settings()`.

@@ -6,8 +6,8 @@
 //   arctic   0..1 } biome weights; grassland is what is left, 1 - arctic - desert. They blend
 //   desert   0..1 } gradually, so biomes never meet at a hard edge.
 //   rugged   0 plains .. ~0.4 hills .. 1 tall mountains
-// The fifth, elevation, is always derived from those four and the seed (relief.h). Generated and
-// painted maps therefore follow the same rules.
+// The fifth, elevation, is always derived from those four and the seed (relief.h), like the
+// ground itself (world_surface.h), so generated and painted maps follow the same rules.
 //
 // Coordinates: pixel (0, 0) is the north-west corner. Map kilometres have their origin in the
 // centre of the map, +x east, +y south (the same directions as world x / z in Godot).
@@ -47,8 +47,8 @@ class WorldMap {
 public:
 	static constexpr float kMinSizeKm = 200.0f;
 	static constexpr float kMaxSizeKm = 1000.0f;
-	static constexpr float kMaxLandMeters = 5200.0f;  // elevation 1
-	static constexpr float kMaxDepthMeters = 6000.0f; // elevation -1
+	static constexpr float kMaxLandMeters = 3600.0f;  // elevation 1
+	static constexpr float kMaxDepthMeters = 120.0f;  // elevation -1
 	// shape = distance to the coast / kShapeRange, with distance in map widths.
 	static constexpr float kShapeRange = 0.05f;
 	// This outer strip (in map widths) is always ocean, so oceans can be crossed between maps.
@@ -93,9 +93,9 @@ public:
 	// The map picture: biome colours with relief shading, RGBA8, from the north-west corner.
 	std::vector<std::uint8_t> to_rgba() const;
 
-	// All layers as 16-bit values, for saving. Layers are always kept rounded to 16 bits
-	// (quantize()), so a saved map loads back exactly.
-	static constexpr std::size_t kBytesPerPixel = 10;
+	// The source layers as 16-bit values, for saving. They are always kept rounded to 16 bits
+	// (quantize()), so a saved map loads back exactly; elevation is derived again.
+	static constexpr std::size_t kBytesPerPixel = 8;
 	std::vector<std::uint8_t> pack() const;
 	bool unpack(const std::uint8_t *bytes, std::size_t size);
 	void quantize();

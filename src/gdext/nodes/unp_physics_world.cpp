@@ -4,12 +4,15 @@
 
 #include "core/physics/character_controller.h"
 #include "core/physics/physics_world.h"
+#include "core/worldgen/horizon.h"
 #include "gdext/convert.h"
-#include "gdext/resources/unp_terrain.h"
+#include "gdext/resources/unp_world_surface.h"
 
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
+
+#include <cmath>
 
 namespace unp::gdext {
 
@@ -24,7 +27,8 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("spawn_box", "position", "half_extents", "rotation"), &UnpPhysicsWorld::spawn_box,
 			DEFVAL(Quaternion()));
 	ClassDB::bind_method(D_METHOD("get_body_transform", "body_id"), &UnpPhysicsWorld::get_body_transform);
-	ClassDB::bind_method(D_METHOD("sync_multimesh", "multimesh", "body_ids"), &UnpPhysicsWorld::sync_multimesh);
+	ClassDB::bind_method(D_METHOD("sync_multimesh", "multimesh", "body_ids", "camera", "max_distance"), &UnpPhysicsWorld::sync_multimesh,
+			DEFVAL(Vector3()), DEFVAL(0.0f));
 	ClassDB::bind_method(D_METHOD("get_body_count"), &UnpPhysicsWorld::get_body_count);
 	ClassDB::bind_method(D_METHOD("get_active_body_count"), &UnpPhysicsWorld::get_active_body_count);
 	ClassDB::bind_method(D_METHOD("get_last_step_ms"), &UnpPhysicsWorld::get_last_step_ms);
@@ -32,15 +36,23 @@ void UnpPhysicsWorld::_bind_methods() {
 			&UnpPhysicsWorld::spawn_block);
 	ClassDB::bind_method(D_METHOD("remove_body", "body_id"), &UnpPhysicsWorld::remove_body);
 	ClassDB::bind_method(D_METHOD("is_body_valid", "body_id"), &UnpPhysicsWorld::is_body_valid);
-	ClassDB::bind_method(D_METHOD("add_terrain", "terrain"), &UnpPhysicsWorld::add_terrain);
+	ClassDB::bind_method(D_METHOD("set_ground", "surface", "sea"), &UnpPhysicsWorld::set_ground);
+	ClassDB::bind_method(D_METHOD("get_ground_height", "position"), &UnpPhysicsWorld::get_ground_height);
+	ClassDB::bind_method(D_METHOD("set_origin", "x", "z"), &UnpPhysicsWorld::set_origin);
+	ClassDB::bind_method(D_METHOD("get_origin_x"), &UnpPhysicsWorld::get_origin_x);
+	ClassDB::bind_method(D_METHOD("get_origin_z"), &UnpPhysicsWorld::get_origin_z);
+	ClassDB::bind_method(D_METHOD("to_world", "position"), &UnpPhysicsWorld::to_world);
+	ClassDB::bind_method(D_METHOD("from_world", "x", "y", "z"), &UnpPhysicsWorld::from_world);
+	ClassDB::bind_method(D_METHOD("get_ground_tile_count"), &UnpPhysicsWorld::get_ground_tile_count);
+	ClassDB::bind_method(D_METHOD("is_character_swimming", "handle"), &UnpPhysicsWorld::is_character_swimming);
 	ClassDB::bind_method(D_METHOD("add_static_box", "position", "half_extents"), &UnpPhysicsWorld::add_static_box);
 	ClassDB::bind_method(D_METHOD("raycast", "from", "to", "ignore_body_id"), &UnpPhysicsWorld::raycast, DEFVAL(-1));
-	ClassDB::bind_method(D_METHOD("apply_wind", "wind_velocity", "ground_height", "drag_scale"), &UnpPhysicsWorld::apply_wind,
-			DEFVAL(0.0f), DEFVAL(1.0f));
+	ClassDB::bind_method(D_METHOD("apply_wind", "wind_velocity", "drag_scale"), &UnpPhysicsWorld::apply_wind, DEFVAL(1.0f));
 	ClassDB::bind_method(D_METHOD("apply_impulse", "body_id", "impulse"), &UnpPhysicsWorld::apply_impulse);
 	ClassDB::bind_method(D_METHOD("create_character", "feet_position", "radius", "height"), &UnpPhysicsWorld::create_character,
 			DEFVAL(0.35f), DEFVAL(1.8f));
-	ClassDB::bind_method(D_METHOD("set_character_input", "handle", "horizontal_velocity", "jump"), &UnpPhysicsWorld::set_character_input);
+	ClassDB::bind_method(D_METHOD("set_character_input", "handle", "horizontal_velocity", "jump", "rise"), &UnpPhysicsWorld::set_character_input,
+			DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("get_character_position", "handle"), &UnpPhysicsWorld::get_character_position);
 	ClassDB::bind_method(D_METHOD("set_character_position", "handle", "feet_position"), &UnpPhysicsWorld::set_character_position);
 	ClassDB::bind_method(D_METHOD("get_character_velocity", "handle"), &UnpPhysicsWorld::get_character_velocity);
@@ -49,6 +61,19 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_simulating"), &UnpPhysicsWorld::is_simulating);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "simulating"), "set_simulating", "is_simulating");
 }
+
+namespace {
+// Scene position <-> world position.
+JPH::RVec3 scene_to_world(const Vector3 &p, int64_t origin_x, int64_t origin_z) {
+	return JPH::RVec3(JPH::Real(double(p.x) + double(origin_x)), JPH::Real(p.y), JPH::Real(double(p.z) + double(origin_z)));
+}
+Vector3 world_to_scene(JPH::RVec3Arg p, int64_t origin_x, int64_t origin_z) {
+	return Vector3(float(double(p.GetX()) - double(origin_x)), float(p.GetY()), float(double(p.GetZ()) - double(origin_z)));
+}
+} // namespace
+
+#define UNP_WORLD(p) scene_to_world(p, m_origin_x, m_origin_z)
+#define UNP_SCENE(p) world_to_scene(p, m_origin_x, m_origin_z)
 
 void UnpPhysicsWorld::ensure_world() {
 	if (!m_world) {
@@ -81,7 +106,7 @@ void UnpPhysicsWorld::create_ground(const Vector3 &half_extents) {
 int64_t UnpPhysicsWorld::spawn_box(const Vector3 &position, const Vector3 &half_extents, const Quaternion &rotation) {
 	ensure_world();
 	const JPH::BodyID id = m_world->create_dynamic_box(
-			to_jolt_rvec3(position), to_jolt_vec3(half_extents), to_jolt_quat(rotation));
+			UNP_WORLD(position), to_jolt_vec3(half_extents), to_jolt_quat(rotation));
 	return id.IsInvalid() ? -1 : (int64_t)id.GetIndexAndSequenceNumber();
 }
 
@@ -90,36 +115,54 @@ Transform3D UnpPhysicsWorld::get_body_transform(int64_t body_id) const {
 		return Transform3D();
 	}
 	const JPH::BodyID id((JPH::uint32)body_id);
-	return Transform3D(Basis(to_godot(m_world->get_rotation(id))), to_godot(m_world->get_position(id)));
+	return Transform3D(Basis(to_godot(m_world->get_rotation(id))), UNP_SCENE(m_world->get_position(id)));
 }
 
-void UnpPhysicsWorld::sync_multimesh(const Ref<MultiMesh> &multimesh, const PackedInt64Array &body_ids) const {
+void UnpPhysicsWorld::sync_multimesh(const Ref<MultiMesh> &multimesh, const PackedInt64Array &body_ids,
+		const Vector3 &camera, float max_distance) const {
 	if (!m_world || multimesh.is_null()) {
 		return;
 	}
 	const int64_t count = body_ids.size();
-	if (multimesh->get_instance_count() != count) {
-		multimesh->set_instance_count((int32_t)count);
+	const int32_t capacity = multimesh->get_instance_count();
+	if (count > capacity || count * 4 < capacity) {
+		// Growing in steps: every resize throws the GPU buffer away.
+		multimesh->set_instance_count(int32_t(count + count / 2));
+	}
+	if (count == 0) {
+		multimesh->set_visible_instance_count(0);
+		return;
 	}
 	// Godot's TRANSFORM_3D buffer layout: 12 floats per instance, the 3x4 matrix row by row
 	// (basis.x.r, basis.y.r, basis.z.r, origin.r) for r = x, y, z.
 	PackedFloat32Array buffer;
-	buffer.resize(count * 12);
+	buffer.resize(int64_t(multimesh->get_instance_count()) * 12);
 	float *out = buffer.ptrw();
 	const int64_t *ids = body_ids.ptr();
+	int32_t visible = 0;
 	for (int64_t i = 0; i < count; ++i) {
 		const JPH::RMat44 m = m_world->get_world_transform(JPH::BodyID((JPH::uint32)ids[i]));
-		const JPH::RVec3 t = m.GetTranslation();
+		Vector3 at = UNP_SCENE(m.GetTranslation());
+		if (max_distance > 0.0f) {
+			const double dx = double(at.x) - camera.x;
+			const double dz = double(at.z) - camera.z;
+			const double distance = std::sqrt(dx * dx + dz * dz);
+			if (distance > max_distance) {
+				continue;
+			}
+			at.y -= float(unp::worldgen::curvature_drop(distance));
+		}
 		const JPH::Vec3 axes[3] = { m.GetColumn3(0), m.GetColumn3(1), m.GetColumn3(2) };
-		float *row = out + i * 12;
+		float *row = out + int64_t(visible++) * 12;
 		for (int r = 0; r < 3; ++r) {
 			row[r * 4 + 0] = axes[0][r];
 			row[r * 4 + 1] = axes[1][r];
 			row[r * 4 + 2] = axes[2][r];
-			row[r * 4 + 3] = (float)t[r];
+			row[r * 4 + 3] = float(at[r]);
 		}
 	}
 	multimesh->set_buffer(buffer);
+	multimesh->set_visible_instance_count(visible);
 }
 
 namespace {
@@ -135,7 +178,7 @@ int64_t UnpPhysicsWorld::spawn_block(const Vector3 &position, const Vector3 &hal
 		float density, float friction, float restitution) {
 	ensure_world();
 	const unp::physics::BodyMaterial material{ density, friction, restitution };
-	return from_body_id(m_world->create_dynamic_box(to_jolt_rvec3(position), to_jolt_vec3(half_extents),
+	return from_body_id(m_world->create_dynamic_box(UNP_WORLD(position), to_jolt_vec3(half_extents),
 			to_jolt_quat(rotation), material));
 }
 
@@ -151,20 +194,37 @@ bool UnpPhysicsWorld::is_body_valid(int64_t body_id) const {
 
 int64_t UnpPhysicsWorld::add_static_box(const Vector3 &position, const Vector3 &half_extents) {
 	ensure_world();
-	const JPH::BodyID id = m_world->create_static_box(to_jolt_rvec3(position), to_jolt_vec3(half_extents));
+	const JPH::BodyID id = m_world->create_static_box(UNP_WORLD(position), to_jolt_vec3(half_extents));
 	ERR_FAIL_COND_V_MSG(id.IsInvalid(), -1, "add_static_box: Jolt rejected the box.");
 	return from_body_id(id);
 }
 
-int64_t UnpPhysicsWorld::add_terrain(const Ref<UnpTerrain> &terrain) {
-	ERR_FAIL_COND_V_MSG(terrain.is_null() || !terrain->is_generated(), -1, "add_terrain: terrain not generated.");
+void UnpPhysicsWorld::set_ground(const Ref<UnpWorldSurface> &surface, bool sea) {
+	ERR_FAIL_COND_MSG(surface.is_null() || !surface->is_created(), "set_ground: the surface isn't created.");
 	ensure_world();
-	const unp::worldgen::Heightmap &map = terrain->heightmap();
-	const JPH::BodyID id = m_world->create_height_field(map.heights().data(), JPH::uint(map.sample_count()),
-			map.cell_size(), JPH::RVec3(map.origin(), 0.0f, map.origin()));
-	m_world->optimize_broad_phase();
-	ERR_FAIL_COND_V_MSG(id.IsInvalid(), -1, "add_terrain: Jolt rejected the height field.");
-	return from_body_id(id);
+	m_ground = surface->surface();
+	m_world->set_ground(m_ground, sea);
+}
+
+double UnpPhysicsWorld::get_ground_height(const Vector3 &position) const {
+	return m_ground ? double(m_ground->height(double(position.x) + double(m_origin_x), double(position.z) + double(m_origin_z))) : 0.0;
+}
+
+void UnpPhysicsWorld::set_origin(int64_t x, int64_t z) {
+	m_origin_x = x;
+	m_origin_z = z;
+}
+
+PackedFloat64Array UnpPhysicsWorld::to_world(const Vector3 &position) const {
+	PackedFloat64Array out;
+	out.push_back(double(position.x) + double(m_origin_x));
+	out.push_back(double(position.y));
+	out.push_back(double(position.z) + double(m_origin_z));
+	return out;
+}
+
+Vector3 UnpPhysicsWorld::from_world(double x, double y, double z) const {
+	return Vector3(float(x - double(m_origin_x)), float(y), float(z - double(m_origin_z)));
 }
 
 Dictionary UnpPhysicsWorld::raycast(const Vector3 &from, const Vector3 &to, int64_t ignore_body_id) const {
@@ -174,22 +234,22 @@ Dictionary UnpPhysicsWorld::raycast(const Vector3 &from, const Vector3 &to, int6
 		return out;
 	}
 	const Vector3 delta = to - from;
-	const unp::physics::RayHit hit = m_world->cast_ray(to_jolt_rvec3(from), to_jolt_vec3(delta),
+	const unp::physics::RayHit hit = m_world->cast_ray(UNP_WORLD(from), to_jolt_vec3(delta),
 			(float)delta.length(), to_body_id(ignore_body_id));
 	if (!hit.hit) {
 		return out;
 	}
 	out["hit"] = true;
 	out["body_id"] = from_body_id(hit.body);
-	out["position"] = to_godot(hit.position);
+	out["position"] = UNP_SCENE(hit.position);
 	out["normal"] = Vector3(hit.normal.GetX(), hit.normal.GetY(), hit.normal.GetZ());
 	out["distance"] = hit.distance;
 	return out;
 }
 
-void UnpPhysicsWorld::apply_wind(const Vector3 &wind_velocity, float ground_height, float drag_scale) {
+void UnpPhysicsWorld::apply_wind(const Vector3 &wind_velocity, float drag_scale) {
 	if (m_world) {
-		m_world->apply_wind(to_jolt_vec3(wind_velocity), ground_height, drag_scale);
+		m_world->apply_wind(to_jolt_vec3(wind_velocity), drag_scale);
 	}
 }
 
@@ -211,26 +271,26 @@ int64_t UnpPhysicsWorld::create_character(const Vector3 &feet_position, float ra
 	unp::physics::CharacterSettings settings;
 	settings.radius = radius;
 	settings.height = height;
-	m_characters.push_back(std::make_unique<unp::physics::CharacterController>(*m_world, to_jolt_rvec3(feet_position), settings));
+	m_characters.push_back(std::make_unique<unp::physics::CharacterController>(*m_world, UNP_WORLD(feet_position), settings));
 	return (int64_t)m_characters.size() - 1;
 }
 
-void UnpPhysicsWorld::set_character_input(int64_t handle, const Vector3 &horizontal_velocity, bool jump) {
+void UnpPhysicsWorld::set_character_input(int64_t handle, const Vector3 &horizontal_velocity, bool jump, bool rise) {
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_MSG(c, "set_character_input: invalid character handle.");
-	c->set_input(to_jolt_vec3(horizontal_velocity), jump);
+	c->set_input(to_jolt_vec3(horizontal_velocity), jump, rise);
 }
 
 Vector3 UnpPhysicsWorld::get_character_position(int64_t handle) const {
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_V_MSG(c, Vector3(), "get_character_position: invalid character handle.");
-	return to_godot(c->get_feet_position());
+	return UNP_SCENE(c->get_feet_position());
 }
 
 void UnpPhysicsWorld::set_character_position(int64_t handle, const Vector3 &feet_position) {
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_MSG(c, "set_character_position: invalid character handle.");
-	c->set_feet_position(to_jolt_rvec3(feet_position));
+	c->set_feet_position(UNP_WORLD(feet_position));
 }
 
 Vector3 UnpPhysicsWorld::get_character_velocity(int64_t handle) const {
@@ -246,6 +306,16 @@ bool UnpPhysicsWorld::is_character_on_ground(int64_t handle) const {
 	return c->is_on_ground();
 }
 
+bool UnpPhysicsWorld::is_character_swimming(int64_t handle) const {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_V_MSG(c, false, "is_character_swimming: invalid character handle.");
+	return c->is_swimming();
+}
+
+int UnpPhysicsWorld::get_ground_tile_count() const {
+	return m_world && m_world->ground() ? int(m_world->ground()->tile_count()) : 0;
+}
+
 int UnpPhysicsWorld::get_body_count() const {
 	return m_world ? (int)m_world->get_body_count() : 0;
 }
@@ -257,5 +327,8 @@ int UnpPhysicsWorld::get_active_body_count() const {
 double UnpPhysicsWorld::get_last_step_ms() const {
 	return m_world ? m_world->get_last_step_ms() : 0.0;
 }
+
+#undef UNP_WORLD
+#undef UNP_SCENE
 
 } // namespace unp::gdext

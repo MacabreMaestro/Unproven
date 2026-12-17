@@ -49,32 +49,41 @@ TEST_CASE("1000-box pile settles without bodies escaping the ground") {
 }
 
 #include "core/physics/character_controller.h"
-#include "core/worldgen/heightmap.h"
 
 namespace {
-// Gentle, hand-made rolling ground (independent of world generation).
-unp::worldgen::Heightmap flat_test_terrain(unp::physics::PhysicsWorld &world) {
-	unp::worldgen::Heightmap map(64, 1.0f);
-	for (int z = 0; z < 64; ++z) {
-		for (int x = 0; x < 64; ++x) {
-			map.at(x, z) = 2.0f + 0.5f * std::sin(float(x) * 0.2f) * std::cos(float(z) * 0.15f);
+// Gentle rolling ground, or a steady slope into the sea.
+class TestGround final : public unp::GroundSource {
+public:
+	explicit TestGround(bool shore = false) : m_shore(shore) {}
+	void heights(std::int64_t x0, std::int64_t z0, int count, float *out) const override {
+		for (int j = 0; j < count; ++j) {
+			for (int i = 0; i < count; ++i) {
+				const double x = double(x0 + i), z = double(z0 + j);
+				*out++ = m_shore ? float(-0.1 * x) : float(2.0 + 0.5 * std::sin(x * 0.2) * std::cos(z * 0.15));
+			}
 		}
 	}
-	world.create_height_field(map.heights().data(), JPH::uint(map.sample_count()), map.cell_size(),
-			JPH::RVec3(map.origin(), 0, map.origin()));
-	world.optimize_broad_phase();
-	return map;
+
+private:
+	bool m_shore;
+};
+
+std::shared_ptr<const TestGround> make_ground(unp::physics::PhysicsWorld &world, bool shore = false) {
+	auto ground = std::make_shared<const TestGround>(shore);
+	world.set_ground(ground, shore);
+	return ground;
 }
 } // namespace
 
-TEST_CASE("height field: boxes land on the terrain surface, rays hit it") {
+TEST_CASE("ground: solid around moving things only, boxes land on it, rays hit it") {
 	unp::physics::PhysicsWorld world;
-	const unp::worldgen::Heightmap map = flat_test_terrain(world);
-	REQUIRE(world.get_body_count() == 1);
+	const auto ground = make_ground(world);
+	REQUIRE(world.get_body_count() == 0);
+	world.ground()->require(0, 0, 4);
 
 	const unp::physics::RayHit hit = world.cast_ray(JPH::RVec3(0, 50, 0), JPH::Vec3(0, -1, 0), 100.0f);
 	REQUIRE(hit.hit);
-	CHECK(double(hit.position.GetY()) == doctest::Approx(map.sample(0, 0)).epsilon(0.01));
+	CHECK(double(hit.position.GetY()) == doctest::Approx(ground->height(0, 0)).epsilon(0.01));
 	CHECK(hit.normal.GetY() > 0.9f);
 	CHECK_FALSE(world.cast_ray(JPH::RVec3(0, 50, 0), JPH::Vec3(0, 1, 0), 100.0f).hit);
 
@@ -83,7 +92,7 @@ TEST_CASE("height field: boxes land on the terrain surface, rays hit it") {
 	for (int i = 0; i < 180; ++i) {
 		world.step(1.0f / 60.0f);
 	}
-	CHECK(double(world.get_position(box).GetY()) == doctest::Approx(map.sample(1, 1) + 0.5).epsilon(0.05));
+	CHECK(double(world.get_position(box).GetY()) == doctest::Approx(ground->height(1, 1) + 0.5).epsilon(0.05));
 
 	// The ray now hits the box first; ignoring it reaches the ground again.
 	const unp::physics::RayHit on_box = world.cast_ray(JPH::RVec3(1, 50, 1), JPH::Vec3(0, -1, 0), 100.0f);
@@ -93,7 +102,68 @@ TEST_CASE("height field: boxes land on the terrain surface, rays hit it") {
 	world.remove_body(box);
 	CHECK_FALSE(world.is_valid(box));
 	world.remove_body(box); // removing twice is harmless
-	CHECK(world.get_body_count() == 1);
+	for (int i = 0; i < 360; ++i) { // nothing moves: the ground goes away again
+		world.step(1.0f / 60.0f);
+	}
+	CHECK(world.get_body_count() == 0);
+}
+
+TEST_CASE("ground: works the same hundreds of kilometres from the centre") {
+	unp::physics::PhysicsWorld world;
+	const auto ground = make_ground(world);
+	const double x = 412345.25, z = -398765.5;
+	const JPH::BodyID box = world.create_dynamic_box(JPH::RVec3(JPH::Real(x), JPH::Real(ground->height(x, z) + 3.0), JPH::Real(z)),
+			JPH::Vec3(0.5f, 0.5f, 0.5f));
+	for (int i = 0; i < 240; ++i) {
+		world.step(1.0f / 60.0f);
+	}
+	CHECK(double(world.get_position(box).GetX()) == doctest::Approx(x).epsilon(1e-6));
+	CHECK(double(world.get_position(box).GetY()) == doctest::Approx(ground->height(x, z) + 0.5).epsilon(0.04));
+	CHECK(world.ground()->tile_count() <= 4);
+}
+
+TEST_CASE("ground: whatever gets under it comes back up, smoothly") {
+	unp::physics::PhysicsWorld world;
+	const auto ground = make_ground(world);
+	const JPH::BodyID box = world.create_dynamic_box(JPH::RVec3(3, -6, 3), JPH::Vec3(0.5f, 0.5f, 0.5f));
+	unp::physics::CharacterController player(world, JPH::RVec3(-8, -5, 0));
+	double last = -6.0;
+	double biggest_jump = 0.0;
+	for (int i = 0; i < 240; ++i) {
+		player.update(1.0f / 60.0f);
+		world.step(1.0f / 60.0f);
+		const double y = world.get_position(box).GetY();
+		biggest_jump = std::max(biggest_jump, y - last);
+		last = y;
+	}
+	CHECK(biggest_jump < 1.2);
+	CHECK(last == doctest::Approx(ground->height(3, 3) + 0.5).epsilon(0.06));
+	CHECK(double(player.get_feet_position().GetY()) == doctest::Approx(ground->height(-8, 0)).epsilon(0.05));
+}
+
+TEST_CASE("sea: timber floats, stone sinks, the player swims and walks out again") {
+	unp::physics::PhysicsWorld world;
+	make_ground(world, true); // ground at -0.1 x: 4 m deep at x = 40
+	const JPH::Vec3 half(0.5f, 0.5f, 0.5f);
+	const JPH::BodyID wood = world.create_dynamic_box(JPH::RVec3(40, 1, 0), half, JPH::Quat::sIdentity(), { 600.0f, 0.6f, 0.0f });
+	const JPH::BodyID stone = world.create_dynamic_box(JPH::RVec3(40, 1, 6), half, JPH::Quat::sIdentity(), { 2400.0f, 0.6f, 0.0f });
+	unp::physics::CharacterController player(world, JPH::RVec3(40, -3, -6));
+	for (int i = 0; i < 600; ++i) {
+		player.set_input(JPH::Vec3::sZero(), false);
+		player.update(1.0f / 60.0f);
+		world.step(1.0f / 60.0f);
+	}
+	CHECK(std::fabs(double(world.get_position(wood).GetY())) < 0.4);
+	CHECK(double(world.get_position(stone).GetY()) < -2.5);
+	CHECK(player.is_swimming());
+	CHECK(double(player.get_feet_position().GetY()) == doctest::Approx(-1.4).epsilon(0.1)); // head above water
+	for (int i = 0; i < 1200; ++i) {
+		player.set_input(JPH::Vec3(-5, 0, 0), false);
+		player.update(1.0f / 60.0f);
+		world.step(1.0f / 60.0f);
+	}
+	CHECK_FALSE(player.is_swimming());
+	CHECK(double(player.get_feet_position().GetX()) < 0.0);
 }
 
 TEST_CASE("wind pushes light, exposed blocks more than heavy ones") {
@@ -109,7 +179,7 @@ TEST_CASE("wind pushes light, exposed blocks more than heavy ones") {
 	const double wood_x0 = world.get_position(wood).GetX();
 	const double stone_x0 = world.get_position(stone).GetX();
 	for (int i = 0; i < 120; ++i) {
-		world.apply_wind(JPH::Vec3(35, 0, 0), 0.0f, 4.0f); // storm gust, gameplay-amplified
+		world.apply_wind(JPH::Vec3(35, 0, 0), 4.0f); // storm gust, gameplay-amplified
 		world.step(1.0f / 60.0f);
 	}
 	const double wood_moved = world.get_position(wood).GetX() - wood_x0;
@@ -126,8 +196,8 @@ TEST_CASE("wind pushes light, exposed blocks more than heavy ones") {
 
 TEST_CASE("character walks, lands, jumps and stays on the terrain") {
 	unp::physics::PhysicsWorld world;
-	const unp::worldgen::Heightmap map = flat_test_terrain(world);
-	unp::physics::CharacterController player(world, JPH::RVec3(0, map.sample(0, 0) + 2.0f, 0));
+	const auto ground = make_ground(world);
+	unp::physics::CharacterController player(world, JPH::RVec3(0, ground->height(0, 0) + 2.0f, 0));
 
 	auto tick = [&](int frames, JPH::Vec3 input, bool jump) {
 		for (int i = 0; i < frames; ++i) {
@@ -138,7 +208,7 @@ TEST_CASE("character walks, lands, jumps and stays on the terrain") {
 	};
 	tick(90, JPH::Vec3::sZero(), false); // fall and land
 	CHECK(player.is_on_ground());
-	CHECK(double(player.get_feet_position().GetY()) == doctest::Approx(map.sample(0, 0)).epsilon(0.05));
+	CHECK(double(player.get_feet_position().GetY()) == doctest::Approx(ground->height(0, 0)).epsilon(0.05));
 
 	tick(60, JPH::Vec3(4, 0, 0), false); // walk 1 s at 4 m/s
 	CHECK(double(player.get_feet_position().GetX()) == doctest::Approx(4.0).epsilon(0.15));
@@ -149,6 +219,6 @@ TEST_CASE("character walks, lands, jumps and stays on the terrain") {
 	tick(90, JPH::Vec3::sZero(), false);
 	CHECK(player.is_on_ground());
 
-	player.set_feet_position(JPH::RVec3(2.0f, map.sample(2, 2) + 0.05f, 2.0f));
+	player.set_feet_position(JPH::RVec3(2.0f, ground->height(2, 2) + 0.05f, 2.0f));
 	CHECK(player.get_velocity().Length() == doctest::Approx(0.0f));
 }

@@ -3,8 +3,9 @@
 #include "core/common/version.h"
 #include "core/physics/jolt_runtime.h"
 #include "gdext/nodes/unp_physics_world.h"
-#include "gdext/resources/unp_terrain.h"
+#include "gdext/nodes/unp_terrain_view.h"
 #include "gdext/resources/unp_world_map.h"
+#include "gdext/resources/unp_world_surface.h"
 #include "gdext/singletons/unp_info.h"
 
 #include <gdextension_interface.h>
@@ -36,8 +37,9 @@ void initialize_unproven(ModuleInitializationLevel level) {
 	GDREGISTER_CLASS(unp::gdext::UnpInfo);
 	GDREGISTER_CLASS(unp::gdext::UnpPhysicsWorld);
 	GDREGISTER_CLASS(unp::gdext::UnpWorldMap);
-	GDREGISTER_CLASS(unp::gdext::UnpTerrain);
-	// Later: UnpStructure, UnpWorldChunk, UnpWorldStreamer, UnpPartDefinition...
+	GDREGISTER_CLASS(unp::gdext::UnpWorldSurface);
+	GDREGISTER_CLASS(unp::gdext::UnpTerrainView);
+	// Later: UnpStructure, UnpPartDefinition...
 
 	// --- Engine singletons ---
 	g_info = memnew(unp::gdext::UnpInfo);

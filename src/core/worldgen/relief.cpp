@@ -10,25 +10,31 @@ namespace unp::worldgen {
 
 namespace {
 
+// Ruggedness at which hills and mountains start.
+constexpr float kHillsFrom = 0.1f;
+constexpr float kMountainsFrom = 0.36f;
+
 // Mountain crests, 0..1: ridged noise whose finer octaves only show on the crests of coarser
-// ones, so spurs branch off long ridgelines and valley floors stay smooth.
-float mountain_ridges(std::uint32_t seed, double x, double y) {
+// ones, so spurs branch off long ridgelines and valley floors stay smooth. Octaves beyond the
+// map's add detail without changing the overall height.
+float mountain_ridges(std::uint32_t seed, double x, double y, int octaves) {
 	float sum = 0.0f;
 	float norm = 0.0f;
 	float amplitude = 1.0f;
 	double frequency = 1.0;
 	float weight = 1.0f;
-	for (int octave = 0; octave < 5; ++octave) {
+	for (int octave = 0; octave < octaves; ++octave) {
 		float n = 1.0f - std::fabs(gradient_noise(seed + std::uint32_t(octave) * 104729u, x * frequency, y * frequency));
 		n *= n;
-		sum += n * amplitude * weight;
-		norm += amplitude;
+		// Finer octaves are centred on 0: they carve as much as they add.
+		sum += (octave < kMapRidgeOctaves ? n : n - 0.6f) * amplitude * weight;
+		norm += octave < kMapRidgeOctaves ? amplitude : 0.0f;
 		weight = std::clamp(n * 1.3f - 0.1f, 0.0f, 1.0f);
 		amplitude *= 0.55f;
 		frequency *= 2.1;
 	}
 	const float t = std::clamp((sum / norm - 0.12f) / 0.78f, 0.0f, 1.0f);
-	return t * t;
+	return t * (0.4f + 0.6f * t);
 }
 
 // One pass of the distance solver: carries distances (in pixels) away from the coast toward
@@ -62,29 +68,83 @@ bool touches_coast(const std::vector<float> &shape, int res, int x, int y) {
 
 } // namespace
 
+ReliefSeeds::ReliefSeeds(std::uint64_t world_seed) {
+	Rng rng(world_seed ^ 0x8E11EF0A3D5C7B19ull);
+	rolling = rng.next_u32();
+	hills = rng.next_u32();
+	ridges = rng.next_u32();
+	bend = rng.next_u32();
+}
+
+ReliefSample sample_relief(const ReliefSeeds &seeds, double u, double v, int hill_octaves, int ridge_octaves, float rugged) {
+	ReliefSample out;
+	out.rolling = gradient_fbm(seeds.rolling, u * 18.0, v * 18.0, 4);
+	if (rugged <= kHillsFrom) {
+		return out;
+	}
+	// Bending the coordinates keeps crests from following the noise grid.
+	const double bx = u + double(gradient_fbm(seeds.bend, u * 9.0, v * 9.0, 2)) * 0.02;
+	const double by = v + double(gradient_fbm(seeds.bend ^ 0x5BD1E995u, u * 9.0, v * 9.0, 2)) * 0.02;
+	float hills = 0.0f;
+	float amplitude = 1.0f / 1.875f; // the map's four octaves add up to 1
+	double frequency = 46.0;
+	for (int i = 0; i < hill_octaves; ++i) {
+		hills += amplitude * gradient_noise(seeds.hills + std::uint32_t(i) * 7919u, bx * frequency + double(i) * 13.17, by * frequency - double(i) * 7.31);
+		amplitude *= 0.5f;
+		frequency *= 2.0;
+	}
+	out.hills = std::clamp(0.5f + 1.1f * hills, 0.0f, 1.0f);
+	if (rugged > kMountainsFrom) {
+		out.ridges = mountain_ridges(seeds.ridges, bx * 22.0, by * 22.0, ridge_octaves);
+	}
+	return out;
+}
+
+Ground shape_ground(const GroundInput &in) {
+	const float land = std::max(in.coast, 0.0f);
+	const float sea = std::max(-in.coast, 0.0f);
+	const auto ease = [](float t) { return t < 1.0f ? t * (2.0f - t) : 1.0f; };
+	// Beach: one even slope through the waterline (1 in 20), levelling off a few metres up and
+	// at 100 m down.
+	const float beach = 6.0f * ease(land / 240.0f) - 100.0f * ease(sea / 4000.0f);
+	const float inland = 40.0f * land / (land + 10000.0f) * (1.0f + 0.6f * in.relief.rolling);
+	const float hilly = smoothstep(kHillsFrom, 0.42f, in.rugged) * (1.0f - 0.75f * in.desert);
+	const float plains = beach + inland + hilly * in.relief.hills * 380.0f * smoothstep(0.0f, 1500.0f, land);
+
+	// Mountains: a raised massif with sharp ridges. Height grows faster than ruggedness, so tall
+	// peaks need very mountainous surroundings. How steeply they rise follows from the room they
+	// have: over the width of the range inland, within a few kilometres of a coast.
+	Ground out;
+	out.massif = smoothstep(kMountainsFrom, 0.95f, in.rugged);
+	// Ranges are narrower on smaller worlds, so they are lower there too.
+	const float tallest = WorldMap::kMaxLandMeters * std::sqrt(std::clamp(in.world_size / 400000.0f, 0.4f, 1.0f));
+	const float peak = tallest * out.massif * (0.07f + in.relief.ridges * (0.28f + 0.65f * out.massif * out.massif)) *
+			(1.0f - 0.7f * in.desert);
+	const float approach = smoothstep(0.0f, 0.012f * in.world_size, land);
+	out.height = plains + peak * approach;
+
+	// Where mountains stand at the sea the coast is a sheer cliff instead of a beach: up to 260 m
+	// high, with its foot 50 m under water. The two blend along the coast.
+	out.cliff = smoothstep(0.015f, 0.12f, out.massif);
+	if (out.cliff > 0.0f) {
+		const float top = 0.6f * peak / (1.0f + 0.6f * peak / 260.0f);
+		const float above = plains + top + (peak - top) * approach;
+		const float below = -50.0f - 50.0f * ease(sea / 4000.0f);
+		const float wall = below + (std::max(above, 0.0f) - below) * smoothstep(-7.0f, 7.0f, in.cliff_edge);
+		out.height += (wall - out.height) * out.cliff;
+	}
+	return out;
+}
+
 ReliefNoise::ReliefNoise(const WorldMapSettings &settings) {
 	const int res = settings.resolution;
-	const std::size_t total = std::size_t(res) * res;
-	rolling.resize(total);
-	hills.resize(total);
-	ridges.resize(total);
-	Rng rng(settings.seed ^ 0x8E11EF0A3D5C7B19ull);
-	const std::uint32_t roll_seed = rng.next_u32();
-	const std::uint32_t hill_seed = rng.next_u32();
-	const std::uint32_t ridge_seed = rng.next_u32();
-	const std::uint32_t bend_seed = rng.next_u32();
+	samples.resize(std::size_t(res) * res);
+	const ReliefSeeds seeds(settings.seed);
 	parallel_rows(res, [&](int begin, int end) {
 		for (int y = begin; y < end; ++y) {
-			const float v = (float(y) + 0.5f) / float(res);
 			for (int x = 0; x < res; ++x) {
-				const float u = (float(x) + 0.5f) / float(res);
-				const std::size_t i = std::size_t(y) * res + x;
-				// Bending the coordinates keeps crests from following the noise grid.
-				const float bx = u + gradient_fbm(bend_seed, u * 9.0f, v * 9.0f, 2) * 0.02f;
-				const float by = v + gradient_fbm(bend_seed ^ 0x5BD1E995u, u * 9.0f, v * 9.0f, 2) * 0.02f;
-				rolling[i] = gradient_fbm(roll_seed, u * 18.0f, v * 18.0f, 4);
-				hills[i] = std::clamp(0.5f + 1.1f * gradient_fbm(hill_seed, bx * 46.0f, by * 46.0f, 4), 0.0f, 1.0f);
-				ridges[i] = mountain_ridges(ridge_seed, bx * 22.0f, by * 22.0f);
+				samples[std::size_t(y) * res + x] = sample_relief(seeds, (double(x) + 0.5) / res, (double(y) + 0.5) / res,
+						kMapHillOctaves, kMapRidgeOctaves, 1.0f);
 			}
 		}
 	});
@@ -196,33 +256,20 @@ std::size_t fill_enclosed_seas(std::vector<float> &shape, int res) {
 
 void derive_elevation(WorldMap &map, const ReliefNoise &noise) {
 	const int res = map.resolution();
-	const std::vector<float> coast = coast_distance(map.shape(), res);
+	const float size = map.size_km() * 1000.0f;
 	parallel_rows(res, [&](int begin, int end) {
 		for (std::size_t i = std::size_t(begin) * res; i < std::size_t(end) * res; ++i) {
-			const float d = coast[i];
-			float e;
-			if (d > 0.0f) {
-				const float rugged = map.rugged()[i];
-				const float desert = map.desert()[i];
-				// Plains: a beach, then a slow rise inland with gentle undulation.
-				const float plains = 0.002f + 0.042f * (1.0f - std::exp(-d / 0.05f)) * (1.0f + 0.5f * noise.rolling[i]);
-				// Hills: rounded, rising soon after the beach.
-				const float hilly = smoothstep(0.1f, 0.42f, rugged);
-				const float hills = hilly * noise.hills[i] * 0.1f * smoothstep(0.0f, 0.02f, d);
-				// Mountains: a raised massif with sharp ridges. They stand right at the shore
-				// (cliffs); only where ruggedness fades does the beach return. Height grows
-				// faster than ruggedness, so tall peaks need very mountainous surroundings.
-				const float massif = smoothstep(0.36f, 0.95f, rugged);
-				const float peaks = massif * (0.07f + noise.ridges[i] * (0.28f + 0.65f * massif * massif));
-				const float cliff = 0.45f + 0.55f * smoothstep(0.0f, 0.012f, d);
-				e = plains + hills + peaks * cliff * (1.0f - 0.7f * desert);
-				e = std::clamp(e, 0.001f, 1.0f);
-			} else {
-				// Continental shelf, then a slope down to the deep ocean floor.
-				const float depth = 0.12f * smoothstep(0.0f, 0.03f, -d) + 0.6f * smoothstep(0.02f, 0.14f, -d);
-				e = -std::clamp(0.004f + depth * (1.0f + 0.3f * noise.rolling[i]), 0.004f, 1.0f);
-			}
-			map.elevation()[i] = std::round(e * 32767.0f) / 32767.0f;
+			GroundInput in;
+			in.coast = in.cliff_edge = map.shape()[i] * WorldMap::kShapeRange * size;
+			in.world_size = size;
+			in.arctic = map.arctic()[i];
+			in.desert = map.desert()[i];
+			in.rugged = map.rugged()[i];
+			in.relief = noise.samples[i];
+			const float h = shape_ground(in).height;
+			// Which side of the coast a pixel is on is up to the shape layer alone.
+			map.elevation()[i] = map.shape()[i] > 0.0f ? std::clamp(h / WorldMap::kMaxLandMeters, 0.0001f, 1.0f)
+													   : std::clamp(h / WorldMap::kMaxDepthMeters, -1.0f, -0.0001f);
 		}
 	});
 }

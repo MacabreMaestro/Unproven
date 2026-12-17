@@ -9,6 +9,8 @@
 [ext_resource type="Script" path="res://scenes/world/weather_effects.gd" id="7_weather"]
 [ext_resource type="Script" path="res://scenes/world/hud.gd" id="8_hud"]
 [ext_resource type="Script" path="res://scenes/world/pause_menu.gd" id="9_pause"]
+[ext_resource type="Script" path="res://scenes/world/world_view.gd" id="10_view"]
+[ext_resource type="Script" path="res://scenes/world/photo_mode.gd" id="11_photo"]
 
 [node name="World" type="Node3D"]
 script = ExtResource("1_world")
@@ -21,11 +23,10 @@ sun_rotation_degrees = Vector3(-38, -35, 0)
 sun_energy = 2.2
 sun_angular_size = 1.0
 
-[node name="Terrain" type="MeshInstance3D" parent="."]
-
-[node name="Scenery" type="MeshInstance3D" parent="."]
-
-[node name="Water" type="MeshInstance3D" parent="."]
+[node name="View" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "lighting")]
+script = ExtResource("10_view")
+physics_world = NodePath("../UnpPhysicsWorld")
+lighting = NodePath("../LightingRig")
 
 [node name="Player" type="Node3D" parent="." node_paths=PackedStringArray("physics_world")]
 script = ExtResource("3_player")
@@ -36,11 +37,12 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, 0)
 current = true
 fov = 75.0
 near = 0.05
-far = 3000.0
+far = 400000.0
 
-[node name="Blocks" type="Node3D" parent="." node_paths=PackedStringArray("physics_world")]
+[node name="Blocks" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "view")]
 script = ExtResource("4_blocks")
 physics_world = NodePath("../UnpPhysicsWorld")
+view = NodePath("../View")
 
 [node name="BuildTool" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "blocks", "player")]
 script = ExtResource("5_build")
@@ -55,10 +57,10 @@ lighting = NodePath("../LightingRig")
 blocks = NodePath("../Blocks")
 player = NodePath("../Player")
 
-[node name="Weather" type="Node3D" parent="." node_paths=PackedStringArray("storm", "follow")]
+[node name="Weather" type="Node3D" parent="." node_paths=PackedStringArray("storm", "view")]
 script = ExtResource("7_weather")
 storm = NodePath("../Storm")
-follow = NodePath("../Player")
+view = NodePath("../View")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 layer = 10
@@ -75,3 +77,14 @@ script = ExtResource("8_hud")
 
 [node name="PauseMenu" type="CanvasLayer" parent="."]
 script = ExtResource("9_pause")
+
+[node name="PhotoMode" type="Node" parent="." node_paths=PackedStringArray("player", "storm", "weather", "lighting", "view", "hud", "build_tool", "physics_world")]
+script = ExtResource("11_photo")
+player = NodePath("../Player")
+storm = NodePath("../Storm")
+weather = NodePath("../Weather")
+lighting = NodePath("../LightingRig")
+view = NodePath("../View")
+hud = NodePath("../HUD/Hud")
+build_tool = NodePath("../BuildTool")
+physics_world = NodePath("../UnpPhysicsWorld")

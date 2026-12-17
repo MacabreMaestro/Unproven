@@ -34,8 +34,8 @@ var storms_survived := 0
 var level := 0.0
 ## Current wind (m/s at 10 m), horizontal.
 var wind_velocity := Vector3.ZERO
-## Height of the ground the wind profile is measured from.
-var ground_height := 0.0
+## How stormy it looks (0..1) whatever the storm does, or -1. Used by photo mode.
+var look_override := -1.0
 
 var _profile: Dictionary = PROFILES["normal"]
 var _noise := FastNoiseLite.new()
@@ -46,16 +46,27 @@ var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
-	_rng.randomize()
 	_noise.frequency = 0.35
-	_noise.seed = _rng.randi()
-	_wind_angle = _rng.randf() * TAU
+	set_seed(0)
 	_read_intensity()
 	Settings.changed.connect(func(section: String, key: String, _value: Variant) -> void:
 		if section == "gameplay" and key == "storm_intensity":
 			_read_intensity())
 	if time_left <= 0.0:
 		_enter(Phase.CALM)
+
+
+## Makes this world's wind. Together with serialize() it fixes the wind at any moment, so in
+## multiplayer only the storm's state and the lightning strikes have to be sent.
+func set_seed(world_seed: int) -> void:
+	_rng.seed = world_seed
+	_noise.seed = _rng.randi() & 0x7FFFFFFF
+	_wind_angle = _rng.randf() * TAU
+
+
+## How stormy it looks, 0..1.
+func look() -> float:
+	return look_override if look_override >= 0.0 else level
 
 
 func phase_name() -> String:
@@ -79,7 +90,7 @@ func skip_to(new_phase: Phase) -> void:
 
 
 func serialize() -> Dictionary:
-	return {"phase": int(phase), "time_left": time_left, "survived": storms_survived, "wind_angle": _wind_angle}
+	return {"phase": int(phase), "time_left": time_left, "survived": storms_survived, "wind_angle": _wind_angle, "time": _time}
 
 
 func deserialize(data: Dictionary) -> void:
@@ -87,6 +98,7 @@ func deserialize(data: Dictionary) -> void:
 	time_left = float(data.get("time_left", phase_duration()))
 	storms_survived = int(data.get("survived", 0))
 	_wind_angle = float(data.get("wind_angle", _wind_angle))
+	_time = float(data.get("time", 0.0))
 	level = 1.0 if phase == Phase.STORM else 0.0
 	phase_changed.emit(phase)
 
@@ -115,9 +127,12 @@ func set_enabled(on: bool) -> void:
 		wind_velocity = Vector3.ZERO
 		if player:
 			player.external_push = Vector3.ZERO
-		if lighting:
-			lighting.set_storm_level(0.0)
 		phase_changed.emit(phase)
+
+
+func _process(_delta: float) -> void:
+	if lighting:
+		lighting.set_storm_level(look())
 
 
 func _physics_process(delta: float) -> void:
@@ -142,11 +157,9 @@ func _physics_process(delta: float) -> void:
 	var speed := float(_profile.wind) * pow(level, 1.5) * gust
 	wind_velocity = Vector3(cos(_wind_angle), 0.0, sin(_wind_angle)) * speed
 	if phase == Phase.STORM and speed > 1.0:
-		physics_world.apply_wind(wind_velocity, ground_height, float(_profile.drag))
+		physics_world.apply_wind(wind_velocity, float(_profile.drag))
 	if player:
 		player.external_push = player_push()
-	if lighting:
-		lighting.set_storm_level(level)
 
 	if phase == Phase.STORM and level > 0.5:
 		_strike_timer -= delta
@@ -161,7 +174,7 @@ func strike() -> void:
 	var target_position: Vector3
 	var block := blocks.highest_block() if blocks else -1
 	var block_pos := blocks.get_transform_of(block).origin if block >= 0 else Vector3.ZERO
-	if block >= 0 and block_pos.y > ground_height + 3.0 and _rng.randf() < 0.65:
+	if block >= 0 and block_pos.y > physics_world.get_ground_height(block_pos) + 3.0 and _rng.randf() < 0.65:
 		target_position = block_pos
 		var type := BlockCatalog.get_type(blocks.type_index_of(block))
 		var mass := float(type.density) * pow(BlockCatalog.SIZE, 3.0)
@@ -172,9 +185,7 @@ func strike() -> void:
 		var angle := _rng.randf() * TAU
 		var distance := _rng.randf_range(25.0, 70.0)
 		target_position = center + Vector3(cos(angle), 0, sin(angle)) * distance
-		var hit := physics_world.raycast(target_position + Vector3.UP * 200.0, target_position + Vector3.DOWN * 200.0)
-		if hit.hit:
-			target_position = hit.position
+		target_position.y = maxf(0.0, physics_world.get_ground_height(target_position))
 	if lighting:
 		lighting.flash(1.3)
 	lightning_strike.emit(target_position)

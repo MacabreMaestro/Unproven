@@ -343,7 +343,7 @@ void make_biomes(WorldMap &map, const std::vector<float> &coast, Rng &rng) {
 }
 
 // 5. Ruggedness: patches of plains, clumps of hills and ranges of mountains. How common each
-//    is depends on the biome: the arctic is the most mountainous, the desert almost flat.
+//    is depends on the biome: the arctic is the most mountainous, the desert mostly dunes.
 void make_rugged(WorldMap &map, const std::vector<float> &coast, Rng &rng) {
 	const int res = map.resolution();
 	const std::uint32_t clump_seed = rng.next_u32();
@@ -381,7 +381,7 @@ void make_rugged(WorldMap &map, const std::vector<float> &coast, Rng &rng) {
 			rank /= float(ranked.size());
 			const float grass = 0.03f + 0.37f * smoothstep(0.42f, 0.66f, rank) + 0.58f * smoothstep(0.8f, 0.98f, rank);
 			const float arctic = 0.06f + 0.34f * smoothstep(0.2f, 0.45f, rank) + 0.6f * smoothstep(0.5f, 0.85f, rank);
-			const float desert = 0.02f + 0.2f * smoothstep(0.7f, 0.85f, rank) + 0.4f * smoothstep(0.92f, 1.0f, rank);
+			const float desert = 0.02f + 0.24f * smoothstep(0.34f, 0.44f, rank) + 0.4f * smoothstep(0.92f, 1.0f, rank); // dunes cover about 3/4
 			const float a = map.arctic()[i];
 			const float d = map.desert()[i];
 			map.rugged()[i] = arctic * a + desert * d + grass * std::max(0.0f, 1.0f - a - d);

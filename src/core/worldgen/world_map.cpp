@@ -2,6 +2,7 @@
 
 #include "core/worldgen/noise.h"
 #include "core/worldgen/parallel.h"
+#include "core/worldgen/relief.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,6 +60,9 @@ WorldMap::WorldMap(const WorldMapSettings &settings) : m_settings(settings.sanit
 
 void WorldMap::set_size_km(float size_km) {
 	m_settings.size_km = std::clamp(size_km, kMinSizeKm, kMaxSizeKm);
+	if (!empty()) {
+		derive_elevation(*this, ReliefNoise(m_settings)); // coasts are measured in metres
+	}
 }
 
 void WorldMap::pixel_to_km(int px, int py, float &x_km, float &y_km) const {
@@ -156,15 +160,20 @@ std::vector<std::uint8_t> WorldMap::to_rgba() const {
 				const std::size_t i = std::size_t(y) * res + x;
 				const float e = m_elevation[i];
 				// How much of the pixel is land, from how close the coast is.
-				const float land = std::clamp(0.5f + m_shape[i] * kShapeRange * float(res), 0.0f, 1.0f);
-				const Rgb sea = mix(mix(shelf, ocean, smoothstep(0.0f, 0.13f, -e)), deep, smoothstep(0.1f, 0.7f, -e));
+				const float coast = m_shape[i] * kShapeRange; // map widths
+				const float land = std::clamp(0.5f + coast * float(res), 0.0f, 1.0f);
+				const Rgb sea = mix(mix(shelf, ocean, smoothstep(0.0f, 0.03f, -coast)), deep, 0.8f * smoothstep(0.015f, 0.05f, -coast));
 				Rgb c = sea;
 				if (land > 0.0f) {
-					const float shore = 1.0f - smoothstep(0.004f, 0.009f, e);
-					const float hilly = smoothstep(0.045f, 0.11f, e);
-					const float rocky = smoothstep(0.13f, 0.3f, e);
 					const float arctic = m_arctic[i];
 					const float desert = m_desert[i];
+					const float height = e * kMaxLandMeters;
+					const float massif = smoothstep(0.36f, 0.6f, m_rugged[i]);
+					const float shore = (1.0f - smoothstep(0.002f, 0.0075f, coast)) * (1.0f - massif);
+					// Hills by height; in deserts, the dune fields.
+					const float dunes = desert * smoothstep(0.07f, 0.2f, m_rugged[i]);
+					const float hilly = std::max(smoothstep(60.0f, 260.0f, height), 0.7f * dunes);
+					const float rocky = smoothstep(600.0f, 1500.0f, height);
 					const float grass = std::max(0.0f, 1.0f - arctic - desert);
 					const Rgb g = land_color(kGrassland, shore, hilly, rocky);
 					const Rgb d = land_color(kDesert, shore, hilly, rocky);
@@ -200,7 +209,6 @@ void WorldMap::quantize() {
 	round_to(m_arctic, 0.0f, 65535.0f);
 	round_to(m_desert, 0.0f, 65535.0f);
 	round_to(m_rugged, 0.0f, 65535.0f);
-	round_to(m_elevation, -1.0f, 32767.0f);
 }
 
 std::vector<std::uint8_t> WorldMap::pack() const {
@@ -218,7 +226,6 @@ std::vector<std::uint8_t> WorldMap::pack() const {
 	put(m_arctic, 65535.0f);
 	put(m_desert, 65535.0f);
 	put(m_rugged, 65535.0f);
-	put(m_elevation, 32767.0f);
 	return out;
 }
 
@@ -237,7 +244,7 @@ bool WorldMap::unpack(const std::uint8_t *bytes, std::size_t size) {
 	take(m_arctic, 65535.0f, false);
 	take(m_desert, 65535.0f, false);
 	take(m_rugged, 65535.0f, false);
-	take(m_elevation, 32767.0f, true);
+	derive_elevation(*this, ReliefNoise(m_settings));
 	return true;
 }
 

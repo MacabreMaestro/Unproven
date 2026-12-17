@@ -1,0 +1,332 @@
+#include <doctest/doctest.h>
+
+#include "core/worldgen/horizon.h"
+#include "core/worldgen/noise.h"
+#include "core/worldgen/scatter.h"
+#include "core/worldgen/terrain_chunk.h"
+#include "core/worldgen/terrain_streamer.h"
+#include "core/worldgen/world_surface.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <memory>
+
+using namespace unp::worldgen;
+
+namespace {
+
+const WorldMap &test_map() {
+	static const WorldMap map = [] {
+		WorldMapSettings settings;
+		settings.seed = 4242;
+		settings.resolution = 512;
+		return generate_world_map(settings);
+	}();
+	return map;
+}
+
+std::shared_ptr<const WorldSurface> test_surface() {
+	static const auto surface = std::make_shared<const WorldSurface>(test_map());
+	return surface;
+}
+
+struct Place {
+	double x, z;
+};
+
+// Random places whose map pixel satisfies `ok(shape, arctic, desert, rugged)`.
+template <typename Fn>
+std::vector<Place> places(int count, const Fn &ok) {
+	const WorldMap &map = test_map();
+	const int res = map.resolution();
+	std::vector<Place> out;
+	Rng rng(5);
+	for (int attempt = 0; attempt < 400000 && int(out.size()) < count; ++attempt) {
+		const int px = rng.range_int(2, res - 3);
+		const int py = rng.range_int(2, res - 3);
+		bool all = true;
+		for (int dy = -2; dy <= 2 && all; ++dy) {
+			for (int dx = -2; dx <= 2 && all; ++dx) {
+				const std::size_t i = std::size_t(py + dy) * res + px + dx;
+				all = ok(map.shape()[i], map.arctic()[i], map.desert()[i], map.rugged()[i]);
+			}
+		}
+		if (all) {
+			float x = 0.0f, y = 0.0f;
+			map.pixel_to_km(px, py, x, y);
+			out.push_back({ double(x) * 1000.0, double(y) * 1000.0 });
+		}
+	}
+	return out;
+}
+
+// How bumpy the ground is underfoot: mean difference from the average of the surroundings.
+double bumpiness(const std::vector<Place> &where) {
+	double sum = 0.0;
+	for (const Place &p : where) {
+		for (int i = 0; i < 12; ++i) {
+			const double x = p.x + i * 9.0;
+			const auto h = [&](double dx, double dz) { return double(test_surface()->sample(x + dx, p.z + dz).height); };
+			sum += std::fabs(h(0, 0) - 0.25 * (h(4, 0) + h(-4, 0) + h(0, 4) + h(0, -4)));
+		}
+	}
+	return sum / double(where.size() * 12);
+}
+
+} // namespace
+
+TEST_CASE("world surface: the same for everyone, and lands where the map says") {
+	const auto surface = test_surface();
+	const WorldSurface again(test_map());
+	int wrong = 0;
+	const std::vector<Place> inland = places(300, [](float s, float, float, float) { return s > 0.05f; });
+	const std::vector<Place> sea = places(300, [](float s, float, float, float) { return s < -0.05f; });
+	REQUIRE(inland.size() == 300);
+	for (const Place &p : inland) {
+		const SurfacePoint a = surface->sample(p.x, p.z);
+		CHECK(a.height == again.sample(p.x, p.z).height);
+		CHECK(a.height <= surface->highest(p.x - 1.0, p.z - 1.0, 2.0));
+		wrong += a.height <= 0.5f ? 1 : 0;
+		// The map shows the same ground, up to the detail it can't show.
+		const float on_map = test_map().elevation_m(float(p.x * 0.001), float(p.z * 0.001));
+		CHECK(std::fabs(a.height - on_map) < 12.0f + 0.35f * std::max(on_map, a.height));
+	}
+	for (const Place &p : sea) {
+		wrong += surface->sample(p.x, p.z).height >= -0.5f ? 1 : 0;
+	}
+	CHECK(wrong == 0);
+	CHECK(surface->sample(1e7, -1e7).height < -90.0f); // past the edge: sea floor for ever
+}
+
+TEST_CASE("world surface: coasts are gentle beaches or sheer cliffs, 100 m deep further out") {
+	const auto surface = test_surface();
+	const WorldMap &map = test_map();
+	const int res = map.resolution();
+	int beaches = 0;
+	int cliffs = 0;
+	for (int y = 3; y < res - 3; ++y) {
+		for (int x = 3; x < res - 3; ++x) {
+			const std::size_t i = std::size_t(y) * res + x;
+			if (!(map.shape()[i] > 0.0f && map.shape()[i + 1] <= 0.0f && map.shape()[i + 2] < map.shape()[i + 1])) {
+				continue;
+			}
+			float kx = 0.0f, ky = 0.0f;
+			map.pixel_to_km(x, y, kx, ky);
+			// From this land pixel east into the sea, a metre at a time.
+			const double pixel = map.km_per_pixel() * 1000.0;
+			float last = surface->sample(kx * 1000.0, ky * 1000.0).height;
+			float steepest = 0.0f;
+			bool rock = false;
+			for (double d = 1.0; d < pixel * 1.5; d += 1.0) {
+				const SurfacePoint p = surface->sample(kx * 1000.0 + d, ky * 1000.0);
+				steepest = std::max(steepest, std::fabs(p.height - last));
+				rock = rock || p.rock > 0.0f;
+				last = p.height;
+			}
+			if (!rock) {
+				++beaches;
+				CHECK(steepest < 0.45f);
+			} else if (steepest > 8.0f) {
+				++cliffs;
+				CHECK(last < -35.0f); // straight down to about 50 m under water
+			}
+		}
+	}
+	CHECK(beaches > 50);
+	CHECK(cliffs > 3);
+	for (const Place &p : places(50, [](float s, float, float, float) { return s < -0.4f; })) {
+		CHECK(surface->sample(p.x, p.z).height == doctest::Approx(-100.0f).epsilon(0.08));
+	}
+}
+
+TEST_CASE("world surface: arctic ground is the roughest, desert the smoothest but mostly dunes") {
+	const auto flat = [](float rugged) { return rugged < 0.065f; };
+	const double grass = bumpiness(places(60, [&](float s, float a, float d, float r) { return s > 0.1f && a < 0.01f && d < 0.01f && flat(r); }));
+	const double arctic = bumpiness(places(60, [&](float s, float a, float, float r) { return s > 0.1f && a > 0.99f && r < 0.09f; }));
+	const double desert = bumpiness(places(60, [&](float s, float, float d, float r) { return s > 0.1f && d > 0.99f && flat(r); }));
+	CHECK(grass > 0.02); // never perfectly flat
+	CHECK(desert > 0.005);
+	CHECK(arctic > grass * 1.5);
+	CHECK(desert < grass * 0.7);
+
+	int all = 0;
+	int dunes = 0;
+	for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+		WorldMapSettings settings;
+		settings.seed = seed;
+		settings.resolution = 256;
+		const WorldMap map = generate_world_map(settings);
+		for (std::size_t i = 0; i < map.pixel_count(); ++i) {
+			if (map.shape()[i] > 0.05f && map.desert()[i] > 0.9f) {
+				++all;
+				dunes += map.rugged()[i] > 0.13f ? 1 : 0;
+			}
+		}
+	}
+	const float share = float(dunes) / float(all);
+	MESSAGE("dunes cover " << share * 100.0f << "% of the desert");
+	CHECK(share > 0.6f);
+	CHECK(share < 0.9f);
+}
+
+TEST_CASE("terrain chunks: neighbours and levels meet, triangles face up") {
+	const auto surface = test_surface();
+	const int cells = 16;
+	const Place p = places(1, [](float s, float, float, float r) { return s > 0.05f && r > 0.6f; }).at(0); // mountains
+	const ChunkKey key{ 0, int(std::floor(p.x / cells)) & ~1, int(std::floor(p.z / cells)) & ~1 };
+	const ChunkMesh a = build_chunk(*surface, key, cells);
+	const ChunkMesh east = build_chunk(*surface, { 0, key.x + 1, key.z }, cells);
+	const ChunkMesh parent = build_chunk(*surface, { 1, key.x >> 1, key.z >> 1 }, cells);
+	const int n = cells + 1;
+	REQUIRE(a.positions.size() == std::size_t(n * n + cells * 4) * 3);
+	const auto height = [&](const ChunkMesh &m, int x, int z) { return m.positions[std::size_t(z * n + x) * 3 + 1]; };
+	const auto coarse = [&](const ChunkMesh &m, int x, int z) { return m.morph[std::size_t(z * n + x) * 2]; };
+	for (int z = 0; z < n; ++z) {
+		CHECK(height(a, cells, z) == height(east, 0, z));
+		CHECK(coarse(a, cells, z) == coarse(east, 0, z));
+	}
+	// Even points exist in the parent, and are what the tile turns into.
+	for (int z = 0; z < n; z += 2) {
+		for (int x = 0; x < n; x += 2) {
+			CHECK(height(a, x, z) == height(parent, x / 2, z / 2));
+			CHECK(coarse(a, x, z) == height(a, x, z));
+		}
+	}
+	// The mesh is the ground that everything stands on.
+	const double corner_x = double(key.x) * cells;
+	const double corner_z = double(key.z) * cells;
+	CHECK(surface->height(corner_x + 5.0, corner_z + 9.0) == height(a, 5, 9));
+	CHECK(surface->height(corner_x + 5.5, corner_z + 9.5) == doctest::Approx(0.5f * (height(a, 5, 9) + height(a, 6, 10))));
+	float flat[9];
+	surface->heights(std::int64_t(corner_x) + 5, std::int64_t(corner_z) + 9, 3, flat);
+	CHECK(flat[4] == height(a, 6, 10));
+
+	const std::vector<std::int32_t> indices = chunk_indices(cells);
+	CHECK(indices.size() == std::size_t(cells * cells * 6 + cells * 4 * 6));
+	for (std::size_t t = 0; t < std::size_t(cells * cells * 6); t += 3) {
+		const auto v = [&](int k, int axis) { return a.positions[std::size_t(indices[t + std::size_t(k)]) * 3 + std::size_t(axis)]; };
+		const float cross = (v(1, 0) - v(0, 0)) * (v(2, 2) - v(0, 2)) - (v(1, 2) - v(0, 2)) * (v(2, 0) - v(0, 0));
+		CHECK(cross > 0.0f); // clockwise from above
+	}
+	for (std::int32_t i : indices) {
+		CHECK(std::size_t(i) < a.positions.size() / 3);
+	}
+}
+
+TEST_CASE("terrain streamer: loads a complete, gapless view and keeps it while moving") {
+	const auto surface = test_surface();
+	TerrainStreamer streamer(surface, 32, 4);
+	const Place p = places(1, [](float s, float, float, float r) { return s > 0.1f && r < 0.1f; }).at(0);
+	TerrainView view;
+	view.x = p.x;
+	view.z = p.z;
+	view.eye = surface->height(p.x, p.z) + 1.7;
+	view.above_ground = 1.7;
+	const auto settle = [&] {
+		streamer.update(view);
+		const auto start = std::chrono::steady_clock::now();
+		ChunkMesh mesh;
+		while (streamer.missing() > 0) {
+			if (!streamer.take(mesh)) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			REQUIRE(std::chrono::steady_clock::now() - start < std::chrono::seconds(60));
+		}
+		return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+	};
+	// Exactly one drawn tile covers every point of land within the view distance.
+	const auto check_cover = [&] {
+		const std::vector<ChunkKey> drawn = streamer.drawn();
+		Rng rng(3);
+		for (int k = 0; k < 400; ++k) {
+			const double x = view.x + double(rng.range(-1.0f, 1.0f)) * view.view_distance * 0.7;
+			const double z = view.z + double(rng.range(-1.0f, 1.0f)) * view.view_distance * 0.7;
+			if (surface->height(x, z) < -20.0f) {
+				continue;
+			}
+			int covering = 0;
+			for (const ChunkKey &c : drawn) {
+				const double side = double(c.side(32));
+				covering += x >= c.x * side && x < (c.x + 1) * side && z >= c.z * side && z < (c.z + 1) * side ? 1 : 0;
+			}
+			REQUIRE(covering == 1);
+		}
+	};
+	const double seconds = settle();
+	MESSAGE("10 km view, 32-cell tiles: " << streamer.drawn().size() << " tiles in " << seconds << " s");
+	check_cover();
+	const bool finest = std::any_of(streamer.drawn().begin(), streamer.drawn().end(), [](const ChunkKey &k) { return k.level == 0; });
+	CHECK(finest);
+	// A step further, before anything new has arrived: coarser tiles fill in, without holes.
+	view.x += 900.0;
+	streamer.update(view);
+	CHECK(streamer.missing() > 0);
+	check_cover();
+	settle();
+	check_cover();
+	// Zooming in asks for more detail, but only ahead.
+	const int before = int(streamer.drawn().size());
+	view.zoom = 3.0;
+	view.half_angle = 0.3;
+	settle();
+	CHECK(int(streamer.drawn().size()) > before);
+	CHECK(int(streamer.drawn().size()) < before * 4);
+	// Old tiles are given back.
+	view.zoom = 1.0;
+	view.x += 30000.0;
+	for (int i = 0; i < 300; ++i) {
+		streamer.update(view);
+	}
+	CHECK(streamer.expired().size() > 20);
+}
+
+TEST_CASE("horizon: plains sink out of sight, mountains don't") {
+	CHECK(hidden_height(3000.0, 1.7) == 0.0);              // the sea horizon is 4.7 km away
+	CHECK(hidden_height(10000.0, 1.7) == doctest::Approx(2.25).epsilon(0.05));
+	CHECK(hidden_height(100000.0, 1.7) == doctest::Approx(713.0).epsilon(0.01));
+	CHECK(hidden_height(100000.0, 1000.0) < 20.0);         // from a plane you see much further
+}
+
+TEST_CASE("scatter: the same for everyone, on the ground, loaded only where the camera looks") {
+	const auto surface = test_surface();
+	const Place p = places(1, [](float s, float a, float d, float r) { return s > 0.1f && a + d < 0.01f && r < 0.1f; }).at(0);
+	const ScatterKey key{ int(p.x / 32.0), int(p.z / 32.0) };
+	int grass = 0;
+	for (int i = 0; i < 20; ++i) {
+		const ScatterKey k{ key.x + i, key.z };
+		const ScatterCell a = build_scatter(*surface, k);
+		const ScatterCell b = build_scatter(*surface, k);
+		for (int kind = 0; kind < kScatterKinds; ++kind) {
+			REQUIRE(a.items[kind].size() == b.items[kind].size());
+			for (std::size_t n = 0; n < a.items[kind].size(); ++n) {
+				const ScatterItem &item = a.items[kind][n];
+				CHECK(item.x == b.items[kind][n].x);
+				CHECK(item.y == doctest::Approx(surface->height(k.x * 32.0 + item.x, k.z * 32.0 + item.z)).epsilon(0.001));
+			}
+		}
+		grass += int(a.items[int(ScatterKind::Grass)].size());
+	}
+	CHECK(grass > 500);
+
+	ScatterStreamer streamer(surface, 2);
+	TerrainView view;
+	view.x = p.x;
+	view.z = p.z;
+	streamer.update(view, 400.0);
+	const int all_around = streamer.missing();
+	view.half_angle = 0.6;
+	streamer.update(view, 400.0);
+	CHECK(streamer.missing() < all_around * 2 / 3);
+	ScatterCell cell;
+	const auto start = std::chrono::steady_clock::now();
+	while (streamer.missing() > 0) {
+		if (!streamer.take(cell)) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		REQUIRE(std::chrono::steady_clock::now() - start < std::chrono::seconds(60));
+	}
+	view.above_ground = 1000.0; // far above: nothing is close enough
+	streamer.update(view, 400.0);
+	CHECK(streamer.missing() == 0);
+}

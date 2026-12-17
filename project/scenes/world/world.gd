@@ -1,27 +1,22 @@
 extends Node3D
-## The playable world, built from a save slot's world map: the area around the start point
-## (terrain with physics), scenery out to the horizon, the sea, the player, building, the
-## storm cycle, HUD, pause menu and saving. Opened through Game.play_slot(); run directly
-## (F6, --goto=play) it makes a throwaway default world that is only kept if you save it.
+## The playable world, built from a save slot's world map: the player, building, the storm cycle,
+## day and night, photo mode, HUD, pause menu and saving. Opened through Game.play_slot(); run
+## directly (F6, --goto=play) it makes a throwaway default world that is only kept if you save it.
 ##
-## Until the world streams in chunks, the playable area is a square of PLAYABLE_SAMPLES metres
-## around the start point, walled in by invisible boundaries.
+## The ground is one surface for the whole map (C++ UnpWorldSurface). WorldView shows what is near
+## the camera, the physics world makes what is near moving things solid. Positions in the scene
+## are relative to a movable origin; anything saved is in world metres (see UnpPhysicsWorld).
 ##
 ## Automated check:
 ##   godot --headless --path project res://scenes/world/world.tscn -- --smoke-test --default-settings
 ## walks the player, builds, runs a storm, saves + reloads, pauses; prints "WORLD SMOKE TEST PASS".
 ## Dev flags: `--storm-now` starts the world mid-storm; `--pause-now` opens the pause menu.
 
-const SEA_LEVEL := 0.0
-const PLAYABLE_SAMPLES := 256        # 255 m square, 1 m cells
-const SCENERY_SAMPLES := 161         # 5.1 km square, 32 m cells (lines up with the playable edge)
-const SCENERY_CELL := 32.0
+const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 = noon)
 
 @onready var physics_world: UnpPhysicsWorld = $UnpPhysicsWorld
 @onready var lighting: LightingRig = $LightingRig
-@onready var terrain_instance: MeshInstance3D = $Terrain
-@onready var scenery_instance: MeshInstance3D = $Scenery
-@onready var water: MeshInstance3D = $Water
+@onready var view: WorldView = $View
 @onready var player: Player = $Player
 @onready var blocks: BlockStore = $Blocks
 @onready var build_tool: BuildTool = $BuildTool
@@ -29,12 +24,15 @@ const SCENERY_CELL := 32.0
 @onready var weather: WeatherEffects = $Weather
 @onready var hud: Hud = $HUD/Hud
 @onready var pause_menu: PauseMenu = $PauseMenu
+@onready var photo_mode: PhotoMode = $PhotoMode
 
 var config := {}          # WorldConfig dictionary
 var world_map: UnpWorldMap
-var terrain: UnpTerrain
+var surface: UnpWorldSurface
 var slot := ""            # save slot; "" = not saved yet
 var play_time := 0.0
+var time_of_day := MORNING
+var day := 1
 
 var _autosave := AutosavePolicy.new()
 var _closing := false     # the window was closed once; closing it again quits
@@ -44,6 +42,7 @@ func _ready() -> void:
 	Game.set_state(Game.State.IN_GAME)
 	var session := Game.take_session()
 	var state := {}
+	var format := SaveSystem.FORMAT_VERSION
 	slot = str(session.get("slot", ""))
 	if slot.is_empty():
 		_make_throwaway_world()
@@ -57,19 +56,22 @@ func _ready() -> void:
 		config = WorldConfig.sanitize(data.config)
 		config.name = str(SaveSystem.read_meta(slot).get("name", config.name))   # an autosave may carry an old name
 		state = data.state
+		format = int(data.format)
 
 	_build_world()
-	build_tool.terrain = terrain
-	storm.ground_height = terrain.get_height(0.0, 0.0)
+	if format < SaveSystem.FORMAT_VERSION and not state.is_empty():
+		upgrade_state(state)
+	storm.set_seed(int(config.seed))
 	storm.set_enabled(bool(WorldConfig.preset_flag(config, "storms")))
 	hud.bind(storm, build_tool, blocks)
-	weather.terrain_material = terrain_instance.material_override as ShaderMaterial
-	weather.water_material = water.material_override as ShaderMaterial
+	photo_mode.world_half_size = world_map.get_size_km() * 500.0
+	view.origin_shifted.connect(_on_origin_shifted)
 
 	if state.is_empty():
 		_spawn_new()
 	else:
 		restore(state)
+	lighting.set_time_of_day(time_of_day)
 
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
@@ -99,52 +101,53 @@ func spawn_km() -> Vector2:
 	return Vector2(float(config.spawn_km[0]), float(config.spawn_km[1]))
 
 
+## False while the surroundings are still being built; Game keeps the screen covered until then.
+func is_loaded() -> bool:
+	return surface == null or view.is_loaded()
+
+
 func _build_world() -> void:
-	var local_seed := int(config.seed)
-	terrain = UnpTerrain.new()
-	terrain.generate_local(world_map, spawn_km(), local_seed, PLAYABLE_SAMPLES, 1.0)
-	terrain_instance.mesh = terrain.build_mesh(SEA_LEVEL)
-	terrain_instance.material_override = MaterialLibrary.terrain()
-	physics_world.add_terrain(terrain)
-
-	# Scenery to the horizon (no physics): same heights, meets the playable edge exactly.
-	var scenery := UnpTerrain.new()
-	scenery.generate_surroundings(world_map, spawn_km(), local_seed, PLAYABLE_SAMPLES, 1.0, SCENERY_SAMPLES, SCENERY_CELL)
-	scenery_instance.mesh = scenery.build_mesh(SEA_LEVEL)
-	scenery_instance.material_override = terrain_instance.material_override
-
-	var plane := PlaneMesh.new()
-	plane.size = Vector2.ONE * scenery.get_extent()
-	plane.subdivide_width = 16
-	plane.subdivide_depth = 16
-	water.mesh = plane
-	water.position.y = SEA_LEVEL
-	water.material_override = MaterialLibrary.water()
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	_add_boundary()
+	surface = UnpWorldSurface.new()
+	surface.create(world_map)
+	physics_world.set_ground(surface, true)
+	_place_origin(spawn_km() * 1000.0)
+	view.setup(surface)
 
 
-## Invisible walls around the playable square keep the player and blocks inside it.
-func _add_boundary() -> void:
-	var half := terrain.get_extent() * 0.5
-	var ground := terrain.get_height(0.0, 0.0)
-	var wall_half_height := 600.0
-	for side: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
-		var center := Vector3(side.x * (half + 0.5), ground, side.y * (half + 0.5))
-		var extents := Vector3(0.5 if side.x != 0.0 else half + 1.0, wall_half_height, 0.5 if side.y != 0.0 else half + 1.0)
-		physics_world.add_static_box(center, extents)
+## Puts the scene's origin near a place (in world metres) about to be shown.
+func _place_origin(near: Vector2) -> void:
+	physics_world.set_origin(roundi(near.x / WorldView.ORIGIN_STEP) * WorldView.ORIGIN_STEP,
+		roundi(near.y / WorldView.ORIGIN_STEP) * WorldView.ORIGIN_STEP)
+
+
+func _on_origin_shifted(offset: Vector3) -> void:
+	player.shift(offset)
+	build_tool.shift(offset)
+	weather.shift(offset)
+	photo_mode.shift(offset)
+
+
+## Scene position of the start point, on the ground.
+func start_position() -> Vector3:
+	var at := physics_world.from_world(spawn_km().x * 1000.0, 0.0, spawn_km().y * 1000.0)
+	at.y = physics_world.get_ground_height(at) + 0.05
+	return at
 
 
 func _spawn_new() -> void:
-	var feet := Vector3(0.0, terrain.get_height(0.0, 0.0) + 0.05, 0.0)
-	player.spawn(feet, 0.0, deg_to_rad(-8.0))
+	player.spawn(start_position(), 0.0, deg_to_rad(-8.0))
 
 
 func _process(delta: float) -> void:
 	if Game.state != Game.State.IN_GAME:
 		return
 	play_time += delta
+	if not photo_mode.frozen:
+		time_of_day += delta / (float(config.cycle_minutes) * 60.0)
+		if time_of_day >= 1.0:
+			time_of_day -= 1.0
+			day += 1
+	lighting.set_time_of_day(photo_mode.time_override if photo_mode.time_override >= 0.0 else time_of_day)
 	var reason := _autosave.advance(delta)
 	if not reason.is_empty():
 		autosave(reason)
@@ -193,7 +196,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if InputActions.triggered(event, &"quick_save"):
 		save_game("Quick saved")
 		get_viewport().set_input_as_handled()
-	elif InputActions.triggered(event, &"toggle_controls_hint"):
+	elif InputActions.triggered(event, &"toggle_controls_hint") and not photo_mode.active:
 		Settings.set_value("interface", "show_controls_hint",
 			not bool(Settings.get_value("interface", "show_controls_hint")))
 		get_viewport().set_input_as_handled()
@@ -204,8 +207,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func collect_state() -> Dictionary:
 	return {
 		"play_time": play_time,
+		"day": day,
+		"time_of_day": time_of_day,
 		"player": {
-			"position": SaveSystem.vec3_to_array(player.feet_position()),
+			"position": Array(physics_world.to_world(player.feet_position())),
 			"yaw": player.yaw,
 			"pitch": player.pitch,
 		},
@@ -247,14 +252,43 @@ func autosave(reason: String) -> void:
 func restore(state: Dictionary) -> void:
 	play_time = float(state.get("play_time", 0.0))
 	var p: Dictionary = state.get("player", {})
-	var fallback := Vector3(0.0, terrain.get_height(0.0, 0.0) + 0.05, 0.0)
-	var feet := SaveSystem.array_to_vec3(p.get("position"), fallback)
-	player.spawn(feet + Vector3.UP * 0.05, float(p.get("yaw", 0.0)), float(p.get("pitch", 0.0)))
+	day = int(state.get("day", 1))
+	time_of_day = clampf(float(state.get("time_of_day", MORNING)), 0.0, 1.0)
+	var position: Variant = p.get("position")
+	var feet := start_position()
+	if position is Array and position.size() == 3:
+		_place_origin(Vector2(position[0], position[2]))
+		feet = physics_world.from_world(position[0], position[1], position[2]) + Vector3.UP * 0.05
+	player.spawn(feet, float(p.get("yaw", 0.0)), float(p.get("pitch", 0.0)))
 	build_tool.select(int(state.get("selected_block", 0)))
 	if storm.enabled:
 		storm.deserialize(state.get("storm", {}))
 	blocks.deserialize(state.get("blocks", []))
 	build_tool.clear_history()
+
+
+## Saves from before 0.1.17 (format 3) count from the start point, on ground that was shaped
+## differently. Moves everything to its place in the world, lifted together so that builds stay in
+## one piece and nothing is buried.
+func upgrade_state(state: Dictionary) -> void:
+	var start := spawn_km() * 1000.0
+	var ground := func(position: Array) -> float: return surface.get_height(position[0], position[2])
+	var move := func(position: Variant) -> Array:
+		if not (position is Array and position.size() == 3):
+			return [start.x, surface.get_height(start.x, start.y), start.y]
+		return [float(position[0]) + start.x, float(position[1]), float(position[2]) + start.y]
+	var blocks_state: Array = state.get("blocks", []).filter(func(b: Variant) -> bool: return b is Dictionary)
+	var lift := -INF
+	for block: Dictionary in blocks_state:
+		block["position"] = move.call(block.get("position"))
+		lift = maxf(lift, ground.call(block.position) + BlockCatalog.SIZE * 0.5 - float(block.position[1]))
+	for block: Dictionary in blocks_state:
+		block.position[1] += lift
+	state["blocks"] = blocks_state
+	var player_state: Dictionary = state.get_or_add("player", {})
+	var feet: Array = move.call(player_state.get("position"))
+	feet[1] = maxf(ground.call(feet), float(feet[1]) + lift)
+	player_state["position"] = feet
 
 
 # ------------------------------------------------------------------ automated smoke test
@@ -276,8 +310,8 @@ func _run_smoke_test() -> void:
 	var feet := player.feet_position()
 	if not player.is_on_ground():
 		failures.append("player isn't standing on the ground (feet %s)" % feet)
-	if absf(feet.y - terrain.get_height(feet.x, feet.z)) > 0.15:
-		failures.append("player feet %.2f m off the terrain" % (feet.y - terrain.get_height(feet.x, feet.z)))
+	if absf(feet.y - physics_world.get_ground_height(feet)) > 0.15:
+		failures.append("player feet %.2f m off the terrain" % (feet.y - physics_world.get_ground_height(feet)))
 
 	# 2. Building: aim at the ground in front and place; then stack on top of it.
 	var eye := feet + Vector3(0, Player.EYE_HEIGHT, 0)
@@ -332,7 +366,9 @@ func _run_smoke_test() -> void:
 
 	# 4. A tower of timber, then a storm.
 	for i in 4:
-		blocks.place(0, Vector3(4, terrain.get_height(4.0, -4.0) + 0.6 + i, -4), Quaternion.IDENTITY)
+		var at := feet + Vector3(4, 0, -4)
+		at.y = physics_world.get_ground_height(at) + 0.6 + i
+		blocks.place(0, at, Quaternion.IDENTITY)
 	storm.skip_to(Storm.Phase.STORM)
 	await _physics_frames(180)
 	if storm.wind_velocity.length() < 1.0:
@@ -374,13 +410,54 @@ func _run_smoke_test() -> void:
 		SaveSystem.delete_slot(entry.slot)
 	DirAccess.remove_absolute(SaveSystem.root)
 
-	# 6. Boundary: blocks can't leave the playable area.
-	var half := terrain.get_extent() * 0.5
-	var stray := blocks.place(0, Vector3(half - 3.0, terrain.get_height(half - 3.0, 0.0) + 1.0, 0.0), Quaternion.IDENTITY)
-	physics_world.apply_impulse(stray, Vector3(4000.0, 0.0, 0.0))
-	await _physics_frames(90)
-	if blocks.has_block(stray) and blocks.get_transform_of(stray).origin.x > half:
-		failures.append("a block got through the boundary")
+	# 6. Old saves: positions from the start point become world positions, above the ground.
+	var old := {"player": {"position": [1.0, 5.0, 2.0]}, "blocks": [{"type": "timber", "position": [3.0, -50.0, 0.0]}, {"type": "stone", "position": [3.0, -49.0, 0.0]}]}
+	upgrade_state(old)
+	var low: Array = old.blocks[0].position
+	var high: Array = old.blocks[1].position
+	if absf(low[0] - spawn_km().x * 1000.0 - 3.0) > 0.01 or absf(high[1] - low[1] - 1.0) > 0.01 \
+			or absf(low[1] - surface.get_height(low[0], low[2]) - 0.5) > 0.01:
+		failures.append("upgrading an old save misplaced its blocks (%s)" % [old.blocks])
+
+	# Nothing stays under the ground.
+	blocks.clear()
+	var stray := blocks.place(0, feet + Vector3(6, -8, 0), Quaternion.IDENTITY)
+	await _physics_frames(150)
+	var up := blocks.get_transform_of(stray).origin
+	if up.y < physics_world.get_ground_height(up) + 0.2:
+		failures.append("a buried block didn't come back up")
+
+	# Far away the scene's origin follows; nothing moves in the world.
+	var stray_world := physics_world.to_world(up)
+	var away := feet + Vector3(9000, 0, -7000)
+	away.y = maxf(physics_world.get_ground_height(away), 0.0) + 0.1
+	var away_world := physics_world.to_world(away)
+	player.spawn(away)
+	await _physics_frames(3)
+	var here := physics_world.to_world(player.feet_position())
+	var stray_now := physics_world.to_world(blocks.get_transform_of(stray).origin)
+	if player.feet_position().length() > WorldView.SHIFT_BEYOND * 1.5 or Vector2(here[0] - away_world[0], here[2] - away_world[2]).length() > 0.5:
+		failures.append("moving far away: player at %s, expected %s" % [here, away_world])
+	if Vector3(stray_now[0] - stray_world[0], stray_now[1] - stray_world[1], stray_now[2] - stray_world[2]).length() > 0.05:
+		failures.append("moving the origin moved a block")
+	player.spawn(start_position())
+	await _physics_frames(3)
+
+	# Photo mode: flies off without the character, changes only the look, and puts it all back.
+	var clock := time_of_day
+	photo_mode.enter()
+	photo_mode.fly(Vector3(500, 200, -300))
+	photo_mode.set_weather(5)
+	photo_mode.time_override = 0.0
+	await _physics_frames(3)
+	if get_viewport().get_camera_3d() != photo_mode.camera or hud.visible \
+			or photo_mode.camera.global_position.distance_to(player.feet_position()) < 400.0 or lighting.time_of_day > 0.01:
+		failures.append("photo mode: the camera didn't fly, the HUD stayed, or the time didn't change")
+	photo_mode.leave()
+	await _physics_frames(3)
+	if get_viewport().get_camera_3d() != player.camera or not hud.visible or not player.active \
+			or absf(lighting.time_of_day - clock) > 0.05 or storm.look() != storm.level:
+		failures.append("leaving photo mode didn't restore everything")
 
 	# 7. Pause → Settings overlay → back to the pause menu → resume.
 	Game.toggle_pause()
@@ -414,5 +491,5 @@ func _run_smoke_test() -> void:
 
 	print("WORLD SMOKE TEST %s (seed %d, start %s km, ground %.0f m, blocks %d, bodies %d)" % [
 		"PASS" if failures.is_empty() else "FAIL\n  - " + "\n  - ".join(failures),
-		int(config.seed), spawn_km().round(), terrain.get_height(0.0, 0.0), blocks.count(), physics_world.get_body_count()])
+		int(config.seed), spawn_km().round(), start_position().y, blocks.count(), physics_world.get_body_count()])
 	get_tree().quit(0 if failures.is_empty() else 1)

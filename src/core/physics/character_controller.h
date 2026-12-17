@@ -1,6 +1,6 @@
 #pragma once
 // Player movement: a Jolt CharacterVirtual (capsule) that walks on terrain and structures,
-// climbs small steps, sticks to slopes, jumps and pushes dynamic blocks around.
+// climbs small steps, sticks to slopes, jumps, swims and pushes dynamic blocks around.
 // Game code sets the desired horizontal velocity and a jump request each tick; update() does
 // the rest. Lives alongside (not inside) the PhysicsSystem, so PhysicsWorld drives it.
 #include <Jolt/Jolt.h>
@@ -29,14 +29,16 @@ public:
 	CharacterController(const CharacterController &) = delete;
 	CharacterController &operator=(const CharacterController &) = delete;
 
-	// Desired horizontal velocity (y ignored) and a one-shot jump request for the next update.
-	void set_input(JPH::Vec3Arg horizontal_velocity, bool jump);
+	// Desired horizontal velocity (y ignored), a one-shot jump request for the next update, and
+	// whether to swim upward while in the water.
+	void set_input(JPH::Vec3Arg horizontal_velocity, bool jump, bool rise = false);
 	void update(float dt);
 
 	JPH::RVec3 get_feet_position() const;
 	void set_feet_position(JPH::RVec3Arg position); // teleport, clears velocity
 	JPH::Vec3 get_velocity() const;
 	bool is_on_ground() const;
+	bool is_swimming() const { return m_swimming; }
 	const CharacterSettings &settings() const { return m_settings; }
 
 private:
@@ -45,6 +47,8 @@ private:
 	JPH::Ref<JPH::CharacterVirtual> m_character;
 	JPH::Vec3 m_desired = JPH::Vec3::sZero();
 	bool m_jump_requested = false;
+	bool m_rise = false;
+	bool m_swimming = false;
 };
 
 } // namespace unp::physics

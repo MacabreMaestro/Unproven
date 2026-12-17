@@ -23,6 +23,7 @@ const SCENE_LOADING := "res://scenes/loading/loading_screen.tscn"
 const SCENE_BENCHMARK := "res://scenes/benchmark/performance_benchmark.tscn"
 const SCENE_WORLD := "res://scenes/world/world.tscn"
 const FADE_SECONDS := 0.25
+const MAX_LOADING_MS := 60000
 
 var state: State = State.BOOT
 ## Scene the loading screen is currently loading (read by loading_screen.gd).
@@ -40,6 +41,7 @@ var _state_after_loading: State = State.IN_GAME
 # What the world scene should open: { "slot": String, "autosave": String ("" = the save itself) }. Empty = a throwaway world (dev runs).
 var _session := {}
 var _fade: ColorRect
+var _fade_label: Label
 var _debug_label: Label
 var _transitioning: bool = false
 
@@ -173,8 +175,21 @@ func change_scene(target: Variant) -> void:
 		push_error("change_scene failed for %s (error %d)" % [target, err])
 	await get_tree().process_frame
 	await get_tree().process_frame
+	await _wait_until_loaded(get_tree().current_scene)
 	await _fade_to(0.0)
 	_transitioning = false
+
+
+## A scene that goes on loading after it opened says so with is_loaded(). It stays covered until
+## then (or until something is clearly wrong).
+func _wait_until_loaded(scene: Node) -> void:
+	if scene == null or not scene.has_method(&"is_loaded"):
+		return
+	var give_up := Time.get_ticks_msec() + MAX_LOADING_MS
+	while is_instance_valid(scene) and not scene.is_loaded() and Time.get_ticks_msec() < give_up:
+		_fade_label.visible = true
+		await get_tree().process_frame
+	_fade_label.visible = false
 
 
 func _fade_to(alpha: float) -> void:
@@ -222,6 +237,13 @@ func _build_overlay() -> void:
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(_fade)
+	_fade_label = Label.new()
+	_fade_label.text = "Preparing the world"
+	_fade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fade_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fade_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade_label.visible = false
+	_fade.add_child(_fade_label)
 
 	_debug_label = Label.new()
 	_debug_label.name = "DebugOverlay"

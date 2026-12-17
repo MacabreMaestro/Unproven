@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Unproven VERSION 0.1.16 LANGUAGES CXX)
+project(Unproven VERSION 0.1.17 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,7 +15,7 @@ set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "Embedded")
 
 set(UNP_GODOT_PROJECT_DIR "${CMAKE_SOURCE_DIR}/project")
 option(UNP_BUILD_TESTS       "Build C++ unit tests"                    ON)
-option(UNP_DOUBLE_PRECISION  "Jolt stores positions as doubles"        OFF)
+option(UNP_DOUBLE_PRECISION  "Jolt stores positions as doubles (worlds are 1,000 km wide)" ON)
 
 # ------------------------------------------------------------- godot-cpp
 set(GODOTCPP_API_VERSION "4.6" CACHE STRING "Oldest Godot version this extension supports")
@@ -38,7 +38,7 @@ add_subdirectory(extern/JoltPhysics/Build ${CMAKE_BINARY_DIR}/jolt SYSTEM)
 function(unp_configure_target t)
   set_target_properties(${t} PROPERTIES CXX_VISIBILITY_PRESET hidden)
   if(MSVC)
-    target_compile_options(${t} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
+    target_compile_options(${t} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus /wd4324)  # 4324: padding from Jolt types
   else()
     target_compile_options(${t} PRIVATE -Wall -Wextra)
   endif()

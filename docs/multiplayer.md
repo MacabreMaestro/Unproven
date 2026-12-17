@@ -1,0 +1,31 @@
+# Multiplayer: what is ready and what is missing
+
+There is no networking yet. This is how the game is built so that it can be added, and what to keep to.
+
+## The plan
+One machine (the host or a server) runs the physics. The others send their input and show the state they receive. Physics is not run in lockstep: Jolt is deterministic only under conditions we don't want to depend on.
+
+## What follows from the world alone (nothing to send)
+* **Map, ground, small things:** computed from the map and its seed. A player joining needs the save's `map.bin` (a few hundred kB) and `world.json`, or just the settings for an unpainted map.
+* **What is drawn:** every machine streams tiles for its own camera (`WorldView`).
+* **Wind:** follows from the world's seed and the storm's state (`Storm.serialize()`).
+
+## What has to be sent
+| What | Where it is now |
+|---|---|
+| Player input: a velocity and two buttons per tick | `Player._physics_process` → `UnpPhysicsWorld.set_character_input()` |
+| Player positions and where they look | `get_character_position()`, yaw, pitch |
+| Placing and removing blocks | `BlockStore.place()` / `remove()` are the only two ways |
+| Moving bodies (sleeping ones don't change) | `get_body_transform()` |
+| Storm phase and strikes, clock | `Storm.serialize()`, `lightning_strike`, `World.time_of_day` |
+
+## Rules
+* Send **world** positions (`to_world()`): every machine has its own scene origin.
+* Game rules must not read the camera, view settings, or photo mode. Those are local.
+* Randomness that affects the game comes from the world's seed or is decided by the host.
+* Collision with the ground already works around any number of players and bodies.
+
+## Still to do
+* Network ids for blocks: body ids belong to one machine's physics world. `BlockStore` should map ids when this starts.
+* Pausing: a shared world can't stop because one player opened the menu.
+* Undo per player, permissions, joining and leaving, prediction for the own character.

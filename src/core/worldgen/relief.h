@@ -7,12 +7,45 @@
 
 namespace unp::worldgen {
 
-// The seed's noise for every pixel. Costs far more than the rest, so painting keeps it around.
+// Large-scale relief noise. Positions are map units (0..1), so it stretches with the world.
+struct ReliefSeeds {
+	explicit ReliefSeeds(std::uint64_t world_seed);
+	std::uint32_t rolling, hills, ridges, bend;
+};
+struct ReliefSample {
+	float rolling = 0.0f; // -1..1, gentle plains
+	float hills = 0.0f;   // 0..1, rounded
+	float ridges = 0.0f;  // 0..1, sharp connected crests
+};
+// The map uses kMap...Octaves, all a pixel can show. The ground adds finer ones on top of the
+// same shapes. Parts that `rugged` gives no weight are left at 0.
+constexpr int kMapHillOctaves = 4;
+constexpr int kMapRidgeOctaves = 5;
+ReliefSample sample_relief(const ReliefSeeds &seeds, double u, double v, int hill_octaves, int ridge_octaves, float rugged);
+
+// What the ground is like at a point, from the map layers and noise there. The one place that
+// decides how coasts, plains, hills, mountains and cliffs are shaped: the map and the ground
+// both use it.
+struct GroundInput {
+	float coast = 0.0f;       // metres to the coast, > 0 on land
+	float cliff_edge = 0.0f;  // same, but with the jagged outline cliffs have
+	float world_size = 0.0f;  // metres
+	float arctic = 0.0f;
+	float desert = 0.0f;
+	float rugged = 0.0f;
+	ReliefSample relief;
+};
+struct Ground {
+	float height = 0.0f; // metres above the sea
+	float massif = 0.0f; // 0..1, how much of a mountain this is
+	float cliff = 0.0f;  // 0 = the coast here is a beach, 1 = a sheer cliff
+};
+Ground shape_ground(const GroundInput &in);
+
+// The relief noise for every pixel. Costs far more than the rest, so painting keeps it around.
 struct ReliefNoise {
 	explicit ReliefNoise(const WorldMapSettings &settings);
-	std::vector<float> rolling; // -1..1, gentle plains and sea floor
-	std::vector<float> hills;   // 0..1, rounded
-	std::vector<float> ridges;  // 0..1, sharp connected crests
+	std::vector<ReliefSample> samples;
 };
 
 // Distance (in map widths) from every pixel to the coast: positive on land, negative at sea.
