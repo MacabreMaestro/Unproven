@@ -41,9 +41,8 @@ theme/custom="res://assets/ui/generated_theme.tres"
 
 [physics]
 
-; The game runs its own Jolt world in C++ (UnpPhysicsWorld). Godot's physics is never used.
-3d/physics_engine="Dummy"
 2d/physics_engine="Dummy"
+3d/physics_engine="Dummy"
 
 [rendering]
 
