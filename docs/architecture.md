@@ -8,7 +8,8 @@
 ## Rules
 * `#include <Jolt/Jolt.h>` is the first include in every .cpp that touches Jolt.
 * Jolt options are set only through CMake (`CMakeLists.txt`), never with manual `#define JPH_...`.
-* Positions are `JPH::RVec3`, 64-bit (`UNP_DOUBLE_PRECISION`), in **world metres** from the centre of the map. The Godot scene is drawn relative to a movable origin; `UnpPhysicsWorld.to_world()` / `from_world()` convert. Save, send and compare world positions only.
+* Positions are `JPH::RVec3`, 64-bit (`UNP_DOUBLE_PRECISION`), in **world metres** (x, altitude, z) on the unrolled map. The Godot scene is drawn around a movable origin where +y is up; `UnpPhysicsWorld.to_world()` / `from_world()` convert. Save, send and compare world positions only (rotations: `to_world_rotation()`).
+* **Up is not +y.** Use `get_upright()`, `get_altitude()`, `get_height_above_ground()`, `put_on_ground()` and `move_over_ground()` instead of `position.y`. When the origin moves, everything gets a `Transform3D` (`origin_shifted`), not an offset.
 * Godot's own physics is switched off (`physics_engine = "Dummy"`). Nothing may use its bodies, areas or ray casts.
 * Anything another player must see has to follow from the world's map and seed, or from state that can be sent. See [multiplayer.md](multiplayer.md).
 * Simulation runs on a fixed tick. Rendering reads or interpolates.
@@ -18,7 +19,7 @@
 ## Roadmap → folders
 | Project | Done (v0.2) | Next |
 |---|---|---|
-| Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, ocean border, biomes, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo) → `UnpWorldMap`; `worldgen/world_surface` (the ground of the whole world as one function) → `UnpWorldSurface`; `terrain_chunk`, `terrain_streamer`, `scatter` → `UnpTerrainView`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); `physics/ground_collision` (solid ground around moving things) | lakes / rivers, tunnels, tracks and footprints |
+| Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, biomes by climate, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo) → `UnpWorldMap`; `worldgen/world_surface` (the ground of the whole world as one function) → `UnpWorldSurface`; `terrain_chunk`, `terrain_streamer`, `scatter` → `UnpTerrainView`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); `physics/ground_collision` (solid ground around moving things) | lakes / rivers, tunnels, tracks and footprints |
 | Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `UnpPhysicsWorld`; `scenes/world/player.gd` | crouch, a real body |
 | Basic editor | `scenes/world/build_tool.gd` (face snapping, ground grid, rotation, overlap checks), `block_store.gd` | move placement into `src/core/building/`, blueprints, more shapes, a separate building editor |
 | Basic physics | Jolt dynamic blocks with per-material density/friction/restitution, wind drag (`apply_wind`), impulses | `building/` structure graph, joints between blocks, stress/breakage |
@@ -36,15 +37,21 @@ All navigation goes through `Game` (`change_scene()` = fade + double-transition 
 * **Components** (`scripts/ui/components/`): `UiButton` (connect `activated`; `requires_confirmation` → red "Are you sure?"; `trigger()` = click from code), `UiTitleBlock` (auto-fitting two-tone title), `UiTextBlock`, `UiBackground`, `UiPage` (Esc → back; `overlay` mode for pages opened over the game).
 
 ## Rendering
-`LightingRig` (`scripts/render/lighting_rig.gd`) is dropped into every 3D scene with a preset (MENU / LOADING / OUTDOOR): AgX tonemapping, procedural sky (palette-derived in the menu, outdoors a day and night cycle with sun, moon, stars and clouds: `set_time_of_day()`), depth + volumetric fog with sun shafts, soft PCSS sun shadows, 4 blended cascades, cool fill light, glare (soft-light glow), screen-space reflections, lightning (`flash()`), and weather (`set_storm_level(0..1)` darkens sun and sky and thickens fog). Graphics quality (Low / Medium / High / Ultra, default Ultra) scales shadows, SSAO / SSIL / SSR, volumetric fog, SDFGI (Ultra, outdoor), MSAA + FXAA/SMAA and mesh LOD (`Settings._apply_render_quality()` + `LightingRig.apply_quality()`).
+`LightingRig` (`scripts/render/lighting_rig.gd`) is dropped into every 3D scene with a preset (MENU / LOADING / OUTDOOR): AgX tonemapping, procedural sky (palette-derived in the menu, outdoors a day and night cycle with sun, moon and stars: `set_time_of_day()`), depth + volumetric fog with sun shafts, soft PCSS sun shadows, 4 blended cascades, cool fill light, glare (soft-light glow), screen-space reflections, lightning (`flash()`), and weather (`set_storm_level(0..1)` darkens sun and sky and thickens fog). Graphics quality (Low / Medium / High / Ultra, default Ultra) scales shadows, SSAO / SSIL / SSR, volumetric fog, SDFGI (Ultra, outdoor), MSAA + FXAA/SMAA and mesh LOD (`Settings._apply_render_quality()` + `LightingRig.apply_quality()`).
 Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): block materials, refractive glass, the terrain shader (biomes, beaches, rock and snow, flat-shaded triangles) and the water shader (screen-space refraction, depth absorption, Fresnel, wind-driven ripples) in `assets/shaders/`.
+
+## The round world
+Every world lies on a sphere with the Earth's radius. The map is the globe cut open into a square "net" (Peirce's quincuncial projection, `worldgen/net.h`): the north pole in the middle, the south pole in the corners. Angles are kept, and copies of the square, every other one upside down, fit together without a seam in all directions. So the ground is one endless flat function, and a world smaller than the Earth repeats as you go around it. `Chart` (`common/planet.h`) wraps that plane around the sphere near the origin, and gravity points to the planet's centre (`physics/frame.h`).
+
+The price of any flat map of a globe: scale changes across it (the game measures distances on the net, so land near one of four points on the equator is larger to walk across than the globe in the map editor suggests). At those four points the net turns; generated maps keep them in the sea.
 
 ## Game world (`scenes/world/`)
 | Node / script | Role |
 |---|---|
 | `world.gd` | Loads the slot's map + config, builds the ground, keeps the clock, spawns, wires systems, save/load (`collect_state()` / `restore()`), `--smoke-test` |
 | `UnpPhysicsWorld` | The Jolt world: ground, sea, blocks, player character; converts between world and scene positions; steps after game logic (priority 100) |
-| `world_view.gd` | What the current camera sees: ground and scatter (`UnpTerrainView`), sea, haze, view distances, zoom, origin shifts |
+| `world_view.gd` | What the current camera sees: ground and scatter (`UnpTerrainView`), sea, clouds, the planet from afar, haze, view distances, zoom, origin shifts |
+| `cloud_layer.gd` | 3D clouds: a layer between 1.5 and 3.3 km drawn at a fraction of the screen size |
 | `photo_mode.gd` | Free camera, photo panel, filters, pictures |
 | `player.gd` | First-person controller over the C++ character; camera interpolated between physics ticks |
 | `block_store.gd` | Every placed block: Jolt body + one MultiMesh per material; serialize / deserialize |
@@ -57,12 +64,12 @@ Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): bloc
 ### The ground
 The ground behaves as one mesh of 1 m triangles for the whole map, but a 400 km world would need 320 billion of them. So nothing stores it: `WorldSurface` computes the height at any point from the map layers and seed, always the same on every machine, and everything is built from it on demand.
 
-* **Seen:** `TerrainStreamer` keeps a quadtree of square tiles around the camera, built on worker threads. Level 0 has 1 m triangles; each level doubles the size and reaches twice as far. Every vertex also carries its height in the next level, and the shader slides toward it with distance, so levels change without a jump and neighbours meet exactly. Rock uses 2 m triangles for a more jagged face. Past the view distance only tiles that clear the horizon are built (`horizon.h`, Earth's radius).
+* **Seen:** `TerrainStreamer` keeps a quadtree of square tiles around the camera, built on worker threads. Level 0 has 1 m triangles; each level doubles the size and reaches twice as far. Every vertex also carries its height in the next level, and the shader slides toward it with distance, so levels change without a jump and neighbours meet exactly. Rock uses 2 m triangles for a more jagged face. Only tiles that clear the horizon are built (`common/planet.h`, Earth's radius), and those behind the camera get less detail. The sea uses the same tree, skips places under land, and is a plain surface further out (`water_far.gdshader`). Where tiles end, `globe.gdshader` shows the map as a picture on the planet.
 * **Solid:** `GroundCollision` makes 32 m collision tiles within a few metres of moving bodies and players (further for fast ones) and drops them when nothing needs them. Nothing exists below: whatever gets under the surface rises back out (`PhysicsWorld::raise_buried`). Tunnels will have to change those two places.
 * **Small things:** `ScatterStreamer` places grass, stones and shrubs in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.18)
+## What exists today (v0.1.19)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

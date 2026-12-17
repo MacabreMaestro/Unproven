@@ -2,7 +2,9 @@
 // The world's ground for GDScript (see core/worldgen/world_surface.h). Create one per world and
 // give it to UnpPhysicsWorld.set_ground() and UnpTerrainView.set_surface().
 // Positions here are world metres from the map centre (64-bit numbers), not scene positions.
+#include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
 #include <godot_cpp/variant/color.hpp>
 
 #include "core/worldgen/world_surface.h"
@@ -23,6 +25,11 @@ public:
 	double get_height(double x, double z) const;
 	// r rock, g desert, b arctic, a cliff; grassland is what is left.
 	Color get_materials(double x, double z) const;
+
+	// Textures for the clouds above it (core/worldgen/clouds.h): L8, cover as one image, billows
+	// as the layers of a 3D texture.
+	static Ref<Image> make_cloud_cover(int64_t seed, int resolution);
+	static TypedArray<Image> make_cloud_billows(int64_t seed, int resolution);
 
 	const std::shared_ptr<const unp::worldgen::WorldSurface> &surface() const { return m_surface; }
 

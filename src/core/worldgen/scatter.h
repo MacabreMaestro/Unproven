@@ -14,13 +14,17 @@
 
 namespace unp::worldgen {
 
-enum class ScatterKind { Grass, Stone, Shrub, Count };
+// Four shapes of stone: round, flat, tall and pointed.
+enum class ScatterKind { Grass, Shrub, RoundStone, FlatStone, TallStone, PointedStone, Count };
 constexpr int kScatterKinds = int(ScatterKind::Count);
 
 struct ScatterItem {
 	float x, y, z; // from the cell's corner; y = height
 	float yaw;     // radians
 	float scale;
+	float stretch; // height compared to the width
+	float arctic, desert; // 0..1
+	float chance;  // 0..1, random: for small differences in looks
 };
 
 struct ScatterKey {

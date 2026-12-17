@@ -6,7 +6,8 @@
 // built at any moment, in any order, on any machine, and always comes out the same. Meshes,
 // collision and gameplay all read it, so they agree to the last bit.
 //
-// Coordinates: metres from the centre of the map, +x east, +z south. Thread-safe once built.
+// Coordinates: metres from the centre of the map (the net, see net.h). The plane is endless: past
+// the edges of the map the same world comes round again. Thread-safe once built.
 
 #include "core/common/ground_source.h"
 #include "core/worldgen/relief.h"
@@ -27,7 +28,7 @@ class WorldSurface final : public GroundSource {
 public:
 	explicit WorldSurface(const WorldMap &map);
 
-	double size() const { return m_size; } // metres, side of the world
+	double size() const { return m_size; } // metres, side of the map
 	std::uint64_t scatter_seed() const { return m_scatter_seed; }
 	SurfacePoint sample(double x, double z) const;
 	// count_x * count_z points, `step` metres apart. At 1 m steps rocky ground is pulled toward
@@ -36,23 +37,37 @@ public:
 	void heights(std::int64_t x0, std::int64_t z0, int count, float *out) const override;
 
 	// No ground in the square is higher than this. Cheap: from the map, without sampling.
-	float highest(double x0, double z0, double side) const;
+	float highest(double x0, double z0, double side) const { return look_up(m_highest, x0, z0, side); }
+	// False if the square is certainly all land.
+	bool has_sea(double x0, double z0, double side) const { return look_up(m_sea, x0, z0, side) > 0.0f; }
 
 private:
 	struct Layers {
 		float shape, arctic, desert, rugged;
 	};
-	Layers layers(double x, double z) const;
-	float dunes(double x, double z) const;
+	// Waves across the map for noise about this many metres long.
+	struct Cells {
+		int coast, wander, indent, cut, crack, shelf, swell, dip, bump, pebble, lump, knob, boulder, stone;
+		int bend, crest_across, crest_along, ripple_across, ripple_along, tall;
+	};
+	Layers layers(double u, double v) const;
+	float dunes(double u, double v) const;
 
 	int m_resolution;
 	double m_size;
-	ReliefSeeds m_relief;
+	ReliefWaves m_relief;
+	Cells m_cells;
+	int m_wander_octaves;
+	float m_wander; // metres
 	std::uint64_t m_scatter_seed;
 	std::uint32_t m_coast_seed, m_ground_seed, m_rock_seed, m_dune_seed;
-	float m_wind_x, m_wind_z; // dunes lie across the prevailing wind
+	bool m_dunes_turned; // dunes lie across the prevailing wind
 	std::vector<Layers> m_layers;
-	std::vector<std::vector<float>> m_highest; // metres; each level halves the one before
+	// For squares of pixels, each level twice as wide as the one before.
+	using Pyramid = std::vector<std::vector<float>>;
+	float look_up(const Pyramid &pyramid, double x0, double z0, double side) const;
+	Pyramid m_highest; // metres
+	Pyramid m_sea;     // 1 where there may be sea
 };
 
 } // namespace unp::worldgen

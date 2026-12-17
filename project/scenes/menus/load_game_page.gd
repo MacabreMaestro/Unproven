@@ -210,7 +210,7 @@ func _show_info(meta: Dictionary) -> void:
 		return
 	_info_body.text = "\n".join([
 		"Mode: %s" % _preset_label(meta),
-		"World: %s" % WorldConfig.format_area(float(meta.get("size_km", 0.0))),
+		"World: %s" % WorldConfig.format_size(float(meta.get("size_km", 0.0))),
 		"Day/night cycle: %s" % WorldConfig.format_duration(float(meta.get("cycle_minutes", 0.0))),
 		"Seed: %d" % int(meta.get("seed", 0)),
 		"Created: %s" % Storage.format_date(float(meta.get("created", 0))),

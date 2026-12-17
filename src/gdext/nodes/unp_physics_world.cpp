@@ -4,7 +4,6 @@
 
 #include "core/physics/character_controller.h"
 #include "core/physics/physics_world.h"
-#include "core/worldgen/horizon.h"
 #include "gdext/convert.h"
 #include "gdext/resources/unp_world_surface.h"
 
@@ -12,6 +11,7 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace unp::gdext {
@@ -38,11 +38,19 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_body_valid", "body_id"), &UnpPhysicsWorld::is_body_valid);
 	ClassDB::bind_method(D_METHOD("set_ground", "surface", "sea"), &UnpPhysicsWorld::set_ground);
 	ClassDB::bind_method(D_METHOD("get_ground_height", "position"), &UnpPhysicsWorld::get_ground_height);
-	ClassDB::bind_method(D_METHOD("set_origin", "x", "z"), &UnpPhysicsWorld::set_origin);
+	ClassDB::bind_method(D_METHOD("set_origin", "x", "z", "around"), &UnpPhysicsWorld::set_origin, DEFVAL(Vector3()));
+	ClassDB::bind_method(D_METHOD("get_altitude", "position"), &UnpPhysicsWorld::get_altitude);
+	ClassDB::bind_method(D_METHOD("get_height_above_ground", "position"), &UnpPhysicsWorld::get_height_above_ground);
+	ClassDB::bind_method(D_METHOD("put_on_ground", "position", "height"), &UnpPhysicsWorld::put_on_ground, DEFVAL(0.0));
+	ClassDB::bind_method(D_METHOD("move_over_ground", "position", "movement"), &UnpPhysicsWorld::move_over_ground);
+	ClassDB::bind_method(D_METHOD("get_upright", "position"), &UnpPhysicsWorld::get_upright);
+	ClassDB::bind_method(D_METHOD("to_world_rotation", "position", "rotation"), &UnpPhysicsWorld::to_world_rotation);
+	ClassDB::bind_method(D_METHOD("from_world_rotation", "position", "rotation"), &UnpPhysicsWorld::from_world_rotation);
+	ClassDB::bind_method(D_METHOD("get_moving", "around", "distance", "most"), &UnpPhysicsWorld::get_moving);
 	ClassDB::bind_method(D_METHOD("get_origin_x"), &UnpPhysicsWorld::get_origin_x);
 	ClassDB::bind_method(D_METHOD("get_origin_z"), &UnpPhysicsWorld::get_origin_z);
 	ClassDB::bind_method(D_METHOD("to_world", "position"), &UnpPhysicsWorld::to_world);
-	ClassDB::bind_method(D_METHOD("from_world", "x", "y", "z"), &UnpPhysicsWorld::from_world);
+	ClassDB::bind_method(D_METHOD("from_world", "x", "altitude", "z"), &UnpPhysicsWorld::from_world);
 	ClassDB::bind_method(D_METHOD("get_ground_tile_count"), &UnpPhysicsWorld::get_ground_tile_count);
 	ClassDB::bind_method(D_METHOD("is_character_swimming", "handle"), &UnpPhysicsWorld::is_character_swimming);
 	ClassDB::bind_method(D_METHOD("add_static_box", "position", "half_extents"), &UnpPhysicsWorld::add_static_box);
@@ -63,17 +71,30 @@ void UnpPhysicsWorld::_bind_methods() {
 }
 
 namespace {
-// Scene position <-> world position.
-JPH::RVec3 scene_to_world(const Vector3 &p, int64_t origin_x, int64_t origin_z) {
-	return JPH::RVec3(JPH::Real(double(p.x) + double(origin_x)), JPH::Real(p.y), JPH::Real(double(p.z) + double(origin_z)));
+
+constexpr double kFollowBeyond = 6000.0; // metres from the simulation's origin
+constexpr double kOriginStep = 4096.0;
+
+using unp::physics::to_jolt;
+using unp::physics::to_planet;
+
+unp::Vec3d to_vec3d(const Vector3 &v) { return { double(v.x), double(v.y), double(v.z) }; }
+Vector3 to_godot(const unp::Vec3d &v) { return Vector3(float(v.x), float(v.y), float(v.z)); }
+Vector3 to_godot(JPH::Vec3Arg v) { return Vector3(v.GetX(), v.GetY(), v.GetZ()); }
+JPH::RVec3 to_exact(const Vector3 &v) { return to_jolt(to_vec3d(v)); }
+Vector3 to_scene(JPH::RVec3Arg v) { return to_godot(to_planet(v)); }
+
+unp::Chart nearby_chart(double x, double z) {
+	return { std::round(x / kOriginStep) * kOriginStep, std::round(z / kOriginStep) * kOriginStep };
 }
-Vector3 world_to_scene(JPH::RVec3Arg p, int64_t origin_x, int64_t origin_z) {
-	return Vector3(float(double(p.GetX()) - double(origin_x)), float(p.GetY()), float(double(p.GetZ()) - double(origin_z)));
-}
+
 } // namespace
 
-#define UNP_WORLD(p) scene_to_world(p, m_origin_x, m_origin_z)
-#define UNP_SCENE(p) world_to_scene(p, m_origin_x, m_origin_z)
+bool UnpPhysicsWorld::same_origin() const { return m_world->chart().x == m_scene.x && m_world->chart().z == m_scene.z; }
+
+// Between the scene and the simulation, whose origins usually are the same.
+#define UNP_IN(p) (same_origin() ? unp::physics::Move{ to_exact(p), JPH::Quat::sIdentity() } : unp::physics::move_between(m_scene, m_world->chart(), to_exact(p)))
+#define UNP_OUT(p) (same_origin() ? unp::physics::Move{ (p), JPH::Quat::sIdentity() } : unp::physics::move_between(m_world->chart(), m_scene, (p)))
 
 void UnpPhysicsWorld::ensure_world() {
 	if (!m_world) {
@@ -90,10 +111,29 @@ void UnpPhysicsWorld::_ready() {
 
 void UnpPhysicsWorld::_physics_process(double delta) {
 	if (m_world && m_simulating) {
+		follow_characters();
 		for (const auto &c : m_characters) {
 			c->update((float)delta);
 		}
 		m_world->step((float)delta);
+	}
+}
+
+// Keeps the simulation's origin near the first character. (Multiplayer: players far apart each
+// need a simulation of their own around them, see PhysicsWorld.)
+void UnpPhysicsWorld::follow_characters() {
+	if (m_characters.empty()) {
+		return;
+	}
+	const unp::Chart old = m_world->chart();
+	const unp::Place place = old.place(to_planet(m_characters[0]->get_feet_position()));
+	if (std::hypot(place.x - old.x, place.z - old.z) < kFollowBeyond) {
+		return;
+	}
+	const unp::Chart next = nearby_chart(place.x, place.z);
+	m_world->set_chart(next, m_map_side);
+	for (const auto &c : m_characters) {
+		c->change_chart(old, next);
 	}
 }
 
@@ -105,8 +145,8 @@ void UnpPhysicsWorld::create_ground(const Vector3 &half_extents) {
 
 int64_t UnpPhysicsWorld::spawn_box(const Vector3 &position, const Vector3 &half_extents, const Quaternion &rotation) {
 	ensure_world();
-	const JPH::BodyID id = m_world->create_dynamic_box(
-			UNP_WORLD(position), to_jolt_vec3(half_extents), to_jolt_quat(rotation));
+	const unp::physics::Move in = UNP_IN(position);
+	const JPH::BodyID id = m_world->create_dynamic_box(in.position, to_jolt_vec3(half_extents), (in.turn * to_jolt_quat(rotation)).Normalized());
 	return id.IsInvalid() ? -1 : (int64_t)id.GetIndexAndSequenceNumber();
 }
 
@@ -115,7 +155,8 @@ Transform3D UnpPhysicsWorld::get_body_transform(int64_t body_id) const {
 		return Transform3D();
 	}
 	const JPH::BodyID id((JPH::uint32)body_id);
-	return Transform3D(Basis(to_godot(m_world->get_rotation(id))), UNP_SCENE(m_world->get_position(id)));
+	const unp::physics::Move out = UNP_OUT(m_world->get_position(id));
+	return Transform3D(Basis(to_godot(out.turn * m_world->get_rotation(id))), to_scene(out.position));
 }
 
 void UnpPhysicsWorld::sync_multimesh(const Ref<MultiMesh> &multimesh, const PackedInt64Array &body_ids,
@@ -140,19 +181,22 @@ void UnpPhysicsWorld::sync_multimesh(const Ref<MultiMesh> &multimesh, const Pack
 	float *out = buffer.ptrw();
 	const int64_t *ids = body_ids.ptr();
 	int32_t visible = 0;
+	const bool same = same_origin();
 	for (int64_t i = 0; i < count; ++i) {
 		const JPH::RMat44 m = m_world->get_world_transform(JPH::BodyID((JPH::uint32)ids[i]));
-		Vector3 at = UNP_SCENE(m.GetTranslation());
-		if (max_distance > 0.0f) {
-			const double dx = double(at.x) - camera.x;
-			const double dz = double(at.z) - camera.z;
-			const double distance = std::sqrt(dx * dx + dz * dz);
-			if (distance > max_distance) {
-				continue;
-			}
-			at.y -= float(unp::worldgen::curvature_drop(distance));
+		JPH::Mat44 turn = JPH::Mat44::sIdentity();
+		Vector3 at;
+		if (same) {
+			at = to_scene(m.GetTranslation());
+		} else {
+			const unp::physics::Move moved = UNP_OUT(m.GetTranslation());
+			at = to_scene(moved.position);
+			turn = JPH::Mat44::sRotation(moved.turn);
 		}
-		const JPH::Vec3 axes[3] = { m.GetColumn3(0), m.GetColumn3(1), m.GetColumn3(2) };
+		if (max_distance > 0.0f && at.distance_squared_to(camera) > max_distance * max_distance) {
+			continue;
+		}
+		const JPH::Vec3 axes[3] = { turn.Multiply3x3(m.GetColumn3(0)), turn.Multiply3x3(m.GetColumn3(1)), turn.Multiply3x3(m.GetColumn3(2)) };
 		float *row = out + int64_t(visible++) * 12;
 		for (int r = 0; r < 3; ++r) {
 			row[r * 4 + 0] = axes[0][r];
@@ -178,8 +222,9 @@ int64_t UnpPhysicsWorld::spawn_block(const Vector3 &position, const Vector3 &hal
 		float density, float friction, float restitution) {
 	ensure_world();
 	const unp::physics::BodyMaterial material{ density, friction, restitution };
-	return from_body_id(m_world->create_dynamic_box(UNP_WORLD(position), to_jolt_vec3(half_extents),
-			to_jolt_quat(rotation), material));
+	const unp::physics::Move in = UNP_IN(position);
+	return from_body_id(m_world->create_dynamic_box(in.position, to_jolt_vec3(half_extents),
+			(in.turn * to_jolt_quat(rotation)).Normalized(), material));
 }
 
 void UnpPhysicsWorld::remove_body(int64_t body_id) {
@@ -194,7 +239,7 @@ bool UnpPhysicsWorld::is_body_valid(int64_t body_id) const {
 
 int64_t UnpPhysicsWorld::add_static_box(const Vector3 &position, const Vector3 &half_extents) {
 	ensure_world();
-	const JPH::BodyID id = m_world->create_static_box(UNP_WORLD(position), to_jolt_vec3(half_extents));
+	const JPH::BodyID id = m_world->create_static_box(UNP_IN(position).position, to_jolt_vec3(half_extents));
 	ERR_FAIL_COND_V_MSG(id.IsInvalid(), -1, "add_static_box: Jolt rejected the box.");
 	return from_body_id(id);
 }
@@ -203,28 +248,100 @@ void UnpPhysicsWorld::set_ground(const Ref<UnpWorldSurface> &surface, bool sea) 
 	ERR_FAIL_COND_MSG(surface.is_null() || !surface->is_created(), "set_ground: the surface isn't created.");
 	ensure_world();
 	m_ground = surface->surface();
+	m_map_side = surface->surface()->size();
 	m_world->set_ground(m_ground, sea);
 }
 
 double UnpPhysicsWorld::get_ground_height(const Vector3 &position) const {
-	return m_ground ? double(m_ground->height(double(position.x) + double(m_origin_x), double(position.z) + double(m_origin_z))) : 0.0;
+	const unp::Place place = m_scene.place(to_vec3d(position));
+	return m_ground ? double(m_ground->height(place.x, place.z)) : 0.0;
 }
 
-void UnpPhysicsWorld::set_origin(int64_t x, int64_t z) {
-	m_origin_x = x;
-	m_origin_z = z;
+Transform3D UnpPhysicsWorld::set_origin(int64_t x, int64_t z, const Vector3 &around) {
+	const unp::Chart next{ double(x), double(z) };
+	const unp::physics::Move move = unp::physics::move_between(m_scene, next, to_exact(around));
+	const Basis turn(to_godot(move.turn));
+	m_scene = next;
+	if (m_world && m_characters.empty()) {
+		m_world->set_chart(next, m_map_side); // nobody to follow yet
+	}
+	return Transform3D(turn, to_scene(move.position) - turn.xform(around));
+}
+
+double UnpPhysicsWorld::get_altitude(const Vector3 &position) const { return m_scene.place(to_vec3d(position)).altitude; }
+
+double UnpPhysicsWorld::get_height_above_ground(const Vector3 &position) const {
+	return get_altitude(position) - get_ground_height(position);
+}
+
+Vector3 UnpPhysicsWorld::put_on_ground(const Vector3 &position, double height) const {
+	unp::Place place = m_scene.place(to_vec3d(position));
+	place.altitude = (m_ground ? double(m_ground->height(place.x, place.z)) : 0.0) + height;
+	return to_godot(m_scene.position(place));
+}
+
+Vector3 UnpPhysicsWorld::move_over_ground(const Vector3 &position, const Vector3 &movement) const {
+	unp::Place place = m_scene.place(to_vec3d(position));
+	const double scale = unp::kPlanetRadius / (unp::kPlanetRadius + std::max(place.altitude, -1000.0));
+	place.x += double(movement.x) * scale;
+	place.z += double(movement.z) * scale;
+	place.altitude += double(movement.y);
+	return to_godot(m_scene.position(place));
+}
+
+Basis UnpPhysicsWorld::get_upright(const Vector3 &position) const {
+	return Basis(to_godot(unp::physics::upright_at(to_exact(position))));
 }
 
 PackedFloat64Array UnpPhysicsWorld::to_world(const Vector3 &position) const {
+	const unp::Place place = m_scene.place(to_vec3d(position));
 	PackedFloat64Array out;
-	out.push_back(double(position.x) + double(m_origin_x));
-	out.push_back(double(position.y));
-	out.push_back(double(position.z) + double(m_origin_z));
+	out.push_back(place.x);
+	out.push_back(place.altitude);
+	out.push_back(place.z);
 	return out;
 }
 
-Vector3 UnpPhysicsWorld::from_world(double x, double y, double z) const {
-	return Vector3(float(x - double(m_origin_x)), float(y), float(z - double(m_origin_z)));
+Vector3 UnpPhysicsWorld::from_world(double x, double altitude, double z) const {
+	return to_godot(m_scene.position({ x, altitude, z }));
+}
+
+Quaternion UnpPhysicsWorld::to_world_rotation(const Vector3 &position, const Quaternion &rotation) const {
+	return to_godot((unp::physics::upright_at(to_exact(position)).Conjugated() * to_jolt_quat(rotation)).Normalized());
+}
+
+Quaternion UnpPhysicsWorld::from_world_rotation(const Vector3 &position, const Quaternion &rotation) const {
+	return to_godot((unp::physics::upright_at(to_exact(position)) * to_jolt_quat(rotation)).Normalized());
+}
+
+PackedVector4Array UnpPhysicsWorld::get_moving(const Vector3 &around, double distance, int most) const {
+	PackedVector4Array out;
+	if (!m_world) {
+		return out;
+	}
+	struct Thing {
+		double distance;
+		Vector4 sphere;
+	};
+	std::vector<Thing> things;
+	const auto add = [&](JPH::RVec3Arg position, float radius) {
+		const Vector3 at = to_scene(UNP_OUT(position).position);
+		const double away = double(at.distance_to(around));
+		if (away < distance) {
+			things.push_back({ away, Vector4(at.x, at.y, at.z, radius) });
+		}
+	};
+	for (const auto &c : m_characters) {
+		add(c->get_feet_position(), c->settings().radius);
+	}
+	for (const unp::physics::PhysicsWorld::Moving &body : m_world->moving()) {
+		add(body.position, body.radius);
+	}
+	std::sort(things.begin(), things.end(), [](const Thing &a, const Thing &b) { return a.distance < b.distance; });
+	for (std::size_t i = 0; i < things.size() && int(i) < most; ++i) {
+		out.push_back(things[i].sphere);
+	}
+	return out;
 }
 
 Dictionary UnpPhysicsWorld::raycast(const Vector3 &from, const Vector3 &to, int64_t ignore_body_id) const {
@@ -234,15 +351,17 @@ Dictionary UnpPhysicsWorld::raycast(const Vector3 &from, const Vector3 &to, int6
 		return out;
 	}
 	const Vector3 delta = to - from;
-	const unp::physics::RayHit hit = m_world->cast_ray(UNP_WORLD(from), to_jolt_vec3(delta),
+	const unp::physics::Move in = UNP_IN(from);
+	const unp::physics::RayHit hit = m_world->cast_ray(in.position, in.turn * to_jolt_vec3(delta),
 			(float)delta.length(), to_body_id(ignore_body_id));
 	if (!hit.hit) {
 		return out;
 	}
 	out["hit"] = true;
 	out["body_id"] = from_body_id(hit.body);
-	out["position"] = UNP_SCENE(hit.position);
-	out["normal"] = Vector3(hit.normal.GetX(), hit.normal.GetY(), hit.normal.GetZ());
+	const unp::physics::Move back = UNP_OUT(hit.position);
+	out["position"] = to_scene(back.position);
+	out["normal"] = to_godot(back.turn * hit.normal);
 	out["distance"] = hit.distance;
 	return out;
 }
@@ -271,7 +390,7 @@ int64_t UnpPhysicsWorld::create_character(const Vector3 &feet_position, float ra
 	unp::physics::CharacterSettings settings;
 	settings.radius = radius;
 	settings.height = height;
-	m_characters.push_back(std::make_unique<unp::physics::CharacterController>(*m_world, UNP_WORLD(feet_position), settings));
+	m_characters.push_back(std::make_unique<unp::physics::CharacterController>(*m_world, UNP_IN(feet_position).position, settings));
 	return (int64_t)m_characters.size() - 1;
 }
 
@@ -284,20 +403,20 @@ void UnpPhysicsWorld::set_character_input(int64_t handle, const Vector3 &horizon
 Vector3 UnpPhysicsWorld::get_character_position(int64_t handle) const {
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_V_MSG(c, Vector3(), "get_character_position: invalid character handle.");
-	return UNP_SCENE(c->get_feet_position());
+	return to_scene(UNP_OUT(c->get_feet_position()).position);
 }
 
 void UnpPhysicsWorld::set_character_position(int64_t handle, const Vector3 &feet_position) {
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_MSG(c, "set_character_position: invalid character handle.");
-	c->set_feet_position(UNP_WORLD(feet_position));
+	c->set_feet_position(UNP_IN(feet_position).position);
+	follow_characters();
 }
 
 Vector3 UnpPhysicsWorld::get_character_velocity(int64_t handle) const {
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_V_MSG(c, Vector3(), "get_character_velocity: invalid character handle.");
-	const JPH::Vec3 v = c->get_velocity();
-	return Vector3(v.GetX(), v.GetY(), v.GetZ());
+	return to_godot(UNP_OUT(c->get_feet_position()).turn * c->get_velocity());
 }
 
 bool UnpPhysicsWorld::is_character_on_ground(int64_t handle) const {
@@ -328,7 +447,7 @@ double UnpPhysicsWorld::get_last_step_ms() const {
 	return m_world ? m_world->get_last_step_ms() : 0.0;
 }
 
-#undef UNP_WORLD
-#undef UNP_SCENE
+#undef UNP_IN
+#undef UNP_OUT
 
 } // namespace unp::gdext

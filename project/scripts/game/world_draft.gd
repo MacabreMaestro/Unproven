@@ -13,8 +13,10 @@ var map: UnpWorldMap
 var map_name := ""
 ## True once painted work is stored in the map library.
 var map_saved := false
-## Start point set in the map editor, in map widths from the centre; null if none.
+## Start point set in the map editor: a direction (UnpWorldMap.direction_at); null if none.
 var custom_spawn: Variant = null
+## The map editor shows the map unrolled instead of as a globe.
+var map_flat := false
 ## True while the New World page shows the map (it stays open across the map editor).
 var map_shown := false
 
@@ -57,7 +59,7 @@ func replace_map(new_map: UnpWorldMap) -> void:
 	map = new_map
 	map_name = ""
 	map_saved = false
-	if custom_spawn is Vector2 and not map.is_land(custom_spawn_km()):
+	if custom_spawn is Vector3 and not map.is_land(custom_spawn_km()):
 		custom_spawn = null
 		if config.spawn_mode == "custom":
 			config.spawn_mode = "center"
@@ -71,20 +73,20 @@ func discard_map() -> void:
 
 
 func set_custom_spawn(position_km: Vector2) -> void:
-	custom_spawn = position_km / float(config.size_km)
+	custom_spawn = map.direction_at(position_km)
 	config.spawn_mode = "custom"
 
 
 func custom_spawn_km() -> Vector2:
-	return custom_spawn * float(config.size_km) if custom_spawn is Vector2 else Vector2.ZERO
+	return map.position_of(custom_spawn) if custom_spawn is Vector3 else Vector2.ZERO
 
 
-## Where the world would start on `map`, in km from the centre.
+## Where the world would start on `map`, in map kilometres.
 func start_point(spawn_seed: int) -> Vector2:
 	match str(config.spawn_mode):
 		"custom": return map.find_spawn(custom_spawn_km())
 		"random": return map.random_spawn(spawn_seed)
-	return map.find_spawn(Vector2.ZERO)
+	return WorldConfig.default_start(map)
 
 
 ## After a world was created: keeps the settings, but the next world gets its own name and map.

@@ -1,6 +1,6 @@
 #include "core/worldgen/terrain_streamer.h"
 
-#include "core/worldgen/horizon.h"
+#include "core/common/planet.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,61 +12,55 @@ constexpr double kAhead = 1.15;       // load a little further than is drawn
 constexpr int kKeepRounds = 240;      // updates a tile stays loaded after it was last needed
 constexpr float kDeepFloor = -30.0f;  // deeper ground can't be seen through the water
 constexpr double kDeepReach = 600.0;  // except from this close
+constexpr float kHighestWave = 3.0f;
 } // namespace
 
 TerrainStreamer::TerrainStreamer(std::shared_ptr<const WorldSurface> surface, int cells, int threads) :
 		m_surface(std::move(surface)), m_cells(std::max(8, cells & ~3)),
-		m_queue(threads, [this](const ChunkKey &key) { return build_chunk(*m_surface, key, m_cells); }) {
-	while (double(ChunkKey{ m_top_level, 0, 0 }.side(m_cells)) < m_surface->size() * 0.5) {
-		++m_top_level;
-	}
-}
+		m_queue(threads, [this](const ChunkKey &key) { return build_chunk(*m_surface, key, m_cells); }) {}
 
-// Four top tiles meet at the centre and cover the world.
+// Top tiles around the camera, as far as anything can show above the horizon.
 template <typename Fn>
-void TerrainStreamer::for_roots(const Fn &fn) const {
-	for (std::int32_t z : { -1, 0 }) {
-		for (std::int32_t x : { -1, 0 }) {
-			fn(ChunkKey{ m_top_level, x, z });
+void TerrainStreamer::for_roots(int cells, const Fn &fn) const {
+	const double side = double(ChunkKey{ kTopLevel, 0, 0 }.side(cells));
+	const double seen = (horizon_angle(m_view.eye) + horizon_angle(WorldMap::kMaxLandMeters * 1.3)) * kPlanetRadius;
+	const double reach = std::min(seen, m_view.view_distance);
+	const auto tile = [side](double meters) { return std::int32_t(std::floor(meters / side)); };
+	for (std::int32_t z = tile(m_view.z - reach); z <= tile(m_view.z + reach); ++z) {
+		for (std::int32_t x = tile(m_view.x - reach); x <= tile(m_view.x + reach); ++x) {
+			fn(ChunkKey{ kTopLevel, x, z });
 		}
 	}
 }
 
-// False if nothing of the tile can be seen from the camera, wherever it looks.
-bool TerrainStreamer::relevant(const ChunkKey &key, double &distance) const {
-	const double side = double(key.side(m_cells));
+// The same measure the vertex shader blends levels by. `flat`: along the ground.
+double TerrainStreamer::distance_to(const ChunkKey &key, int cells, double &flat) const {
+	const double side = double(key.side(cells));
 	const double x0 = key.x * side;
 	const double z0 = key.z * side;
-	const double half = m_surface->size() * 0.5;
-	if (x0 >= half || z0 >= half || x0 + side <= -half || z0 + side <= -half) {
-		return false;
-	}
 	const double dx = std::max({ x0 - m_view.x, m_view.x - x0 - side, 0.0 });
 	const double dz = std::max({ z0 - m_view.z, m_view.z - z0 - side, 0.0 });
-	const double flat = std::sqrt(dx * dx + dz * dz);
-	// The same measure the vertex shader blends levels by.
-	distance = std::sqrt(flat * flat + m_view.above_ground * m_view.above_ground);
-	const float top = m_surface->highest(x0, z0, side);
+	flat = std::sqrt(dx * dx + dz * dz);
+	return std::sqrt(flat * flat + m_view.above_ground * m_view.above_ground);
+}
+
+// False if nothing of the tile can be seen from the camera, wherever it looks.
+bool TerrainStreamer::relevant(const ChunkKey &key, double &distance) const {
+	double flat = 0.0;
+	distance = distance_to(key, m_cells, flat);
+	if (flat > m_view.view_distance) {
+		return false;
+	}
+	const double side = double(key.side(m_cells));
+	const float top = m_surface->highest(key.x * side, key.z * side, side);
 	if (top < kDeepFloor && flat > kDeepReach) {
 		return false;
 	}
-	// Past the view distance: only what clears the horizon by more than a hair.
-	return flat <= m_view.view_distance || double(top) > hidden_height(flat, m_view.eye) + 0.0015 * flat;
+	return double(top) >= hidden_height(flat, m_view.eye) || flat < kDeepReach;
 }
 
-bool TerrainStreamer::refine(const ChunkKey &key, double distance, double reach) const {
-	if (key.level == 0) {
-		return false;
-	}
-	const double range = reach * kRange * double(key.side(m_cells)) * 0.5; // of the level below
-	if (distance < range) {
-		return true;
-	}
-	if (m_view.zoom <= 1.0 || distance >= range * m_view.zoom) {
-		return false;
-	}
-	// Zoomed in: more detail, but only where the camera looks.
-	const double side = double(key.side(m_cells));
+bool TerrainStreamer::in_view(const ChunkKey &key, int cells, double margin) const {
+	const double side = double(key.side(cells));
 	const double cx = (key.x + 0.5) * side - m_view.x;
 	const double cz = (key.z + 0.5) * side - m_view.z;
 	const double length = std::sqrt(cx * cx + cz * cz);
@@ -75,7 +69,19 @@ bool TerrainStreamer::refine(const ChunkKey &key, double distance, double reach)
 		return true;
 	}
 	const double angle = std::acos(std::clamp((cx * m_view.forward_x + cz * m_view.forward_z) / length, -1.0, 1.0));
-	return angle < m_view.half_angle + std::asin(radius / length);
+	return angle < m_view.half_angle + margin + std::asin(radius / length);
+}
+
+bool TerrainStreamer::refine(const ChunkKey &key, int cells, double distance, double reach) const {
+	if (key.level == 0) {
+		return false;
+	}
+	const double range = reach * kRange * double(key.side(cells)) * 0.5; // of the level below
+	if (distance < range) {
+		return true;
+	}
+	// Zoomed in: more detail, but only where the camera looks.
+	return m_view.zoom > 1.0 && distance < range * m_view.zoom && in_view(key, cells, 0.0);
 }
 
 void TerrainStreamer::need(const ChunkKey &key) {
@@ -88,9 +94,10 @@ void TerrainStreamer::need(const ChunkKey &key) {
 	if (!tile.loaded) {
 		++m_missing;
 		// How large it looks: big tiles first, so there is always something to draw.
-		m_wanted.push_back({ key, distance / double(key.side(m_cells)) });
+		// What the camera looks at comes before what is behind it.
+		m_wanted.push_back({ key, distance / double(key.side(m_cells)) * (in_view(key, m_cells, 0.2) ? 1.0 : 2.5) });
 	}
-	if (refine(key, distance, kAhead)) {
+	if (refine(key, m_cells, distance, kAhead)) {
 		for (int i = 0; i < 4; ++i) {
 			need(key.child(i));
 		}
@@ -102,7 +109,7 @@ void TerrainStreamer::update(const TerrainView &view) {
 	++m_round;
 	m_missing = 0;
 	m_wanted.clear();
-	for_roots([this](const ChunkKey &key) { need(key); });
+	for_roots(m_cells, [this](const ChunkKey &key) { need(key); });
 	std::sort(m_wanted.begin(), m_wanted.end(), [](const Wanted &a, const Wanted &b) { return a.urgency > b.urgency; });
 	std::vector<ChunkKey> keys;
 	keys.reserve(m_wanted.size());
@@ -124,6 +131,7 @@ bool TerrainStreamer::take(ChunkMesh &out) {
 		--m_missing;
 	}
 	tile.loaded = true;
+	tile.lowest = out.lowest;
 	m_drawn_stale = true;
 	return true;
 }
@@ -136,7 +144,7 @@ bool TerrainStreamer::draw(const ChunkKey &key) {
 	}
 	const auto found = m_tiles.find(key);
 	const bool loaded = found != m_tiles.end() && found->second.loaded;
-	if (refine(key, distance, 1.0)) {
+	if (refine(key, m_cells, distance, 1.0)) {
 		const std::size_t before = m_drawn.size();
 		bool complete = true;
 		for (int i = 0; i < 4 && (complete || !loaded); ++i) {
@@ -157,9 +165,37 @@ const std::vector<ChunkKey> &TerrainStreamer::drawn() {
 	if (m_drawn_stale) {
 		m_drawn_stale = false;
 		m_drawn.clear();
-		for_roots([this](const ChunkKey &key) { draw(key); });
+		for_roots(m_cells, [this](const ChunkKey &key) { draw(key); });
 	}
 	return m_drawn;
+}
+
+const std::vector<ChunkKey> &TerrainStreamer::sea(int sea_cells) {
+	m_sea.clear();
+	for_roots(sea_cells, [&](const ChunkKey &key) { add_sea(key, sea_cells); });
+	return m_sea;
+}
+
+void TerrainStreamer::add_sea(const ChunkKey &key, int cells) {
+	double flat = 0.0;
+	const double distance = distance_to(key, cells, flat);
+	const double side = double(key.side(cells));
+	if (flat > m_view.view_distance || hidden_height(flat, m_view.eye) > kHighestWave || !m_surface->has_sea(key.x * side, key.z * side, side)) {
+		return;
+	}
+	if (cells == m_cells) { // the same square of ground: is it all above the water?
+		const auto found = m_tiles.find(key);
+		if (found != m_tiles.end() && found->second.loaded && found->second.lowest > kHighestWave) {
+			return;
+		}
+	}
+	if (refine(key, cells, distance, 1.0)) {
+		for (int i = 0; i < 4; ++i) {
+			add_sea(key.child(i), cells);
+		}
+		return;
+	}
+	m_sea.push_back(key);
 }
 
 std::vector<ChunkKey> TerrainStreamer::expired() {

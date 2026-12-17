@@ -10,9 +10,9 @@ extends RefCounted
 ## World names are unique: saving a new world under a taken name replaces that world, so the
 ## New World page asks first. Bump FORMAT_VERSION when a save can't be read by older code.
 
-const FORMAT_VERSION := 4
+const FORMAT_VERSION := 5
 ## Older formats the world scene can still open (World.upgrade_state).
-const _READABLE: Array[int] = [3, 4]
+const _READABLE: Array[int] = [3, 4, 5]
 
 ## Folder holding the slots. Tests point this at a scratch folder.
 static var root := "user://saves"

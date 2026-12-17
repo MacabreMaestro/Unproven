@@ -7,29 +7,32 @@
 
 namespace unp::worldgen {
 
-// Large-scale relief noise. Positions are map units (0..1), so it stretches with the world.
-struct ReliefSeeds {
-	explicit ReliefSeeds(std::uint64_t world_seed);
-	std::uint32_t rolling, hills, ridges, bend;
+// Large-scale relief noise. On small worlds it shrinks with the world; from about 700 km around
+// hills and ranges have their natural size.
+struct ReliefWaves {
+	ReliefWaves(std::uint64_t world_seed, double side_meters);
+	std::uint32_t rolling_seed, hills_seed, ridges_seed, bend_seed;
+	int rolling, hills, ridges, bend; // waves across the map
+	double bend_reach;                // map units
 };
 struct ReliefSample {
 	float rolling = 0.0f; // -1..1, gentle plains
 	float hills = 0.0f;   // 0..1, rounded
 	float ridges = 0.0f;  // 0..1, sharp connected crests
 };
-// The map uses kMap...Octaves, all a pixel can show. The ground adds finer ones on top of the
-// same shapes. Parts that `rugged` gives no weight are left at 0.
-constexpr int kMapHillOctaves = 4;
-constexpr int kMapRidgeOctaves = 5;
-ReliefSample sample_relief(const ReliefSeeds &seeds, double u, double v, int hill_octaves, int ridge_octaves, float rugged);
+// At a place on the net (-0.5..0.5). Nothing finer than `finest` waves across the map is included:
+// the map asks for what its pixels can show, the ground for everything. Parts that `rugged` gives
+// no weight are left at 0.
+ReliefSample sample_relief(const ReliefWaves &waves, double u, double v, double finest, float rugged);
 
 // What the ground is like at a point, from the map layers and noise there. The one place that
 // decides how coasts, plains, hills, mountains and cliffs are shaped: the map and the ground
 // both use it.
 struct GroundInput {
 	float coast = 0.0f;       // metres to the coast, > 0 on land
-	float cliff_edge = 0.0f;  // same, but with the jagged outline cliffs have
-	float world_size = 0.0f;  // metres
+	float cliff_edge = 0.0f;  // same, but with the indents and cracks of cliffs
+	float shelves = 0.0f;     // 0..1, how much this stretch of cliff is stepped
+	float world_size = 0.0f;  // metres, side of the map
 	float arctic = 0.0f;
 	float desert = 0.0f;
 	float rugged = 0.0f;
@@ -57,7 +60,7 @@ std::vector<float> coast_distance(const std::vector<float> &shape, int res);
 // distance to it (as WorldMap::shape stores it), so the coast runs smoothly between pixels.
 void measure_coast(std::vector<float> &shape, int res);
 
-// Ocean that is cut off from the map edge becomes land: all sea water connects to the ocean.
+// Small waters cut off from the oceans become land.
 // Returns how many pixels were filled.
 std::size_t fill_enclosed_seas(std::vector<float> &shape, int res);
 

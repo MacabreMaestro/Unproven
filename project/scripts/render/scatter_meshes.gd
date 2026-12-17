@@ -32,30 +32,50 @@ static func _blades(count: int, spread: float, width: float, height: float, lean
 	return tool.commit()
 
 
-## A rough, flat-sided lump, sunk a little into the ground.
-static func stone() -> Mesh:
+enum Stone { ROUND, FLAT, TALL, POINTED }
+
+
+## A lump with flat facets, sunk a little into the ground. Most stones are worn smooth: many small
+## facets around an even shape. Pointed ones are broken rock: few facets, sharp edges.
+static func stone(kind: Stone) -> Mesh:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 3
+	rng.seed = [3, 14, 25, 36][kind]
+	var sharp := kind == Stone.POINTED
+	var size: Vector3 = [Vector3(0.95, 0.72, 0.85), Vector3(1.15, 0.4, 0.95), Vector3(0.7, 1.05, 0.62), Vector3(0.8, 1.2, 0.7)][kind]
+	var sides := 6 if sharp else 9
+	var levels: Array = [-0.35, 0.15, 0.6] if sharp else [-0.4, 0.0, 0.42, 0.78]
+	var outline := PackedFloat32Array()   # broad dents and bulges from top to bottom, so it isn't an egg
+	for i in sides:
+		outline.append(rng.randf_range(0.72, 1.12) if sharp else rng.randf_range(0.86, 1.08))
+	var lean := Vector3(rng.randf_range(-0.2, 0.2), 0.0, rng.randf_range(-0.2, 0.2))
 	var rings: Array[PackedVector3Array] = []
-	for ring: Vector2 in [Vector2(0.85, -0.25), Vector2(1.0, 0.2), Vector2(0.6, 0.62)]:
+	for level: float in levels:
+		var width := 1.0 - 0.75 * maxf(level, 0.0) if sharp else sqrt(1.0 - level * level)
 		var points := PackedVector3Array()
-		for i in 6:
-			var angle := TAU * (i + rng.randf_range(-0.2, 0.2)) / 6.0
-			points.append(Vector3(cos(angle) * ring.x * rng.randf_range(0.8, 1.1), ring.y + rng.randf_range(-0.08, 0.08), sin(angle) * ring.x * rng.randf_range(0.7, 1.0)))
+		for i in sides:
+			var angle := TAU * (i + rng.randf_range(-0.16, 0.16) + 0.5 * (rings.size() % 2)) / sides
+			var out := width * outline[i] * rng.randf_range(0.95, 1.05)
+			points.append(Vector3(cos(angle) * out, level + rng.randf_range(-0.04, 0.04), sin(angle) * out) * size + lean * maxf(level, 0.0))
 		rings.append(points)
-	var top := Vector3(0.05, 0.78, -0.04)
+	var top := Vector3(0.0, size.y, 0.0) + lean
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var face := func(a: Vector3, b: Vector3, c: Vector3) -> void:
-		tool.set_normal((c - a).cross(b - a).normalized())
-		for p: Vector3 in [a, b, c]:
-			tool.set_uv(Vector2(0.0, clampf(p.y, 0.0, 1.0)))
+		tool.set_normal((b - a).cross(c - a).normalized())
+		for p: Vector3 in [a, c, b]:
+			tool.set_uv(Vector2(0.0, clampf(p.y / size.y, 0.0, 1.0)))
 			tool.add_vertex(p)
-	for i in 6:
-		var j := (i + 1) % 6
-		for ring in 2:
-			face.call(rings[ring][i], rings[ring + 1][j], rings[ring][j])
-			face.call(rings[ring][i], rings[ring + 1][i], rings[ring + 1][j])
-		face.call(rings[2][i], top, rings[2][j])
+	for i in sides:
+		var j := (i + 1) % sides
+		for ring in rings.size() - 1:
+			var low := rings[ring]
+			var high := rings[ring + 1]
+			if ring % 2 == 0:   # every other ring is turned half a side
+				face.call(low[i], high[i], low[j])
+				face.call(high[i], high[j], low[j])
+			else:
+				face.call(low[i], high[i], high[j])
+				face.call(low[i], high[j], low[j])
+		face.call(rings[-1][i], top, rings[-1][j])
 	tool.set_material(MaterialLibrary.get_material(&"pebble"))
 	return tool.commit()

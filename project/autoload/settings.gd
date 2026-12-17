@@ -15,7 +15,7 @@ const UI_SCALES: Array[float] = [0.85, 1.0, 1.15, 1.3]
 
 const DEFAULTS := {
 	"display": {"fullscreen": false, "vsync": true, "max_fps": 0},
-	"graphics": {"quality": "ultra", "view_distance": 10.0, "object_distance": 400.0, "photo_height": 0},   # km, m: read by WorldView
+	"graphics": {"quality": "ultra", "view_distance": 150.0, "ground_detail": 2, "object_distance": 400.0, "photo_height": 0},   # km, m: read by WorldView
 	"audio": {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 1.0},   # keys = audio bus names
 	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false,
 		"show_controls_hint": true},
@@ -26,6 +26,7 @@ const DEFAULTS := {
 const STORM_INTENSITIES: Array[String] = ["calm", "normal", "severe"]
 const AUTOSAVE_CHOICES: Array[int] = [0, 2, 5, 10, 20]   # minutes; 0 = not by the clock
 const MAX_AUTOSAVES := 50   # most autosaves kept per world
+const GROUND_DETAILS: Array[int] = [16, 24, 32, 48, 64]   # triangles along a tile's side
 const PHOTO_HEIGHTS: Array[int] = [0, 1080, 1440, 2160, 4320]   # pixels; 0 = as on screen
 const MAX_FPS_CHOICES: Array[int] = [0, 30, 60, 120, 144, 240]
 

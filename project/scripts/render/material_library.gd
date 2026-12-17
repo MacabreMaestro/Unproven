@@ -4,10 +4,11 @@ extends RefCounted
 ## Everything is procedural (noise textures), so the game needs no texture assets yet.
 ##   MaterialLibrary.get_material(&"timber")   blocks: timber, stone, steel, glass
 ##   get_material(&"grass") / (&"shrub") / (&"pebble") small things on the ground, (&"player")
-##   MaterialLibrary.terrain() / water() / ghost(valid); get_material(&"rain") / (&"lightning")
+##   MaterialLibrary.terrain() / water() / get_material(&"water_far") / ghost(valid); get_material(&"rain") / (&"lightning")
 
 const TERRAIN_SHADER := preload("res://assets/shaders/terrain.gdshader")
 const WATER_SHADER := preload("res://assets/shaders/water.gdshader")
+const WATER_FAR_SHADER := preload("res://assets/shaders/water_far.gdshader")
 const SCATTER_SHADER := preload("res://assets/shaders/scatter.gdshader")
 const GLASS_SHADER := preload("res://assets/shaders/glass.gdshader")
 
@@ -62,9 +63,14 @@ static func _create(material_name: StringName) -> Material:
 			m.shader = WATER_SHADER
 			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true, true))
 			return m
+		&"water_far":
+			var m := ShaderMaterial.new()
+			m.shader = WATER_FAR_SHADER
+			return m
 		&"grass", &"shrub", &"pebble":
 			var m := ShaderMaterial.new()
 			m.shader = SCATTER_SHADER
+			m.set_shader_parameter(&"noise", noise_texture(0.012))
 			match material_name:
 				&"shrub":
 					m.set_shader_parameter(&"color_bottom", Color(0.2, 0.19, 0.1))
@@ -73,8 +79,7 @@ static func _create(material_name: StringName) -> Material:
 				&"pebble":
 					m.set_shader_parameter(&"color_bottom", Color(0.3, 0.29, 0.28))
 					m.set_shader_parameter(&"color_top", Color(0.46, 0.45, 0.43))
-					m.set_shader_parameter(&"sway", 0.0)
-					m.set_shader_parameter(&"lit_from_above", false)
+					m.set_shader_parameter(&"stone", true)
 			return m
 		&"player":
 			var m := StandardMaterial3D.new()

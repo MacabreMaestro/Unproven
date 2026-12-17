@@ -2,6 +2,8 @@
 
 #include "core/physics/physics_world.h"
 
+#include "core/worldgen/net.h"
+
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/CastResult.h>
@@ -63,7 +65,37 @@ JPH::BodyID PhysicsWorld::create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Ar
 
 void PhysicsWorld::set_ground(std::shared_ptr<const GroundSource> ground, bool sea) {
 	m_ground = ground ? std::make_unique<GroundCollision>(*m_system, std::move(ground)) : nullptr;
+	if (m_ground) {
+		m_ground->set_chart(m_chart);
+	}
 	m_sea = sea;
+}
+
+void PhysicsWorld::set_chart(const Chart &chart, double side) {
+	if (m_ground) {
+		m_ground->set_chart(chart); // its tiles are made again when something needs them
+	}
+	JPH::BodyIDVector ids;
+	m_system->GetBodies(ids);
+	JPH::BodyInterface &bodies = m_system->GetBodyInterface();
+	for (const JPH::BodyID &id : ids) {
+		JPH::RVec3 at;
+		JPH::Quat rotation;
+		bodies.GetPositionAndRotation(id, at, rotation);
+		Place place = m_chart.place(to_planet(at));
+		const bool turned = side > 0.0 && worldgen::nearest_copy(place.x, place.z, chart.x, chart.z, side);
+		const JPH::RVec3 there = to_jolt(chart.position(place));
+		JPH::Quat turn = upright_at(at).Conjugated();
+		if (turned) {
+			turn = JPH::Quat(0, 1, 0, 0) * turn; // half way round
+		}
+		turn = (upright_at(there) * turn).Normalized();
+		bodies.SetPositionAndRotation(id, there, (turn * rotation).Normalized(), JPH::EActivation::DontActivate);
+		if (bodies.IsActive(id)) {
+			bodies.SetLinearAndAngularVelocity(id, turn * bodies.GetLinearVelocity(id), turn * bodies.GetAngularVelocity(id));
+		}
+	}
+	m_chart = chart;
 }
 
 void PhysicsWorld::prepare_bodies(float dt) {
@@ -75,21 +107,24 @@ void PhysicsWorld::prepare_bodies(float dt) {
 			continue;
 		}
 		JPH::Body &body = lock.GetBody();
-		const JPH::AABox box = body.GetWorldSpaceBounds();
 		const JPH::RVec3 at = body.GetCenterOfMassPosition();
-		const JPH::Vec3 half = box.GetExtent();
+		const JPH::Vec3 half = body.GetWorldSpaceBounds().GetExtent();
+		const JPH::Vec3 gravity = gravity_at(at);
+		// Jolt itself pulls straight down; this is what is missing to the planet's centre.
+		body.AddForce((gravity - m_system->GetGravity()) / body.GetMotionProperties()->GetInverseMass());
+		const Place place = m_chart.place(to_planet(at));
 		const double reach = std::max(half.GetX(), half.GetZ()) + collision_reach(body.GetLinearVelocity().Length());
 		lock.ReleaseLock(); // adding ground tiles locks bodies itself
 		if (m_ground) {
-			m_ground->require(double(at.GetX()), double(at.GetZ()), reach);
+			m_ground->require(place.x, place.z, reach);
 		}
-		if (m_sea && box.mMin.GetY() < 0.0f) {
+		if (m_sea && place.altitude < double(half.Length())) {
 			JPH::BodyLockWrite again(m_system->GetBodyLockInterface(), id);
 			if (again.Succeeded()) {
 				JPH::Body &wet = again.GetBody();
 				const float density = 1.0f / (wet.GetMotionProperties()->GetInverseMass() * std::max(wet.GetShape()->GetVolume(), 1e-6f));
-				wet.ApplyBuoyancyImpulse(JPH::RVec3(at.GetX(), 0, at.GetZ()), JPH::Vec3::sAxisY(), 1000.0f / density, 0.5f, 0.05f,
-						JPH::Vec3::sZero(), m_system->GetGravity(), dt);
+				wet.ApplyBuoyancyImpulse(to_jolt(m_chart.position({ place.x, 0.0, place.z })), up_at(at), 1000.0f / density, 0.5f, 0.05f,
+						JPH::Vec3::sZero(), gravity, dt);
 			}
 		}
 	}
@@ -104,11 +139,13 @@ void PhysicsWorld::raise_buried() {
 			continue;
 		}
 		const JPH::RVec3 at = bodies.GetCenterOfMassPosition(id);
-		const float depth = m_ground->ground().height(double(at.GetX()), double(at.GetZ())) - float(at.GetY());
+		const Place place = m_chart.place(to_planet(at));
+		const float depth = float(double(m_ground->ground().height(place.x, place.z)) - place.altitude);
 		if (depth > 0.05f) {
-			JPH::Vec3 velocity = bodies.GetLinearVelocity(id);
-			velocity.SetY(std::min(1.5f + 6.0f * depth, 60.0f)); // set, not added: it must not shoot out
-			bodies.SetLinearVelocity(id, velocity);
+			const JPH::Vec3 up = up_at(at);
+			const JPH::Vec3 velocity = bodies.GetLinearVelocity(id);
+			// Set, not added: it must not shoot out.
+			bodies.SetLinearVelocity(id, velocity + up * (std::min(1.5f + 6.0f * depth, 60.0f) - velocity.Dot(up)));
 		}
 	}
 }
@@ -185,9 +222,13 @@ void PhysicsWorld::apply_wind(JPH::Vec3Arg wind_velocity, float drag_scale) {
 			const JPH::AABox bounds = lock.GetBody().GetWorldSpaceBounds();
 			extent = bounds.GetSize();
 			const JPH::RVec3 at = lock.GetBody().GetCenterOfMassPosition();
-			height = float(at.GetY());
+			const Place place = m_chart.place(to_planet(at));
+			if (std::hypot(place.x - m_chart.x, place.z - m_chart.z) > kWindReach) {
+				continue;
+			}
+			height = float(place.altitude);
 			if (m_ground) {
-				height -= m_ground->ground().height(double(at.GetX()), double(at.GetZ()));
+				height -= m_ground->ground().height(place.x, place.z);
 			}
 		}
 		const float area = std::fabs(wind_dir.GetX()) * extent.GetY() * extent.GetZ() +
@@ -221,9 +262,7 @@ void PhysicsWorld::optimize_broad_phase() { m_system->OptimizeBroadPhase(); }
 
 void PhysicsWorld::step(float dt) {
 	const auto start = std::chrono::steady_clock::now();
-	if (m_ground || m_sea) {
-		prepare_bodies(dt);
-	}
+	prepare_bodies(dt);
 	m_system->Update(dt, m_settings.collision_steps, m_temp.get(), m_jobs.get());
 	if (m_ground) {
 		raise_buried();
@@ -242,6 +281,17 @@ JPH::Quat PhysicsWorld::get_rotation(const JPH::BodyID &id) const {
 
 JPH::RMat44 PhysicsWorld::get_world_transform(const JPH::BodyID &id) const {
 	return m_system->GetBodyInterface().GetWorldTransform(id);
+}
+
+std::vector<PhysicsWorld::Moving> PhysicsWorld::moving() const {
+	std::vector<Moving> out;
+	for (const JPH::BodyID &id : m_active) {
+		JPH::BodyLockRead lock(m_system->GetBodyLockInterface(), id);
+		if (lock.Succeeded() && lock.GetBody().IsDynamic()) {
+			out.push_back({ lock.GetBody().GetCenterOfMassPosition(), 0.6f * lock.GetBody().GetWorldSpaceBounds().GetExtent().Length() });
+		}
+	}
+	return out;
 }
 
 JPH::uint PhysicsWorld::get_body_count() const { return m_system->GetNumBodies(); }

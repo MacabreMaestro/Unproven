@@ -34,6 +34,7 @@ void MapPainter::begin_stroke(WorldMap &map, Brush brush) {
 		end_stroke(map);
 	}
 	m_painting = true;
+	m_grid = SphereGrid::get(map.resolution());
 	m_brush = brush;
 	m_edge_seed = Rng(map.settings().seed ^ 0x3C6EF372FE94F82Aull).next_u32();
 	m_before = { map.shape(), map.arctic(), map.desert(), map.rugged() };
@@ -46,67 +47,75 @@ void MapPainter::begin_stroke(WorldMap &map, Brush brush) {
 	}
 }
 
-void MapPainter::dab(WorldMap &map, float cx, float cy, float radius, float strength) {
+void MapPainter::dab(WorldMap &map, const Vec3d &at, float radius, float strength) {
 	if (!m_painting || !(radius > 0.0f)) {
 		return;
 	}
 	const int res = map.resolution();
-	const float width = float(res);
 	const bool coast = m_brush == Brush::Land || m_brush == Brush::Ocean;
 	const float reach = coast ? radius * 1.5f : radius;
-	const int x0 = std::max(0, int(std::floor(cx - reach)));
-	const int x1 = std::min(res - 1, int(std::ceil(cx + reach)));
-	const int y0 = std::max(0, int(std::floor(cy - reach)));
-	const int y1 = std::min(res - 1, int(std::ceil(cy + reach)));
-	const float fillet = std::min(kFillet, 0.5f * radius / width / WorldMap::kShapeRange);
+	const SphereGrid::Dir centre = to_dir(at.normalized());
+	constexpr float kWidthsPerRadian = 0.28f; // of the map, on average
+	const float fillet = std::min(kFillet, 0.5f * radius * kWidthsPerRadian / WorldMap::kShapeRange);
 	strength = std::clamp(strength, 0.0f, 1.0f);
-	for (int y = y0; y <= y1; ++y) {
-		for (int x = x0; x <= x1; ++x) {
-			const std::size_t i = std::size_t(y) * res + x;
-			const float d = std::hypot(float(x) - cx, float(y) - cy);
-			if (coast) {
-				// A slow wobble, so the rim is smooth but not a perfect circle.
-				const float u = (float(x) + 0.5f) / width;
-				const float v = (float(y) + 0.5f) / width;
-				const float rough = gradient_fbm(m_edge_seed, u * 14.0f, v * 14.0f, 2) * std::min(radius * 0.35f, 0.02f * width);
-				float inside = (radius - d + rough) / width; // > 0 inside the brush
-				if (m_brush == Brush::Land) {
-					const float edge = std::min(std::min(u, 1.0f - u), std::min(v, 1.0f - v));
-					inside = std::min(inside, edge - WorldMap::kOceanMargin);
+	std::vector<int> hit;
+	for (int b = 0; b < int(m_grid->block.size()); ++b) {
+		if (angle_between(m_grid->block[std::size_t(b)].centre, centre) <= m_grid->block[std::size_t(b)].radius + reach) {
+			hit.push_back(b);
+		}
+	}
+	parallel_rows(int(hit.size()), [&](int begin, int end) {
+		for (int k = begin; k < end; ++k) {
+			const int x0 = hit[std::size_t(k)] % m_grid->blocks * SphereGrid::kBlock;
+			const int y0 = hit[std::size_t(k)] / m_grid->blocks * SphereGrid::kBlock;
+			for (int y = y0; y < std::min(y0 + SphereGrid::kBlock, res); ++y) {
+				for (int x = x0; x < std::min(x0 + SphereGrid::kBlock, res); ++x) {
+					const float d = angle_between(m_grid->at(x, y), centre);
+					if (d <= reach) {
+						apply(map, std::size_t(y) * res + x, d, radius, strength, fillet, coast, kWidthsPerRadian);
+					}
 				}
-				const float amount = std::clamp(inside / WorldMap::kShapeRange, -1.0f, 1.0f);
-				if (amount > m_mask[i]) {
-					m_mask[i] = amount;
-					map.shape()[i] = std::clamp(m_brush == Brush::Land ? smooth_max(m_before.shape[i], amount, fillet)
-							: smooth_min(m_before.shape[i], -amount, fillet), -1.0f, 1.0f);
-				}
-				continue;
-			}
-			const float amount = strength * (1.0f - smoothstep(0.15f, 1.0f, d / radius));
-			if (amount <= m_mask[i]) {
-				continue;
-			}
-			m_mask[i] = amount;
-			const auto blend = [amount](float from, float to) { return from + (to - from) * amount; };
-			const auto biome = [&](float arctic, float desert) {
-				map.arctic()[i] = blend(m_before.arctic[i], arctic);
-				map.desert()[i] = blend(m_before.desert[i], desert);
-			};
-			switch (m_brush) {
-				case Brush::Plains: map.rugged()[i] = blend(m_before.rugged[i], 0.03f); break;
-				case Brush::Hills: map.rugged()[i] = blend(m_before.rugged[i], 0.4f); break;
-				case Brush::Mountains: map.rugged()[i] = blend(m_before.rugged[i], 1.0f); break;
-				case Brush::Grassland: biome(0.0f, 0.0f); break;
-				case Brush::Desert: biome(0.0f, 1.0f); break;
-				case Brush::Arctic: biome(1.0f, 0.0f); break;
-				case Brush::Smooth:
-					map.shape()[i] = blend(m_before.shape[i], m_target.shape[i]);
-					map.rugged()[i] = blend(m_before.rugged[i], m_target.rugged[i]);
-					biome(m_target.arctic[i], m_target.desert[i]);
-					break;
-				default: break;
 			}
 		}
+	});
+}
+
+void MapPainter::apply(WorldMap &map, std::size_t i, float d, float radius, float strength, float fillet, bool coast, float widths) {
+	if (coast) {
+		// A slow wobble, so the rim is smooth but not a perfect circle.
+		const SphereGrid::Dir &p = m_grid->directions[i];
+		const float rough = gradient_fbm3(m_edge_seed, p.x * 4.0f, p.y * 4.0f, p.z * 4.0f, 2) * std::min(radius * 0.35f, 0.07f);
+		const float amount = std::clamp((radius - d + rough) * widths / WorldMap::kShapeRange, -1.0f, 1.0f); // > 0 inside
+		if (amount > m_mask[i]) {
+			m_mask[i] = amount;
+			map.shape()[i] = std::clamp(m_brush == Brush::Land ? smooth_max(m_before.shape[i], amount, fillet)
+					: smooth_min(m_before.shape[i], -amount, fillet), -1.0f, 1.0f);
+		}
+		return;
+	}
+	const float amount = strength * (1.0f - smoothstep(0.15f, 1.0f, d / radius));
+	if (amount <= m_mask[i]) {
+		return;
+	}
+	m_mask[i] = amount;
+	const auto blend = [amount](float from, float to) { return from + (to - from) * amount; };
+	const auto biome = [&](float arctic, float desert) {
+		map.arctic()[i] = blend(m_before.arctic[i], arctic);
+		map.desert()[i] = blend(m_before.desert[i], desert);
+	};
+	switch (m_brush) {
+		case Brush::Plains: map.rugged()[i] = blend(m_before.rugged[i], 0.03f); break;
+		case Brush::Hills: map.rugged()[i] = blend(m_before.rugged[i], 0.4f); break;
+		case Brush::Mountains: map.rugged()[i] = blend(m_before.rugged[i], 1.0f); break;
+		case Brush::Grassland: biome(0.0f, 0.0f); break;
+		case Brush::Desert: biome(0.0f, 1.0f); break;
+		case Brush::Arctic: biome(1.0f, 0.0f); break;
+		case Brush::Smooth:
+			map.shape()[i] = blend(m_before.shape[i], m_target.shape[i]);
+			map.rugged()[i] = blend(m_before.rugged[i], m_target.rugged[i]);
+			biome(m_target.arctic[i], m_target.desert[i]);
+			break;
+		default: break;
 	}
 }
 

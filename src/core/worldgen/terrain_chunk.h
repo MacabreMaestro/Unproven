@@ -15,7 +15,7 @@ namespace unp::worldgen {
 
 struct ChunkKey {
 	int level = 0;
-	std::int32_t x = 0; // in tiles of this level; tile 0 starts at the centre of the world
+	std::int32_t x = 0; // in tiles of this level; tile 0 starts at the centre of the map
 	std::int32_t z = 0;
 
 	bool operator==(const ChunkKey &o) const { return level == o.level && x == o.x && z == o.z; }
@@ -40,8 +40,7 @@ struct ChunkMesh {
 	std::vector<std::uint8_t> materials; // per vertex: rock, desert, arctic, cliff
 };
 
-// `cells` (even) squares of two triangles per side, plus a skirt hanging from the rim: while a
-// neighbour is still loading it hides the gap.
+// `cells` (even) squares of two triangles per side.
 ChunkMesh build_chunk(const WorldSurface &surface, const ChunkKey &key, int cells);
 // Shared by all tiles with this many cells. Clockwise seen from above (Godot's front faces).
 std::vector<std::int32_t> chunk_indices(int cells);

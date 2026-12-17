@@ -1,5 +1,6 @@
 #include "core/worldgen/scatter.h"
 
+#include "core/worldgen/net.h"
 #include "core/worldgen/noise.h"
 
 #include <algorithm>
@@ -9,7 +10,18 @@ namespace unp::worldgen {
 
 namespace {
 constexpr int kKeepRounds = 600;
-constexpr float kSpacing[kScatterKinds] = { 1.5f, 5.0f, 9.0f }; // metres, at full density
+
+// How one sort of thing is spread. Places are picked freely, so some land close together and some
+// leave gaps; then only part of them is kept: few in the open, many inside patches.
+struct Spread {
+	int tries;      // places tried in each cell of 32 x 32 m
+	float open;     // share kept outside patches
+	double patch;   // metres, how large patches are
+	float rarity;   // patches are where noise is above this
+};
+constexpr Spread kGrass{ 620, 0.16f, 15.0, 0.12f };
+constexpr Spread kShrub{ 190, 0.14f, 21.0, 0.2f };
+constexpr Spread kStone{ 60, 0.17f, 12.0, 0.45f };
 } // namespace
 
 ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
@@ -17,64 +29,97 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 	constexpr int kCount = kSide + 1;
 	ScatterCell cell;
 	cell.key = key;
-	const std::int64_t x0 = std::int64_t(key.x) * kSide;
-	const std::int64_t z0 = std::int64_t(key.z) * kSide;
-	if (surface.highest(double(x0), double(z0), kSide) < 0.5f) {
+	if (surface.highest(double(key.x) * kSide, double(key.z) * kSide, kSide) < 0.5f) {
 		return cell; // open sea
 	}
+	// Past the edge of the map it is the same cell as on it, perhaps turned half way round.
+	const std::int64_t cells = std::int64_t(surface.size()) / kSide; // even, see net_side()
+	std::int64_t kx = key.x + cells / 2;
+	std::int64_t kz = key.z + cells / 2;
+	const bool turned = wrap_cell(kx, kz, cells);
+	const std::int64_t x0 = (kx - cells / 2) * kSide;
+	const std::int64_t z0 = (kz - cells / 2) * kSide;
 	std::vector<SurfacePoint> ground(std::size_t(kCount) * kCount);
 	surface.lattice(x0, z0, 1, kCount, kCount, ground.data());
 
-	Rng rng((std::uint64_t(std::uint32_t(key.x)) << 32 | std::uint32_t(key.z)) ^ surface.scatter_seed());
-	for (int kind = 0; kind < kScatterKinds; ++kind) {
-		const int rows = int(float(kSide) / kSpacing[kind]);
-		const float step = float(kSide) / float(rows);
-		for (int j = 0; j < rows; ++j) {
-			for (int i = 0; i < rows; ++i) {
-				ScatterItem item;
-				item.x = (float(i) + rng.uniform()) * step;
-				item.z = (float(j) + rng.uniform()) * step;
-				item.yaw = rng.uniform() * 6.2831853f;
-				item.scale = rng.uniform();
-				const float chance = rng.uniform();
-				const int cx = std::min(int(item.x), kSide - 1);
-				const int cz = std::min(int(item.z), kSide - 1);
-				const SurfacePoint &a = ground[std::size_t(cz) * kCount + cx];
-				const float b = ground[std::size_t(cz) * kCount + cx + 1].height;
-				const float c = ground[std::size_t(cz + 1) * kCount + cx].height;
-				const float d = ground[std::size_t(cz + 1) * kCount + cx + 1].height;
-				const float tx = item.x - float(cx);
-				const float tz = item.z - float(cz);
-				item.y = tx >= tz ? a.height + (b - a.height) * tx + (d - b) * tz : a.height + (d - c) * tx + (c - a.height) * tz;
-				const float slope = std::max(std::fabs(b - a.height), std::fabs(c - a.height));
-				const float green = std::max(0.0f, 1.0f - a.desert - a.arctic) * (1.0f - a.rock);
-				float density = 0.0f;
-				switch (ScatterKind(kind)) {
-					case ScatterKind::Grass:
-						// In patches, off the beach, not on steep ground.
-						density = green * smoothstep(3.0f, 5.0f, item.y) * (1.0f - smoothstep(0.5f, 0.9f, slope)) *
-								smoothstep(-0.5f, 0.35f, gradient_noise(std::uint32_t(surface.scatter_seed()), double(x0 + cx) / 60.0, double(z0 + cz) / 60.0));
-						item.scale = 0.6f + 0.7f * item.scale;
-						break;
-					case ScatterKind::Stone:
-						density = 0.05f + 0.1f * a.arctic + 0.3f * a.rock - 0.03f * a.desert;
-						item.scale = 0.12f + 0.5f * item.scale * item.scale * item.scale;
-						break;
-					default:
-						density = item.y > 3.0f ? (0.35f * a.desert + 0.1f * green) * (1.0f - a.rock) * (1.0f - smoothstep(0.3f, 0.6f, slope)) : 0.0f;
-						item.scale = 0.5f + 0.8f * item.scale;
-						break;
-				}
-				if (chance < density && item.y > 0.3f) {
-					cell.items[kind].push_back(item);
-				}
+	const auto seed = std::uint32_t(surface.scatter_seed());
+	Rng rng((std::uint64_t(std::uint32_t(kx)) << 32 | std::uint32_t(kz)) ^ surface.scatter_seed());
+	const auto noise = [&](std::uint32_t salt, float x, float z, double meters) {
+		return net_noise(seed + salt, (double(x0) + double(x)) / surface.size(), (double(z0) + double(z)) / surface.size(), net_cells(surface.size() / meters));
+	};
+	const auto spread = [&](int which, const Spread &how) {
+		for (int i = 0; i < how.tries; ++i) {
+			ScatterItem item;
+			item.x = rng.uniform() * float(kSide);
+			item.z = rng.uniform() * float(kSide);
+			item.yaw = rng.uniform() * 6.2831853f;
+			item.scale = rng.uniform();
+			item.stretch = rng.uniform();
+			item.chance = rng.uniform();
+			const float keep = rng.uniform();
+			const float shape = rng.uniform();
+			const int cx = std::min(int(item.x), kSide - 1);
+			const int cz = std::min(int(item.z), kSide - 1);
+			const SurfacePoint &a = ground[std::size_t(cz) * kCount + cx];
+			const float b = ground[std::size_t(cz) * kCount + cx + 1].height;
+			const float c = ground[std::size_t(cz + 1) * kCount + cx].height;
+			const float d = ground[std::size_t(cz + 1) * kCount + cx + 1].height;
+			const float tx = item.x - float(cx);
+			const float tz = item.z - float(cz);
+			item.y = tx >= tz ? a.height + (b - a.height) * tx + (d - b) * tz : a.height + (d - c) * tx + (c - a.height) * tz;
+			item.arctic = a.arctic;
+			item.desert = a.desert;
+			const float slope = std::max(std::fabs(b - a.height), std::fabs(c - a.height));
+			const float green = std::max(0.0f, 1.0f - a.desert - a.arctic) * (1.0f - a.rock);
+			float density = 0.0f;
+			switch (which) {
+				case 0: // off the beach, not on steep ground, sparse in deserts
+					density = std::max(green, 0.1f * a.desert * (1.0f - a.rock)) * smoothstep(3.0f, 5.0f, item.y) * (1.0f - smoothstep(0.5f, 0.9f, slope));
+					break;
+				case 1:
+					density = (green + 0.45f * a.desert * (1.0f - a.rock)) * smoothstep(3.0f, 4.5f, item.y) * (1.0f - smoothstep(0.3f, 0.6f, slope));
+					break;
+				default:
+					density = 0.6f + 0.7f * a.arctic + 1.5f * a.rock - 0.1f * a.desert;
+					break;
 			}
+			if (density <= 0.0f || item.y < 0.3f || keep >= density) {
+				continue;
+			}
+			// Whole stretches have more or less of everything; inside them lie the patches.
+			const float region = 0.5f + 0.5f * smoothstep(-0.45f, 0.4f, noise(3u * which + 1u, item.x, item.z, 90.0));
+			const float patch = smoothstep(how.rarity, how.rarity + 0.22f, noise(3u * which + 2u, item.x, item.z, how.patch));
+			if (keep >= density * region * (how.open + (1.0f - how.open) * patch)) {
+				continue;
+			}
+			int kind = which;
+			switch (which) {
+				case 0:
+					item.scale = (0.55f + 0.6f * item.scale) * (0.85f + 0.3f * patch);
+					item.stretch = 0.75f + 0.5f * item.stretch;
+					break;
+				case 1:
+					item.scale = 0.45f + 0.85f * item.scale * item.scale;
+					item.stretch = 0.8f + 0.4f * item.stretch;
+					break;
+				default:
+					item.scale = 0.1f + 0.62f * item.scale * item.scale;
+					item.stretch = 0.65f + 0.6f * item.stretch;
+					kind = int(shape < 0.4f ? ScatterKind::RoundStone : shape < 0.7f ? ScatterKind::FlatStone : shape < 0.87f ? ScatterKind::TallStone : ScatterKind::PointedStone);
+					break;
+			}
+			if (turned) {
+				item.x = float(kSide) - item.x;
+				item.z = float(kSide) - item.z;
+				item.yaw += 3.14159265f;
+			}
+			cell.items[kind].push_back(item);
 		}
-		std::vector<ScatterItem> &items = cell.items[kind];
-		for (std::size_t i = items.size(); i > 1; --i) {
-			std::swap(items[i - 1], items[std::size_t(rng.range_int(0, int(i) - 1))]);
-		}
-	}
+	};
+	// Places are tried in random order, so drawing only the first part thins a cell out evenly.
+	spread(int(ScatterKind::Grass), kGrass);
+	spread(int(ScatterKind::Shrub), kShrub);
+	spread(int(ScatterKind::RoundStone), kStone);
 	return cell;
 }
 

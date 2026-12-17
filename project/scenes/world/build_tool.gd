@@ -135,10 +135,10 @@ func clear_history() -> void:
 
 
 ## The scene's origin moved (WorldView.origin_shifted).
-func shift(offset: Vector3) -> void:
+func shift(move: Transform3D) -> void:
 	for step in _history + _undone:
 		if step.has("transform"):
-			step.transform = (step.transform as Transform3D).translated(offset)
+			step.transform = move * (step.transform as Transform3D)
 
 
 func _removal_step(id: int) -> Dictionary:
@@ -205,10 +205,12 @@ func update_target(origin: Vector3, direction: Vector3) -> void:
 		rotation = t.basis.get_rotation_quaternion()
 	else:
 		# Ground: 1 m grid, rotated in quarter turns, resting on the highest corner.
-		rotation = Quaternion(Vector3.UP, rotation_steps * PI * 0.5)
-		var p: Vector3 = hit.position
-		position = Vector3(floorf(p.x) + 0.5, 0.0, floorf(p.z) + 0.5)
-		position.y = _ground_height_under(position, rotation) + BlockCatalog.SIZE * 0.5 + 0.01
+		var p := physics_world.to_world(hit.position)
+		var x := floorf(p[0]) + 0.5
+		var z := floorf(p[2]) + 0.5
+		position = physics_world.from_world(x, p[1], z)
+		rotation = Quaternion(physics_world.get_upright(position)) * Quaternion(Vector3.UP, rotation_steps * PI * 0.5)
+		position = physics_world.from_world(x, _ground_height_under(position, rotation) + BlockCatalog.SIZE * 0.5 + 0.01, z)
 	target = {
 		"valid": _is_free(position),
 		"position": position,
@@ -240,8 +242,8 @@ func _is_free(position: Vector3) -> bool:
 			return false
 	if player:
 		var feet := player.feet_position()
-		var horizontal := Vector2(position.x - feet.x, position.z - feet.z).length()
-		if horizontal < 0.35 + 0.5 + 0.05 and position.y > feet.y - 0.5 and position.y < feet.y + 1.8 + 0.5:
+		var from_feet := physics_world.get_upright(feet).inverse() * (position - feet)
+		if Vector2(from_feet.x, from_feet.z).length() < 0.35 + 0.5 + 0.05 and from_feet.y > -0.5 and from_feet.y < 1.8 + 0.5:
 			return false   # would trap the player
 	return true
 

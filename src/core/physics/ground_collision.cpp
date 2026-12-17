@@ -2,6 +2,7 @@
 
 #include "core/physics/ground_collision.h"
 
+#include "core/physics/frame.h"
 #include "core/physics/layers.h"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -27,14 +28,22 @@ std::uint64_t tile_key(std::int64_t x, std::int64_t z) {
 GroundCollision::GroundCollision(JPH::PhysicsSystem &system, std::shared_ptr<const GroundSource> ground) :
 		m_system(system), m_ground(std::move(ground)), m_heights(std::size_t(kSamples) * kSamples) {}
 
-GroundCollision::~GroundCollision() {
-	JPH::BodyInterface &bodies = m_system.GetBodyInterface();
-	for (const auto &entry : m_tiles) {
-		if (!entry.second.body.IsInvalid()) {
-			bodies.RemoveBody(entry.second.body);
-			bodies.DestroyBody(entry.second.body);
-		}
+GroundCollision::~GroundCollision() { set_chart(m_chart); }
+
+void GroundCollision::remove(const Tile &tile) {
+	if (!tile.body.IsInvalid()) {
+		JPH::BodyInterface &bodies = m_system.GetBodyInterface();
+		bodies.RemoveBody(tile.body);
+		bodies.DestroyBody(tile.body);
 	}
+}
+
+void GroundCollision::set_chart(const Chart &chart) {
+	for (const auto &entry : m_tiles) {
+		remove(entry.second);
+	}
+	m_tiles.clear();
+	m_chart = chart;
 }
 
 JPH::BodyID GroundCollision::make_tile(std::int64_t x, std::int64_t z) {
@@ -49,8 +58,11 @@ JPH::BodyID GroundCollision::make_tile(std::int64_t x, std::int64_t z) {
 	if (shape.HasError()) {
 		return JPH::BodyID();
 	}
-	JPH::BodyCreationSettings body(shape.Get(), JPH::RVec3(JPH::Real(x * kTileMeters), 0, JPH::Real(z * kTileMeters)),
-			JPH::Quat::sIdentity(), JPH::EMotionType::Static, Layers::NON_MOVING);
+	// Each tile lies flat on the planet: level at its middle (its edges are off by 0.02 mm).
+	constexpr float kHalf = 0.5f * kTileMeters;
+	const JPH::RVec3 middle = to_jolt(m_chart.position({ double(x * kTileMeters) + kHalf, 0.0, double(z * kTileMeters) + kHalf }));
+	const JPH::Quat level = upright_at(middle);
+	JPH::BodyCreationSettings body(shape.Get(), middle - level * JPH::Vec3(kHalf, 0, kHalf), level, JPH::EMotionType::Static, Layers::NON_MOVING);
 	body.mFriction = 0.8f;
 	return m_system.GetBodyInterface().CreateAndAddBody(body, JPH::EActivation::DontActivate);
 }
@@ -78,13 +90,9 @@ void GroundCollision::advance(float dt) {
 		return;
 	}
 	m_next_sweep = m_time + 1.0;
-	JPH::BodyInterface &bodies = m_system.GetBodyInterface();
 	for (auto it = m_tiles.begin(); it != m_tiles.end();) {
 		if (m_time - it->second.last_required > kKeepSeconds) {
-			if (!it->second.body.IsInvalid()) {
-				bodies.RemoveBody(it->second.body);
-				bodies.DestroyBody(it->second.body);
-			}
+			remove(it->second);
 			it = m_tiles.erase(it);
 		} else {
 			++it;

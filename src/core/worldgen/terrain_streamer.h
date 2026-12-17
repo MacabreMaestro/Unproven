@@ -13,11 +13,11 @@
 namespace unp::worldgen {
 
 struct TerrainView {
-	double x = 0.0;
+	double x = 0.0;                 // the place below the camera
 	double z = 0.0;
 	double eye = 2.0;               // metres above the sea
 	double above_ground = 2.0;      // high up, less detail is needed below
-	double view_distance = 10000.0; // past it only what rises over the horizon is drawn
+	double view_distance = 500000.0; // along the ground; what the horizon hides is never drawn
 	double zoom = 1.0;              // 2 = everything looks twice as large
 	// Level view direction and half the width of the view. Detail for a zoomed view is only
 	// loaded inside it. half_angle >= pi: all around.
@@ -30,6 +30,7 @@ class TerrainStreamer {
 public:
 	// Each level is drawn up to this many tile widths away. Under 4.1 levels couldn't blend.
 	static constexpr double kRange = 4.2;
+	static constexpr int kTopLevel = 16; // tiles about 2,000 km wide
 
 	TerrainStreamer(std::shared_ptr<const WorldSurface> surface, int cells, int threads);
 
@@ -43,6 +44,9 @@ public:
 	bool take(ChunkMesh &out);
 	// Tiles to draw, complete and without overlap, for the last update() and what was taken since.
 	const std::vector<ChunkKey> &drawn();
+	// Squares of sea to draw, as tiles with `sea_cells` per side. They hold no data: the sea is
+	// the same everywhere. Levels fit together like those of the ground.
+	const std::vector<ChunkKey> &sea(int sea_cells);
 	// Tiles that haven't been needed for a while. They are forgotten: free their meshes.
 	std::vector<ChunkKey> expired();
 	// Needed tiles that aren't loaded yet.
@@ -51,6 +55,7 @@ public:
 private:
 	struct Tile {
 		bool loaded = false;
+		float lowest = 0.0f;
 		int last_needed = 0;
 	};
 	struct Wanted {
@@ -58,16 +63,19 @@ private:
 		double urgency = 0.0; // lowest first
 	};
 
+	double distance_to(const ChunkKey &key, int cells, double &flat) const;
 	bool relevant(const ChunkKey &key, double &distance) const;
-	bool refine(const ChunkKey &key, double distance, double reach) const;
+	bool refine(const ChunkKey &key, int cells, double distance, double reach) const;
+	// Whether the camera looks there, with `margin` radians to spare.
+	bool in_view(const ChunkKey &key, int cells, double margin) const;
+	void add_sea(const ChunkKey &key, int cells);
 	void need(const ChunkKey &key);
 	bool draw(const ChunkKey &key);
 	template <typename Fn>
-	void for_roots(const Fn &fn) const;
+	void for_roots(int cells, const Fn &fn) const;
 
 	std::shared_ptr<const WorldSurface> m_surface;
 	const int m_cells;
-	int m_top_level = 0;
 	TerrainView m_view;
 	int m_round = 0;
 	int m_missing = 0;
@@ -75,6 +83,7 @@ private:
 	std::unordered_map<ChunkKey, Tile, ChunkKeyHash> m_tiles;
 	std::vector<Wanted> m_wanted;
 	std::vector<ChunkKey> m_drawn;
+	std::vector<ChunkKey> m_sea;
 
 	BuildQueue<ChunkKey, ChunkKeyHash, ChunkMesh> m_queue; // last: its threads use the rest
 };

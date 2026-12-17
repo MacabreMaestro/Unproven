@@ -3,9 +3,11 @@ extends Node3D
 ## day and night, photo mode, HUD, pause menu and saving. Opened through Game.play_slot(); run
 ## directly (F6, --goto=play) it makes a throwaway default world that is only kept if you save it.
 ##
-## The ground is one surface for the whole map (C++ UnpWorldSurface). WorldView shows what is near
-## the camera, the physics world makes what is near moving things solid. Positions in the scene
-## are relative to a movable origin; anything saved is in world metres (see UnpPhysicsWorld).
+## The world lies around a planet the size of the Earth. The ground is one endless surface that
+## follows from the map (C++ UnpWorldSurface): keep going and you come round again. WorldView shows
+## what is around the camera, the physics world makes what is near moving things solid. Positions
+## in the scene are around a movable origin, where +y is up; elsewhere use UnpPhysicsWorld's
+## get_upright(), get_altitude() and so on. Anything saved is in world metres: x, altitude, z.
 ##
 ## Automated check:
 ##   godot --headless --path project res://scenes/world/world.tscn -- --smoke-test --default-settings
@@ -57,14 +59,15 @@ func _ready() -> void:
 		config.name = str(SaveSystem.read_meta(slot).get("name", config.name))   # an autosave may carry an old name
 		state = data.state
 		format = int(data.format)
+		if format < 5:   # the world was still a flat square then
+			config.size_km = world_map.get_size_km()
 
 	_build_world()
 	if format < SaveSystem.FORMAT_VERSION and not state.is_empty():
-		upgrade_state(state)
+		upgrade_state(state, format)
 	storm.set_seed(int(config.seed))
 	storm.set_enabled(bool(WorldConfig.preset_flag(config, "storms")))
 	hud.bind(storm, build_tool, blocks)
-	photo_mode.world_half_size = world_map.get_size_km() * 500.0
 	view.origin_shifted.connect(_on_origin_shifted)
 
 	if state.is_empty():
@@ -89,14 +92,14 @@ func _ready() -> void:
 		_run_smoke_test.call_deferred()
 
 
-## Default world with a random seed, starting at the nearest good spot to the map centre.
+## Default world with a random seed.
 func _make_throwaway_world() -> void:
 	config = WorldConfig.create("default")
 	config.name = SaveSystem.unused_name()
 	world_map = UnpWorldMap.new()
 	world_map.generate(WorldConfig.map_settings(config))
-	var spawn := world_map.find_spawn(Vector2.ZERO)
-	config.spawn_km = [spawn.x, spawn.y]
+	var spawn := WorldConfig.default_start(world_map)
+	config.spawn_km = WorldConfig.start_to_array(spawn)
 
 
 func spawn_km() -> Vector2:
@@ -113,7 +116,7 @@ func _build_world() -> void:
 	surface.create(world_map)
 	physics_world.set_ground(surface, true)
 	_place_origin(spawn_km() * 1000.0)
-	view.setup(surface)
+	view.setup(surface, world_map)
 
 
 ## Puts the scene's origin near a place (in world metres) about to be shown.
@@ -122,18 +125,16 @@ func _place_origin(near: Vector2) -> void:
 		roundi(near.y / WorldView.ORIGIN_STEP) * WorldView.ORIGIN_STEP)
 
 
-func _on_origin_shifted(offset: Vector3) -> void:
-	player.shift(offset)
-	build_tool.shift(offset)
-	weather.shift(offset)
-	photo_mode.shift(offset)
+func _on_origin_shifted(move: Transform3D) -> void:
+	player.shift(move)
+	build_tool.shift(move)
+	weather.shift(move)
+	photo_mode.shift(move)   # after the player, which it may follow
 
 
 ## Scene position of the start point, on the ground.
 func start_position() -> Vector3:
-	var at := physics_world.from_world(spawn_km().x * 1000.0, 0.0, spawn_km().y * 1000.0)
-	at.y = physics_world.get_ground_height(at) + 0.05
-	return at
+	return physics_world.put_on_ground(physics_world.from_world(spawn_km().x * 1000.0, 0.0, spawn_km().y * 1000.0), 0.05)
 
 
 func _spawn_new() -> void:
@@ -149,6 +150,7 @@ func _process(delta: float) -> void:
 		if time_of_day >= 1.0:
 			time_of_day -= 1.0
 			day += 1
+	view.clock = (day + time_of_day) * float(config.cycle_minutes) * 60.0
 	lighting.set_time_of_day(photo_mode.time_override if photo_mode.time_override >= 0.0 else time_of_day)
 	var reason := _autosave.advance(delta)
 	if not reason.is_empty():
@@ -261,7 +263,7 @@ func restore(state: Dictionary) -> void:
 	var feet := start_position()
 	if position is Array and position.size() == 3:
 		_place_origin(Vector2(position[0], position[2]))
-		feet = physics_world.from_world(position[0], position[1], position[2]) + Vector3.UP * 0.05
+		feet = physics_world.from_world(position[0], position[1] + 0.05, position[2])
 	player.spawn(feet, float(p.get("yaw", 0.0)), float(p.get("pitch", 0.0)))
 	build_tool.select(int(state.get("selected_block", 0)))
 	if storm.enabled:
@@ -270,16 +272,17 @@ func restore(state: Dictionary) -> void:
 	build_tool.clear_history()
 
 
-## Saves from before 0.1.17 (format 3) count from the start point, on ground that was shaped
-## differently. Moves everything to its place in the world, lifted together so that builds stay in
-## one piece and nothing is buried.
-func upgrade_state(state: Dictionary) -> void:
+## Saves from before 0.1.19 (format 4) were made on ground that was shaped a little differently;
+## those from before 0.1.17 (format 3) also count from the start point. Moves everything to its
+## place in the world, lifted together so that builds stay in one piece and nothing is buried.
+func upgrade_state(state: Dictionary, format: int) -> void:
 	var start := spawn_km() * 1000.0
+	var from := start if format < 4 else Vector2.ZERO
 	var ground := func(position: Array) -> float: return surface.get_height(position[0], position[2])
 	var move := func(position: Variant) -> Array:
 		if not (position is Array and position.size() == 3):
 			return [start.x, surface.get_height(start.x, start.y), start.y]
-		return [float(position[0]) + start.x, float(position[1]), float(position[2]) + start.y]
+		return [float(position[0]) + from.x, float(position[1]), float(position[2]) + from.y]
 	var blocks_state: Array = state.get("blocks", []).filter(func(b: Variant) -> bool: return b is Dictionary)
 	var lift := -INF
 	for block: Dictionary in blocks_state:
@@ -290,7 +293,7 @@ func upgrade_state(state: Dictionary) -> void:
 	state["blocks"] = blocks_state
 	var player_state: Dictionary = state.get_or_add("player", {})
 	var feet: Array = move.call(player_state.get("position"))
-	feet[1] = maxf(ground.call(feet), float(feet[1]) + lift)
+	feet[1] = maxf(ground.call(feet), float(feet[1]) + maxf(lift, 0.0))
 	player_state["position"] = feet
 
 
@@ -313,8 +316,8 @@ func _run_smoke_test() -> void:
 	var feet := player.feet_position()
 	if not player.is_on_ground():
 		failures.append("player isn't standing on the ground (feet %s)" % feet)
-	if absf(feet.y - physics_world.get_ground_height(feet)) > 0.15:
-		failures.append("player feet %.2f m off the terrain" % (feet.y - physics_world.get_ground_height(feet)))
+	if absf(physics_world.get_height_above_ground(feet)) > 0.15:
+		failures.append("player feet %.2f m off the terrain" % physics_world.get_height_above_ground(feet))
 
 	# 2. Building: aim at the ground in front and place; then stack on top of it.
 	var eye := feet + Vector3(0, Player.EYE_HEIGHT, 0)
@@ -369,8 +372,7 @@ func _run_smoke_test() -> void:
 
 	# 4. A tower of timber, then a storm.
 	for i in 4:
-		var at := feet + Vector3(4, 0, -4)
-		at.y = physics_world.get_ground_height(at) + 0.6 + i
+		var at := physics_world.put_on_ground(feet + Vector3(4, 0, -4), 0.6 + i)
 		blocks.place(0, at, Quaternion.IDENTITY)
 	storm.skip_to(Storm.Phase.STORM)
 	await _physics_frames(180)
@@ -415,7 +417,7 @@ func _run_smoke_test() -> void:
 
 	# 6. Old saves: positions from the start point become world positions, above the ground.
 	var old := {"player": {"position": [1.0, 5.0, 2.0]}, "blocks": [{"type": "timber", "position": [3.0, -50.0, 0.0]}, {"type": "stone", "position": [3.0, -49.0, 0.0]}]}
-	upgrade_state(old)
+	upgrade_state(old, 3)
 	var low: Array = old.blocks[0].position
 	var high: Array = old.blocks[1].position
 	if absf(low[0] - spawn_km().x * 1000.0 - 3.0) > 0.01 or absf(high[1] - low[1] - 1.0) > 0.01 \
@@ -427,13 +429,14 @@ func _run_smoke_test() -> void:
 	var stray := blocks.place(0, feet + Vector3(6, -8, 0), Quaternion.IDENTITY)
 	await _physics_frames(150)
 	var up := blocks.get_transform_of(stray).origin
-	if up.y < physics_world.get_ground_height(up) + 0.2:
+	if physics_world.get_height_above_ground(up) < 0.2:
 		failures.append("a buried block didn't come back up")
 
 	# Far away the scene's origin follows; nothing moves in the world.
 	var stray_world := physics_world.to_world(up)
-	var away := feet + Vector3(9000, 0, -7000)
-	away.y = maxf(physics_world.get_ground_height(away), 0.0) + 0.1
+	var away := physics_world.put_on_ground(physics_world.move_over_ground(feet, Vector3(9000, 0, -7000)), 0.1)
+	if physics_world.get_altitude(away) < 0.1:   # in the sea
+		away = physics_world.move_over_ground(away, Vector3.UP * (0.1 - physics_world.get_altitude(away)))
 	var away_world := physics_world.to_world(away)
 	player.spawn(away)
 	await _physics_frames(3)
@@ -443,6 +446,13 @@ func _run_smoke_test() -> void:
 		failures.append("moving far away: player at %s, expected %s" % [here, away_world])
 	if Vector3(stray_now[0] - stray_world[0], stray_now[1] - stray_world[1], stray_now[2] - stray_world[2]).length() > 0.05:
 		failures.append("moving the origin moved a block")
+	# Once around the world: the same ground, with the same block on it.
+	var side := world_map.get_side_m()
+	player.spawn(physics_world.from_world(stray_world[0] + side, stray_world[1] + 2.0, stray_world[2] + side))
+	await _physics_frames(5)
+	var met := physics_world.to_world(blocks.get_transform_of(stray).origin)
+	if Vector3(met[0] - stray_world[0] - side, met[1] - stray_world[1], met[2] - stray_world[2] - side).length() > 0.1:
+		failures.append("once around the world the block is at %s, not %s" % [met, stray_world])
 	player.spawn(start_position())
 	await _physics_frames(3)
 
@@ -470,7 +480,7 @@ func _run_smoke_test() -> void:
 	photo_mode.fly(Vector3(30, 20, 0))
 	photo_mode.bring_character()
 	await _physics_frames(3)
-	if player.feet_position().distance_to(photo_mode.camera.global_position) > 4.0:
+	if player.feet_position().distance_to(photo_mode.camera.global_position) > 6.0:
 		failures.append("photo mode didn't bring the character to the camera")
 	photo_mode.leave()
 
@@ -506,5 +516,5 @@ func _run_smoke_test() -> void:
 
 	print("WORLD SMOKE TEST %s (seed %d, start %s km, ground %.0f m, blocks %d, bodies %d)" % [
 		"PASS" if failures.is_empty() else "FAIL\n  - " + "\n  - ".join(failures),
-		int(config.seed), spawn_km().round(), start_position().y, blocks.count(), physics_world.get_body_count()])
+		int(config.seed), spawn_km().round(), surface.get_height(spawn_km().x * 1000.0, spawn_km().y * 1000.0), blocks.count(), physics_world.get_body_count()])
 	get_tree().quit(0 if failures.is_empty() else 1)

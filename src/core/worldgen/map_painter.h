@@ -1,5 +1,5 @@
 #pragma once
-// Paints on a world map with a round, soft brush, with undo and redo.
+// Paints on a world map with a soft brush that is round on the sphere, with undo and redo.
 //
 // A stroke is begin_stroke(), any number of dab()s, end_stroke(). Within a stroke, overlapping
 // dabs don't add up: the stroke blends once from the map as it was, so edges stay soft however
@@ -31,8 +31,9 @@ public:
 	void reset();
 
 	void begin_stroke(WorldMap &map, Brush brush);
-	// Centre and radius in pixels; strength 0..1 (ocean and land always apply fully).
-	void dab(WorldMap &map, float x, float y, float radius, float strength);
+	// `centre` is a direction (net.h), `radius` in radians; strength 0..1 (ocean and land always
+	// apply fully).
+	void dab(WorldMap &map, const Vec3d &centre, float radius, float strength);
 	// Updates heights to show the stroke so far.
 	void refresh(WorldMap &map);
 	// Returns false (and leaves no undo step) if nothing changed.
@@ -58,6 +59,7 @@ private:
 		bool painted = false;
 	};
 
+	void apply(WorldMap &map, std::size_t pixel, float distance, float radius, float strength, float fillet, bool coast, float widths);
 	const ReliefNoise &noise_for(const WorldMap &map);
 	void swap_step(WorldMap &map, Step &step);
 	bool move_step(WorldMap &map, std::vector<Step> &from, std::vector<Step> &to);
@@ -66,6 +68,7 @@ private:
 	Brush m_brush = Brush::Land;
 	std::uint32_t m_edge_seed = 0;
 	std::unique_ptr<ReliefNoise> m_noise;
+	std::shared_ptr<const SphereGrid> m_grid;
 	Layers m_before;              // the map when the stroke began
 	Layers m_target;              // Brush::Smooth: the blurred map
 	std::vector<float> m_mask;    // how much of the stroke each pixel has received

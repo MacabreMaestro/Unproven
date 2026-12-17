@@ -37,7 +37,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, 0)
 current = true
 fov = 75.0
 near = 0.05
-far = 400000.0
+far = 250000.0
 
 [node name="Blocks" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "view")]
 script = ExtResource("4_blocks")
@@ -57,10 +57,11 @@ lighting = NodePath("../LightingRig")
 blocks = NodePath("../Blocks")
 player = NodePath("../Player")
 
-[node name="Weather" type="Node3D" parent="." node_paths=PackedStringArray("storm", "view")]
+[node name="Weather" type="Node3D" parent="." node_paths=PackedStringArray("storm", "view", "physics_world")]
 script = ExtResource("7_weather")
 storm = NodePath("../Storm")
 view = NodePath("../View")
+physics_world = NodePath("../UnpPhysicsWorld")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 layer = 10

@@ -19,7 +19,7 @@ const MOUSE_DEGREES_PER_PIXEL := 0.1
 
 ## Extra velocity added by the environment (storm wind), set by the world each tick.
 var external_push := Vector3.ZERO
-var yaw := 0.0     # radians, around +Y
+var yaw := 0.0     # radians, around the way up where they are
 var pitch := 0.0   # radians, clamped to ±89°
 ## False while something else has the controls (photo mode): the character just stands there.
 var active := true
@@ -49,6 +49,7 @@ func _ready() -> void:
 	_body.mesh = mesh
 	_body.position.y = HEIGHT * 0.5
 	_body.material_override = MaterialLibrary.get_material(&"player")
+	_body.gi_mode = GeometryInstance3D.GI_MODE_DISABLED   # or its color would light the ground, even unseen
 	add_child(_body)
 	show_body(false)
 	_read_settings()
@@ -104,10 +105,13 @@ func show_body(visible_to_camera: bool, shadow := true) -> void:
 
 
 ## The scene's origin moved (WorldView.origin_shifted).
-func shift(offset: Vector3) -> void:
-	_prev_feet += offset
-	_curr_feet += offset
-	global_position += offset
+func shift(move: Transform3D) -> void:
+	if _handle < 0:
+		return
+	var step := move * _prev_feet - move * _curr_feet
+	_curr_feet = physics_world.get_character_position(_handle)   # already moved, and exact
+	_prev_feet = _curr_feet + step
+	_place_camera(_prev_feet.lerp(_curr_feet, Engine.get_physics_interpolation_fraction()))
 
 
 func _read_settings() -> void:
@@ -147,12 +151,13 @@ func _physics_process(delta: float) -> void:
 
 	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back") if active else Vector2.ZERO
 	var speed := SPRINT_SPEED if Input.is_action_pressed(&"sprint") else WALK_SPEED
-	var desired := (Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)) * speed
+	var upright := physics_world.get_upright(_curr_feet)
+	var desired := upright * (Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)) * speed
 	var jump := active and Input.is_action_just_pressed(&"jump")
 	var rise := active and Input.is_action_pressed(&"jump")
 	physics_world.set_character_input(_handle, desired + external_push, jump, rise)
 
-	var horizontal_speed := Vector2(velocity().x, velocity().z).length()
+	var horizontal_speed := velocity().slide(upright.y).length()
 	if is_on_ground() and horizontal_speed > 0.5:
 		_bob_time += delta * horizontal_speed * 1.8
 	else:
@@ -179,7 +184,7 @@ func _apply_zoom() -> void:
 
 
 func _place_camera(feet: Vector3) -> void:
-	global_position = feet
+	global_transform = Transform3D(physics_world.get_upright(feet), feet)
 	var bob := sin(_bob_time) * 0.035
 	camera.position = Vector3(0.0, EYE_HEIGHT + bob, 0.0)
 	camera.rotation = Vector3(pitch, yaw, 0.0)

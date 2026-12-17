@@ -1,6 +1,6 @@
 #include "gdext/nodes/unp_terrain_view.h"
 
-#include "core/worldgen/horizon.h"
+#include "core/common/planet.h"
 
 #include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/classes/world3d.hpp>
@@ -20,6 +20,29 @@ namespace unp::gdext {
 namespace {
 // Shadows and bounced light don't reach further than this many levels (about 1 km).
 constexpr int kShadowLevels = 2;
+constexpr float kWaveHeight = 2.0f; // the sea's tallest, for its bounds
+
+Vector3 bent(double x, double z, double altitude) {
+	const unp::Vec3d v = unp::Chart{}.position({ x, altitude, z });
+	return Vector3(float(v.x), float(v.y), float(v.z));
+}
+
+// Around a square of ground once it is bent around the planet. `x0`, `z0` from the origin.
+AABB bounds_of(double x0, double z0, double side, double lowest, double highest) {
+	constexpr int kPoints = 5;
+	AABB box(bent(x0, z0, lowest), Vector3());
+	for (int j = 0; j < kPoints; ++j) {
+		for (int i = 0; i < kPoints; ++i) {
+			const double x = x0 + side * i / (kPoints - 1);
+			const double z = z0 + side * j / (kPoints - 1);
+			box.expand_to(bent(x, z, lowest));
+			box.expand_to(bent(x, z, highest));
+		}
+	}
+	// Between the points the ground bulges out a little further.
+	const double step = side / (kPoints - 1);
+	return box.grow(float(1.0 + step * step / (4.0 * unp::kPlanetRadius)));
+}
 } // namespace
 
 void UnpTerrainView::_bind_methods() {
@@ -31,6 +54,10 @@ void UnpTerrainView::_bind_methods() {
 			&UnpTerrainView::update_view);
 	ClassDB::bind_method(D_METHOD("set_scatter_mesh", "kind", "mesh", "shadows"), &UnpTerrainView::set_scatter_mesh);
 	ClassDB::bind_method(D_METHOD("get_missing_scatter_count"), &UnpTerrainView::get_missing_scatter_count);
+	ClassDB::bind_method(D_METHOD("set_sea", "cells", "near_material", "far_material"), &UnpTerrainView::set_sea);
+	ClassDB::bind_method(D_METHOD("hide_all"), &UnpTerrainView::hide_all);
+	ClassDB::bind_method(D_METHOD("get_sea_count"), &UnpTerrainView::get_sea_count);
+	ClassDB::bind_method(D_METHOD("get_sea_base_range", "zoom"), &UnpTerrainView::get_sea_base_range);
 	ClassDB::bind_method(D_METHOD("get_base_range", "zoom"), &UnpTerrainView::get_base_range);
 	ClassDB::bind_method(D_METHOD("get_missing_count"), &UnpTerrainView::get_missing_count);
 	ClassDB::bind_method(D_METHOD("get_drawn_count"), &UnpTerrainView::get_drawn_count);
@@ -38,8 +65,11 @@ void UnpTerrainView::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "material", PROPERTY_HINT_RESOURCE_TYPE, "Material"), "set_material", "get_material");
 
 	BIND_ENUM_CONSTANT(SCATTER_GRASS);
-	BIND_ENUM_CONSTANT(SCATTER_STONE);
 	BIND_ENUM_CONSTANT(SCATTER_SHRUB);
+	BIND_ENUM_CONSTANT(SCATTER_ROUND_STONE);
+	BIND_ENUM_CONSTANT(SCATTER_FLAT_STONE);
+	BIND_ENUM_CONSTANT(SCATTER_TALL_STONE);
+	BIND_ENUM_CONSTANT(SCATTER_POINTED_STONE);
 }
 
 UnpTerrainView::~UnpTerrainView() { clear(); }
@@ -60,7 +90,14 @@ void UnpTerrainView::clear() {
 	for (const auto &entry : m_cells) {
 		free_cell(entry.second);
 	}
+	for (const auto &entry : m_sea) {
+		if (rs) {
+			rs->free_rid(entry.second);
+		}
+	}
 	m_tiles.clear();
+	m_sea.clear();
+	m_sea_round.clear();
 	m_cells.clear();
 	m_streamer.reset();
 	m_scatter.reset();
@@ -105,6 +142,8 @@ void UnpTerrainView::upload(const unp::worldgen::ChunkMesh &data) {
 	arrays[Mesh::ARRAY_CUSTOM1] = materials;
 
 	Tile tile;
+	tile.lowest = data.lowest;
+	tile.highest = data.highest;
 	tile.mesh.instantiate();
 	tile.mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, TypedArray<Array>(), Dictionary(),
 			BitField<Mesh::ArrayFormat>((int64_t(Mesh::ARRAY_CUSTOM_RG_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT) |
@@ -114,9 +153,6 @@ void UnpTerrainView::upload(const unp::worldgen::ChunkMesh &data) {
 	RenderingServer *rs = RenderingServer::get_singleton();
 	tile.instance = rs->instance_create2(tile.mesh->get_rid(), get_world_3d()->get_scenario());
 	rs->instance_set_visible(tile.instance, false);
-	// Far tiles sink below their own box (curvature).
-	const double reach = m_streamer->base_range(4.0) * double(1 << std::min(data.key.level, 20));
-	rs->instance_set_extra_visibility_margin(tile.instance, float(std::min(unp::worldgen::curvature_drop(reach), 8000.0)) + 1.0f);
 	const bool near_level = data.key.level <= kShadowLevels;
 	rs->instance_geometry_set_cast_shadows_setting(tile.instance,
 			near_level ? RenderingServer::SHADOW_CASTING_SETTING_ON : RenderingServer::SHADOW_CASTING_SETTING_OFF);
@@ -134,10 +170,11 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 	if (!m_streamer || !is_inside_tree()) {
 		return;
 	}
+	const unp::Place place_below = unp::Chart{ double(origin_x), double(origin_z) }.place({ double(camera.x), double(camera.y), double(camera.z) });
 	unp::worldgen::TerrainView view;
-	view.x = double(camera.x) + double(origin_x);
-	view.z = double(camera.z) + double(origin_z);
-	view.eye = std::max(0.0, double(camera.y));
+	view.x = place_below.x;
+	view.z = place_below.z;
+	view.eye = std::max(0.0, place_below.altitude);
 	view.above_ground = std::max(0.0, double(above_ground));
 	view.view_distance = view_distance;
 	view.zoom = std::max(1.0, double(zoom));
@@ -156,6 +193,17 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 	}
 
 	RenderingServer *rs = RenderingServer::get_singleton();
+	const bool moved = m_origin_x != origin_x || m_origin_z != origin_z;
+	m_origin_x = origin_x;
+	m_origin_z = origin_z;
+	if (moved) {
+		for (const auto &entry : m_cells) {
+			place(entry.first, entry.second);
+		}
+		for (const auto &entry : m_sea) {
+			place(entry.second, entry.first, m_sea_cells, true, -kWaveHeight, kWaveHeight);
+		}
+	}
 	++m_round;
 	const std::vector<unp::worldgen::ChunkKey> &drawn = m_streamer->drawn();
 	m_drawn_count = int(drawn.size());
@@ -169,9 +217,7 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 		if (tile.origin_x != origin_x || tile.origin_z != origin_z) {
 			tile.origin_x = origin_x;
 			tile.origin_z = origin_z;
-			const std::int64_t side = key.side(m_streamer->cells());
-			rs->instance_set_transform(tile.instance,
-					Transform3D(Basis(), Vector3(float(double(key.x * side - origin_x)), 0.0f, float(double(key.z * side - origin_z)))));
+			place(tile.instance, key, m_streamer->cells(), false, tile.lowest, tile.highest);
 		}
 		if (!tile.visible) {
 			tile.visible = true;
@@ -191,15 +237,100 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 			m_tiles.erase(found);
 		}
 	}
-	const bool moved = m_origin_x != origin_x || m_origin_z != origin_z;
-	m_origin_x = origin_x;
-	m_origin_z = origin_z;
-	if (moved) {
-		for (const auto &entry : m_cells) {
-			place(entry.first, entry.second);
+	update_sea();
+	update_scatter(view, scatter_distance, budget_ms);
+}
+
+// Places a flat tile; `scaled`: its mesh is in cells, not metres.
+void UnpTerrainView::place(RID instance, const unp::worldgen::ChunkKey &key, int cells, bool scaled, float lowest, float highest) const {
+	RenderingServer *rs = RenderingServer::get_singleton();
+	const std::int64_t side = key.side(cells);
+	const double x0 = double(key.x * side - m_origin_x);
+	const double z0 = double(key.z * side - m_origin_z);
+	const float scale = scaled ? float(side / cells) : 1.0f;
+	const Vector3 corner(float(x0), 0.0f, float(z0));
+	rs->instance_set_transform(instance, Transform3D(Basis::from_scale(Vector3(scale, scale, scale)), corner));
+	AABB box = bounds_of(x0, z0, double(side), lowest, highest);
+	box.position = (box.position - corner) / scale;
+	box.size /= scale;
+	rs->instance_set_custom_aabb(instance, box);
+}
+
+void UnpTerrainView::hide_all() {
+	RenderingServer *rs = RenderingServer::get_singleton();
+	for (auto &entry : m_tiles) {
+		if (entry.second.visible) {
+			entry.second.visible = false;
+			rs->instance_set_visible(entry.second.instance, false);
 		}
 	}
-	update_scatter(view, scatter_distance, budget_ms);
+	for (const auto &entry : m_sea) {
+		rs->free_rid(entry.second);
+	}
+	m_sea.clear();
+	m_sea_round.clear();
+	m_drawn_count = 0;
+}
+
+// ------------------------------------------------------------------ sea
+
+void UnpTerrainView::set_sea(int cells, const Ref<Material> &near_material, const Ref<Material> &far_material) {
+	RenderingServer *rs = RenderingServer::get_singleton();
+	for (const auto &entry : m_sea) {
+		rs->free_rid(entry.second);
+	}
+	m_sea.clear();
+	m_sea_round.clear();
+	m_sea_cells = std::clamp(cells & ~3, 8, 128);
+	m_sea_near = near_material;
+	m_sea_far = far_material;
+	const int n = m_sea_cells + 1;
+	PackedVector3Array vertices;
+	vertices.resize(int64_t(n) * n);
+	for (int z = 0; z < n; ++z) {
+		for (int x = 0; x < n; ++x) {
+			vertices[int64_t(z) * n + x] = Vector3(float(x), 0.0f, float(z));
+		}
+	}
+	const std::vector<std::int32_t> indices = unp::worldgen::chunk_indices(m_sea_cells);
+	PackedInt32Array index;
+	index.resize(int64_t(indices.size()));
+	std::copy(indices.begin(), indices.end(), index.ptrw());
+	Array arrays;
+	arrays.resize(Mesh::ARRAY_MAX);
+	arrays[Mesh::ARRAY_VERTEX] = vertices;
+	arrays[Mesh::ARRAY_INDEX] = index;
+	m_sea_mesh.instantiate();
+	m_sea_mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+}
+
+void UnpTerrainView::update_sea() {
+	if (m_sea_mesh.is_null()) {
+		return;
+	}
+	RenderingServer *rs = RenderingServer::get_singleton();
+	for (const unp::worldgen::ChunkKey &key : m_streamer->sea(m_sea_cells)) {
+		m_sea_round[key] = m_round;
+		if (m_sea.find(key) != m_sea.end()) {
+			continue;
+		}
+		const bool near_tile = key.level <= kNearSeaLevel;
+		const RID instance = rs->instance_create2(m_sea_mesh->get_rid(), get_world_3d()->get_scenario());
+		rs->instance_geometry_set_material_override(instance, (near_tile ? m_sea_near : m_sea_far)->get_rid());
+		rs->instance_geometry_set_cast_shadows_setting(instance, RenderingServer::SHADOW_CASTING_SETTING_OFF);
+		rs->instance_geometry_set_flag(instance, RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
+		place(instance, key, m_sea_cells, true, -kWaveHeight, kWaveHeight);
+		m_sea.emplace(key, instance);
+	}
+	for (auto it = m_sea.begin(); it != m_sea.end();) {
+		if (m_sea_round[it->first] != m_round) {
+			rs->free_rid(it->second);
+			m_sea_round.erase(it->first);
+			it = m_sea.erase(it);
+		} else {
+			++it;
+		}
+	}
 }
 
 // ------------------------------------------------------------------ scatter
@@ -256,23 +387,26 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data) {
 			continue;
 		}
 		PackedFloat32Array buffer;
-		buffer.resize(int64_t(items.size()) * 12);
+		buffer.resize(int64_t(items.size()) * 16);
 		float *out = buffer.ptrw();
 		for (const unp::worldgen::ScatterItem &item : items) {
 			const float c = std::cos(item.yaw) * item.scale;
 			const float s = std::sin(item.yaw) * item.scale;
-			const float row[12] = { c, 0.0f, s, item.x, 0.0f, item.scale, 0.0f, item.y, -s, 0.0f, c, item.z };
-			std::copy(row, row + 12, out);
-			out += 12;
+			const float height = item.scale * item.stretch;
+			// The shader gets: snow, desert, chance.
+			const float row[16] = { c, 0.0f, s, item.x, 0.0f, height, 0.0f, item.y, -s, 0.0f, c, item.z, item.arctic, item.desert, item.chance, 0.0f };
+			std::copy(row, row + 16, out);
+			out += 16;
 		}
 		Ref<MultiMesh> &multimesh = cell.multimesh[kind];
 		multimesh.instantiate();
 		multimesh->set_transform_format(MultiMesh::TRANSFORM_3D);
+		multimesh->set_use_custom_data(true);
 		multimesh->set_mesh(m_scatter_mesh[kind]);
 		multimesh->set_instance_count(int32_t(items.size()));
 		multimesh->set_buffer(buffer);
 		cell.instance[kind] = rs->instance_create2(multimesh->get_rid(), get_world_3d()->get_scenario());
-		rs->instance_set_extra_visibility_margin(cell.instance[kind], 1.0f);
+		rs->instance_set_extra_visibility_margin(cell.instance[kind], 4.0f); // swaying, and the planet's curve
 		rs->instance_geometry_set_cast_shadows_setting(cell.instance[kind],
 				m_scatter_shadows[kind] ? RenderingServer::SHADOW_CASTING_SETTING_ON : RenderingServer::SHADOW_CASTING_SETTING_OFF);
 		rs->instance_geometry_set_flag(cell.instance[kind], RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
@@ -306,8 +440,12 @@ float UnpTerrainView::get_base_range(float zoom) const {
 	return m_streamer ? float(m_streamer->base_range(std::max(1.0, double(zoom)))) : 0.0f;
 }
 
+float UnpTerrainView::get_sea_base_range(float zoom) const {
+	return m_streamer ? float(m_streamer->base_range(std::max(1.0, double(zoom)))) * float(m_sea_cells) / float(m_streamer->cells()) : 0.0f;
+}
+
 int UnpTerrainView::get_missing_count() const { return m_streamer ? m_streamer->missing() : 0; }
 
-int UnpTerrainView::get_triangle_count() const { return m_drawn_count * int(m_indices.size() / 3); }
+int UnpTerrainView::get_triangle_count() const { return m_drawn_count * int(m_indices.size() / 3) + int(m_sea.size()) * m_sea_cells * m_sea_cells * 2; }
 
 } // namespace unp::gdext

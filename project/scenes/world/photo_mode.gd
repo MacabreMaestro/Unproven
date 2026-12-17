@@ -18,7 +18,8 @@ const FAST := 6.0
 const FASTER := 80.0
 const FASTEST := 800.0
 const LOWEST := -500.0
-const HIGHEST := 60000.0
+const HIGHEST := 80.0e6           # far enough to see the whole planet
+const CALM_SPEED_UP_TO := 2000.0  # above this altitude it flies faster the higher it is
 const PICTURES := "user://pictures"
 const RENDER_FRAMES := 24        # frames a larger picture is drawn for: light and shadows settle
 const CLOUDS := 0.35             # LightingRig.cloudiness when the weather is left as it is
@@ -53,10 +54,8 @@ var time_override := -1.0
 var frozen := false
 ## False: the camera moves along with the character.
 var detached := false
-## Half the side of the world (m): the camera stays inside.
-var world_half_size := 100000.0
 
-var _yaw := 0.0
+var _yaw := 0.0      # as the player's: relative to the way up where the camera is
 var _pitch := 0.0
 var _layer: CanvasLayer
 var _panel: PanelContainer
@@ -134,9 +133,9 @@ func leave() -> void:
 
 
 ## The scene's origin moved (WorldView.origin_shifted).
-func shift(offset: Vector3) -> void:
-	camera.global_position += offset
-	_followed += offset
+func shift(move: Transform3D) -> void:
+	camera.global_transform = move * camera.global_transform
+	_followed = player.global_position   # the player has moved already
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -169,37 +168,45 @@ func _process(delta: float) -> void:
 		_finish_saving()
 	if not active:
 		return
-	camera.rotation = Vector3(_pitch, _yaw, 0.0)
 	if not detached:
-		fly(player.global_position - _followed)
+		fly(player.global_basis.inverse() * (player.global_position - _followed))
 	_followed = player.global_position
+	_turn()
 	if Game.state != Game.State.IN_GAME:
 		return
 	var flat := Input.get_vector(&"fly_left", &"fly_right", &"fly_forward", &"fly_back")
-	var direction := camera.global_basis * Vector3(flat.x, 0.0, flat.y) + Vector3.UP * Input.get_axis(&"fly_down", &"fly_up")
-	fly(direction.limit_length(1.0) * speed() * delta)
+	var direction := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)) * Vector3(flat.x, 0.0, flat.y) + Vector3.UP * Input.get_axis(&"fly_down", &"fly_up")
+	if direction != Vector3.ZERO:
+		fly(direction.limit_length(1.0) * speed() * delta)
+		_turn()
+
+
+func _turn() -> void:
+	camera.global_basis = physics_world.get_upright(camera.global_position) * Basis.from_euler(Vector3(_pitch, _yaw, 0.0))
 
 
 func speed() -> float:
 	var fast := Input.is_action_pressed(&"fly_fast")
 	var faster := Input.is_action_pressed(&"fly_faster")
-	return SPEED * (FASTEST if fast and faster else (FASTER if faster else (FAST if fast else 1.0)))
+	return SPEED * maxf(1.0, physics_world.get_altitude(camera.global_position) / CALM_SPEED_UP_TO) * (FASTEST if fast and faster else (FASTER if faster else (FAST if fast else 1.0)))
 
 
-## Moves the camera. It goes through everything, but not out of the world.
+## Moves the camera: x, z over the ground, y up, whichever way up is there. It goes through
+## everything and all the way around the world.
 func fly(movement: Vector3) -> void:
-	var at := camera.global_position + movement
+	var at := physics_world.move_over_ground(camera.global_position, movement)
 	var world := physics_world.to_world(at)
-	at.x += clampf(world[0], -world_half_size, world_half_size) - world[0]
-	at.z += clampf(world[2], -world_half_size, world_half_size) - world[2]
-	at.y = clampf(at.y, LOWEST, HIGHEST)
+	if world[1] < LOWEST or world[1] > HIGHEST:
+		at = physics_world.from_world(world[0], clampf(world[1], LOWEST, HIGHEST), world[2])
 	camera.global_position = at
 
 
 ## Puts the character where the camera is (on the ground, if the camera is below it).
 func bring_character() -> void:
-	var feet := camera.global_position - Vector3.UP * Player.EYE_HEIGHT
-	feet.y = maxf(feet.y, physics_world.get_ground_height(feet) + 0.05)
+	var at := camera.global_position
+	var feet := at - physics_world.get_upright(at).y * Player.EYE_HEIGHT
+	if physics_world.get_height_above_ground(feet) < 0.05:
+		feet = physics_world.put_on_ground(feet, 0.05)
 	player.spawn(feet, _yaw, _pitch)
 	_followed = player.global_position
 	_say("Character moved here")

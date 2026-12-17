@@ -14,9 +14,9 @@ const MAP_SIZE := 840.0
 const SLIDER_STEPS := 1000.0
 const REGENERATE_DELAY := 0.4
 
-const SPAWN_LABELS := ["Default: Central start", "Random start", "Custom map spawn"]
+const SPAWN_LABELS := ["Default: Mild climate", "Random start", "Custom map spawn"]
 const SPAWN_INFO := [
-	"Start near the middle of the map, on the closest flat stretch of land.",
+	"Start at about 40° north, on the closest flat stretch of land: Away from the ice and the deserts.",
 	"Start somewhere random on land, picked when the world is created.",
 	"Start at the point you set in the map editor. Set one there first to enable this.",
 ]
@@ -41,6 +41,7 @@ var _month_slider: HSlider
 var _month_readout: Label
 var _size_slider: HSlider
 var _size_readout: Label
+var _size_warning: Label
 var _linked_rows: Array[Control] = []
 var _summary: Label
 var _map_toggle: Button
@@ -90,7 +91,13 @@ func _ready() -> void:
 			return ["Days per month", "How many days make a month. A year is always 12 months, so %d days make a year.\n\n%s" % [
 				WorldConfig.days_per_year(config), _link_note()]])
 	_size_slider = _build_linked_slider("World size", 0.0, SLIDER_STEPS, 1.0, _on_size_changed, func() -> Array:
-		return ["World size", "Width and height of the square world, from 200 km to 1,000 km.\n\nBigger worlds tend to have more continents: 2–3 on the smallest, 3–5 on the largest. Painted maps are stretched to fit.\n\n" + _link_note()])
+		return ["World size", "How far it is around the world. Worlds are round: Keep going in one direction and you come back to where you started. Sizes go from 200 km to 40,000 km, the size of the Earth.\n\nBigger worlds have more continents: 2–3 on the smallest, 3–5 at 1,000 km and about 15 on the largest, some of them grown together. Painted maps are stretched to fit.\n\n" + _link_note()])
+	_size_warning = Label.new()
+	_size_warning.theme_type_variation = &"Body"
+	_size_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_size_warning.add_theme_color_override(&"font_color", UI.palette.danger)
+	_size_warning.text = "Very large world: Its map takes longer to make and to load, its coasts have less detail, and its continents are far too large to cross on foot."
+	_content.add_child(_size_warning)
 	_summary = Label.new()
 	_summary.theme_type_variation = &"Caption"
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -196,7 +203,7 @@ func save_new_world() -> String:
 		_set_notice("This map is all ocean. Click the map to open the map editor and paint some land first.")
 		return ""
 	var spawn := draft.start_point(randi())
-	config.spawn_km = [spawn.x, spawn.y]
+	config.spawn_km = WorldConfig.start_to_array(spawn)
 	var slot := SaveSystem.create_world(WorldConfig.sanitize(config), draft.map)
 	if slot.is_empty():
 		_set_notice("Couldn't save the new world. Check that there is free disk space.")
@@ -282,7 +289,7 @@ func _build_day_length() -> void:
 	_add_row("Day length", box, [_link_check, _day_slider], func() -> Array:
 		var cycle: float = config.cycle_minutes
 		return ["Day length", ("One full day/night cycle takes %s: %s of day and %s of night. It can last from 1 minute to 24 hours.\n\n"
-			+ "Day and night are equal at the equator, the middle of the map. The difference grows sharply toward the poles, up to six months of each, but is hardly felt until you get close to them.\n\n"
+			+ "Day and night are equally long.\n\n"
 			+ "Link (on by default) makes day length set days per month and world size too.") % [
 			WorldConfig.format_duration(cycle), WorldConfig.format_duration(cycle * 0.5), WorldConfig.format_duration(cycle * 0.5)]])
 
@@ -327,7 +334,7 @@ func _slider_box(min_value: float, max_value: float, step: float) -> Array:
 
 func _link_note() -> String:
 	if config.linked:
-		return "Linked to day length: 1-minute days give 5-day months and a 200 km world, 24-hour days give 30-day months and a 1,000 km world. Untick Link beside Day length to set this freely."
+		return "Linked to day length: 1-minute days give 5-day months and a 200 km world, 24-hour days give 30-day months and a 1,000 km world. Untick Link beside Day length to set this freely, and for larger worlds."
 	return "Set freely (Link is off)."
 
 
@@ -387,6 +394,7 @@ func _parameters_changed() -> void:
 	var year := WorldConfig.days_per_year(config)
 	_day_readout.text = WorldConfig.format_duration(cycle)
 	_month_readout.text = "%d days" % days
+	_size_warning.visible = config.size_km > WorldConfig.MAX_LINKED_SIZE_KM
 	_size_readout.text = WorldConfig.format_km(config.size_km)
 	for row in _linked_rows:
 		row.modulate.a = 0.55 if config.linked else 1.0
@@ -394,7 +402,7 @@ func _parameters_changed() -> void:
 	_size_slider.editable = not config.linked
 	_summary.text = "Full day/night cycle: %s  ·  Month: %d days (%s of play)  ·  Year (12 months): %d days (%s of play)  ·  World: %s" % [
 		WorldConfig.format_duration(cycle), days, WorldConfig.format_duration(cycle * days),
-		year, WorldConfig.format_duration(cycle * year), WorldConfig.format_area(config.size_km)]
+		year, WorldConfig.format_duration(cycle * year), WorldConfig.format_size(config.size_km)]
 	_refresh_apply_preset()
 	if is_map_shown():
 		_regenerate_timer.start()   # debounced: sliders fire on every step
@@ -447,6 +455,7 @@ func _build_map_panel() -> void:
 	_map_area.add_theme_constant_override(&"separation", 8)
 	column.add_child(_map_area)
 	_map_view = MapView.new()
+	_map_view.spinning = true
 	_map_view.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_map_view.custom_minimum_size = Vector2.ONE * 420.0
 	_map_area.add_child(_map_view)
@@ -474,7 +483,7 @@ func _build_map_panel() -> void:
 	_map_area.add_child(_map_status)
 
 	_add_row_panel(panel, [_map_toggle, _map_overlay], func() -> Array:
-		return ["World map", "The whole world: Arctic in the north, grassland and hills in the middle, desert in the south, and open ocean around it all. If you leave it closed, the map is made when you press Create world.\n\n"
+		return ["World map", "The whole world: Ice at both poles, grassland and hills in between, and deserts on either side of the equator, mostly in the south. If you leave it closed, the map is made when you press Create world.\n\n"
 			+ "The marker shows where you start, unless the start is random.\n\n"
 			+ "Click the map to open the map editor. There you can change how it is generated, paint your own, set a start point, and save or load maps."])
 	# Once it is in the tree, so it has the page's theme.
@@ -596,7 +605,7 @@ func _show_map() -> void:
 	if map.is_painted():
 		source = "Painted map" if draft.map_name.is_empty() else "Painted map: %s" % draft.map_name
 	_map_status.text = "%s  ·  %s  ·  Continents: %d  ·  Islands: %d  ·  Land: %d%%" % [
-		source, WorldConfig.format_area(map.get_size_km()), stats.continents, stats.islands, roundi(stats.land_fraction * 100.0)]
+		source, WorldConfig.format_size(map.get_size_km()), stats.continents, stats.islands, roundi(stats.land_fraction * 100.0)]
 	_refresh_map_controls()
 
 
@@ -609,7 +618,7 @@ func _refresh_map_controls() -> void:
 	_spawn_option.set_item_disabled(2, draft.custom_spawn == null)
 	_spawn_option.select(WorldConfig.SPAWN_MODES.find(str(config.spawn_mode)))
 	var has_start: bool = draft.map != null and draft.map.is_generated() and config.spawn_mode != "random"
-	_map_view.marker = draft.start_point(0) / draft.map.get_size_km() if has_start else null
+	_map_view.marker = draft.map.direction_at(draft.start_point(0)) if has_start else null
 
 
 # ------------------------------------------------------------------ rows + description panel

@@ -135,8 +135,11 @@ func _build_graphics(page: VBoxContainer) -> void:
 		fps_values.map(func(v: int) -> String: return "Unlimited" if v == 0 else "%d FPS" % v),
 		"Caps how many frames are drawn per second. Lower limits save power and heat.")
 	_add_slider(page, "View distance", "graphics", "view_distance",
-		"How far you see the ground, buildings, vehicles and players. Mountains still show beyond it when they rise above the horizon. Far is great for flying, but needs a strong graphics card.",
-		2.0, 100.0, 1.0, func(v: float) -> String: return "%d km" % roundi(v))
+		"How far the ground and the sea are drawn in detail. The planet is as large as the Earth: Standing on a beach, the horizon is only 5 km away; from a plane at 10 km it is 360 km. Beyond this distance you see a simple picture of the planet. High up it grows by itself.",
+		10.0, 500.0, 10.0, func(v: float) -> String: return "%d km" % roundi(v))
+	_add_slider(page, "Ground detail", "graphics", "ground_detail",
+		"How fine the triangles of the ground and the sea are close to you, and how quickly they get coarser with distance. Lower is faster. It only changes how the ground looks, never where you can walk.",
+		0.0, Settings.GROUND_DETAILS.size() - 1.0, 1.0, func(v: float) -> String: return ["Lowest", "Low", "Normal", "High", "Highest"][roundi(v)])
 	_add_slider(page, "Object distance", "graphics", "object_distance",
 		"How far you see small things: Grass, stones and shrubs, and later doors and people. Zooming in shows them further away.",
 		100.0, 2000.0, 50.0, func(v: float) -> String: return "%d m" % roundi(v))

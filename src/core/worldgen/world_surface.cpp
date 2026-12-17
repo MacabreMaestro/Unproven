@@ -12,9 +12,7 @@ namespace unp::worldgen {
 
 namespace {
 
-// Finest octaves of hills and ridges: features down to roughly 100 m. Metre detail is added below.
-constexpr int kHillOctaves = 7;
-constexpr int kRidgeOctaves = 8;
+constexpr double kEverything = 1e9; // relief of any fineness
 
 // Weights of a uniform cubic B-spline: smooth in value and slope, so map pixels (hundreds of
 // metres wide) never show in the ground.
@@ -31,21 +29,26 @@ std::int64_t floor_even(std::int64_t v) { return v - (v & 1); }
 } // namespace
 
 WorldSurface::WorldSurface(const WorldMap &map) :
-		m_resolution(map.resolution()), m_size(double(map.size_km()) * 1000.0), m_relief(map.settings().seed) {
+		m_resolution(map.resolution()), m_size(map.side()), m_relief(map.settings().seed, map.side()) {
 	Rng rng(map.settings().seed ^ 0x61C8864680B583EBull);
 	m_coast_seed = rng.next_u32();
 	m_ground_seed = rng.next_u32();
 	m_rock_seed = rng.next_u32();
 	m_dune_seed = rng.next_u32();
 	m_scatter_seed = rng.next();
-	float wind_length = 0.0f;
-	do {
-		m_wind_x = rng.range(-1.0f, 1.0f);
-		m_wind_z = rng.range(-1.0f, 1.0f);
-		wind_length = std::sqrt(m_wind_x * m_wind_x + m_wind_z * m_wind_z);
-	} while (wind_length < 0.1f);
-	m_wind_x /= wind_length;
-	m_wind_z /= wind_length;
+	m_dunes_turned = rng.uniform() < 0.5f;
+	const auto waves = [this](double meters) { return net_cells(m_size / meters); };
+	m_cells = { waves(900), 0, waves(190), waves(48), waves(34), waves(420), waves(700), waves(140), waves(24), waves(7), waves(11), waves(4.5),
+		waves(30), waves(12), waves(420), waves(900), waves(260), waves(240), waves(75), waves(2600) };
+	// Pixels of large maps are kilometres wide: coasts wander between them at every scale down
+	// to the 900 m that all maps have.
+	const double pixel = m_size / m_resolution;
+	m_cells.wander = waves(2.5 * pixel);
+	m_wander = float(0.35 * pixel);
+	m_wander_octaves = 0;
+	for (double wave = 2.5 * pixel; wave > 1800.0; wave *= 0.5) {
+		++m_wander_octaves;
+	}
 
 	m_layers.resize(map.pixel_count());
 	for (std::size_t i = 0; i < m_layers.size(); ++i) {
@@ -54,50 +57,69 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 
 	// Highest ground around each pixel, then around ever larger squares of pixels. Fine ridges
 	// and local detail can rise above what a map pixel shows, hence the margin.
-	int res = m_resolution;
+	const int res = m_resolution;
 	std::vector<float> level(m_layers.size());
+	std::vector<float> sea(m_layers.size());
+	const float safe = std::min(0.9f, (2.0f * m_wander + 120.0f) / (WorldMap::kShapeRange * float(m_size))); // from any coast
 	for (int y = 0; y < res; ++y) {
 		for (int x = 0; x < res; ++x) {
 			float top = -1000.0f;
+			float wet = 0.0f;
 			for (int dy = -2; dy <= 2; ++dy) {
 				for (int dx = -2; dx <= 2; ++dx) {
-					const float e = map.at(std::clamp(x + dx, 0, res - 1), std::clamp(y + dy, 0, res - 1));
+					const float e = map.elevation()[wrapped_index(x + dx, y + dy, res)];
 					top = std::max(top, e > 0.0f ? e * WorldMap::kMaxLandMeters * 1.3f + 60.0f : e * WorldMap::kMaxDepthMeters + 12.0f);
+					wet = map.shape()[wrapped_index(x + dx, y + dy, res)] < safe ? 1.0f : wet;
+					// Where a pixel can't show the ridges, go by how high they could be.
+					if (pixel > 1000.0 && map.shape()[wrapped_index(x + dx, y + dy, res)] > -0.01f) {
+						GroundInput in;
+						in.world_size = float(m_size);
+						in.coast = in.cliff_edge = WorldMap::kShapeRange * in.world_size;
+						in.desert = map.desert()[wrapped_index(x + dx, y + dy, res)];
+						in.rugged = map.rugged()[wrapped_index(x + dx, y + dy, res)];
+						in.relief = { 1.0f, 1.0f, 1.0f };
+						top = std::max(top, shape_ground(in).height + 80.0f);
+					}
 				}
 			}
 			level[std::size_t(y) * res + x] = top;
+			sea[std::size_t(y) * res + x] = wet;
 		}
 	}
-	m_highest.push_back(std::move(level));
-	while (res > 1) {
-		const int half = (res + 1) / 2;
-		const std::vector<float> &from = m_highest.back();
-		std::vector<float> to(std::size_t(half) * half, -1000.0f);
-		for (int y = 0; y < res; ++y) {
-			for (int x = 0; x < res; ++x) {
-				float &t = to[std::size_t(y / 2) * half + x / 2];
-				t = std::max(t, from[std::size_t(y) * res + x]);
+	const auto build = [](std::vector<float> first, int side) {
+		Pyramid out{ std::move(first) };
+		while (side > 1) {
+			const int half = (side + 1) / 2;
+			const std::vector<float> &from = out.back();
+			std::vector<float> to(std::size_t(half) * half, -1000.0f);
+			for (int y = 0; y < side; ++y) {
+				for (int x = 0; x < side; ++x) {
+					float &t = to[std::size_t(y / 2) * half + x / 2];
+					t = std::max(t, from[std::size_t(y) * side + x]);
+				}
 			}
+			out.push_back(std::move(to));
+			side = half;
 		}
-		m_highest.push_back(std::move(to));
-		res = half;
-	}
+		return out;
+	};
+	m_highest = build(std::move(level), res);
+	m_sea = build(std::move(sea), res);
 }
 
-WorldSurface::Layers WorldSurface::layers(double x, double z) const {
-	const double px = (x / m_size + 0.5) * m_resolution - 0.5;
-	const double pz = (z / m_size + 0.5) * m_resolution - 0.5;
-	const double fx = std::floor(std::clamp(px, -2.0, double(m_resolution) + 1.0));
-	const double fz = std::floor(std::clamp(pz, -2.0, double(m_resolution) + 1.0));
+WorldSurface::Layers WorldSurface::layers(double u, double v) const {
+	const double px = (u + 0.5) * m_resolution - 0.5;
+	const double pz = (v + 0.5) * m_resolution - 0.5;
+	const double fx = std::floor(px);
+	const double fz = std::floor(pz);
 	float wx[4];
 	float wz[4];
 	spline_weights(std::clamp(float(px - fx), 0.0f, 1.0f), wx);
 	spline_weights(std::clamp(float(pz - fz), 0.0f, 1.0f), wz);
 	Layers out{ 0.0f, 0.0f, 0.0f, 0.0f };
 	for (int j = 0; j < 4; ++j) {
-		const std::size_t row = std::size_t(std::clamp(int(fz) + j - 1, 0, m_resolution - 1)) * m_resolution;
 		for (int i = 0; i < 4; ++i) {
-			const Layers &l = m_layers[row + std::size_t(std::clamp(int(fx) + i - 1, 0, m_resolution - 1))];
+			const Layers &l = m_layers[wrapped_index(int(fx) + i - 1, int(fz) + j - 1, m_resolution)];
 			const float w = wz[j] * wx[i];
 			out.shape += l.shape * w;
 			out.arctic += l.arctic * w;
@@ -110,21 +132,29 @@ WorldSurface::Layers WorldSurface::layers(double x, double z) const {
 
 // Dunes, in metres: long crests across the wind, gentle behind and steeper ahead, taller and
 // lower by turns, with small ripples of dunes on top.
-float WorldSurface::dunes(double x, double z) const {
-	const double along = x * m_wind_x + z * m_wind_z;
-	const double across = z * m_wind_x - x * m_wind_z;
-	const float bend = gradient_noise(m_dune_seed, across / 420.0, along / 900.0) * 70.0f;
-	const auto crest = [&](std::uint32_t seed, double length, double width) {
-		const float n = 1.9f * gradient_noise(seed, (along + double(bend)) / length, across / width);
+float WorldSurface::dunes(double u, double v) const {
+	// The wind blows along v, or along u. Crests bend along it.
+	const auto noise = [this, u, v](std::uint32_t seed, int across, int along) {
+		return m_dunes_turned ? net_noise(seed, u, v, along, across) : net_noise(seed, u, v, across, along);
+	};
+	double &along = m_dunes_turned ? u : v;
+	along += double(net_shift(m_dune_seed, u, v, m_cells.bend)) * 70.0 / m_size;
+	wrap_place(u, v, 1.0);
+	const auto crest = [&](std::uint32_t seed, int cells_across, int cells_along) {
+		const float n = 1.9f * (m_dunes_turned ? net_noise(seed, u, v, cells_along, cells_across) : net_noise(seed, u, v, cells_across, cells_along));
 		const float c = std::max(0.0f, 1.0f - std::sqrt(n * n + 0.004f)); // rounded, not razor sharp
 		return c * c;
 	};
-	const float tall = 8.0f + 9.0f * (1.0f + gradient_noise(m_dune_seed + 1u, x / 2600.0, z / 2600.0));
-	return crest(m_dune_seed + 2u, 260.0, 900.0) * tall + crest(m_dune_seed + 3u, 75.0, 240.0) * 1.6f;
+	const float tall = 8.0f + 9.0f * (1.0f + noise(m_dune_seed + 1u, m_cells.tall, m_cells.tall));
+	return crest(m_dune_seed + 2u, m_cells.crest_across, m_cells.crest_along) * tall +
+			crest(m_dune_seed + 3u, m_cells.ripple_across, m_cells.ripple_along) * 1.6f;
 }
 
 SurfacePoint WorldSurface::sample(double x, double z) const {
-	const Layers l = layers(x, z);
+	wrap_place(x, z, m_size);
+	const double u = x / m_size;
+	const double v = z / m_size;
+	const Layers l = layers(u, v);
 	GroundInput in;
 	in.world_size = float(m_size);
 	in.coast = l.shape * WorldMap::kShapeRange * in.world_size;
@@ -132,17 +162,27 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 	in.desert = l.desert;
 	in.rugged = l.rugged;
 	// Coasts wander a little between map pixels.
+	if (m_wander_octaves > 0 && std::fabs(in.coast) < 6.0f * m_wander) {
+		in.coast += (1.0f - smoothstep(3.0f * m_wander, 6.0f * m_wander, std::fabs(in.coast))) * m_wander *
+				net_fbm(m_coast_seed + 7u, u, v, m_cells.wander, m_wander_octaves);
+	}
 	const float coastal = 1.0f - smoothstep(1500.0f, 3000.0f, std::fabs(in.coast));
 	if (coastal > 0.0f) {
-		in.coast += coastal * 35.0f * gradient_fbm(m_coast_seed, x / 900.0, z / 900.0, 2);
+		in.coast += coastal * 35.0f * net_fbm(m_coast_seed, u, v, m_cells.coast, 2);
 	}
 	const float from_coast = std::fabs(in.coast);
 	in.cliff_edge = in.coast;
-	if (from_coast < 40.0f) {
-		in.cliff_edge += 9.0f * gradient_noise(m_rock_seed, x / 45.0, z / 45.0) + 3.0f * gradient_noise(m_rock_seed + 1u, x / 14.0, z / 14.0);
+	const bool cliffs = from_coast < 150.0f && in.rugged > 0.36f;
+	if (cliffs) {
+		// Broad bays and headlands, smaller indents, and narrow cracks cut into the rock.
+		in.cliff_edge += 15.0f * net_noise(m_rock_seed, u, v, m_cells.indent) + 4.5f * net_noise(m_rock_seed + 1u, u, v, m_cells.cut);
+		const float line = 1.0f - std::fabs(net_noise(m_rock_seed + 4u, u, v, m_cells.crack));
+		in.cliff_edge -= 9.0f * smoothstep(0.86f, 1.0f, line);
+		in.shelves = smoothstep(-0.25f, 0.35f, net_noise(m_rock_seed + 5u, u, v, m_cells.shelf));
 	}
-	if (in.coast > 0.0f) {
-		in.relief = sample_relief(m_relief, x / m_size + 0.5, z / m_size + 0.5, kHillOctaves, kRidgeOctaves, in.rugged);
+	in.relief.hills = 0.5f;
+	if (in.coast > 0.0f || cliffs) { // a cliff goes on below the water, as high as its mountain makes it
+		in.relief = sample_relief(m_relief, u, v, kEverything, in.rugged);
 	}
 	const Ground ground = shape_ground(in);
 
@@ -159,21 +199,23 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 	const float inland = smoothstep(0.0f, 200.0f, from_coast);
 	const float calm = 1.0f - 0.55f * l.desert;
 	float uneven = inland * calm *
-			(2.2f * gradient_fbm(m_ground_seed, x / 700.0, z / 700.0, 2) + 0.9f * gradient_fbm(m_ground_seed + 11u, x / 140.0, z / 140.0, 2));
-	float bumps = 0.22f * gradient_noise(m_ground_seed + 21u, x / 24.0, z / 24.0) + 0.1f * gradient_noise(m_ground_seed + 22u, x / 7.0, z / 7.0);
+			(2.2f * net_fbm(m_ground_seed, u, v, m_cells.swell, 2) + 0.9f * net_fbm(m_ground_seed + 11u, u, v, m_cells.dip, 2));
+	float bumps = 0.22f * net_noise(m_ground_seed + 21u, u, v, m_cells.bump) + 0.1f * net_noise(m_ground_seed + 22u, u, v, m_cells.pebble);
 	if (l.arctic > 0.0f) {
-		bumps += l.arctic * (0.36f * gradient_noise(m_ground_seed + 23u, x / 11.0, z / 11.0) + 0.16f * gradient_noise(m_ground_seed + 24u, x / 4.5, z / 4.5));
+		bumps += l.arctic * (0.36f * net_noise(m_ground_seed + 23u, u, v, m_cells.lump) + 0.16f * net_noise(m_ground_seed + 24u, u, v, m_cells.knob));
 	}
 	uneven += bumps * calm * (0.3f + 0.7f * inland);
 	if (l.desert > 0.3f && in.coast > 200.0f) {
 		const float amount = smoothstep(0.3f, 0.75f, l.desert) * smoothstep(0.07f, 0.2f, l.rugged) *
 				smoothstep(200.0f, 900.0f, in.coast) * (1.0f - out.rock);
 		if (amount > 0.0f) {
-			uneven += amount * dunes(x, z);
+			uneven += amount * dunes(u, v);
 		}
 	}
 	if (out.rock > 0.0f) {
-		uneven += out.rock * (3.2f * gradient_noise(m_rock_seed + 2u, x / 30.0, z / 30.0) + 1.3f * gradient_noise(m_rock_seed + 3u, x / 12.0, z / 12.0)) *
+		// Less on cliffs: there the indents and cracks shape the rock.
+		uneven += out.rock * (1.0f - 0.8f * out.cliff) *
+				(3.2f * net_noise(m_rock_seed + 2u, u, v, m_cells.boulder) + 1.3f * net_noise(m_rock_seed + 3u, u, v, m_cells.stone)) *
 				(in.coast > 0.0f ? smoothstep(4.0f, 40.0f, in.coast) : inland);
 	}
 	out.height += uneven;
@@ -213,7 +255,7 @@ void WorldSurface::lattice(std::int64_t x0, std::int64_t z0, std::int64_t step, 
 				// The middle of a 2 m edge, or of the diagonal that splits the square.
 				const std::size_t back = at - std::size_t(oz) * width - ox;
 				const std::size_t ahead = at + std::size_t(oz) * width + ox;
-				p.height += (0.5f * (grid[back].height + grid[ahead].height) - p.height) * 0.75f * p.rock;
+				p.height += (0.5f * (grid[back].height + grid[ahead].height) - p.height) * 0.75f * p.rock * (1.0f - p.cliff);
 			}
 			out[std::size_t(j) * count_x + i] = p;
 		}
@@ -229,21 +271,32 @@ void WorldSurface::heights(std::int64_t x0, std::int64_t z0, int count, float *o
 	}
 }
 
-float WorldSurface::highest(double x0, double z0, double side) const {
+float WorldSurface::look_up(const Pyramid &pyramid, double x0, double z0, double side) const {
 	const double pixels = side / m_size * m_resolution;
 	std::size_t level = 0;
-	while (level + 1 < m_highest.size() && double(std::int64_t(1) << level) < pixels) {
+	while (level + 1 < pyramid.size() && double(std::int64_t(1) << level) < pixels) {
 		++level;
 	}
 	const int res = std::max(1, int((std::int64_t(m_resolution) + (std::int64_t(1) << level) - 1) >> level));
-	const auto index = [&](double m) {
-		const double p = std::clamp((m / m_size + 0.5) * m_resolution, 0.0, double(m_resolution) - 1.0);
-		return std::min(res - 1, int(p) >> level);
-	};
+	// At most two pixels of that level either way; past the edges the map goes on.
+	const auto first = [&](double m) { return std::int64_t(std::floor((m / m_size + 0.5) * m_resolution)); };
+	const std::int64_t span = std::int64_t(1) << level;
 	float top = -1000.0f;
-	for (int z = index(z0); z <= index(z0 + side); ++z) {
-		for (int x = index(x0); x <= index(x0 + side); ++x) {
-			top = std::max(top, m_highest[level][std::size_t(z) * res + x]);
+	const auto look = [&](std::int64_t x, std::int64_t z) {
+		wrap_cell(x, z, m_resolution);
+		top = std::max(top, pyramid[level][std::size_t(z >> level) * res + std::size_t(x >> level)]);
+	};
+	const std::int64_t x1 = first(x0 + side);
+	const std::int64_t z1 = first(z0 + side);
+	for (std::int64_t z = first(z0);; z = std::min(z + span, z1)) {
+		for (std::int64_t x = first(x0);; x = std::min(x + span, x1)) {
+			look(x, z);
+			if (x == x1) {
+				break;
+			}
+		}
+		if (z == z1) {
+			break;
 		}
 	}
 	return top;

@@ -42,57 +42,64 @@ void CharacterController::update(float dt) {
 	if (dt <= 0.0f) {
 		return;
 	}
-	const JPH::Vec3 gravity = m_world.gravity();
+	// Up is away from the planet's centre.
+	const JPH::RVec3 at = m_character->GetPosition();
+	const JPH::Vec3 gravity = gravity_at(at);
+	const JPH::Vec3 up = up_at(at);
+	const JPH::Quat level = upright_at(at);
+	m_character->SetUp(up);
+	m_character->SetRotation(level);
+	const Place place = m_world.chart().place(to_planet(at));
 	if (GroundCollision *ground = m_world.ground()) {
-		const JPH::RVec3 at = m_character->GetPosition();
-		ground->require(double(at.GetX()), double(at.GetZ()), PhysicsWorld::collision_reach(m_character->GetLinearVelocity().Length()));
+		ground->require(place.x, place.z, PhysicsWorld::collision_reach(m_character->GetLinearVelocity().Length()));
 		// Never stay under the surface (a hard push can do that): rise back out of it.
-		const float depth = ground->ground().height(double(at.GetX()), double(at.GetZ())) - float(at.GetY());
+		const float depth = float(double(ground->ground().height(place.x, place.z)) - place.altitude);
 		if (depth > 0.3f) {
-			const float up = std::min(depth, std::max(3.0f, 8.0f * depth) * dt);
-			m_character->SetPosition(at + JPH::Vec3(0, up, 0));
+			m_character->SetPosition(at + up * std::min(depth, std::max(3.0f, 8.0f * depth) * dt));
 			m_character->SetLinearVelocity(JPH::Vec3::sZero());
 			return;
 		}
 	}
-	const float feet = float(m_character->GetPosition().GetY());
+	const float feet = float(place.altitude);
 	m_swimming = m_world.has_sea() && feet < -0.65f * m_settings.height;
 	m_character->UpdateGroundVelocity();
 
+	const JPH::Vec3 desired = level * m_desired;
 	const JPH::Vec3 current = m_character->GetLinearVelocity();
 	const bool grounded = m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround &&
 			!m_character->IsSlopeTooSteep(m_character->GetGroundNormal());
 	// Moving away from the ground (e.g. just jumped) doesn't count as grounded.
-	const bool moving_away = (current - m_character->GetGroundVelocity()).GetY() > 0.1f;
+	const bool moving_away = (current - m_character->GetGroundVelocity()).Dot(up) > 0.1f;
 
 	JPH::Vec3 velocity;
 	if (m_swimming) {
 		// Drifts up until the head is out; the rise control swims up faster.
 		const float target = std::clamp((-0.78f * m_settings.height - feet) * 2.0f, -1.0f, m_rise ? 3.0f : 1.2f);
-		const JPH::Vec3 wanted = 0.55f * m_desired + JPH::Vec3(0, target, 0);
-		velocity = current + (wanted - current) * std::min(1.0f, 4.0f * dt);
+		velocity = current + (0.55f * desired + up * target - current) * std::min(1.0f, 4.0f * dt);
 	} else if (grounded && !moving_away) {
-		velocity = m_character->GetGroundVelocity() + m_desired;
+		velocity = m_character->GetGroundVelocity() + desired;
 		if (m_jump_requested) {
-			velocity += JPH::Vec3(0, m_settings.jump_speed, 0);
+			velocity += up * m_settings.jump_speed;
 		}
 	} else {
 		// Air: keep momentum, steer a little toward the input.
-		const JPH::Vec3 horizontal(current.GetX(), 0, current.GetZ());
+		const JPH::Vec3 vertical = up * current.Dot(up);
+		const JPH::Vec3 horizontal = current - vertical;
 		const float blend = std::clamp(m_settings.air_control * dt * 10.0f, 0.0f, 1.0f);
-		velocity = horizontal + (m_desired - horizontal) * blend + JPH::Vec3(0, current.GetY(), 0);
+		velocity = horizontal + (desired - horizontal) * blend + vertical;
 	}
 	m_jump_requested = false;
-	if (!m_swimming) {
+	if (grounded && !moving_away && !m_swimming) {
+		const JPH::Vec3 normal = m_character->GetGroundNormal();
+		velocity += normal * gravity.Dot(normal) * dt; // pressed on, not creeping downhill
+	} else if (!m_swimming) {
 		velocity += gravity * dt;
 	}
 	m_character->SetLinearVelocity(velocity);
 
 	JPH::CharacterVirtual::ExtendedUpdateSettings update_settings;
-	if (m_swimming) {
-		update_settings.mStickToFloorStepDown = JPH::Vec3::sZero();
-	}
-	update_settings.mWalkStairsStepUp = JPH::Vec3(0, m_settings.step_height, 0);
+	update_settings.mStickToFloorStepDown = m_swimming ? JPH::Vec3::sZero() : up * -0.5f;
+	update_settings.mWalkStairsStepUp = up * m_settings.step_height;
 	JPH::PhysicsSystem &system = m_world.system();
 	m_character->ExtendedUpdate(dt, gravity, update_settings,
 			system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
@@ -104,6 +111,13 @@ JPH::RVec3 CharacterController::get_feet_position() const { return m_character->
 void CharacterController::set_feet_position(JPH::RVec3Arg position) {
 	m_character->SetPosition(position);
 	m_character->SetLinearVelocity(JPH::Vec3::sZero());
+}
+
+void CharacterController::change_chart(const Chart &from, const Chart &to) {
+	const Move move = move_between(from, to, m_character->GetPosition());
+	const JPH::Vec3 velocity = m_character->GetLinearVelocity();
+	m_character->SetPosition(move.position);
+	m_character->SetLinearVelocity(move.turn * velocity);
 }
 
 JPH::Vec3 CharacterController::get_velocity() const { return m_character->GetLinearVelocity(); }

@@ -7,6 +7,8 @@
 
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 
+#include "core/common/planet.h"
+
 namespace unp::physics {
 
 class PhysicsWorld;
@@ -29,7 +31,7 @@ public:
 	CharacterController(const CharacterController &) = delete;
 	CharacterController &operator=(const CharacterController &) = delete;
 
-	// Desired horizontal velocity (y ignored), a one-shot jump request for the next update, and
+	// Desired velocity along the ground (x and z at the character; y ignored), a one-shot jump request for the next update, and
 	// whether to swim upward while in the water.
 	void set_input(JPH::Vec3Arg horizontal_velocity, bool jump, bool rise = false);
 	void update(float dt);
@@ -37,6 +39,8 @@ public:
 	JPH::RVec3 get_feet_position() const;
 	void set_feet_position(JPH::RVec3Arg position); // teleport, clears velocity
 	JPH::Vec3 get_velocity() const;
+	// After PhysicsWorld::set_chart(): the same place seen from the new chart.
+	void change_chart(const Chart &from, const Chart &to);
 	bool is_on_ground() const;
 	bool is_swimming() const { return m_swimming; }
 	const CharacterSettings &settings() const { return m_settings; }

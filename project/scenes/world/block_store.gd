@@ -93,14 +93,14 @@ func highest_block() -> int:
 	var best := -1
 	var best_y := -INF
 	for id: int in _type_of:
-		var y := physics_world.get_body_transform(id).origin.y
+		var y := physics_world.get_altitude(physics_world.get_body_transform(id).origin)
 		if y > best_y:
 			best_y = y
 			best = id
 	return best
 
 
-## Positions are saved in world metres (see UnpPhysicsWorld).
+## Positions and rotations are saved as they are in the world (see UnpPhysicsWorld).
 func serialize() -> Array:
 	var out: Array = []
 	for id: int in _type_of:
@@ -108,7 +108,7 @@ func serialize() -> Array:
 		out.append({
 			"type": str(BlockCatalog.get_type(_type_of[id]).id),
 			"position": Array(physics_world.to_world(t.origin)),
-			"rotation": SaveSystem.quat_to_array(t.basis.get_rotation_quaternion()),
+			"rotation": SaveSystem.quat_to_array(physics_world.to_world_rotation(t.origin, t.basis.get_rotation_quaternion())),
 		})
 	return out
 
@@ -123,7 +123,8 @@ func deserialize(blocks: Array) -> void:
 			continue
 		var position: Variant = entry.get("position")
 		if position is Array and position.size() == 3:
-			place(type_index, physics_world.from_world(position[0], position[1], position[2]), SaveSystem.array_to_quat(entry.get("rotation")))
+			var at := physics_world.from_world(position[0], position[1], position[2])
+			place(type_index, at, physics_world.from_world_rotation(at, SaveSystem.array_to_quat(entry.get("rotation"))))
 
 
 func _mark_changed() -> void:
@@ -140,4 +141,4 @@ func _process(_delta: float) -> void:
 	if camera == null:
 		return
 	for t in _types:
-		physics_world.sync_multimesh(t.multimesh, t.packed, camera.global_position, view.view_distance())
+		physics_world.sync_multimesh(t.multimesh, t.packed, camera.global_position, view.building_distance())

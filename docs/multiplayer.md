@@ -7,6 +7,7 @@ One machine (the host or a server) runs the physics. The others send their input
 
 ## What follows from the world alone (nothing to send)
 * **Map, ground, small things:** computed from the map and its seed. A player joining needs the save's `map.bin` (a few hundred kB) and `world.json`, or just the settings for an unpainted map.
+* **Clouds:** the world's seed, its clock and the weather (`cloud_layer.gd`).
 * **What is drawn:** every machine streams tiles for its own camera (`WorldView`).
 * **Wind:** follows from the world's seed and the storm's state (`Storm.serialize()`).
 
@@ -20,7 +21,7 @@ One machine (the host or a server) runs the physics. The others send their input
 | Storm phase and strikes, clock | `Storm.serialize()`, `lightning_strike`, `World.time_of_day` |
 
 ## Rules
-* Send **world** positions (`to_world()`): every machine has its own scene origin.
+* Send **world** positions and rotations (`to_world()`, `to_world_rotation()`): every machine has its own scene origin.
 * Game rules must not read the camera, view settings, or photo mode. Those are local.
 * Randomness that affects the game comes from the world's seed or is decided by the host.
 * Collision with the ground already works around any number of players and bodies.

@@ -11,15 +11,15 @@ extends UiPage
 ## Its controls (painting, zoom, pan, brush size, undo / redo) are in InputActions.
 
 const REGENERATE_DELAY := 0.25
-const MIN_BRUSH := 6.0     # radius in map pixels
-const MAX_BRUSH := 160.0
+const MIN_BRUSH := 1.0     # radius in degrees on the globe
+const MAX_BRUSH := 32.0
 const SPAWN_TOOL := -1
 const PAINT_TAB := 1
 
 ## Tool id (UnpWorldMap brush or SPAWN_TOOL) -> [label, colour, hint]
 const TOOLS := {
 	UnpWorldMap.BRUSH_LAND: ["Land", Color("7ea052"), "Raises land out of the sea. Coasts come out smooth."],
-	UnpWorldMap.BRUSH_OCEAN: ["Ocean", Color("1e4a7e"), "Sinks land below the sea. Water that isn't connected to the open ocean fills in again."],
+	UnpWorldMap.BRUSH_OCEAN: ["Ocean", Color("1e4a7e"), "Sinks land below the sea. Small waters cut off from the ocean fill in again."],
 	UnpWorldMap.BRUSH_PLAINS: ["Plains", Color("a9b977"), "Flattens hills and mountains."],
 	UnpWorldMap.BRUSH_HILLS: ["Hills", Color("46703c"), "Rolling hills."],
 	UnpWorldMap.BRUSH_MOUNTAINS: ["Mountains", Color("7a7266"), "Mountain ranges. Wide areas grow the tallest peaks; by the sea they form cliffs."],
@@ -33,10 +33,10 @@ const TERRAIN_TOOLS := [UnpWorldMap.BRUSH_LAND, UnpWorldMap.BRUSH_OCEAN, UnpWorl
 	UnpWorldMap.BRUSH_PLAINS, UnpWorldMap.BRUSH_HILLS, UnpWorldMap.BRUSH_MOUNTAINS]
 const BIOME_TOOLS := [UnpWorldMap.BRUSH_GRASSLAND, UnpWorldMap.BRUSH_DESERT, UnpWorldMap.BRUSH_ARCTIC]
 
-const CONTINENT_LABELS := ["Automatic", "1", "2", "3", "4", "5", "6", "7", "8"]
 const ISLAND_LEVELS := {"None": 0.0, "Few": 0.5, "Normal": 1.0, "Many": 2.0}
 
 @onready var _view: MapView = %Map
+@onready var _view_tabs: TabBar = %ViewTabs
 @onready var _status: Label = %Status
 @onready var _name_edit: LineEdit = %MapName
 @onready var _save: UiButton = %Save
@@ -63,13 +63,13 @@ var _islands: OptionButton
 
 var _tool: int = UnpWorldMap.BRUSH_LAND
 var _tool_buttons := {}       # tool id -> Button
-var _size: HSlider            # brush radius in map pixels
+var _size: HSlider            # brush radius in degrees
 var _strength: HSlider
 var _undo: UiButton
 var _redo: UiButton
 var _painting := false
 var _stroke_dirty := false    # dabs not shown yet
-var _last_dab := Vector2.ZERO
+var _last_dab := Vector3.UP
 
 var _library: VBoxContainer
 var _load_buttons: Array[UiButton] = []
@@ -98,6 +98,11 @@ func _ready() -> void:
 	_tabs.tab_changed.connect(func(_i: int) -> void: _refresh_tool())
 
 	_view.interactive = true
+	_view.flat = draft.map_flat
+	_view_tabs.add_tab("Globe")
+	_view_tabs.add_tab("Flat map")
+	_view_tabs.current_tab = 1 if draft.map_flat else 0
+	_view_tabs.tab_changed.connect(show_flat)
 	_view.pressed.connect(_on_map_pressed)
 	_view.dragged.connect(_on_map_dragged)
 	_view.released.connect(_end_stroke)
@@ -139,9 +144,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif InputActions.triggered(event, &"undo", true):
 		undo()
 	elif InputActions.triggered(event, &"brush_smaller", true):
-		_size.value -= 5.0
+		_size.value -= 1.0
 	elif InputActions.triggered(event, &"brush_larger", true):
-		_size.value += 5.0
+		_size.value += 1.0
 	else:
 		super(event)
 		return
@@ -158,16 +163,24 @@ func select_tab(index: int) -> void:
 	_tabs.current_tab = index
 
 
+## 1 = the map unrolled, 0 = the globe.
+func show_flat(index: int) -> void:
+	_view_tabs.current_tab = index
+	draft.map_flat = index == 1
+	_view.flat = draft.map_flat
+
+
 func select_tool(tool: int) -> void:
 	(_tool_buttons[tool] as Button).button_pressed = true
 
 
+## Radius in degrees.
 func set_brush_size(radius: float) -> void:
 	_size.value = radius
 
 
-## One whole stroke along a line, in map pixels.
-func paint_line(from: Vector2, to: Vector2) -> void:
+## One whole stroke between two places (directions, see MapView).
+func paint_line(from: Vector3, to: Vector3) -> void:
 	_on_map_pressed(from)
 	_on_map_dragged(to)
 	_end_stroke()
@@ -282,7 +295,7 @@ func _build_generate(page: VBoxContainer) -> void:
 	seed_row.add_child(_seed_new)
 	_add_field(page, "Seed", seed_row)
 
-	_water = _add_slider(page, "Water", 40.0, 95.0, "Share of the map that is ocean, the open ocean around the edge included.")
+	_water = _add_slider(page, "Water", 40.0, 95.0, "Share of the world that is ocean.")
 	_water.value_changed.connect(func(v: float) -> void:
 		config.water_fraction = v / 100.0
 		_settings_changed())
@@ -294,8 +307,9 @@ func _build_generate(page: VBoxContainer) -> void:
 		_biomes[biome[0]] = slider
 
 	_continents = OptionButton.new()
-	for label: String in CONTINENT_LABELS:
-		_continents.add_item(label)
+	_continents.add_item("Automatic")
+	for count in WorldConfig.MAX_CONTINENTS:
+		_continents.add_item(str(count + 1))
 	_continents.tooltip_text = "How many continents to place. Some may merge into one. Automatic picks by world size."
 	_continents.item_selected.connect(func(i: int) -> void:
 		config.continents = i
@@ -380,7 +394,7 @@ func _show_settings() -> void:
 		_seed_edit.text = str(config.seed)
 	_set_slider(_water, config.water_fraction * 100.0)
 	_show_biomes()
-	_continents.select(clampi(int(config.continents), 0, CONTINENT_LABELS.size() - 1))
+	_continents.select(clampi(int(config.continents), 0, WorldConfig.MAX_CONTINENTS))
 	var level := ISLAND_LEVELS.values().find(float(config.islands))
 	_islands.select(level if level >= 0 else 2)
 	_refresh_readout(_size)   # in km, so it depends on the world size
@@ -401,8 +415,8 @@ func _build_paint(page: VBoxContainer) -> void:
 	_add_tools(page, "Biomes", BIOME_TOOLS, group)
 	_add_tools(page, "Start location", [SPAWN_TOOL], group)
 
-	_size = _add_slider(page, "Brush size", MIN_BRUSH, MAX_BRUSH, "Width of the brush on the map. Keys: %s smaller, %s larger." % [InputActions.text(&"brush_smaller"), InputActions.text(&"brush_larger")])
-	_size.value = 40.0
+	_size = _add_slider(page, "Brush size", MIN_BRUSH, MAX_BRUSH, "Width of the brush on the ground. Keys: %s smaller, %s larger." % [InputActions.text(&"brush_smaller"), InputActions.text(&"brush_larger")])
+	_size.value = 8.0
 	_size.value_changed.connect(func(_v: float) -> void: _refresh_tool())
 	_strength = _add_slider(page, "Strength", 10.0, 100.0, "How fully terrain and biome brushes apply.")
 	_strength.value = 100.0
@@ -453,30 +467,36 @@ func _can_edit() -> bool:
 	return draft.map != null and draft.map.is_generated() and not is_generating()
 
 
-func _on_map_pressed(pixel: Vector2) -> void:
+func _on_map_pressed(at: Vector3) -> void:
 	if _tabs.current_tab != PAINT_TAB or not _can_edit():
 		return
 	if _tool == SPAWN_TOOL:
-		_place_start(pixel)
+		_place_start(at)
 		return
 	_painting = true
 	draft.map.begin_stroke(_tool)
-	_last_dab = pixel
-	_dab(pixel)
+	_last_dab = at
+	_dab(at)
 
 
-func _on_map_dragged(pixel: Vector2) -> void:
+func _on_map_dragged(at: Vector3) -> void:
 	if not _painting:
 		return
-	# Evenly spaced dabs, so fast strokes have no gaps.
-	var spacing := maxf(1.0, _size.value * 0.2)
-	while _last_dab.distance_to(pixel) >= spacing:
-		_last_dab = _last_dab.move_toward(pixel, spacing)
+	# Evenly spaced dabs along the shortest way, so fast strokes have no gaps.
+	var way := _last_dab.angle_to(at)
+	var axis := _last_dab.cross(at)
+	if way < 0.0001 or axis.length_squared() < 1e-12:
+		return
+	axis = axis.normalized()
+	var spacing := deg_to_rad(_size.value) * 0.2
+	while way >= spacing:
+		_last_dab = _last_dab.rotated(axis, spacing)
+		way -= spacing
 		_dab(_last_dab)
 
 
-func _dab(pixel: Vector2) -> void:
-	draft.map.paint(pixel, _size.value, _strength.value / 100.0)
+func _dab(at: Vector3) -> void:
+	draft.map.paint(at, deg_to_rad(_size.value), _strength.value / 100.0)
 	_stroke_dirty = true
 
 
@@ -491,7 +511,7 @@ func _end_stroke() -> void:
 
 func _map_edited() -> void:
 	draft.map_saved = false
-	if draft.custom_spawn is Vector2 and not draft.map.is_land(draft.custom_spawn_km()):
+	if draft.custom_spawn is Vector3 and not draft.map.is_land(draft.custom_spawn_km()):
 		draft.custom_spawn = null
 		if config.spawn_mode == "custom":
 			config.spawn_mode = "center"
@@ -502,19 +522,19 @@ func _map_edited() -> void:
 	_show_settings()
 
 
-func _place_start(pixel: Vector2) -> void:
-	var km := _pixel_to_km(pixel)
+func _place_start(at: Vector3) -> void:
+	var km := draft.map.position_of(at)
 	if not draft.map.is_land(km):
 		_hint.text = "You can't start in the ocean. Click on land."
 		return
 	draft.set_custom_spawn(km)
 	_refresh_marker()
-	_hint.text = "Start set at %s. You begin on the closest flat ground." % _format_position(km)
+	_hint.text = "Start set at %s. You begin on the closest flat ground." % WorldConfig.format_place(at)
 
 
 func _refresh_tool() -> void:
 	var painting := _tabs.current_tab == PAINT_TAB
-	_view.brush_radius = _size.value if painting and _tool != SPAWN_TOOL else 0.0
+	_view.brush_radius = deg_to_rad(_size.value) if painting and _tool != SPAWN_TOOL else 0.0
 	if painting:
 		_hint.text = TOOLS[_tool][2]
 	elif _tabs.current_tab == 0:
@@ -552,8 +572,9 @@ func _library_row(meta: Dictionary) -> Control:
 	row.add_child(box)
 	var picture := TextureRect.new()
 	picture.texture = MapFile.load_picture(MapLibrary.map_dir(id))
-	picture.custom_minimum_size = Vector2(112, 112)
+	picture.custom_minimum_size = Vector2(176, 88)
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	box.add_child(picture)
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -592,7 +613,7 @@ func _show_map() -> void:
 	var stats := draft.map.get_stats()
 	var arctic: float = stats.arctic_fraction
 	var desert: float = stats.desert_fraction
-	_stats = "%s  ·  Continents: %d  ·  Islands: %d  ·  Water: %d%%" % [WorldConfig.format_area(draft.map.get_size_km()),
+	_stats = "%s  ·  Continents: %d  ·  Islands: %d  ·  Water: %d%%" % [WorldConfig.format_size(draft.map.get_size_km()),
 		stats.continents, stats.islands, roundi(100.0 - stats.land_fraction * 100.0)]
 	if stats.land_fraction > 0.0:
 		_stats += "  ·  Arctic: %d%%  ·  Grassland: %d%%  ·  Desert: %d%%" % [
@@ -604,7 +625,7 @@ func _show_map() -> void:
 
 func _refresh_marker() -> void:
 	var has_start: bool = config.spawn_mode != "random" and draft.map != null and draft.map.get_stats().land_fraction > 0.0
-	_view.marker = draft.start_point(0) / draft.map.get_size_km() if has_start else null
+	_view.marker = draft.map.direction_at(draft.start_point(0)) if has_start else null
 
 
 ## Which buttons are available, and which must ask first.
@@ -632,24 +653,13 @@ func _refresh() -> void:
 		_status.text = "Generating map…"
 
 
-func _on_map_hovered(pixel: Vector2) -> void:
+func _on_map_hovered(at: Vector3) -> void:
 	if draft.map == null or _generator.is_running():
 		return
-	var km := _pixel_to_km(pixel)
+	var km := draft.map.position_of(at)
 	var height := draft.map.get_elevation_m(km)
-	_status.text = "%s  ·  %s  ·  %s m %s" % [_format_position(km), draft.map.get_biome_name(km),
+	_status.text = "%s  ·  %s  ·  %s m %s" % [WorldConfig.format_place(at), draft.map.get_biome_name(km),
 		WorldConfig.group_digits(absi(roundi(height))), "high" if height > 0.0 else "deep"]
-
-
-func _pixel_to_km(pixel: Vector2) -> Vector2:
-	var map := draft.map
-	return ((pixel + Vector2(0.5, 0.5)) / float(map.get_resolution()) - Vector2(0.5, 0.5)) * map.get_size_km()
-
-
-## "12 km east, 40 km north" of the map centre.
-func _format_position(km: Vector2) -> String:
-	return "%d km %s, %d km %s" % [absi(roundi(km.x)), "east" if km.x >= 0.0 else "west",
-		absi(roundi(km.y)), "south" if km.y >= 0.0 else "north"]
 
 
 func _add_tab(title: String) -> VBoxContainer:
@@ -711,7 +721,7 @@ func _set_slider(slider: HSlider, value: float) -> void:
 func _refresh_readout(slider: HSlider) -> void:
 	var text := "%d%%" % roundi(slider.value)
 	if slider == _size:   # brush width on the map
-		text = "%d km" % maxi(1, roundi(slider.value * 2.0 / 1024.0 * float(config.size_km)))
+		text = "%d km" % maxi(1, roundi(slider.value * 2.0 / 360.0 * float(config.size_km)))
 	(_readouts[slider] as Label).text = text
 
 

@@ -38,11 +38,17 @@ void UnpWorldMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_biome_name", "position_km"), &UnpWorldMap::get_biome_name);
 	ClassDB::bind_method(D_METHOD("find_spawn", "near_km"), &UnpWorldMap::find_spawn);
 	ClassDB::bind_method(D_METHOD("random_spawn", "seed"), &UnpWorldMap::random_spawn);
-	ClassDB::bind_method(D_METHOD("km_to_pixel", "position_km"), &UnpWorldMap::km_to_pixel);
+	ClassDB::bind_method(D_METHOD("get_side_m"), &UnpWorldMap::get_side_m);
+	ClassDB::bind_static_method("UnpWorldMap", D_METHOD("size_for_side", "side_m"), &UnpWorldMap::size_for_side);
+	ClassDB::bind_method(D_METHOD("direction_at", "position_km"), &UnpWorldMap::direction_at);
+	ClassDB::bind_method(D_METHOD("position_of", "direction"), &UnpWorldMap::position_of);
+	ClassDB::bind_method(D_METHOD("right_at", "position_km"), &UnpWorldMap::right_at);
 	ClassDB::bind_method(D_METHOD("get_stats"), &UnpWorldMap::get_stats);
-	ClassDB::bind_method(D_METHOD("to_image"), &UnpWorldMap::to_image);
+	ClassDB::bind_method(D_METHOD("to_image", "width"), &UnpWorldMap::to_image);
+	ClassDB::bind_method(D_METHOD("to_ground_image"), &UnpWorldMap::to_ground_image);
+	ClassDB::bind_method(D_METHOD("to_unrolled_ground_image", "width"), &UnpWorldMap::to_unrolled_ground_image);
 	ClassDB::bind_method(D_METHOD("begin_stroke", "brush"), &UnpWorldMap::begin_stroke);
-	ClassDB::bind_method(D_METHOD("paint", "pixel", "radius", "strength"), &UnpWorldMap::paint);
+	ClassDB::bind_method(D_METHOD("paint", "at", "radius", "strength"), &UnpWorldMap::paint);
 	ClassDB::bind_method(D_METHOD("refresh_stroke"), &UnpWorldMap::refresh_stroke);
 	ClassDB::bind_method(D_METHOD("end_stroke"), &UnpWorldMap::end_stroke);
 	ClassDB::bind_method(D_METHOD("undo"), &UnpWorldMap::undo);
@@ -96,8 +102,8 @@ String UnpWorldMap::get_biome_name(const Vector2 &position_km) const {
 		return "Ocean";
 	}
 	const int res = m_map.resolution();
-	const float u = position_km.x / m_map.size_km() + 0.5f;
-	const float v = position_km.y / m_map.size_km() + 0.5f;
+	const double u = double(position_km.x) * 1000.0 / m_map.side() + 0.5;
+	const double v = double(position_km.y) * 1000.0 / m_map.side() + 0.5;
 	const float arctic = unp::worldgen::sample_field(m_map.arctic(), res, u, v);
 	const float desert = unp::worldgen::sample_field(m_map.desert(), res, u, v);
 	const float grass = 1.0f - arctic - desert;
@@ -108,31 +114,43 @@ String UnpWorldMap::get_biome_name(const Vector2 &position_km) const {
 }
 
 Vector2 UnpWorldMap::find_spawn(const Vector2 &near_km) const {
-	float x = near_km.x;
-	float y = near_km.y;
+	double x = near_km.x;
+	double y = near_km.y;
 	if (!m_map.find_spawn(near_km.x, near_km.y, x, y)) {
 		return near_km;
 	}
-	return Vector2(x, y);
+	return Vector2(float(x), float(y));
 }
 
 Vector2 UnpWorldMap::random_spawn(int64_t seed) const {
-	float x = 0.0f;
-	float y = 0.0f;
+	double x = 0.0;
+	double y = 0.0;
 	if (!m_map.random_spawn(std::uint64_t(seed), x, y)) {
 		return Vector2();
 	}
-	return Vector2(x, y);
+	return Vector2(float(x), float(y));
 }
 
-Vector2 UnpWorldMap::km_to_pixel(const Vector2 &position_km) const {
-	if (m_map.empty()) {
-		return Vector2();
-	}
-	float px = 0.0f;
-	float py = 0.0f;
-	m_map.km_to_pixel(position_km.x, position_km.y, px, py);
-	return Vector2(px, py);
+namespace {
+Vector3 to_vector(const unp::Vec3d &v) { return Vector3(float(v.x), float(v.y), float(v.z)); }
+} // namespace
+
+Vector3 UnpWorldMap::direction_at(const Vector2 &position_km) const {
+	return to_vector(m_map.direction_at(position_km.x, position_km.y));
+}
+
+Vector2 UnpWorldMap::position_of(const Vector3 &direction) const {
+	double x = 0.0;
+	double y = 0.0;
+	m_map.position_of(unp::Vec3d{ direction.x, direction.y, direction.z }.normalized(), x, y);
+	return Vector2(float(x), float(y));
+}
+
+Vector3 UnpWorldMap::right_at(const Vector2 &position_km) const {
+	const double step = m_map.side() * 1e-9; // km: a millionth of the side
+	const unp::Vec3d at = m_map.direction_at(position_km.x, position_km.y);
+	const unp::Vec3d ahead = m_map.direction_at(double(position_km.x) + step, position_km.y) - m_map.direction_at(double(position_km.x) - step, position_km.y);
+	return to_vector((ahead - at * ahead.dot(at)).normalized());
 }
 
 Dictionary UnpWorldMap::get_stats() const {
@@ -146,15 +164,28 @@ Dictionary UnpWorldMap::get_stats() const {
 	return out;
 }
 
-Ref<Image> UnpWorldMap::to_image() const {
-	if (m_map.empty()) {
-		return Ref<Image>();
-	}
-	const std::vector<std::uint8_t> rgba = m_map.to_rgba();
+namespace {
+Ref<Image> to_picture(const std::vector<std::uint8_t> &rgba, int width, int height) {
 	PackedByteArray bytes;
 	bytes.resize(int64_t(rgba.size()));
 	std::memcpy(bytes.ptrw(), rgba.data(), rgba.size());
-	return Image::create_from_data(m_map.resolution(), m_map.resolution(), false, Image::FORMAT_RGBA8, bytes);
+	return Image::create_from_data(width, height, false, Image::FORMAT_RGBA8, bytes);
+}
+} // namespace
+
+Ref<Image> UnpWorldMap::to_image(int width) const {
+	ERR_FAIL_COND_V_MSG(m_map.empty() || width < 2 || width % 2 != 0, Ref<Image>(), "UnpWorldMap.to_image: no map, or a bad width.");
+	return to_picture(unp::worldgen::WorldMap::unrolled(m_map.to_rgba(), m_map.resolution(), width), width, width / 2);
+}
+
+Ref<Image> UnpWorldMap::to_ground_image() const {
+	ERR_FAIL_COND_V_MSG(m_map.empty(), Ref<Image>(), "UnpWorldMap.to_ground_image: no map.");
+	return to_picture(m_map.to_ground(), m_map.resolution(), m_map.resolution());
+}
+
+Ref<Image> UnpWorldMap::to_unrolled_ground_image(int width) const {
+	ERR_FAIL_COND_V_MSG(m_map.empty() || width < 2 || width % 2 != 0, Ref<Image>(), "UnpWorldMap.to_unrolled_ground_image: no map, or a bad width.");
+	return to_picture(unp::worldgen::WorldMap::unrolled(m_map.to_ground(), m_map.resolution(), width), width, width / 2);
 }
 
 void UnpWorldMap::begin_stroke(Brush brush) {
@@ -162,8 +193,8 @@ void UnpWorldMap::begin_stroke(Brush brush) {
 	m_painter.begin_stroke(m_map, unp::worldgen::Brush(int(brush)));
 }
 
-void UnpWorldMap::paint(const Vector2 &pixel, float radius, float strength) {
-	m_painter.dab(m_map, pixel.x, pixel.y, radius, strength);
+void UnpWorldMap::paint(const Vector3 &at, float radius, float strength) {
+	m_painter.dab(m_map, unp::Vec3d{ at.x, at.y, at.z }.normalized(), radius, strength);
 }
 
 void UnpWorldMap::refresh_stroke() {

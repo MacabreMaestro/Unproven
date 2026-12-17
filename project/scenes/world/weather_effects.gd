@@ -6,14 +6,21 @@ extends Node3D
 
 const RAIN_AMOUNT := 9000
 const BOLT_SECONDS := 0.28
+const BREEZE := Vector2(2.6, 1.1)   # m/s, even on a calm day
+const GUST_REPEAT := 256.0          # metres after which the gusts' pattern repeats (scatter.gdshader)
+const CLOUD_BASE := 1500.0          # no rain above the clouds
 
 @export var storm: Storm
 @export var view: WorldView
+@export var physics_world: UnpPhysicsWorld
 
 var _rain: GPUParticles3D
 var _rain_process: ParticleProcessMaterial
 var _collider: GPUParticlesCollisionHeightField3D
 var _wetness := 0.0
+var _frozen := false
+var _breeze := BREEZE             # follows the wind smoothly, for the plants
+var _gust_offset := Vector2.ZERO  # how far the gusts have rolled
 var _quality_scale := 1.0
 
 
@@ -76,8 +83,9 @@ func _process(delta: float) -> void:
 	var level := storm.look()
 	var camera := get_viewport().get_camera_3d()
 	if camera:
-		_rain.global_position = camera.global_position + Vector3(0, 16, 0)
-	var ratio := 0.0 if view.underwater else clampf((level - 0.25) / 0.75, 0.0, 1.0) * _quality_scale
+		var upright := physics_world.get_upright(camera.global_position)
+		_rain.global_transform = Transform3D(upright, camera.global_position + upright.y * 16.0)
+	var ratio := 0.0 if view.underwater or view.altitude > CLOUD_BASE else clampf((level - 0.25) / 0.75, 0.0, 1.0) * _quality_scale
 	_rain.amount_ratio = ratio
 	_rain.emitting = ratio > 0.01
 	# Rain slants with the wind.
@@ -87,24 +95,29 @@ func _process(delta: float) -> void:
 	_wetness = move_toward(_wetness, 1.0 if level > 0.4 else 0.0, delta * (0.05 if level > 0.4 else 0.01))
 	MaterialLibrary.terrain().set_shader_parameter(&"wetness", _wetness)
 	MaterialLibrary.water().set_shader_parameter(&"choppiness", 0.15 + 0.85 * level)
-	var breeze := Vector2(1.5, 0.6) + Vector2(wind.x, wind.z)
+	if not _frozen:
+		_breeze = _breeze.lerp(BREEZE + Vector2(wind.x, wind.z), 1.0 - exp(-delta * 1.5))
+		_gust_offset = (_gust_offset + _breeze * delta).posmod(GUST_REPEAT)
 	for kind: StringName in [&"grass", &"shrub"]:
-		(MaterialLibrary.get_material(kind) as ShaderMaterial).set_shader_parameter(&"wind", breeze)
+		var material := MaterialLibrary.get_material(kind) as ShaderMaterial
+		material.set_shader_parameter(&"wind", _breeze)
+		material.set_shader_parameter(&"gust_offset", _gust_offset)
 
 
-## Stops the rain in mid-air (photo mode).
+## Stops the rain in mid-air and the gusts (photo mode).
 func set_frozen(on: bool) -> void:
+	_frozen = on
 	_rain.speed_scale = 0.0 if on else 1.0
 
 
 ## The scene's origin moved (WorldView.origin_shifted): start the rain again around the camera.
-func shift(_offset: Vector3) -> void:
+func shift(_move: Transform3D) -> void:
 	_rain.restart()
 
 
 ## A jagged bolt from the clouds to `target`, with a light burst at the impact.
 func spawn_bolt(target: Vector3) -> void:
-	var top := target + Vector3(randf_range(-15, 15), 110.0, randf_range(-15, 15))
+	var top := target + physics_world.get_upright(target) * Vector3(randf_range(-15, 15), 110.0, randf_range(-15, 15))
 	var points := PackedVector3Array([top])
 	var segments := 14
 	for i in range(1, segments):

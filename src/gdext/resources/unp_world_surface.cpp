@@ -1,6 +1,10 @@
 #include "gdext/resources/unp_world_surface.h"
 
+#include "core/worldgen/clouds.h"
+
 #include <godot_cpp/core/class_db.hpp>
+
+#include <cstring>
 
 namespace unp::gdext {
 
@@ -9,6 +13,8 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_created"), &UnpWorldSurface::is_created);
 	ClassDB::bind_method(D_METHOD("get_height", "x", "z"), &UnpWorldSurface::get_height);
 	ClassDB::bind_method(D_METHOD("get_materials", "x", "z"), &UnpWorldSurface::get_materials);
+	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_cover", "seed", "resolution"), &UnpWorldSurface::make_cloud_cover);
+	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_billows", "seed", "resolution"), &UnpWorldSurface::make_cloud_billows);
 }
 
 bool UnpWorldSurface::create(const Ref<UnpWorldMap> &map) {
@@ -26,6 +32,30 @@ Color UnpWorldSurface::get_materials(double x, double z) const {
 	ERR_FAIL_COND_V_MSG(!m_surface, Color(), "UnpWorldSurface: call create() first.");
 	const unp::worldgen::SurfacePoint p = m_surface->sample(x, z);
 	return Color(p.rock, p.desert, p.arctic, p.cliff);
+}
+
+namespace {
+Ref<Image> to_layer(const std::uint8_t *values, int side) {
+	PackedByteArray bytes;
+	bytes.resize(int64_t(side) * side);
+	std::memcpy(bytes.ptrw(), values, std::size_t(side) * side);
+	return Image::create_from_data(side, side, false, Image::FORMAT_L8, bytes);
+}
+} // namespace
+
+Ref<Image> UnpWorldSurface::make_cloud_cover(int64_t seed, int resolution) {
+	ERR_FAIL_COND_V(resolution < 8 || resolution > 4096, Ref<Image>());
+	return to_layer(unp::worldgen::cloud_cover(std::uint64_t(seed), resolution).data(), resolution);
+}
+
+TypedArray<Image> UnpWorldSurface::make_cloud_billows(int64_t seed, int resolution) {
+	TypedArray<Image> out;
+	ERR_FAIL_COND_V(resolution < 8 || resolution > 256, out);
+	const std::vector<std::uint8_t> values = unp::worldgen::cloud_billows(std::uint64_t(seed), resolution);
+	for (int layer = 0; layer < resolution; ++layer) {
+		out.push_back(to_layer(values.data() + std::size_t(layer) * resolution * resolution, resolution));
+	}
+	return out;
 }
 
 } // namespace unp::gdext

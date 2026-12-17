@@ -328,7 +328,11 @@ func _test_new_world_page() -> String:
 	page.set_size_km(700.0)
 	_check(config.days_per_month == 20 and is_equal_approx(config.size_km, 700.0) and is_equal_approx(config.cycle_minutes, 16.0),
 		"New World: unlinked values aren't independent")
+	_check(not page._size_warning.visible, "New World: warns about a 700 km world")
+	page.set_size_km(40000.0)
+	_check(is_equal_approx(config.size_km, 40000.0) and page._size_warning.visible, "New World: no Earth-sized world with a warning")
 	page.set_linked(true)
+	_check(config.size_km <= WorldConfig.MAX_LINKED_SIZE_KM and not page._size_warning.visible, "New World: linking kept a huge world")
 	_check(config.days_per_month == WorldConfig.linked_days_per_month(16.0), "New World: relinking didn't re-derive the month")
 	page.select_preset("creative")
 	_check(config.preset == "creative" and page._apply_preset.disabled, "New World: picking Creative failed")
@@ -412,11 +416,12 @@ func _test_map_editor() -> void:
 	page = await _open_page("res://scenes/menus/map_editor_page.tscn")
 	page.select_tab(1)
 	page.select_tool(UnpWorldMap.BRUSH_LAND)
-	page.set_brush_size(100.0)
-	page.paint_line(Vector2(350, 512), Vector2(650, 512))
+	page.set_brush_size(30.0)
+	var here := draft.map.direction_at(Vector2.ZERO)
+	page.paint_line(here.rotated(Vector3.UP, -0.8), here.rotated(Vector3.UP, 0.8))
 	_check(draft.has_unsaved_painting() and draft.map.is_land(Vector2.ZERO), "Editor: painting land did nothing")
 	page.select_tool(UnpWorldMap.BRUSH_DESERT)
-	page.paint_line(Vector2(512, 512), Vector2(512, 512))
+	page.paint_line(here, here)
 	_check(draft.map.get_biome_name(Vector2.ZERO).containsn("desert"), "Editor: painted desert is '%s'" % draft.map.get_biome_name(Vector2.ZERO))
 	page.undo()
 	_check(not draft.map.get_biome_name(Vector2.ZERO).containsn("desert"), "Editor: undo didn't remove the desert")
@@ -424,12 +429,22 @@ func _test_map_editor() -> void:
 	_check(draft.map.get_biome_name(Vector2.ZERO).containsn("desert"), "Editor: redo didn't bring the desert back")
 	_check(page._generate.requires_confirmation, "Editor: Generate would discard painting without asking")
 
+	# Globe and flat map show the same places.
+	var view: MapView = page._view
+	var there := draft.map.direction_at(Vector2(60, 20))
+	for flat_map in [1, 0]:
+		page.show_flat(flat_map)
+		view._zoom = 8.0   # close enough that it needn't stop at a pole
+		view.look_at_place(there)
+		var middle: Variant = view.to_place(view.size * 0.5)
+		_check(middle is Vector3 and middle.distance_to(there) < 0.02, "Editor: the middle of the view is %s, not %s" % [middle, there])
+
 	# Start point: land only.
 	page.select_tool(page.SPAWN_TOOL)
-	page._on_map_pressed(Vector2(60, 60))
+	page._on_map_pressed(-here)
 	_check(draft.custom_spawn == null, "Editor: start point allowed in the ocean")
-	page._on_map_pressed(Vector2(512, 512))
-	_check(draft.custom_spawn is Vector2 and config.spawn_mode == "custom", "Editor: start point wasn't set")
+	page._on_map_pressed(here)
+	_check(draft.custom_spawn is Vector3 and config.spawn_mode == "custom", "Editor: start point wasn't set")
 
 	# Library: save, change, load back exactly, rename, delete.
 	page._name_edit.text = "My map"

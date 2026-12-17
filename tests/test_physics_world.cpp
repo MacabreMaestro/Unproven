@@ -81,9 +81,9 @@ TEST_CASE("ground: solid around moving things only, boxes land on it, rays hit i
 	REQUIRE(world.get_body_count() == 0);
 	world.ground()->require(0, 0, 4);
 
-	const unp::physics::RayHit hit = world.cast_ray(JPH::RVec3(0, 50, 0), JPH::Vec3(0, -1, 0), 100.0f);
+	const unp::physics::RayHit hit = world.cast_ray(JPH::RVec3(0.5, 50, 0.5), JPH::Vec3(0, -1, 0), 100.0f);
 	REQUIRE(hit.hit);
-	CHECK(double(hit.position.GetY()) == doctest::Approx(ground->height(0, 0)).epsilon(0.01));
+	CHECK(double(hit.position.GetY()) == doctest::Approx(ground->height(0.5, 0.5)).epsilon(0.01));
 	CHECK(hit.normal.GetY() > 0.9f);
 	CHECK_FALSE(world.cast_ray(JPH::RVec3(0, 50, 0), JPH::Vec3(0, 1, 0), 100.0f).hit);
 
@@ -112,14 +112,66 @@ TEST_CASE("ground: works the same hundreds of kilometres from the centre") {
 	unp::physics::PhysicsWorld world;
 	const auto ground = make_ground(world);
 	const double x = 412345.25, z = -398765.5;
-	const JPH::BodyID box = world.create_dynamic_box(JPH::RVec3(JPH::Real(x), JPH::Real(ground->height(x, z) + 3.0), JPH::Real(z)),
+	world.set_chart({ x + 500.0, z - 700.0 });
+	const auto place_of = [&](const JPH::BodyID &id) { return world.chart().place(unp::physics::to_planet(world.get_position(id))); };
+	const JPH::BodyID box = world.create_dynamic_box(unp::physics::to_jolt(world.chart().position({ x, ground->height(x, z) + 3.0, z })),
 			JPH::Vec3(0.5f, 0.5f, 0.5f));
 	for (int i = 0; i < 240; ++i) {
 		world.step(1.0f / 60.0f);
 	}
-	CHECK(double(world.get_position(box).GetX()) == doctest::Approx(x).epsilon(1e-6));
-	CHECK(double(world.get_position(box).GetY()) == doctest::Approx(ground->height(x, z) + 0.5).epsilon(0.04));
+	CHECK(place_of(box).x == doctest::Approx(x).epsilon(1e-6));
+	CHECK(place_of(box).altitude == doctest::Approx(ground->height(x, z) + 0.5).epsilon(0.04));
 	CHECK(world.ground()->tile_count() <= 4);
+}
+
+TEST_CASE("planet: things fall toward its centre, wherever they are and whatever the anchor") {
+	unp::physics::PhysicsWorld world;
+	const unp::Chart start{ 0.0, 0.0 };
+	// A quarter of the way round: straight down is sideways there.
+	const JPH::RVec3 side = unp::physics::to_jolt(start.position({ unp::kPlanetCircumference / 4, 1000.0, 0.0 }));
+	const JPH::BodyID far = world.create_dynamic_box(side, JPH::Vec3(0.5f, 0.5f, 0.5f));
+	for (int i = 0; i < 60; ++i) {
+		world.step(1.0f / 60.0f);
+	}
+	CHECK(start.place(unp::physics::to_planet(world.get_position(far))).altitude == doctest::Approx(995.0).epsilon(0.001));
+
+	// Walking for kilometres keeps the player upright on the ground; moving the anchor along
+	// changes nothing on the planet, and a stack survives it.
+	unp::physics::PhysicsWorld walk;
+	const auto ground = make_ground(walk);
+	const double h = ground->height(20, 0);
+	std::vector<JPH::BodyID> stack;
+	for (int i = 0; i < 4; ++i) {
+		stack.push_back(walk.create_dynamic_box(JPH::RVec3(20, JPH::Real(h + 0.6 + i), 0), JPH::Vec3(0.5f, 0.5f, 0.5f)));
+	}
+	unp::physics::CharacterController player(walk, JPH::RVec3(0, 4, 0));
+	for (int i = 0; i < 400; ++i) {
+		player.update(1.0f / 60.0f);
+		walk.step(1.0f / 60.0f);
+	}
+	const auto place_of = [&](JPH::RVec3 v) { return walk.chart().place(unp::physics::to_planet(v)); };
+	const unp::Place top = place_of(walk.get_position(stack.back()));
+	const unp::Place feet = place_of(player.get_feet_position());
+	for (const unp::Chart next : { unp::Chart{ 4096, 0 }, unp::Chart{ 4096, 8192 }, unp::Chart{ 0, 0 } }) {
+		player.change_chart(walk.chart(), next);
+		walk.set_chart(next);
+		for (int i = 0; i < 60; ++i) {
+			player.update(1.0f / 60.0f);
+			walk.step(1.0f / 60.0f);
+		}
+	}
+	const unp::Place top_after = place_of(walk.get_position(stack.back()));
+	CHECK(std::fabs(top_after.x - top.x) < 0.01);
+	CHECK(std::fabs(top_after.altitude - top.altitude) < 0.01);
+	CHECK(std::fabs(place_of(player.get_feet_position()).x - feet.x) < 0.01);
+	CHECK(player.is_on_ground());
+
+	// Having gone round the world, the same things are there again, turned half way.
+	const double side_m = 64000.0;
+	walk.set_chart({ side_m, 0 }, side_m);
+	const unp::Place again = place_of(walk.get_position(stack.back()));
+	CHECK(again.x == doctest::Approx(side_m - top.x).epsilon(1e-6));
+	CHECK(again.altitude == doctest::Approx(top.altitude).epsilon(0.01));
 }
 
 TEST_CASE("ground: whatever gets under it comes back up, smoothly") {

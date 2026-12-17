@@ -1,0 +1,28 @@
+shader_type spatial;
+render_mode shadows_disabled, ambient_light_disabled, specular_disabled;
+// The sea far from the camera: a plain surface in one colour, with the sky and the sun in it.
+// Nothing of what lies below shows, so it costs next to nothing.
+
+#include "res://assets/shaders/world_common.gdshaderinc"
+
+uniform float lod_range = 134.4;        // as in water.gdshader
+
+varying vec3 world_pos;
+
+void vertex() {
+	vec3 corner = MODEL_MATRIX[3].xyz;
+	float cell = MODEL_MATRIX[0].x;
+	vec2 flat_at = corner.xz + VERTEX.xz * cell;
+	float blend = clamp((detail_distance(flat_at) / (lod_range * cell) - 0.85) / 0.15, 0.0, 1.0);
+	flat_at -= fract(VERTEX.xz * 0.5) * 2.0 * cell * blend;
+	world_pos = bend(flat_at, 0.0);
+	VERTEX = (world_pos - corner) / cell;
+	NORMAL = vec3(0.0, 1.0, 0.0);
+}
+
+void fragment() {
+	ALBEDO = vec3(0.0);
+	SPECULAR = 0.0;
+	EMISSION = sea_light((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, up_at(world_pos));
+	FOG = world_haze_at(world_pos);
+}

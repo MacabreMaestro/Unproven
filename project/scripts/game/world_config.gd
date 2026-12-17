@@ -7,10 +7,10 @@ extends RefCounted
 ##   preset          game mode: "default" | "creative" | "missions" | "warfare"
 ##   cycle_minutes   one full day/night cycle in real minutes (half day, half night)
 ##   days_per_month  5..30; a year is always 12 months
-##   size_km         side of the square world, 200..1,000 km
+##   size_km         how far it is around the world, 200..40,000 km
 ##   linked          cycle length drives days per month and world size
-##   spawn_mode      "center" | "random" | "custom" (set in the map editor)
-##   spawn_km        [x, y] start point on the map (km from the centre), filled in on creation
+##   spawn_mode      "center" (mild climate) | "random" | "custom" (set in the map editor)
+##   spawn_km        [x, y] start point on the map (map kilometres, see UnpWorldMap), filled in on creation
 ##   and the map settings (MAP_DEFAULTS), used when the map is generated from its seed
 ##
 ## Linked values, on a log scale of the cycle length:
@@ -24,7 +24,11 @@ const MAX_DAYS_PER_MONTH := 30
 const MONTHS_PER_YEAR := 12
 const MIN_SIZE_KM := 200.0
 const DEFAULT_SIZE_KM := 400.0
-const MAX_SIZE_KM := 1000.0
+const MAX_LINKED_SIZE_KM := 1000.0   # larger worlds must be chosen on purpose
+const MAX_SIZE_KM := 40000.0         # as large as the Earth
+const FINE_MAP_ABOVE_KM := 4000.0    # maps of larger worlds have more pixels
+const MAX_CONTINENTS := 20
+const START_LATITUDE := 33.0   # degrees north: neither ice nor desert, most of the time
 const MAX_SEED_DIGITS := 15   # JSON numbers are exact up to 2^53, about 16 digits
 
 ## Settings of the generated map (see UnpWorldMap.generate). Size comes from size_km above.
@@ -114,7 +118,8 @@ static func preset_flag(config: Dictionary, flag: String) -> Variant:
 
 ## The config's map settings, as UnpWorldMap.generate() takes them.
 static func map_settings(config: Dictionary) -> Dictionary:
-	var out := {"size_km": float(config.size_km)}
+	var size_km := float(config.size_km)
+	var out := {"size_km": size_km, "resolution": 2048 if size_km > FINE_MAP_ABOVE_KM else 1024}
 	for key: String in MAP_DEFAULTS:
 		out[key] = config[key]
 	return out
@@ -159,7 +164,7 @@ static func linked_size_km(cycle_minutes: float) -> float:
 	var middle := cycle_fraction(DEFAULT_CYCLE_MINUTES)
 	if t <= middle:
 		return snap_size_km(MIN_SIZE_KM * pow(DEFAULT_SIZE_KM / MIN_SIZE_KM, t / middle))
-	return snap_size_km(DEFAULT_SIZE_KM * pow(MAX_SIZE_KM / DEFAULT_SIZE_KM, (t - middle) / (1.0 - middle)))
+	return snap_size_km(DEFAULT_SIZE_KM * pow(MAX_LINKED_SIZE_KM / DEFAULT_SIZE_KM, (t - middle) / (1.0 - middle)))
 
 
 static func days_per_year(config: Dictionary) -> int:
@@ -174,7 +179,8 @@ static func snap_cycle_minutes(minutes: float) -> float:
 
 
 static func snap_size_km(km: float) -> float:
-	return clampf(snappedf(km, 10.0), MIN_SIZE_KM, MAX_SIZE_KM)
+	var step := 10.0 if km < 1000.0 else (100.0 if km < 10000.0 else 500.0)
+	return clampf(snappedf(km, step), MIN_SIZE_KM, MAX_SIZE_KM)
 
 
 ## Fills in anything missing and clamps everything into range (for configs read from saves).
@@ -194,7 +200,7 @@ static func sanitize(config: Dictionary) -> Dictionary:
 	out.water_fraction = clampf(float(out.water_fraction), 0.4, 0.95)
 	out.arctic_fraction = clampf(float(out.arctic_fraction), 0.0, 1.0)
 	out.desert_fraction = clampf(float(out.desert_fraction), 0.0, 1.0 - out.arctic_fraction)
-	out.continents = clampi(int(out.continents), 0, 8)
+	out.continents = clampi(int(out.continents), 0, MAX_CONTINENTS)
 	out.islands = clampf(float(out.islands), 0.0, 3.0)
 	out.blank = bool(out.blank)
 	if not str(out.spawn_mode) in SPAWN_MODES:
@@ -203,6 +209,30 @@ static func sanitize(config: Dictionary) -> Dictionary:
 	if not (spawn is Array and spawn.size() == 2):
 		out.spawn_km = [0.0, 0.0]
 	return out
+
+
+## The usual start: a good spot as close as possible to a mild latitude in the north.
+static func default_start(map: UnpWorldMap) -> Vector2:
+	var latitude := deg_to_rad(START_LATITUDE)
+	var best := Vector2.ZERO
+	var off := INF
+	for i in 24:   # all the way around, the first green one near enough
+		var wanted := Vector3(cos(latitude), sin(latitude), 0.0).rotated(Vector3.UP, TAU * i / 24.0)
+		var found := map.find_spawn(map.position_of(wanted))
+		var angle := map.direction_at(found).angle_to(wanted)
+		if map.get_biome_name(found) != "Grassland":
+			angle += PI
+		if angle < off - 0.02:
+			off = angle
+			best = found
+		if off < 0.05:
+			break
+	return best
+
+
+## A start point as it is stored in spawn_km: whole metres, which survive being written as text.
+static func start_to_array(km: Vector2) -> Array:
+	return [snappedf(km.x, 0.001), snappedf(km.y, 0.001)]
 
 
 ## A new 10-digit seed.
@@ -250,9 +280,16 @@ static func format_km(km: float) -> String:
 	return group_digits(roundi(km)) + " km"
 
 
-## "400 km × 400 km"
-static func format_area(size_km: float) -> String:
-	return "%s × %s" % [format_km(size_km), format_km(size_km)]
+## "400 km around"
+static func format_size(size_km: float) -> String:
+	return "%s around" % format_km(size_km)
+
+
+## "40° N, 12° W"
+static func format_place(direction: Vector3) -> String:
+	var latitude := rad_to_deg(asin(clampf(direction.y, -1.0, 1.0)))
+	var longitude := rad_to_deg(atan2(-direction.z, direction.x))
+	return "%d° %s, %d° %s" % [absi(roundi(latitude)), "N" if latitude >= 0.0 else "S", absi(roundi(longitude)), "E" if longitude >= 0.0 else "W"]
 
 
 static func group_digits(value: int) -> String:

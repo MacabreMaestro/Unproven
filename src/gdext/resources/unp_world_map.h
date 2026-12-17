@@ -7,6 +7,7 @@
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/vector2.hpp>
+#include <godot_cpp/variant/vector3.hpp>
 
 #include "core/worldgen/map_painter.h"
 #include "core/worldgen/world_map.h"
@@ -47,7 +48,12 @@ public:
 	void set_size_km(float size_km) { m_map.set_size_km(size_km); }
 	int get_resolution() const { return m_map.resolution(); }
 
-	// Map kilometres: origin at the map centre, +x east, +y south.
+	// Side of the map square, in metres (size_km is how far it is around the world).
+	double get_side_m() const { return m_map.side(); }
+	// The size a square map of this side has. For saves from before the world was round.
+	static float size_for_side(double side_m) { return float(unp::worldgen::circumference_km(side_m)); }
+
+	// Map kilometres: origin at the north pole, see core/worldgen/net.h.
 	float get_elevation_m(const Vector2 &position_km) const;
 	bool is_land(const Vector2 &position_km) const;
 	// "Ocean", "Arctic", "Desert" or "Grassland".
@@ -55,17 +61,27 @@ public:
 	// Nearest good starting point (land, gentle, off the shore). Returns `near_km` if no land.
 	Vector2 find_spawn(const Vector2 &near_km) const;
 	Vector2 random_spawn(int64_t seed) const;
-	// Map pixel (fractional) for map kilometres, e.g. to draw a marker on the map image.
-	Vector2 km_to_pixel(const Vector2 &position_km) const;
+	// Places on the sphere are unit vectors: +y north pole, +x where longitude 0 crosses the
+	// equator, +z 90 degrees west of it. (See also unp::worldgen::latitude_of.)
+	Vector3 direction_at(const Vector2 &position_km) const;
+	Vector2 position_of(const Vector3 &direction) const;
+	// Unit vector toward map +x there. With direction_at() it says how the map lies on the sphere.
+	Vector3 right_at(const Vector2 &position_km) const;
 
 	// continents, islands, land_fraction (of the map), arctic_fraction, desert_fraction (of land)
 	Dictionary get_stats() const;
-	// The map picture, RGBA8, resolution x resolution.
-	Ref<Image> to_image() const;
+	// The map picture as a world map, `width` x `width` / 2: longitude -180..180 degrees across,
+	// north on top.
+	Ref<Image> to_image(int width) const;
+	// The ground seen from high up, as the square map itself; alpha = land.
+	Ref<Image> to_ground_image() const;
+	// The same, unrolled like to_image().
+	Ref<Image> to_unrolled_ground_image(int width) const;
 
-	// Painting (see core/worldgen/map_painter.h). Positions and radius in map pixels.
+	// Painting (see core/worldgen/map_painter.h). `at` is a direction (see above), the radius
+	// in radians.
 	void begin_stroke(Brush brush);
-	void paint(const Vector2 &pixel, float radius, float strength);
+	void paint(const Vector3 &at, float radius, float strength);
 	void refresh_stroke(); // show the stroke so far
 	bool end_stroke();     // false if it changed nothing
 	bool undo() { return m_painter.undo(m_map); }

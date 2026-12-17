@@ -5,11 +5,13 @@
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
+#include "core/physics/frame.h"
 #include "core/physics/ground_collision.h"
 #include "core/physics/layers.h"
 
 #include <cstddef>
 #include <memory>
+#include <vector>
 
 namespace unp::physics {
 
@@ -38,6 +40,10 @@ struct WorldSettings {
 };
 
 // One simulation world. Owns its Jolt PhysicsSystem, job system and temp allocator.
+//
+// Everything is pulled toward the centre of the planet. Jolt's coordinates are positions in
+// chart(), so shapes are only exact around its anchor (micrometres within 10 km): move the anchor
+// along with the players. In multiplayer, groups of players far apart each get a world.
 // Later: structures, constraints, contact listeners and queries hang off this.
 class PhysicsWorld {
 public:
@@ -54,6 +60,11 @@ public:
 	// The world's ground and, optionally, a sea at height 0 that things float and swim in.
 	// Collision with the ground only exists around moving things (see GroundCollision).
 	void set_ground(std::shared_ptr<const GroundSource> ground, bool sea);
+	// Which part of the planet this world is around.
+	const Chart &chart() const { return m_chart; }
+	// Moves the anchor; everything stays where it is on the planet. Bodies are in the copy of
+	// the map nearest to it: with a `side` (metres), one that has come round again is moved over.
+	void set_chart(const Chart &chart, double side = 0.0);
 	GroundCollision *ground() { return m_ground.get(); }
 	bool has_sea() const { return m_sea; }
 	// How far from something moving at `speed` (m/s) the ground must be solid.
@@ -86,16 +97,24 @@ public:
 	JPH::uint get_body_count() const;
 	JPH::uint get_active_body_count() const;
 
+	// The dynamic bodies that moved in the last step.
+	struct Moving {
+		JPH::RVec3 position;
+		float radius;
+	};
+	std::vector<Moving> moving() const;
+
 	// Wall-clock duration of the last step() in milliseconds (for profiling HUDs/benchmarks).
 	double get_last_step_ms() const { return m_last_step_ms; }
 
 	JPH::PhysicsSystem &system() { return *m_system; }
 	const JPH::PhysicsSystem &system() const { return *m_system; }
 	JPH::TempAllocator &temp_allocator() { return *m_temp; }
-	JPH::Vec3 gravity() const { return m_system->GetGravity(); }
 
 private:
-	// Around each step: solid ground under every moving body, buoyancy, and nothing below ground.
+	// Wind only reaches this far from the anchor; further away nothing is watched or simulated.
+	static constexpr double kWindReach = 20000.0;
+	// Around each step: the planet's pull, solid ground under every moving body, buoyancy, and nothing below ground.
 	void prepare_bodies(float dt);
 	void raise_buried();
 
@@ -109,6 +128,7 @@ private:
 	std::unique_ptr<JPH::JobSystemThreadPool> m_jobs;
 	std::unique_ptr<JPH::PhysicsSystem> m_system;
 	std::unique_ptr<GroundCollision> m_ground;
+	Chart m_chart;
 	bool m_sea = false;
 	JPH::BodyIDVector m_active; // reused every step
 };

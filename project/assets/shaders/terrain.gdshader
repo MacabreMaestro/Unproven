@@ -22,20 +22,20 @@ uniform vec3 desert_rock_color : source_color = vec3(0.55, 0.36, 0.24);
 uniform sampler2D detail_noise : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float wetness : hint_range(0.0, 1.0) = 0.0;   // darker and glossier while it rains
 
-varying vec3 world_pos;     // bent
-varying float real_height;  // before bending
+varying vec3 world_pos;     // bent around the planet
+varying vec2 flat_at;       // the same place on the flat plane
+varying float real_height;  // above the sea
 varying vec4 materials;
 
 void vertex() {
-	vec3 position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec2 to = position.xz - world_view.xz;
-	float flat_distance = length(to);
+	vec3 corner = MODEL_MATRIX[3].xyz;   // tiles are only moved, never turned
+	flat_at = corner.xz + VERTEX.xz;
 	float range = lod_range * CUSTOM0.y;
-	float blend = clamp((length(vec2(flat_distance, world_view.w)) / range - 0.85) / 0.15, 0.0, 1.0);
+	float blend = clamp((detail_distance(flat_at) / range - 0.85) / 0.15, 0.0, 1.0);
 	real_height = mix(VERTEX.y, CUSTOM0.x, blend);
-	VERTEX.y = real_height - curvature_drop(flat_distance);
+	world_pos = bend(flat_at, real_height);
+	VERTEX = world_pos - corner;
 	NORMAL = vec3(0.0, 1.0, 0.0);
-	world_pos = vec3(position.x, VERTEX.y, position.z);
 	materials = CUSTOM1;
 }
 
@@ -44,14 +44,19 @@ void fragment() {
 	facet = dot(facet, VIEW) < 0.0 ? -facet : facet;
 	vec3 world_facet = (INV_VIEW_MATRIX * vec4(facet, 0.0)).xyz;
 	// Gentle ground gets a little more relief than it has, so its triangles read as such.
-	float exaggerate = mix(1.9, 1.0, smoothstep(0.02, 0.25, length(world_facet.xz)));
-	NORMAL = normalize((VIEW_MATRIX * vec4(world_facet.x * exaggerate, world_facet.y, world_facet.z * exaggerate, 0.0)).xyz);
-	float up = clamp(world_facet.y, 0.0, 1.0);
+	vec3 upright = up_at(world_pos);
+	float up = clamp(dot(world_facet, upright), 0.0, 1.0);
+	vec3 aside = world_facet - upright * up;
+	float exaggerate = mix(1.9, 1.0, smoothstep(0.02, 0.25, length(aside)));
+	NORMAL = normalize((VIEW_MATRIX * vec4(upright * up + aside * exaggerate, 0.0)).xyz);
 
-	float region = texture(detail_noise, world_pos.xz * (1.0 / 4096.0)).r;
-	float large = texture(detail_noise, world_pos.xz * (1.0 / 64.0)).r;
-	float fine = mix(texture(detail_noise, world_pos.xz * (13.0 / 64.0)).r, texture(detail_noise, world_pos.xz * (88.0 / 64.0)).r, 0.45);
-	float broad = mix(region, large, 0.4);
+	// Each pattern fades before it is seen to repeat.
+	float away = length(VERTEX);
+	float region = mix(texture(detail_noise, flat_at * (1.0 / 4096.0)).r, 0.5, smoothstep(15000.0, 60000.0, away));
+	float field = mix(texture(detail_noise, flat_at.yx * (5.0 / 4096.0)).r, region, smoothstep(2000.0, 9000.0, away));
+	float large = mix(texture(detail_noise, flat_at * (1.0 / 64.0)).r, 0.5, smoothstep(150.0, 900.0, away));
+	float fine = mix(texture(detail_noise, flat_at * (13.0 / 64.0)).r, texture(detail_noise, flat_at * (88.0 / 64.0)).r, 0.45);
+	float broad = mix(mix(region, field, 0.5), large, 0.3);
 
 	float desert = materials.g;
 	float arctic = materials.b;

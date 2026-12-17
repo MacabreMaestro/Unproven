@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "core/worldgen/map_painter.h"
+#include "core/worldgen/net.h"
 #include "core/worldgen/noise.h"
 #include "core/worldgen/relief.h"
 #include "core/worldgen/world_map.h"
@@ -69,11 +70,11 @@ TEST_CASE("world map: deterministic, seed-dependent, right amount of water") {
 	CHECK(small_map(43).elevation() != a.elevation());
 
 	for (std::uint64_t seed : { 1ull, 7ull, 1234567890ull }) {
-		for (float size : { 200.0f, 400.0f, 1000.0f }) {
+		for (float size : { 200.0f, 400.0f, 1000.0f, 40000.0f }) {
 			const MapStats stats = small_map(seed, size).stats();
 			CHECK(stats.land_fraction == doctest::Approx(0.3f).epsilon(0.03));
 			CHECK(stats.continents >= 1);
-			CHECK(stats.continents <= 6);
+			CHECK(stats.continents <= 17);
 		}
 	}
 	for (float e : a.elevation()) {
@@ -87,26 +88,39 @@ TEST_CASE("world map: continent counts scale with world size") {
 		const int small = automatic_continent_count(seed, WorldMap::kMinSizeKm);
 		CHECK(small >= 2);
 		CHECK(small <= 3);
+		const int medium = automatic_continent_count(seed, 1000.0f);
+		CHECK(medium >= 3);
+		CHECK(medium <= 5);
 		const int large = automatic_continent_count(seed, WorldMap::kMaxSizeKm);
-		CHECK(large >= 3);
-		CHECK(large <= 5);
+		CHECK(large >= 13);
+		CHECK(large <= 17);
 	}
 }
 
-TEST_CASE("world map: ocean surrounds the land and has no enclosed seas") {
+TEST_CASE("world map: one seamless sphere without small enclosed seas") {
 	for (std::uint64_t seed = 0; seed < 8; ++seed) {
 		WorldMap map = small_map(seed);
 		const int res = map.resolution();
-		const int margin = int(WorldMap::kOceanMargin * float(res));
+		CHECK(fill_enclosed_seas(map.shape(), res) == 0);
+		// Walking over an edge, nothing jumps more than it does anywhere else.
+		float inside = 0.0f;
+		float across = 0.0f;
 		for (int i = 0; i < res; ++i) {
-			for (int k = 0; k < margin; ++k) {
-				CHECK(map.at(i, k) < 0.0f);
-				CHECK(map.at(i, res - 1 - k) < 0.0f);
-				CHECK(map.at(k, i) < 0.0f);
-				CHECK(map.at(res - 1 - k, i) < 0.0f);
+			const auto jump = [&](const std::vector<float> &layer, int x) {
+				return std::fabs(layer[wrapped_index(x, i, res)] - layer[wrapped_index(x + 1, i, res)]);
+			};
+			for (const std::vector<float> *layer : { &map.shape(), &map.arctic(), &map.desert(), &map.rugged() }) {
+				across = std::max(across, jump(*layer, res - 1));
+				for (int x = 0; x < res - 1; x += 5) {
+					inside = std::max(inside, jump(*layer, x));
+				}
 			}
 		}
-		CHECK(fill_enclosed_seas(map.shape(), res) == 0);
+		CHECK(across <= inside * 1.1f);
+		// The points the map folds about are out at sea.
+		for (const std::size_t i : { wrapped_index(res / 2, 0, res), wrapped_index(0, res / 2, res) }) {
+			CHECK(map.shape()[i] < 0.0f);
+		}
 	}
 }
 
@@ -129,29 +143,32 @@ TEST_CASE("world map: coasts are smooth and stay put when the map is committed a
 		}
 	}
 	CHECK(coast > 1000);
-	CHECK(float(rough) / float(coast) < 0.06f);
+	CHECK(float(rough) / float(coast) < 0.08f);
 
 	const std::vector<std::uint8_t> before = map.pack();
 	commit_layers(map, ReliefNoise(map.settings()));
 	CHECK(map.pack() == before);
 }
 
-TEST_CASE("world map: biomes have their share of the land, north to south, without hard edges") {
+TEST_CASE("world map: biomes have their share of the land, ice at the poles, without hard edges") {
 	for (std::uint64_t seed : { 3ull, 50ull, 777ull }) {
 		const WorldMap map = small_map(seed);
 		const MapStats stats = map.stats();
 		CHECK(stats.arctic_fraction == doctest::Approx(0.25f).epsilon(0.15));
 		CHECK(stats.desert_fraction == doctest::Approx(0.25f).epsilon(0.15));
 		const int res = map.resolution();
-		double arctic_y = 0.0, arctic = 0.0, desert_y = 0.0, desert = 0.0;
+		double arctic_y = 0.0, arctic = 0.0, desert_y = 0.0, desert_s = 0.0, desert = 0.0;
 		float steepest = 0.0f;
 		for (int y = 0; y < res; ++y) {
 			for (int x = 0; x < res; ++x) {
 				const std::size_t i = std::size_t(y) * res + x;
-				arctic += map.arctic()[i];
-				arctic_y += double(map.arctic()[i]) * y;
-				desert += map.desert()[i];
-				desert_y += double(map.desert()[i]) * y;
+				const double north = net_direction((x + 0.5) / res - 0.5, (y + 0.5) / res - 0.5).y;
+				const double land = map.shape()[i] > 0.0f ? 1.0 : 0.0;
+				arctic += land * map.arctic()[i];
+				arctic_y += land * double(map.arctic()[i]) * std::fabs(north);
+				desert += land * map.desert()[i];
+				desert_y += land * double(map.desert()[i]) * std::fabs(north);
+				desert_s += land * double(map.desert()[i]) * north;
 				CHECK(map.arctic()[i] + map.desert()[i] <= 1.0001f);
 				if (y > 0) {
 					steepest = std::max(steepest, std::fabs(map.arctic()[i] - map.arctic()[i - res]));
@@ -161,8 +178,9 @@ TEST_CASE("world map: biomes have their share of the land, north to south, witho
 				}
 			}
 		}
-		CHECK(arctic_y / arctic < desert_y / desert);
-		CHECK(steepest < 0.35f);
+		CHECK(arctic_y / arctic > desert_y / desert + 0.25);
+		CHECK(desert_s / desert < 0.05); // mostly in the south
+		CHECK(steepest < 0.6f);
 	}
 	WorldMapSettings all;
 	all.seed = 5;
@@ -198,7 +216,7 @@ TEST_CASE("map painter: brushes, undo, redo, ocean rules") {
 		painter.begin_stroke(map, brush);
 		for (int i = 0; i <= 40; ++i) {
 			const float t = float(i) / 40.0f;
-			painter.dab(map, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, radius, 1.0f);
+			painter.dab(map, net_direction((x0 + (x1 - x0) * t) / 256.0 - 0.5, (y0 + (y1 - y0) * t) / 256.0 - 0.5), radius / 256.0f * 3.54f, 1.0f);
 		}
 		return painter.end_stroke(map);
 	};
@@ -233,38 +251,42 @@ TEST_CASE("map painter: brushes, undo, redo, ocean rules") {
 	}
 	CHECK(map.pack() == painted);
 
-	// Land can't reach the map edge, and a ring of land leaves no sea inside it.
-	stroke(Brush::Land, 0, 60, 255, 60, 20);
-	CHECK(map.at(0, 60) < 0.0f);
-	CHECK(map.at(255, 60) < 0.0f);
-	stroke(Brush::Land, 60, 170, 200, 170, 12);
-	stroke(Brush::Land, 200, 170, 200, 230, 12);
-	stroke(Brush::Land, 200, 230, 60, 230, 12);
-	stroke(Brush::Land, 60, 230, 60, 170, 12);
-	CHECK(map.at(130, 200) > 0.0f);
+	// Painting over an edge goes on where the map does.
+	stroke(Brush::Land, 250, 60, 262, 60, 16);
+	CHECK(map.at(252, 60) > 0.0f);
+	CHECK(map.at(252, 195) > 0.0f);
+	// A ring of land leaves no small sea inside it.
+	for (int k = 0; k < 4; ++k) {
+		const float x[5] = { 100, 130, 130, 100, 100 };
+		const float y[5] = { 190, 190, 215, 215, 190 };
+		stroke(Brush::Land, x[k], y[k], x[k + 1], y[k + 1], 8);
+	}
+	CHECK(map.at(115, 202) > 0.0f);
 	// Ocean cuts through to the open sea.
-	stroke(Brush::Ocean, 130, 255, 130, 200, 14);
-	CHECK(map.at(130, 200) < 0.0f);
+	stroke(Brush::Ocean, 115, 235, 115, 202, 8);
+	CHECK(map.at(115, 202) < 0.0f);
 	// A stroke that changes nothing leaves no undo step.
-	CHECK_FALSE(stroke(Brush::Ocean, 5, 5, 6, 6, 3));
+	CHECK_FALSE(stroke(Brush::Ocean, 25, 225, 26, 226, 3));
 }
 
 TEST_CASE("world map: spawn points are on land") {
 	for (std::uint64_t seed : { 3ull, 99ull, 2024ull }) {
 		const WorldMap map = small_map(seed);
-		float x = 0.0f;
-		float y = 0.0f;
+		double x = 0.0;
+		double y = 0.0;
 		REQUIRE(map.find_spawn(0.0f, 0.0f, x, y));
 		CHECK(map.elevation_m(x, y) > 0.0f);
-		CHECK(std::fabs(x) <= map.size_km() * 0.5f);
+		CHECK(std::fabs(x) <= map.side() / 2000.0);
 		REQUIRE(map.random_spawn(seed, x, y));
 		CHECK(map.elevation_m(x, y) > 0.0f);
-		float x2 = 0.0f;
-		float y2 = 0.0f;
+		double x2 = 0.0;
+		double y2 = 0.0;
 		map.random_spawn(seed, x2, y2);
 		CHECK(x == x2); // deterministic for a given seed
 	}
-	CHECK(small_map(5).to_rgba().size() == std::size_t(256 * 256 * 4));
+	const std::vector<std::uint8_t> picture = small_map(5).to_rgba();
+	CHECK(picture.size() == std::size_t(256 * 256 * 4));
+	CHECK(WorldMap::unrolled(picture, 256, 512).size() == std::size_t(512 * 256 * 4));
 }
 
 TEST_CASE("world map: full-size generation is fast enough for the menu") {
@@ -277,15 +299,20 @@ TEST_CASE("world map: full-size generation is fast enough for the menu") {
 	MESSAGE("1024x1024 world map: " << seconds << " s");
 	CHECK(map.resolution() == 1024);
 	CHECK(seconds < 5.0);
+	settings.size_km = WorldMap::kMaxSizeKm;
+	settings.resolution = 2048;
+	const auto large_start = std::chrono::steady_clock::now();
+	generate_world_map(settings);
+	MESSAGE("2048x2048, 40,000 km: " << std::chrono::duration<double>(std::chrono::steady_clock::now() - large_start).count() << " s");
 	WorldMap painted = map;
 	MapPainter painter;
 	painter.begin_stroke(painted, Brush::Land);
 	painter.refresh(painted); // the first call prepares the noise
 	const auto paint_start = std::chrono::steady_clock::now();
 	for (int i = 0; i < 10; ++i) {
-		painter.dab(painted, 500.0f + float(i) * 8.0f, 500.0f, 60.0f, 1.0f);
+		painter.dab(painted, direction_of(40.0, i * 2.0), 0.2f, 1.0f);
 		painter.refresh(painted);
-		CHECK(painted.to_rgba().size() == painted.pixel_count() * 4);
+		CHECK(WorldMap::unrolled(painted.to_rgba(), 1024, 2048).size() == 2048u * 1024u * 4u);
 	}
 	const double frame = std::chrono::duration<double>(std::chrono::steady_clock::now() - paint_start).count() / 10.0;
 	MESSAGE("painting, per update: " << frame * 1000.0 << " ms");

@@ -4,8 +4,11 @@
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_int64_array.hpp>
+#include <godot_cpp/variant/packed_vector4_array.hpp>
 
 #include <godot_cpp/variant/dictionary.hpp>
+
+#include "core/common/planet.h"
 
 #include <memory>
 #include <vector>
@@ -25,11 +28,17 @@ class UnpWorldSurface;
 
 // Scene node that owns one C++ Jolt world and steps it on Godot's physics tick.
 //
-// Two kinds of position. The simulation works in world metres (64-bit, from the centre of the
-// map), so everything is exact anywhere on a 1,000 km world and the same for every player.
-// Godot draws with 32-bit numbers, which are only exact near zero, so the scene is the world seen
-// from a movable origin: scene position = world position - origin. Every method here takes and
-// returns scene positions. Use to_world() / from_world() for anything stored or sent.
+// Two kinds of position (see core/common/planet.h):
+//  - places: metres along the ground from the centre of the map, plus the altitude above the sea.
+//    64-bit, exact everywhere, the same for every player. Use them for anything stored or sent.
+//  - scene positions: ordinary 3D positions around an origin, a place near the camera. The ground
+//    curves away from it, and "up" is straight away from the planet's centre: +y at the origin,
+//    tilted elsewhere (1 degree per 111 km). Godot's 32-bit numbers are only exact near zero, so
+//    the origin follows the camera (WorldView).
+// All methods take and return scene positions unless they say otherwise.
+//
+// The simulation has an origin of its own that follows the first character, so wherever the
+// camera goes, physics stays exact around the players. Bodies far away from it are asleep.
 class UnpPhysicsWorld : public Node3D {
 	GDCLASS(UnpPhysicsWorld, Node3D)
 
@@ -55,15 +64,28 @@ public:
 	// --- Ground and origin ---
 	// The world's ground; with `sea`, water at height 0. Collision exists only around things.
 	void set_ground(const Ref<UnpWorldSurface> &surface, bool sea);
-	// Height of the ground below or above a scene position.
+	// Altitude of the ground below or above a position.
 	double get_ground_height(const Vector3 &position) const;
-	// Whole metres. Moves the scene, not the world: nodes placed by hand must be shifted along.
-	void set_origin(int64_t x, int64_t z);
-	int64_t get_origin_x() const { return m_origin_x; }
-	int64_t get_origin_z() const { return m_origin_z; }
-	// [x, y, z] in world metres.
+	// Moves the scene's origin (whole metres, a place). Nothing moves in the world; what has a
+	// position in the scene must be moved along by the returned transform, which is exact around
+	// `around` (a scene position) and good to a millimetre for kilometres.
+	Transform3D set_origin(int64_t x, int64_t z, const Vector3 &around);
+	int64_t get_origin_x() const { return int64_t(m_scene.x); }
+	int64_t get_origin_z() const { return int64_t(m_scene.z); }
+	double get_altitude(const Vector3 &position) const;
+	double get_height_above_ground(const Vector3 &position) const;
+	// The position `height` above the ground (below or above the given one).
+	Vector3 put_on_ground(const Vector3 &position, double height) const;
+	// Moves over the ground: x and z along it, y up. Far from the ground you circle the planet.
+	Vector3 move_over_ground(const Vector3 &position, const Vector3 &movement) const;
+	// +y = up there. Turns directions meant for the origin into those at another position.
+	Basis get_upright(const Vector3 &position) const;
+	// A position as [x, altitude, z], a place, and back.
 	PackedFloat64Array to_world(const Vector3 &position) const;
-	Vector3 from_world(double x, double y, double z) const;
+	Vector3 from_world(double x, double altitude, double z) const;
+	// A rotation relative to the ground there, to store with a place, and back.
+	Quaternion to_world_rotation(const Vector3 &position, const Quaternion &rotation) const;
+	Quaternion from_world_rotation(const Vector3 &position, const Quaternion &rotation) const;
 
 	// --- Queries ---
 	// { hit: bool, body_id: int, position: Vector3, normal: Vector3, distance: float }
@@ -84,10 +106,13 @@ public:
 
 	// --- Rendering sync: writes every body's transform into a MultiMesh buffer in one call.
 	// The MultiMesh must use TRANSFORM_3D; its instance_count grows as needed. With
-	// max_distance > 0, bodies further than that from `camera` are left out and the rest sink
-	// with the curvature of the world, like the ground does.
+	// max_distance > 0, bodies further than that from `camera` are left out.
 	void sync_multimesh(const Ref<MultiMesh> &multimesh, const PackedInt64Array &body_ids, const Vector3 &camera,
 			float max_distance) const;
+
+	// Things on the move near a position, nearest first, as (x, y, z, radius): characters and
+	// bodies. For what they push aside, like grass.
+	PackedVector4Array get_moving(const Vector3 &around, double distance, int most) const;
 
 	// --- Stats ---
 	int get_body_count() const;
@@ -109,8 +134,10 @@ private:
 	// Declared after m_world so they are destroyed first (they reference it).
 	std::vector<std::unique_ptr<unp::physics::CharacterController>> m_characters;
 	std::shared_ptr<const unp::GroundSource> m_ground;
-	int64_t m_origin_x = 0;
-	int64_t m_origin_z = 0;
+	bool same_origin() const;
+	void follow_characters();
+	unp::Chart m_scene;
+	double m_map_side = 0.0;
 	bool m_simulating = true;
 };
 

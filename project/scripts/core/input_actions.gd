@@ -67,7 +67,7 @@ const GROUPS := {
 	}},
 	"map_editor": {"title": "Map editor", "actions": {
 		&"map_paint": ["Paint / set starting location", "mouse:1"],
-		&"map_pan": ["Move the map (hold)", "mouse:2", "mouse:3"],
+		&"map_pan": ["Turn / move the map (hold)", "mouse:2", "mouse:3"],
 		&"map_zoom_in": ["Zoom in", "mouse:4"],
 		&"map_zoom_out": ["Zoom out", "mouse:5"],
 		&"brush_smaller": ["Smaller brush", "key:BracketLeft"],

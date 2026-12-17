@@ -174,7 +174,7 @@ func strike() -> void:
 	var target_position: Vector3
 	var block := blocks.highest_block() if blocks else -1
 	var block_pos := blocks.get_transform_of(block).origin if block >= 0 else Vector3.ZERO
-	if block >= 0 and block_pos.y > physics_world.get_ground_height(block_pos) + 3.0 and _rng.randf() < 0.65:
+	if block >= 0 and physics_world.get_height_above_ground(block_pos) > 3.0 and _rng.randf() < 0.65:
 		target_position = block_pos
 		var type := BlockCatalog.get_type(blocks.type_index_of(block))
 		var mass := float(type.density) * pow(BlockCatalog.SIZE, 3.0)
@@ -184,8 +184,9 @@ func strike() -> void:
 		var center := player.feet_position() if player else Vector3.ZERO
 		var angle := _rng.randf() * TAU
 		var distance := _rng.randf_range(25.0, 70.0)
-		target_position = center + Vector3(cos(angle), 0, sin(angle)) * distance
-		target_position.y = maxf(0.0, physics_world.get_ground_height(target_position))
+		target_position = physics_world.move_over_ground(center, Vector3(cos(angle), 0, sin(angle)) * distance)
+		var world := physics_world.to_world(target_position)
+		target_position = physics_world.from_world(world[0], maxf(0.0, physics_world.get_ground_height(target_position)), world[2])
 	if lighting:
 		lighting.flash(1.3)
 	lightning_strike.emit(target_position)

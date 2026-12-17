@@ -10,6 +10,7 @@
 #include <Jolt/Physics/Body/BodyID.h>
 
 #include "core/common/ground_source.h"
+#include "core/common/planet.h"
 
 #include <cstddef>
 #include <memory>
@@ -32,7 +33,9 @@ public:
 	GroundCollision &operator=(const GroundCollision &) = delete;
 
 	const GroundSource &ground() const { return *m_ground; }
-	// Makes sure the square x, z +- radius is solid. Cheap if it already is.
+	// Drops all tiles; new ones are placed for this chart.
+	void set_chart(const Chart &chart);
+	// Makes sure the square x, z +- radius (places, see planet.h) is solid. Cheap if it already is.
 	void require(double x, double z, double radius);
 	// Call once per step: drops tiles that haven't been required for a few seconds.
 	void advance(float dt);
@@ -43,10 +46,12 @@ private:
 		JPH::BodyID body;
 		double last_required = 0.0;
 	};
+	void remove(const Tile &tile);
 	JPH::BodyID make_tile(std::int64_t x, std::int64_t z);
 
 	JPH::PhysicsSystem &m_system;
 	std::shared_ptr<const GroundSource> m_ground;
+	Chart m_chart;
 	std::unordered_map<std::uint64_t, Tile> m_tiles;
 	std::vector<float> m_heights;
 	double m_time = 0.0;
