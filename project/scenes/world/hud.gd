@@ -202,7 +202,7 @@ func _refresh_hint() -> void:
 		"%s: Place  ·  %s: Remove  (hold to repeat)" % [key.call(&"build_place"), key.call(&"build_remove")],
 		"%s: Undo  ·  %s: Redo  ·  %s: Rotate  ·  %s: Build mode" % [key.call(&"undo"), key.call(&"redo"), key.call(&"build_rotate"), key.call(&"build_toggle_mode")],
 		"%s - %s: Choose block  ·  %s: Pick the block you look at" % [key.call(&"hotbar_1"), key.call(&"hotbar_4"), key.call(&"build_pick")],
-		"%s: Photo mode  ·  %s: Save  ·  Esc / %s: Pause" % [key.call(&"photo_mode"), key.call(&"quick_save"), key.call(&"pause")],
+		"%s: Photo mode  ·  %s: Save  ·  Esc: Pause" % [key.call(&"photo_mode"), key.call(&"quick_save")],
 		"%s: Show or hide this help" % key.call(&"toggle_controls_hint"),
 	])
 

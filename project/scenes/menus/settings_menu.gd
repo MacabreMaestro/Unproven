@@ -140,6 +140,11 @@ func _build_graphics(page: VBoxContainer) -> void:
 	_add_slider(page, "Object distance", "graphics", "object_distance",
 		"How far you see small things: Grass, stones and shrubs, and later doors and people. Zooming in shows them further away.",
 		100.0, 2000.0, 50.0, func(v: float) -> String: return "%d m" % roundi(v))
+	var heights: Array = []
+	heights.assign(Settings.PHOTO_HEIGHTS)
+	_add_choice(page, "Photo resolution", "graphics", "photo_height", heights,
+		heights.map(func(h: int) -> String: return "Same as the screen" if h == 0 else {1080: "Full HD (1080)", 1440: "QHD (1440)", 2160: "4K (2160)", 4320: "8K (4320)"}[h]),
+		"Height in pixels of the pictures you take in photo mode; they keep the shape of your screen. Larger ones are drawn again for the picture, so the game pauses briefly while it is taken. 8K needs a lot of graphics memory.")
 	var tiers: Array = []
 	tiers.assign(Settings.QUALITY_TIERS)
 	_add_choice(page, "Graphics quality", "graphics", "quality", tiers,

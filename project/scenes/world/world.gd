@@ -72,6 +72,8 @@ func _ready() -> void:
 	else:
 		restore(state)
 	lighting.set_time_of_day(time_of_day)
+	photo_mode.set_options({} if slot.is_empty() else SaveSystem.read_photo_options(slot))
+	photo_mode.settings_changed.connect(func() -> void: SaveSystem.write_photo_options(slot, photo_mode.get_options()))
 
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
@@ -233,6 +235,7 @@ func save_game(message := "Game saved") -> bool:
 		hud.show_toast("Save failed (%s)" % error_string(err))
 		push_error("Saving world '%s' failed: %s" % [slot, error_string(err)])
 		return false
+	SaveSystem.write_photo_options(slot, photo_mode.get_options())
 	hud.show_toast(message)
 	return true
 
@@ -443,12 +446,12 @@ func _run_smoke_test() -> void:
 	player.spawn(start_position())
 	await _physics_frames(3)
 
-	# Photo mode: flies off without the character, changes only the look, and puts it all back.
+	# Photo mode: flies off without the character, changes only the look, puts it all back, and
+	# remembers the panel.
 	var clock := time_of_day
 	photo_mode.enter()
+	photo_mode.set_options({"follow_time": false, "time": 0.0, "weather": "Storm", "panel": false, "follow": false})
 	photo_mode.fly(Vector3(500, 200, -300))
-	photo_mode.set_weather(5)
-	photo_mode.time_override = 0.0
 	await _physics_frames(3)
 	if get_viewport().get_camera_3d() != photo_mode.camera or hud.visible \
 			or photo_mode.camera.global_position.distance_to(player.feet_position()) < 400.0 or lighting.time_of_day > 0.01:
@@ -458,6 +461,18 @@ func _run_smoke_test() -> void:
 	if get_viewport().get_camera_3d() != player.camera or not hud.visible or not player.active \
 			or absf(lighting.time_of_day - clock) > 0.05 or storm.look() != storm.level:
 		failures.append("leaving photo mode didn't restore everything")
+	photo_mode.enter()
+	await _physics_frames(2)
+	var kept := photo_mode.get_options()
+	if lighting.time_of_day > 0.01 or storm.look() != 1.0 or kept.panel or kept.follow or kept.weather != "Storm":
+		failures.append("photo mode forgot its panel (%s)" % kept)
+	photo_mode.set_options({})
+	photo_mode.fly(Vector3(30, 20, 0))
+	photo_mode.bring_character()
+	await _physics_frames(3)
+	if player.feet_position().distance_to(photo_mode.camera.global_position) > 4.0:
+		failures.append("photo mode didn't bring the character to the camera")
+	photo_mode.leave()
 
 	# 7. Pause → Settings overlay → back to the pause menu → resume.
 	Game.toggle_pause()

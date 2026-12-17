@@ -16,9 +16,9 @@ const SLOTS := 3   # bindings per control
 ## Group id -> title, note (optional, shown under it) and controls: id -> [label, bindings...]
 const GROUPS := {
 	"general": {"title": "General", "note": "Esc always works as Pause / Back, and menus use Tab, Enter and the arrow keys. Those can't be changed.", "actions": {
-		&"pause": ["Pause", "key:P"],
+		&"pause": ["Pause"],
 		&"quick_save": ["Quick save", "key:F5"],
-		&"photo_mode": ["Photo mode", "key:X"],
+		&"photo_mode": ["Photo mode", "key:P"],
 		&"toggle_controls_hint": ["Show / hide controls help", "key:F1"],
 		&"toggle_debug_overlay": ["Show / hide debug overlay", "key:F3"],
 	}},
@@ -59,9 +59,11 @@ const GROUPS := {
 		&"fly_down": ["Fly down", "key:Q"],
 		&"fly_fast": ["Fly faster (hold)", "key:Shift"],
 		&"fly_faster": ["Fly much faster (hold)", "key:Ctrl"],
-		&"photo_look": ["Look around while the panel is open (hold)", "mouse:1"],
+		&"photo_look": ["Look around while the panel is open (hold)", "mouse:2"],
 		&"photo_panel": ["Show / hide the photo panel", "key:H"],
 		&"photo_capture": ["Take a picture", "key:F12"],
+		&"photo_detach": ["Follow the character / fly free", "key:X"],
+		&"photo_teleport": ["Bring the character here", "key:T"],
 	}},
 	"map_editor": {"title": "Map editor", "actions": {
 		&"map_paint": ["Paint / set starting location", "mouse:1"],
@@ -76,7 +78,7 @@ const GROUPS := {
 
 ## Groups that are in use at the same time. "general" and "editing" apply everywhere.
 const _EVERYWHERE: Array[String] = ["general", "editing"]
-const _TOGETHER: Array[Array] = [["movement", "camera", "building"], ["photo", "camera"]]
+const _TOGETHER: Array[Array] = [["movement", "camera", "building"]]
 ## Pairs that may share a binding: one of them always gives way to the other.
 const _SHARED: Array[Array] = [[&"zoom", &"build_remove"]]
 

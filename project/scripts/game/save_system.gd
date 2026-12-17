@@ -4,6 +4,7 @@ extends RefCounted
 ##   meta.json   name, mode, size, seed, created / last played, play time (Load page reads only this)
 ##   world.json  { format, config (WorldConfig), state (player, blocks, storm, time, ...; positions in world metres) }
 ##   map.bin/png the world map the 3D world is built from (MapFile)
+##   photo.json  photo mode's panel settings, kept whether or not the world is saved
 ##   autosaves/<id>/  meta.json { saved, reason, play_time } + world.json, newest few only
 ## Autosaves never touch the world's own save; loading one continues the same world from there.
 ## World names are unique: saving a new world under a taken name replaces that world, so the
@@ -175,6 +176,15 @@ static func write_autosave(slot: String, config: Dictionary, state: Dictionary, 
 	for old in list_autosaves(slot).slice(maxi(1, keep)):
 		Storage.delete_folder(autosave_dir(slot).path_join(old.id), true)
 	return OK
+
+
+static func read_photo_options(slot: String) -> Dictionary:
+	return Storage.read_json(slot_dir(slot).path_join("photo.json"))
+
+
+static func write_photo_options(slot: String, options: Dictionary) -> void:
+	if not slot.is_empty() and DirAccess.dir_exists_absolute(slot_dir(slot)):
+		Storage.write_json(slot_dir(slot).path_join("photo.json"), options)
 
 
 static func delete_autosave(slot: String, id: String) -> Error:

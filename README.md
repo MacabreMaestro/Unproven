@@ -39,9 +39,9 @@ In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to la
 | **MMB** / **R** | choose the kind of block you look at / rotate ground placements a quarter turn |
 | **1-4** / **wheel** | timber · stone · steel · glass |
 | **B** | build mode on/off |
-| **X** | photo mode: **WASD** fly, **Q** / **E** down / up, **Shift**, **Ctrl** or both to go faster, **H** panel, **F12** picture |
+| **P** | photo mode: **WASD** fly, **Q** / **E** down / up, **Shift**, **Ctrl** or both to go faster, **H** panel, **RMB** look while the panel is open, **X** follow the character or fly free, **T** bring the character here, **F12** picture |
 | **F5** | quick save |
-| **P** / **Esc** | pause (Esc also goes back everywhere) |
+| **Esc** | pause (also goes back everywhere); a key of your own can be added |
 | **Tab / Shift+Tab**, **Enter** | move through / activate any UI; the mouse works everywhere too |
 | **F1** / **F3** | show / hide the controls help / FPS and debug overlay |
 
@@ -49,7 +49,7 @@ Everything except Esc and the menu keys can be changed in Settings → Controls,
 
 **How far you see** (Settings → Graphics): *View distance* (2 to 100 km, 10 by default) is for the ground, buildings, vehicles and players; *Object distance* (100 to 2,000 m) for grass, stones and other small things. Haze hides the last part. The world curves away like the Earth, so mountains stay in sight beyond the view distance for as long as they stand above the horizon. Zooming in shows everything further away.
 
-**Photo mode** leaves your character where it stands. Its panel changes the time of day, weather, filter, brightness and field of view, freezes the world or hides the character. None of that lasts after you leave it. Pictures go to `user://pictures/`.
+**Photo mode** leaves your character where it stands. Its panel changes the time of day, weather, filter, brightness and field of view, freezes the world or hides the character. It only applies while photo mode is on, and each world remembers it. Pictures go to `user://pictures/`; their size is Settings → Graphics → Photo resolution.
 
 Saves: one folder per world in `user://saves/` (`meta.json`, `world.json`, `map.png`, `map.bin`). Autosaves (after storms, every few minutes, after 50 changed blocks, when the window closes) are kept beside the save without touching it; the Load page lists them by world in their own tab, 10 per world unless you change it in Settings → General. Leaving a world asks whether to save it. **Continue** plays the most recently played world; **Load Save** lists every world (play, rename or delete; deleting moves it to the Recycle Bin). Creating a world under a name that is already taken asks before replacing that save. Saves since 0.1.14 are upgraded when you open them; older ones are listed but can only be deleted. Storm strength is Settings → Gameplay → Storm intensity.
 
