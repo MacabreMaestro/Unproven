@@ -47,7 +47,7 @@ private:
 	};
 	// Waves across the map for noise about this many metres long.
 	struct Cells {
-		int coast, wander, indent, cut, crack, shelf, swell, dip, bump, pebble, lump, knob, boulder, stone;
+		int coast, wander, bay, bulge, gully, ledge, swell, dip, bump, pebble, lump, knob, boulder, stone;
 		int bend, crest_across, crest_along, ripple_across, ripple_along, tall;
 	};
 	Layers layers(double u, double v) const;

@@ -85,15 +85,15 @@ theme_override_constants/separation = 12
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-tooltip_text = "Saving under a new name makes a copy. Saving under the same name updates it."
-placeholder_text = "Name this map to save it"
+tooltip_text = "A new name creates a copy. The same name updates the existing map."
+placeholder_text = "Map name"
 max_length = 48
 
 [node name="Save" type="Button" parent="Margin/Columns/Side/NameRow"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(210, 0)
 layout_mode = 2
-text = "Save map"
+text = "Save Map"
 script = ExtResource("3_button")
 
 [node name="Tabs" type="TabContainer" parent="Margin/Columns/Side"]
@@ -112,6 +112,6 @@ autowrap_mode = 3
 [node name="Done" type="Button" parent="Margin/Columns/Side"]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Go back to New World with this map."
-text = "Use this map"
+tooltip_text = "Return to New World with this map."
+text = "Use This Map"
 script = ExtResource("3_button")

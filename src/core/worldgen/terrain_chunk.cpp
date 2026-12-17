@@ -32,6 +32,15 @@ ChunkMesh build_chunk(const WorldSurface &surface, const ChunkKey &key, int cell
 			}
 			mesh.lowest = std::min(mesh.lowest, p.height);
 			mesh.highest = std::max(mesh.highest, p.height);
+			mesh.detail = std::max(mesh.detail, std::fabs(p.height - coarse));
+			if (p.height < kHighestWave) {
+				// On the line between parts it counts for both.
+				for (const int bz : { std::max(z - 1, 0) * 8 / cells, std::min(z, cells - 1) * 8 / cells }) {
+					for (const int bx : { std::max(x - 1, 0) * 8 / cells, std::min(x, cells - 1) * 8 / cells }) {
+						mesh.wet |= std::uint64_t(1) << (bz * 8 + bx);
+					}
+				}
+			}
 		}
 	}
 	return mesh;

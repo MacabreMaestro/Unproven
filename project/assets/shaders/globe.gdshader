@@ -19,7 +19,9 @@ uniform mat3 turn = mat3(1.0);          // from the camera's place (x, up, z) to
 uniform float shrink = 1.0;             // how many times larger the map is than it is shown
 uniform float from_space : hint_range(0.0, 1.0) = 0.0;
 uniform sampler2D cloud_cover : filter_linear_mipmap, repeat_enable;
-uniform float clouds = 0.0;             // share they cover, 0 = none shown
+uniform float clouds = 0.0;             // 0 = none shown (they are still drawn as real shapes), 1 = all
+uniform sampler2D net_weather : filter_linear, repeat_disable;   // UnpWeather.whole_picture()
+uniform sampler2D weather : filter_linear, repeat_enable;        // the same unrolled
 uniform float cloud_drift = 0.0;
 uniform vec3 cloud_color = vec3(0.9);
 
@@ -33,6 +35,14 @@ vec3 from_net(vec2 uv, vec2 dx, vec2 dy, out float land) {
 	vec4 color = textureGrad(net_picture, turned ? 1.0 - uv : uv, dx, dy);
 	land = color.a;
 	return color.rgb;
+}
+
+vec4 weather_at(vec2 uv, vec3 direction) {
+	vec2 square = floor(uv);
+	uv -= square;
+	vec4 near = textureLod(net_weather, mod(square.x + square.y, 2.0) > 0.5 ? 1.0 - uv : uv, 0.0);
+	vec2 at = vec2(atan(-direction.z, direction.x) / 6.2831853 + 0.5, 0.5 - asin(clamp(direction.y, -1.0, 1.0)) / 3.1415927);
+	return mix(near, textureLod(weather, at, 0.0), from_space);
 }
 
 float cover_at(vec3 direction, float level) {
@@ -74,13 +84,19 @@ void fragment() {
 	}
 	vec3 up = up_at(world_pos);
 	vec3 to_eye = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
-	vec3 water = sea_light(to_eye, up);
+	vec3 water = sea_light(to_eye, up, vec2(0.0));
 	float cover = 0.0;
+	float storm = 0.0;
 	if (clouds > 0.0) {
-		float n = cover_at(direction, log2(max(per_pixel * 0.8 * 512.0, 1.0)));
-		cover = smoothstep(1.0 - clouds - 0.12, 1.0 - clouds + 0.16, n) * 0.9;
+		// Two patterns of different size, so they aren't seen to repeat.
+		float n = cover_at(direction, log2(max(per_pixel * 0.8 * 512.0, 1.0))) * 0.6
+				+ cover_at(direction.yzx * 3.1, log2(max(per_pixel * 2.5 * 512.0, 1.0))) * 0.4;
+		vec4 here = weather_at(uv, direction);
+		float edge = 0.5 + 0.14 * log((1.004 - here.r) / (here.r + 0.004));
+		cover = smoothstep(edge - 0.06, edge + 0.22, n) * 0.92 * clouds;
+		storm = here.b;
 	}
-	ALBEDO = mix(color * land, cloud_color, cover);
+	ALBEDO = mix(color * land, cloud_color * (1.0 - 0.3 * storm), cover);
 	EMISSION = water * (1.0 - land) * (1.0 - cover);
 	NORMAL = normalize((VIEW_MATRIX * vec4(up, 0.0)).xyz);
 	ROUGHNESS = 1.0;

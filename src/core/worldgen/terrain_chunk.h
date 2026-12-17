@@ -6,6 +6,7 @@
 // distance (in the vertex shader) turns one level into the next without a visible jump, and tiles
 // of neighbouring levels meet exactly.
 
+#include "core/common/waves.h"
 #include "core/worldgen/world_surface.h"
 
 #include <cstdint>
@@ -35,6 +36,9 @@ struct ChunkMesh {
 	ChunkKey key;
 	float lowest = 0.0f;
 	float highest = 0.0f;
+	float detail = 0.0f; // metres at most between this level and the next
+	// 8 x 8 bits, row by row: whether the sea may show in that part of the tile.
+	std::uint64_t wet = 0;
 	std::vector<float> positions;        // xyz; x and z from the tile's corner, y = height
 	std::vector<float> morph;            // per vertex: height in the next level, cell width (m)
 	std::vector<std::uint8_t> materials; // per vertex: rock, desert, arctic, cliff

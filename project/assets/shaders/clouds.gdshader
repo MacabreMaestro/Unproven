@@ -1,31 +1,31 @@
 shader_type canvas_item;
 render_mode blend_disabled, unshaded;
-// Clouds as real shapes: a layer around the planet (cloud_layer.gd) that the view passes through
-// in small steps. Drawn at a fraction of the screen's size; clouds_on_screen.gdshader adds them to
-// the picture. Writes: light from the sun, light from the sky, distance (km), cover.
+// Clouds as real shapes around the planet (cloud_layer.gd), drawn at a fraction of the screen's
+// size; clouds_on_screen.gdshader adds them to the picture. Three parts:
+//   the low layer, which the view passes through in small steps; far away it is a flat picture;
+//   storm clouds, towers up to ten kilometres high that spread out at the top;
+//   the rain below them, as grey sheets you can see from far away.
+// Writes: light from the sun, light from the sky, distance (km), cover.
 //
-// Where clouds are follows from the world's seed and its clock alone, so everybody sees the same.
+// Where everything is follows from the world's seed, clock and weather settings alone, so
+// everybody sees the same.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
+#include "res://assets/shaders/cloud_cover.gdshaderinc"
 
-uniform sampler2D cover_map : filter_linear_mipmap, repeat_enable;
 uniform sampler3D billows : filter_linear, repeat_enable;
 uniform mat3 view_to_local = mat3(1.0);  // local: around the camera's place, +y up
 uniform vec2 view_slope = vec2(1.0);     // tangent of half the view's angles
 uniform float eye = 2.0;                 // altitude of the camera
 uniform vec3 sun = vec3(0.0, 1.0, 0.0);  // local direction
-uniform vec2 at_period = vec2(0.0);      // the camera's place, in periods of the cover
-uniform vec2 at_side = vec2(0.0);        // the same in sides of the map
-uniform float period = 65536.0;          // metres
-uniform float side = 225000.0;
-uniform vec2 drift = vec2(0.0);          // periods
-uniform float share : hint_range(0.0, 1.0) = 0.35;   // of the sky that is covered
-uniform float bottom = 1500.0;
-uniform float top = 3300.0;
+uniform float time = 0.0;                // seconds, for the falling rain
 uniform int steps = 28;
 uniform float pixel_angle = 0.004;
 
 const float THICKNESS = 0.011;           // light lost per metre of full cloud
+const float STORM_TOP = 10500.0;         // of the highest towers
+const float FLAT_FROM = 40000.0;         // distance from which the low layer is flat
+const float FLAT_TO = 60000.0;
 
 // Distance to the shell at this altitude: near and far crossing; x > y = never.
 vec2 crossings(float sine, float altitude) {
@@ -40,107 +40,242 @@ vec2 crossings(float sine, float altitude) {
 	return vec2(min(q, other), max(q, other));
 }
 
-// `level` 0..1 from the bottom of the layer to its top.
-float density(vec2 flat_at, float level, float away, bool fine) {
-	float blur = log2(max(away * pixel_angle / (period / 512.0), 1.0));
-	vec2 uv = at_period + flat_at / period;
-	float cover = 0.5 * (textureLod(cover_map, uv + drift, blur).r + textureLod(cover_map, uv - drift, blur).r);
-	// Whole regions are cloudier or clearer.
-	float region = textureLod(cover_map, at_side + flat_at / side, 0.0).r;
-	float here = clamp(share + (region - 0.5) * 1.4 * min(share, 1.0 - share), 0.0, 1.0);
-	float edge = here < 0.5 ? 1.0 - sqrt(here * 0.5) : sqrt((1.0 - here) * 0.5);
-	float body = smoothstep(edge, edge + 0.2, cover);
+float lumps_at(vec2 flat_at, float altitude, float scale) {
+	return textureLod(billows, vec3(broad_at.x + flat_at.x * broad_turns, altitude * broad_turns, broad_at.y + flat_at.y * broad_turns) * scale, 0.0).r;
+}
+
+// The low layer. `level` 0..1 from its bottom to its top.
+float low_cloud(vec2 flat_at, float level, float away, float share) {
+	if (level <= 0.0 || level >= 1.0) {
+		return 0.0;
+	}
+	float body = cloud_body(flat_at, share, log2(max(away * pixel_angle * broad_turns * 512.0, 1.0)));
 	if (body <= 0.0) {
 		return 0.0;
 	}
 	float height = mix(0.22, 1.0, body);
 	float shape = body * smoothstep(0.0, 0.07, level) * (1.0 - smoothstep(height * 0.45, height, level));
-	if (fine && shape > 0.0) {
-		vec3 p = vec3(uv.x * 16.0, level * (top - bottom) * 16.0 / period, uv.y * 16.0);
-		float lumps = textureLod(billows, p, 0.0).r;
+	if (shape > 0.0) {
+		float altitude = level * (CLOUD_TOP - CLOUD_BOTTOM);
+		float lumps = lumps_at(flat_at, altitude, 16.0);
+		if (away < 25000.0) {
+			lumps = mix(lumps, lumps_at(flat_at, altitude, 53.0), 0.42 * (1.0 - smoothstep(12000.0, 25000.0, away)));
+		}
 		shape = smoothstep(0.0, 0.55, shape - (1.0 - lumps) * mix(0.35, 0.75, level) * (1.0 - 0.6 * body));
 	}
 	return shape;
 }
 
+float storm_top(vec4 weather) {
+	return mix(3800.0, STORM_TOP, weather.a);
+}
+
+// A storm's cloud: a broad foot, a narrower trunk and a wide, flat top, like a mushroom.
+float storm_cloud(vec2 flat_at, float altitude, vec4 weather) {
+	float q = (altitude - CLOUD_BOTTOM) / (storm_top(weather) - CLOUD_BOTTOM);
+	if (q <= 0.0 || q >= 1.0 || weather.b < 0.02) {
+		return 0.0;
+	}
+	float edge = 0.2 + 0.26 * smoothstep(0.0, 0.35, q) - 0.36 * smoothstep(0.6, 0.85, q);
+	float lumps = lumps_at(flat_at, altitude, 9.0) * 0.5 + lumps_at(flat_at, altitude, 23.0) * 0.32 + lumps_at(flat_at, altitude, 61.0) * 0.18;
+	float shape = weather.b + (lumps - 0.5) * 0.8 * smoothstep(0.02, 0.25, weather.b);
+	return smoothstep(edge, edge + 0.14, shape) * smoothstep(0.0, 0.05, q) * (1.0 - smoothstep(0.9, 1.0, q));
+}
+
+// `over` in front of `under`.
+vec4 combine(vec4 over, vec4 under) {
+	float rest = under.a * (1.0 - over.a);
+	float cover = over.a + rest;
+	return cover > 0.001 ? vec4((over.rgb * over.a + under.rgb * rest) / cover, cover) : vec4(0.0);
+}
+
+vec4 low_layer(vec3 ray, float from, float to, float start, float reach, float halo) {
+	float curve = (1.0 - ray.y * ray.y) / (2.0 * (PLANET_RADIUS + eye));
+	float shrink = PLANET_RADIUS / (PLANET_RADIUS + eye);
+	float fade = 1.0 - smoothstep(0.75 * reach, reach, from);
+	float flat_share = smoothstep(FLAT_FROM, FLAT_TO, from);
+	vec4 far = vec4(0.0);
+	if (flat_share > 0.0) {
+		// Looking flat through the layer one sees more of it than from above.
+		float t = mix(from, min(to, from + 12000.0), 0.35);
+		vec2 flat_at = ray.xz * t * shrink;
+		vec4 weather = weather_near(flat_at, 0.0);
+		float body = cloud_body(flat_at, weather.r, log2(max(t * pixel_angle * broad_turns * 1536.0, 1.0)));
+		float cover = 1.0 - pow(1.0 - min(body * 0.95, 0.95), 1.0 + 0.6 * (1.0 - abs(ray.y)));
+		far = vec4((0.75 - 0.35 * body) * halo, (0.95 - 0.2 * body) * (1.0 - 0.5 * weather.g), t, cover);
+	}
+	if (flat_share >= 1.0) {
+		return far * vec4(1.0, 1.0, 1.0, fade);
+	}
+	to = min(to, min(reach, from + 45000.0));
+	float step_ = (to - from) / float(steps);
+	float through = 1.0;
+	float seen = 0.0;
+	vec3 sum = vec3(0.0);
+	// Long steps through clear air. Where one ends up in a cloud, it goes back to the cloud's
+	// edge and on in short steps that grow: that keeps the shapes smooth from any distance.
+	float t = from + start * step_;
+	float stride = step_;
+	bool clear = true;
+	float folds = 1.0;   // an overcast sky isn't one even grey
+	for (int i = 0; i < steps + 12 && t < to; i++, t += stride) {
+		float level = (eye + t * ray.y + t * t * curve - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
+		vec2 flat_at = ray.xz * t * shrink;
+		vec4 weather = weather_near(flat_at, 0.0);
+		float d = low_cloud(flat_at, level, t, weather.r);
+		if (d <= 0.001) {
+			stride = step_;
+			clear = true;
+			continue;
+		}
+		if (clear) {
+			clear = false;
+			float outside = max(t - step_, from);
+			for (int k = 0; k < 5; k++) {
+				float middle = 0.5 * (outside + t);
+				float l = (eye + middle * ray.y + middle * middle * curve - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
+				if (low_cloud(ray.xz * middle * shrink, l, middle, weather.r) > 0.001) {
+					t = middle;
+				} else {
+					outside = middle;
+				}
+			}
+			stride = min(step_, 45.0);
+			vec2 fold = (broad_at + ray.xz * t * shrink * broad_turns) * 7.0;
+			folds = 1.0 + (textureLod(cover_map, fold, 1.0).r - 0.5) * 2.0 * weather.r;
+			continue;
+		}
+		stride = min(step_, stride * 1.5);
+		// How much cloud is between here and the sun.
+		float above = low_cloud(flat_at + sun.xz * 160.0, level + sun.y * 160.0 / (CLOUD_TOP - CLOUD_BOTTOM), t, weather.r) * 220.0
+				+ low_cloud(flat_at + sun.xz * 480.0, level + sun.y * 480.0 / (CLOUD_TOP - CLOUD_BOTTOM), t, weather.r) * 420.0;
+		float lit = exp(-above * THICKNESS * 0.75) * 0.8 + 0.2 * exp(-above * THICKNESS * 0.12);
+		float stay = exp(-d * THICKNESS * stride);
+		float part = through * (1.0 - stay);
+		sum += part * vec3(lit * halo * (1.0 - 0.8 * weather.b), folds * mix(0.55, 1.0, level) * (1.0 - 0.5 * max(weather.g, weather.b)), t);
+		seen += part;
+		through *= stay;
+		if (through < 0.02) {
+			break;
+		}
+	}
+	vec4 near = mix(vec4(sum / max(seen, 0.001), seen), far, flat_share);
+	near.a *= fade;
+	return near;
+}
+
+// Storm clouds and the rain under them, in steps that grow with distance and are longer where the
+// weather is fine.
+vec4 storms(vec3 ray, float from, float to, float start, float halo) {
+	float curve = (1.0 - ray.y * ray.y) / (2.0 * (PLANET_RADIUS + eye));
+	float shrink = PLANET_RADIUS / (PLANET_RADIUS + eye);
+	float through = 1.0;
+	float seen = 0.0;
+	vec3 sum = vec3(0.0);
+	bool clear = true;
+	float pixel = weather_extent / float(textureSize(weather_map, 0).x);
+	float last = from;
+	float fine = 1.6 / float(steps);
+	float stride = 300.0 + from * fine;
+	float t = from + start * stride;
+	for (int i = 0; i < steps * 2 && t < to; i++, t += stride) {
+		float altitude = eye + t * ray.y + t * t * curve;
+		vec2 flat_at = ray.xz * t * shrink;
+		vec4 weather = weather_near(flat_at, max(log2(stride / pixel) - 1.0, 0.0));
+		bool fair = weather_near(flat_at, 2.0).b < 0.004;
+		stride = 300.0 + t * fine * (fair ? 2.5 : 1.0);
+		if (fair) {
+			clear = true;
+			last = t;
+			continue;
+		}
+		float d = 0.0;
+		if (altitude < CLOUD_BOTTOM + 300.0) {
+			if (weather.g > 0.01 && altitude > -50.0) {
+				// Wavy curtains: stretched from top to bottom, drifting down.
+				float across = dot(flat_at, vec2(-ray.z, ray.x)) + t * 0.15;
+				float curtain = textureLod(cover_map, vec2(across / 11000.0, altitude / 26000.0 + time / 400.0), 1.0).r * 0.6
+						+ textureLod(cover_map, vec2(across / 3700.0 - altitude / 9000.0, altitude / 15000.0 + time / 240.0), 1.5).r * 0.4;
+				float sheet = weather.g * smoothstep(0.3, 0.62, curtain + 0.25 * weather.g - 0.05) * smoothstep(500.0, 2500.0, t);
+				float stay = exp(-sheet * stride / 1500.0);
+				float part = through * (1.0 - stay);
+				sum += part * vec3(0.02 * halo, 0.4, t);
+				seen += part;
+				through *= stay;
+			}
+		} else {
+			d = storm_cloud(flat_at, altitude, weather);
+		}
+		if (d > 0.01) {
+			float at = t;
+			if (clear) {
+				float outside = last;
+				for (int k = 0; k < 5; k++) {
+					float middle = 0.5 * (outside + at);
+					vec2 p = ray.xz * middle * shrink;
+					if (storm_cloud(p, eye + middle * ray.y + middle * middle * curve, weather_near(p, 0.0)) > 0.01) {
+						at = middle;
+					} else {
+						outside = middle;
+					}
+				}
+				flat_at = ray.xz * at * shrink;
+				altitude = eye + at * ray.y + at * at * curve;
+				weather = weather_near(flat_at, 0.0);
+			}
+			float above = storm_cloud(flat_at + sun.xz * 500.0, altitude + sun.y * 500.0, weather) * 600.0
+					+ storm_cloud(flat_at + sun.xz * 1600.0, altitude + sun.y * 1600.0, weather_near(flat_at + sun.xz * 1600.0, 0.0)) * 1500.0;
+			float lit = exp(-above * 0.0016) * 0.85 + 0.15 * exp(-above * 0.0004);
+			float q = clamp((altitude - CLOUD_BOTTOM) / (storm_top(weather) - CLOUD_BOTTOM), 0.0, 1.0);
+			float dark = 1.0 - 0.35 * weather.a * (1.0 - q);   // heavy with rain
+			float stay = exp(-d * min(stride, 2500.0) * 0.005);
+			float part = through * (1.0 - stay);
+			sum += part * vec3(lit * halo * dark, mix(0.5, 1.0, sqrt(q)) * dark, at);
+			seen += part;
+			through *= stay;
+		}
+		clear = d <= 0.01;
+		last = t;
+		if (through < 0.03) {
+			break;
+		}
+	}
+	return vec4(sum / max(seen, 0.001), seen);
+}
+
 void fragment() {
 	vec3 ray = view_to_local * normalize(vec3((UV.x * 2.0 - 1.0) * view_slope.x, (1.0 - UV.y * 2.0) * view_slope.y, -1.0));
-	float sine = ray.y;
-	vec2 low = crossings(sine, bottom);
-	vec2 high = crossings(sine, top);
-	vec2 ground = crossings(sine, 0.0);
-	bool hits_ground = ground.x < ground.y && ground.y > 0.0;
+	vec2 low = crossings(ray.y, CLOUD_BOTTOM);
+	vec2 high = crossings(ray.y, CLOUD_TOP);
+	vec2 ground = crossings(ray.y, 0.0);
+	bool hits_ground = ground.x < ground.y && ground.y > 0.0 && eye > 0.0;
 	float from = 0.0;
 	float to = -1.0;
-	if (eye < bottom) {
+	if (eye < CLOUD_BOTTOM) {
 		if (!hits_ground) {
 			from = low.y;
 			to = high.y;
 		}
 	} else if (high.x < high.y && high.y > 0.0) {
-		from = eye > top ? high.x : 0.0;
+		from = eye > CLOUD_TOP ? high.x : 0.0;
 		to = low.x < low.y && low.y > 0.0 ? low.x : high.y;
 	}
-	vec4 result = vec4(0.0);
 	float reach = 160000.0 + eye * 3.0;
+	// Every pixel starts a little differently, so the steps don't show as layers.
+	float start = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	float halo = 0.75 + 1.1 * pow(max(dot(ray, sun), 0.0), 10.0);
+	vec4 result = vec4(0.0);
 	if (to > from && from < reach) {
-		to = min(to, min(reach, from + 45000.0));
-		float step_ = (to - from) / float(steps);
-		// Every pixel starts a little differently, so the steps don't show as layers.
-		float start = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
-		float through = 1.0;
-		float seen = 0.0;
-		float halo = 0.75 + 1.1 * pow(max(dot(ray, sun), 0.0), 10.0);
-		float curve = (1.0 - sine * sine) / (2.0 * (PLANET_RADIUS + eye));
-		float shrink = PLANET_RADIUS / (PLANET_RADIUS + eye);
-		// Long steps through clear air. Where one ends up in a cloud, it goes back to the cloud's
-		// edge and on in short steps that grow: that keeps the shapes smooth from any distance.
-		float t = from + start * step_;
-		float stride = step_;
-		bool clear = true;
-		for (int i = 0; i < steps + 12 && t < to; i++, t += stride) {
-			float level = (eye + t * sine + t * t * curve - bottom) / (top - bottom);
-			vec2 flat_at = ray.xz * t * shrink;
-			float d = level <= 0.0 || level >= 1.0 ? 0.0 : density(flat_at, level, t, true);
-			if (d <= 0.001) {
-				stride = step_;
-				clear = true;
-				continue;
-			}
-			if (clear) {
-				clear = false;
-				float outside = max(t - step_, from);
-				for (int k = 0; k < 5; k++) {
-					float middle = 0.5 * (outside + t);
-					float l = (eye + middle * sine + middle * middle * curve - bottom) / (top - bottom);
-					if (density(ray.xz * middle * shrink, l, middle, true) > 0.001) {
-						t = middle;
-					} else {
-						outside = middle;
-					}
-				}
-				stride = min(step_, 45.0);
-				continue;
-			}
-			stride = min(step_, stride * 1.5);
-			// How much cloud is between here and the sun.
-			float above = density(flat_at + sun.xz * 160.0, level + sun.y * 160.0 / (top - bottom), t, true) * 220.0
-					+ density(flat_at + sun.xz * 480.0, level + sun.y * 480.0 / (top - bottom), t, false) * 420.0;
-			float lit = exp(-above * THICKNESS * 0.75) * 0.8 + 0.2 * exp(-above * THICKNESS * 0.12);
-			float stay = exp(-d * THICKNESS * stride);
-			float part = through * (1.0 - stay);
-			result.r += part * lit * halo;
-			result.g += part * mix(0.55, 1.0, level);
-			result.b += part * t;
-			seen += part;
-			through *= stay;
-			if (through < 0.02) {
-				break;
-			}
-		}
-		result.rgb /= max(seen, 0.001);
-		result.b *= 0.001;
-		result.a = seen * (1.0 - smoothstep(0.75 * reach, reach, from));
+		result = low_layer(ray, from, to, start, reach, halo);
 	}
-	COLOR = result;
+	vec2 top = crossings(ray.y, STORM_TOP);
+	if (top.x < top.y && top.y > 0.0) {
+		float near = max(top.x, 0.0);
+		float far = min(hits_ground ? ground.x : top.y, weather_extent * 0.5 + eye);
+		if (far > near) {
+			vec4 storm = storms(ray, near, far, start, halo);
+			result = storm.b < result.b || result.a <= 0.0 ? combine(storm, result) : combine(result, storm);
+		}
+	}
+	COLOR = vec4(result.rg, result.b * 0.001, result.a);
 }

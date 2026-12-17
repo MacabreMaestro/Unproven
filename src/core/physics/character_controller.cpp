@@ -60,7 +60,7 @@ void CharacterController::update(float dt) {
 			return;
 		}
 	}
-	const float feet = float(place.altitude);
+	const float feet = float(place.altitude - (m_world.has_sea() && place.altitude < 0.5 ? m_world.sea_level(place) : 0.0)); // from the water
 	m_swimming = m_world.has_sea() && feet < -0.65f * m_settings.height;
 	m_character->UpdateGroundVelocity();
 

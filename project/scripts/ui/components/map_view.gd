@@ -12,19 +12,26 @@ signal unhovered
 
 const MAX_ZOOM := 16.0
 const PICTURE_WIDTH := 2048
-const GLOBE_RADIUS := 0.47        # of the shorter side, at zoom 1
+const GLOBE_RADIUS := 0.43        # of the shorter side, at zoom 1
+const AXIS := 1.09                # the axis reaches this many radii from the middle, as in the shader
 const SPIN := 0.06                # radians per second
+const REST := 4.0                 # seconds the globe stands still after the last input
 
 ## Off: a plain picture that ignores the mouse.
 var interactive := false:
 	set(value):
 		interactive = value
 		mouse_filter = Control.MOUSE_FILTER_STOP if value else Control.MOUSE_FILTER_IGNORE
-## The globe turns slowly by itself.
+## The globe turns slowly by itself, except while it is being used.
 var spinning := false:
 	set(value):
 		spinning = value
 		set_process(value)
+## Shows the line the world turns around, with its poles.
+var show_axis := false:
+	set(value):
+		show_axis = value
+		_refresh()
 var flat := false:
 	set(value):
 		flat = value
@@ -49,6 +56,8 @@ var _pressing := false
 var _turning := false
 var _picture: ColorRect
 var _material: ShaderMaterial
+var _rest := 0.0                   # seconds until the globe turns again
+var _poles: Array[Label] = []
 
 
 func _init() -> void:
@@ -64,6 +73,13 @@ func _init() -> void:
 	_picture.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_picture.visible = false
 	add_child(_picture)
+	for pole: String in ["N", "S"]:
+		var label := Label.new()
+		label.text = pole
+		label.theme_type_variation = &"Caption"
+		label.visible = false
+		add_child(label)
+		_poles.append(label)
 	mouse_exited.connect(func() -> void:
 		_mouse = null
 		_refresh()
@@ -72,7 +88,8 @@ func _init() -> void:
 
 
 func _process(delta: float) -> void:
-	if is_visible_in_tree() and not flat:
+	_rest = REST if interactive and _rest > 0.0 and Input.get_mouse_button_mask() != 0 else maxf(0.0, _rest - delta)
+	if is_visible_in_tree() and not flat and _rest <= 0.0:
 		_centre.x = wrapf(_centre.x + SPIN * delta, -PI, PI)
 		_refresh()
 
@@ -144,6 +161,7 @@ func _gui_input(event: InputEvent) -> void:
 	if not interactive or _texture == null:
 		return
 	if event is InputEventMouseButton:
+		_rest = REST
 		_use_controls(event, event.position)
 		accept_event()
 	elif event is InputEventMouseMotion:
@@ -190,6 +208,7 @@ func _use_controls(event: InputEvent, at: Vector2) -> bool:
 		_zoom_at(at, 0.8)
 	else:
 		return false
+	_rest = REST
 	return true
 
 
@@ -225,6 +244,12 @@ func _refresh() -> void:
 	var brush: Variant = to_place(_mouse) if _mouse != null and brush_radius > 0.0 else null
 	_material.set_shader_parameter(&"brush", Vector4(brush.x, brush.y, brush.z, brush_radius) if brush is Vector3 else Vector4.ZERO)
 	_material.set_shader_parameter(&"marker", Vector4(marker.x, marker.y, marker.z, 1.0) if marker is Vector3 else Vector4.ZERO)
+	_material.set_shader_parameter(&"axis", show_axis)
+	for i in 2:   # just beyond the ends of the axis
+		var pole := _turn().inverse() * (Vector3.UP if i == 0 else Vector3.DOWN)
+		var label := _poles[i]
+		label.visible = show_axis and not flat and (pole.z > 0.0 or Vector2(pole.x, pole.y).length() * AXIS > 1.0)
+		label.position = size * 0.5 + Vector2(pole.x, -pole.y) * _scale() * (AXIS + 0.05) - label.get_minimum_size() * 0.5
 	_material.set_shader_parameter(&"marker_color", UI.palette.highlight)
 	_material.set_shader_parameter(&"space_color", UI.palette.background.darkened(0.35))
 

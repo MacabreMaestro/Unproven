@@ -48,25 +48,25 @@ const PRESET_ORDER: Array[String] = ["default", "creative", "missions", "warfare
 const PRESETS := {
 	"default": {
 		"label": "Default",
-		"summary": "A default world with a mix of both missions and war.",
+		"summary": "A balanced mix of missions and war.",
 		"cycle_minutes": 16.0, "linked": true,
 		"storms": true, "missions": "mixed", "economy": true, "war": true,
 	},
 	"creative": {
 		"label": "Creative",
-		"summary": "A blank world, great for building freely. No storms.",
+		"summary": "Build freely. Calm weather, no missions and no war.",
 		"cycle_minutes": 16.0, "linked": true,
 		"storms": false, "missions": "none", "economy": false, "war": false,
 	},
 	"missions": {
 		"label": "Missions",
-		"summary": "Frequent missions and tasks, a full economy, and no war-related missions.",
+		"summary": "Frequent missions and a full economy, without war.",
 		"cycle_minutes": 16.0, "linked": true,
 		"storms": true, "missions": "frequent", "economy": true, "war": false,
 	},
 	"warfare": {
 		"label": "Warfare",
-		"summary": "No civilian missions. All-out war: Try to survive.",
+		"summary": "All-out war without civilian missions.",
 		"cycle_minutes": 16.0, "linked": true,
 		"storms": true, "missions": "war_only", "economy": true, "war": true,
 	},
@@ -232,7 +232,7 @@ static func default_start(map: UnpWorldMap) -> Vector2:
 
 ## A start point as it is stored in spawn_km: whole metres, which survive being written as text.
 static func start_to_array(km: Vector2) -> Array:
-	return [snappedf(km.x, 0.001), snappedf(km.y, 0.001)]
+	return [roundf(km.x * 1000.0) / 1000.0, roundf(km.y * 1000.0) / 1000.0]   # whole metres, exactly as JSON stores them
 
 
 ## A new 10-digit seed.

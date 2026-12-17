@@ -11,9 +11,11 @@ uniform vec2 centre = vec2(0.0);          // longitude, latitude in radians
 uniform mat3 turn = mat3(1.0);            // from the globe as seen (x right, y up, z toward you)
 uniform vec4 brush = vec4(0.0, 1.0, 0.0, 0.0);    // direction, radius in radians (0 = none)
 uniform vec4 marker = vec4(0.0, 1.0, 0.0, 0.0);   // direction, w = 1 if there is one
+uniform bool axis = false;                // shows the line the globe turns around
 uniform vec4 marker_color : source_color = vec4(1.0, 0.78, 0.33, 1.0);
 uniform vec4 space_color : source_color = vec4(0.03, 0.05, 0.08, 1.0);
 
+const float AXIS = 1.09;   // radii the axis reaches from the middle
 const float PI_ = 3.14159265;
 
 float angle_to(vec3 a, vec3 b) {
@@ -56,5 +58,15 @@ void fragment() {
 		color = mix(color, vec3(1.0), 1.0 - smoothstep(0.6, 1.6, edge));
 	}
 	vec3 outside = space_color.rgb + vec3(0.25, 0.5, 0.85) * halo;
-	COLOR = vec4(mix(outside, color, cover), 1.0);
+	color = mix(outside, color, cover);
+	if (axis && !flat_view) {
+		vec3 pole = vec3(0.0, 1.0, 0.0) * turn;   // as seen: x right, y up, z toward you
+		vec2 p = vec2(at.x, -at.y) / scale;
+		float t = clamp(dot(p, pole.xy) / max(dot(pole.xy, pole.xy), 1e-4), -AXIS, AXIS);
+		float line = 1.0 - smoothstep(1.0, 2.0, length(p - pole.xy * t) * scale);
+		// Only the ends that stick out, and not behind the globe.
+		float seen = step(1.0, abs(t)) * (t * pole.z > 0.0 ? 1.0 : 1.0 - cover);
+		color = mix(color, vec3(0.95), line * seen);
+	}
+	COLOR = vec4(color, 1.0);
 }

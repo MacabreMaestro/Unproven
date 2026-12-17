@@ -1,5 +1,5 @@
 extends Node3D
-## The playable world, built from a save slot's world map: the player, building, the storm cycle,
+## The playable world, built from a save slot's world map: the player, building, the weather,
 ## day and night, photo mode, HUD, pause menu and saving. Opened through Game.play_slot(); run
 ## directly (F6, --goto=play) it makes a throwaway default world that is only kept if you save it.
 ##
@@ -14,6 +14,7 @@ extends Node3D
 ## walks the player, builds, runs a storm, saves + reloads, pauses; prints "WORLD SMOKE TEST PASS".
 ## Dev flags: `--storm-now` starts the world mid-storm; `--pause-now` opens the pause menu.
 
+const STORMY := {"storms": 1.0, "intensity": 1.0, "clouds": 1.0, "wind": 0.8}   # weather settings
 const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 = noon)
 
 @onready var physics_world: UnpPhysicsWorld = $UnpPhysicsWorld
@@ -22,8 +23,9 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var player: Player = $Player
 @onready var blocks: BlockStore = $Blocks
 @onready var build_tool: BuildTool = $BuildTool
-@onready var storm: Storm = $Storm
-@onready var weather: WeatherEffects = $Weather
+@onready var weather: Weather = $Weather
+@onready var weather_effects: WeatherEffects = $WeatherEffects
+@onready var game_settings: GameSettings = $GameSettings
 @onready var hud: Hud = $HUD/Hud
 @onready var pause_menu: PauseMenu = $PauseMenu
 @onready var photo_mode: PhotoMode = $PhotoMode
@@ -65,27 +67,29 @@ func _ready() -> void:
 	_build_world()
 	if format < SaveSystem.FORMAT_VERSION and not state.is_empty():
 		upgrade_state(state, format)
-	storm.set_seed(int(config.seed))
-	storm.set_enabled(bool(WorldConfig.preset_flag(config, "storms")))
-	hud.bind(storm, build_tool, blocks)
+	weather.setup(world_map)
+	hud.bind(build_tool)
+	game_settings.player = player
+	game_settings.build_tool = build_tool
+	game_settings.world_facts = _facts
 	view.origin_shifted.connect(_on_origin_shifted)
 
 	if state.is_empty():
 		_spawn_new()
+		if not bool(WorldConfig.preset_flag(config, "storms")):
+			weather.start_calm()
 	else:
 		restore(state)
-	lighting.set_time_of_day(time_of_day)
-	photo_mode.set_options({} if slot.is_empty() else SaveSystem.read_photo_options(slot))
-	photo_mode.settings_changed.connect(func() -> void: SaveSystem.write_photo_options(slot, photo_mode.get_options()))
+	_set_clock()
 
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
-	storm.storm_survived.connect(func(_count: int) -> void: autosave("After a storm"))
+	weather.storm_passed.connect(func(_count: int) -> void: autosave("After a storm"))
 	blocks.blocks_changed.connect(func(_count: int) -> void: _autosave.block_changed())
 	get_tree().auto_accept_quit = false   # closing the window asks first (_notification)
 
 	if "--storm-now" in OS.get_cmdline_user_args():   # dev: skip straight to a storm
-		storm.skip_to(Storm.Phase.STORM)
+		weather.choose(false, STORMY, true)
 	if "--pause-now" in OS.get_cmdline_user_args():   # dev: open the pause menu (screenshots)
 		get_tree().create_timer(1.0).timeout.connect(Game.toggle_pause)
 	if "--smoke-test" in OS.get_cmdline_user_args():
@@ -128,7 +132,7 @@ func _place_origin(near: Vector2) -> void:
 func _on_origin_shifted(move: Transform3D) -> void:
 	player.shift(move)
 	build_tool.shift(move)
-	weather.shift(move)
+	weather_effects.shift(move)
 	photo_mode.shift(move)   # after the player, which it may follow
 
 
@@ -150,11 +154,44 @@ func _process(delta: float) -> void:
 		if time_of_day >= 1.0:
 			time_of_day -= 1.0
 			day += 1
-	view.clock = (day + time_of_day) * float(config.cycle_minutes) * 60.0
-	lighting.set_time_of_day(photo_mode.time_override if photo_mode.time_override >= 0.0 else time_of_day)
+	_set_clock()
 	var reason := _autosave.advance(delta)
 	if not reason.is_empty():
 		autosave(reason)
+
+
+## Tells the weather, the sea and the sun what time it is. The sun goes by where the camera is.
+func _set_clock() -> void:
+	weather.clock = (day + time_of_day) * float(config.cycle_minutes) * 60.0
+	var time := photo_mode.time_override if photo_mode.time_override >= 0.0 else time_of_day
+	var camera := get_viewport().get_camera_3d()
+	var at := camera.global_position if camera else player.global_position
+	var place := physics_world.to_world(at)
+	var km := Vector2(place[0], place[2]) / 1000.0
+	var year := SunPath.year_fraction(day, time_of_day, WorldConfig.days_per_year(config))
+	lighting.set_sun(time, physics_world.get_upright(at) * SunPath.direction(world_map.direction_at(km), world_map.right_at(km), time, year))
+
+
+## What the general tab of the game settings says.
+func _facts() -> Array:
+	var place := physics_world.to_world(player.feet_position())
+	var up := world_map.direction_at(Vector2(place[0], place[2]) / 1000.0)
+	var latitude := rad_to_deg(asin(clampf(up.y, -1.0, 1.0)))
+	var per_month := int(config.days_per_month)
+	var year := SunPath.year_fraction(day, time_of_day, WorldConfig.days_per_year(config))
+	return [
+		["World", str(config.name)],
+		["Game mode", str(WorldConfig.PRESETS[config.preset].label)],
+		["Date", "Day %d, month %d, year %d" % [(day - 1) % per_month + 1, (day - 1) / per_month % WorldConfig.MONTHS_PER_YEAR + 1,
+			(day - 1) / WorldConfig.days_per_year(config) + 1]],
+		["Time", "%02d:%02d" % [int(time_of_day * 24.0), int(fmod(time_of_day * 1440.0, 60.0))]],
+		["Season here", SunPath.season(up, year)],
+		["Latitude", "%d° %s" % [roundi(absf(latitude)), "north" if latitude >= 0.0 else "south"]],
+		["Altitude", "%d m" % roundi(place[1])],
+		["Time played", "%d h %02d min" % [int(play_time) / 3600, int(play_time) / 60 % 60]],
+		["Blocks placed", str(blocks.count())],
+		["Storms weathered", str(weather.storms_weathered)],
+	]
 
 
 func _notification(what: int) -> void:
@@ -198,7 +235,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if Game.state != Game.State.IN_GAME:
 		return
 	if InputActions.triggered(event, &"quick_save"):
-		save_game("Quick saved")
+		save_game("Quick save complete")
 		get_viewport().set_input_as_handled()
 	elif InputActions.triggered(event, &"toggle_controls_hint") and not photo_mode.active:
 		Settings.set_value("interface", "show_controls_hint",
@@ -219,7 +256,7 @@ func collect_state() -> Dictionary:
 			"pitch": player.pitch,
 		},
 		"selected_block": build_tool.selected,
-		"storm": storm.serialize(),
+		"weather": weather.serialize(),
 		"blocks": blocks.serialize(),
 	}
 
@@ -237,7 +274,6 @@ func save_game(message := "Game saved") -> bool:
 		hud.show_toast("Save failed (%s)" % error_string(err))
 		push_error("Saving world '%s' failed: %s" % [slot, error_string(err)])
 		return false
-	SaveSystem.write_photo_options(slot, photo_mode.get_options())
 	hud.show_toast(message)
 	return true
 
@@ -266,14 +302,17 @@ func restore(state: Dictionary) -> void:
 		feet = physics_world.from_world(position[0], position[1] + 0.05, position[2])
 	player.spawn(feet, float(p.get("yaw", 0.0)), float(p.get("pitch", 0.0)))
 	build_tool.select(int(state.get("selected_block", 0)))
-	if storm.enabled:
-		storm.deserialize(state.get("storm", {}))
+	weather.clock = (day + time_of_day) * float(config.cycle_minutes) * 60.0
+	if state.has("weather"):
+		weather.deserialize(state.weather)
+	elif not bool(WorldConfig.preset_flag(config, "storms")):
+		weather.start_calm()
 	blocks.deserialize(state.get("blocks", []))
 	build_tool.clear_history()
 
 
-## Saves from before 0.1.19 (format 4) were made on ground that was shaped a little differently;
-## those from before 0.1.17 (format 3) also count from the start point. Moves everything to its
+## Saves from before 0.1.20 (format 5) were made on ground with other cliffs, those from before 0.1.19
+## (format 4) on ground that was shaped a little differently everywhere; those from before 0.1.17 (format 3) also count from the start point. Moves everything to its
 ## place in the world, lifted together so that builds stay in one piece and nothing is buried.
 func upgrade_state(state: Dictionary, format: int) -> void:
 	var start := spawn_km() * 1000.0
@@ -288,8 +327,15 @@ func upgrade_state(state: Dictionary, format: int) -> void:
 	for block: Dictionary in blocks_state:
 		block["position"] = move.call(block.get("position"))
 		lift = maxf(lift, ground.call(block.position) + BlockCatalog.SIZE * 0.5 - float(block.position[1]))
+	if format == 5 and absf(lift) < 0.3:   # away from cliffs nothing has changed
+		lift = 0.0
 	for block: Dictionary in blocks_state:
 		block.position[1] += lift
+	if format < 6:   # there was one storm for the whole world
+		state["weather"] = {"weathered": int((state.get("storm", {}) as Dictionary).get("survived", 0))}
+		state.erase("storm")
+		if not bool(WorldConfig.preset_flag(config, "storms")):
+			state.erase("weather")
 	state["blocks"] = blocks_state
 	var player_state: Dictionary = state.get_or_add("player", {})
 	var feet: Array = move.call(player_state.get("position"))
@@ -302,6 +348,8 @@ func upgrade_state(state: Dictionary, format: int) -> void:
 func _physics_frames(count: int) -> void:
 	for i in count:
 		await get_tree().physics_frame
+	for i in 2:   # several ticks can fall into one frame: let everything that is drawn catch up
+		await get_tree().process_frame
 
 
 func _run_smoke_test() -> void:
@@ -374,15 +422,24 @@ func _run_smoke_test() -> void:
 	for i in 4:
 		var at := physics_world.put_on_ground(feet + Vector3(4, 0, -4), 0.6 + i)
 		blocks.place(0, at, Quaternion.IDENTITY)
-	storm.skip_to(Storm.Phase.STORM)
+	weather.choose(false, STORMY, true)
 	await _physics_frames(180)
-	if storm.wind_velocity.length() < 1.0:
-		failures.append("storm produced no wind")
-	storm.strike()
+	if player.wind.length() < 1.0 or weather.here.rain < 0.3:
+		failures.append("the storm brought no wind or rain (%s)" % weather.here.values())
+	if Vector2(player.velocity().x, player.velocity().z).length() > 0.05:
+		failures.append("the wind pushes a standing character")
+	weather.strike()
+	game_settings.open()
+	await _physics_frames(2)
+	if player.active or not game_settings.is_open() or weather.automatic:
+		failures.append("the game settings panel didn't open")
+	game_settings.close()
+	if not player.active:
+		failures.append("closing the game settings didn't give the controls back")
 
 	# 5. Save (creates a slot for this throwaway world), wipe, reload: same world comes back.
 	var count_before := blocks.count()
-	var storm_phase := storm.phase
+	var storm_before := weather.serialize()
 	if not save_game():
 		failures.append("save failed")
 	var data := SaveSystem.load_world(slot)
@@ -398,8 +455,8 @@ func _run_smoke_test() -> void:
 		restore(data.state)
 		if blocks.count() != count_before:
 			failures.append("reload restored %d blocks, expected %d" % [blocks.count(), count_before])
-		if storm.phase != storm_phase:
-			failures.append("reload changed the storm phase")
+		if weather.automatic or weather.choices != storm_before.choices:
+			failures.append("reload changed the weather settings")
 	# Autosaves sit beside the save, and only the newest are kept.
 	for i in 4:
 		play_time = 100.0 + i
@@ -424,7 +481,8 @@ func _run_smoke_test() -> void:
 			or absf(low[1] - surface.get_height(low[0], low[2]) - 0.5) > 0.01:
 		failures.append("upgrading an old save misplaced its blocks (%s)" % [old.blocks])
 
-	# Nothing stays under the ground.
+	# Nothing stays under the ground. (No wind from here on: it would move the block.)
+	weather.start_calm()
 	blocks.clear()
 	var stray := blocks.place(0, feet + Vector3(6, -8, 0), Quaternion.IDENTITY)
 	await _physics_frames(150)
@@ -460,6 +518,9 @@ func _run_smoke_test() -> void:
 	# remembers the panel.
 	var clock := time_of_day
 	photo_mode.enter()
+	if not photo_mode.frozen or physics_world.simulating:
+		failures.append("photo mode didn't pause the world")
+	photo_mode.set_frozen(false)
 	photo_mode.set_options({"follow_time": false, "time": 0.0, "weather": "Storm", "panel": false, "follow": false})
 	photo_mode.fly(Vector3(500, 200, -300))
 	await _physics_frames(3)
@@ -469,12 +530,12 @@ func _run_smoke_test() -> void:
 	photo_mode.leave()
 	await _physics_frames(3)
 	if get_viewport().get_camera_3d() != player.camera or not hud.visible or not player.active \
-			or absf(lighting.time_of_day - clock) > 0.05 or storm.look() != storm.level:
+			or absf(lighting.time_of_day - clock) > 0.05 or weather.look_override:
 		failures.append("leaving photo mode didn't restore everything")
 	photo_mode.enter()
 	await _physics_frames(2)
 	var kept := photo_mode.get_options()
-	if lighting.time_of_day > 0.01 or storm.look() != 1.0 or kept.panel or kept.follow or kept.weather != "Storm":
+	if lighting.time_of_day > 0.01 or weather.look.rain < 0.99 or kept.panel or kept.follow or kept.weather != "Storm":
 		failures.append("photo mode forgot its panel (%s)" % kept)
 	photo_mode.set_options({})
 	photo_mode.fly(Vector3(30, 20, 0))

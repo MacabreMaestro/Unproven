@@ -15,15 +15,15 @@ const UI_SCALES: Array[float] = [0.85, 1.0, 1.15, 1.3]
 
 const DEFAULTS := {
 	"display": {"fullscreen": false, "vsync": true, "max_fps": 0},
-	"graphics": {"quality": "ultra", "view_distance": 150.0, "ground_detail": 2, "object_distance": 400.0, "photo_height": 0},   # km, m: read by WorldView
+	"graphics": {"quality": "ultra", "view_distance": 150.0, "ground_detail": 2, "object_distance": 250.0, "shadows": "high", "photo_height": 0},   # km, m: read by WorldView
 	"audio": {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 1.0},   # keys = audio bus names
 	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false,
 		"show_controls_hint": true},
-	# Read directly by gameplay code (player, storm, world); live changes arrive through `changed`.
-	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0, "storm_intensity": "normal",
+	# Read directly by gameplay code (player, world); live changes arrive through `changed`.
+	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0,
 		"autosave_minutes": 5, "autosave_keep": 10, "pause_on_focus_loss": true},
 }
-const STORM_INTENSITIES: Array[String] = ["calm", "normal", "severe"]
+const SHADOW_LEVELS: Array[String] = ["off", "low", "high", "ultra"]
 const AUTOSAVE_CHOICES: Array[int] = [0, 2, 5, 10, 20]   # minutes; 0 = not by the clock
 const MAX_AUTOSAVES := 50   # most autosaves kept per world
 const GROUND_DETAILS: Array[int] = [16, 24, 32, 48, 64]   # triangles along a tile's side
@@ -104,6 +104,8 @@ func _apply(section: String, key: String) -> void:
 		"graphics":
 			if key == "quality":
 				_apply_render_quality(str(value))
+			elif key == "shadows":
+				_apply_shadow_quality(maxi(0, SHADOW_LEVELS.find(str(value))))
 		"audio":
 			var bus := AudioServer.get_bus_index(key)
 			if bus >= 0:
@@ -119,15 +121,19 @@ func _apply(section: String, key: String) -> void:
 					get_tree().root.content_scale_factor = clampf(float(value), 0.5, 2.0)
 
 
+## Sharpness and softness of shadows. How far they reach: LightingRig and WorldView.
+func _apply_shadow_quality(level: int) -> void:
+	var softness: Array[RenderingServer.ShadowQuality] = [
+		RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
+		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH]
+	RenderingServer.directional_soft_shadow_filter_set_quality(softness[level])
+	RenderingServer.positional_soft_shadow_filter_set_quality(softness[level])
+	RenderingServer.directional_shadow_atlas_set_size([256, 2048, 4096, 8192][level], true)
+
+
 ## Global (per-viewport / RenderingServer) quality knobs. Per-scene effects live in LightingRig.
 func _apply_render_quality(quality: String) -> void:
 	var tier := maxi(0, QUALITY_TIERS.find(quality))
-	var shadow_quality: Array[RenderingServer.ShadowQuality] = [
-		RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW,
-		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH]
-	RenderingServer.directional_soft_shadow_filter_set_quality(shadow_quality[tier])
-	RenderingServer.positional_soft_shadow_filter_set_quality(shadow_quality[tier])
-	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 4096, 8192][tier], true)
 	var ssao_quality: Array[RenderingServer.EnvironmentSSAOQuality] = [
 		RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW,
 		RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH]

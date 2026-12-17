@@ -14,11 +14,11 @@ const MAP_SIZE := 840.0
 const SLIDER_STEPS := 1000.0
 const REGENERATE_DELAY := 0.4
 
-const SPAWN_LABELS := ["Default: Mild climate", "Random start", "Custom map spawn"]
+const SPAWN_LABELS := ["Default (temperate climate)", "Random", "Set in map editor"]
 const SPAWN_INFO := [
-	"Start at about 40° north, on the closest flat stretch of land: Away from the ice and the deserts.",
-	"Start somewhere random on land, picked when the world is created.",
-	"Start at the point you set in the map editor. Set one there first to enable this.",
+	"Begin in a temperate region on the nearest flat stretch of land, away from ice and desert.",
+	"Begin at a random place on land, chosen when the world is created.",
+	"Begin at the location set in the map editor. Available once a location has been set.",
 ]
 
 @onready var _content: VBoxContainer = %Content
@@ -68,7 +68,7 @@ func _ready() -> void:
 	draft = Game.world_draft
 	(%Back as UiButton).activated.connect(go_back)
 	_create.activated.connect(create_world)
-	_create.confirm_text = "Replace saved world?"
+	_create.confirm_text = "Confirm overwrite"
 
 	_generator = MapGenerator.new(draft)
 	_generator.started.connect(func() -> void:
@@ -82,7 +82,7 @@ func _ready() -> void:
 	_regenerate_timer.timeout.connect(_update_map)
 	add_child(_regenerate_timer)
 
-	_add_section("Main parameters")
+	_add_section("Main Parameters")
 	_build_name()
 	_build_preset()
 	_build_day_length()
@@ -200,13 +200,13 @@ func save_new_world() -> String:
 		config.name = SaveSystem.unused_name()
 	_generator.finish()
 	if draft.map.get_stats().land_fraction <= 0.0:
-		_set_notice("This map is all ocean. Click the map to open the map editor and paint some land first.")
+		_set_notice("This map contains no land. Open the map editor and add some before creating the world.")
 		return ""
 	var spawn := draft.start_point(randi())
 	config.spawn_km = WorldConfig.start_to_array(spawn)
 	var slot := SaveSystem.create_world(WorldConfig.sanitize(config), draft.map)
 	if slot.is_empty():
-		_set_notice("Couldn't save the new world. Check that there is free disk space.")
+		_set_notice("The world could not be saved. Please check the available disk space.")
 	return slot
 
 
@@ -237,7 +237,7 @@ func _refresh_create() -> void:
 	if not _create.requires_confirmation:
 		_create.cancel_confirmation()
 	_create.tooltip_text = "Replaces the saved world with the same name." if _create.requires_confirmation \
-		else "Save this world to its own slot and start playing."
+		else "Saves this world to its own slot and starts the game."
 
 
 func _build_preset() -> void:
@@ -428,7 +428,7 @@ func _build_map_panel() -> void:
 	column.add_child(header)
 	_map_toggle = Button.new()
 	_map_toggle.toggle_mode = true
-	_map_toggle.text = "Show world map"
+	_map_toggle.text = "Show World Map"
 	_map_toggle.flat = true
 	_map_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_map_toggle.icon = UiIcons.get_icon("chevron_right", UI.palette.text, 22)
@@ -446,7 +446,7 @@ func _build_map_panel() -> void:
 	var warning := Label.new()
 	warning.theme_type_variation = &"Caption"
 	warning.add_theme_color_override(&"font_color", UI.palette.danger)
-	warning.text = "Spoilers: Reveals the whole world"
+	warning.text = "Reveals the entire world"
 	warning.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(warning)
 
@@ -463,7 +463,7 @@ func _build_map_panel() -> void:
 		_map_view.custom_minimum_size = Vector2.ONE * clampf(_map_area.size.x, 200.0, MAP_SIZE))
 	_map_overlay = Button.new()
 	_map_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_map_overlay.text = "Edit map /\nSet spawn location"
+	_map_overlay.text = "Edit Map /\nSet Start Location"
 	_map_overlay.clip_text = true   # never wider than the map
 	_map_overlay.add_theme_color_override(&"font_outline_color", Color(0, 0, 0, 0.8))
 	_map_overlay.add_theme_constant_override(&"outline_size", 10)   # readable on snow too
@@ -483,7 +483,7 @@ func _build_map_panel() -> void:
 	_map_area.add_child(_map_status)
 
 	_add_row_panel(panel, [_map_toggle, _map_overlay], func() -> Array:
-		return ["World map", "The whole world: Ice at both poles, grassland and hills in between, and deserts on either side of the equator, mostly in the south. If you leave it closed, the map is made when you press Create world.\n\n"
+		return ["World map", "The whole world: Ice at both poles, grassland and hills in between, and deserts on either side of the equator, mostly in the south. If you leave it closed, the map is made when you select Create World.\n\n"
 			+ "The marker shows where you start, unless the start is random.\n\n"
 			+ "Click the map to open the map editor. There you can change how it is generated, paint your own, set a start point, and save or load maps."])
 	# Once it is in the tree, so it has the page's theme.
@@ -512,7 +512,7 @@ func _build_seed() -> void:
 	_seed_edit.text_submitted.connect(func(_t: String) -> void: _seed_apply.trigger())
 	box.add_child(_seed_edit)
 	_seed_apply = UiButton.new()
-	_seed_apply.text = "Apply world seed"
+	_seed_apply.text = "Apply World Seed"
 	_seed_apply.confirm_text = "Discard painting?"
 	_seed_apply.activated.connect(apply_seed)
 	box.add_child(_seed_apply)
@@ -520,13 +520,13 @@ func _build_seed() -> void:
 	_seed_new.theme_type_variation = &"SmallButton"
 	_seed_new.icon = UiIcons.get_icon("refresh", UI.palette.text, 40)
 	_seed_new.confirm_text = "Discard?"
-	_seed_new.tooltip_text = "New random seed"
+	_seed_new.tooltip_text = "Random seed"
 	_seed_new.custom_minimum_size = Vector2(64, 0)
 	_seed_new.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_seed_new.activated.connect(new_seed)
 	box.add_child(_seed_new)
 	_add_row("World seed", box, [_seed_edit, _seed_apply, _seed_new], func() -> Array:
-		var body := "The number the whole map is generated from. The same seed and settings always make exactly the same world.\n\nCurrent seed: %d. Type another (digits only) and press Apply world seed, or press the arrow for a random one." % int(config.seed)
+		var body := "The number the whole map is generated from. The same seed and settings always make exactly the same world.\n\nCurrent seed: %d. Type another (digits only) and select Apply World Seed, or use the arrow for a random one." % int(config.seed)
 		if draft.has_painted_map():
 			body += "\n\nYou painted this map, so a new seed would replace your work. The buttons ask first."
 		return ["World seed", body])
@@ -536,7 +536,7 @@ func _build_spawn() -> void:
 	_spawn_option = OptionButton.new()
 	for i in SPAWN_LABELS.size():
 		_spawn_option.add_item(SPAWN_LABELS[i], i)
-	_spawn_option.set_item_tooltip(2, "Set a spawn location in the map editor first.")
+	_spawn_option.set_item_tooltip(2, "Set a start location in the map editor first.")
 	_spawn_option.item_selected.connect(func(index: int) -> void:
 		config.spawn_mode = WorldConfig.SPAWN_MODES[index]
 		_refresh_map_controls()
@@ -584,7 +584,7 @@ func _use_seed(value: int) -> void:
 func _on_map_toggled(shown: bool) -> void:
 	draft.map_shown = shown
 	_map_area.visible = shown
-	_map_toggle.text = "Hide world map" if shown else "Show world map"
+	_map_toggle.text = "Hide World Map" if shown else "Show World Map"
 	_map_toggle.icon = UiIcons.get_icon("chevron_down" if shown else "chevron_right", UI.palette.text, 22)
 	if shown and draft.map_is_current():
 		_show_map()
@@ -703,6 +703,6 @@ func _refresh_info() -> void:
 	for entry in _rows:
 		(entry.row as PanelContainer).theme_type_variation = &"SettingRowActive" if entry == active else &"SettingRow"
 	var info: Array = (active.info as Callable).call() if not active.is_empty() else ["New World",
-		"Pick a game mode and how long days are (which also sets the month length and the size of the world), then press Create world.\n\nHover over or focus any setting to see what it does."]
+		"Pick a game mode and how long days are (which also sets the month length and the size of the world), then select Create World.\n\nHover over any setting for details."]
 	_info_title.text = info[0]
 	_info_body.text = info[1] if _notice.is_empty() else "%s\n\n%s" % [info[1], _notice]

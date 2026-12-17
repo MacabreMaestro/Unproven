@@ -1,49 +1,72 @@
 extends Node3D
-## The clouds: one layer around the planet, between BOTTOM and TOP metres above the sea, drawn as
-## real shapes (assets/shaders/clouds.gdshader) into a small picture that is laid over the view.
-## Used by WorldView, which calls update() each frame with the camera it draws for.
+## The clouds, storm towers and distant rain around the planet, drawn as real shapes
+## (assets/shaders/clouds.gdshader) into a small picture that is laid over the view together with
+## their shadows on the ground. Used by WorldView, which calls update() each frame.
 ##
-## Multiplayer: what the clouds look like follows from the world's seed, its clock and the weather.
+## Where they are comes from pictures of the weather (UnpWeather) around the camera, drawn again
+## every second or so on another thread; from high up the globe uses one of the whole world.
+##
+## Multiplayer: everything follows from the world's seed, its clock and the weather settings.
 
-const BOTTOM := 1500.0
-const TOP := 3300.0
 const COVER_SIZE := 512          # pixels
 const BILLOW_SIZE := 64
 const DRIFT := 9.0               # m/s
+const BROAD := 65536.0           # metres after which the two cloud patterns repeat, about
+const SMALL := 37000.0
+const SMALL_TURN := 0.6          # radians between them
 const FADE_FROM := 60000.0       # altitudes between which the globe's own flat clouds take over
 const FADE_TO := 200000.0
+const PICTURE_SIZE := 224        # pixels, of the weather around the camera
+const PICTURE_EXTENT := 384000.0 # metres; more from higher up
+const PICTURE_EVERY := 1.2       # seconds
+const WHOLE_SIZE := 256
+const WHOLE_EVERY := 6.0
+const SHADE := 0.62              # share of the daylight a cloud keeps off the ground
 ## Per graphics quality: how much smaller than the screen, steps along the view.
-const _QUALITY: Array[Array] = [[6, 14], [5, 20], [4, 28], [3, 40]]
+const _QUALITY: Array[Array] = [[6, 14], [5, 20], [4, 28], [3, 36]]
 
 var cover_texture: ImageTexture
+## The whole world's weather, like the map's square picture and unrolled.
+var whole_texture := ImageTexture.new()
+var whole_unrolled_texture := ImageTexture.new()
 
 var _viewport: SubViewport
 var _material: ShaderMaterial
 var _screen_material: ShaderMaterial
 var _screen: MeshInstance3D
 var _side := 1.0
-var _period := 65536.0
+var _broad := 1             # how many times the broad pattern fits along the map's side
+var _small := Vector2i(1, 0)
 var _shrink := 4
+
+var _weather_texture := ImageTexture.new()
+var _centre := Vector2.ZERO  # of the picture of the weather, in metres
+var _extent := PICTURE_EXTENT
+var _job := -1               # WorkerThreadPool task
+var _result := {}            # written by that task
+var _age := INF              # seconds since the last pictures
+var _whole_age := INF
+var _shown: Weather.Conditions = null   # what the pictures show instead of the real weather
 
 
 func _init(world_seed: int, side_m: float) -> void:
 	_side = side_m
-	_period = side_m / maxf(1.0, roundf(side_m / 65536.0))   # fits the world a whole number of times
+	_broad = maxi(1, roundi(side_m / BROAD))
+	_small = Vector2i(roundi(side_m / SMALL * cos(SMALL_TURN)), roundi(side_m / SMALL * sin(SMALL_TURN)))
+	if _small == Vector2i.ZERO:
+		_small.x = 1
 	var cover := UnpWorldSurface.make_cloud_cover(world_seed, COVER_SIZE)
 	cover.generate_mipmaps()
 	cover_texture = ImageTexture.create_from_image(cover)
 	var layers := UnpWorldSurface.make_cloud_billows(world_seed, BILLOW_SIZE)
 	var billows := ImageTexture3D.new()
 	billows.create(Image.FORMAT_L8, BILLOW_SIZE, BILLOW_SIZE, BILLOW_SIZE, false, layers)
+	for texture: ImageTexture in [_weather_texture, whole_texture, whole_unrolled_texture]:
+		texture.set_image(Image.create_empty(4, 4, true, Image.FORMAT_RGBA8))
 
 	_material = ShaderMaterial.new()
 	_material.shader = preload("res://assets/shaders/clouds.gdshader")
-	_material.set_shader_parameter(&"cover_map", cover_texture)
 	_material.set_shader_parameter(&"billows", billows)
-	_material.set_shader_parameter(&"period", _period)
-	_material.set_shader_parameter(&"side", _side)
-	_material.set_shader_parameter(&"bottom", BOTTOM)
-	_material.set_shader_parameter(&"top", TOP)
 	_viewport = SubViewport.new()
 	_viewport.disable_3d = true
 	_viewport.transparent_bg = true
@@ -66,6 +89,17 @@ func _init(world_seed: int, side_m: float) -> void:
 	_screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_screen.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(_screen)
+	for material: ShaderMaterial in [_material, _screen_material]:
+		material.set_shader_parameter(&"cover_map", cover_texture)
+		material.set_shader_parameter(&"weather_map", _weather_texture)
+		material.set_shader_parameter(&"broad_turns", _broad / _side)
+		material.set_shader_parameter(&"small_turns", Vector2(_small) / _side)
+
+
+func _exit_tree() -> void:
+	if _job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_job)
+		_job = -1
 
 
 func set_quality(tier: int) -> void:
@@ -73,17 +107,17 @@ func set_quality(tier: int) -> void:
 	_material.set_shader_parameter(&"steps", _QUALITY[tier][1])
 
 
-## How far the clouds have moved after `seconds` of the world's clock, in periods (0..1).
+## How far the broad pattern has moved after `seconds` of the world's clock, in repeats (0..1).
 func drift_at(seconds: float) -> float:
-	return fposmod(seconds * DRIFT / _period, 1.0)
+	return fposmod(seconds * DRIFT * _broad / _side, 1.0)
 
 
-## `place`: x, altitude, z in world metres (UnpPhysicsWorld.to_world). `share`: of the sky covered.
-func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, seconds: float, share: float,
-		sun_direction: Vector3, sun_color: Vector3, sky_color: Vector3, underwater: bool) -> void:
+## `place`: x, altitude, z in world metres (UnpPhysicsWorld.to_world).
+func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather: Weather, lighting: LightingRig, underwater: bool, delta: float) -> void:
 	var altitude: float = place[1]
+	_update_pictures(place, altitude, weather, delta)
 	var strength := 1.0 - smoothstep(FADE_FROM, FADE_TO, altitude)
-	var shown := strength > 0.0 and share > 0.01 and not underwater
+	var shown := strength > 0.0 and not underwater
 	if _screen.visible != shown:
 		_screen.visible = shown
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if shown else SubViewport.UPDATE_DISABLED
@@ -95,16 +129,94 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, seconds
 		_viewport.size = size
 	var slope := tan(deg_to_rad(camera.fov) * 0.5)
 	var to_local := upright.inverse()
+	var sun := lighting.light_direction()
+	var moved := drift_at(weather.clock)
+	var at := Vector2(place[0] - _centre.x, place[2] - _centre.y) / _extent + Vector2(0.5, 0.5)
+	for material: ShaderMaterial in [_material, _screen_material]:
+		material.set_shader_parameter(&"weather_at", at)
+		material.set_shader_parameter(&"weather_extent", _extent)
+		material.set_shader_parameter(&"broad_at", Vector2(fposmod(place[0] * _broad / _side, 1.0), fposmod(place[2] * _broad / _side, 1.0)))
+		material.set_shader_parameter(&"small_at", Vector2(
+			fposmod((place[0] * _small.x - place[2] * _small.y) / _side, 1.0), fposmod((place[0] * _small.y + place[2] * _small.x) / _side, 1.0)))
+		material.set_shader_parameter(&"drift", Vector2(moved, moved * 2.0))
+		material.set_shader_parameter(&"eye", altitude)
 	_material.set_shader_parameter(&"view_to_local", to_local * camera.global_basis.orthonormalized())
 	_material.set_shader_parameter(&"view_slope", Vector2(slope * screen.x / maxf(screen.y, 1.0), slope))
 	_material.set_shader_parameter(&"pixel_angle", slope * 2.0 / size.y)
-	_material.set_shader_parameter(&"eye", altitude)
-	_material.set_shader_parameter(&"sun", to_local * sun_direction)
-	_material.set_shader_parameter(&"at_period", Vector2(fposmod(place[0] / _period, 1.0), fposmod(place[2] / _period, 1.0)))
-	_material.set_shader_parameter(&"at_side", Vector2(fposmod(place[0] / _side, 1.0), fposmod(place[2] / _side, 1.0)))
-	var moved := drift_at(seconds)
-	_material.set_shader_parameter(&"drift", Vector2(moved, moved * 2.0))
-	_material.set_shader_parameter(&"share", share)
-	_screen_material.set_shader_parameter(&"sun_color", sun_color)
-	_screen_material.set_shader_parameter(&"sky_color", sky_color)
+	_material.set_shader_parameter(&"sun", to_local * sun)
+	_material.set_shader_parameter(&"time", fposmod(weather.clock, 1200.0))
+	_screen_material.set_shader_parameter(&"to_local", to_local)
+	_screen_material.set_shader_parameter(&"sun_color", lighting.light_color())
+	_screen_material.set_shader_parameter(&"sky_color", lighting.cloud_color)
 	_screen_material.set_shader_parameter(&"strength", strength)
+	_screen_material.set_shader_parameter(&"shade", SHADE * lighting.shadow_strength() * strength)
+	_screen_material.set_shader_parameter(&"shade_here", lighting.storm_level)
+	var far_sun := camera.global_position + sun * camera.far * 0.5
+	var in_front := not camera.is_position_behind(far_sun)
+	_screen_material.set_shader_parameter(&"rays", smoothstep(0.0, 0.3, -camera.global_basis.z.dot(sun)) if in_front else 0.0)
+	if in_front:
+		_screen_material.set_shader_parameter(&"sun_at", camera.unproject_position(far_sun) / screen)
+
+
+# ------------------------------------------------------------------ pictures of the weather
+
+func _update_pictures(place: PackedFloat64Array, altitude: float, weather: Weather, delta: float) -> void:
+	if _job >= 0 and WorkerThreadPool.is_task_completed(_job):
+		_take_pictures()
+	_age += delta
+	_whole_age += delta
+	var replaced := weather.look_override
+	if replaced:
+		if replaced != _shown:
+			var image := Image.create_empty(4, 4, true, Image.FORMAT_RGBA8)
+			image.fill(Color(replaced.cloud, replaced.rain, replaced.storm, replaced.tower))
+			for texture: ImageTexture in [_weather_texture, whole_texture, whole_unrolled_texture]:
+				texture.set_image(image)
+			_shown = replaced
+		return
+	if _shown:   # the real weather again, at once
+		_shown = null
+		_age = INF
+		_whole_age = INF
+	var extent := PICTURE_EXTENT
+	while extent < altitude * 6.0 and extent < PICTURE_EXTENT * 32.0:
+		extent *= 2.0
+	var left := Vector2(place[0] - _centre.x, place[2] - _centre.y).length() > _extent * 0.15 or extent != _extent
+	if _job >= 0 or (_age < PICTURE_EVERY and not left):
+		return
+	var whole := altitude > FADE_FROM and _whole_age > WHOLE_EVERY
+	# On whole pixels, or the weather would shimmer while the camera moves.
+	var pixel := extent / PICTURE_SIZE
+	var work := _draw_pictures.bind(weather.core, snappedf(place[0], pixel), snappedf(place[2], pixel), extent, weather.clock, weather.settings(), whole)
+	if _age == INF:
+		work.call()
+		_take_pictures()
+	else:
+		_job = WorkerThreadPool.add_task(work, false, "Draw the weather")
+	_age = 0.0
+	if whole:
+		_whole_age = 0.0
+
+
+## Runs on another thread.
+func _draw_pictures(core: UnpWeather, x: float, z: float, extent: float, clock: float, settings: PackedFloat32Array, whole: bool) -> void:
+	var out := {"centre": Vector2(x, z), "extent": extent, "near": core.picture(x, z, extent, PICTURE_SIZE, clock, settings)}
+	(out.near as Image).generate_mipmaps()
+	if whole:
+		out.whole = core.whole_picture(WHOLE_SIZE, clock, settings)
+		out.unrolled = UnpWeather.unroll(out.whole, WHOLE_SIZE * 2)
+	_result = out
+
+
+func _take_pictures() -> void:
+	if _job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_job)
+		_job = -1
+	if _shown:
+		return
+	_weather_texture.set_image(_result.near)
+	_centre = _result.centre
+	_extent = _result.extent
+	if _result.has("whole"):
+		whole_texture.set_image(_result.whole)
+		whole_unrolled_texture.set_image(_result.unrolled)

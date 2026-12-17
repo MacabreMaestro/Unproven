@@ -4,7 +4,9 @@
 
 #include <godot_cpp/core/class_db.hpp>
 
+#include <algorithm>
 #include <cstring>
+#include <vector>
 
 namespace unp::gdext {
 
@@ -13,6 +15,7 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_created"), &UnpWorldSurface::is_created);
 	ClassDB::bind_method(D_METHOD("get_height", "x", "z"), &UnpWorldSurface::get_height);
 	ClassDB::bind_method(D_METHOD("get_materials", "x", "z"), &UnpWorldSurface::get_materials);
+	ClassDB::bind_method(D_METHOD("make_depths", "x", "z", "step", "resolution"), &UnpWorldSurface::make_depths);
 	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_cover", "seed", "resolution"), &UnpWorldSurface::make_cloud_cover);
 	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_billows", "seed", "resolution"), &UnpWorldSurface::make_cloud_billows);
 }
@@ -42,6 +45,19 @@ Ref<Image> to_layer(const std::uint8_t *values, int side) {
 	return Image::create_from_data(side, side, false, Image::FORMAT_L8, bytes);
 }
 } // namespace
+
+Ref<Image> UnpWorldSurface::make_depths(double x, double z, double step, int resolution) const {
+	ERR_FAIL_COND_V_MSG(!m_surface, Ref<Image>(), "UnpWorldSurface: call create() first.");
+	ERR_FAIL_COND_V(resolution < 4 || resolution > 1024, Ref<Image>());
+	std::vector<std::uint8_t> out(std::size_t(resolution) * resolution);
+	for (int j = 0; j < resolution; ++j) {
+		for (int i = 0; i < resolution; ++i) {
+			const float height = m_surface->sample(x + (i + 0.5 - resolution * 0.5) * step, z + (j + 0.5 - resolution * 0.5) * step).height;
+			out[std::size_t(j) * resolution + i] = std::uint8_t(std::clamp(-height * 4.0f, 0.0f, 255.0f));
+		}
+	}
+	return to_layer(out.data(), resolution);
+}
 
 Ref<Image> UnpWorldSurface::make_cloud_cover(int64_t seed, int resolution) {
 	ERR_FAIL_COND_V(resolution < 8 || resolution > 4096, Ref<Image>());

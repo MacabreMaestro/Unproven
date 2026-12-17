@@ -10,6 +10,7 @@
 #include "core/physics/layers.h"
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -57,7 +58,7 @@ public:
 			JPH::QuatArg rotation = JPH::Quat::sIdentity());
 	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
 			JPH::QuatArg rotation, const BodyMaterial &material);
-	// The world's ground and, optionally, a sea at height 0 that things float and swim in.
+	// The world's ground and, optionally, a sea around height 0 that things float and swim in.
 	// Collision with the ground only exists around moving things (see GroundCollision).
 	void set_ground(std::shared_ptr<const GroundSource> ground, bool sea);
 	// Which part of the planet this world is around.
@@ -84,6 +85,12 @@ public:
 	// cross-section facing the wind. Call once per physics tick while the wind blows.
 	// `drag_scale` is a gameplay multiplier on top of the physical drag (1 = real air).
 	void apply_wind(JPH::Vec3Arg wind_velocity, float drag_scale = 1.0f);
+	// The same with wind that differs from place to place.
+	void apply_wind(const std::function<JPH::Vec3(const Place &)> &wind_at, float drag_scale);
+	// The sea's clock in seconds and how stormy it is, 0..1 (see core/common/waves.h).
+	void set_sea_state(double time, float storm);
+	// Altitude of the surface of the sea at a place.
+	double sea_level(const Place &place) const;
 
 	// Instant velocity change of a dynamic body (N*s), applied at its centre of mass.
 	void apply_impulse(const JPH::BodyID &id, JPH::Vec3Arg impulse);
@@ -114,6 +121,7 @@ public:
 private:
 	// Wind only reaches this far from the anchor; further away nothing is watched or simulated.
 	static constexpr double kWindReach = 20000.0;
+	static constexpr float kFeltWind = 7.0f; // m/s
 	// Around each step: the planet's pull, solid ground under every moving body, buoyancy, and nothing below ground.
 	void prepare_bodies(float dt);
 	void raise_buried();
@@ -130,6 +138,8 @@ private:
 	std::unique_ptr<GroundCollision> m_ground;
 	Chart m_chart;
 	bool m_sea = false;
+	double m_sea_time = 0.0;
+	float m_sea_storm = 0.0f;
 	JPH::BodyIDVector m_active; // reused every step
 };
 

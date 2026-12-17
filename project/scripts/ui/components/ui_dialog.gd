@@ -1,8 +1,8 @@
 class_name UiDialog
 extends Control
 ## A question over the current screen. Everything behind it is blocked until it closes.
-##   UiDialog.ask(self, "Save first?", "…", {"Yes": save, "No": leave})
-## Buttons run their Callable after the dialog has closed. Esc (or Back) just closes it.
+##   UiDialog.ask(self, "Save first?", "…", {"Save": save, "Leave": leave})
+## Buttons run their Callable after the dialog has closed. Esc (or Cancel) just closes it.
 
 signal closed
 
@@ -48,10 +48,10 @@ func _build(title: String, message: String, answers: Dictionary) -> void:
 		_add_button(row, answer, func() -> void:
 			close()
 			action.call())
-	_add_button(row, "Back", close)
+	_add_button(row, "Cancel", close)
 	var hint := Label.new()
 	hint.theme_type_variation = &"Caption"
-	hint.text = "Press Esc to go back."
+	hint.text = "Press Esc to cancel."
 	column.add_child(hint)
 
 

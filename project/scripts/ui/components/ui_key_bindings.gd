@@ -56,7 +56,7 @@ func _init(for_action: StringName, get_bindings: Callable) -> void:
 	_message_row.add_child(_message)
 	_clear = Button.new()
 	_clear.theme_type_variation = &"SmallButton"
-	_clear.text = "Clear box"
+	_clear.text = "Clear"
 	_clear.pressed.connect(func() -> void: _store(""))
 	_message_row.add_child(_clear)
 	visibility_changed.connect(func() -> void:
@@ -112,7 +112,7 @@ func _refresh() -> void:
 		var box := boxes[slot]
 		var binding := str(_bindings[slot]) if _bindings[slot] != null else ""
 		box.text = InputActions.binding_text(binding) if not binding.is_empty() else "-"
-		box.tooltip_text = box.text if not binding.is_empty() else "Empty: click to add a binding"
+		box.tooltip_text = box.text if not binding.is_empty() else "Click to add a binding"
 		var hot := slot == _slot and _step != Step.IDLE
 		for color: StringName in [&"font_color", &"font_hover_color", &"font_focus_color", &"font_pressed_color", &"font_hover_pressed_color"]:
 			if hot:

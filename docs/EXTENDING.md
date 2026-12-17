@@ -49,8 +49,11 @@ Add an entry to `BlockCatalog.TYPES` (`scripts/game/block_catalog.gd`: density k
 ## Add a world system
 Add a node to `scenes/world/world.tscn` with exported references to what it needs (`physics_world`, `blocks`, `player`...). If it has state worth keeping, add a `serialize()` / `deserialize()` pair and call them from `world.gd` `collect_state()` / `restore()`. Save positions with `UnpPhysicsWorld.to_world()`. Heights and "up" also come from there, never from `position.y`. If it remembers scene positions, give it a `shift(move: Transform3D)` and call it from `world.gd` `_on_origin_shifted()`. For a format change, bump `SaveSystem.FORMAT_VERSION` and upgrade old data in `world.gd` `upgrade_state()`. Extend the `--smoke-test` in `world.gd` with a check.
 
-## Tune the storm
-`Storm.PROFILES` (`scenes/world/storm.gd`) holds phase durations, wind speed, gustiness, the drag multiplier and lightning interval per intensity setting. Visual response lives in `LightingRig._apply_storm()` and `WeatherEffects`.
+## Tune the weather
+`src/core/worldgen/weather.cpp` decides where it is cloudy, wet and windy; the waves are in `src/core/common/waves.h` (shaders get them from there). `scenes/world/weather.gd` applies it to the world and keeps the settings. What it looks like: `CloudLayer` with `clouds.gdshader` (far), `WeatherEffects` (near), `LightingRig._apply_outdoor()` (light).
+
+## Add a game setting
+Settings of one world (not of the player) go in `scenes/world/game_settings.gd`: add a row or a tab, keep the value in the system it belongs to, and save it there.
 
 ## Light a 3D scene
 Add a `Node3D` with `scripts/render/lighting_rig.gd`, pick a preset (MENU / LOADING / OUTDOOR), set the sun angle. Don't add your own WorldEnvironment or sun: the rig follows the quality setting and palette.

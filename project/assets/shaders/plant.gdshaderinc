@@ -1,0 +1,53 @@
+// How plants stand and move, for the plants themselves and their shadows on the ground. Gusts roll
+// over them with the wind, and whatever moves through them pushes them aside.
+// Needs world_common.gdshaderinc.
+
+uniform float sway = 1.0;             // how far the top moves
+uniform float fade_distance = 250.0;
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+// Wind (WeatherEffects). The gusts' place moves on steadily, so a change of speed never makes
+// anything jump.
+uniform vec2 wind = vec2(1.0, 0.3);   // m/s
+uniform vec2 gust_offset = vec2(0.0); // metres
+// What is pushing plants aside: position in the scene, radius.
+uniform vec4 pushers[16];
+uniform int pusher_count = 0;
+
+// Everything shrinks away just before the object view distance, so nothing pops in or out.
+float plant_size(vec2 flat_at) {
+	return 1.0 - smoothstep(0.8, 1.0, length(vec2(distance(flat_at, world_place.xz), world_place.y)) / fade_distance);
+}
+
+// Moves a point of a plant, given from its foot at `base`. `height` 0..1, `chance` its own number.
+vec3 plant_bend(vec3 point, vec2 flat_at, vec3 base, float height, float tallness, float chance) {
+	float tall = height * height * tallness;
+	float speed = length(wind);
+	vec2 along = wind / max(speed, 0.01);
+	// Broad gusts and smaller ones within them, rolling downwind.
+	float gust = textureLod(noise, (flat_at - gust_offset) * (1.0 / 128.0), 1.0).r * 0.65
+			+ textureLod(noise, (flat_at - gust_offset * 1.5) * (3.0 / 128.0), 1.0).r * 0.35;
+	float strength = 1.0 - exp(-speed * 0.07);
+	vec2 lean = along * strength * (0.1 + 0.45 * strength + 0.9 * smoothstep(0.25, 0.8, gust));
+	// Each plant also trembles a little in its own time, more in a strong wind.
+	float own = chance * 6.2831853;
+	float time = world_state.x;
+	lean += vec2(sin(time * 2.1 + own), cos(time * 1.7 + own * 1.7)) * (0.025 + 0.05 * strength);
+	lean += along * sin(time * 9.0 + own * 3.0) * 0.09 * strength * strength;
+	lean *= sway;
+	float pressed = 0.0;
+	if (distance(flat_at, world_place.xz) < 80.0) {
+		for (int i = 0; i < pusher_count; i++) {
+			vec3 from = base - pushers[i].xyz;
+			float radius = pushers[i].w + 0.45;
+			float beside = length(from.xz);
+			float near = (1.0 - smoothstep(0.35 * radius, radius, beside)) * (1.0 - smoothstep(pushers[i].w, pushers[i].w + 0.8, -from.y));
+			lean += from.xz / max(beside, 0.05) * near * 1.3;
+			pressed = max(pressed, near);
+		}
+	}
+	// Bend over without getting longer.
+	float bent = min(length(lean), 1.4);
+	point.xz += lean / max(length(lean), 0.001) * sin(bent) * tall;
+	point.y -= (1.0 - cos(bent) * (1.0 - 0.35 * pressed)) * tall;
+	return point;
+}

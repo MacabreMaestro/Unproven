@@ -2,6 +2,7 @@
 // No Jolt here on purpose: Godot-facing headers stay light (pimpl).
 #include <godot_cpp/classes/multi_mesh.hpp>
 #include <godot_cpp/classes/node3d.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_int64_array.hpp>
 #include <godot_cpp/variant/packed_vector4_array.hpp>
@@ -24,6 +25,7 @@ class CharacterController;
 namespace unp::gdext {
 using namespace godot;
 
+class UnpWeather;
 class UnpWorldSurface;
 
 // Scene node that owns one C++ Jolt world and steps it on Godot's physics tick.
@@ -87,12 +89,21 @@ public:
 	Quaternion to_world_rotation(const Vector3 &position, const Quaternion &rotation) const;
 	Quaternion from_world_rotation(const Vector3 &position, const Quaternion &rotation) const;
 
+	// The sea's waves: their clock (s) and how stormy it is, 0..1. Set every tick.
+	void set_sea_state(double time, float storm);
+	// Altitude of the sea's surface there, waves included.
+	double get_sea_level(const Vector3 &position) const;
+	// What sea.gdshaderinc needs to draw the same waves: (x, z, speed, height) each.
+	static PackedVector4Array get_waves();
+
 	// --- Queries ---
 	// { hit: bool, body_id: int, position: Vector3, normal: Vector3, distance: float }
 	Dictionary raycast(const Vector3 &from, const Vector3 &to, int64_t ignore_body_id) const;
 
 	// --- Forces ---
 	void apply_wind(const Vector3 &wind_velocity, float drag_scale);
+	// Wind as the weather has it around every body, gusts included.
+	void apply_weather(const Ref<UnpWeather> &weather, double clock, const PackedFloat32Array &settings, float drag_scale);
 	void apply_impulse(int64_t body_id, const Vector3 &impulse);
 
 	// --- Characters (player movement; stepped with the world) ---

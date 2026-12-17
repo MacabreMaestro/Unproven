@@ -53,24 +53,24 @@ func _build() -> void:
 	column.add_child(title)
 
 	_add_button(column, "Resume", Game.toggle_pause)
-	_add_button(column, "Save Game", func() -> void: save_requested.emit())
-	_add_button(column, "Load Game", ask_to_leave.bind(Destination.LOAD_PAGE))
+	_add_button(column, "Save World", func() -> void: save_requested.emit())
+	_add_button(column, "Load World", ask_to_leave.bind(Destination.LOAD_PAGE))
 	_add_button(column, "Settings", open_settings)
 	_add_button(column, "Quit to Main Menu", ask_to_leave.bind(Destination.MAIN_MENU))
 	_add_button(column, "Quit to Desktop", ask_to_leave.bind(Destination.DESKTOP))
 	var hint := Label.new()
 	hint.theme_type_variation = &"Caption"
-	hint.text = "Press Esc to go back to the game."
+	hint.text = "Press Esc to resume."
 	column.add_child(hint)
 
 
 ## Yes saves and leaves, No leaves without saving, Esc stays.
 func ask_to_leave(destination: Destination) -> UiDialog:
-	var where: String = ["open the Load page", "quit to the main menu", "quit to the desktop"][destination]
-	_dialog = UiDialog.ask(_root, "Save this world first?",
-		"You are about to %s.\n\nYes: Save the world, then %s.\nNo: Leave without saving. Anything since your last save is lost." % [where, where], {
-		"Yes": func() -> void: leave_requested.emit(destination, true),
-		"No": func() -> void: leave_requested.emit(destination, false),
+	var where: String = ["open the Load World page", "quit to the main menu", "quit to the desktop"][destination]
+	_dialog = UiDialog.ask(_root, "Save Before Leaving?",
+		"You are about to %s. Any progress since the last save will be lost unless you save now." % where, {
+		"Save and Leave": func() -> void: leave_requested.emit(destination, true),
+		"Leave without Saving": func() -> void: leave_requested.emit(destination, false),
 	})
 	return _dialog
 

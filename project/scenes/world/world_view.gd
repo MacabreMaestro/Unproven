@@ -29,25 +29,37 @@ const UPLOAD_MS := 2.0               # time per frame for new ground and objects
 const UPLOAD_ZOOMED_MS := 6.0
 const AIR_HEIGHT := 8000.0           # m, as in world_common.gdshaderinc
 const CLEAR_AIR := 1.0 / 150000.0    # share of the view lost per metre at sea level
-const STORM_AIR := 1.0 / 500.0
+const STORM_AIR := 1.0 / 9000.0
 const FOG_AIR := 1.0 / 45.0
 const WATER_HAZE := 3.0 / 70.0
-const MAX_PUSHERS := 16              # as in scatter.gdshader
+const MAX_PUSHERS := 16              # as in plant.gdshaderinc
 const PUSH_DISTANCE := 60.0
+const BOUNCES_SPEED := 45.0          # m/s
+const BOUNCES_HEIGHT := 300.0        # m above the ground
+const CLEAR_WATER := 2.5             # times the object distance up to which you see into the sea
+const DEPTH_SIZE := 128              # pixels of the picture of the sea's depth
+const DEPTH_STEP := 16.0             # metres between them
+const _STONES := {
+	UnpTerrainView.SCATTER_ROUND_STONE: ScatterMeshes.Stone.ROUND, UnpTerrainView.SCATTER_FLAT_STONE: ScatterMeshes.Stone.FLAT,
+	UnpTerrainView.SCATTER_TALL_STONE: ScatterMeshes.Stone.TALL, UnpTerrainView.SCATTER_POINTED_STONE: ScatterMeshes.Stone.POINTED,
+}
+## How far plants and stones throw shadows (m), per Settings.SHADOW_LEVELS.
+const PLANT_SHADOWS: Array[float] = [0.0, 30.0, 70.0, 160.0]
+const STONE_SHADOWS: Array[float] = [0.0, 60.0, 140.0, 280.0]
 
 @export var physics_world: UnpPhysicsWorld
 @export var lighting: LightingRig
+@export var weather: Weather
 
 ## Set by photo mode: 0 = normal, 1 = thick fog.
 var fog := 0.0
-## The world's clock in seconds, for the clouds. Set by the world.
-var clock := 0.0
 ## How much larger than normal things look (1 = not zoomed).
 var zoom := 1.0
 ## Whether the camera is under the sea.
 var underwater := false
 ## Altitude of the camera above the sea (m).
 var altitude := 0.0
+var altitude_above_ground := 0.0
 
 var _surface: UnpWorldSurface
 var _map: UnpWorldMap
@@ -58,10 +70,17 @@ var _globe_material: ShaderMaterial
 var _clouds: CloudLayer
 var _dim: ColorRect
 var _view_distance := 150000.0
-var _object_distance := 400.0
+var _object_distance := 250.0
 var _tiles_up_to := 150000.0   # above this altitude only the globe is drawn
 var _loading := true
+var _steady_for := 1.0            # seconds since the camera last was fast or high
 var _last_place := Vector3.ZERO   # of the camera, in the scene
+# The sea's depth around the camera, drawn on another thread.
+var _depth_texture: ImageTexture
+var _depth_at := Vector2(INF, INF)   # centre in world metres
+var _depth_job := -1                 # WorkerThreadPool task
+var _depth_image: Image              # written by that task
+var _depth_next := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -92,12 +111,10 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 	_map = map
 	_material = MaterialLibrary.terrain()
 	_terrain.material = _material
-	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_GRASS, ScatterMeshes.grass(), false)
-	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_SHRUB, ScatterMeshes.shrub(), true)
-	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_ROUND_STONE, ScatterMeshes.stone(ScatterMeshes.Stone.ROUND), true)
-	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_FLAT_STONE, ScatterMeshes.stone(ScatterMeshes.Stone.FLAT), true)
-	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_TALL_STONE, ScatterMeshes.stone(ScatterMeshes.Stone.TALL), true)
-	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_POINTED_STONE, ScatterMeshes.stone(ScatterMeshes.Stone.POINTED), true)
+	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_GRASS, ScatterMeshes.grass(), ScatterMeshes.grass(true))
+	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_SHRUB, ScatterMeshes.shrub(), ScatterMeshes.shrub(true))
+	for kind: int in _STONES:
+		_terrain.set_scatter_mesh(kind, ScatterMeshes.stone(_STONES[kind]), ScatterMeshes.stone(_STONES[kind], true))
 	# The planet's picture takes over where its pixels are about as fine as the tiles.
 	_tiles_up_to = clampf(200.0 * map.get_side_m() / map.get_resolution(), 150000.0, 2500000.0)
 	if DisplayServer.get_name() != "headless":   # nothing is drawn there
@@ -108,6 +125,8 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 		_globe_material.set_shader_parameter(&"picture", _with_mipmaps(map.to_unrolled_ground_image(map.get_resolution() * 2)))
 		_globe_material.set_shader_parameter(&"net_side", map.get_side_m())
 		_globe_material.set_shader_parameter(&"cloud_cover", _clouds.cover_texture)
+		_globe_material.set_shader_parameter(&"net_weather", _clouds.whole_texture)
+		_globe_material.set_shader_parameter(&"weather", _clouds.whole_unrolled_texture)
 	_read_settings()
 	_show_surface()
 
@@ -129,6 +148,15 @@ func _show_surface() -> void:
 func _read_settings() -> void:
 	_view_distance = float(Settings.get_value("graphics", "view_distance")) * 1000.0
 	_object_distance = float(Settings.get_value("graphics", "object_distance"))
+	var shadows := maxi(0, Settings.SHADOW_LEVELS.find(str(Settings.get_value("graphics", "shadows"))))
+	var plants := {UnpTerrainView.SCATTER_GRASS: &"grass_shadow", UnpTerrainView.SCATTER_SHRUB: &"shrub_shadow"}
+	for kind: int in plants:   # shrubs stand out further than grass
+		var distance := PLANT_SHADOWS[shadows] * (1.0 if kind == UnpTerrainView.SCATTER_GRASS else 1.4)
+		var material := MaterialLibrary.get_material(plants[kind]) as ShaderMaterial
+		material.set_shader_parameter(&"shadow_distance", maxf(distance, 1.0))
+		_terrain.set_scatter_shadow(kind, material, distance)
+	for kind: int in _STONES:
+		_terrain.set_scatter_shadow(kind, null, STONE_SHADOWS[shadows])
 	if _clouds:
 		_clouds.set_quality(maxi(0, Settings.QUALITY_TIERS.find(str(Settings.get_value("graphics", "quality")))))
 
@@ -158,6 +186,13 @@ func get_terrain() -> UnpTerrainView:
 	return _terrain
 
 
+## Bounced light is worked out from everything around the camera, again and again while that moves
+## on. At flying speed and from high up that costs the most and shows the least.
+func _pause_bounces(speed: float, delta: float) -> void:
+	_steady_for = 0.0 if speed > BOUNCES_SPEED or altitude_above_ground > BOUNCES_HEIGHT else _steady_for + delta
+	lighting.pause_bounces(_steady_for < 0.7)
+
+
 ## Distance to the horizon, over the sea, from this altitude.
 static func horizon_distance(eye: float) -> float:
 	var h := maxf(eye, 0.0)
@@ -175,11 +210,13 @@ func _process(delta: float) -> void:
 	if at.distance_to(_last_place) > maxf(2000.0, altitude * 0.5):   # somewhere else altogether
 		_loading = true
 		_dim.color.a = 1.0
+	_pause_bounces(at.distance_to(_last_place) / maxf(delta, 0.001), delta)
 	_last_place = at
 	var place := physics_world.to_world(at)
 	altitude = place[1]
-	underwater = altitude < 0.0
+	underwater = altitude < physics_world.get_sea_level(at) if absf(altitude) < 4.0 else altitude < 0.0
 	var above_ground := maxf(0.0, physics_world.get_height_above_ground(at))
+	altitude_above_ground = above_ground
 	# As far as the tallest mountain can rise above the horizon.
 	camera.far = horizon_distance(altitude) + horizon_distance(TALLEST) + 1000.0
 	camera.near = maxf(0.05, camera.far / 8e6)
@@ -192,44 +229,70 @@ func _process(delta: float) -> void:
 	var tiles := altitude < _tiles_up_to
 	if tiles:
 		_terrain.update_view(at, -camera.global_basis.z, physics_world.get_origin_x(), physics_world.get_origin_z(),
-			above_ground, view_distance(), object_distance(), detail_zoom, half_angle, 50.0 if _loading else (UPLOAD_MS if zoom < 1.2 else UPLOAD_ZOOMED_MS))
+			above_ground, view_distance(), object_distance(), object_distance() * CLEAR_WATER, detail_zoom, half_angle, 50.0 if _loading else (UPLOAD_MS if zoom < 1.2 else UPLOAD_ZOOMED_MS))
 	else:
 		_terrain.hide_all()
 	_material.set_shader_parameter(&"lod_range", _terrain.get_base_range(detail_zoom))
 	var sea_range := _terrain.get_sea_base_range(detail_zoom)
-	var near_sea := sea_range * 16.0   # where the last tiles with the near sea's material end
-	MaterialLibrary.water().set_shader_parameter(&"lod_range", sea_range)
-	MaterialLibrary.water().set_shader_parameter(&"far_from", near_sea * 0.45)
-	MaterialLibrary.water().set_shader_parameter(&"far_to", near_sea * 0.8)
+	var water := MaterialLibrary.water()
+	water.set_shader_parameter(&"lod_range", sea_range)
+	water.set_shader_parameter(&"waves_to", object_distance())
+	water.set_shader_parameter(&"far_from", object_distance())
+	water.set_shader_parameter(&"far_to", object_distance() * CLEAR_WATER * 0.95)
+	_measure_sea(place)
 	(MaterialLibrary.get_material(&"water_far") as ShaderMaterial).set_shader_parameter(&"lod_range", sea_range)
-	for kind: StringName in [&"grass", &"shrub", &"pebble"]:
-		(MaterialLibrary.get_material(kind) as ShaderMaterial).set_shader_parameter(&"fade_distance", object_distance())
+	for material in MaterialLibrary.plants() + [MaterialLibrary.get_material(&"pebble")]:
+		(material as ShaderMaterial).set_shader_parameter(&"fade_distance", object_distance())
 
 	var missing := _terrain.get_missing_count() if tiles else 0
 	if _loading and missing == 0 and _terrain.get_missing_scatter_count() == 0:
 		_loading = false
-	# A quick zoom can ask for a lot at once: dim a little until it is there.
-	var waiting := clampf((missing - 12) / 60.0, 0.0, 1.0) if zoom > 1.2 and not _loading else 0.0
+	# A quick zoom can ask for a lot at once: go dark quickly until it is there.
+	var waiting := clampf((missing + _terrain.get_missing_scatter_count() * 0.25 - 4.0) / 24.0, 0.0, 1.0) if zoom > 1.2 and not _loading else 0.0
 	if not _loading:
-		_dim.color.a = move_toward(_dim.color.a, 0.25 * waiting, delta * 2.0)
+		_dim.color.a = move_toward(_dim.color.a, 0.6 * waiting, delta * (6.0 if 0.6 * waiting > _dim.color.a else 2.5))
 
 	var upright := physics_world.get_upright(at)
 	_set_air(at, place, above_ground)
 	_show_planet(at, place, upright)
 	if _clouds:
-		_clouds.update(camera, place, upright, clock, cloud_share(), lighting.light_direction(),
-			lighting.light_color(), lighting.cloud_color, underwater)
+		_clouds.update(camera, place, upright, weather, lighting, underwater, delta)
 	_push_plants(at)
 
 
-## Share of the sky that is covered.
-func cloud_share() -> float:
-	return lerpf(lighting.cloudiness, 1.0, lighting.storm_level)
+## Keeps a picture of how deep the sea is around the camera: waves grow with the depth.
+func _measure_sea(place: PackedFloat64Array) -> void:
+	if _depth_job >= 0 and WorkerThreadPool.is_task_completed(_depth_job):
+		WorkerThreadPool.wait_for_task_completion(_depth_job)
+		_depth_job = -1
+		_depth_at = _depth_next
+		if _depth_texture == null:
+			_depth_texture = ImageTexture.create_from_image(_depth_image)
+			for material: ShaderMaterial in [MaterialLibrary.water(), MaterialLibrary.spray()]:
+				material.set_shader_parameter(&"depth_map", _depth_texture)
+		else:
+			_depth_texture.update(_depth_image)
+	var at := Vector2(snappedf(place[0], DEPTH_STEP), snappedf(place[2], DEPTH_STEP))
+	if _depth_job < 0 and altitude < 5000.0 and (_depth_at.x == INF or at.distance_to(_depth_at) > DEPTH_SIZE * DEPTH_STEP * 0.12):
+		_depth_next = at
+		_depth_job = WorkerThreadPool.add_task(func() -> void: _depth_image = _surface.make_depths(at.x, at.y, DEPTH_STEP, DEPTH_SIZE),
+			false, "Measure the sea")
+	var centre := Vector3(_depth_at.x - physics_world.get_origin_x(), _depth_at.y - physics_world.get_origin_z(), DEPTH_SIZE * DEPTH_STEP)
+	for material: ShaderMaterial in [MaterialLibrary.water(), MaterialLibrary.spray()]:
+		material.set_shader_parameter(&"depth_place", centre if _depth_at.x != INF else Vector3(0.0, 0.0, 1.0))
 
 
-## The air between the camera and everything: clear, or thick in fog and storms.
+func _exit_tree() -> void:
+	if _depth_job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_depth_job)
+		_depth_job = -1
+
+
+## The air between the camera and everything: clear, or thick in fog and rain.
 func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> void:
 	var rs := RenderingServer
+	lighting.set_storm_level(weather.look.gloom())
+	rs.global_shader_parameter_set(&"world_state", Vector4(weather.sea_time(), weather.look.sea(), lighting.shadow_strength(), 0.0))
 	var horizon := lighting.horizon_color
 	rs.global_shader_parameter_set(&"world_view", Vector4(at.x, at.y, at.z, altitude))
 	rs.global_shader_parameter_set(&"world_place",
@@ -242,7 +305,7 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	var water := Vector3(0.03, 0.17, 0.21) * brightness * exp(minf(altitude, 0.0) * 0.02)
 	rs.global_shader_parameter_set(&"world_water_color", water)
 
-	var bad := maxf(lighting.storm_level * 0.8, fog)
+	var bad := maxf(weather.look.rain * 0.8, fog)
 	var density := exp(lerpf(log(CLEAR_AIR), log(FOG_AIR if fog > 0.0 else STORM_AIR), bad))
 	var height := lerpf(AIR_HEIGHT, 400.0 if fog > 0.0 else 1800.0, bad)
 	density *= exp(bad * maxf(0.0, altitude - above_ground) / height)   # bad weather lies on the ground
@@ -268,7 +331,7 @@ func _show_planet(at: Vector3, place: PackedFloat64Array, upright: Basis) -> voi
 	_globe_material.set_shader_parameter(&"net_at", Vector2(fposmod(place[0] / side + 0.5, 2.0), fposmod(place[2] / side + 0.5, 2.0)))
 	_globe_material.set_shader_parameter(&"from_space", smoothstep(_tiles_up_to, _tiles_up_to * 1.8, altitude))
 	var clouds := smoothstep(CloudLayer.FADE_FROM, CloudLayer.FADE_TO, altitude)
-	_globe_material.set_shader_parameter(&"clouds", clouds * cloud_share())
+	_globe_material.set_shader_parameter(&"clouds", clouds)
 	if clouds <= 0.0:
 		return
 	var km := Vector2(place[0], place[2]) / 1000.0
@@ -278,7 +341,7 @@ func _show_planet(at: Vector3, place: PackedFloat64Array, upright: Basis) -> voi
 	_globe_material.set_shader_parameter(&"shrink", clampf(PI * 0.5 / horizon, 1.0, 40000.0 / _map.get_size_km()))
 	_globe_material.set_shader_parameter(&"cloud_color", lighting.cloud_color.lerp(Vector3.ONE * 0.8, 0.6))
 	if _clouds:
-		_globe_material.set_shader_parameter(&"cloud_drift", _clouds.drift_at(clock))
+		_globe_material.set_shader_parameter(&"cloud_drift", _clouds.drift_at(weather.clock))
 
 
 ## Tells the plants what is moving through them.
@@ -286,8 +349,7 @@ func _push_plants(at: Vector3) -> void:
 	var pushers := physics_world.get_moving(at, PUSH_DISTANCE, MAX_PUSHERS)
 	var count := pushers.size()
 	pushers.resize(MAX_PUSHERS)
-	for kind: StringName in [&"grass", &"shrub"]:
-		var material := MaterialLibrary.get_material(kind) as ShaderMaterial
+	for material in MaterialLibrary.plants():
 		material.set_shader_parameter(&"pushers", pushers)
 		material.set_shader_parameter(&"pusher_count", count)
 

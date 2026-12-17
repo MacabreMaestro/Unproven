@@ -240,7 +240,7 @@ func _test_controls() -> void:
 	await _click(redo.boxes[2])
 	await _click(redo.boxes[2])
 	await _key(KEY_B)
-	_check(redo.is_busy() and redo._message.text.contains("Build mode"), "Controls: no warning for a key in use (%s)" % redo._message.text)
+	_check(redo.is_busy() and redo._message.text.containsn("build mode"), "Controls: no warning for a key in use (%s)" % redo._message.text)
 	await _click(redo.boxes[2])
 	_check(redo.boxes[2].text == "B", "Controls: confirming a shared key didn't keep it")
 	# A modifier by itself.

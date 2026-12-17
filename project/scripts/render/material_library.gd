@@ -2,6 +2,7 @@ class_name MaterialLibrary
 extends RefCounted
 ## Shared materials, created once and cached (same Material = fewer GPU state changes).
 ## Everything is procedural (noise textures), so the game needs no texture assets yet.
+## PLANTS are in pairs: each one and its shadow on the ground.
 ##   MaterialLibrary.get_material(&"timber")   blocks: timber, stone, steel, glass
 ##   get_material(&"grass") / (&"shrub") / (&"pebble") small things on the ground, (&"player")
 ##   MaterialLibrary.terrain() / water() / get_material(&"water_far") / ghost(valid); get_material(&"rain") / (&"lightning")
@@ -11,6 +12,11 @@ const WATER_SHADER := preload("res://assets/shaders/water.gdshader")
 const WATER_FAR_SHADER := preload("res://assets/shaders/water_far.gdshader")
 const SCATTER_SHADER := preload("res://assets/shaders/scatter.gdshader")
 const GLASS_SHADER := preload("res://assets/shaders/glass.gdshader")
+
+const PLANT_SHADOW_SHADER := preload("res://assets/shaders/plant_shadow.gdshader")
+const SPRAY_SHADER := preload("res://assets/shaders/spray.gdshader")
+const PLANTS: Array[StringName] = [&"grass", &"grass_shadow", &"shrub", &"shrub_shadow"]
+const _SWAY := {&"grass": 1.0, &"grass_shadow": 1.0, &"shrub": 0.4, &"shrub_shadow": 0.4}
 
 static var _cache := {}
 
@@ -27,6 +33,22 @@ static func terrain() -> ShaderMaterial:
 
 static func water() -> ShaderMaterial:
 	return get_material(&"water") as ShaderMaterial
+
+
+static func spray() -> ShaderMaterial:
+	return get_material(&"spray") as ShaderMaterial
+
+
+static func plants() -> Array[ShaderMaterial]:
+	var out: Array[ShaderMaterial] = []
+	for kind in PLANTS:
+		out.append(get_material(kind) as ShaderMaterial)
+	return out
+
+
+## The waves as the physics has them, for everything that draws them.
+static func _add_waves(material: ShaderMaterial) -> void:
+	material.set_shader_parameter(&"waves", UnpPhysicsWorld.get_waves())
 
 
 static func ghost(valid: bool) -> Material:
@@ -51,6 +73,18 @@ static func noise_texture(frequency: float, seamless := true, as_normal := false
 	return texture
 
 
+static func _soft_dot() -> Texture2D:
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color.WHITE)
+	gradient.set_color(1, Color(1, 1, 1, 0))
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	return texture
+
+
 static func _create(material_name: StringName) -> Material:
 	match material_name:
 		&"terrain":
@@ -62,6 +96,29 @@ static func _create(material_name: StringName) -> Material:
 			var m := ShaderMaterial.new()
 			m.shader = WATER_SHADER
 			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true, true))
+			_add_waves(m)
+			return m
+		&"spray":
+			var m := ShaderMaterial.new()
+			m.shader = SPRAY_SHADER
+			_add_waves(m)
+			return m
+		&"mist":
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.vertex_color_use_as_albedo = true
+			m.albedo_color = Color(0.72, 0.77, 0.8, 0.3)
+			m.albedo_texture = _soft_dot()
+			m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+			m.billboard_keep_scale = true
+			return m
+		&"grass_shadow", &"shrub_shadow":
+			var m := ShaderMaterial.new()
+			m.shader = PLANT_SHADOW_SHADER
+			m.render_priority = -10   # on the ground, under everything else that is transparent
+			m.set_shader_parameter(&"noise", noise_texture(0.012))
+			m.set_shader_parameter(&"sway", _SWAY[material_name])
 			return m
 		&"water_far":
 			var m := ShaderMaterial.new()
@@ -75,7 +132,7 @@ static func _create(material_name: StringName) -> Material:
 				&"shrub":
 					m.set_shader_parameter(&"color_bottom", Color(0.2, 0.19, 0.1))
 					m.set_shader_parameter(&"color_top", Color(0.42, 0.43, 0.24))
-					m.set_shader_parameter(&"sway", 0.4)
+					m.set_shader_parameter(&"sway", _SWAY[&"shrub"])
 				&"pebble":
 					m.set_shader_parameter(&"color_bottom", Color(0.3, 0.29, 0.28))
 					m.set_shader_parameter(&"color_top", Color(0.46, 0.45, 0.43))
@@ -132,9 +189,11 @@ static func _create(material_name: StringName) -> Material:
 			var m := StandardMaterial3D.new()
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			m.albedo_color = Color(0.7, 0.76, 0.84, 0.16)
-			m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
-			m.billboard_keep_scale = true
+			m.albedo_color = Color(0.7, 0.76, 0.84, 0.28)
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA   # no thick streaks right before your eyes
+			m.distance_fade_min_distance = 0.6
+			m.distance_fade_max_distance = 5.0
 			return m
 		&"lightning":
 			# Shaded + strong emission (unshaded output is capped at 1.0 and wouldn't glare).

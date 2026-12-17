@@ -38,7 +38,7 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 	m_scatter_seed = rng.next();
 	m_dunes_turned = rng.uniform() < 0.5f;
 	const auto waves = [this](double meters) { return net_cells(m_size / meters); };
-	m_cells = { waves(900), 0, waves(190), waves(48), waves(34), waves(420), waves(700), waves(140), waves(24), waves(7), waves(11), waves(4.5),
+	m_cells = { waves(900), 0, waves(260), waves(46), waves(150), waves(520), waves(700), waves(140), waves(24), waves(7), waves(11), waves(4.5),
 		waves(30), waves(12), waves(420), waves(900), waves(260), waves(240), waves(75), waves(2600) };
 	// Pixels of large maps are kilometres wide: coasts wander between them at every scale down
 	// to the 900 m that all maps have.
@@ -174,11 +174,19 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 	in.cliff_edge = in.coast;
 	const bool cliffs = from_coast < 150.0f && in.rugged > 0.36f;
 	if (cliffs) {
-		// Broad bays and headlands, smaller indents, and narrow cracks cut into the rock.
-		in.cliff_edge += 15.0f * net_noise(m_rock_seed, u, v, m_cells.indent) + 4.5f * net_noise(m_rock_seed + 1u, u, v, m_cells.cut);
-		const float line = 1.0f - std::fabs(net_noise(m_rock_seed + 4u, u, v, m_cells.crack));
-		in.cliff_edge -= 9.0f * smoothstep(0.86f, 1.0f, line);
-		in.shelves = smoothstep(-0.25f, 0.35f, net_noise(m_rock_seed + 5u, u, v, m_cells.shelf));
+		// Nothing narrower than a few metres: the ground's triangles couldn't show it.
+		const auto cut = [](float noise, float from, float narrow, float more) {
+			return narrow * smoothstep(from, from + 0.04f, noise) + more * smoothstep(from, from + 0.4f, noise);
+		};
+		// Broad bays and headlands, small bulges, now and then a gully or a ledge.
+		in.cliff_edge += 22.0f * net_noise(m_rock_seed, u, v, m_cells.bay) + 3.4f * net_noise(m_rock_seed + 1u, u, v, m_cells.bulge) +
+				0.6f * net_noise(m_rock_seed + 6u, u, v, m_cells.stone);
+		in.gully = cut(net_noise(m_rock_seed + 4u, u, v, m_cells.gully), 0.34f, 8.0f, 22.0f);
+		in.ledges[0] = cut(net_noise(m_rock_seed + 5u, u, v, m_cells.ledge), 0.15f, 5.0f, 6.0f);
+		in.ledges[1] = cut(net_noise(m_rock_seed + 7u, u, v, m_cells.ledge), 0.2f, 4.0f, 5.0f);
+		// They climb and sink along the cliff.
+		in.ledge_at[0] = 0.36f + 0.22f * std::clamp(net_noise(m_rock_seed + 8u, u, v, m_cells.bay), -1.0f, 1.0f);
+		in.ledge_at[1] = 0.74f + 0.14f * std::clamp(net_noise(m_rock_seed + 9u, u, v, m_cells.bay), -1.0f, 1.0f);
 	}
 	in.relief.hills = 0.5f;
 	if (in.coast > 0.0f || cliffs) { // a cliff goes on below the water, as high as its mountain makes it
@@ -213,8 +221,8 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 		}
 	}
 	if (out.rock > 0.0f) {
-		// Less on cliffs: there the indents and cracks shape the rock.
-		uneven += out.rock * (1.0f - 0.8f * out.cliff) *
+		// Less on cliffs: there the bulges shape the rock.
+		uneven += out.rock * (1.0f - 0.85f * out.cliff) *
 				(3.2f * net_noise(m_rock_seed + 2u, u, v, m_cells.boulder) + 1.3f * net_noise(m_rock_seed + 3u, u, v, m_cells.stone)) *
 				(in.coast > 0.0f ? smoothstep(4.0f, 40.0f, in.coast) : inland);
 	}

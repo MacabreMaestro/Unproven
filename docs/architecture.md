@@ -37,8 +37,8 @@ All navigation goes through `Game` (`change_scene()` = fade + double-transition 
 * **Components** (`scripts/ui/components/`): `UiButton` (connect `activated`; `requires_confirmation` → red "Are you sure?"; `trigger()` = click from code), `UiTitleBlock` (auto-fitting two-tone title), `UiTextBlock`, `UiBackground`, `UiPage` (Esc → back; `overlay` mode for pages opened over the game).
 
 ## Rendering
-`LightingRig` (`scripts/render/lighting_rig.gd`) is dropped into every 3D scene with a preset (MENU / LOADING / OUTDOOR): AgX tonemapping, procedural sky (palette-derived in the menu, outdoors a day and night cycle with sun, moon and stars: `set_time_of_day()`), depth + volumetric fog with sun shafts, soft PCSS sun shadows, 4 blended cascades, cool fill light, glare (soft-light glow), screen-space reflections, lightning (`flash()`), and weather (`set_storm_level(0..1)` darkens sun and sky and thickens fog). Graphics quality (Low / Medium / High / Ultra, default Ultra) scales shadows, SSAO / SSIL / SSR, volumetric fog, SDFGI (Ultra, outdoor), MSAA + FXAA/SMAA and mesh LOD (`Settings._apply_render_quality()` + `LightingRig.apply_quality()`).
-Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): block materials, refractive glass, the terrain shader (biomes, beaches, rock and snow, flat-shaded triangles) and the water shader (screen-space refraction, depth absorption, Fresnel, wind-driven ripples) in `assets/shaders/`.
+`LightingRig` (`scripts/render/lighting_rig.gd`) is dropped into every 3D scene with a preset (MENU / LOADING / OUTDOOR): AgX tonemapping, procedural sky (palette-derived in the menu, outdoors a day and night cycle with sun, moon and stars: `set_sun()`, with the direction from `SunPath`, which knows the seasons), depth + volumetric fog with sun shafts, soft PCSS sun shadows (reach and quality: `graphics.shadows`), cool fill light, glare (soft-light glow), screen-space reflections, lightning (`flash()`), and weather (`set_storm_level(0..1)` darkens sun and sky). Graphics quality (Low / Medium / High / Ultra, default Ultra) scales SSAO / SSIL / SSR, volumetric fog, SDFGI (Ultra, outdoor), MSAA + FXAA/SMAA and mesh LOD (`Settings._apply_render_quality()` + `LightingRig.apply_quality()`).
+Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): block materials, refractive glass, the terrain shader (biomes, beaches, rock and snow, flat-shaded triangles) and the water shader (real waves near the camera, depth absorption, whitecaps; a flat plane further out) in `assets/shaders/`. Plants throw their shadows with an instance of their own: the same MultiMesh pressed flat onto the ground away from the sun (`plant_shadow.gdshader`, each pixel darkened once by way of the stencil). That costs far less than the shadow map and never falls on other leaves; stones use the shadow map. Far away plants and stones are simpler meshes of a few triangles, which are as cheap as flat pictures.
 
 ## The round world
 Every world lies on a sphere with the Earth's radius. The map is the globe cut open into a square "net" (Peirce's quincuncial projection, `worldgen/net.h`): the north pole in the middle, the south pole in the corners. Angles are kept, and copies of the square, every other one upside down, fit together without a seam in all directions. So the ground is one endless flat function, and a world smaller than the Earth repeats as you go around it. `Chart` (`common/planet.h`) wraps that plane around the sphere near the origin, and gravity points to the planet's centre (`physics/frame.h`).
@@ -51,14 +51,15 @@ The price of any flat map of a globe: scale changes across it (the game measures
 | `world.gd` | Loads the slot's map + config, builds the ground, keeps the clock, spawns, wires systems, save/load (`collect_state()` / `restore()`), `--smoke-test` |
 | `UnpPhysicsWorld` | The Jolt world: ground, sea, blocks, player character; converts between world and scene positions; steps after game logic (priority 100) |
 | `world_view.gd` | What the current camera sees: ground and scatter (`UnpTerrainView`), sea, clouds, the planet from afar, haze, view distances, zoom, origin shifts |
-| `cloud_layer.gd` | 3D clouds: a layer between 1.5 and 3.3 km drawn at a fraction of the screen size |
+| `cloud_layer.gd` | 3D clouds, storm towers and distant rain, drawn at a fraction of the screen size; flat beyond 60 km |
 | `photo_mode.gd` | Free camera, photo panel, filters, pictures |
 | `player.gd` | First-person controller over the C++ character; camera interpolated between physics ticks |
 | `block_store.gd` | Every placed block: Jolt body + one MultiMesh per material; serialize / deserialize |
 | `build_tool.gd` | Aim → snap → ghost preview → place / remove; hotbar selection |
-| `storm.gd` | Calm → warning → storm cycle, wind (C++ drag on all bodies), lightning strikes, survived count |
-| `weather_effects.gd` | Rain particles (stop on roofs), bolts, wet terrain, choppy water |
-| `hud.gd`, `pause_menu.gd` | HUD (storm panel, hotbar, toasts) and the pause overlay |
+| `weather.gd` | The world's weather around player and camera, its settings, wind and waves (C++ forces on all bodies), lightning strikes, storms weathered |
+| `game_settings.gd` | The panel with this world's settings (N): weather, facts |
+| `weather_effects.gd` | Near the camera: rain particles (stop on roofs), spray, bolts, wet terrain, plants in the wind |
+| `hud.gd`, `pause_menu.gd` | HUD (controls help, hotbar, toasts) and the pause overlay |
 | `scripts/game/` | `BlockCatalog` (material data), `WorldConfig` (game-mode presets, linked day/month/size scaling, seed parsing), `SaveSystem` (one folder per world: versioned JSON + compressed map, atomic writes) |
 
 ### The ground
@@ -69,7 +70,7 @@ The ground behaves as one mesh of 1 m triangles for the whole map, but a 400 km 
 * **Small things:** `ScatterStreamer` places grass, stones and shrubs in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.19)
+## What exists today (v0.1.20)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |
@@ -88,6 +89,7 @@ The ground behaves as one mesh of 1 m triangles for the whole map, but a 400 km 
 | Game world | `project/scenes/world/` | See "Game world" above; world smoke test walks, builds, storms, saves/reloads, pauses |
 | `UnpWorldMap` (C++ resource) | `src/gdext/resources/unp_world_map.*` | World-map generation from a settings dictionary (thread-safe), painting with undo, elevation / biome / land queries, start-point search, map image, `pack()` / `unpack()` for saves |
 | `UnpWorldSurface` (C++ resource) | `src/gdext/resources/unp_world_surface.*` | The ground of a world map: height and materials anywhere |
+| `UnpWeather` (C++ resource) | `src/gdext/resources/unp_weather.*` | The weather anywhere at any time: a pure function of seed, clock and five settings |
 | `UnpTerrainView` (C++ node) | `src/gdext/nodes/unp_terrain_view.*` | Draws ground and scatter around a camera |
 | `UnpInfo` (C++ singleton) | `src/gdext/singletons/unp_info.*` | Core/Jolt version, build type, precision |
 | `UnpPhysicsWorld` (C++ node) | `src/gdext/nodes/unp_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, blocks with materials, ground and sea, raycasts, wind, impulses, characters |

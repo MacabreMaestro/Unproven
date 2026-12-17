@@ -30,8 +30,10 @@ ReliefSample sample_relief(const ReliefWaves &waves, double u, double v, double 
 // both use it.
 struct GroundInput {
 	float coast = 0.0f;       // metres to the coast, > 0 on land
-	float cliff_edge = 0.0f;  // same, but with the indents and cracks of cliffs
-	float shelves = 0.0f;     // 0..1, how much this stretch of cliff is stepped
+	float cliff_edge = 0.0f;  // same, but with the bends and bulges of cliffs
+	float gully = 0.0f;       // metres a gully cuts into the cliff here, 0 = none
+	float ledges[2] = {};     // metres wide, steps in the cliff
+	float ledge_at[2] = {};   // how far up the face they are, 0..1, the lower one first
 	float world_size = 0.0f;  // metres, side of the map
 	float arctic = 0.0f;
 	float desert = 0.0f;

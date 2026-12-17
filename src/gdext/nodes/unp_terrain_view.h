@@ -38,23 +38,25 @@ public:
 	~UnpTerrainView() override;
 	void _notification(int what);
 
-	// The sea near its surface and far away: past get_near_sea_range() a plain one will do.
-	static constexpr int kNearSeaLevel = 4;
-
 	// `cells`: triangles along a tile's side, 16 to 64. More = detail reaches further.
 	void set_surface(const Ref<UnpWorldSurface> &surface, int cells);
 	void set_material(const Ref<Material> &material);
 	Ref<Material> get_material() const { return m_material; }
-	// The sea, drawn where there is any, in tiles like the ground's.
+	// The sea, drawn where there is any, in tiles like the ground's. The near material has waves;
+	// beyond `sea_distance` (see update_view) a plain one will do.
 	void set_sea(int cells, const Ref<Material> &near_material, const Ref<Material> &far_material);
-	// The model for a kind of scatter (SCATTER_*), with its material. Kinds without one aren't drawn.
-	void set_scatter_mesh(int kind, const Ref<Mesh> &mesh, bool shadows);
+	// The model for a kind of scatter (SCATTER_*) and a simpler one for far away, with their
+	// materials. Kinds without one aren't drawn.
+	void set_scatter_mesh(int kind, const Ref<Mesh> &mesh, const Ref<Mesh> &far_mesh);
+	// How a kind throws shadows up to `distance` metres: with a material, its model is drawn
+	// once more as a shadow on the ground; without one it uses the light's shadow map. 0 = none.
+	void set_scatter_shadow(int kind, const Ref<Material> &material, float distance);
 
 	// `camera` is a scene position and (origin_x, origin_z) the scene's origin, see
 	// UnpPhysicsWorld. `zoom` 2 = twice as large on screen. `half_angle`: half the width of the
 	// view in radians, pi = all around. Uploads finished tiles for about `budget_ms`.
 	void update_view(const Vector3 &camera, const Vector3 &forward, int64_t origin_x, int64_t origin_z, float above_ground,
-			float view_distance, float scatter_distance, float zoom, float half_angle, float budget_ms);
+			float view_distance, float scatter_distance, float sea_distance, float zoom, float half_angle, float budget_ms);
 	// Draws nothing (but keeps what is loaded): from space the planet is one sphere.
 	void hide_all();
 	// Up to this distance level 0 is drawn; the shaders' `lod_range`.
@@ -84,14 +86,25 @@ private:
 	struct Cell {
 		Ref<MultiMesh> multimesh[unp::worldgen::kScatterKinds];
 		RID instance[unp::worldgen::kScatterKinds];
+		RID shadow[unp::worldgen::kScatterKinds]; // made when it is first close enough
+		bool casts[unp::worldgen::kScatterKinds] = {};
+		bool simple = false; // shows the far meshes
+		Transform3D at;
+	};
+	struct SeaTile {
+		RID instance;
+		int round = 0; // last drawn
+		bool near_material = false;
 	};
 	void upload(const unp::worldgen::ChunkMesh &mesh);
 	void upload(const unp::worldgen::ScatterCell &cell);
 	void update_scatter(const unp::worldgen::TerrainView &view, float distance, float budget_ms);
-	void place(const unp::worldgen::ScatterKey &key, const Cell &cell) const;
+	void place(const unp::worldgen::ScatterKey &key, Cell &cell) const;
 	static void free_cell(const Cell &cell);
 	void place(RID instance, const unp::worldgen::ChunkKey &key, int cells, bool scaled, float lowest, float highest) const;
-	void update_sea();
+	void update_sea(const unp::worldgen::TerrainView &view, float near_distance);
+	void forget_sea();
+	void update_shadows(Cell &cell, double distance);
 	void clear();
 
 	std::unique_ptr<unp::worldgen::TerrainStreamer> m_streamer;
@@ -99,7 +112,9 @@ private:
 	std::unique_ptr<unp::worldgen::ScatterStreamer> m_scatter;
 	std::unordered_map<unp::worldgen::ScatterKey, Cell, unp::worldgen::ScatterKeyHash> m_cells;
 	Ref<Mesh> m_scatter_mesh[unp::worldgen::kScatterKinds];
-	bool m_scatter_shadows[unp::worldgen::kScatterKinds] = {};
+	Ref<Mesh> m_scatter_far_mesh[unp::worldgen::kScatterKinds];
+	Ref<Material> m_shadow_material[unp::worldgen::kScatterKinds];
+	float m_shadow_distance[unp::worldgen::kScatterKinds] = {};
 	// The place the scene is around; all instances are placed for it.
 	int64_t m_origin_x = 0;
 	int64_t m_origin_z = 0;
@@ -108,8 +123,7 @@ private:
 	int m_sea_cells = 32;
 	Ref<ArrayMesh> m_sea_mesh; // one square of it, in cells; every tile is the same, scaled
 	Ref<Material> m_sea_near, m_sea_far;
-	std::unordered_map<unp::worldgen::ChunkKey, int, unp::worldgen::ChunkKeyHash> m_sea_round; // last drawn
-	std::unordered_map<unp::worldgen::ChunkKey, RID, unp::worldgen::ChunkKeyHash> m_sea;
+	std::unordered_map<unp::worldgen::ChunkKey, SeaTile, unp::worldgen::ChunkKeyHash> m_sea;
 	int m_round = 0;
 	int m_drawn_count = 0;
 };

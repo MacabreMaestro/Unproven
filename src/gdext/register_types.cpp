@@ -4,6 +4,7 @@
 #include "core/physics/jolt_runtime.h"
 #include "gdext/nodes/unp_physics_world.h"
 #include "gdext/nodes/unp_terrain_view.h"
+#include "gdext/resources/unp_weather.h"
 #include "gdext/resources/unp_world_map.h"
 #include "gdext/resources/unp_world_surface.h"
 #include "gdext/singletons/unp_info.h"
@@ -35,6 +36,7 @@ void initialize_unproven(ModuleInitializationLevel level) {
 
 	// --- Classes (add new nodes/resources here) ---
 	GDREGISTER_CLASS(unp::gdext::UnpInfo);
+	GDREGISTER_CLASS(unp::gdext::UnpWeather);
 	GDREGISTER_CLASS(unp::gdext::UnpPhysicsWorld);
 	GDREGISTER_CLASS(unp::gdext::UnpWorldMap);
 	GDREGISTER_CLASS(unp::gdext::UnpWorldSurface);

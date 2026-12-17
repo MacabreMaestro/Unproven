@@ -11,11 +11,11 @@ extends UiPage
 const CONTROL_WIDTH := 420.0
 
 const TAB_INFO := {
-	"General": "Diagnostics and general options.",
-	"Audio": "Volume of each part of the game's sound.",
+	"General": "General options and diagnostics.",
+	"Audio": "Volume levels.",
 	"Graphics": "Display mode and rendering quality.",
-	"Controls": "Every key and mouse button the game uses. Open a group, then click a box to change it. Each control can have up to three.",
-	"Gameplay": "Camera, controls feel and how hard the storms hit.",
+	"Controls": "All key and mouse bindings. Expand a group and click a box to change it. Each control supports up to three bindings.",
+	"Gameplay": "Camera and how the controls feel.",
 	"Accessibility": "Colours and interface size.",
 }
 
@@ -32,10 +32,11 @@ const PALETTE_INFO := {
 	"high_contrast": ["High contrast", "Black, white, yellow and cyan for maximum legibility."],
 }
 
-const STORM_INFO := {
-	"calm": "Rare, gentle storms. Plenty of time to build; structures are rarely tested.",
-	"normal": "The intended experience: Regular storms that punish weak builds.",
-	"severe": "Frequent, violent storms. Only solid engineering survives.",
+const SHADOW_INFO := {
+	"off": "No shadows at all.",
+	"low": "Soft-edged shadows close to you: 60 m, plants up to 30 m.",
+	"high": "Sharp shadows up to 160 m, plants up to 70 m.",
+	"ultra": "The sharpest shadows, up to 280 m, with every plant in view casting one.",
 }
 
 @onready var _tabs: TabContainer = %Tabs
@@ -94,18 +95,18 @@ func _build_general(page: VBoxContainer) -> void:
 	bench.activated.connect(Game.open_benchmark)
 	# It replaces the current scene, so not while a world is open behind this page.
 	bench.disabled = overlay
-	_add_row(page, "Performance Benchmark", bench, _fixed_info("Performance Benchmark",
+	_add_row(page, "Performance benchmark", bench, _fixed_info("Performance Benchmark",
 		"Drops 1,000 physics cubes and shows frame rate and physics timing. " + (
 			"Only available from the main menu." if overlay else "Press twice to start; Esc returns.")))
-	_add_toggle(page, "FPS / debug overlay", "interface", "show_debug_overlay",
+	_add_toggle(page, "Debug overlay", "interface", "show_debug_overlay",
 		"Shows frame rate and game state in the top-left corner. F3 toggles it anywhere.")
-	_add_toggle(page, "Controls help", "interface", "show_controls_hint",
+	_add_toggle(page, "Controls overlay", "interface", "show_controls_hint",
 		"Lists the controls in the top-left corner while you play. F1 toggles it in a world.")
 	var minutes: Array = []
 	minutes.assign(Settings.AUTOSAVE_CHOICES)
 	_add_choice(page, "Autosave", "gameplay", "autosave_minutes", minutes,
-		minutes.map(func(m: int) -> String: return "Not on a timer" if m == 0 else "Every %d minutes" % m),
-		"How often the game makes an autosave while you play. It also makes one after a storm and after every %d blocks you place or remove. Autosaves never replace your own save; find them on the Load page." % AutosavePolicy.BLOCK_CHANGES)
+		minutes.map(func(m: int) -> String: return "Off" if m == 0 else "Every %d minutes" % m),
+		"How often the game saves automatically while you play. It also does so after a storm and after every %d blocks placed or removed. Autosaves never replace your main save and are listed on the Load World page." % AutosavePolicy.BLOCK_CHANGES)
 	_add_slider(page, "Autosaves to keep", "gameplay", "autosave_keep",
 		"How many autosaves each world keeps. The oldest is deleted when there are more.", 1.0, float(Settings.MAX_AUTOSAVES), 1.0,
 		func(v: float) -> String: return "%d" % roundi(v))
@@ -133,7 +134,7 @@ func _build_graphics(page: VBoxContainer) -> void:
 	fps_values.assign(Settings.MAX_FPS_CHOICES)
 	_add_choice(page, "Frame rate limit", "display", "max_fps", fps_values,
 		fps_values.map(func(v: int) -> String: return "Unlimited" if v == 0 else "%d FPS" % v),
-		"Caps how many frames are drawn per second. Lower limits save power and heat.")
+		"Limits the number of frames drawn per second. Lower limits reduce power use and heat.")
 	_add_slider(page, "View distance", "graphics", "view_distance",
 		"How far the ground and the sea are drawn in detail. The planet is as large as the Earth: Standing on a beach, the horizon is only 5 km away; from a plane at 10 km it is 360 km. Beyond this distance you see a simple picture of the planet. High up it grows by itself.",
 		10.0, 500.0, 10.0, func(v: float) -> String: return "%d km" % roundi(v))
@@ -152,7 +153,11 @@ func _build_graphics(page: VBoxContainer) -> void:
 	tiers.assign(Settings.QUALITY_TIERS)
 	_add_choice(page, "Graphics quality", "graphics", "quality", tiers,
 		tiers.map(func(t: String) -> String: return t.capitalize() + (" (recommended)" if t == "ultra" else "")),
-		"Overall rendering quality: Shadows, lighting, reflections and effects.", QUALITY_INFO)
+		"Overall rendering quality: Lighting, reflections, clouds and effects.", QUALITY_INFO)
+	var levels: Array = []
+	levels.assign(Settings.SHADOW_LEVELS)
+	_add_choice(page, "Shadows", "graphics", "shadows", levels, ["Off", "Low", "High (recommended)", "Ultra"],
+		"How sharp shadows are and how far they reach. Turning them off is the quickest way to a higher frame rate.", SHADOW_INFO)
 
 
 func _build_controls(page: VBoxContainer) -> void:
@@ -179,17 +184,12 @@ func _build_controls(page: VBoxContainer) -> void:
 
 func _build_gameplay(page: VBoxContainer) -> void:
 	_add_slider(page, "Mouse sensitivity", "gameplay", "mouse_sensitivity",
-		"How fast the camera turns when you move the mouse.", 0.25, 2.5, 0.05,
+		"How far the camera turns as you move the mouse.", 0.25, 2.5, 0.05,
 		func(v: float) -> String: return "%.2f×" % v)
-	_add_toggle(page, "Invert vertical look", "gameplay", "invert_y", "Moving the mouse up looks down.")
+	_add_toggle(page, "Invert vertical look", "gameplay", "invert_y", "Moving the mouse up turns the view down.")
 	_add_slider(page, "Field of view", "gameplay", "fov",
 		"How wide the camera sees. Wider shows more but makes things look smaller.", 60.0, 100.0, 1.0,
 		func(v: float) -> String: return "%d°" % roundi(v))
-	var levels: Array = []
-	levels.assign(Settings.STORM_INTENSITIES)
-	_add_choice(page, "Storm intensity", "gameplay", "storm_intensity", levels,
-		levels.map(func(l: String) -> String: return l.capitalize()),
-		"How often storms arrive and how hard the wind blows.", STORM_INFO)
 
 
 func _build_accessibility(page: VBoxContainer) -> void:
@@ -203,7 +203,7 @@ func _build_accessibility(page: VBoxContainer) -> void:
 	scales.assign(Settings.UI_SCALES)
 	_add_choice(page, "Interface scale", "interface", "ui_scale", scales,
 		scales.map(func(s: float) -> String: return "%d%%" % roundi(s * 100.0)),
-		"Makes all menus and text larger or smaller.")
+		"Scales all menus and text.")
 
 
 # ------------------------------------------------------------------ draft / footer
@@ -259,7 +259,7 @@ func _load_defaults() -> void:
 		var value: Variant = Settings.default_value(parts[0], parts[1])
 		(_displays[k] as Callable).call(value)
 		_stage(parts[0], parts[1], value)
-	_notice = "Recommended defaults loaded. Press Apply to keep them." if is_dirty() else "Already using the recommended defaults."
+	_notice = "Recommended defaults loaded. Select Apply to keep them." if is_dirty() else "The recommended defaults are already in use."
 	_refresh_info()
 
 

@@ -1,5 +1,5 @@
 extends UiPage
-## Map editor: changes the map of the world being set up (Game.world_draft), so "Use this map"
+## Map editor: changes the map of the world being set up (Game.world_draft), so "Use This Map"
 ## and Esc simply return to the New World page with whatever is shown here.
 ##
 ##   Generate    seed, water, biome shares, continents, islands. The map follows every change,
@@ -27,7 +27,7 @@ const TOOLS := {
 	UnpWorldMap.BRUSH_GRASSLAND: ["Grassland", Color("7ea052"), "Turns land into grassland. The land keeps its shape."],
 	UnpWorldMap.BRUSH_DESERT: ["Desert", Color("d6a05c"), "Turns land into desert. Mountains in a desert stay low and never have snow."],
 	UnpWorldMap.BRUSH_ARCTIC: ["Arctic", Color("d6dee0"), "Turns land into arctic."],
-	SPAWN_TOOL: ["Set starting location", Color("ffc754"), "Click on land to choose where you start in this world."],
+	SPAWN_TOOL: ["Set Start Location", Color("ffc754"), "Click on land to choose where this world begins."],
 }
 const TERRAIN_TOOLS := [UnpWorldMap.BRUSH_LAND, UnpWorldMap.BRUSH_OCEAN, UnpWorldMap.BRUSH_SMOOTH,
 	UnpWorldMap.BRUSH_PLAINS, UnpWorldMap.BRUSH_HILLS, UnpWorldMap.BRUSH_MOUNTAINS]
@@ -93,14 +93,16 @@ func _ready() -> void:
 
 	_build_generate(_add_tab("Generate"))
 	_build_paint(_add_tab("Paint"))
-	_library = _add_tab("Saved maps")
+	_library = _add_tab("Saved Maps")
 	_refresh_library()
 	_tabs.tab_changed.connect(func(_i: int) -> void: _refresh_tool())
 
 	_view.interactive = true
+	_view.spinning = true
+	_view.show_axis = true
 	_view.flat = draft.map_flat
 	_view_tabs.add_tab("Globe")
-	_view_tabs.add_tab("Flat map")
+	_view_tabs.add_tab("Flat Map")
 	_view_tabs.current_tab = 1 if draft.map_flat else 0
 	_view_tabs.tab_changed.connect(show_flat)
 	_view.pressed.connect(_on_map_pressed)
@@ -111,7 +113,7 @@ func _ready() -> void:
 	_name_edit.text = draft.map_name
 	_name_edit.text_changed.connect(func(_t: String) -> void: _refresh())
 	_name_edit.text_submitted.connect(func(_t: String) -> void: _save.trigger())
-	_save.confirm_text = "Replace it?"
+	_save.confirm_text = "Confirm overwrite"
 	_save.activated.connect(save_map)
 	(%Done as UiButton).activated.connect(go_back)
 
@@ -123,7 +125,7 @@ func _ready() -> void:
 		_generator.update()
 
 
-## Esc and "Use this map": back to the New World page.
+## Esc and "Use This Map": back to the New World page.
 func go_back() -> void:
 	_end_stroke()
 	if draft.has_painted_map():
@@ -203,20 +205,20 @@ func save_map() -> void:
 	_generator.finish()
 	var map_name := Storage.clean_name(_name_edit.text)
 	if MapLibrary.save(map_name, draft.map).is_empty():
-		_hint.text = "The map couldn't be saved. Check that there is free disk space."
+		_hint.text = "The map could not be saved. Please check the available disk space."
 		return
 	draft.map_name = map_name
 	draft.map_saved = true
 	_name_edit.text = map_name
 	_show_map()
 	_refresh_library()
-	_hint.text = "Saved \"%s\" with all its settings." % map_name
+	_hint.text = "Map \"%s\" saved, including its settings." % map_name
 
 
 func load_map(id: String) -> void:
 	var map := MapLibrary.load_map(id)
 	if map == null:
-		_hint.text = "This map couldn't be read. The file may be damaged."
+		_hint.text = "The map could not be read. The file may be damaged."
 		return
 	_end_stroke()
 	_timer.stop()
@@ -231,7 +233,7 @@ func load_map(id: String) -> void:
 	_show_settings()
 	_show_map()
 	_refresh_library()
-	_hint.text = "Loaded \"%s\"." % map_name
+	_hint.text = "Map \"%s\" loaded." % map_name
 
 
 ## Returns "" or why the name wasn't accepted.
@@ -246,13 +248,13 @@ func rename_map(new_name: String, id: String) -> String:
 			return ""
 		ERR_ALREADY_EXISTS: return "Another map already has this name."
 		ERR_INVALID_PARAMETER: return "Enter a name."
-	return "The map couldn't be renamed."
+	return "The map could not be renamed."
 
 
 func delete_map(id: String) -> void:
 	var was_current := not draft.map_name.is_empty() and MapLibrary.find(draft.map_name) == id
 	if MapLibrary.delete(id) != OK:
-		_hint.text = "The map couldn't be deleted."
+		_hint.text = "The map could not be deleted."
 	elif was_current:
 		draft.map_name = ""      # the map stays open, but is no longer stored anywhere
 		draft.map_saved = false
@@ -285,13 +287,13 @@ func _build_generate(page: VBoxContainer) -> void:
 	_seed_edit.text_changed.connect(_on_seed_text_changed)
 	_seed_edit.text_submitted.connect(func(_t: String) -> void: _seed_apply.trigger())
 	seed_row.add_child(_seed_edit)
-	_seed_apply = _small_button("Apply seed", func() -> void: use_seed(WorldConfig.parse_seed(_seed_edit.text)))
+	_seed_apply = _small_button("Apply Seed", func() -> void: use_seed(WorldConfig.parse_seed(_seed_edit.text)))
 	_seed_apply.confirm_text = "Discard painting?"
 	seed_row.add_child(_seed_apply)
 	_seed_new = _small_button("", func() -> void: use_seed(WorldConfig.random_seed()))
 	_seed_new.icon = UiIcons.get_icon("refresh", UI.palette.text, 32)
 	_seed_new.confirm_text = "Discard?"
-	_seed_new.tooltip_text = "New random seed"
+	_seed_new.tooltip_text = "Random seed"
 	seed_row.add_child(_seed_new)
 	_add_field(page, "Seed", seed_row)
 
@@ -325,13 +327,13 @@ func _build_generate(page: VBoxContainer) -> void:
 
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override(&"separation", 10)
-	_generate = _small_button("Generate map", generate)
-	_generate.tooltip_text = "Replaces your painting with a map made from these settings."
+	_generate = _small_button("Generate Map", generate)
+	_generate.tooltip_text = "Replaces the painted map with one generated from these settings."
 	_generate.confirm_text = "Discard painting?"
 	_generate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(_generate)
-	_blank = _small_button("Start from scratch", start_blank)
-	_blank.tooltip_text = "Empty ocean to paint your own world on."
+	_blank = _small_button("Blank Map", start_blank)
+	_blank.tooltip_text = "Starts with open ocean, ready for painting."
 	_blank.confirm_text = "Discard painting?"
 	_blank.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(_blank)
@@ -411,9 +413,9 @@ func _show_biomes() -> void:
 
 func _build_paint(page: VBoxContainer) -> void:
 	var group := ButtonGroup.new()
-	_add_tools(page, "Land and terrain", TERRAIN_TOOLS, group)
+	_add_tools(page, "Land and Terrain", TERRAIN_TOOLS, group)
 	_add_tools(page, "Biomes", BIOME_TOOLS, group)
-	_add_tools(page, "Start location", [SPAWN_TOOL], group)
+	_add_tools(page, "Start Location", [SPAWN_TOOL], group)
 
 	_size = _add_slider(page, "Brush size", MIN_BRUSH, MAX_BRUSH, "Width of the brush on the ground. Keys: %s smaller, %s larger." % [InputActions.text(&"brush_smaller"), InputActions.text(&"brush_larger")])
 	_size.value = 8.0
@@ -515,7 +517,7 @@ func _map_edited() -> void:
 		draft.custom_spawn = null
 		if config.spawn_mode == "custom":
 			config.spawn_mode = "center"
-		_hint.text = "Your start point is under water now, so it was removed."
+		_hint.text = "The start location is now under water and has been removed."
 	if draft.has_painted_map():
 		WorldConfig.adopt_map(config, draft.map)
 	_show_map()
@@ -525,11 +527,11 @@ func _map_edited() -> void:
 func _place_start(at: Vector3) -> void:
 	var km := draft.map.position_of(at)
 	if not draft.map.is_land(km):
-		_hint.text = "You can't start in the ocean. Click on land."
+		_hint.text = "The start location must be on land."
 		return
 	draft.set_custom_spawn(km)
 	_refresh_marker()
-	_hint.text = "Start set at %s. You begin on the closest flat ground." % WorldConfig.format_place(at)
+	_hint.text = "Start location set to %s. The nearest flat ground is used." % WorldConfig.format_place(at)
 
 
 func _refresh_tool() -> void:
@@ -538,9 +540,9 @@ func _refresh_tool() -> void:
 	if painting:
 		_hint.text = TOOLS[_tool][2]
 	elif _tabs.current_tab == 0:
-		_hint.text = "The map updates as you change settings. Use the Paint tab to shape it by hand."
+		_hint.text = "The map updates as settings change. Use the Paint tab to edit it manually."
 	else:
-		_hint.text = "Saved maps keep their settings and painting, and can be used for any new world."
+		_hint.text = "Saved maps include their settings and painting, and can be used for any new world."
 	_refresh()
 
 
@@ -556,7 +558,7 @@ func _refresh_library() -> void:
 		var empty := Label.new()
 		empty.theme_type_variation = &"Body"
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty.text = "No saved maps yet. Name this map above and press Save map."
+		empty.text = "No saved maps. Enter a name above and select Save Map."
 		_library.add_child(empty)
 	for meta in maps:
 		_library.add_child(_library_row(meta))
@@ -601,7 +603,7 @@ func _library_row(meta: Dictionary) -> Control:
 	buttons.add_child(_small_button("Rename", func() -> void: UiRename.start(title, rename_map.bind(id))))
 	var delete_button := _small_button("Delete", delete_map.bind(id))
 	delete_button.requires_confirmation = true
-	delete_button.confirm_text = "Delete map?"
+	delete_button.confirm_text = "Confirm deletion"
 	buttons.add_child(delete_button)
 	return row
 

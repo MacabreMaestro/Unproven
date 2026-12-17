@@ -1,0 +1,42 @@
+shader_type particles;
+// Spray blown off the waves near the camera in a storm (WeatherEffects). Drops only appear on the
+// crests of high waves, so there is none on land or in shallow water.
+
+#include "res://assets/shaders/world_common.gdshaderinc"
+#include "res://assets/shaders/sea.gdshaderinc"
+
+uniform vec2 wind = vec2(10.0, 0.0);   // m/s
+uniform float reach = 80.0;            // metres around the camera
+
+float random(uint seed) {
+	seed = (seed ^ 61u) ^ (seed >> 16u);
+	seed *= 9u;
+	seed ^= seed >> 4u;
+	seed *= 0x27d4eb2du;
+	seed ^= seed >> 15u;
+	return float(seed) / 4294967295.0;
+}
+
+void start() {
+	uint seed = NUMBER * 7u + RANDOM_SEED;
+	vec2 at = world_place.xz + (vec2(random(seed), random(seed + 1u)) * 2.0 - 1.0) * reach;
+	float depth = sea_depth(at);
+	float up = sea_waves(at);
+	float size = depth > 6.0 && up > 0.45 ? 0.6 + random(seed + 3u) : 0.0;
+	TRANSFORM = mat4(1.0);
+	TRANSFORM[3].xyz = bend(at, up * sea_strength(depth) + 0.1);
+	VELOCITY = vec3(wind.x * 0.55, 1.6 + 1.6 * random(seed + 2u), wind.y * 0.55);
+	CUSTOM = vec4(size, 0.0, 0.0, 0.0);   // size, age 0..1
+	COLOR.a = 0.0;
+}
+
+void process() {
+	CUSTOM.y += DELTA / LIFETIME;
+	VELOCITY.y -= 4.5 * DELTA;
+	VELOCITY.xz = mix(VELOCITY.xz, wind * 0.8, DELTA);
+	float size = max(CUSTOM.x * mix(0.5, 2.2, CUSTOM.y), 0.0001);
+	TRANSFORM[0].xyz = vec3(size, 0.0, 0.0);
+	TRANSFORM[1].xyz = vec3(0.0, size, 0.0);
+	TRANSFORM[2].xyz = vec3(0.0, 0.0, size);
+	COLOR.a = smoothstep(0.0, 0.1, CUSTOM.y) * (1.0 - smoothstep(0.3, 1.0, CUSTOM.y));
+}

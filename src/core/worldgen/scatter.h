@@ -25,6 +25,8 @@ struct ScatterItem {
 	float stretch; // height compared to the width
 	float arctic, desert; // 0..1
 	float chance;  // 0..1, random: for small differences in looks
+	float rock;    // 0..1, how rocky the ground is
+	float slope_x, slope_z; // rise per metre of the ground there
 };
 
 struct ScatterKey {

@@ -4,13 +4,18 @@ extends RefCounted
 ## unit tall. UV.y = height, which the scatter shader uses for colour and swaying.
 
 
+## Each comes in a simple version too, for far away: fewer, wider leaves that cover about as much.
+## (Not flat pictures: with this few triangles a picture costs more, because
+## its see-through parts are drawn as well.)
+
+
 ## A tuft of seven thin blades.
-static func grass() -> Mesh:
-	return _blades(7, 0.24, 0.055, 0.5, 0.55, &"grass", 11)
+static func grass(simple := false) -> Mesh:
+	return _blades(3, 0.2, 0.12, 0.5, 0.55, &"grass", 11) if simple else _blades(7, 0.24, 0.055, 0.5, 0.55, &"grass", 11)
 
 
-static func shrub() -> Mesh:
-	return _blades(15, 0.16, 0.14, 0.75, 1.05, &"shrub", 5)
+static func shrub(simple := false) -> Mesh:
+	return _blades(5, 0.14, 0.4, 0.8, 1.0, &"shrub", 5) if simple else _blades(15, 0.16, 0.14, 0.75, 1.05, &"shrub", 5)
 
 
 static func _blades(count: int, spread: float, width: float, height: float, lean: float, material: StringName, random_seed: int) -> Mesh:
@@ -37,13 +42,13 @@ enum Stone { ROUND, FLAT, TALL, POINTED }
 
 ## A lump with flat facets, sunk a little into the ground. Most stones are worn smooth: many small
 ## facets around an even shape. Pointed ones are broken rock: few facets, sharp edges.
-static func stone(kind: Stone) -> Mesh:
+static func stone(kind: Stone, simple := false) -> Mesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = [3, 14, 25, 36][kind]
 	var sharp := kind == Stone.POINTED
 	var size: Vector3 = [Vector3(0.95, 0.72, 0.85), Vector3(1.15, 0.4, 0.95), Vector3(0.7, 1.05, 0.62), Vector3(0.8, 1.2, 0.7)][kind]
-	var sides := 6 if sharp else 9
-	var levels: Array = [-0.35, 0.15, 0.6] if sharp else [-0.4, 0.0, 0.42, 0.78]
+	var sides := 4 if simple else (6 if sharp else 9)
+	var levels: Array = [-0.3, 0.45] if simple else ([-0.35, 0.15, 0.6] if sharp else [-0.4, 0.0, 0.42, 0.78])
 	var outline := PackedFloat32Array()   # broad dents and bulges from top to bottom, so it isn't an egg
 	for i in sides:
 		outline.append(rng.randf_range(0.72, 1.12) if sharp else rng.randf_range(0.86, 1.08))

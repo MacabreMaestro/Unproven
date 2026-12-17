@@ -19,8 +19,8 @@ struct Spread {
 	double patch;   // metres, how large patches are
 	float rarity;   // patches are where noise is above this
 };
-constexpr Spread kGrass{ 620, 0.16f, 15.0, 0.12f };
-constexpr Spread kShrub{ 190, 0.14f, 21.0, 0.2f };
+constexpr Spread kGrass{ 1240, 0.16f, 24.0, 0.06f };
+constexpr Spread kShrub{ 380, 0.12f, 30.0, 0.14f };
 constexpr Spread kStone{ 60, 0.17f, 12.0, 0.45f };
 } // namespace
 
@@ -69,18 +69,21 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 			item.y = tx >= tz ? a.height + (b - a.height) * tx + (d - b) * tz : a.height + (d - c) * tx + (c - a.height) * tz;
 			item.arctic = a.arctic;
 			item.desert = a.desert;
+			item.rock = a.rock;
+			item.slope_x = tx >= tz ? b - a.height : d - c;
+			item.slope_z = tx >= tz ? d - b : c - a.height;
 			const float slope = std::max(std::fabs(b - a.height), std::fabs(c - a.height));
 			const float green = std::max(0.0f, 1.0f - a.desert - a.arctic) * (1.0f - a.rock);
 			float density = 0.0f;
 			switch (which) {
-				case 0: // off the beach, not on steep ground, sparse in deserts
-					density = std::max(green, 0.1f * a.desert * (1.0f - a.rock)) * smoothstep(3.0f, 5.0f, item.y) * (1.0f - smoothstep(0.5f, 0.9f, slope));
+				case 0: // off the beach, not on steep ground, sparse in deserts and more so in the cold
+					density = std::max(green, (0.025f * a.desert + 0.0125f * a.arctic) * (1.0f - a.rock)) * smoothstep(3.0f, 5.0f, item.y) * (1.0f - smoothstep(0.5f, 0.9f, slope));
 					break;
 				case 1:
-					density = (green + 0.45f * a.desert * (1.0f - a.rock)) * smoothstep(3.0f, 4.5f, item.y) * (1.0f - smoothstep(0.3f, 0.6f, slope));
+					density = (green + (0.11f * a.desert + 0.055f * a.arctic) * (1.0f - a.rock)) * smoothstep(3.0f, 4.5f, item.y) * (1.0f - smoothstep(0.3f, 0.6f, slope));
 					break;
 				default:
-					density = 0.6f + 0.7f * a.arctic + 1.5f * a.rock - 0.1f * a.desert;
+					density = (0.6f + 0.7f * a.arctic + 1.5f * a.rock - 0.1f * a.desert) * (1.0f - smoothstep(1.0f, 1.6f, slope)); // they would roll off
 					break;
 			}
 			if (density <= 0.0f || item.y < 0.3f || keep >= density) {
@@ -112,6 +115,8 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 				item.x = float(kSide) - item.x;
 				item.z = float(kSide) - item.z;
 				item.yaw += 3.14159265f;
+				item.slope_x = -item.slope_x;
+				item.slope_z = -item.slope_z;
 			}
 			cell.items[kind].push_back(item);
 		}

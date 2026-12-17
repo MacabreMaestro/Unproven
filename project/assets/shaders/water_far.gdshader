@@ -8,6 +8,7 @@ render_mode shadows_disabled, ambient_light_disabled, specular_disabled;
 uniform float lod_range = 134.4;        // as in water.gdshader
 
 varying vec3 world_pos;
+varying vec2 flat_place;
 
 void vertex() {
 	vec3 corner = MODEL_MATRIX[3].xyz;
@@ -15,6 +16,7 @@ void vertex() {
 	vec2 flat_at = corner.xz + VERTEX.xz * cell;
 	float blend = clamp((detail_distance(flat_at) / (lod_range * cell) - 0.85) / 0.15, 0.0, 1.0);
 	flat_at -= fract(VERTEX.xz * 0.5) * 2.0 * cell * blend;
+	flat_place = flat_at;
 	world_pos = bend(flat_at, 0.0);
 	VERTEX = (world_pos - corner) / cell;
 	NORMAL = vec3(0.0, 1.0, 0.0);
@@ -23,6 +25,6 @@ void vertex() {
 void fragment() {
 	ALBEDO = vec3(0.0);
 	SPECULAR = 0.0;
-	EMISSION = sea_light((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, up_at(world_pos));
+	EMISSION = sea_light((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, up_at(world_pos), flat_place);
 	FOG = world_haze_at(world_pos);
 }

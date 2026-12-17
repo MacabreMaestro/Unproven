@@ -111,14 +111,14 @@ script = ExtResource("5_button")
 [node name="LoadSave" type="Button" parent="UI/Root/Margin/Columns/Left/ButtonArea/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Load Save"
+text = "Load World"
 alignment = 0
 script = ExtResource("5_button")
 
 [node name="NewGame" type="Button" parent="UI/Root/Margin/Columns/Left/ButtonArea/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "New Game"
+text = "New World"
 alignment = 0
 script = ExtResource("5_button")
 

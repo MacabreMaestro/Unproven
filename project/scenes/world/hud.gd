@@ -1,16 +1,10 @@
 class_name Hud
 extends Control
 ## In-game HUD, built from the UI template (palette + theme variations), all mouse-transparent:
-## crosshair, block hotbar, storm status (phase, countdown, wind), controls hint, toasts.
+## crosshair, block hotbar, controls hint, toasts. The weather is for looking at, or in GameSettings.
 
-var _storm: Storm
 var _build: BuildTool
-var _blocks: BlockStore
 
-var _phase_label: Label
-var _phase_bar: ProgressBar
-var _wind_label: Label
-var _survived_label: Label
 var _slots: Array[PanelContainer] = []
 var _block_info: Label
 var _hint: PanelContainer
@@ -24,7 +18,6 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_crosshair()
-	_build_storm_panel()
 	_build_hotbar()
 	_build_hint()
 	_build_toast()
@@ -36,24 +29,15 @@ func _ready() -> void:
 			_refresh_hint())
 
 
-func bind(storm: Storm, build: BuildTool, blocks: BlockStore) -> void:
-	_storm = storm
+func bind(build: BuildTool) -> void:
 	_build = build
-	_blocks = blocks
 	_build.selection_changed.connect(func(_i: int) -> void:
 		_refresh_hotbar()
 		_flash_block_info())
 	_build.build_mode_changed.connect(func(on: bool) -> void:
 		_crosshair.modulate.a = 1.0 if on else 0.4
-		show_toast("Build mode on" if on else "Build mode off"))
+		show_toast("Build mode enabled" if on else "Build mode disabled"))
 	_build.notice.connect(func(text: String) -> void: show_toast(text, 1.2))
-	_storm.phase_changed.connect(func(phase: Storm.Phase) -> void:
-		if phase == Storm.Phase.WARNING:
-			show_toast("A storm is coming. Brace your build!")
-		elif phase == Storm.Phase.STORM:
-			show_toast("The storm has arrived."))
-	_storm.storm_survived.connect(func(count: int) -> void:
-		show_toast("Storm weathered (%d)" % count))
 	_refresh_hotbar()
 
 
@@ -65,27 +49,6 @@ func show_toast(text: String, seconds := 2.5) -> void:
 	_toast_tween = create_tween()
 	_toast_tween.tween_interval(seconds)
 	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.6)
-
-
-func _process(_delta: float) -> void:
-	if _storm == null:
-		return
-	_phase_label.text = _storm.phase_name()
-	_phase_label.add_theme_color_override(&"font_color",
-		UI.palette.danger if _storm.phase == Storm.Phase.STORM else
-		(UI.palette.highlight if _storm.phase == Storm.Phase.WARNING else UI.palette.text))
-	_phase_bar.visible = _storm.enabled
-	_phase_bar.value = 100.0 * clampf(_storm.time_left / maxf(_storm.phase_duration(), 0.001), 0.0, 1.0)
-	if _storm.enabled:
-		_wind_label.text = "Wind %d km/h  ·  Next change in %s" % [roundi(_storm.wind_velocity.length() * 3.6), _format_time(_storm.time_left)]
-	else:
-		_wind_label.text = "Creative world: Build freely"
-	_survived_label.text = "Storms weathered: %d   ·   Blocks: %d" % [_storm.storms_survived, _blocks.count() if _blocks else 0]
-
-
-static func _format_time(seconds: float) -> String:
-	var s := maxi(0, ceili(seconds))
-	return "%d:%02d" % [s / 60, s % 60]
 
 
 # ------------------------------------------------------------------ construction
@@ -117,32 +80,6 @@ func _build_crosshair() -> void:
 		bar.color = Color(1, 1, 1, 0.85)
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_crosshair.add_child(bar)
-
-
-func _build_storm_panel() -> void:
-	var panel := PanelContainer.new()
-	panel.theme_type_variation = &"TextBlock"
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.custom_minimum_size = Vector2(440, 0)
-	_anchor(panel, Vector2(1, 0), Rect2(-468, 28, 440, 0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_END)
-	add_child(panel)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override(&"separation", 6)
-	panel.add_child(column)
-	_phase_label = Label.new()
-	_phase_label.theme_type_variation = &"Heading"
-	_phase_label.add_theme_font_size_override(&"font_size", 30)
-	column.add_child(_phase_label)
-	_phase_bar = ProgressBar.new()
-	_phase_bar.show_percentage = false
-	_phase_bar.custom_minimum_size = Vector2(0, 8)
-	column.add_child(_phase_bar)
-	_wind_label = Label.new()
-	_wind_label.theme_type_variation = &"Body"
-	column.add_child(_wind_label)
-	_survived_label = Label.new()
-	_survived_label.theme_type_variation = &"Caption"
-	column.add_child(_survived_label)
 
 
 func _build_hotbar() -> void:
@@ -199,11 +136,11 @@ func _refresh_hint() -> void:
 		func(a: StringName) -> String: return InputActions.text(a))
 	_hint_label.text = "\n".join([
 		"%s: Move  ·  %s: Jump  ·  %s: Sprint  ·  %s: Zoom" % [" ".join(move), key.call(&"jump"), key.call(&"sprint"), InputActions.text(&"zoom", true)],
-		"%s: Place  ·  %s: Remove  (hold to repeat)" % [key.call(&"build_place"), key.call(&"build_remove")],
+		"%s: Place  ·  %s: Remove (hold to repeat)" % [key.call(&"build_place"), key.call(&"build_remove")],
 		"%s: Undo  ·  %s: Redo  ·  %s: Rotate  ·  %s: Build mode" % [key.call(&"undo"), key.call(&"redo"), key.call(&"build_rotate"), key.call(&"build_toggle_mode")],
-		"%s - %s: Choose block  ·  %s: Pick the block you look at" % [key.call(&"hotbar_1"), key.call(&"hotbar_4"), key.call(&"build_pick")],
-		"%s: Photo mode  ·  %s: Save  ·  Esc: Pause" % [key.call(&"photo_mode"), key.call(&"quick_save")],
-		"%s: Show or hide this help" % key.call(&"toggle_controls_hint"),
+		"%s - %s: Select block  ·  %s: Pick targeted block" % [key.call(&"hotbar_1"), key.call(&"hotbar_4"), key.call(&"build_pick")],
+		"%s: Photo mode  ·  %s: Game settings  ·  %s: Save  ·  Esc: Pause" % [key.call(&"photo_mode"), key.call(&"game_settings"), key.call(&"quick_save")],
+		"%s: Toggle this overlay" % key.call(&"toggle_controls_hint"),
 	])
 
 

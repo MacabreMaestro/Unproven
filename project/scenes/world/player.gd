@@ -13,12 +13,15 @@ const RADIUS := 0.35
 const WALK_SPEED := 4.5
 const SPRINT_SPEED := 7.5
 const ZOOM_FOV := 20.0
+const WIND_EFFECT := 0.022        # share of the speed lost or won per m/s of wind from ahead or behind
+const MOST_SLOWED := 0.5
+const MOST_PUSHED := 0.25
 const MOUSE_DEGREES_PER_PIXEL := 0.1
 
 @export var physics_world: UnpPhysicsWorld
 
-## Extra velocity added by the environment (storm wind), set by the world each tick.
-var external_push := Vector3.ZERO
+## Wind where they are (m/s, along the map's x and z), set by the weather each tick.
+var wind := Vector2.ZERO
 var yaw := 0.0     # radians, around the way up where they are
 var pitch := 0.0   # radians, clamped to ±89°
 ## False while something else has the controls (photo mode): the character just stands there.
@@ -152,10 +155,13 @@ func _physics_process(delta: float) -> void:
 	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back") if active else Vector2.ZERO
 	var speed := SPRINT_SPEED if Input.is_action_pressed(&"sprint") else WALK_SPEED
 	var upright := physics_world.get_upright(_curr_feet)
-	var desired := upright * (Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)) * speed
+	var way := Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)
+	if not is_swimming():   # wind holds them back or helps, but never moves them by itself
+		speed *= 1.0 + clampf(wind.dot(Vector2(way.x, way.z).normalized()) * WIND_EFFECT, -MOST_SLOWED, MOST_PUSHED)
+	var desired := upright * way * speed
 	var jump := active and Input.is_action_just_pressed(&"jump")
 	var rise := active and Input.is_action_pressed(&"jump")
-	physics_world.set_character_input(_handle, desired + external_push, jump, rise)
+	physics_world.set_character_input(_handle, desired, jump, rise)
 
 	var horizontal_speed := velocity().slide(upright.y).length()
 	if is_on_ground() and horizontal_speed > 0.5:

@@ -45,7 +45,8 @@ public:
 	// Tiles to draw, complete and without overlap, for the last update() and what was taken since.
 	const std::vector<ChunkKey> &drawn();
 	// Squares of sea to draw, as tiles with `sea_cells` per side. They hold no data: the sea is
-	// the same everywhere. Levels fit together like those of the ground.
+	// the same everywhere. Levels fit together like those of the ground. None lies under land:
+	// squares along the coast are cut into smaller ones, and the dry ones left out.
 	const std::vector<ChunkKey> &sea(int sea_cells);
 	// Tiles that haven't been needed for a while. They are forgotten: free their meshes.
 	std::vector<ChunkKey> expired();
@@ -55,7 +56,8 @@ public:
 private:
 	struct Tile {
 		bool loaded = false;
-		float lowest = 0.0f;
+		float detail = 0.0f;
+		std::uint64_t wet = ~std::uint64_t(0);
 		int last_needed = 0;
 	};
 	struct Wanted {
@@ -66,9 +68,13 @@ private:
 	double distance_to(const ChunkKey &key, int cells, double &flat) const;
 	bool relevant(const ChunkKey &key, double &distance) const;
 	bool refine(const ChunkKey &key, int cells, double distance, double reach) const;
+	// Finer tiles wouldn't look any different from here.
+	bool flat_enough(const Tile &tile, const ChunkKey &key, double distance) const;
+	enum class Water { None, Some, All };
+	Water water_in(const ChunkKey &key, int cells) const;
 	// Whether the camera looks there, with `margin` radians to spare.
 	bool in_view(const ChunkKey &key, int cells, double margin) const;
-	void add_sea(const ChunkKey &key, int cells);
+	void add_sea(const ChunkKey &key, int cells, int cuts);
 	void need(const ChunkKey &key);
 	bool draw(const ChunkKey &key);
 	template <typename Fn>

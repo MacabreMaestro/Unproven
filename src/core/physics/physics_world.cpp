@@ -2,6 +2,7 @@
 
 #include "core/physics/physics_world.h"
 
+#include "core/common/waves.h"
 #include "core/worldgen/net.h"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -71,6 +72,15 @@ void PhysicsWorld::set_ground(std::shared_ptr<const GroundSource> ground, bool s
 	m_sea = sea;
 }
 
+void PhysicsWorld::set_sea_state(double time, float storm) {
+	m_sea_time = time;
+	m_sea_storm = storm;
+}
+
+double PhysicsWorld::sea_level(const Place &place) const {
+	return m_ground ? wave_height(place.x, place.z, m_sea_time, -double(m_ground->ground().height(place.x, place.z)), double(m_sea_storm)) : 0.0;
+}
+
 void PhysicsWorld::set_chart(const Chart &chart, double side) {
 	if (m_ground) {
 		m_ground->set_chart(chart); // its tiles are made again when something needs them
@@ -118,12 +128,12 @@ void PhysicsWorld::prepare_bodies(float dt) {
 		if (m_ground) {
 			m_ground->require(place.x, place.z, reach);
 		}
-		if (m_sea && place.altitude < double(half.Length())) {
+		if (m_sea && place.altitude < double(half.Length() + kHighestWave)) {
 			JPH::BodyLockWrite again(m_system->GetBodyLockInterface(), id);
 			if (again.Succeeded()) {
 				JPH::Body &wet = again.GetBody();
 				const float density = 1.0f / (wet.GetMotionProperties()->GetInverseMass() * std::max(wet.GetShape()->GetVolume(), 1e-6f));
-				wet.ApplyBuoyancyImpulse(to_jolt(m_chart.position({ place.x, 0.0, place.z })), up_at(at), 1000.0f / density, 0.5f, 0.05f,
+				wet.ApplyBuoyancyImpulse(to_jolt(m_chart.position({ place.x, sea_level(place), place.z })), up_at(at), 1000.0f / density, 0.5f, 0.05f,
 						JPH::Vec3::sZero(), gravity, dt);
 			}
 		}
@@ -197,11 +207,11 @@ RayHit PhysicsWorld::cast_ray(JPH::RVec3Arg origin, JPH::Vec3Arg direction, floa
 }
 
 void PhysicsWorld::apply_wind(JPH::Vec3Arg wind_velocity, float drag_scale) {
-	const float speed = wind_velocity.Length();
-	if (speed < 1.0e-3f) {
-		return;
-	}
-	const JPH::Vec3 wind_dir = wind_velocity / speed;
+	const JPH::Vec3 wind = wind_velocity;
+	apply_wind([wind](const Place &) { return wind; }, drag_scale);
+}
+
+void PhysicsWorld::apply_wind(const std::function<JPH::Vec3(const Place &)> &wind_at, float drag_scale) {
 	constexpr float air_density = 1.225f; // kg/m^3
 	constexpr float drag_coefficient = 1.05f; // flat-faced box
 	JPH::BodyIDVector ids;
@@ -214,6 +224,7 @@ void PhysicsWorld::apply_wind(JPH::Vec3Arg wind_velocity, float drag_scale) {
 		// Cross-section facing the wind: project the world AABB onto the wind direction.
 		JPH::Vec3 extent;
 		float height = 0.0f;
+		JPH::Vec3 wind = JPH::Vec3::sZero();
 		{
 			JPH::BodyLockRead lock(m_system->GetBodyLockInterface(), id);
 			if (!lock.Succeeded()) {
@@ -226,11 +237,17 @@ void PhysicsWorld::apply_wind(JPH::Vec3Arg wind_velocity, float drag_scale) {
 			if (std::hypot(place.x - m_chart.x, place.z - m_chart.z) > kWindReach) {
 				continue;
 			}
+			wind = wind_at(place);
 			height = float(place.altitude);
 			if (m_ground) {
 				height -= m_ground->ground().height(place.x, place.z);
 			}
 		}
+		const float speed = wind.Length();
+		if (speed < kFeltWind) {
+			continue; // no block notices, and what lies still can stay asleep
+		}
+		const JPH::Vec3 wind_dir = wind / speed;
 		const float area = std::fabs(wind_dir.GetX()) * extent.GetY() * extent.GetZ() +
 				std::fabs(wind_dir.GetZ()) * extent.GetY() * extent.GetX() +
 				std::fabs(wind_dir.GetY()) * extent.GetX() * extent.GetZ();

@@ -15,14 +15,15 @@ const SLOTS := 3   # bindings per control
 
 ## Group id -> title, note (optional, shown under it) and controls: id -> [label, bindings...]
 const GROUPS := {
-	"general": {"title": "General", "note": "Esc always works as Pause / Back, and menus use Tab, Enter and the arrow keys. Those can't be changed.", "actions": {
+	"general": {"title": "General", "note": "Esc (Pause / Back), Tab, Enter and the arrow keys are reserved for menus and cannot be changed.", "actions": {
 		&"pause": ["Pause"],
 		&"quick_save": ["Quick save", "key:F5"],
 		&"photo_mode": ["Photo mode", "key:P"],
-		&"toggle_controls_hint": ["Show / hide controls help", "key:F1"],
-		&"toggle_debug_overlay": ["Show / hide debug overlay", "key:F3"],
+		&"game_settings": ["Game settings", "key:N"],
+		&"toggle_controls_hint": ["Toggle controls overlay", "key:F1"],
+		&"toggle_debug_overlay": ["Toggle debug overlay", "key:F3"],
 	}},
-	"editing": {"title": "Undo and redo", "note": "Used for building and in the map editor.", "actions": {
+	"editing": {"title": "Undo and redo", "note": "Available while building and in the map editor.", "actions": {
 		&"undo": ["Undo", "ctrl+key:Z"],
 		&"redo": ["Redo", "ctrl+key:Y", "ctrl+shift+key:Z"],
 	}},
@@ -34,14 +35,14 @@ const GROUPS := {
 		&"jump": ["Jump / swim up", "key:Space"],
 		&"sprint": ["Sprint", "key:Shift"],
 	}},
-	"camera": {"title": "Camera", "note": "While build mode is on, the right mouse button removes blocks, so use the second binding to zoom.", "actions": {
+	"camera": {"title": "Camera", "note": "In build mode the right mouse button removes blocks. Use the second binding to zoom.", "actions": {
 		&"zoom": ["Zoom (hold)", "mouse:2", "key:Z"],
 	}},
 	"building": {"title": "Building", "actions": {
-		&"build_toggle_mode": ["Build mode on / off", "key:B"],
+		&"build_toggle_mode": ["Toggle build mode", "key:B"],
 		&"build_place": ["Place block (hold to repeat)", "mouse:1"],
 		&"build_remove": ["Remove block (hold to repeat)", "mouse:2"],
-		&"build_pick": ["Pick the block you look at", "mouse:3"],
+		&"build_pick": ["Pick targeted block", "mouse:3"],
 		&"build_rotate": ["Rotate", "key:R"],
 		&"hotbar_next": ["Next block type", "mouse:5"],
 		&"hotbar_previous": ["Previous block type", "mouse:4"],
@@ -50,7 +51,7 @@ const GROUPS := {
 		&"hotbar_3": ["Block type 3", "key:3"],
 		&"hotbar_4": ["Block type 4", "key:4"],
 	}},
-	"photo": {"title": "Photo mode and flying", "note": "Hold both speed controls to fly extremely fast.", "actions": {
+	"photo": {"title": "Photo mode", "note": "Hold both speed controls for maximum speed.", "actions": {
 		&"fly_forward": ["Fly forward", "key:W"],
 		&"fly_back": ["Fly back", "key:S"],
 		&"fly_left": ["Fly left", "key:A"],
@@ -59,21 +60,22 @@ const GROUPS := {
 		&"fly_down": ["Fly down", "key:Q"],
 		&"fly_fast": ["Fly faster (hold)", "key:Shift"],
 		&"fly_faster": ["Fly much faster (hold)", "key:Ctrl"],
-		&"photo_look": ["Look around while the panel is open (hold)", "mouse:2"],
-		&"photo_panel": ["Show / hide the photo panel", "key:H"],
-		&"photo_capture": ["Take a picture", "key:F12"],
-		&"photo_detach": ["Follow the character / fly free", "key:X"],
-		&"photo_teleport": ["Bring the character here", "key:T"],
+		&"photo_look": ["Look around with panel open (hold)", "mouse:2"],
+		&"photo_panel": ["Toggle photo panel", "key:H"],
+		&"photo_capture": ["Take picture", "key:F12"],
+		&"photo_freeze": ["Pause / resume world", "key:Space"],
+		&"photo_detach": ["Follow character / fly free", "key:X"],
+		&"photo_teleport": ["Teleport to current location", "key:T"],
 	}},
 	"map_editor": {"title": "Map editor", "actions": {
-		&"map_paint": ["Paint / set starting location", "mouse:1"],
-		&"map_pan": ["Turn / move the map (hold)", "mouse:2", "mouse:3"],
+		&"map_paint": ["Paint / set start location", "mouse:1"],
+		&"map_pan": ["Rotate / move map (hold)", "mouse:2", "mouse:3"],
 		&"map_zoom_in": ["Zoom in", "mouse:4"],
 		&"map_zoom_out": ["Zoom out", "mouse:5"],
 		&"brush_smaller": ["Smaller brush", "key:BracketLeft"],
 		&"brush_larger": ["Larger brush", "key:BracketRight"],
 	}},
-	"vehicles": {"title": "Vehicles", "note": "Vehicles come in a later update.", "actions": {}},
+	"vehicles": {"title": "Vehicles", "note": "Vehicles will arrive in a future update.", "actions": {}},
 }
 
 ## Groups that are in use at the same time. "general" and "editing" apply everywhere.

@@ -3,15 +3,14 @@ extends Node
 ## A camera for looking around and taking pictures: flies through everything, under water too. All
 ## other interface is hidden. It moves along with the character (falling, later riding) while the
 ## keys change where it is relative to them; "photo_detach" lets go, and it flies on its own.
+## Opening it pauses the world; "photo_freeze" lets it run on and stops it again.
 ##
 ## Its panel ("photo_panel") sets the time of day, weather, filter and more. Those only change what
-## you see while photo mode is on, and are remembered for each world (settings_changed, get_options).
+## you see while photo mode is on, and are remembered until the game is closed.
 ##
 ## Panel shown: the mouse is free, hold "photo_look" to look around. Hidden: the mouse looks.
 
 signal toggled(on: bool)
-## Photo mode ended: a good moment to store get_options().
-signal settings_changed
 
 const SPEED := 12.0              # m/s; the two speed controls multiply it
 const FAST := 6.0
@@ -22,10 +21,10 @@ const HIGHEST := 80.0e6           # far enough to see the whole planet
 const CALM_SPEED_UP_TO := 2000.0  # above this altitude it flies faster the higher it is
 const PICTURES := "user://pictures"
 const RENDER_FRAMES := 24        # frames a larger picture is drawn for: light and shadows settle
-const CLOUDS := 0.35             # LightingRig.cloudiness when the weather is left as it is
-## Weather: [label, storm look 0..1, fog 0..1, clouds 0..1]. The first leaves it as it is.
-const WEATHER: Array[Array] = [["As it is", -1.0, 0.0, CLOUDS], ["Clear", 0.0, 0.0, 0.1], ["Cloudy", 0.0, 0.0, 0.75],
-	["Fog", 0.15, 1.0, 0.8], ["Rain", 0.55, 0.0, 1.0], ["Storm", 1.0, 0.0, 1.0]]
+## Weather: [label, fog 0..1, cloud, rain, storm, height of its clouds (Weather.Conditions), wind in m/s].
+## The first leaves it as it is.
+const WEATHER: Array[Array] = [["World weather", 0.0], ["Clear", 0.0, 0.08, 0.0, 0.0, 0.0, 2.0], ["Cloudy", 0.0, 0.65, 0.0, 0.0, 0.0, 4.0],
+	["Fog", 1.0, 0.8, 0.0, 0.0, 0.0, 1.0], ["Rain", 0.0, 1.0, 0.5, 0.35, 0.3, 7.0], ["Storm", 0.0, 1.0, 1.0, 0.9, 1.0, 20.0]]
 ## Filters: name -> shader parameters (photo_filter.gdshader). Anything left out is neutral.
 const FILTERS := {
 	"None": {},
@@ -33,13 +32,15 @@ const FILTERS := {
 	"Warm": {"tint": Vector3(1.08, 1.0, 0.88), "saturation": 1.08},
 	"Cold": {"tint": Vector3(0.9, 0.99, 1.1), "saturation": 0.9},
 	"Film": {"saturation": 0.82, "contrast": 1.06, "lift": 0.04, "tint": Vector3(1.04, 1.0, 0.94), "vignette": 0.45, "grain": 0.05},
-	"Black and white": {"saturation": 0.0, "contrast": 1.18, "vignette": 0.3},
+	"Black and White": {"saturation": 0.0, "contrast": 1.18, "vignette": 0.3},
 }
 const _NEUTRAL := {"saturation": 1.0, "contrast": 1.0, "tint": Vector3.ONE, "lift": 0.0, "vignette": 0.0, "grain": 0.0}
 
+static var _remembered := {}     # get_options() when photo mode was last left
+
 @export var player: Player
-@export var storm: Storm
-@export var weather: WeatherEffects
+@export var weather: Weather
+@export var weather_effects: WeatherEffects
 @export var lighting: LightingRig
 @export var view: WorldView
 @export var hud: Hud
@@ -67,6 +68,8 @@ var _followed := Vector3.ZERO   # where the character was last frame
 var _saving := -1               # WorkerThreadPool task writing a picture, or -1
 var _save_error := OK           # written by that task
 var _taking := false
+var _looking := false           # "photo_look" is held: the mouse is hidden and turns the camera
+var _mouse_before := Vector2.ZERO   # where it was, to put it back
 
 
 func _ready() -> void:
@@ -87,6 +90,7 @@ func _ready() -> void:
 	_filter.visible = false
 	filter_layer.add_child(_filter)
 	_build_panel()
+	set_options(_remembered)
 	Game.state_changed.connect(func(_old: int, _new: int) -> void: _update_interface())
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "controls":
@@ -113,6 +117,7 @@ func enter() -> void:
 	hud.visible = false
 	camera.make_current()
 	_apply_options()
+	set_frozen(true)
 	_update_interface()
 	toggled.emit(true)
 
@@ -121,6 +126,8 @@ func leave() -> void:
 	if not active:
 		return
 	active = false
+	_stop_looking()
+	_remembered = get_options()
 	_stop_effects()
 	player.active = true
 	player.camera.make_current()
@@ -129,7 +136,6 @@ func leave() -> void:
 	_update_interface()
 	player.update_mouse_mode()
 	toggled.emit(false)
-	settings_changed.emit()
 
 
 ## The scene's origin moved (WorldView.origin_shifted).
@@ -145,7 +151,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle()
 	elif not active:
 		return
+	elif InputActions.triggered(event, &"photo_freeze"):
+		set_frozen(not frozen)
+		_say("World paused" if frozen else "World running")
+	elif InputActions.triggered(event, &"photo_look") and _panel.visible:
+		_start_looking()
 	elif InputActions.triggered(event, &"photo_panel"):
+		_stop_looking()
 		_panel.visible = not _panel.visible
 		_update_interface()
 	elif InputActions.triggered(event, &"photo_capture"):
@@ -154,7 +166,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		(_controls.follow as CheckButton).button_pressed = detached
 	elif InputActions.triggered(event, &"photo_teleport"):
 		bring_character()
-	elif event is InputEventMouseMotion and (not _panel.visible or Input.is_action_pressed(&"photo_look")):
+	elif event is InputEventMouseMotion and (not _panel.visible or _looking):
 		var turn := player.mouse_turn(event, camera.fov)
 		_yaw = wrapf(_yaw + turn.x, -PI, PI)
 		_pitch = clampf(_pitch + turn.y, deg_to_rad(-89.9), deg_to_rad(89.9))
@@ -168,6 +180,8 @@ func _process(delta: float) -> void:
 		_finish_saving()
 	if not active:
 		return
+	if _looking and not Input.is_action_pressed(&"photo_look"):
+		_stop_looking()
 	if not detached:
 		fly(player.global_basis.inverse() * (player.global_position - _followed))
 	_followed = player.global_position
@@ -179,6 +193,22 @@ func _process(delta: float) -> void:
 	if direction != Vector3.ZERO:
 		fly(direction.limit_length(1.0) * speed() * delta)
 		_turn()
+
+
+## The mouse disappears and can move on forever; afterwards it is back where it was.
+func _start_looking() -> void:
+	_looking = true
+	_mouse_before = get_viewport().get_mouse_position()
+	_update_interface()
+
+
+func _stop_looking() -> void:
+	if not _looking:
+		return
+	_looking = false
+	_update_interface()
+	if active and _panel.visible and DisplayServer.get_name() != "headless":
+		get_viewport().warp_mouse(_mouse_before)
 
 
 func _turn() -> void:
@@ -209,7 +239,7 @@ func bring_character() -> void:
 		feet = physics_world.put_on_ground(feet, 0.05)
 	player.spawn(feet, _yaw, _pitch)
 	_followed = player.global_position
-	_say("Character moved here")
+	_say("Character teleported")
 
 
 ## Saves what the camera sees, without the panel, in the pictures folder. Reading the picture back
@@ -227,11 +257,11 @@ func take_picture() -> void:
 		image = get_viewport().get_texture().get_image()
 		_update_interface()
 	else:
-		_say("Taking the picture…")
+		_say("Rendering picture…")
 		image = await _render(Vector2i(roundi(height * screen.x / screen.y / 2.0) * 2, height))
 	_taking = false
 	if image == null:
-		_say("Couldn't take the picture")
+		_say("The picture could not be taken")
 		return
 	DirAccess.make_dir_recursive_absolute(PICTURES)
 	var stamp := Time.get_datetime_string_from_system(false, true).replace(":", "-")
@@ -240,7 +270,7 @@ func take_picture() -> void:
 	while FileAccess.file_exists(path):
 		path = PICTURES.path_join("%s (%d).png" % [stamp, n])
 		n += 1
-	_say("Saving the picture…")
+	_say("Saving picture…")
 	_saving = WorkerThreadPool.add_task(_write.bind(image, path), false, "Save picture")
 
 
@@ -278,7 +308,7 @@ func _write(image: Image, path: String) -> void:
 func _finish_saving() -> void:
 	WorkerThreadPool.wait_for_task_completion(_saving)
 	_saving = -1
-	_say("Picture saved" if _save_error == OK else "Couldn't save the picture (%s)" % error_string(_save_error))
+	_say("Picture saved" if _save_error == OK else "The picture could not be saved (%s)" % error_string(_save_error))
 
 
 func is_saving() -> bool:
@@ -301,19 +331,23 @@ func _say(text: String) -> void:
 
 func _update_interface() -> void:
 	var playing := Game.state == Game.State.IN_GAME
+	if not playing:
+		_looking = false
 	_layer.visible = active and playing
 	_hint.visible = _panel.visible
 	if active and DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if playing and not _panel.visible else Input.MOUSE_MODE_VISIBLE
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if playing and (_looking or not _panel.visible) else Input.MOUSE_MODE_VISIBLE
 
 
 # ------------------------------------------------------------------ what the panel changes
 
 func set_weather(index: int) -> void:
 	var entry: Array = WEATHER[index]
-	storm.look_override = entry[1]
-	view.fog = entry[2]
-	lighting.cloudiness = entry[3]
+	view.fog = entry[1]
+	if entry.size() == 2:
+		weather.look_override = null
+		return
+	weather.look_override = Weather.Conditions.from(PackedFloat32Array([entry[2], entry[3], entry[4], entry[5], entry[6] * 0.8, entry[6] * 0.6]))
 
 
 func set_filter(filter_name: String) -> void:
@@ -323,19 +357,19 @@ func set_filter(filter_name: String) -> void:
 	_filter.visible = active and filter_name != "None"
 
 
-## Stops blocks, the storm, the rain and the clock where they are.
+## Stops blocks, the weather, the sea and the clock where they are.
 func set_frozen(on: bool) -> void:
 	frozen = on
 	physics_world.simulating = not on
-	storm.set_physics_process(not on)
-	weather.set_frozen(on)
+	weather.set_physics_process(not on)
+	weather_effects.set_frozen(on)
 
 
 func _show_character(on: bool) -> void:
 	player.show_body(active and on, on)
 
 
-## Everything in the panel, for the world's save.
+## Everything in the panel.
 func get_options() -> Dictionary:
 	return {
 		"follow_time": (_controls.follow_time as CheckButton).button_pressed,
@@ -344,7 +378,6 @@ func get_options() -> Dictionary:
 		"filter": (_controls.filter as OptionButton).get_item_text((_controls.filter as OptionButton).selected),
 		"exposure": (_controls.exposure as HSlider).value,
 		"fov": (_controls.fov as HSlider).value,
-		"freeze": (_controls.freeze as CheckButton).button_pressed,
 		"hide": (_controls.hide as CheckButton).button_pressed,
 		"follow": not detached,
 		"panel": _panel.visible,
@@ -361,7 +394,6 @@ func set_options(options: Dictionary) -> void:
 	(_controls.filter as OptionButton).select(maxi(0, FILTERS.keys().find(options.get("filter", ""))))
 	(_controls.exposure as HSlider).value = float(options.get("exposure", 0.0))
 	(_controls.fov as HSlider).value = float(options.get("fov", Settings.get_value("gameplay", "fov")))
-	(_controls.freeze as CheckButton).set_pressed_no_signal(bool(options.get("freeze", false)))
 	(_controls.hide as CheckButton).set_pressed_no_signal(bool(options.get("hide", false)))
 	(_controls.follow as CheckButton).set_pressed_no_signal(bool(options.get("follow", true)))
 	_panel.visible = bool(options.get("panel", true))
@@ -381,7 +413,6 @@ func _apply_options() -> void:
 	set_filter(FILTERS.keys()[(_controls.filter as OptionButton).selected])
 	lighting.set_exposure(pow(2.0, (_controls.exposure as HSlider).value))
 	camera.fov = (_controls.fov as HSlider).value
-	set_frozen((_controls.freeze as CheckButton).button_pressed)
 	_show_character(not (_controls.hide as CheckButton).button_pressed)
 	detached = not (_controls.follow as CheckButton).button_pressed
 
@@ -413,12 +444,12 @@ func _build_panel() -> void:
 	column.add_theme_constant_override(&"separation", 10)
 	_panel.add_child(column)
 	var title := Label.new()
-	title.text = "Photo mode"
+	title.text = "Photo Mode"
 	title.theme_type_variation = &"Heading"
 	title.add_theme_font_size_override(&"font_size", 30)
 	column.add_child(title)
 
-	var follow := _add_switch(column, "follow_time", "Follow the world's time", func(on: bool) -> void:
+	var follow := _add_switch(column, "follow_time", "Use world time", func(on: bool) -> void:
 		time_override = -1.0 if on else (_controls.time as HSlider).value / 24.0)
 	_add_slider(column, "time", "Time of day", 0.0, 24.0, 0.05,
 		func(v: float) -> String: return "%02d:%02d" % [int(v) % 24, int(fmod(v, 1.0) * 60.0)],
@@ -433,12 +464,11 @@ func _build_panel() -> void:
 	_add_slider(column, "fov", "Field of view", 10.0, 110.0, 1.0,
 		func(v: float) -> String: return "%d°" % roundi(v),
 		func(v: float) -> void: camera.fov = v)
-	_add_switch(column, "freeze", "Freeze the world", set_frozen)
-	_add_switch(column, "hide", "Hide the character", func(on: bool) -> void: _show_character(not on))
-	_add_switch(column, "follow", "Move along with the character", func(on: bool) -> void: detached = not on)
-	_add_button(column, "Bring the character here", bring_character)
-	_add_button(column, "Take a picture", func() -> void: take_picture())
-	_add_button(column, "Open the pictures folder", func() -> void:
+	_add_switch(column, "hide", "Hide character", func(on: bool) -> void: _show_character(not on))
+	_add_switch(column, "follow", "Follow character", func(on: bool) -> void: detached = not on)
+	_add_button(column, "Teleport to Current Location", bring_character)
+	_add_button(column, "Take Picture", func() -> void: take_picture())
+	_add_button(column, "Open Pictures Folder", func() -> void:
 		DirAccess.make_dir_recursive_absolute(PICTURES)
 		OS.shell_open(ProjectSettings.globalize_path(PICTURES)))
 
@@ -475,11 +505,11 @@ func _build_panel() -> void:
 
 func _refresh_hint() -> void:
 	var keys: Array = [&"fly_forward", &"fly_left", &"fly_back", &"fly_right", &"fly_down", &"fly_up", &"fly_fast", &"fly_faster",
-		&"photo_look", &"photo_panel", &"photo_capture", &"photo_detach", &"photo_teleport", &"photo_mode"].map(
+		&"photo_look", &"photo_freeze", &"photo_panel", &"photo_capture", &"photo_detach", &"photo_teleport", &"photo_mode"].map(
 		func(a: StringName) -> String: return InputActions.text(a))
-	_hint_label.text = ("%s %s %s %s: Fly  ·  %s / %s: Down, up  ·  %s, %s or both: Faster\n"
-		+ "%s (hold): Look around  ·  %s: Show or hide this  ·  %s: Picture\n"
-		+ "%s: Follow the character or fly free  ·  %s: Bring the character here  ·  %s: Leave photo mode") % keys
+	_hint_label.text = ("%s %s %s %s: Fly  ·  %s / %s: Down / Up  ·  %s, %s or both: Fly faster\n"
+		+ "%s (hold): Look around  ·  %s: Pause or resume world  ·  %s: Toggle panel  ·  %s: Take picture\n"
+		+ "%s: Follow character or fly free  ·  %s: Teleport to current location  ·  %s: Exit photo mode") % keys
 
 
 ## Nothing in the panel takes the keyboard: the keys fly the camera.

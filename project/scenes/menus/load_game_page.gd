@@ -54,7 +54,7 @@ func _list_autosaves(slots: Array[Dictionary]) -> void:
 		var empty := Label.new()
 		empty.theme_type_variation = &"Body"
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty.text = "No autosaves yet. The game makes them while you play: on a timer, after storms and as you build. Settings → General sets how often and how many."
+		empty.text = "No autosaves available. They are created while you play: at regular intervals, after storms and as you build. Configure them under Settings → General."
 		list.add_child(empty)
 
 
@@ -78,7 +78,7 @@ func _add_autosave_row(parent: Container, meta: Dictionary, autosave: Dictionary
 	text.add_child(details)
 	var play_button := UiButton.new()
 	play_button.text = "Play"
-	play_button.tooltip_text = "Continue from here. Your save stays as it is until you save."
+	play_button.tooltip_text = "Resume from this point. Your main save is only replaced when you save."
 	play_button.custom_minimum_size = Vector2(140, 0)
 	play_button.activated.connect(func() -> void: Game.play_slot(meta.slot, autosave.id))
 	box.add_child(play_button)
@@ -119,7 +119,7 @@ func rename(new_name: String, slot: String) -> String:
 			return ""
 		ERR_ALREADY_EXISTS: return "Another world already has this name."
 		ERR_INVALID_PARAMETER: return "Enter a name."
-	return "The world couldn't be renamed."
+	return "The world could not be renamed."
 
 
 func delete(slot: String) -> void:
@@ -155,7 +155,7 @@ func _add_row(meta: Dictionary) -> void:
 	details.theme_type_variation = &"Caption"
 	var playable := SaveSystem.is_playable(meta)
 	details.text = "%s  ·  %s  ·  Played %s" % [_preset_label(meta), _format_play_time(float(meta.get("play_time", 0.0))),
-		Storage.format_date(float(meta.get("last_played", 0)))] if playable else "Made with an older version. It can't be played any more."
+		Storage.format_date(float(meta.get("last_played", 0)))] if playable else "Created with an earlier, incompatible version."
 	text.add_child(details)
 
 	var play_button := UiButton.new()
@@ -176,7 +176,7 @@ func _add_row(meta: Dictionary) -> void:
 	var delete_button := UiButton.new()
 	delete_button.text = "Delete"
 	delete_button.requires_confirmation = true
-	delete_button.confirm_text = "Delete world?"
+	delete_button.confirm_text = "Confirm deletion"
 	delete_button.custom_minimum_size = Vector2(200, 0)
 	delete_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	delete_button.activated.connect(delete.bind(slot))
@@ -198,15 +198,15 @@ func _show_info(meta: Dictionary) -> void:
 		var on: bool = str(entry.meta.slot) == _active_slot
 		(entry.row as PanelContainer).theme_type_variation = &"SettingRowActive" if on else &"SettingRow"
 	if meta.is_empty():
-		_info_title.text = "No saved worlds"
+		_info_title.text = "No Saved Worlds"
 		_info_map.visible = false
-		_info_body.text = "Every world you create is saved in its own slot. Press New world to make one."
+		_info_body.text = "Each world is stored in its own save slot. Select New World to create one."
 		return
 	_info_title.text = _display_name(meta)
 	_info_map.texture = _thumbnail(_active_slot)
 	_info_map.visible = _info_map.texture != null
 	if not SaveSystem.is_playable(meta):
-		_info_body.text = "This world was made with an incompatible version of the game. It can only be deleted."
+		_info_body.text = "This world was created with an incompatible version of the game and can only be deleted."
 		return
 	_info_body.text = "\n".join([
 		"Mode: %s" % _preset_label(meta),

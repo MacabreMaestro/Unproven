@@ -9,7 +9,7 @@ One machine (the host or a server) runs the physics. The others send their input
 * **Map, ground, small things:** computed from the map and its seed. A player joining needs the save's `map.bin` (a few hundred kB) and `world.json`, or just the settings for an unpainted map.
 * **Clouds:** the world's seed, its clock and the weather (`cloud_layer.gd`).
 * **What is drawn:** every machine streams tiles for its own camera (`WorldView`).
-* **Wind:** follows from the world's seed and the storm's state (`Storm.serialize()`).
+* **Weather, wind and waves:** a function of the world's seed, its clock and the weather settings (`Weather.serialize()`). The same on every machine, different from place to place.
 
 ## What has to be sent
 | What | Where it is now |
@@ -18,7 +18,7 @@ One machine (the host or a server) runs the physics. The others send their input
 | Player positions and where they look | `get_character_position()`, yaw, pitch |
 | Placing and removing blocks | `BlockStore.place()` / `remove()` are the only two ways |
 | Moving bodies (sleeping ones don't change) | `get_body_transform()` |
-| Storm phase and strikes, clock | `Storm.serialize()`, `lightning_strike`, `World.time_of_day` |
+| Weather settings (the host's, when they change), strikes, clock | `Weather.serialize()`, `lightning_strike`, `World.day` and `time_of_day` |
 
 ## Rules
 * Send **world** positions and rotations (`to_world()`, `to_world_rotation()`): every machine has its own scene origin.

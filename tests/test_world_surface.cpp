@@ -1,11 +1,13 @@
 #include <doctest/doctest.h>
 
 #include "core/common/planet.h"
+#include "core/common/waves.h"
 #include "core/worldgen/clouds.h"
 #include "core/worldgen/noise.h"
 #include "core/worldgen/scatter.h"
 #include "core/worldgen/terrain_chunk.h"
 #include "core/worldgen/terrain_streamer.h"
+#include "core/worldgen/weather.h"
 #include "core/worldgen/world_surface.h"
 
 #include <algorithm>
@@ -274,19 +276,22 @@ TEST_CASE("terrain streamer: loads a complete, gapless view and keeps it while m
 	MESSAGE("10 km view, 32-cell tiles: " << streamer.drawn().size() << " tiles in " << seconds << " s");
 	check_cover();
 	// The sea: squares that don't overlap, over all water in sight.
-	const std::vector<ChunkKey> sea = streamer.sea(32);
+	const std::vector<ChunkKey> sea = streamer.sea(16);
+	int under_land = 0; // where the ground is well above the waves
 	Rng rng(4);
 	for (int k = 0; k < 400; ++k) {
 		const double x = view.x + double(rng.range(-1.0f, 1.0f)) * 4000.0;
 		const double z = view.z + double(rng.range(-1.0f, 1.0f)) * 4000.0;
 		int covering = 0;
 		for (const ChunkKey &c : sea) {
-			const double s = double(c.side(32));
+			const double s = double(c.side(16));
 			covering += x >= c.x * s && x < (c.x + 1) * s && z >= c.z * s && z < (c.z + 1) * s ? 1 : 0;
 		}
 		REQUIRE(covering <= 1);
+		under_land += surface->height(x, z) > 12.0f ? covering : 0;
 		REQUIRE(covering >= (surface->height(x, z) < 0.0f && std::hypot(x - view.x, z - view.z) < 4000.0 ? 1 : 0));
 	}
+	CHECK(under_land < 20);
 	const bool finest = std::any_of(streamer.drawn().begin(), streamer.drawn().end(), [](const ChunkKey &k) { return k.level == 0; });
 	CHECK(finest);
 	// A step further, before anything new has arrived: coarser tiles fill in, without holes.
@@ -390,4 +395,84 @@ TEST_CASE("clouds: the same for everyone, the same turned half way round, and th
 		const int x = i % 32, z = i / 32;
 		CHECK(std::abs(int(billows[std::size_t(7 * 1024 + i)]) - int(billows[std::size_t(7 * 1024 + ((32 - z) % 32) * 32 + (32 - x) % 32)])) <= 1);
 	}
+}
+
+TEST_CASE("weather: the same for everyone, smooth in time, and goes by its settings") {
+	const double side = 225000.0;
+	const Weather weather(7, side);
+	const Weather again(7, side);
+	const WeatherSettings natural;
+	WeatherSettings calm{ 0.0f, 0.0f, 0.5f, 0.0f, 0.0f };
+	WeatherSettings wild{ 0.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+	Rng rng(3);
+	int wet = 0;
+	int dry = 0;
+	float windiest = 0.0f;
+	for (int i = 0; i < 3000; ++i) {
+		const double x = (double(rng.uniform()) - 0.5) * side;
+		const double z = (double(rng.uniform()) - 0.5) * side;
+		const double t = double(rng.uniform()) * 200000.0;
+		const WeatherSample a = weather.sample(x, z, t, natural);
+		const WeatherSample b = again.sample(x, z, t, natural);
+		REQUIRE(a.rain == b.rain);
+		REQUIRE(a.wind_x == b.wind_x);
+		wet += a.rain > 0.2f ? 1 : 0;
+		dry += a.rain < 0.01f && a.cloud < 0.5f ? 1 : 0;
+		windiest = std::max(windiest, std::hypot(a.wind_x, a.wind_z));
+		// A second later and ten metres on it has hardly changed.
+		const WeatherSample c = weather.sample(x + 10.0, z, t + 1.0, natural);
+		REQUIRE(std::fabs(c.rain - a.rain) < 0.06f);
+		REQUIRE(std::fabs(c.cloud - a.cloud) < 0.06f);
+		REQUIRE(std::hypot(c.wind_x - a.wind_x, c.wind_z - a.wind_z) < 1.5f);
+		const WeatherSample none = weather.sample(x, z, t, calm);
+		CHECK(none.rain == 0.0f);
+		CHECK(none.cloud < 0.01f);
+		CHECK(std::hypot(none.wind_x, none.wind_z) < 0.01f);
+		const WeatherSample all = weather.sample(x, z, t, wild);
+		CHECK(all.rain > 0.3f);
+		CHECK(all.cloud > 0.9f);
+	}
+	MESSAGE("raining in " << wet / 30.0 << "% of places, clear in " << dry / 30.0 << "%, strongest wind " << windiest << " m/s");
+	CHECK(wet > 120);
+	CHECK(wet < 900);
+	CHECK(dry > 600);
+	CHECK(windiest > 15.0f);
+	// Across the edge of the map, where the world comes round turned half way, it is the same.
+	for (int i = 0; i < 300; ++i) {
+		const double x = (double(rng.uniform()) - 0.5) * side;
+		const double z = (double(rng.uniform()) - 0.5) * side;
+		const double t = double(rng.uniform()) * 50000.0;
+		const WeatherSample a = weather.sample(x, z, t, natural);
+		const WeatherSample b = weather.sample(side - x, -z, t, natural);
+		CHECK(b.rain == doctest::Approx(a.rain).epsilon(0.02));
+		CHECK(std::hypot(b.wind_x + a.wind_x, b.wind_z + a.wind_z) < 0.2f);
+	}
+	const auto start = std::chrono::steady_clock::now();
+	const std::vector<std::uint8_t> picture = weather.picture(0.0, 0.0, 192000.0, 160, 5000.0, natural);
+	MESSAGE("weather picture: " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms");
+	CHECK(picture.size() == 160u * 160u * 4u);
+}
+
+TEST_CASE("waves: none on the beach, about a metre far out, higher in storms") {
+	double calm = 0.0;
+	double storm = 0.0;
+	double highest = 0.0;
+	Rng rng(4);
+	for (int i = 0; i < 20000; ++i) {
+		const double x = double(rng.uniform()) * 4096.0;
+		const double z = double(rng.uniform()) * 4096.0;
+		const double t = double(rng.uniform()) * 3600.0;
+		const double h = wave_height(x, z, t, 60.0, 0.0);
+		calm += h * h;
+		storm += std::pow(wave_height(x, z, t, 60.0, 1.0), 2.0);
+		highest = std::max(highest, wave_height(x, z, t, 60.0, 1.0));
+		CHECK(wave_height(x, z, t, 0.3, 1.0) == 0.0);
+		CHECK(wave_height(x + 4096.0, z, t + 3600.0, 60.0, 0.0) == doctest::Approx(h).epsilon(0.001));
+	}
+	const double usual = 4.0 * std::sqrt(calm / 20000.0); // how people judge the height of waves
+	MESSAGE("waves " << usual << " m high, in a storm " << 4.0 * std::sqrt(storm / 20000.0) << " m");
+	CHECK(usual > 0.7);
+	CHECK(usual < 1.3);
+	CHECK(storm > calm * 1.5);
+	CHECK(highest < double(kHighestWave));
 }

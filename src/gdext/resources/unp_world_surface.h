@@ -26,6 +26,10 @@ public:
 	// r rock, g desert, b arctic, a cliff; grassland is what is left.
 	Color get_materials(double x, double z) const;
 
+	// Depth of the sea at resolution^2 points `step` metres apart around (x, z), for the waves: L8,
+	// 255 = 64 m or more, 0 = land. May run on any thread.
+	Ref<Image> make_depths(double x, double z, double step, int resolution) const;
+
 	// Textures for the clouds above it (core/worldgen/clouds.h): L8, cover as one image, billows
 	// as the layers of a 3D texture.
 	static Ref<Image> make_cloud_cover(int64_t seed, int resolution);

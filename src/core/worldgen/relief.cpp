@@ -14,6 +14,8 @@ namespace {
 // Ruggedness at which hills and mountains start.
 constexpr float kHillsFrom = 0.1f;
 constexpr float kMountainsFrom = 0.36f;
+// How much of a mountain (Ground::massif) must stand at the sea for a cliff.
+constexpr float kCliffsFrom = 0.16f;
 // Octaves that make up the height of hills and ridges; finer ones add detail without changing it.
 constexpr int kMainRidgeOctaves = 5;
 // Finest octaves of the ground: features down to roughly 100 m. Metre detail comes after that.
@@ -141,24 +143,33 @@ Ground shape_ground(const GroundInput &in) {
 	const float approach = smoothstep(0.0f, 0.012f * room, land);
 	out.height = plains + peak * approach;
 
-	// Where mountains stand at the sea the coast is a cliff instead of a beach. Where it meets a
-	// beach it starts low with its foot in shallow water; further along, as the mountains grow,
-	// it gets taller (up to 260 m) and stands deeper, down to the sea floor.
-	out.cliff = smoothstep(0.015f, 0.14f, out.massif);
+	// Where tall mountains stand at the sea the coast is a cliff instead of a beach, up to 260 m
+	// high and standing on the sea floor. Lower ones slope down to a beach.
+	out.cliff = smoothstep(kCliffsFrom, kCliffsFrom + 0.08f, out.massif);
 	if (out.cliff > 0.0f) {
 		const float top = 0.6f * peak / (1.0f + 0.6f * peak / 260.0f);
 		const float above = std::max(plains + top + (peak - top) * approach, 0.0f);
 		const float foot = 95.0f * smoothstep(0.015f, 0.4f, out.massif);
 		const float below = -foot - (100.0f - foot) * ease(sea / 4000.0f);
 		const float tall = top + foot;
-		// A steep slope rather than a wall, stepped into shelves where the rock is layered.
-		// Much steeper than this and the 1 m grid of the ground would show as pleats.
-		const float half = 6.0f + 0.22f * tall;
-		float rise = smoothstep(-half, half, in.cliff_edge);
-		const float steps = std::max(2.0f, std::floor(tall / 45.0f));
-		const float step = rise * steps;
-		const float stepped = (std::floor(step) + smoothstep(0.1f, 0.9f, step - std::floor(step))) / steps;
-		rise += (stepped - rise) * 0.6f * in.shelves;
+		// An even, almost vertical face: the triangles of a straight one lie in one plane, so it
+		// looks whole however steep it is. Here and there a ledge runs along it.
+		const float width = 3.0f + 0.1f * tall;
+		const auto face = [&](float d) { // 0 at the foot, 1 at the top
+			d += 0.5f * width;
+			for (int i = 0; i < 2; ++i) {
+				const float at = width * in.ledge_at[i];
+				d = d < at ? d : std::max(at, d - in.ledges[i]);
+			}
+			return std::clamp(d / width, 0.0f, 1.0f);
+		};
+		float rise = face(in.cliff_edge);
+		if (in.gully > 0.5f) {
+			// Cut into the top, its floor coming out about half way down the face.
+			const float lowest = 1.0f - 0.5f * std::min(1.0f, in.gully / 22.0f);
+			const float bed = lowest + (1.0f - lowest) * 0.5f * std::clamp(in.cliff_edge / in.gully, 0.0f, 1.0f);
+			rise = std::max(face(in.cliff_edge - in.gully), std::min(rise, bed));
+		}
 		const float wall = below + (above - below) * rise;
 		out.height += (wall - out.height) * out.cliff;
 	}
