@@ -61,6 +61,19 @@ private:
 	static constexpr float kIsletsFrom = 300.0f;    // metres off a coast
 	static constexpr float kIsletsTo = 70000.0f;
 	static constexpr float kIsletTop = 75.0f;       // metres: none stands higher
+	// Ice shelves along arctic coasts (see sample()): how far inland they reach, how high
+	// they stand, and how far fjords cut in.
+	static constexpr float kShelfReach = 22000.0f;
+	static constexpr float kShelfTop = 90.0f;
+	static constexpr float kFjordReach = 18000.0f;
+	// Fjords: the coast (metres, > 0 on land) moved inland where one runs.
+	// `wall`: 0..1, how much of the ground here is a fjord's steep, rocky side.
+	float fjords(double u, double v, float coast, float arctic, float &wall) const;
+	// The ice shelf: how high it stands here (or -1000 for none), and how much of it is a cliff
+	// face (for the look). `ground`: the height without it.
+	float ice_shelf(double u, double v, float coast, float arctic, float ground, float &face, float &top) const;
+	// How deep a crevasse cuts here, metres (0 = none). `shelf`: 0..1, how much of the ground is shelf.
+	float crevasse(double u, double v, float shelf) const;
 
 	int m_resolution;
 	double m_size;
@@ -71,6 +84,8 @@ private:
 	std::uint64_t m_scatter_seed;
 	std::uint32_t m_coast_seed, m_ground_seed, m_rock_seed, m_dune_seed, m_islet_seed;
 	int m_islet_groups, m_islet_shape, m_islet_detail;   // waves across the map
+	std::uint32_t m_ice_seed;
+	int m_shelf_kind, m_shelf_height, m_shelf_wave, m_fjord_lines, m_fjord_length, m_crack_lines, m_crack_fine, m_crack_pieces, m_crack_size;
 	bool m_dunes_turned; // dunes lie across the prevailing wind
 	std::vector<Layers> m_layers;
 	// For squares of pixels, each level twice as wide as the one before.

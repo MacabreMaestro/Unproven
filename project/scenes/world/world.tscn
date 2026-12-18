@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://scenes/world/weather_effects.gd" id="7_effects"]
 [ext_resource type="Script" path="res://scenes/world/lightning.gd" id="7_lightning"]
 [ext_resource type="Script" path="res://scenes/world/tracks.gd" id="7_tracks"]
+[ext_resource type="Script" path="res://scenes/world/iceberg_field.gd" id="7_icebergs"]
 [ext_resource type="Script" path="res://scenes/world/hud.gd" id="8_hud"]
 [ext_resource type="Script" path="res://scenes/world/pause_menu.gd" id="9_pause"]
 [ext_resource type="Script" path="res://scenes/world/world_view.gd" id="10_view"]
@@ -82,6 +83,11 @@ physics_world = NodePath("../UnpPhysicsWorld")
 player = NodePath("../Player")
 blocks = NodePath("../Blocks")
 weather = NodePath("../Weather")
+
+[node name="Icebergs" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player")]
+script = ExtResource("7_icebergs")
+physics_world = NodePath("../UnpPhysicsWorld")
+player = NodePath("../Player")
 
 [node name="ColliderView" type="Node" parent="." node_paths=PackedStringArray("view", "blocks", "player", "lighting", "decorations")]
 script = ExtResource("13_colliders")

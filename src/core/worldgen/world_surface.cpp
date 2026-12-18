@@ -38,10 +38,20 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 	m_scatter_seed = rng.next();
 	m_dunes_turned = rng.uniform() < 0.5f;
 	m_islet_seed = rng.next_u32();   // drawn last, so every other seed stays as it was
+	m_ice_seed = rng.next_u32();
 	const auto waves = [this](double meters) { return net_cells(m_size / meters); };
 	m_islet_groups = waves(40000);
 	m_islet_shape = waves(6000);
 	m_islet_detail = waves(1400);
+	m_shelf_kind = waves(30000);
+	m_shelf_height = waves(60000);
+	m_shelf_wave = waves(700);
+	m_fjord_lines = waves(26000);
+	m_fjord_length = waves(40000);
+	m_crack_lines = waves(900);
+	m_crack_fine = waves(380);
+	m_crack_pieces = waves(1100);
+	m_crack_size = waves(5000);
 	m_cells = { waves(900), 0, waves(260), waves(46), waves(150), waves(520), waves(700), waves(140), waves(24), waves(7), waves(11), waves(4.5),
 		waves(30), waves(12), waves(420), waves(900), waves(260), waves(240), waves(75), waves(2600) };
 	// Pixels of large maps are kilometres wide: coasts wander between them at every scale down
@@ -78,6 +88,11 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 					const float off = -map.shape()[wrapped_index(x + dx, y + dy, res)] * WorldMap::kShapeRange * float(m_size);
 					if (off > 0.0f && off < kIsletsTo + 2.0f * float(pixel)) {
 						top = std::max(top, kIsletTop);
+					}
+					// Arctic coasts: ice shelves stand above the land, fjords bring the sea inland.
+					if (map.arctic()[wrapped_index(x + dx, y + dy, res)] > 0.3f && off > -kShelfReach - 2.0f * float(pixel)) {
+						top = std::max(top, kShelfTop + 8.0f);
+						wet = off > -kFjordReach - 2.0f * float(pixel) ? 1.0f : wet;
 					}
 					// Where a pixel can't show the ridges, go by how high they could be.
 					if (pixel > 1000.0 && map.shape()[wrapped_index(x + dx, y + dy, res)] > -0.01f) {
@@ -174,13 +189,114 @@ float WorldSurface::islets(double u, double v, float sea, float &weight) const {
 		return -1000.0f;
 	}
 	// Chains: the shape noise is stretched one way in some groups and the other way in others.
-	const bool along_u = net_noise(m_islet_seed + 3u, u, v, m_islet_groups) > 0.0f;
+	// (blended where the one meets the other, so the ground never jumps)
+	const float along_u = smoothstep(-0.15f, 0.15f, net_noise(m_islet_seed + 3u, u, v, m_islet_groups));
 	const int a = m_islet_shape;
 	const int b = std::max(2, m_islet_shape / 3);
-	const float shape = net_noise(m_islet_seed + 1u, u, v, along_u ? b : a, along_u ? a : b) * 0.75f +
-			net_noise(m_islet_seed + 2u, u, v, m_islet_detail) * 0.25f;
+	float stretched = 0.0f;
+	if (along_u > 0.0f) {
+		stretched += along_u * net_noise(m_islet_seed + 1u, u, v, b, a);
+	}
+	if (along_u < 1.0f) {
+		stretched += (1.0f - along_u) * net_noise(m_islet_seed + 1u, u, v, a, b);
+	}
+	const float shape = stretched * 0.75f + net_noise(m_islet_seed + 2u, u, v, m_islet_detail) * 0.25f;
 	// The coast where `shape` is 0.38; about 1 m higher for every 0.003 above it.
 	return (shape - 0.38f) * 330.0f + 25.0f * smoothstep(0.35f, 0.6f, group);
+}
+
+// Fjords: long, narrow, steep-sided arms of the sea, common on arctic coasts (and the rugged
+// ground beside them). They follow the crest lines of a noise, so they wind and branch, and
+// reach a few to kFjordReach kilometres inland before they end.
+float WorldSurface::fjords(double u, double v, float coast, float arctic, float &wall) const {
+	wall = 0.0f;
+	constexpr float kFloor = -1800.0f;   // as far out as the sea there is about 60 m deep
+	const float cold = smoothstep(0.35f, 0.65f, arctic);
+	if (cold <= 0.0f || coast <= kFloor || coast > kFjordReach) {
+		return coast;
+	}
+	const float reach = kFjordReach * (0.3f + 0.7f * smoothstep(-0.5f, 0.5f, net_noise(m_ice_seed + 11u, u, v, m_fjord_length)));
+	const float inland = 1.0f - smoothstep(0.6f * reach, reach, std::max(coast, 0.0f));
+	if (inland <= 0.0f) {
+		return coast;
+	}
+	const float line = 1.0f - std::fabs(net_noise(m_ice_seed + 10u, u, v, m_fjord_lines));
+	// Narrow (a few hundred metres), wider toward the mouth.
+	const float width = 0.012f + 0.02f * (1.0f - smoothstep(0.0f, reach, std::max(coast, 0.0f)));
+	const float in_it = smoothstep(1.0f - width, 1.0f - 0.35f * width, line) * inland * cold;
+	wall = std::min(1.0f, 4.0f * in_it * (1.0f - in_it) * 1.6f);
+	// Out at sea it carries on as a channel until the sea floor is as deep (so no step).
+	return std::min(coast, coast + (kFloor - coast) * in_it);   // the floor of a fjord is some 60 m down
+}
+
+// Ice shelves: where arctic land meets the sea, a broad sheet of ice some 40 to 90 metres thick
+// covers the low ground, flat on top apart from gentle waves. About five sixths of such coasts
+// end in a sheer, craggy ice cliff standing on the sea floor; the rest slope gently down to the
+// water. Inland the shelf thins out onto the land; mountains stand up through it.
+float WorldSurface::ice_shelf(double u, double v, float coast, float arctic, float ground, float &face, float &top) const {
+	face = 0.0f;
+	top = 0.0f;
+	const float cold = smoothstep(0.55f, 0.8f, arctic);
+	if (cold <= 0.0f || coast < -600.0f || coast > kShelfReach) {
+		return -1000.0f;
+	}
+	const float kind = net_noise(m_ice_seed, u, v, m_shelf_kind);
+	const float cliff = smoothstep(-0.5f, -0.38f, kind);   // most coasts: a cliff
+	const float height = 40.0f + 45.0f * smoothstep(-0.4f, 0.5f, net_noise(m_ice_seed + 1u, u, v, m_shelf_height)) +
+			1.6f * net_fbm(m_ice_seed + 2u, u, v, m_shelf_wave, 2);
+	const float reach = kShelfReach * (0.4f + 0.6f * smoothstep(-0.5f, 0.5f, net_noise(m_ice_seed + 3u, u, v, m_shelf_height)));
+	const float thin = 1.0f - smoothstep(0.55f * reach, reach, coast);
+	// The cliff: a few metres from the sea to the top, its edge craggy along the coast. One
+	// smooth function from the sea floor to the shelf top, so the ground never jumps.
+	const float crag = 6.0f * net_noise(m_ice_seed + 4u, u, v, m_shelf_wave * 4) + 2.5f * net_noise(m_ice_seed + 5u, u, v, m_shelf_wave * 16);
+	const float c = coast + crag;
+	const float wall = smoothstep(-2.0f, 3.0f, c);
+	const float on_top = std::max(height, ground);   // mountains stand up through it
+	// Under the water the cliff goes down to its foot, some 45 m, then the sea floor as it was.
+	const float below = std::min(ground, -45.0f * (1.0f - smoothstep(0.0f, 500.0f, -coast)));
+	const float cliff_h = below + (on_top - below) * wall;
+	const float slope = smoothstep(0.0f, 900.0f, coast);
+	const float slope_h = ground + std::max(0.0f, height - ground) * slope;
+	const float shaped = slope_h + (cliff_h - slope_h) * cliff;
+	top = cold * thin * (cliff * wall + (1.0f - cliff) * slope);
+	face = cold * cliff * (smoothstep(-6.0f, -1.0f, c) * (1.0f - smoothstep(3.0f, 12.0f, c)) +
+			(coast < 0.0f ? 1.0f - smoothstep(0.0f, 40.0f, -coast) : 0.0f));
+	face = std::min(face, 1.0f);
+	return ground + (shaped - ground) * cold * thin;
+}
+
+// Crevasses: cracks in the shelf ice, winding this way and that and narrowing to nothing at
+// both ends. Most are narrow enough to step over; now and then a wide one (up to about 15 m)
+// runs for several hundred metres. The fine ones need the 1 m ground near the player to show.
+float WorldSurface::crevasse(double u, double v, float shelf) const {
+	if (shelf < 0.5f) {
+		return 0.0f;
+	}
+	const float pieces = net_noise(m_ice_seed + 21u, u, v, m_crack_pieces);
+	const float there = smoothstep(0.2f, 0.45f, pieces) * smoothstep(0.5f, 0.8f, shelf);
+	if (there <= 0.0f) {
+		return 0.0f;
+	}
+	// Wide ones where this noise is high, narrow ones elsewhere, blended so nothing jumps.
+	const float wide = smoothstep(0.25f, 0.45f, net_noise(m_ice_seed + 22u, u, v, m_crack_size));
+	const auto crack = [&](int cells, std::uint32_t salt, float half, float deep) {
+		// Along the zero line of a noise: metres from it, roughly (its slope is about 2.5 a cell).
+		const float off = std::fabs(net_noise(m_ice_seed + salt, u, v, cells)) * float(m_size) / float(cells) / 2.5f;
+		const float h = there * half;
+		if (h <= 0.0f || off >= h) {
+			return 0.0f;
+		}
+		const float t = off / h;
+		return deep * there * (1.0f - t * t);
+	};
+	float depth = 0.0f;
+	if (wide > 0.0f) {
+		depth = std::max(depth, wide * crack(m_crack_lines, 23u, 7.0f, 22.0f));
+	}
+	if (wide < 1.0f) {
+		depth = std::max(depth, (1.0f - wide) * crack(m_crack_fine, 24u, 0.9f, 6.0f));
+	}
+	return depth;
 }
 
 SurfacePoint WorldSurface::sample(double x, double z) const {
@@ -203,6 +319,8 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 	if (coastal > 0.0f) {
 		in.coast += coastal * 35.0f * net_fbm(m_coast_seed, u, v, m_cells.coast, 2);
 	}
+	float fjord_wall = 0.0f;
+	in.coast = fjords(u, v, in.coast, l.arctic, fjord_wall);
 	const float from_coast = std::fabs(in.coast);
 	in.cliff_edge = in.coast;
 	const bool cliffs = from_coast < 150.0f && in.rugged > 0.36f;
@@ -234,12 +352,22 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 		}
 	}
 
+	float shelf_face = 0.0f;
+	float shelf = 0.0f;
+	if (l.arctic > 0.55f && ground.cliff < 0.5f) {   // mountain cliffs stay rock
+		const float iced = ice_shelf(u, v, in.coast, l.arctic, ground.height, shelf_face, shelf);
+		if (iced > -999.0f) {
+			ground.height = iced;
+		}
+	}
+
 	SurfacePoint out;
 	out.height = ground.height;
 	out.desert = l.desert;
 	out.arctic = l.arctic;
-	out.cliff = ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast));
-	out.rock = std::max(smoothstep(0.04f, 0.3f, ground.massif), out.cliff);
+	out.cliff = std::max(ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), shelf_face);
+	// An ice cliff is ice, not rock: the shader shows steep arctic ground without rock as ice.
+	out.rock = std::max({ smoothstep(0.04f, 0.3f, ground.massif), ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), fjord_wall });
 
 	// Nothing is ever perfectly flat: broad swells, dips, and small bumps underfoot. Arctic ground
 	// is the roughest (about half a metre more), desert the smoothest apart from its dunes. The
@@ -266,7 +394,10 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 				(3.2f * net_noise(m_rock_seed + 2u, u, v, m_cells.boulder) + 1.3f * net_noise(m_rock_seed + 3u, u, v, m_cells.stone)) *
 				(in.coast > 0.0f ? smoothstep(4.0f, 40.0f, in.coast) : inland);
 	}
-	out.height += uneven;
+	out.height += uneven * (1.0f - 0.8f * shelf);   // the shelf's top is smooth ice
+	if (shelf > 0.5f) {
+		out.height -= crevasse(u, v, shelf);
+	}
 	return out;
 }
 

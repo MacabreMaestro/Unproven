@@ -20,6 +20,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var physics_world: UnpPhysicsWorld = $UnpPhysicsWorld
 @onready var lighting: LightingRig = $LightingRig
 @onready var view: WorldView = $View
+@onready var icebergs: IcebergField = $Icebergs
 @onready var player: Player = $Player
 @onready var blocks: BlockStore = $Blocks
 @onready var build_tool: BuildTool = $BuildTool
@@ -124,6 +125,7 @@ func _build_world() -> void:
 	physics_world.set_ground(surface, true)
 	_place_origin(spawn_km() * 1000.0)
 	view.setup(surface, world_map)
+	icebergs.setup(surface, world_map)
 
 
 ## Puts the scene's origin near a place (in world metres) about to be shown.
@@ -183,6 +185,7 @@ func _set_clock() -> void:
 	var place := physics_world.to_world(at)
 	var km := Vector2(place[0], place[2]) / 1000.0
 	var year := SunPath.year_fraction(day, time_of_day, WorldConfig.days_per_year(config))
+	icebergs.year = year
 	var phase := SunPath.moon_phase(day, time_of_day, int(config.days_per_month))
 	var up := world_map.direction_at(km)
 	var right := world_map.right_at(km)

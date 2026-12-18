@@ -16,6 +16,7 @@ uniform vec3 seabed_color : source_color = vec3(0.36, 0.38, 0.32);
 uniform vec3 desert_color : source_color = vec3(0.76, 0.56, 0.34);
 uniform vec3 snow_color : source_color = vec3(0.79, 0.83, 0.88);
 uniform vec3 ice_color : source_color = vec3(0.62, 0.71, 0.79);
+uniform vec3 ice_wall_color : source_color = vec3(0.36, 0.55, 0.66);   // deep in ice cliffs and crevasses
 uniform vec3 rock_color : source_color = vec3(0.4, 0.38, 0.36);
 uniform vec3 rock_dark_color : source_color = vec3(0.23, 0.23, 0.24);
 uniform vec3 desert_rock_color : source_color = vec3(0.55, 0.36, 0.24);
@@ -203,14 +204,18 @@ void fragment() {
 		}
 		stone = mix(stone, rock_face, face);
 	}
+	// Steep arctic ground that isn't rock is ice: ice-shelf cliffs and crevasse walls. Craggy
+	// (the face relief above) and blue-white, darker and bluer in the hollows.
+	float ice = arctic * (1.0 - smoothstep(0.05, 0.3, materials.r));
+	stone = mix(stone, mix(ice_wall_color, ice_color * 1.08, smoothstep(0.25, 0.85, fine * 0.7 + broad * 0.3)) * (0.82 + 0.3 * broad), ice);
 	color = mix(color, stone, rock);
-	roughness = mix(roughness, 0.92, rock);
+	roughness = mix(roughness, mix(0.92, 0.45, ice), rock);
 
 	// Snow stays on high ground that isn't too steep, and on arctic rock.
 	float snow_line = 900.0 + 500.0 * (region - 0.5) + 4000.0 * desert;
 	// Seen from afar it thins out gradually instead of triangle by triangle.
 	float soft = 0.14 * smoothstep(300.0, 3000.0, away);
-	float snow = max(smoothstep(snow_line, snow_line + 250.0, real_height), arctic * rock) * smoothstep(0.62 - soft, 0.8 + soft * 0.8, up);
+	float snow = max(smoothstep(snow_line, snow_line + 250.0, real_height), arctic * rock * (1.0 - ice)) * smoothstep(0.62 - soft, 0.8 + soft * 0.8, up);
 	snow *= 1.0 - 0.85 * materials.a * smoothstep(0.97, 0.9, up);
 	color = mix(color, snow_color, snow);
 

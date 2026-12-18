@@ -84,7 +84,8 @@ TEST_CASE("world surface: the same for everyone, and lands where the map says") 
 	const auto surface = test_surface();
 	const WorldSurface again(test_map());
 	int wrong = 0;
-	const std::vector<Spot> inland = places(300, [](float s, float, float, float) { return s > 0.05f; });
+	// Not arctic: there ice shelves stand above what the map shows (WorldSurface::ice_shelf).
+	const std::vector<Spot> inland = places(300, [](float s, float a, float, float) { return s > 0.05f && a < 0.5f; });
 	const std::vector<Spot> sea = places(300, [](float s, float, float, float) { return s < -0.05f; });
 	REQUIRE(inland.size() == 300);
 	for (const Spot &p : inland) {
@@ -140,7 +141,7 @@ TEST_CASE("world surface: coasts are gentle beaches or sheer cliffs, 100 m deep 
 			for (double d = 1.0; d < pixel * 1.5; d += 1.0) {
 				const SurfacePoint p = surface->sample(kx * 1000.0 + d, ky * 1000.0);
 				steepest = std::max(steepest, std::fabs(p.height - last));
-				rock = rock || p.rock > 0.0f;
+				rock = rock || p.rock > 0.0f || p.cliff > 0.0f;   // rock or ice cliffs
 				last = p.height;
 			}
 			if (!rock) {
@@ -519,4 +520,50 @@ TEST_CASE("world surface: wherever the ground is under the sea, the sea is drawn
 	}
 	MESSAGE("below sea level: " << under << ", without water drawn: " << missing << ", lowest " << worst);
 	CHECK(missing == 0);
+}
+
+TEST_CASE("world surface: arctic coasts have ice shelves, fjords and crevasses, and never jump") {
+	WorldMapSettings s;
+	s.seed = 9;
+	s.size_km = 2000.0f;
+	s.resolution = 512;
+	s.arctic_fraction = 0.6f;
+	const WorldMap map = generate_world_map(s);
+	const WorldSurface surface(map);
+	int shelf = 0, ice_cliffs = 0, fjord_sea = 0, cracks = 0, land = 0;
+	float worst_step = 0.0f;
+	Rng rng(3);
+	for (int i = 0; i < 4000; ++i) {
+		const double x = (rng.uniform() - 0.5) * surface.size();
+		const double z = (rng.uniform() - 0.5) * surface.size();
+		const SurfacePoint p = surface.sample(x, z);
+		if (p.arctic < 0.8f) {
+			continue;
+		}
+		const float on_map = map.elevation_m(x * 0.001, z * 0.001);
+		land += on_map > 0.0f ? 1 : 0;
+		shelf += on_map > 0.0f && on_map < 30.0f && p.height > 38.0f ? 1 : 0;
+		fjord_sea += on_map > 20.0f && p.height < -5.0f ? 1 : 0;
+		// Walk a few hundred metres, a metre at a time: steep (ice cliffs), but no jumps.
+		float last = p.height;
+		bool face = false;
+		for (int k = 1; k < 300; ++k) {
+			const SurfacePoint q = surface.sample(x + k, z);
+			const float step = std::fabs(q.height - last);
+			face = face || q.cliff > 0.3f;
+			if (q.rock < 0.1f && q.cliff < 0.05f) {
+				worst_step = std::max(worst_step, step);   // not on a cliff: smooth ground
+			}
+			cracks += q.height < last - 3.0f && q.cliff < 0.05f ? 1 : 0;
+			last = q.height;
+		}
+		ice_cliffs += face ? 1 : 0;
+		CHECK(p.height <= surface.highest(x - 1.0, z - 1.0, 2.0));
+	}
+	MESSAGE("arctic land ", land, ", on a shelf ", shelf, ", walks past an ice cliff ", ice_cliffs, ", fjord sea ", fjord_sea, ", crevasse walls ", cracks,
+			", steepest step off cliffs ", worst_step, " m");
+	CHECK(shelf > 0);
+	CHECK(ice_cliffs > 0);
+	CHECK(fjord_sea > 0);
+	CHECK(worst_step < 8.0f);   // crevasse walls are steep, but the ground never jumps
 }
