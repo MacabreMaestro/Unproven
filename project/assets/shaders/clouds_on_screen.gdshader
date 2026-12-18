@@ -85,16 +85,29 @@ void fragment() {
 		color = mix(cloud, air.rgb, air.a) * part;
 		stay *= 1.0 - part;
 	}
-	float toward = rays > 0.0 ? pow(max(dot(ray, world_sun_direction), 0.0), 9.0) * rays : 0.0;
+	// Rays of sunlight between clouds. Low sun (dawn, dusk): they fan out wide across the sky and
+	// are strongest when the sun is just behind a cloud's edge. Not on low quality.
+	float sun_height = dot(world_sun_direction, up_at(world_view.xyz));
+	float twilight = 1.0 - smoothstep(0.04, 0.3, sun_height);
+	float toward = rays > 0.0 && world_quality > 0.5 ? pow(max(dot(ray, world_sun_direction), 0.0), mix(9.0, 2.5, twilight)) * rays : 0.0;
 	if (toward > 0.01) {
-		// Where the sky between here and the sun is partly open, light falls into the air.
+		// How much of the sun's own patch of sky is covered: partly is when rays show best.
+		float hidden = 0.0;
+		for (int k = 0; k < 4; k++) {
+			float a = float(k) * 1.5707963;
+			hidden += textureLod(clouds, sun_at + vec2(cos(a), sin(a)) * 0.04, 0.0).a;
+		}
+		hidden *= 0.25;
+		float partly = 0.25 + 3.0 * hidden * (1.0 - hidden);
+		// Where the sky between here and the sun is open, light falls into the air.
 		float start = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 		float open = 0.0;
 		for (int i = 0; i < 12; i++) {
 			open += 1.0 - textureLod(clouds, mix(SCREEN_UV, sun_at, (float(i) + start) / 12.0), 0.0).a;
 		}
 		open /= 12.0;
-		color += sun_color * toward * open * (1.0 - open) * 0.55 * smoothstep(0.02, 0.3, hazy * 3.0);
+		float shaft = mix(open * (1.0 - open) * 0.55, open * 0.35, twilight * min(hidden * 4.0, 1.0));
+		color += sun_color * toward * shaft * partly * mix(1.0, 1.8, twilight) * smoothstep(0.02, 0.3, hazy * 3.0 + twilight);
 	}
 	float alpha = max(1.0 - stay, color.r + color.g + color.b > 0.0001 ? 0.02 : 0.0);
 	if (alpha < 0.002) {

@@ -61,6 +61,7 @@ void UnpTerrainView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("hide_all"), &UnpTerrainView::hide_all);
 	ClassDB::bind_method(D_METHOD("set_sea_visible", "visible"), &UnpTerrainView::set_sea_visible);
 	ClassDB::bind_method(D_METHOD("set_scatter_visible", "visible"), &UnpTerrainView::set_scatter_visible);
+	ClassDB::bind_method(D_METHOD("has_stone_at", "x", "z", "margin"), &UnpTerrainView::has_stone_at);
 	ClassDB::bind_method(D_METHOD("get_sea_count"), &UnpTerrainView::get_sea_count);
 	ClassDB::bind_method(D_METHOD("get_sea_base_range", "zoom"), &UnpTerrainView::get_sea_base_range);
 	ClassDB::bind_method(D_METHOD("get_base_range", "zoom"), &UnpTerrainView::get_base_range);
@@ -349,6 +350,31 @@ void UnpTerrainView::set_sea_visible(bool visible) {
 
 // ------------------------------------------------------------------ scatter
 
+bool UnpTerrainView::has_stone_at(double x, double z, double margin) const {
+	constexpr double kSide = unp::worldgen::ScatterCell::kSide;
+	const unp::worldgen::ScatterKey key{ std::int32_t(std::floor(x / kSide)), std::int32_t(std::floor(z / kSide)) };
+	// A stone near the edge of the next cell can reach over: look at the neighbours too.
+	for (int dz = -1; dz <= 1; ++dz) {
+		for (int dx = -1; dx <= 1; ++dx) {
+			const auto found = m_cells.find({ key.x + dx, key.z + dz });
+			if (found == m_cells.end()) {
+				continue;
+			}
+			const double cx = x - double(key.x + dx) * kSide;
+			const double cz = z - double(key.z + dz) * kSide;
+			for (const Vector3 &stone : found->second.stones) {
+				const double r = double(stone.z) + margin;
+				const double ex = cx - double(stone.x);
+				const double ez = cz - double(stone.y);
+				if (ex * ex + ez * ez < r * r) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
 void UnpTerrainView::set_scatter_visible(bool visible) {
 	m_scatter_visible = visible;
 	RenderingServer *rs = RenderingServer::get_singleton();
@@ -463,6 +489,11 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data) {
 	Cell cell;
 	for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
 		const std::vector<unp::worldgen::ScatterItem> &items = data.items[kind];
+		if (kind >= int(unp::worldgen::ScatterKind::RoundStone)) {
+			for (const unp::worldgen::ScatterItem &item : items) {
+				cell.stones.push_back(Vector3(item.x, item.z, item.scale * 0.85f));   // about the stone's base
+			}
+		}
 		if (items.empty() || m_scatter_mesh[kind].is_null()) {
 			continue;
 		}

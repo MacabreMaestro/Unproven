@@ -107,7 +107,7 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 					break;
 				default:
 					item.scale = 0.1f + 0.62f * item.scale * item.scale;
-					item.stretch = 0.65f + 0.6f * item.stretch;
+					item.stretch = 0.5f + 0.4f * item.stretch;   // lower than wide: at most about 0.8 m high
 					kind = int(shape < 0.4f ? ScatterKind::RoundStone : shape < 0.7f ? ScatterKind::FlatStone : shape < 0.87f ? ScatterKind::TallStone : ScatterKind::PointedStone);
 					break;
 			}

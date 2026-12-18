@@ -26,6 +26,8 @@ const MAX_DETAIL_ZOOM := 2.0         # zooming further than this doesn't load fi
 const VEIL_LONGEST := 0.8            # seconds the view may stay veiled while zoomed detail loads
 const VEIL_LOAD_MS := 16.0           # time per frame for loading while it is veiled
 const VEIL_DARKEST := 0.8            # the veil is a soft fade, not a black screen
+const VEIL_FROM := 40.0              # tiles (and stone and plant cells / 4) waiting: a big load
+const VEIL_AFTER := 0.2              # seconds it must last before the view fades
 const VEIL_IN := 5.0                 # per second
 const VEIL_OUT := 2.5
 const TALLEST := 3600.0              # nothing on the planet stands higher (m)
@@ -83,6 +85,7 @@ var _tiles_up_to := 150000.0   # above this altitude only the globe is drawn
 var _loading := true
 var _haze_reach := INF         # m: beyond this the air hides everything (fog, storms)
 var _veil := -1.0                 # seconds the view has been veiled for zoomed detail; -1 = open
+var _veil_wait := 0.0             # seconds a big load has been waiting while zooming in
 var _collider_view := false       # F3: only what physics sees (ColliderView)
 var _collider_ground: ShaderMaterial
 var _shadow_reach := 0.0          # last height above the ground the sun's shadows were set for
@@ -292,8 +295,14 @@ func _process(delta: float) -> void:
 		_veil += delta
 		if (waiting < 3.0 and not zooming_in) or _veil > VEIL_LONGEST:
 			_veil = -1.0
-	elif zooming_in and waiting > 8.0:
-		_veil = 0.0
+	elif zooming_in and waiting > VEIL_FROM:
+		# Only a big load that is still going after a moment: a small one just loads, unseen.
+		_veil_wait += delta
+		if _veil_wait > VEIL_AFTER:
+			_veil = 0.0
+			_veil_wait = 0.0
+	else:
+		_veil_wait = 0.0
 	if _veil >= 0.0:
 		_dim.color.a = move_toward(_dim.color.a, VEIL_DARKEST, delta * VEIL_IN)
 	elif not _loading:

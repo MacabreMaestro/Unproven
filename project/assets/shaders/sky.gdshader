@@ -8,7 +8,9 @@ shader_type sky;
 uniform vec3 horizon_color = vec3(0.4);
 uniform vec3 zenith_color = vec3(0.1, 0.2, 0.5);
 uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0);
-uniform vec3 moon_direction = vec3(0.0, -1.0, 0.0);
+// The moon moves every frame (LightingRig._update_stars): a global, so the sky's light isn't
+// worked out again each time.
+global uniform vec3 world_moon_direction;
 uniform sampler2D moon_surface : source_color, filter_linear_mipmap, repeat_disable;   // MoonSurface
 uniform vec3 glow = vec3(0.0);
 uniform vec3 disc_color = vec3(6.0);
@@ -124,7 +126,7 @@ vec3 outdoor_sky(vec3 dir_in, bool cubemap) {
 	// The uniforms only change now and then (LightingRig._update_sky); in between the sun (by day)
 	// or the moon (by night) follows the light itself, so it glides.
 	vec3 sun_now = dot(world_sun_direction, sun_direction) > 0.999 ? world_sun_direction : sun_direction;
-	vec3 moon_now = dot(world_sun_direction, moon_direction) > 0.999 ? world_sun_direction : moon_direction;
+	vec3 moon_now = normalize(world_moon_direction);
 	vec3 light = stars > 0.5 ? moon_now : sun_now;
 	float air;
 	vec3 color = sky_light(dir, horizon_color, zenith_color, light, glow, air) * air;

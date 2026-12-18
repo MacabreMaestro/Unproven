@@ -157,13 +157,17 @@ float sun_shafts(vec3 ray) {
 	float t = world_state.x * 0.0017453293;   // one turn in an hour
 	vec3 here = vec3(world_place.x, world_view.w, world_place.z);
 	float slide = dot(vec2(dot(here, side), dot(here, other)), way) * 0.6;   // swimming across them
-	float beams = sin(around * 7.0 + t * 90.0 + slide) + sin(around * 17.0 - t * 140.0 + slide * 1.7) + sin(around * 31.0 + t * 190.0 + slide * 2.9);
+	// Few, broad and soft: a handful of wide beams that drift and merge, not a comb.
+	float beams = sin(around * 3.0 + t * 60.0 + slide * 0.5) + 0.7 * sin(around * 5.0 - t * 85.0 + slide * 0.8) + 0.4 * sin(around * 8.0 + t * 110.0 + slide * 1.2);
 	float deep = max(-world_view.w, 0.0);
 	vec2 comes_down = world_place.xz + sun.xz * (deep / sun.y) + vec2(dot(side, vec3(1.0, 0.0, 0.0)), dot(side, vec3(0.0, 0.0, 1.0))) * way.x * 5.0
 			+ vec2(dot(other, vec3(1.0, 0.0, 0.0)), dot(other, vec3(0.0, 0.0, 1.0))) * way.y * 5.0;
-	float gathered = sea_light_patches(comes_down);
+	// Only the broad clumps (16 m): finer patches would flicker from beam to beam like a comb.
+	float gathered = smoothstep(0.3, 0.7, wrapped_noise(comes_down * 0.4 + vec2(0.0, -1.0) * SEA_DRIFT * world_state.x, 256.0));
 	float strength = smoothstep(-0.5, 1.0, toward) * (1.0 - smoothstep(0.97, 1.0, toward) * 0.5);
-	return smoothstep(0.2, 2.2, beams) * mix(0.1, 1.7, gathered) * strength * exp(min(world_view.w, 0.0) * 0.045) * world_state.w * 1.6;
+	float soft = 0.35 + 0.65 * smoothstep(-1.2, 2.1, beams);
+	// Clouds over the sun take them away (world_state.z: how strongly the sun casts shadows now).
+	return soft * mix(0.4, 1.3, gathered) * strength * exp(min(world_view.w, 0.0) * 0.045) * world_state.w * world_state.z * 0.9;
 }
 
 // Colour and strength of the air between the camera and a position in the scene, for FOG.

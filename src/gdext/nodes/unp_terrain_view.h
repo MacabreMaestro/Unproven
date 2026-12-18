@@ -71,6 +71,9 @@ public:
 	void set_sea_visible(bool visible);
 	// Plants and stones, with their shadows (the collider view hides them).
 	void set_scatter_visible(bool visible);
+	// Whether a loaded stone covers this place (world metres, UnpPhysicsWorld.to_world): feet on it
+	// leave no print. Stones have no colliders; the character is taken to step over them.
+	bool has_stone_at(double x, double z, double margin) const;
 	int get_triangle_count() const;
 
 protected:
@@ -94,6 +97,8 @@ private:
 		bool casts[unp::worldgen::kScatterKinds] = {};
 		bool simple = false; // shows the far meshes
 		Transform3D at;
+		// Stones: x, z from the cell's corner (world metres), radius. For has_stone_at().
+		std::vector<Vector3> stones;
 	};
 	struct SeaTile {
 		RID instance;

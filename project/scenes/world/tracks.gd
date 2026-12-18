@@ -1,6 +1,6 @@
 class_name Tracks
 extends Node
-## Footprints and scrapes in sand and snow. They are drawn as dents into a picture of the ground
+## Footprints and scrapes in sand, snow and (faintly) grass, and scratches on rock. They are drawn as dents into a picture of the ground
 ## around the player (the track map, covering SIZE metres and wrapping around), and the ground's
 ## shader (terrain.gdshader) lights them as if they were real: a dent (red) with a rim of pushed-
 ## aside sand or snow (green), the side nearer the sun throwing a shadow into it, and a touch of
@@ -11,7 +11,10 @@ extends Node
 ## point the way the body faces (so walking backwards or sideways looks like it), turn by at most
 ## STEP_TURN per step, and a closing step brings the feet together when the walk stops. Prints
 ## fill in again over time: minutes in still air, seconds in a strong wind (blown sand and snow).
-## Blocks that slide or tumble over the ground leave scrapes. Only near the player.
+## Blocks that slide or tumble over the ground leave scrapes, and pale scratches on rock (blue),
+## the harder the faster and steeper they hit. On a slope each step also slides a little downhill.
+## A foot that lands on a stone leaves nothing (it stood on the stone), and every step kicks up a
+## small puff of whatever the ground is. Only near the player.
 ##
 ## Cost: the map is only drawn on frames when something changes (a print, a strip coming in, the
 ## wind filling everything in by one step), 8 bits a channel; its size follows the graphics quality.
@@ -26,13 +29,14 @@ const FOOT_SIZE := Vector2(0.17, 0.36)          # a man's boot, with the sand it
 const TOE_OUT := 0.1           # radians each foot points outward
 const STEP_TURN := 0.6         # radians a foot can point away from the one before
 const LONGEST := 300.0         # seconds a print lasts in still air
-const SHORTEST := 4.0          # and in a gale
+const SHORTEST := 25.0         # and in a gale: long enough to see where one just walked
 const BLOCKS_EVERY := 0.05     # seconds between looks at the blocks
 
 @export var physics_world: UnpPhysicsWorld
 @export var player: Player
 @export var blocks: BlockStore
 @export var weather: Weather
+@export var view: WorldView   # what the ground is, and where stones lie
 
 var texture: ViewportTexture
 
@@ -59,11 +63,18 @@ var _last_print := Vector2.INF
 var _still_for := 0.0
 var _since_step := 0.0
 var _closed := true            # feet are together (no closing step needed)
+var _unwrap := Vector2.ZERO    # world place minus the wrapped flat place, this frame
+var _puffs: Array[GPUParticles3D] = []
+var _next_puff := 0
+
+const PUFFS := 6               # one-shot bursts in turn, so quick steps don't cut each other off
+const SAND_PUFF := Color(0.8, 0.66, 0.48, 0.55)
+const SNOW_PUFF := Color(0.95, 0.97, 1.0, 0.7)
+const DUST_PUFF := Color(0.5, 0.45, 0.36, 0.25)
 
 
 func _ready() -> void:
-	_foot = ImageTexture.create_from_image(_make_foot(48, 96))
-	_dab = ImageTexture.create_from_image(_make_dab(32))
+	_make_puffs()
 	_viewport = SubViewport.new()
 	_viewport.disable_3d = true
 	_viewport.transparent_bg = true
@@ -84,6 +95,7 @@ func _ready() -> void:
 	_clear.draw.connect(_draw_clear)
 	_viewport.add_child(_clear)
 	_stamps = Node2D.new()
+	_stamps.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	var add := CanvasItemMaterial.new()
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_stamps.material = add
@@ -108,6 +120,11 @@ func _read_quality() -> void:
 		_pending.clear()
 		return
 	if _viewport.size.x != _pixels:
+		# The boot and the dab are made at twice the size they are drawn on the map: drawn much
+		# smaller, their tread would flicker into stripes along the sides.
+		var foot := FOOT_SIZE / SIZE * _pixels * 2.0
+		_foot = ImageTexture.create_from_image(_make_foot(maxi(8, ceili(foot.x)), maxi(16, ceili(foot.y))))
+		_dab = ImageTexture.create_from_image(_make_dab(maxi(8, ceili(foot.x))))
 		_viewport.size = Vector2i(_pixels, _pixels)
 		_fade.size = Vector2(_pixels, _pixels)
 		_centre = Vector2.INF   # starts empty
@@ -126,6 +143,7 @@ func _update(delta: float) -> void:
 	var feet := player.feet_position()
 	var place := physics_world.to_world(feet)
 	var flat := Vector2(fposmod(place[0], 4096.0), fposmod(place[2], 4096.0))
+	_unwrap = Vector2(place[0], place[2]) - flat
 	_follow(flat)
 	_fill_in(delta)
 	_footsteps(feet, flat, delta)
@@ -184,7 +202,7 @@ func _draw_clear() -> void:
 ## Taken off in whole steps of 1/255, the finest the map holds.
 func _fill_in(delta: float) -> void:
 	var speed := weather.here.wind.length() if weather else 0.0
-	var lasts := lerpf(LONGEST, SHORTEST, smoothstep(2.0, 16.0, speed))
+	var lasts := lerpf(LONGEST, SHORTEST, smoothstep(4.0, 24.0, speed))
 	_fade_due += delta * 255.0 / lasts
 	var steps := floorf(_fade_due)
 	_fade.visible = steps >= 1.0
@@ -245,11 +263,106 @@ func _step(at: Vector2, heading: float, depth: float, length: float) -> void:
 	var angle := heading + (-TOE_OUT if _left else TOE_OUT)
 	if _last_angle != INF:   # a foot doesn't turn further than this from the last one
 		angle = _last_angle + clampf(angle_difference(_last_angle, angle), -STEP_TURN, STEP_TURN)
-	put_foot(at, angle, _left, depth, length)
+	var real := at + _unwrap
+	var on_stone := view != null and view.get_terrain().has_stone_at(real.x, real.y, 0.05)
+	if not on_stone:
+		put_foot(at, angle, _left, depth, length)
+		_slide(at, depth)
+		_puff(at)
 	_last_angle = angle
 	_last_print = at
 	_left = not _left
 	_since_step = 0.0
+
+
+## On a slope a foot slides a little downhill as it comes down: a shallow smear below the print,
+## longer the steeper it is (none below about 8 degrees). The print itself stays flat.
+func _slide(at: Vector2, depth: float) -> void:
+	var feet := player.feet_position()
+	var upright := physics_world.get_upright(feet)
+	var reach := 0.5
+	var east := physics_world.get_ground_height(feet + upright.x * reach) - physics_world.get_ground_height(feet - upright.x * reach)
+	var south := physics_world.get_ground_height(feet + upright.z * reach) - physics_world.get_ground_height(feet - upright.z * reach)
+	var rise := Vector2(east, south) / (2.0 * reach)   # metres up per metre across
+	var steep := rise.length()
+	if steep < 0.15:
+		return
+	var down := -rise / steep
+	var length := clampf((steep - 0.15) * 0.6, 0.04, 0.3)
+	var from := at + down * (FOOT_SIZE.y * 0.35 + length * 0.5)
+	_pending.append([_dab, from, down.angle() + PI * 0.5, Vector2(FOOT_SIZE.x * 0.85, length + 0.08), depth * 0.35])
+
+
+## A small puff of sand, snow or dust where a foot comes down.
+func _puff(at: Vector2) -> void:
+	if _puffs.is_empty() or view == null:
+		return
+	var real := at + _unwrap
+	var kind := view.ground_kind(real.x, real.y)
+	var color := DUST_PUFF.lerp(SAND_PUFF, kind.g).lerp(SNOW_PUFF, kind.b)
+	var puff := _puffs[_next_puff]
+	_next_puff = (_next_puff + 1) % PUFFS
+	var feet := player.feet_position()
+	var upright := physics_world.get_upright(feet)
+	var offset := at - Vector2(fposmod(physics_world.to_world(feet)[0], 4096.0), fposmod(physics_world.to_world(feet)[2], 4096.0))
+	var place := feet + upright.x * offset.x + upright.z * offset.y + upright.y * 0.03
+	puff.global_transform = Transform3D(upright, place)
+	(puff.process_material as ParticleProcessMaterial).color = color
+	puff.amount_ratio = lerpf(0.5, 1.0, maxf(kind.g, kind.b)) * (1.0 - 0.7 * kind.r)
+	puff.restart()
+
+
+func _make_puffs() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.09, 0.09)
+	var look := StandardMaterial3D.new()
+	look.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	look.vertex_color_use_as_albedo = true
+	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	look.albedo_texture = _soft_dot(16)
+	quad.material = look
+	for i in PUFFS:
+		var particles := GPUParticles3D.new()
+		var motion := ParticleProcessMaterial.new()
+		motion.direction = Vector3(0.0, 1.0, 0.0)
+		motion.spread = 70.0
+		motion.initial_velocity_min = 0.25
+		motion.initial_velocity_max = 0.7
+		motion.gravity = Vector3(0.0, -1.2, 0.0)
+		motion.damping_min = 1.5
+		motion.damping_max = 2.5
+		motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		motion.emission_sphere_radius = 0.08
+		motion.scale_min = 0.6
+		motion.scale_max = 1.4
+		var fade := Gradient.new()
+		fade.set_color(0, Color(1, 1, 1, 1))
+		fade.set_color(1, Color(1, 1, 1, 0))
+		var ramp := GradientTexture1D.new()
+		ramp.gradient = fade
+		motion.color_ramp = ramp
+		particles.process_material = motion
+		particles.draw_pass_1 = quad
+		particles.amount = 7
+		particles.lifetime = 0.7
+		particles.one_shot = true
+		particles.explosiveness = 0.9
+		particles.emitting = false
+		particles.local_coords = false
+		particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		particles.visibility_aabb = AABB(Vector3(-1, -0.5, -1), Vector3(2, 1.5, 2))
+		add_child(particles)
+		_puffs.append(particles)
+
+
+static func _soft_dot(size: int) -> ImageTexture:
+	var image := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var d := (Vector2(x + 0.5, y + 0.5) / size * 2.0 - Vector2.ONE).length()
+			image.set_pixel(x, y, Color(1, 1, 1, pow(clampf(1.0 - d, 0.0, 1.0), 1.5)))
+	return ImageTexture.create_from_image(image)
 
 
 ## Offset from the line of the walk to the given foot, on the map.
@@ -286,7 +399,11 @@ func _scrapes() -> void:
 		var way := at - (last as Vector3)
 		var angle := Vector2(way.dot(upright.x), way.dot(upright.z)).angle()
 		var length := maxf(BlockCatalog.SIZE, Vector2(way.dot(upright.x), way.dot(upright.z)).length() + BlockCatalog.SIZE * 0.6)
-		_pending.append([_dab, flat, angle + PI * 0.5, Vector2(BlockCatalog.SIZE * 1.05, length), 0.55])
+		# On rock: pale scratches, harder the faster it goes and the steeper it comes down.
+		var speed := way.length() / BLOCKS_EVERY
+		var down := maxf(-way.dot(upright.y), 0.0) / BLOCKS_EVERY
+		var scratch := clampf(smoothstep(0.5, 6.0, speed) * 0.6 + smoothstep(1.0, 8.0, down) * 0.5, 0.0, 1.0)
+		_pending.append([_dab, flat, angle + PI * 0.5, Vector2(BlockCatalog.SIZE * 1.05, length), 0.55, scratch])
 	for id: int in _block_last.keys():
 		if not seen.has(id):
 			_block_last.erase(id)
@@ -307,7 +424,8 @@ func _draw_stamps() -> void:
 				if p.x < -reach or p.y < -reach or p.x > _pixels + reach or p.y > _pixels + reach:
 					continue
 				_stamps.draw_set_transform(p, stamp[2], Vector2.ONE)
-				_stamps.draw_texture_rect(stamp[0], Rect2(-pixels * 0.5, pixels), false, Color(depth, depth, 0.0, 1.0))
+				var scratch: float = stamp[5] if stamp.size() > 5 else 0.0
+				_stamps.draw_texture_rect(stamp[0], Rect2(-pixels * 0.5, pixels), false, Color(depth, depth, scratch, 1.0))
 	_stamps.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_pending.clear()
 
@@ -329,10 +447,12 @@ static func _make_foot(width: int, height: int) -> Image:
 			var edge := half - across                       # > 0 inside the sole
 			var inside := smoothstep(-0.02, 0.06, edge)
 			var press := lerpf(1.0, 0.6, smoothstep(0.4, 0.5, sole_v) * smoothstep(0.7, 0.6, sole_v))   # the arch
-			var lugs := 0.78 + 0.22 * smoothstep(-0.3, 0.3, sin(sole_v * 58.0 + absf(u) * 3.0))
+			# Lugs about 8 cm apart: finer would only flicker on a map of 2 cm pixels.
+			var lugs := 0.8 + 0.2 * smoothstep(-0.5, 0.5, sin(sole_v * 28.0 + absf(u) * 2.0))
 			var depth := inside * press * lugs
 			var rim := smoothstep(-0.22, -0.04, edge) * (1.0 - smoothstep(-0.04, 0.04, edge)) * 0.9
 			image.set_pixel(x, y, Color(depth, rim, 0.0, 1.0))
+
 	return image
 
 
@@ -344,5 +464,8 @@ static func _make_dab(size: int) -> Image:
 			var d := (Vector2(x + 0.5, y + 0.5) / size * 2.0 - Vector2.ONE).abs()
 			var depth := (1.0 - smoothstep(0.55, 0.85, d.x)) * (1.0 - smoothstep(0.75, 1.0, d.y))
 			var rim := smoothstep(0.7, 0.88, d.x) * (1.0 - smoothstep(0.9, 1.0, d.x)) * (1.0 - smoothstep(0.75, 1.0, d.y)) * 0.6
-			image.set_pixel(x, y, Color(depth, rim, 0.0, 1.0))
+			# Blue: a few thin scratches along it, for rock (the draw colour scales it).
+			var lines := smoothstep(0.55, 0.95, sin(float(x) * 2.3 + sin(float(y) * 0.4) * 1.5)) * (1.0 - smoothstep(0.6, 0.95, d.x)) * (1.0 - smoothstep(0.7, 1.0, d.y))
+			image.set_pixel(x, y, Color(depth, rim, lines, 1.0))
+
 	return image

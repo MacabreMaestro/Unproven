@@ -384,7 +384,6 @@ func _update_sky() -> void:
 	_outdoor_sky.set_shader_parameter(&"zenith_color", zenith_color)
 	_outdoor_sky.set_shader_parameter(&"glow", sun_glow)
 	_outdoor_sky.set_shader_parameter(&"sun_direction", _base.toward_sun)
-	_outdoor_sky.set_shader_parameter(&"moon_direction", _base.get("toward_moon", -(_base.toward_sun as Vector3)))
 	var disc := _linear(_base.sun_color) * 14.0 * (1.0 - storm_level)
 	_outdoor_sky.set_shader_parameter(&"disc_color", disc)
 	_outdoor_sky.set_shader_parameter(&"stars", _base.stars)
@@ -419,13 +418,18 @@ func _update_stars(delta: float) -> void:
 	var high := float(get_viewport().get_visible_rect().size.y)
 	var pixel := 2.0 * tan(deg_to_rad(camera.fov) * 0.5) / maxf(high, 1.0)
 	var look := -axes.z
-	var still := look.angle_to(_last_look) < delta * 0.02   # hardly turning
+	var turning := look.angle_to(_last_look) / maxf(delta, 0.0001)   # radians a second
 	_last_look = look
 	var night := float(_base.get("stars", 0.0)) > 0.8
-	var skyward := look.dot(_up_hint) > 0.25
-	_stared = _stared + delta if still and night and skyward else 0.0
-	var wanted := 1.0 if _stared > STARE_SECONDS else 0.0
-	_lines = move_toward(_lines, wanted, delta * (0.25 if wanted > _lines else 1.0))
+	var skyward := look.dot(_up_hint) > 0.17   # about 10 degrees above the horizon, or higher
+	# Attention builds while one looks at the night sky without swinging round, and drains three
+	# times as fast otherwise: a quick look away costs a little of it, not all.
+	if night and skyward and turning < 0.15:
+		_stared = minf(_stared + delta, STARE_SECONDS)
+	else:
+		_stared = maxf(_stared - delta * 3.0, 0.0)
+	_lines = smoothstep(STARE_SECONDS * 0.4, STARE_SECONDS, _stared)   # slowly into focus
+	rs.global_shader_parameter_set(&"world_moon_direction", _base.get("toward_moon", -(_base.get("toward_sun", Vector3.UP) as Vector3)))
 	rs.global_shader_parameter_set(&"world_star_turn", _star_turn)
 	rs.global_shader_parameter_set(&"world_view_axes", axes)
 	rs.global_shader_parameter_set(&"world_stars", Vector4(pixel, fposmod(Time.get_ticks_msec() * 0.001, 3600.0), _lines, 0.0))

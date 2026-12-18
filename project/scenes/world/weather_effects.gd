@@ -261,23 +261,28 @@ func _give_ground(material: ShaderMaterial, centre: Vector3, upright: Basis) -> 
 ## when the camera has gone some way or zoomed.
 func _update_ground_map(camera_at: Vector3, upright: Basis, zoom: float) -> void:
 	var half: Vector3 = LAYERS["dust"][1]
-	var span := half.x * 3.0 * maxf(zoom, 1.0)
+	# In steps of twice as far, a step ahead of the zoom: zooming in further finds the ground
+	# already known, instead of dust and snow sinking into hills until the picture catches up.
+	var span := half.x * 3.0 * pow(2.0, ceilf(log(maxf(zoom, 1.0) * 1.3) / log(2.0)))
+	var rows := GROUND_ROWS_EACH_FRAME
 	if _ground_row < 0:
-		var stale: bool = _ground_live.is_empty() or camera_at.distance_to(_ground_live.place) > _ground_live.span / 8.0 \
-				or absf(span / _ground_live.span - 1.0) > 0.25
+		var resized: bool = _ground_live.is_empty() or not is_equal_approx(span, float(_ground_live.span))
+		var stale: bool = resized or camera_at.distance_to(_ground_live.place) > _ground_live.span / 8.0
 		if not stale:
 			return
 		_ground_making = {"place": camera_at, "basis": upright, "span": span}
 		_ground_row = 0
+		if resized:
+			rows = GROUND_SAMPLES   # all at once (about a thousand heights, under a millisecond)
 	var place: Vector3 = _ground_making.place
 	var basis: Basis = _ground_making.basis
 	var step: float = _ground_making.span / GROUND_SAMPLES
-	for j in range(_ground_row, mini(_ground_row + GROUND_ROWS_EACH_FRAME, GROUND_SAMPLES)):
+	for j in range(_ground_row, mini(_ground_row + rows, GROUND_SAMPLES)):
 		for i in GROUND_SAMPLES:
 			var at := place + basis * Vector3((i + 0.5) * step - _ground_making.span * 0.5, 0.0, (j + 0.5) * step - _ground_making.span * 0.5)
 			var above := minf(physics_world.get_height_above_ground(at), physics_world.to_world(at)[1])   # the sea counts as ground
 			_ground_image.set_pixel(i, j, Color(-above, 0.0, 0.0))
-	_ground_row += GROUND_ROWS_EACH_FRAME
+	_ground_row += rows
 	if _ground_row >= GROUND_SAMPLES:
 		_ground_row = -1
 		if _ground_texture == null:

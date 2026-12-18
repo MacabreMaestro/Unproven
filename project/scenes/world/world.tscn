@@ -75,8 +75,9 @@ weather = NodePath("../Weather")
 physics_world = NodePath("../UnpPhysicsWorld")
 view = NodePath("../View")
 
-[node name="Tracks" type="Node" parent="." node_paths=PackedStringArray("physics_world", "player", "blocks", "weather")]
+[node name="Tracks" type="Node" parent="." node_paths=PackedStringArray("physics_world", "player", "blocks", "weather", "view")]
 script = ExtResource("7_tracks")
+view = NodePath("../View")
 physics_world = NodePath("../UnpPhysicsWorld")
 player = NodePath("../Player")
 blocks = NodePath("../Blocks")
