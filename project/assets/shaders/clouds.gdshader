@@ -44,6 +44,14 @@ float lumps_at(vec2 flat_at, float altitude, float scale) {
 	return textureLod(billows, vec3(broad_at.x + flat_at.x * broad_turns, altitude * broad_turns, broad_at.y + flat_at.y * broad_turns) * scale, 0.0).r;
 }
 
+// The same, fading to plain grey where its lumps are smaller than a pixel: drawn there they would
+// flicker from pixel to pixel and look like woven cloth. `away`: metres from the camera.
+float lumps_seen(vec2 flat_at, float altitude, float scale, float away) {
+	float texel = 1.0 / (broad_turns * scale * 64.0);
+	float keep = 1.0 - smoothstep(0.5, 1.2, away * pixel_angle / texel);
+	return keep > 0.0 ? mix(0.5, lumps_at(flat_at, altitude, scale), keep) : 0.5;
+}
+
 // The low layer. `level` 0..1 from its bottom to its top.
 float low_cloud(vec2 flat_at, float level, float away, float share) {
 	if (level <= 0.0 || level >= 1.0) {
@@ -57,29 +65,42 @@ float low_cloud(vec2 flat_at, float level, float away, float share) {
 	float shape = body * smoothstep(0.0, 0.07, level) * (1.0 - smoothstep(height * 0.45, height, level));
 	if (shape > 0.0) {
 		float altitude = level * (CLOUD_TOP - CLOUD_BOTTOM);
-		float lumps = lumps_at(flat_at, altitude, 16.0);
-		if (away < 25000.0) {
-			lumps = mix(lumps, lumps_at(flat_at, altitude, 53.0), 0.42 * (1.0 - smoothstep(12000.0, 25000.0, away)));
-		}
+		float lumps = lumps_seen(flat_at, altitude, 16.0, away);
+		lumps = mix(lumps, lumps_seen(flat_at, altitude, 53.0, away), 0.42);
 		shape = smoothstep(0.0, 0.55, shape - (1.0 - lumps) * mix(0.35, 0.75, level) * (1.0 - 0.6 * body));
 	}
 	return shape;
 }
 
-float storm_top(vec4 weather) {
-	return mix(3800.0, STORM_TOP, weather.a);
+// What kind of storm cloud grows here: x how far its top spreads, y how slim and tall it is; 0..1.
+// A slow pattern that travels with the weather, so every storm keeps its own shape.
+vec2 storm_kind(vec2 flat_at) {
+	vec2 at = (broad_at + flat_at * broad_turns) * 0.6;
+	return smoothstep(vec2(0.4), vec2(0.6), vec2(textureLod(cover_map, at + vec2(0.13, 0.71), 3.0).r,
+			textureLod(cover_map, at * 0.8 + vec2(0.52, 0.29), 3.0).r));
 }
 
-// A storm's cloud: a broad foot, a narrower trunk and a wide, flat top, like a mushroom.
-float storm_cloud(vec2 flat_at, float altitude, vec4 weather) {
-	float q = (altitude - CLOUD_BOTTOM) / (storm_top(weather) - CLOUD_BOTTOM);
-	if (q <= 0.0 || q >= 1.0 || weather.b < 0.02) {
+// Heavier storms rise higher; slim ones a little more.
+float storm_top(vec4 weather, vec2 kind) {
+	return mix(3800.0, STORM_TOP, weather.a * mix(0.85, 1.0, kind.y));
+}
+
+// A storm's cloud: anything from a narrow pillar to a mushroom with a wide, flat top.
+float storm_cloud(vec2 flat_at, float altitude, vec4 weather, float away) {
+	if (weather.b < 0.02 || altitude <= CLOUD_BOTTOM) {
 		return 0.0;
 	}
-	float edge = 0.2 + 0.26 * smoothstep(0.0, 0.35, q) - 0.36 * smoothstep(0.6, 0.85, q);
-	float lumps = lumps_at(flat_at, altitude, 9.0) * 0.5 + lumps_at(flat_at, altitude, 23.0) * 0.32 + lumps_at(flat_at, altitude, 61.0) * 0.18;
+	vec2 kind = storm_kind(flat_at);
+	float q = (altitude - CLOUD_BOTTOM) / (storm_top(weather, kind) - CLOUD_BOTTOM);
+	if (q >= 1.0) {
+		return 0.0;
+	}
+	float spread = kind.x * smoothstep(0.35, 0.8, weather.a);   // only big storms have anvils
+	float waist = mix(0.12, 0.42, kind.y);
+	float edge = 0.2 + waist * smoothstep(0.0, 0.35, q) - (0.1 + 0.32 * spread) * smoothstep(0.6, 0.86, q);
+	float lumps = lumps_seen(flat_at, altitude, 9.0, away) * 0.62 + lumps_seen(flat_at, altitude, 23.0, away) * 0.38;
 	float shape = weather.b + (lumps - 0.5) * 0.8 * smoothstep(0.02, 0.25, weather.b);
-	return smoothstep(edge, edge + 0.14, shape) * smoothstep(0.0, 0.05, q) * (1.0 - smoothstep(0.9, 1.0, q));
+	return smoothstep(edge, edge + 0.14, shape) * smoothstep(0.0, 0.05, q) * (1.0 - smoothstep(mix(0.82, 0.93, spread), 1.0, q));
 }
 
 // `over` in front of `under`.
@@ -131,7 +152,7 @@ vec4 low_layer(vec3 ray, float from, float to, float start, float reach, float h
 		if (clear) {
 			clear = false;
 			float outside = max(t - step_, from);
-			for (int k = 0; k < 5; k++) {
+			for (int k = 0; k < 8; k++) {
 				float middle = 0.5 * (outside + t);
 				float l = (eye + middle * ray.y + middle * middle * curve - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
 				if (low_cloud(ray.xz * middle * shrink, l, middle, weather.r) > 0.001) {
@@ -204,16 +225,16 @@ vec4 storms(vec3 ray, float from, float to, float start, float halo) {
 				through *= stay;
 			}
 		} else {
-			d = storm_cloud(flat_at, altitude, weather);
+			d = storm_cloud(flat_at, altitude, weather, t);
 		}
 		if (d > 0.01) {
 			float at = t;
 			if (clear) {
 				float outside = last;
-				for (int k = 0; k < 5; k++) {
+				for (int k = 0; k < 8; k++) {
 					float middle = 0.5 * (outside + at);
 					vec2 p = ray.xz * middle * shrink;
-					if (storm_cloud(p, eye + middle * ray.y + middle * middle * curve, weather_near(p, 0.0)) > 0.01) {
+					if (storm_cloud(p, eye + middle * ray.y + middle * middle * curve, weather_near(p, 0.0), middle) > 0.01) {
 						at = middle;
 					} else {
 						outside = middle;
@@ -223,10 +244,10 @@ vec4 storms(vec3 ray, float from, float to, float start, float halo) {
 				altitude = eye + at * ray.y + at * at * curve;
 				weather = weather_near(flat_at, 0.0);
 			}
-			float above = storm_cloud(flat_at + sun.xz * 500.0, altitude + sun.y * 500.0, weather) * 600.0
-					+ storm_cloud(flat_at + sun.xz * 1600.0, altitude + sun.y * 1600.0, weather_near(flat_at + sun.xz * 1600.0, 0.0)) * 1500.0;
+			float above = storm_cloud(flat_at + sun.xz * 500.0, altitude + sun.y * 500.0, weather, at * 4.0) * 600.0
+					+ storm_cloud(flat_at + sun.xz * 1600.0, altitude + sun.y * 1600.0, weather_near(flat_at + sun.xz * 1600.0, 0.0), at * 8.0) * 1500.0;
 			float lit = exp(-above * 0.0016) * 0.85 + 0.15 * exp(-above * 0.0004);
-			float q = clamp((altitude - CLOUD_BOTTOM) / (storm_top(weather) - CLOUD_BOTTOM), 0.0, 1.0);
+			float q = clamp((altitude - CLOUD_BOTTOM) / (storm_top(weather, storm_kind(flat_at)) - CLOUD_BOTTOM), 0.0, 1.0);
 			float dark = 1.0 - 0.35 * weather.a * (1.0 - q);   // heavy with rain
 			float stay = exp(-d * min(stride, 2500.0) * 0.005);
 			float part = through * (1.0 - stay);

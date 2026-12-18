@@ -3,8 +3,10 @@ extends Node3D
 ## (assets/shaders/clouds.gdshader) into a small picture that is laid over the view together with
 ## their shadows on the ground. Used by WorldView, which calls update() each frame.
 ##
-## Where they are comes from pictures of the weather (UnpWeather) around the camera, drawn again
-## every second or so on another thread; from high up the globe uses one of the whole world.
+## Where they are comes from pictures of the weather (UnpWeather) around the camera, drawn on
+## another thread for moments PICTURE_EVERY seconds apart. The shaders blend from one to the next as
+## the clock goes on, so storms grow, shrink and travel smoothly instead of in jumps. From high up
+## the globe uses a picture of the whole world. Everything moves along with the weather's drift.
 ##
 ## Multiplayer: everything follows from the world's seed, its clock and the weather settings.
 
@@ -18,7 +20,7 @@ const FADE_FROM := 60000.0       # altitudes between which the globe's own flat 
 const FADE_TO := 200000.0
 const PICTURE_SIZE := 224        # pixels, of the weather around the camera
 const PICTURE_EXTENT := 384000.0 # metres; more from higher up
-const PICTURE_EVERY := 1.2       # seconds
+const PICTURE_EVERY := 2.0       # seconds of the clock between two pictures
 const WHOLE_SIZE := 256
 const WHOLE_EVERY := 6.0
 const SHADE := 0.62              # share of the daylight a cloud keeps off the ground
@@ -39,13 +41,15 @@ var _broad := 1             # how many times the broad pattern fits along the ma
 var _small := Vector2i(1, 0)
 var _shrink := 4
 
-var _weather_texture := ImageTexture.new()
-var _centre := Vector2.ZERO  # of the picture of the weather, in metres
-var _extent := PICTURE_EXTENT
+# Two pictures of the weather near the camera: of the moments `_times[0]` and `_times[1]`.
+var _weather_textures: Array[ImageTexture] = [ImageTexture.new(), ImageTexture.new()]
+var _centres: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]   # metres
+var _extents: Array[float] = [PICTURE_EXTENT, PICTURE_EXTENT]
+var _times: Array[float] = [-INF, -INF]
 var _job := -1               # WorkerThreadPool task
 var _result := {}            # written by that task
-var _age := INF              # seconds since the last pictures
 var _whole_age := INF
+var _drift := Vector2.ZERO   # m/s
 var _shown: Weather.Conditions = null   # what the pictures show instead of the real weather
 
 
@@ -61,7 +65,7 @@ func _init(world_seed: int, side_m: float) -> void:
 	var layers := UnpWorldSurface.make_cloud_billows(world_seed, BILLOW_SIZE)
 	var billows := ImageTexture3D.new()
 	billows.create(Image.FORMAT_L8, BILLOW_SIZE, BILLOW_SIZE, BILLOW_SIZE, false, layers)
-	for texture: ImageTexture in [_weather_texture, whole_texture, whole_unrolled_texture]:
+	for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture, whole_unrolled_texture]:
 		texture.set_image(Image.create_empty(4, 4, true, Image.FORMAT_RGBA8))
 
 	_material = ShaderMaterial.new()
@@ -91,7 +95,8 @@ func _init(world_seed: int, side_m: float) -> void:
 	add_child(_screen)
 	for material: ShaderMaterial in [_material, _screen_material]:
 		material.set_shader_parameter(&"cover_map", cover_texture)
-		material.set_shader_parameter(&"weather_map", _weather_texture)
+		material.set_shader_parameter(&"weather_map", _weather_textures[0])
+		material.set_shader_parameter(&"weather_next", _weather_textures[1])
 		material.set_shader_parameter(&"broad_turns", _broad / _side)
 		material.set_shader_parameter(&"small_turns", Vector2(_small) / _side)
 
@@ -108,8 +113,14 @@ func set_quality(tier: int) -> void:
 
 
 ## How far the broad pattern has moved after `seconds` of the world's clock, in repeats (0..1).
+## For the globe's flat clouds.
 func drift_at(seconds: float) -> float:
 	return fposmod(seconds * DRIFT * _broad / _side, 1.0)
+
+
+## How far a pattern that repeats `turns` times along the map has moved with the weather, 0..1.
+func _moved(turns: Vector2, metres: Vector2) -> Vector2:
+	return Vector2(fposmod(metres.x * turns.x / _side, 1.0), fposmod(metres.y * turns.y / _side, 1.0))
 
 
 ## `place`: x, altitude, z in world metres (UnpPhysicsWorld.to_world).
@@ -130,15 +141,24 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	var slope := tan(deg_to_rad(camera.fov) * 0.5)
 	var to_local := upright.inverse()
 	var sun := lighting.light_direction()
-	var moved := drift_at(weather.clock)
-	var at := Vector2(place[0] - _centre.x, place[2] - _centre.y) / _extent + Vector2(0.5, 0.5)
+	if _drift == Vector2.ZERO:
+		_drift = weather.core.drift()
+	# The patterns are drawn where they were before the weather carried them along: the camera's
+	# place minus how far it went. Each part is wrapped on its own so no digits are lost.
+	var gone := _drift * fposmod(weather.clock, 86400.0 * 64.0)
+	var back := Vector2(place[0], place[2]) - gone
+	var slower := Vector2(place[0], place[2]) - gone * 0.8   # a second layer that lags, so shapes change
+	var blend := clampf((weather.clock - _times[0]) / maxf(_times[1] - _times[0], 0.001), 0.0, 1.0)
 	for material: ShaderMaterial in [_material, _screen_material]:
-		material.set_shader_parameter(&"weather_at", at)
-		material.set_shader_parameter(&"weather_extent", _extent)
-		material.set_shader_parameter(&"broad_at", Vector2(fposmod(place[0] * _broad / _side, 1.0), fposmod(place[2] * _broad / _side, 1.0)))
+		material.set_shader_parameter(&"weather_at", (Vector2(place[0], place[2]) - _centres[0]) / _extents[0] + Vector2(0.5, 0.5))
+		material.set_shader_parameter(&"weather_extent", _extents[0])
+		material.set_shader_parameter(&"next_at", (Vector2(place[0], place[2]) - _centres[1]) / _extents[1] + Vector2(0.5, 0.5))
+		material.set_shader_parameter(&"next_extent", _extents[1])
+		material.set_shader_parameter(&"weather_blend", blend)
+		material.set_shader_parameter(&"broad_at", _moved(Vector2.ONE * _broad, back))
+		material.set_shader_parameter(&"lag_at", _moved(Vector2.ONE * _broad, slower))
 		material.set_shader_parameter(&"small_at", Vector2(
-			fposmod((place[0] * _small.x - place[2] * _small.y) / _side, 1.0), fposmod((place[0] * _small.y + place[2] * _small.x) / _side, 1.0)))
-		material.set_shader_parameter(&"drift", Vector2(moved, moved * 2.0))
+			fposmod((back.x * _small.x - back.y * _small.y) / _side, 1.0), fposmod((back.x * _small.y + back.y * _small.x) / _side, 1.0)))
 		material.set_shader_parameter(&"eye", altitude)
 	_material.set_shader_parameter(&"view_to_local", to_local * camera.global_basis.orthonormalized())
 	_material.set_shader_parameter(&"view_slope", Vector2(slope * screen.x / maxf(screen.y, 1.0), slope))
@@ -163,44 +183,55 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 func _update_pictures(place: PackedFloat64Array, altitude: float, weather: Weather, delta: float) -> void:
 	if _job >= 0 and WorkerThreadPool.is_task_completed(_job):
 		_take_pictures()
-	_age += delta
 	_whole_age += delta
 	var replaced := weather.look_override
 	if replaced:
 		if replaced != _shown:
 			var image := Image.create_empty(4, 4, true, Image.FORMAT_RGBA8)
 			image.fill(Color(replaced.cloud, replaced.rain, replaced.storm, replaced.tower))
-			for texture: ImageTexture in [_weather_texture, whole_texture, whole_unrolled_texture]:
+			for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture, whole_unrolled_texture]:
 				texture.set_image(image)
 			_shown = replaced
 		return
 	if _shown:   # the real weather again, at once
 		_shown = null
-		_age = INF
+		_times = [-INF, -INF]
 		_whole_age = INF
 	var extent := PICTURE_EXTENT
 	while extent < altitude * 6.0 and extent < PICTURE_EXTENT * 32.0:
 		extent *= 2.0
-	var left := Vector2(place[0] - _centre.x, place[2] - _centre.y).length() > _extent * 0.15 or extent != _extent
-	if _job >= 0 or (_age < PICTURE_EVERY and not left):
+	var here := Vector2(place[0], place[2])
+	var clock := weather.clock
+	# Far from both pictures (a jump, a teleport, another height, the clock set): start again now.
+	var lost := _times[1] == -INF or here.distance_to(_centres[1]) > _extents[1] * 0.3 \
+			or extent != _extents[1] or clock < _times[0] - 1.0 or clock > _times[1] + PICTURE_EVERY * 4.0
+	if lost:
+		if _job >= 0:
+			WorkerThreadPool.wait_for_task_completion(_job)
+			_job = -1
+		var whole := altitude > FADE_FROM
+		for k in 2:
+			_draw_pictures(weather.core, place, extent, clock + k * PICTURE_EVERY, weather.settings(), whole and k == 0)
+			_take_pictures()
+		_whole_age = 0.0
+		return
+	# The next moment is drawn while the shaders blend towards the one before it.
+	if _job >= 0 or clock < _times[1] - PICTURE_EVERY * 0.5:
 		return
 	var whole := altitude > FADE_FROM and _whole_age > WHOLE_EVERY
-	# On whole pixels, or the weather would shimmer while the camera moves.
-	var pixel := extent / PICTURE_SIZE
-	var work := _draw_pictures.bind(weather.core, snappedf(place[0], pixel), snappedf(place[2], pixel), extent, weather.clock, weather.settings(), whole)
-	if _age == INF:
-		work.call()
-		_take_pictures()
-	else:
-		_job = WorkerThreadPool.add_task(work, false, "Draw the weather")
-	_age = 0.0
+	_job = WorkerThreadPool.add_task(_draw_pictures.bind(weather.core, place, extent, _times[1] + PICTURE_EVERY, weather.settings(), whole),
+			false, "Draw the weather")
 	if whole:
 		_whole_age = 0.0
 
 
-## Runs on another thread.
-func _draw_pictures(core: UnpWeather, x: float, z: float, extent: float, clock: float, settings: PackedFloat32Array, whole: bool) -> void:
-	var out := {"centre": Vector2(x, z), "extent": extent, "near": core.picture(x, z, extent, PICTURE_SIZE, clock, settings)}
+## Runs on another thread (or this one when it has to be at once).
+func _draw_pictures(core: UnpWeather, place: PackedFloat64Array, extent: float, clock: float, settings: PackedFloat32Array, whole: bool) -> void:
+	# On whole pixels, or the weather would shimmer while the camera moves.
+	var pixel := extent / PICTURE_SIZE
+	var x := snappedf(place[0], pixel)
+	var z := snappedf(place[2], pixel)
+	var out := {"centre": Vector2(x, z), "extent": extent, "time": clock, "near": core.picture(x, z, extent, PICTURE_SIZE, clock, settings)}
 	(out.near as Image).generate_mipmaps()
 	if whole:
 		out.whole = core.whole_picture(WHOLE_SIZE, clock, settings)
@@ -208,15 +239,23 @@ func _draw_pictures(core: UnpWeather, x: float, z: float, extent: float, clock: 
 	_result = out
 
 
+## The newest picture becomes the second, the second the first.
 func _take_pictures() -> void:
 	if _job >= 0:
 		WorkerThreadPool.wait_for_task_completion(_job)
 		_job = -1
-	if _shown:
+	if _shown or _result.is_empty():
 		return
-	_weather_texture.set_image(_result.near)
-	_centre = _result.centre
-	_extent = _result.extent
+	var older: ImageTexture = _weather_textures[0]
+	older.set_image(_result.near)
+	_weather_textures = [_weather_textures[1], older]
+	_centres = [_centres[1], _result.centre]
+	_extents = [_extents[1], _result.extent]
+	_times = [_times[1], _result.time]
+	for material: ShaderMaterial in [_material, _screen_material]:
+		material.set_shader_parameter(&"weather_map", _weather_textures[0])
+		material.set_shader_parameter(&"weather_next", _weather_textures[1])
 	if _result.has("whole"):
 		whole_texture.set_image(_result.whole)
 		whole_unrolled_texture.set_image(_result.unrolled)
+	_result = {}

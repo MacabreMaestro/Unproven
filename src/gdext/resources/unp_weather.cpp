@@ -28,6 +28,8 @@ void UnpWeather::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("whole_picture", "resolution", "clock", "settings"), &UnpWeather::whole_picture);
 	ClassDB::bind_static_method("UnpWeather", D_METHOD("unroll", "whole_picture", "width"), &UnpWeather::unroll);
 	ClassDB::bind_static_method("UnpWeather", D_METHOD("gust", "x", "z", "clock"), &UnpWeather::gust);
+	ClassDB::bind_method(D_METHOD("drift"), &UnpWeather::drift);
+	ClassDB::bind_method(D_METHOD("natural_choices", "x", "z", "clock"), &UnpWeather::natural_choices);
 }
 
 void UnpWeather::create(int64_t seed, double side) {
@@ -51,7 +53,22 @@ PackedFloat32Array UnpWeather::sample(double x, double z, double clock, const Pa
 	return out;
 }
 
+PackedFloat32Array UnpWeather::natural_choices(double x, double z, double clock) const {
+	PackedFloat32Array out;
+	ERR_FAIL_COND_V_MSG(!m_weather, out, "UnpWeather: call create() first.");
+	const unp::worldgen::WeatherSettings s = m_weather->natural_settings(x, z, clock);
+	for (const float value : { s.storms, s.intensity, s.clouds, s.wind }) {
+		out.push_back(value);
+	}
+	return out;
+}
+
 float UnpWeather::gust(double x, double z, double clock) { return unp::worldgen::Weather::gust(x, z, clock); }
+
+Vector2 UnpWeather::drift() const {
+	ERR_FAIL_COND_V_MSG(!m_weather, Vector2(), "UnpWeather: call create() first.");
+	return Vector2(m_weather->drift_x(), m_weather->drift_z());
+}
 
 Ref<Image> UnpWeather::picture(double x, double z, double extent, int resolution, double clock, const PackedFloat32Array &settings) const {
 	ERR_FAIL_COND_V_MSG(!m_weather, Ref<Image>(), "UnpWeather: call create() first.");

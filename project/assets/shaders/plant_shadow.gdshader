@@ -30,6 +30,7 @@ void vertex() {
 	point.xz -= sun * way;
 	point.y = dot(slope, point.xz) + 0.03;
 	shown = 1.0 - smoothstep(0.7, 1.0, distance(flat_at, world_place.xz) / shadow_distance);
+	shown *= step(0.0, dot(CAMERA_POSITION_WORLD - (base + point), up_at(base)));   // not seen from under the ground
 	vec3 view = (VIEW_MATRIX * vec4(base + point, 1.0)).xyz;
 	VERTEX = view * (1.0 - min(0.004 + 0.02 / max(length(view), 0.1), 0.02));   // a touch nearer than the ground
 }

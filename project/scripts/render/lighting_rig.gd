@@ -20,11 +20,12 @@ enum Preset { MENU, LOADING, OUTDOOR }
 const SHADOW_DISTANCES: Array[float] = [1.0, 60.0, 160.0, 280.0]   # m, per Settings.SHADOW_LEVELS
 
 const SKY_SHADER := preload("res://assets/shaders/sky.gdshader")
+const MOON_LIGHT := 0.3            # share of the sun's energy the full moon gives
 
 ## Outdoor colours by the sun's height (sine of its angle above the horizon): sky, light, ambient.
 const _SKY_KEYS: Array[Dictionary] = [
-	{"at": -0.22, "zenith": Color(0.07, 0.1, 0.2), "horizon": Color(0.16, 0.21, 0.33), "glow": Color(0, 0, 0), "cloud": Color(0.17, 0.21, 0.31), "ambient": 2.6},
-	{"at": -0.08, "zenith": Color(0.1, 0.14, 0.31), "horizon": Color(0.4, 0.31, 0.39), "glow": Color(0.55, 0.2, 0.1), "cloud": Color(0.3, 0.24, 0.32), "ambient": 5.5},
+	{"at": -0.22, "zenith": Color(0.07, 0.1, 0.2), "horizon": Color(0.16, 0.21, 0.33), "glow": Color(0, 0, 0), "cloud": Color(0.17, 0.21, 0.31), "ambient": 2.0},
+	{"at": -0.08, "zenith": Color(0.1, 0.14, 0.31), "horizon": Color(0.4, 0.31, 0.39), "glow": Color(0.55, 0.2, 0.1), "cloud": Color(0.3, 0.24, 0.32), "ambient": 3.4},
 	{"at": 0.02, "zenith": Color(0.17, 0.25, 0.46), "horizon": Color(0.82, 0.5, 0.34), "glow": Color(0.98, 0.42, 0.13), "cloud": Color(0.72, 0.45, 0.4), "ambient": 2.3},
 	{"at": 0.14, "zenith": Color(0.2, 0.33, 0.58), "horizon": Color(0.84, 0.66, 0.5), "glow": Color(0.85, 0.46, 0.2), "cloud": Color(0.85, 0.7, 0.62), "ambient": 1.2},
 	{"at": 0.35, "zenith": Color(0.19, 0.37, 0.68), "horizon": Color(0.7, 0.76, 0.81), "glow": Color(0.4, 0.32, 0.2), "cloud": Color(0.92, 0.92, 0.92), "ambient": 0.72},
@@ -129,6 +130,7 @@ func _build() -> void:
 	elif preset == Preset.OUTDOOR:
 		_outdoor_sky = ShaderMaterial.new()
 		_outdoor_sky.shader = SKY_SHADER
+		_outdoor_sky.set_shader_parameter(&"moon_surface", MoonSurface.texture())
 		var sky := Sky.new()
 		sky.sky_material = _outdoor_sky
 		sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
@@ -238,9 +240,12 @@ func _apply_palette(p: UiPalette) -> void:
 
 # ------------------------------------------------------------------ time and weather
 
-## Moves the sun: `toward_sun` is its direction in the scene. Cheap enough to call every frame.
-func set_sun(time: float, toward_sun: Vector3) -> void:
+## Moves the sun and the moon: their directions in the scene, and how much of the moon is lit
+## (0 new .. 1 full). Cheap enough to call every frame.
+func set_sun(time: float, toward_sun: Vector3, toward_moon := Vector3.ZERO, moon_lit := 1.0) -> void:
 	time_of_day = fposmod(time, 1.0)
+	_base["toward_moon"] = toward_moon if toward_moon != Vector3.ZERO else -toward_sun
+	_base["moon_lit"] = moon_lit
 	_point_sun(toward_sun)
 
 
@@ -249,11 +254,12 @@ func _sun_from_rotation() -> Vector3:
 	return Basis.from_euler(sun_rotation_degrees * (PI / 180.0)).z
 
 
-## One shadowed light does both: the sun by day, the moon (opposite) by night. It is dark for a
-## moment in between, so the change doesn't show.
+## One shadowed light does both: the sun by day, the moon by night (as bright as its phase, and
+## only while it is up). It is dark for a moment in between, so the change doesn't show.
 func _point_sun(toward_sun: Vector3) -> void:
 	var day := toward_sun.y > -0.07
-	var toward_light := toward_sun if day else -toward_sun
+	var toward_moon: Vector3 = _base.get("toward_moon", -toward_sun)
+	var toward_light := toward_sun if day else toward_moon
 	var up := Vector3.UP if absf(toward_light.y) < 0.99 else Vector3.RIGHT
 	sun.basis = Basis.looking_at(-toward_light, up)
 	if day:
@@ -264,8 +270,9 @@ func _point_sun(toward_sun: Vector3) -> void:
 		_light_energy = sun_energy * strongest * smoothstep(-0.07, 0.08, toward_sun.y)
 		_base["sun_color"] = Color(left.x / strongest, left.y / strongest, left.z / strongest).linear_to_srgb()
 	else:
-		_light_energy = sun_energy * 0.22 * smoothstep(0.07, 0.2, -toward_sun.y)
-		_base["sun_color"] = Color(0.62, 0.72, 1.0)
+		var lit := float(_base.get("moon_lit", 1.0))
+		_light_energy = sun_energy * MOON_LIGHT * lit * smoothstep(0.07, 0.2, -toward_sun.y) * smoothstep(-0.02, 0.15, toward_moon.y)
+		_base["sun_color"] = Color(0.66, 0.75, 1.0)
 	_base["toward_sun"] = toward_sun
 	_base["toward_light"] = toward_light
 	_apply_outdoor()
@@ -325,6 +332,10 @@ func _apply_outdoor() -> void:
 	cloud_color = _linear((a.cloud as Color).lerp(b.cloud, t).lerp(slate, s)) * 0.62
 	_base["stars"] = smoothstep(0.02, -0.2, height) * (1.0 - s)
 	_ambient = lerpf(float(a.ambient), float(b.ambient), t)
+	# A moonless night is darker than a night with a full moon high up.
+	var moon: Vector3 = _base.get("toward_moon", Vector3.DOWN)
+	var moonlight := float(_base.get("moon_lit", 1.0)) * smoothstep(-0.05, 0.3, moon.y)
+	_ambient *= lerpf(1.0, 0.55 + 0.6 * moonlight, smoothstep(-0.05, -0.2, height))
 
 	sun.light_energy = _light_energy * lerpf(1.0, 0.2, s)
 	sun.visible = sun.light_energy > 0.001
@@ -353,6 +364,7 @@ func _update_sky() -> void:
 	_outdoor_sky.set_shader_parameter(&"zenith_color", zenith_color)
 	_outdoor_sky.set_shader_parameter(&"glow", sun_glow)
 	_outdoor_sky.set_shader_parameter(&"sun_direction", _base.toward_sun)
+	_outdoor_sky.set_shader_parameter(&"moon_direction", _base.get("toward_moon", -(_base.toward_sun as Vector3)))
 	var disc := _linear(_base.sun_color) * 14.0 * (1.0 - storm_level)
 	_outdoor_sky.set_shader_parameter(&"disc_color", disc)
 	_outdoor_sky.set_shader_parameter(&"stars", _base.stars)
@@ -386,6 +398,13 @@ func pause_bounces(on: bool) -> void:
 ## How strongly it casts shadows: 1 in full sunlight, 0 in the dark or under thick clouds.
 func shadow_strength() -> float:
 	return clampf(sun.light_energy / sun_energy, 0.0, 1.0) * (1.0 - 0.7 * storm_level) if sun.visible else 0.0
+
+
+## How bright the direct light is next to the light of the sky, 0..1: for effects that only
+## show in direct light (light on the sea floor, beams in the water). Moonlight hardly makes any.
+func direct_light() -> float:
+	var share := shadow_strength()
+	return share if light_direction().dot(_base.get("toward_sun", Vector3.UP)) > 0.999 else share * share
 
 
 ## Colour and strength of that light where it falls on the clouds, linear.

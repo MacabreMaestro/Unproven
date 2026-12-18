@@ -21,7 +21,8 @@ constexpr Size kSizes[] = {
 	{ 32000.0, 6000.0f, 15000.0f, 2700.0f, 4800.0f },
 	{ 15000.0, 1800.0f, 4500.0f, 1300.0f, 2400.0f },
 };
-constexpr float kFastest = 14.0f;     // m/s, that storms move
+constexpr float kDrift = 11.0f;       // m/s, that the weather moves along
+constexpr float kFastest = kDrift * 1.15f;
 constexpr float kOutline = 1.5f;      // storm clouds reach this many radii
 constexpr float kStormWind = 26.0f;   // m/s, in the windiest
 constexpr float kUsualWind = 9.0f;
@@ -85,8 +86,9 @@ std::vector<Weather::Storm> Weather::storms_near(double x, double z, double reac
 				const float roll = rng.uniform();
 				const float strength = rng.uniform();
 				const float windiness = rng.uniform();
-				const float heading = m_heading + 1.1f * (rng.uniform() + rng.uniform() - 1.0f);
-				const float speed = rng.range(0.4f, 1.0f) * kFastest;
+				// All of them go about the same way at about the same pace, with the clouds.
+				const float heading = m_heading + 0.18f * (rng.uniform() + rng.uniform() - 1.0f);
+				const float speed = rng.range(0.85f, 1.15f) * kDrift;
 				s.radius = rng.range(size.smallest, size.largest);
 				s.lumps = rng.uniform() * 6.2831853f;
 				// More storms: ever more of those that could be there appear, each growing smoothly.
@@ -136,21 +138,7 @@ WeatherSample Weather::at(const std::vector<Storm> &storms, double x, double z, 
 	const double u = wx / m_side;
 	const double v = wz / m_side;
 	WeatherSample out;
-	float region = 0.0f;
-	struct Pattern {
-		double size; // metres
-		float strength;
-		double period; // seconds
-	};
-	constexpr Pattern kPatterns[] = { { 600000.0, 0.45f, 3300.0 }, { 80000.0, 0.7f, 1900.0 }, { 26000.0, 0.45f, 1100.0 } };
-	std::uint32_t salt = 3;
-	for (const Pattern &p : kPatterns) {
-		const float shown = smoothstep(1.5f, 3.0f, float(p.size / std::max(pixel, 1.0)));
-		if (shown > 0.0f) {
-			region += shown * p.strength * changing_noise(salt, u, v, net_cells(m_side / p.size), clock, p.period);
-		}
-		++salt;
-	}
+	const float region = this->region(u, v, clock, pixel);
 	const float by_itself = std::clamp(0.36f + 0.62f * region, 0.03f, 0.85f);
 	const float chosen = std::clamp(settings.clouds + 1.3f * region * std::min(settings.clouds, 1.0f - settings.clouds), 0.0f, 1.0f);
 	out.cloud = mix(chosen, by_itself, settings.natural);
@@ -206,9 +194,47 @@ WeatherSample Weather::at(const std::vector<Storm> &storms, double x, double z, 
 	return out;
 }
 
+// Cloudier and clearer regions, about -1..1. What is too small for `pixel` is left out.
+float Weather::region(double u, double v, double clock, double pixel) const {
+	struct Pattern {
+		double size; // metres
+		float strength;
+		double period; // seconds
+	};
+	constexpr Pattern kPatterns[] = { { 600000.0, 0.45f, 3300.0 }, { 80000.0, 0.7f, 1900.0 }, { 26000.0, 0.45f, 1100.0 } };
+	float out = 0.0f;
+	std::uint32_t salt = 3;
+	for (const Pattern &p : kPatterns) {
+		const float shown = smoothstep(1.5f, 3.0f, float(p.size / std::max(pixel, 1.0)));
+		if (shown > 0.0f) {
+			out += shown * p.strength * changing_noise(salt, u, v, net_cells(m_side / p.size), clock, p.period);
+		}
+		++salt;
+	}
+	return out;
+}
+
+WeatherSettings Weather::natural_settings(double x, double z, double clock) const {
+	double wx = x;
+	double wz = z;
+	wrap_place(wx, wz, m_side);
+	const double u = wx / m_side;
+	const double v = wz / m_side;
+	WeatherSettings out;
+	out.natural = 0.0f;
+	out.storms = natural_storms(u, v, clock);
+	out.intensity = 0.5f; // natural storms are as heavy as this setting makes them
+	out.clouds = std::clamp(0.36f + 0.62f * region(u, v, clock, 0.0), 0.03f, 0.85f);
+	out.wind = 0.4f;
+	return out;
+}
+
 WeatherSample Weather::sample(double x, double z, double clock, const WeatherSettings &settings) const {
 	return at(storms_near(x, z, 0.0, clock, settings, 0.0), x, z, clock, settings, 0.0, true);
 }
+
+float Weather::drift_x() const { return std::cos(m_heading) * kDrift; }
+float Weather::drift_z() const { return std::sin(m_heading) * kDrift; }
 
 float Weather::gust(double x, double z, double clock) {
 	const double t = clock;

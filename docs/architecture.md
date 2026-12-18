@@ -57,8 +57,12 @@ The price of any flat map of a globe: scale changes across it (the game measures
 | `block_store.gd` | Every placed block: Jolt body + one MultiMesh per material; serialize / deserialize |
 | `build_tool.gd` | Aim → snap → ghost preview → place / remove; hotbar selection |
 | `weather.gd` | The world's weather around player and camera, its settings, wind and waves (C++ forces on all bodies), lightning strikes, storms weathered |
-| `game_settings.gd` | The panel with this world's settings (N): weather, facts |
-| `weather_effects.gd` | Near the camera: rain particles (stop on roofs), spray, bolts, wet terrain, plants in the wind |
+| `game_settings.gd` | The panel with this world's settings (N): environment (weather, time of day), facts |
+| `weather_effects.gd` | Near the camera: rain and blowing dust or snow in a box that moves with the camera (world-space motion, fine layer close by for density), spray, wet terrain, plants in the wind |
+| `lightning.gd` | Draws strikes from `Weather.strikes`: the bolt, flash, smoke, sparks and a scorch mark that fades in 5 minutes |
+| `tracks.gd` | Footprints and block scrapes in sand and snow: a depth map around the camera that the terrain shader shades as dents, filled in faster the windier it is. Visual only |
+| `scripts/game/camera_zoom.gd` | `CameraZoom`: smooth zoom for any camera (player, later camera parts and screens) |
+| `scripts/render/moon_surface.gd` | `MoonSurface`: the moon's cratered texture, generated once |
 | `hud.gd`, `pause_menu.gd` | HUD (controls help, hotbar, toasts) and the pause overlay |
 | `scripts/game/` | `BlockCatalog` (material data), `WorldConfig` (game-mode presets, linked day/month/size scaling, seed parsing), `SaveSystem` (one folder per world: versioned JSON + compressed map, atomic writes) |
 
@@ -70,7 +74,7 @@ The ground behaves as one mesh of 1 m triangles for the whole map, but a 400 km 
 * **Small things:** `ScatterStreamer` places grass, stones and shrubs in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.20)
+## What exists today (v0.1.21)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

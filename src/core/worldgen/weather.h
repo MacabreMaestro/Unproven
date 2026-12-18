@@ -38,8 +38,15 @@ public:
 	Weather(std::uint64_t seed, double side);
 
 	WeatherSample sample(double x, double z, double clock, const WeatherSettings &settings) const;
+	// What the natural weather is like around a place now, as the settings that would give about
+	// the same (natural = 0): for showing them, and to start from when they are set by hand.
+	WeatherSettings natural_settings(double x, double z, double clock) const;
 	// Wind comes in gusts: multiply it by this.
 	static float gust(double x, double z, double clock);
+	// m/s: how the weather as a whole moves along, storms and clouds alike, in the map's own
+	// square (in a turned square it goes the other way).
+	float drift_x() const;
+	float drift_z() const;
 	// resolution^2 points over a square around (x, z), four bytes each: cloud, rain, storm, tower.
 	// What is too small for its pixels is left out.
 	std::vector<std::uint8_t> picture(double x, double z, double extent, int resolution, double clock, const WeatherSettings &settings) const;
@@ -56,6 +63,7 @@ private:
 	WeatherSample at(const std::vector<Storm> &storms, double x, double z, double clock, const WeatherSettings &settings, double pixel, bool wind) const;
 	float changing_noise(std::uint32_t salt, double u, double v, int cells, double clock, double period) const;
 	float natural_storms(double u, double v, double clock) const;
+	float region(double u, double v, double clock, double pixel) const;
 
 	double m_side;
 	std::uint32_t m_seed;

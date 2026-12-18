@@ -6,7 +6,7 @@
 // everything else curves away from it.
 
 global uniform vec4 world_view;          // camera position in the scene, w = its altitude
-global uniform vec4 world_place;         // the same on the flat plane: x, height above the ground, z
+global uniform vec4 world_place;         // the same on the flat plane: x, height above the ground, z, 1 = inside the ground
 global uniform vec4 world_haze;          // air per metre at the sea, height it thins out over, clearness, under water 0 or 1
 global uniform vec3 world_horizon_color; // linear
 global uniform vec3 world_zenith_color;
@@ -14,7 +14,8 @@ global uniform vec3 world_sun_direction; // toward the sun or moon
 global uniform vec3 world_sun_glow;
 global uniform vec3 world_water_color;
 // The world's clock in seconds (stands still with the world, starts over after an hour), how
-// stormy the sea is 0..1, how strongly the sun or moon casts shadows 0..1, unused.
+// stormy the sea is 0..1, how strongly the sun or moon casts shadows 0..1, how bright direct light
+// is next to the sky's 0..1 (LightingRig.direct_light: little by moonlight).
 global uniform vec4 world_state;
 
 const float PLANET_RADIUS = 6366197.72;
@@ -97,7 +98,7 @@ float sun_shafts(vec3 ray) {
 	float t = world_state.x * 0.0017453293;   // one turn in an hour
 	float beams = sin(around * 7.0 + t * 90.0) + sin(around * 17.0 - t * 140.0) + sin(around * 31.0 + t * 190.0);
 	float strength = smoothstep(-0.5, 1.0, toward) * (1.0 - smoothstep(0.97, 1.0, toward) * 0.5);
-	return smoothstep(0.2, 2.2, beams) * strength * exp(min(world_view.w, 0.0) * 0.045) * world_state.z * 1.6;
+	return smoothstep(0.2, 2.2, beams) * strength * exp(min(world_view.w, 0.0) * 0.045) * world_state.w * 1.6;
 }
 
 // Colour and strength of the air between the camera and a position in the scene, for FOG.

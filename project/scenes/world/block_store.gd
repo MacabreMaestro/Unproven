@@ -88,6 +88,15 @@ func positions() -> PackedVector3Array:
 	return out
 
 
+## Blocks whose centre is within `distance` of a position in the scene.
+func ids_near(position: Vector3, distance: float) -> Array[int]:
+	var out: Array[int] = []
+	for id: int in _type_of:
+		if physics_world.get_body_transform(id).origin.distance_squared_to(position) < distance * distance:
+			out.append(id)
+	return out
+
+
 ## Highest block (for lightning). Returns -1 if none.
 func highest_block() -> int:
 	var best := -1

@@ -15,7 +15,7 @@ const UI_SCALES: Array[float] = [0.85, 1.0, 1.15, 1.3]
 
 const DEFAULTS := {
 	"display": {"fullscreen": false, "vsync": true, "max_fps": 0},
-	"graphics": {"quality": "ultra", "view_distance": 150.0, "ground_detail": 2, "object_distance": 250.0, "shadows": "high", "photo_height": 0},   # km, m: read by WorldView
+	"graphics": {"quality": "ultra", "view_distance": 120.0, "ground_detail": 2, "object_distance": 250.0, "shadows": "high", "photo_height": 0},   # km, m: read by WorldView
 	"audio": {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 1.0},   # keys = audio bus names
 	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false,
 		"show_controls_hint": true},

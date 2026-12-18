@@ -9,12 +9,20 @@ uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 // anything jump.
 uniform vec2 wind = vec2(1.0, 0.3);   // m/s
 uniform vec2 gust_offset = vec2(0.0); // metres
-// What is pushing plants aside: position in the scene, radius.
+// What is pushing plants aside: position in the scene, radius; and how hard, about -0.5..1 (it
+// swings back past upright when let go: WorldView._push_plants).
 uniform vec4 pushers[16];
+uniform float push_strength[16];
 uniform int pusher_count = 0;
 
+const float MOST_BENT = 0.95;         // radians a plant leans over at most (about 55 degrees)
+
 // Everything shrinks away just before the object view distance, so nothing pops in or out.
+// None at all while the camera is inside the ground (photo mode): seen from below they'd float.
 float plant_size(vec2 flat_at) {
+	if (world_place.w > 0.5) {
+		return 0.0;
+	}
 	return 1.0 - smoothstep(0.8, 1.0, length(vec2(distance(flat_at, world_place.xz), world_place.y)) / fade_distance);
 }
 
@@ -41,12 +49,12 @@ vec3 plant_bend(vec3 point, vec2 flat_at, vec3 base, float height, float tallnes
 			float radius = pushers[i].w + 0.45;
 			float beside = length(from.xz);
 			float near = (1.0 - smoothstep(0.35 * radius, radius, beside)) * (1.0 - smoothstep(pushers[i].w, pushers[i].w + 0.8, -from.y));
-			lean += from.xz / max(beside, 0.05) * near * 1.3;
-			pressed = max(pressed, near);
+			lean += from.xz / max(beside, 0.05) * near * 0.85 * push_strength[i];
+			pressed = max(pressed, near * max(push_strength[i], 0.0));
 		}
 	}
 	// Bend over without getting longer.
-	float bent = min(length(lean), 1.4);
+	float bent = min(length(lean), MOST_BENT);
 	point.xz += lean / max(length(lean), 0.001) * sin(bent) * tall;
 	point.y -= (1.0 - cos(bent) * (1.0 - 0.35 * pressed)) * tall;
 	return point;

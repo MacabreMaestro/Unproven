@@ -51,8 +51,8 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key);
 // outside the view, so nothing pops up when the camera swings round.
 class ScatterStreamer {
 public:
-	static constexpr double kAllAround = 70.0;
-	static constexpr double kMargin = 0.35; // radians beyond the edge of the view
+	static constexpr double kAllAround = 40.0;
+	static constexpr double kMargin = 0.25; // radians beyond the edge of the view
 
 	ScatterStreamer(std::shared_ptr<const WorldSurface> surface, int threads);
 

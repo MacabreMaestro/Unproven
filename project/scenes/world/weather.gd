@@ -6,12 +6,15 @@ extends Node
 ## game settings panel changes.
 ##
 ## Multiplayer: the weather at any place follows from the world's seed, its clock and the settings
-## (see serialize()). Only those and the lightning strikes have to be sent; the host's count.
+## (see serialize()). Only those and the lightning strikes have to be sent; the host's count. A
+## strike is a small dictionary (see strike()) that is all anybody needs to draw the same bolt and
+## the same mark on the ground; the recent ones are kept in `strikes` and saved with the world.
 
 signal settings_changed
 ## A storm over the player has ended.
 signal storm_passed(count: int)
-signal lightning_strike(position: Vector3)
+## A strike to draw (Lightning): see strike() for what it holds.
+signal struck(strike: Dictionary)
 
 const BLEND := 60.0            # seconds in which new settings take over, so nothing jumps
 const DRAG := 8.0              # gameplay multiplier on what the wind does to blocks
@@ -21,6 +24,8 @@ const CALM: Array[float] = [0.0, 0.5, 0.3, 0.25]   # settings of worlds without 
 ## The settings, each 0..1, in the order UnpWeather expects them.
 const KEYS: Array[String] = ["storms", "intensity", "clouds", "wind"]
 const DEFAULTS := {"storms": 0.4, "intensity": 0.5, "clouds": 0.4, "wind": 0.4}
+const STRIKES_KEPT := 300.0    # seconds of the clock a strike's mark lasts
+const BOLT_HEIGHT := 1200.0    # m above the ground a bolt comes from
 
 ## What it is like at a place.
 class Conditions:
@@ -69,6 +74,8 @@ var look := Conditions.new()
 var core := UnpWeather.new()
 ## Shown instead of the real weather while photo mode wants it: null or Conditions.
 var look_override: Conditions = null
+## Recent lightning strikes, oldest first (see strike()).
+var strikes: Array[Dictionary] = []
 
 # The settings go from one set to the other, starting at a moment of the clock.
 var _from := PackedFloat32Array()
@@ -125,7 +132,9 @@ func choose(new_automatic: bool, new_choices := {}, at_once := false) -> void:
 
 
 func serialize() -> Dictionary:
-	return {"automatic": automatic, "choices": choices.duplicate(), "from": Array(_from), "since": _since, "weathered": storms_weathered}
+	_forget_old_strikes()
+	return {"automatic": automatic, "choices": choices.duplicate(), "from": Array(_from), "since": _since, "weathered": storms_weathered,
+		"strikes": strikes.duplicate(true)}
 
 
 func deserialize(data: Dictionary) -> void:
@@ -138,7 +147,24 @@ func deserialize(data: Dictionary) -> void:
 	_from = PackedFloat32Array(old) if old is Array and old.size() == _to.size() else _to
 	_since = float(data.get("since", clock - BLEND))
 	storms_weathered = int(data.get("weathered", 0))
+	strikes.clear()
+	var saved_strikes: Variant = data.get("strikes")
+	if saved_strikes is Array:
+		for s: Variant in saved_strikes:
+			if s is Dictionary and (s as Dictionary).has_all(["x", "y", "z", "clock", "seed"]):
+				strikes.append(s)
 	settings_changed.emit()
+
+
+## What the natural weather is like around the player now, as settings (Weather.KEYS): what the
+## sliders show while the weather is natural, and where they start when it is set by hand.
+func natural_choices() -> Dictionary:
+	var place := physics_world.to_world(player.feet_position())
+	var values := core.natural_choices(place[0], place[2], clock)
+	var out := {}
+	for i in KEYS.size():
+		out[KEYS[i]] = snappedf(values[i], 0.05) if values.size() == KEYS.size() else float(DEFAULTS[KEYS[i]])
+	return out
 
 
 ## For worlds that start without storms.
@@ -234,23 +260,68 @@ func _physics_process(delta: float) -> void:
 			strike()
 
 
-## A lightning strike: hits the tallest block (if it's exposed) or open ground near the player.
+## A lightning strike near the player. The bolt comes down towards a random place; halfway down
+## it looks for the highest thing within 45 degrees of straight below (a hill, a tree of blocks, a
+## mast) and goes there. A block it hits gets a kick.
+##
+## The strike, as kept in `strikes` and sent to other players: x, y (altitude), z of where it hits,
+## in world metres; the clock; the seed its shape is drawn from; the block it hit or -1.
 func strike() -> void:
-	lighting.flash(1.3)
-	var target_position: Vector3
-	var block := blocks.highest_block() if blocks else -1
-	var block_pos := blocks.get_transform_of(block).origin if block >= 0 else Vector3.ZERO
-	if block >= 0 and block_pos.distance_to(player.feet_position()) < 1000.0 \
-			and physics_world.get_height_above_ground(block_pos) > 3.0 and _rng.randf() < 0.65:
-		target_position = block_pos
+	var feet := player.feet_position()
+	var angle := _rng.randf() * TAU
+	var aim := physics_world.move_over_ground(feet, Vector3(cos(angle), 0, sin(angle)) * _rng.randf_range(60.0, 900.0))
+	var target := _highest_below(aim, BOLT_HEIGHT * 0.5)
+	var block: int = target[1]
+	var hit: Vector3 = target[0]
+	if block >= 0:
 		var type := BlockCatalog.get_type(blocks.type_index_of(block))
 		var mass := float(type.density) * pow(BlockCatalog.SIZE, 3.0)
 		var kick := Vector3(_rng.randf_range(-1, 1), 1.5, _rng.randf_range(-1, 1)).normalized() * mass * 5.0
 		physics_world.apply_impulse(block, kick)
-	else:
-		var angle := _rng.randf() * TAU
-		var distance := _rng.randf_range(40.0, 900.0)
-		target_position = physics_world.move_over_ground(player.feet_position(), Vector3(cos(angle), 0, sin(angle)) * distance)
-		var world := physics_world.to_world(target_position)
-		target_position = physics_world.from_world(world[0], maxf(0.0, physics_world.get_ground_height(target_position)), world[2])
-	lightning_strike.emit(target_position)
+	var world := physics_world.to_world(hit)
+	var record := {"x": world[0], "y": world[1], "z": world[2], "clock": clock, "seed": _rng.randi(), "block": block}
+	add_strike(record)
+	lighting.flash(1.3)
+
+
+## Takes a strike (ours, or the host's in multiplayer) and has it drawn.
+func add_strike(record: Dictionary) -> void:
+	strikes.append(record)
+	_forget_old_strikes()
+	struck.emit(record)
+
+
+func _forget_old_strikes() -> void:
+	while not strikes.is_empty() and (clock - float(strikes[0].clock) > STRIKES_KEPT or float(strikes[0].clock) > clock + 1.0):
+		strikes.pop_front()
+
+
+## The highest place within a cone below a point `drop` metres above `aim`: [position, block or -1].
+## Ground and sea in a grid, and the blocks.
+func _highest_below(aim: Vector3, drop: float) -> Array:
+	var aim_world := physics_world.to_world(aim)
+	var ground := maxf(0.0, physics_world.get_ground_height(aim))
+	var tip := ground + drop                 # altitude of the point the bolt branches from
+	var best := physics_world.from_world(aim_world[0], ground, aim_world[2])
+	var best_height := ground
+	var best_block := -1
+	const STEPS := 8
+	for j in range(-STEPS, STEPS + 1):
+		for i in range(-STEPS, STEPS + 1):
+			var offset := Vector2(i, j) * (drop / STEPS)
+			var p := physics_world.from_world(aim_world[0] + offset.x, 0.0, aim_world[2] + offset.y)
+			var h := maxf(0.0, physics_world.get_ground_height(p))
+			if tip - h >= offset.length() and h > best_height + 0.5:
+				best_height = h
+				best = physics_world.from_world(aim_world[0] + offset.x, h, aim_world[2] + offset.y)
+	if blocks:
+		var id := blocks.highest_block()
+		if id >= 0:
+			var at := blocks.get_transform_of(id).origin
+			var w := physics_world.to_world(at)
+			var away := Vector2(w[0] - aim_world[0], w[2] - aim_world[2]).length()
+			var top := float(w[1]) + BlockCatalog.SIZE * 0.5
+			if tip - top >= away and top > best_height - 1.0 and physics_world.get_height_above_ground(at) > 1.0:
+				best = physics_world.from_world(w[0], top, w[2])
+				best_block = id
+	return [best, best_block]

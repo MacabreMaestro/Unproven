@@ -8,9 +8,13 @@ shader_type sky;
 uniform vec3 horizon_color = vec3(0.4);
 uniform vec3 zenith_color = vec3(0.1, 0.2, 0.5);
 uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0);
+uniform vec3 moon_direction = vec3(0.0, -1.0, 0.0);
+uniform sampler2D moon_surface : source_color, filter_linear_mipmap, repeat_disable;   // MoonSurface
 uniform vec3 glow = vec3(0.0);
 uniform vec3 disc_color = vec3(6.0);
 uniform float stars : hint_range(0.0, 1.0) = 0.0;
+
+const float MOON_SIZE = 0.0175;   // radians across the middle of its disc
 
 float hash(vec3 p) {
 	p = fract(p * 0.3183099 + 0.1);
@@ -20,11 +24,11 @@ float hash(vec3 p) {
 
 void sky() {
 	vec3 dir = EYEDIR;
-	// The uniforms only change now and then (LightingRig._update_sky); in between the sun follows
-	// the light itself, so it glides.
-	float same = dot(world_sun_direction, sun_direction);
-	vec3 sun_now = abs(same) > 0.9 ? world_sun_direction * sign(same) : sun_direction;
-	vec3 light = stars > 0.5 ? -sun_now : sun_now;
+	// The uniforms only change now and then (LightingRig._update_sky); in between the sun (by day)
+	// or the moon (by night) follows the light itself, so it glides.
+	vec3 sun_now = dot(world_sun_direction, sun_direction) > 0.999 ? world_sun_direction : sun_direction;
+	vec3 moon_now = dot(world_sun_direction, moon_direction) > 0.999 ? world_sun_direction : moon_direction;
+	vec3 light = stars > 0.5 ? moon_now : sun_now;
 	float air;
 	vec3 color = sky_light(dir, horizon_color, zenith_color, light, glow, air) * air;
 	if (!AT_CUBEMAP_PASS) {
@@ -32,8 +36,22 @@ void sky() {
 		float sun = dot(dir, sun_now);
 		color += disc_color * smoothstep(0.99988, 0.99995, sun) * clear;
 		float seen = max(stars, 1.0 - air);   // in daylight only from space
-		float moon = -dot(dir, sun_now);
-		color += vec3(0.75, 0.8, 0.9) * smoothstep(0.99984, 0.9999, moon) * seen;
+		float toward_moon = dot(dir, moon_now);
+		if (toward_moon > cos(MOON_SIZE)) {
+			// A ball lit from the side the sun is on: its phase. The dark part keeps a little
+			// light reflected from the planet, so its face still shows up close.
+			vec3 across = normalize(cross(moon_now, abs(moon_now.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+			vec3 upward = cross(across, moon_now);
+			vec2 disc = vec2(dot(dir, across), dot(dir, upward)) / sin(MOON_SIZE * 0.5);
+			float r = length(disc);
+			if (r < 1.0) {
+				vec3 normal = across * disc.x + upward * disc.y - moon_now * sqrt(1.0 - r * r);
+				float sunlit = smoothstep(-0.05, 0.12, dot(normal, sun_now));
+				float face = texture(moon_surface, disc * 0.5 + 0.5).r;
+				float edge = 1.0 - smoothstep(0.93, 1.0, r);
+				color = mix(color, vec3(1.0, 0.98, 0.94) * face * (sunlit * 2.4 + 0.035), edge * mix(0.35, 1.0, seen) * clear);
+			}
+		}
 		if (seen > 0.01) {
 			vec3 cell = floor(dir * 160.0);
 			float seed = hash(cell);

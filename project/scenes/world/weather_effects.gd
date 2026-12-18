@@ -1,12 +1,26 @@
 class_name WeatherEffects
 extends Node3D
-## What the weather does close to the camera: rain (GPU particles that stop at roofs via a
-## height-field collider that follows the camera), spray off the waves, lightning bolts with a burst
-## of light, wet ground and plants bending in the wind. All of it goes by the weather there
-## (Weather.look); clouds and distant rain are CloudLayer's.
+## What the weather does close to the camera: rain, and dust or snow blown along the ground (GPU
+## particles in a box that goes with the camera, see drifting_particles.gdshader; they stop at
+## roofs via a height-field collider that follows the camera), spray off the waves, wet ground and
+## plants bending in the wind. All of it goes by the weather there (Weather.look); clouds and
+## distant rain are CloudLayer's, lightning is Lightning's.
+##
+## Rain and dust come in two layers each: ordinary drops, and many more tiny faint ones close by
+## that look like the rain further away, so it seems to go on into the distance without drawing it.
 
-const RAIN_AMOUNT := 9000
-const RAIN_SPEED := 18.0            # m/s, falling
+const RAIN_SPEED := 9.0             # m/s, falling
+const RAIN_COLOR := Color(0.7, 0.76, 0.84, 0.3)
+const SAND_COLOR := Color(0.8, 0.68, 0.5, 0.75)
+const SNOW_COLOR := Color(0.95, 0.97, 1.0, 0.75)
+const DUST_COLOR := Color(0.62, 0.58, 0.5, 0.3)
+## name: amount, half size of the box, streak length, width, colour's alpha share, near fade, dots
+const LAYERS := {
+	"rain": [5000, Vector3(14, 12, 14), 0.55, 0.012, 1.0, 0.6, false],
+	"rain_fine": [9000, Vector3(6, 6, 6), 0.2, 0.0035, 0.55, 0.3, false],
+	"dust": [2500, Vector3(18, 9, 18), 0.35, 0.07, 1.0, 0.6, true],
+	"dust_fine": [3500, Vector3(7, 9, 7), 0.12, 0.025, 0.8, 0.3, true],
+}
 const SPRAY_AMOUNT := 400
 const SPRAY_REACH := 80.0           # m
 const BOLT_SECONDS := 0.28
@@ -17,10 +31,13 @@ const CLOUD_BASE := 1500.0          # no rain above the clouds
 @export var weather: Weather
 @export var view: WorldView
 @export var physics_world: UnpPhysicsWorld
+@export var lighting: LightingRig
 
-var _rain: GPUParticles3D
-var _rain_process: ParticleProcessMaterial
+## name -> [GPUParticles3D, its process ShaderMaterial, its draw ShaderMaterial]
+var _layers := {}
 var _collider: GPUParticlesCollisionHeightField3D
+var _ground_kind := Color()      # what the ground near the camera is (UnpWorldSurface.get_materials)
+var _ground_checked_at := Vector3.INF
 var _spray: GPUParticles3D
 var _wetness := 0.0
 var _frozen := false
@@ -30,13 +47,12 @@ var _quality_scale := 1.0
 
 
 func _ready() -> void:
-	_build_rain()
+	_build_layers()
 	_build_spray()
 	_read_quality()
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "graphics":
 			_read_quality())
-	weather.lightning_strike.connect(spawn_bolt)
 
 
 func _read_quality() -> void:
@@ -44,38 +60,44 @@ func _read_quality() -> void:
 	_quality_scale = [0.3, 0.55, 0.8, 1.0][tier]
 
 
-func _build_rain() -> void:
-	_rain_process = ParticleProcessMaterial.new()
-	_rain_process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	_rain_process.emission_box_extents = Vector3(26, 0.5, 26)
-	_rain_process.direction = Vector3.DOWN
-	_rain_process.spread = 2.0
-	_rain_process.gravity = Vector3.ZERO   # drops fall at a steady speed
-	_rain_process.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
+func _build_layers() -> void:
+	for layer: String in LAYERS:
+		var spec: Array = LAYERS[layer]
+		var process := ShaderMaterial.new()
+		process.shader = preload("res://assets/shaders/drifting_particles.gdshader")
+		process.set_shader_parameter(&"half_size", spec[1])
+		process.set_shader_parameter(&"length_", spec[2])
+		var draw := ShaderMaterial.new()
+		draw.shader = preload("res://assets/shaders/streak.gdshader")
+		draw.set_shader_parameter(&"width", spec[3])
+		draw.set_shader_parameter(&"near_fade", spec[5])
+		draw.set_shader_parameter(&"round_", 1.0 if spec[6] else 0.0)
+		var quad := QuadMesh.new()
+		quad.size = Vector2.ONE
+		quad.material = draw
+		var particles := GPUParticles3D.new()
+		particles.name = layer.to_pascal_case()
+		particles.amount = spec[0]
+		particles.lifetime = 20.0
+		particles.randomness = 1.0
+		particles.preprocess = 0.5
+		particles.local_coords = false
+		particles.process_material = process
+		particles.draw_pass_1 = quad
+		particles.collision_base_size = 0.05
+		var reach: Vector3 = spec[1] * 1.5
+		particles.visibility_aabb = AABB(-reach, reach * 2.0)
+		particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		particles.amount_ratio = 0.0
+		particles.emitting = false
+		add_child(particles)
+		_layers[layer] = [particles, process, draw]
 
-	var drop := QuadMesh.new()
-	drop.size = Vector2(0.012, 0.6)
-	drop.material = MaterialLibrary.get_material(&"rain")
-
-	_rain = GPUParticles3D.new()
-	_rain.name = "Rain"
-	_rain.amount = RAIN_AMOUNT
-	_rain.lifetime = 1.6
-	_rain.preprocess = 1.0
-	_rain.process_material = _rain_process
-	_rain.draw_pass_1 = drop
-	_rain.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
-	_rain.visibility_aabb = AABB(Vector3(-60, -40, -60), Vector3(120, 50, 120))
-	_rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_rain.amount_ratio = 0.0
-	_rain.emitting = false
-	add_child(_rain)
-
-	# Rain stops on roofs and terrain: a height-field snapshot that follows the camera.
+	# Rain and dust stop on roofs and terrain: a height-field snapshot that follows the camera.
 	_collider = GPUParticlesCollisionHeightField3D.new()
 	_collider.name = "RainCollider"
-	_collider.size = Vector3(60, 60, 60)
-	_collider.resolution = GPUParticlesCollisionHeightField3D.RESOLUTION_512
+	_collider.size = Vector3(40, 40, 40)
+	_collider.resolution = GPUParticlesCollisionHeightField3D.RESOLUTION_256
 	_collider.update_mode = GPUParticlesCollisionHeightField3D.UPDATE_MODE_ALWAYS
 	_collider.follow_camera_enabled = true
 	add_child(_collider)
@@ -107,17 +129,33 @@ func _process(delta: float) -> void:
 	var look := weather.look
 	var place := physics_world.to_world(camera.global_position)
 	var wind := look.wind * UnpWeather.gust(place[0], place[2], weather.clock)
-	# Rain slants with the wind, and starts further upwind so that it still falls around the camera.
-	var fall := Vector3(look.wind.x * 0.75, -RAIN_SPEED, look.wind.y * 0.75)
 	var upright := physics_world.get_upright(camera.global_position)
-	_rain.global_transform = Transform3D(upright, camera.global_position + upright * (Vector3(0, 16, 0) - Vector3(fall.x, 0, fall.z) * 14.0 / RAIN_SPEED))
-	_rain_process.direction = fall.normalized()
-	_rain_process.initial_velocity_min = fall.length() * 0.9
-	_rain_process.initial_velocity_max = fall.length() * 1.1
-	var ratio := 0.0 if view.underwater or view.altitude > CLOUD_BASE else smoothstep(0.02, 0.9, look.rain) * _quality_scale
-	_rain.amount_ratio = ratio
-	_rain.emitting = ratio > 0.01
-	_collider.visible = _rain.emitting   # it costs a pass of its own
+	var zoom := view.zoom
+	var sky := lighting.cloud_color / 0.62 if lighting else Vector3.ONE
+	var shown := not view.underwater
+
+	# Rain: falls straight down in still air and slants with the wind, the same way whichever way
+	# the camera looks.
+	var fall := upright * Vector3(wind.x * 0.45, -RAIN_SPEED, wind.y * 0.45)
+	var rain := smoothstep(0.02, 0.9, look.rain) * _quality_scale if shown and view.altitude < CLOUD_BASE else 0.0
+	for layer: String in ["rain", "rain_fine"]:
+		_drive(layer, camera, upright, fall, rain, RAIN_COLOR, sky, zoom, 0.0, 0.0)
+
+	# Dust or snow along the ground in the wind: none in a breeze, plenty in a gale, and the
+	# stronger the wind the higher it is blown.
+	if camera.global_position.distance_to(_ground_checked_at) > 25.0:
+		_ground_checked_at = camera.global_position
+		_ground_kind = view.ground_kind(place[0], place[2])
+	var speed := wind.length()
+	var loose := maxf(0.25, maxf(_ground_kind.g, _ground_kind.b))   # sand and snow blow most
+	var dust := smoothstep(6.0, 18.0, speed) * loose * _quality_scale
+	if not shown or view.altitude_above_ground > 40.0 or rain > 0.3:
+		dust = 0.0
+	var color := DUST_COLOR.lerp(SAND_COLOR, _ground_kind.g).lerp(SNOW_COLOR, _ground_kind.b)
+	var blow := upright * Vector3(wind.x, -0.6 - 0.8 * _ground_kind.b, wind.y)
+	for layer: String in ["dust", "dust_fine"]:
+		_drive(layer, camera, upright, blow, dust, color, sky, zoom, 1.2 + speed * 0.08, lerpf(0.1, 0.6, smoothstep(8.0, 26.0, speed)))
+	_collider.visible = rain > 0.01 or dust > 0.01   # it costs a pass of its own
 
 	_spray.emitting = look.sea() > 0.35 and view.altitude < SPRAY_REACH and not view.underwater
 	MaterialLibrary.spray().set_shader_parameter(&"wind", wind)
@@ -134,60 +172,47 @@ func _process(delta: float) -> void:
 		material.set_shader_parameter(&"gust_offset", _gust_offset)
 
 
-## Stops the rain in mid-air and the gusts (photo mode).
+## Moves a layer's box to the camera and sets how much of it there is and how it moves.
+## `rise` 0: the whole box; otherwise the share of its height it reaches, from the bottom.
+func _drive(layer: String, camera: Camera3D, upright: Basis, velocity: Vector3, amount: float, color: Color,
+		sky: Vector3, zoom: float, swirl: float, rise: float) -> void:
+	var parts: Array = _layers[layer]
+	var particles: GPUParticles3D = parts[0]
+	var on := amount > 0.01
+	particles.amount_ratio = amount
+	if particles.emitting != on:
+		particles.emitting = on
+		if on:
+			particles.restart()
+	if not on:
+		return
+	var half: Vector3 = LAYERS[layer][1]
+	var centre := camera.global_position
+	if rise > 0.0:   # the box stands on the ground under the camera
+		centre -= upright.y * (minf(view.altitude_above_ground, 40.0) + 0.3 - half.y)
+	particles.global_position = camera.global_position
+	var process: ShaderMaterial = parts[1]
+	process.set_shader_parameter(&"centre", centre)
+	process.set_shader_parameter(&"box_basis", upright)
+	process.set_shader_parameter(&"velocity", velocity)
+	process.set_shader_parameter(&"swirl", swirl)
+	process.set_shader_parameter(&"rise", rise)
+	process.set_shader_parameter(&"spread", 0.3 if rise > 0.0 else 0.12)
+	process.set_shader_parameter(&"frozen", 1.0 if _frozen else 0.0)
+	var draw: ShaderMaterial = parts[2]
+	var lit := Color(color.r * sky.x, color.g * sky.y, color.b * sky.z, color.a * LAYERS[layer][4])
+	draw.set_shader_parameter(&"tint", lit)
+	draw.set_shader_parameter(&"zoom", maxf(zoom, 1.0))
+
+
+## Stops rain, dust and the gusts in mid-air (photo mode). The camera can still move through them.
 func set_frozen(on: bool) -> void:
 	_frozen = on
-	_rain.speed_scale = 0.0 if on else 1.0
-	_spray.speed_scale = _rain.speed_scale
+	_spray.speed_scale = 0.0 if on else 1.0
 
 
-## The scene's origin moved (WorldView.origin_shifted): start the rain again around the camera.
+## The scene's origin moved (WorldView.origin_shifted): start everything again around the camera.
 func shift(_move: Transform3D) -> void:
-	_rain.restart()
+	for layer: String in _layers:
+		(_layers[layer][0] as GPUParticles3D).restart()
 	_spray.restart()
-
-
-## A jagged bolt from the clouds to `target`, with a light burst at the impact.
-func spawn_bolt(target: Vector3) -> void:
-	var top := target + physics_world.get_upright(target) * Vector3(randf_range(-15, 15), 110.0, randf_range(-15, 15))
-	var points := PackedVector3Array([top])
-	var segments := 14
-	for i in range(1, segments):
-		var t := float(i) / segments
-		var p := top.lerp(target, t)
-		p += Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * 6.0 * (1.0 - t * 0.6)
-		points.append(p)
-	points.append(target)
-
-	var mesh := ImmediateMesh.new()
-	var cam := get_viewport().get_camera_3d()
-	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, MaterialLibrary.get_material(&"lightning"))
-	for i in points.size() - 1:
-		var a := points[i]
-		var b := points[i + 1]
-		var to_cam := (cam.global_position - a).normalized() if cam else Vector3.BACK
-		var side := (b - a).cross(to_cam).normalized() * 0.35
-		mesh.surface_add_vertex(a - side)
-		mesh.surface_add_vertex(a + side)
-		mesh.surface_add_vertex(b + side)
-		mesh.surface_add_vertex(a - side)
-		mesh.surface_add_vertex(b + side)
-		mesh.surface_add_vertex(b - side)
-	mesh.surface_end()
-
-	var bolt := MeshInstance3D.new()
-	bolt.mesh = mesh
-	bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(bolt)
-	var light := OmniLight3D.new()
-	light.light_color = Color(0.8, 0.87, 1.0)
-	light.light_energy = 12.0
-	light.omni_range = 45.0
-	light.position = target + Vector3.UP * 3.0
-	add_child(light)
-
-	var tween := create_tween()
-	tween.tween_property(light, "light_energy", 0.0, BOLT_SECONDS)
-	tween.parallel().tween_property(bolt, "transparency", 1.0, BOLT_SECONDS)
-	tween.tween_callback(bolt.queue_free)
-	tween.tween_callback(light.queue_free)

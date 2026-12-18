@@ -72,6 +72,8 @@ func _ready() -> void:
 	game_settings.player = player
 	game_settings.build_tool = build_tool
 	game_settings.world_facts = _facts
+	game_settings.get_time = func() -> float: return time_of_day
+	game_settings.set_time = set_time_of_day
 	view.origin_shifted.connect(_on_origin_shifted)
 
 	if state.is_empty():
@@ -160,6 +162,17 @@ func _process(delta: float) -> void:
 		autosave(reason)
 
 
+## Moves the clock on to the next time it is `time` (0..1, 0 = midnight): later today or tomorrow.
+func set_time_of_day(time: float) -> void:
+	time = fposmod(time, 1.0)
+	if absf(time - time_of_day) < 0.0005:
+		return
+	if time < time_of_day:
+		day += 1
+	time_of_day = time
+	_set_clock()
+
+
 ## Tells the weather, the sea and the sun what time it is. The sun goes by where the camera is.
 func _set_clock() -> void:
 	weather.clock = (day + time_of_day) * float(config.cycle_minutes) * 60.0
@@ -169,7 +182,12 @@ func _set_clock() -> void:
 	var place := physics_world.to_world(at)
 	var km := Vector2(place[0], place[2]) / 1000.0
 	var year := SunPath.year_fraction(day, time_of_day, WorldConfig.days_per_year(config))
-	lighting.set_sun(time, physics_world.get_upright(at) * SunPath.direction(world_map.direction_at(km), world_map.right_at(km), time, year))
+	var phase := SunPath.moon_phase(day, time_of_day, int(config.days_per_month))
+	var up := world_map.direction_at(km)
+	var right := world_map.right_at(km)
+	var upright := physics_world.get_upright(at)
+	lighting.set_sun(time, upright * SunPath.direction(up, right, time, year),
+		upright * SunPath.moon_direction(up, right, time, year, phase), SunPath.moon_lit(phase))
 
 
 ## What the general tab of the game settings says.
@@ -186,6 +204,7 @@ func _facts() -> Array:
 			(day - 1) / WorldConfig.days_per_year(config) + 1]],
 		["Time", "%02d:%02d" % [int(time_of_day * 24.0), int(fmod(time_of_day * 1440.0, 60.0))]],
 		["Season here", SunPath.season(up, year)],
+		["Moon", SunPath.phase_name(SunPath.moon_phase(day, time_of_day, per_month))],
 		["Latitude", "%d° %s" % [roundi(absf(latitude)), "north" if latitude >= 0.0 else "south"]],
 		["Altitude", "%d m" % roundi(place[1])],
 		["Time played", "%d h %02d min" % [int(play_time) / 3600, int(play_time) / 60 % 60]],

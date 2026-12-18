@@ -22,11 +22,13 @@ const ORIGIN_STEP := 4096            # texture patterns and waves repeat in this
 const SHIFT_BEYOND := 3000.0         # from high up, further: nothing near shows the difference
 const PLANET_RADIUS := 40.0e6 / TAU
 const NORMAL_FOV := 75.0             # zoom 1
-const MAX_DETAIL_ZOOM := 3.0         # zooming further than this doesn't load finer ground
+const MAX_DETAIL_ZOOM := 2.0         # zooming further than this doesn't load finer ground
+const BLINK_LONGEST := 0.6           # seconds the view may stay closed while zoomed detail loads
+const BLINK_LOAD_MS := 24.0          # time per frame for loading while it is closed
 const TALLEST := 3600.0              # nothing on the planet stands higher (m)
 const BUILDINGS_UP_TO := 4000.0      # m; further away a block is smaller than a pixel
 const UPLOAD_MS := 2.0               # time per frame for new ground and objects
-const UPLOAD_ZOOMED_MS := 6.0
+const UPLOAD_ZOOMED_MS := 3.0
 const AIR_HEIGHT := 8000.0           # m, as in world_common.gdshaderinc
 const CLEAR_AIR := 1.0 / 150000.0    # share of the view lost per metre at sea level
 const STORM_AIR := 1.0 / 9000.0
@@ -34,6 +36,9 @@ const FOG_AIR := 1.0 / 45.0
 const WATER_HAZE := 3.0 / 70.0
 const MAX_PUSHERS := 16              # as in plant.gdshaderinc
 const PUSH_DISTANCE := 60.0
+const PUSH_RISE := 5.0               # how quickly plants give way (per second)
+const PUSH_SETTLE := 2.2             # how quickly they come to rest after
+const PUSH_SPRING := 7.0             # radians per second of their swing back
 const BOUNCES_SPEED := 45.0          # m/s
 const BOUNCES_HEIGHT := 300.0        # m above the ground
 const CLEAR_WATER := 2.5             # times the object distance up to which you see into the sea
@@ -73,6 +78,11 @@ var _view_distance := 150000.0
 var _object_distance := 250.0
 var _tiles_up_to := 150000.0   # above this altitude only the globe is drawn
 var _loading := true
+var _haze_reach := INF         # m: beyond this the air hides everything (fog, storms)
+var _blink := -1.0                # seconds the view has been closed for zoomed detail; -1 = open
+var _last_zoom := 1.0
+var _push_marks: Array[Dictionary] = []
+var _inside_ground := false       # the camera (photo mode) is under the ground's surface   # see _push_plants()
 var _steady_for := 1.0            # seconds since the camera last was fast or high
 var _last_place := Vector3.ZERO   # of the camera, in the scene
 # The sea's depth around the camera, drawn on another thread.
@@ -169,7 +179,7 @@ func is_loaded() -> bool:
 ## Distance (m) up to which the ground and the sea are drawn as tiles, if the planet isn't in the
 ## way. From high up it is at least enough to see what is below.
 func view_distance() -> float:
-	return maxf(_view_distance, altitude * 3.0)
+	return minf(maxf(_view_distance, altitude * 3.0), _haze_reach)
 
 
 ## The same for buildings, vehicles and players.
@@ -180,6 +190,11 @@ func building_distance() -> float:
 ## The same for small things: plants, stones, later doors and people.
 func object_distance() -> float:
 	return _object_distance * zoom
+
+
+## What the ground is like at a place on the flat plane: r rock, g sand, b snow, a cliff (0..1).
+func ground_kind(x: float, z: float) -> Color:
+	return _surface.get_materials(x, z) if _surface else Color()
 
 
 func get_terrain() -> UnpTerrainView:
@@ -214,8 +229,11 @@ func _process(delta: float) -> void:
 	_last_place = at
 	var place := physics_world.to_world(at)
 	altitude = place[1]
+	var ground_below := physics_world.get_height_above_ground(at)
 	underwater = altitude < physics_world.get_sea_level(at) if absf(altitude) < 4.0 else altitude < 0.0
-	var above_ground := maxf(0.0, physics_world.get_height_above_ground(at))
+	underwater = underwater and ground_below > -0.5   # inside the ground (photo mode) isn't in the sea
+	var above_ground := maxf(0.0, ground_below)
+	_inside_ground = ground_below < -0.5
 	altitude_above_ground = above_ground
 	# As far as the tallest mountain can rise above the horizon.
 	camera.far = horizon_distance(altitude) + horizon_distance(TALLEST) + 1000.0
@@ -227,9 +245,10 @@ func _process(delta: float) -> void:
 	var half_angle := atan(half_height * Vector2(size.x / maxf(size.y, 1.0), 1.0).length())
 	var detail_zoom := minf(zoom, MAX_DETAIL_ZOOM)
 	var tiles := altitude < _tiles_up_to
+	var budget := 50.0 if _loading else (BLINK_LOAD_MS if _blink >= 0.0 else (UPLOAD_MS if zoom < 1.2 else UPLOAD_ZOOMED_MS))
 	if tiles:
 		_terrain.update_view(at, -camera.global_basis.z, physics_world.get_origin_x(), physics_world.get_origin_z(),
-			above_ground, view_distance(), object_distance(), object_distance() * CLEAR_WATER, detail_zoom, half_angle, 50.0 if _loading else (UPLOAD_MS if zoom < 1.2 else UPLOAD_ZOOMED_MS))
+			above_ground, view_distance(), object_distance(), object_distance() * CLEAR_WATER, detail_zoom, half_angle, budget)
 	else:
 		_terrain.hide_all()
 	_material.set_shader_parameter(&"lod_range", _terrain.get_base_range(detail_zoom))
@@ -247,17 +266,30 @@ func _process(delta: float) -> void:
 	var missing := _terrain.get_missing_count() if tiles else 0
 	if _loading and missing == 0 and _terrain.get_missing_scatter_count() == 0:
 		_loading = false
-	# A quick zoom can ask for a lot at once: go dark quickly until it is there.
-	var waiting := clampf((missing + _terrain.get_missing_scatter_count() * 0.25 - 4.0) / 24.0, 0.0, 1.0) if zoom > 1.2 and not _loading else 0.0
-	if not _loading:
-		_dim.color.a = move_toward(_dim.color.a, 0.6 * waiting, delta * (6.0 if 0.6 * waiting > _dim.color.a else 2.5))
+	# Zooming in asks for finer ground and more objects at once. Rather than show them popping in,
+	# the view closes like a blink until most of it is there (or a moment has passed).
+	var waiting := missing + _terrain.get_missing_scatter_count() * 0.25
+	var zooming_in := minf(zoom, MAX_DETAIL_ZOOM) > minf(_last_zoom, MAX_DETAIL_ZOOM) + 0.001
+	_last_zoom = zoom
+	if _loading:
+		_blink = -1.0
+	elif _blink >= 0.0:
+		_blink += delta
+		if (waiting < 3.0 and not zooming_in) or _blink > BLINK_LONGEST:
+			_blink = -1.0
+	elif zooming_in and waiting > 8.0:
+		_blink = 0.0
+	if _blink >= 0.0:
+		_dim.color.a = 1.0
+	elif not _loading:
+		_dim.color.a = move_toward(_dim.color.a, 0.0, delta * 10.0)
 
 	var upright := physics_world.get_upright(at)
 	_set_air(at, place, above_ground)
 	_show_planet(at, place, upright)
 	if _clouds:
 		_clouds.update(camera, place, upright, weather, lighting, underwater, delta)
-	_push_plants(at)
+	_push_plants(at, delta)
 
 
 ## Keeps a picture of how deep the sea is around the camera: waves grow with the depth.
@@ -292,11 +324,11 @@ func _exit_tree() -> void:
 func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> void:
 	var rs := RenderingServer
 	lighting.set_storm_level(weather.look.gloom())
-	rs.global_shader_parameter_set(&"world_state", Vector4(weather.sea_time(), weather.look.sea(), lighting.shadow_strength(), 0.0))
+	rs.global_shader_parameter_set(&"world_state", Vector4(weather.sea_time(), weather.look.sea(), lighting.shadow_strength(), lighting.direct_light()))
 	var horizon := lighting.horizon_color
 	rs.global_shader_parameter_set(&"world_view", Vector4(at.x, at.y, at.z, altitude))
 	rs.global_shader_parameter_set(&"world_place",
-		Vector4(place[0] - physics_world.get_origin_x(), above_ground, place[2] - physics_world.get_origin_z(), 0.0))
+		Vector4(place[0] - physics_world.get_origin_x(), above_ground, place[2] - physics_world.get_origin_z(), 1.0 if _inside_ground else 0.0))
 	rs.global_shader_parameter_set(&"world_horizon_color", horizon)
 	rs.global_shader_parameter_set(&"world_zenith_color", lighting.zenith_color)
 	rs.global_shader_parameter_set(&"world_sun_direction", lighting.light_direction())
@@ -316,6 +348,10 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	# The same for objects without a shader of their own.
 	var environment := lighting.environment
 	environment.fog_density = density if underwater else density * exp(-maxf(altitude, 0.0) / height)
+	# In thick weather near the ground nothing far can be seen: don't build it. (Clear air never
+	# hides the horizon, so then it is the view distance that counts.)
+	var at_eye := density * exp(-maxf(altitude, 0.0) / height)
+	_haze_reach = INF if bad < 0.4 or underwater else maxf(5.3 / maxf(at_eye, 1e-9), maxf(4000.0, _object_distance * 4.0))
 	environment.fog_light_color = Color(horizon.x, horizon.y, horizon.z).linear_to_srgb()
 
 
@@ -345,12 +381,55 @@ func _show_planet(at: Vector3, place: PackedFloat64Array, upright: Basis) -> voi
 
 
 ## Tells the plants what is moving through them.
-func _push_plants(at: Vector3) -> void:
-	var pushers := physics_world.get_moving(at, PUSH_DISTANCE, MAX_PUSHERS)
+## Plants give way to what moves through them, gradually, and spring back with a little bounce
+## after it has gone. Each mover leaves marks where it has been: a mark presses the plants around
+## it while the mover is on it, then lets go and swings out (PUSH_SPRING) and settles.
+func _push_plants(at: Vector3, delta: float) -> void:
+	var movers := physics_world.get_moving(at, PUSH_DISTANCE, MAX_PUSHERS)
+	for mark: Dictionary in _push_marks:
+		mark.held = false
+	for mover in movers:
+		var place := Vector3(mover.x, mover.y, mover.z)
+		var mark: Dictionary = {}
+		for m: Dictionary in _push_marks:
+			if m.released < 0.0 and (m.at as Vector3).distance_to(place) < maxf(0.5, mover.w * 0.6):
+				mark = m
+				break
+		if mark.is_empty():
+			mark = {"at": place, "radius": mover.w, "strength": 0.0, "released": -1.0}
+			_push_marks.append(mark)
+		mark.held = true
+		mark.radius = mover.w
+	var kept: Array[Dictionary] = []
+	for mark: Dictionary in _push_marks:
+		if mark.held:
+			mark.strength = lerpf(mark.strength, 1.0, 1.0 - exp(-delta * PUSH_RISE))
+		else:
+			if mark.released < 0.0:
+				mark.released = 0.0
+				mark.from = mark.strength
+			mark.released += delta
+			var t: float = mark.released
+			mark.strength = mark.from * exp(-t * PUSH_SETTLE) * cos(t * PUSH_SPRING)
+			if t > 3.0:
+				continue
+		kept.append(mark)
+	# Too many: the weakest go first.
+	kept.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return absf(a.strength) > absf(b.strength))
+	kept.resize(mini(kept.size(), MAX_PUSHERS))
+	_push_marks = kept
+	var pushers := PackedVector4Array()
+	var strengths := PackedFloat32Array()
+	for mark: Dictionary in _push_marks:
+		var p: Vector3 = mark.at
+		pushers.append(Vector4(p.x, p.y, p.z, mark.radius))
+		strengths.append(mark.strength)
 	var count := pushers.size()
 	pushers.resize(MAX_PUSHERS)
+	strengths.resize(MAX_PUSHERS)
 	for material in MaterialLibrary.plants():
 		material.set_shader_parameter(&"pushers", pushers)
+		material.set_shader_parameter(&"push_strength", strengths)
 		material.set_shader_parameter(&"pusher_count", count)
 
 
@@ -362,6 +441,8 @@ func _shift_origin(around: Vector3) -> void:
 		return
 	var move := physics_world.set_origin(x, z, around)
 	_last_place = move * _last_place
+	for mark: Dictionary in _push_marks:
+		mark.at = move * (mark.at as Vector3)
 	origin_shifted.emit(move)
 
 

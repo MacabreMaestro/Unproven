@@ -104,7 +104,7 @@ private:
 	void place(RID instance, const unp::worldgen::ChunkKey &key, int cells, bool scaled, float lowest, float highest) const;
 	void update_sea(const unp::worldgen::TerrainView &view, float near_distance);
 	void forget_sea();
-	void update_shadows(Cell &cell, double distance);
+	void update_shadows(Cell &cell, double distance, bool behind);
 	void clear();
 
 	std::unique_ptr<unp::worldgen::TerrainStreamer> m_streamer;
@@ -115,6 +115,7 @@ private:
 	Ref<Mesh> m_scatter_far_mesh[unp::worldgen::kScatterKinds];
 	Ref<Material> m_shadow_material[unp::worldgen::kScatterKinds];
 	float m_shadow_distance[unp::worldgen::kScatterKinds] = {};
+	float m_zoom = 1.0f; // of the last view
 	// The place the scene is around; all instances are placed for it.
 	int64_t m_origin_x = 0;
 	int64_t m_origin_z = 0;

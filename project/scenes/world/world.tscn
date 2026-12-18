@@ -7,6 +7,8 @@
 [ext_resource type="Script" path="res://scenes/world/build_tool.gd" id="5_build"]
 [ext_resource type="Script" path="res://scenes/world/weather.gd" id="6_weather"]
 [ext_resource type="Script" path="res://scenes/world/weather_effects.gd" id="7_effects"]
+[ext_resource type="Script" path="res://scenes/world/lightning.gd" id="7_lightning"]
+[ext_resource type="Script" path="res://scenes/world/tracks.gd" id="7_tracks"]
 [ext_resource type="Script" path="res://scenes/world/hud.gd" id="8_hud"]
 [ext_resource type="Script" path="res://scenes/world/pause_menu.gd" id="9_pause"]
 [ext_resource type="Script" path="res://scenes/world/world_view.gd" id="10_view"]
@@ -59,11 +61,25 @@ lighting = NodePath("../LightingRig")
 blocks = NodePath("../Blocks")
 player = NodePath("../Player")
 
-[node name="WeatherEffects" type="Node3D" parent="." node_paths=PackedStringArray("weather", "view", "physics_world")]
+[node name="WeatherEffects" type="Node3D" parent="." node_paths=PackedStringArray("weather", "view", "physics_world", "lighting")]
 script = ExtResource("7_effects")
 weather = NodePath("../Weather")
 view = NodePath("../View")
 physics_world = NodePath("../UnpPhysicsWorld")
+lighting = NodePath("../LightingRig")
+
+[node name="Lightning" type="Node3D" parent="." node_paths=PackedStringArray("weather", "physics_world", "view")]
+script = ExtResource("7_lightning")
+weather = NodePath("../Weather")
+physics_world = NodePath("../UnpPhysicsWorld")
+view = NodePath("../View")
+
+[node name="Tracks" type="Node" parent="." node_paths=PackedStringArray("physics_world", "player", "blocks", "weather")]
+script = ExtResource("7_tracks")
+physics_world = NodePath("../UnpPhysicsWorld")
+player = NodePath("../Player")
+blocks = NodePath("../Blocks")
+weather = NodePath("../Weather")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 layer = 10

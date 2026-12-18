@@ -22,7 +22,12 @@ public:
 	bool is_created() const { return m_weather != nullptr; }
 	// [cloud, rain, storm, tower, wind x, wind z] at world metres; the first four 0..1, wind in m/s.
 	PackedFloat32Array sample(double x, double z, double clock, const PackedFloat32Array &settings) const;
+	// [storms, intensity, clouds, wind]: the settings that give about what the natural weather
+	// is like at a place now.
+	PackedFloat32Array natural_choices(double x, double z, double clock) const;
 	static float gust(double x, double z, double clock);
+	// m/s, x and z: how the weather moves along, storms and clouds alike.
+	Vector2 drift() const;
 	// RGBA8: cloud, rain, storm, tower over a square of `extent` metres around (x, z).
 	Ref<Image> picture(double x, double z, double extent, int resolution, double clock, const PackedFloat32Array &settings) const;
 

@@ -4,8 +4,8 @@ extends CanvasLayer
 ## "game_settings" (N) while playing. The world runs on behind it, so changes to the weather can be
 ## watched. Everything here is saved with the world.
 ##
-## Multiplayer: whoever hosts the world decides. The panel only calls Weather.choose(); its
-## settings are what a host sends to everyone else.
+## Multiplayer: whoever hosts the world decides. The panel only calls Weather.choose() and
+## `set_time`; those settings are what a host sends to everyone else.
 
 ## Sliders of the weather tab: key in Weather.choices -> [title, names from low to high].
 const SLIDERS := {
@@ -21,12 +21,18 @@ var player: Player
 var build_tool: BuildTool
 ## Returns the lines of the general tab as [title, text] pairs. Set by the world.
 var world_facts := Callable()
+## Time of day 0..1 (0 = midnight): read and set it. Set by the world.
+var get_time := Callable()
+var set_time := Callable()
 
 var _root: Control
 var _automatic: CheckBox
 var _sliders := {}      # key -> HSlider
 var _names := {}        # key -> Label with the value
 var _now: Label
+var _time: HSlider
+var _time_name: Label
+var _time_held := false
 var _facts: GridContainer
 var _since := 0.0
 
@@ -103,9 +109,12 @@ func _choose() -> void:
 
 func _show_weather() -> void:
 	_automatic.set_pressed_no_signal(weather.automatic)
+	# Natural: the sliders show what the weather around the player is like right now, so setting
+	# it by hand starts from there.
+	var shown := weather.natural_choices() if weather.automatic else weather.choices
 	for key: String in _sliders:
 		var slider: HSlider = _sliders[key]
-		slider.set_value_no_signal(float(weather.choices[key]))
+		slider.set_value_no_signal(float(shown[key]))
 		slider.editable = not weather.automatic
 		slider.modulate.a = 0.4 if weather.automatic else 1.0
 		var steps: Array = SLIDERS[key][1]
@@ -119,6 +128,11 @@ func _refresh() -> void:
 	var speed := here.wind.length()
 	var blowing := "Calm" if speed < 0.5 else "Wind %d km/h from the %s" % [roundi(speed * 3.6), _compass(-here.wind)]
 	_now.text = "%s  ·  %s  ·  Clouds %d%%" % [Weather.describe(here), blowing, roundi(here.cloud * 100.0)]
+	if weather.automatic:
+		_show_weather()
+	if get_time.is_valid() and not _time_held:
+		_time.set_value_no_signal(float(get_time.call()) * 24.0)
+	_time_name.text = _clock_text(_time.value)
 	var facts: Array = world_facts.call() if world_facts.is_valid() else []
 	while _facts.get_child_count() < facts.size() * 2:
 		var label := Label.new()
@@ -127,6 +141,11 @@ func _refresh() -> void:
 	for i in facts.size():
 		(_facts.get_child(i * 2) as Label).text = facts[i][0]
 		(_facts.get_child(i * 2 + 1) as Label).text = facts[i][1]
+
+
+static func _clock_text(hours: float) -> String:
+	var minutes := roundi(hours * 60.0) % 1440
+	return "%02d:%02d" % [minutes / 60, minutes % 60]
 
 
 ## Name of a direction at the player's place. `toward`: x, z along the map.
@@ -158,7 +177,7 @@ func _build() -> void:
 	column.add_child(title)
 	var tabs := TabContainer.new()
 	column.add_child(tabs)
-	_build_weather(_add_tab(tabs, "Weather"))
+	_build_weather(_add_tab(tabs, "Environment"))
 	_build_general(_add_tab(tabs, "General"))
 	var button := UiButton.new()
 	button.text = "Close"
@@ -170,7 +189,7 @@ func _add_tab(tabs: TabContainer, title: String) -> VBoxContainer:
 	var page := VBoxContainer.new()
 	page.name = title
 	page.add_theme_constant_override(&"separation", 14)
-	page.custom_minimum_size = Vector2(580, 330)
+	page.custom_minimum_size = Vector2(580, 380)
 	tabs.add_child(page)
 	return page
 
@@ -207,8 +226,41 @@ func _build_weather(page: VBoxContainer) -> void:
 	var note := Label.new()
 	note.theme_type_variation = &"Caption"
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.text = "Natural weather varies by region: long calm spells, passing showers and periods of heavy storms. Clear the box to set it yourself. Changes develop over about a minute."
+	note.text = "Natural weather varies by region: long calm spells, passing showers and periods of heavy storms. The sliders show the weather around you; clear the box to set it yourself. Changes develop over about a minute."
 	page.add_child(note)
+	# The time of day. Setting an earlier time moves on to that time tomorrow, so the world's
+	# clock only ever runs forward.
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 16)
+	page.add_child(row)
+	var label := Label.new()
+	label.text = "Time of day"
+	label.custom_minimum_size = Vector2(180, 0)
+	row.add_child(label)
+	_time = HSlider.new()
+	_time.max_value = 24.0
+	_time.step = 0.25
+	_time.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_time.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_time.drag_started.connect(func() -> void: _time_held = true)
+	_time.drag_ended.connect(func(changed: bool) -> void:
+		_time_held = false
+		if changed:
+			_apply_time())
+	_time.value_changed.connect(func(value: float) -> void:
+		_time_name.text = _clock_text(value)
+		if not _time_held:
+			_apply_time())
+	row.add_child(_time)
+	_time_name = Label.new()
+	_time_name.custom_minimum_size = Vector2(120, 0)
+	_time_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(_time_name)
+
+
+func _apply_time() -> void:
+	if set_time.is_valid():
+		set_time.call(fposmod(_time.value / 24.0, 1.0))
 
 
 func _build_general(page: VBoxContainer) -> void:

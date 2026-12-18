@@ -22,6 +22,7 @@ namespace {
 // Shadows and bounced light don't reach further than this many levels (about 1 km).
 constexpr int kShadowLevels = 2;
 constexpr double kHalfCell = unp::worldgen::ScatterCell::kSide * 0.7072;
+constexpr double kBehindFrom = 24.0; // metres: closer, shadows behind the camera may still reach into the view
 
 Vector3 bent(double x, double z, double altitude) {
 	const unp::Vec3d v = unp::Chart{}.position({ x, altitude, z });
@@ -349,13 +350,14 @@ void UnpTerrainView::set_scatter_shadow(int kind, const Ref<Material> &material,
 	m_shadow_distance[kind] = distance;
 }
 
-void UnpTerrainView::update_shadows(Cell &cell, double distance) {
+void UnpTerrainView::update_shadows(Cell &cell, double distance, bool behind) {
 	RenderingServer *rs = RenderingServer::get_singleton();
 	for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
 		if (!cell.instance[kind].is_valid()) {
 			continue;
 		}
-		const bool casts = distance < double(m_shadow_distance[kind]);
+		// Zoomed in, shadows further away show; behind the camera they can't fall into the view.
+		const bool casts = !behind && distance < double(m_shadow_distance[kind]) * std::min(double(m_zoom), 2.0);
 		if (casts == cell.casts[kind]) {
 			continue;
 		}
@@ -394,16 +396,22 @@ void UnpTerrainView::update_scatter(const unp::worldgen::TerrainView &view, floa
 	// Thin out with distance: far away fewer are enough, and each is smaller than a pixel anyway.
 	constexpr double kSide = unp::worldgen::ScatterCell::kSide;
 	const double full = 90.0 * view.zoom;
+	m_zoom = float(view.zoom);
 	for (auto &entry : m_cells) {
 		Cell &cell = entry.second;
 		const double dx = (entry.first.x + 0.5) * kSide - view.x;
 		const double dz = (entry.first.z + 0.5) * kSide - view.z;
 		const double away = std::sqrt(dx * dx + dz * dz);
+		bool behind = false;
+		if (away > kBehindFrom && view.half_angle < 3.1) {
+			const double angle = std::acos(std::clamp((dx * view.forward_x + dz * view.forward_z) / away, -1.0, 1.0));
+			behind = angle > view.half_angle + 0.3 + std::asin(std::min(1.0, kHalfCell / away));
+		}
 		const double share = std::min(1.0, full / std::max(1.0, away));
 		const bool simple = away - kHalfCell > full * 0.8;
 		const bool change = simple != cell.simple;
 		cell.simple = simple;
-		update_shadows(cell, away - kHalfCell);
+		update_shadows(cell, away - kHalfCell, behind);
 		for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
 			const Ref<MultiMesh> &multimesh = cell.multimesh[kind];
 			if (multimesh.is_valid()) {

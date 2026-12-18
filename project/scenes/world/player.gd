@@ -37,7 +37,7 @@ var _curr_feet := Vector3.ZERO
 var _sensitivity := 1.0
 var _invert_y := false
 var _fov := 75.0
-var _zoom := 0.0        # 0 = normal, 1 = fully zoomed in
+var _zoom := CameraZoom.new(75.0, ZOOM_FOV)
 var _bob_time := 0.0
 var _body: MeshInstance3D
 
@@ -121,7 +121,8 @@ func _read_settings() -> void:
 	_sensitivity = float(Settings.get_value("gameplay", "mouse_sensitivity"))
 	_invert_y = bool(Settings.get_value("gameplay", "invert_y"))
 	_fov = float(Settings.get_value("gameplay", "fov"))
-	_apply_zoom()
+	_zoom.normal_fov = _fov
+	_zoom.apply(camera)
 
 
 func update_mouse_mode() -> void:
@@ -173,20 +174,13 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	if _handle < 0:
 		return
-	var target := 1.0 if active and Game.state == Game.State.IN_GAME and _zoom_held() else 0.0
-	if _zoom != target:
-		_zoom = move_toward(_zoom, target, delta * 5.0)
-		_apply_zoom()
+	_zoom.update(camera, active and Game.state == Game.State.IN_GAME and _zoom_held(), delta)
 	_place_camera(_prev_feet.lerp(_curr_feet, Engine.get_physics_interpolation_fraction()))
 
 
 ## In build mode, the button that removes blocks doesn't zoom as well.
 func _zoom_held() -> bool:
 	return Input.is_action_pressed(&"zoom") and not (building and Input.is_action_pressed(&"build_remove"))
-
-
-func _apply_zoom() -> void:
-	camera.fov = lerpf(_fov, ZOOM_FOV, smoothstep(0.0, 1.0, _zoom))
 
 
 func _place_camera(feet: Vector3) -> void:

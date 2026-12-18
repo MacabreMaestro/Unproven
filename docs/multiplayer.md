@@ -9,6 +9,9 @@ One machine (the host or a server) runs the physics. The others send their input
 * **Map, ground, small things:** computed from the map and its seed. A player joining needs the save's `map.bin` (a few hundred kB) and `world.json`, or just the settings for an unpainted map.
 * **Clouds:** the world's seed, its clock and the weather (`cloud_layer.gd`).
 * **What is drawn:** every machine streams tiles for its own camera (`WorldView`).
+* **Moon and its phase:** from `World.day` and `time_of_day` (`SunPath.moon_phase()`).
+* **Bolts, sparks and scorch marks:** drawn by `Lightning` from the strike records alone.
+* **Footprints and scrapes:** local only (`Tracks`), each machine draws them for the characters and blocks it shows. They don't affect the ground's shape or collision.
 * **Weather, wind and waves:** a function of the world's seed, its clock and the weather settings (`Weather.serialize()`). The same on every machine, different from place to place.
 
 ## What has to be sent
@@ -18,7 +21,8 @@ One machine (the host or a server) runs the physics. The others send their input
 | Player positions and where they look | `get_character_position()`, yaw, pitch |
 | Placing and removing blocks | `BlockStore.place()` / `remove()` are the only two ways |
 | Moving bodies (sleeping ones don't change) | `get_body_transform()` |
-| Weather settings (the host's, when they change), strikes, clock | `Weather.serialize()`, `lightning_strike`, `World.day` and `time_of_day` |
+| Weather settings (the host's, when they change), clock | `Weather.serialize()`, `World.day` and `time_of_day` |
+| Lightning strikes: where, when and a seed for the shape of the bolt (the host picks them) | `Weather.strike()` makes one, `Weather.add_strike()` takes one; recent ones are in `Weather.strikes` and saved |
 
 ## Rules
 * Send **world** positions and rotations (`to_world()`, `to_world_rotation()`): every machine has its own scene origin.
