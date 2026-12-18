@@ -51,6 +51,8 @@ public:
 	void change_chart(const Chart &from, const Chart &to);
 	bool is_on_ground() const;
 	bool is_swimming() const { return m_swimming; }
+	// Slipping down a slope too steep to hold on to.
+	bool is_sliding() const { return m_sliding; }
 	bool is_crouched() const { return m_crouched; }
 	float height() const { return m_crouched ? m_settings.crouched_height : m_settings.height; }
 	// How often a ground tile under the character had to be made again (should stay 0).
@@ -69,6 +71,7 @@ private:
 	JPH::RefConst<JPH::Shape> m_crouching;
 	CharacterInput m_input;
 	bool m_swimming = false;
+	bool m_sliding = false;
 	bool m_crouched = false;
 	int m_repairs = 0;
 };

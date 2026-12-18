@@ -28,14 +28,28 @@ uniform vec3 desert_rock_color : source_color = vec3(0.55, 0.36, 0.24);
 // Footprints and scrapes near the player (Tracks): depth 0..1 in a picture that wraps around
 // every `track_size` metres, kept around `track_centre` (flat place, wrapped every 4096 m).
 uniform sampler2D track_map : filter_linear, repeat_enable;
+uniform sampler2D track_map_near : filter_linear, repeat_enable;   // the same, finer, close around
 uniform float track_size = 64.0;
+uniform float track_size_near = 16.0;
 uniform vec2 track_centre = vec2(1e9);
-const float TRACK_DEPTH = 0.1;        // metres a full print goes down
+const float TRACK_DEPTH = 0.1;        // metres a full print seems to go down, by its light and shadow
+const float TRACK_PARALLAX = 0.022;   // and by its parallax: more would push its far end out of sight
 const float TRACK_RIM = 0.3;          // how high the rim of pushed-aside sand or snow stands, as a share
 // Height of the surface from the track map (red: down in a print, green: up on its rim).
 // Depth down, rim up; a rim that lands inside another print (two prints overlapping) is pressed
 // flat again instead of making a ridge across its floor.
 #define TRACK_HEIGHT(t) (-(t).x + (t).y * TRACK_RIM * (1.0 - smoothstep(0.03, 0.3, (t).x)))
+// The tracks at a flat place: from the fine map close by (`close_by` 1), from the coarse one further off.
+vec3 tracks_at(vec2 at, float close_by) {
+	vec3 found = vec3(0.0);
+	if (close_by < 1.0) {
+		found = textureLod(track_map, at / track_size, 0.0).rgb;
+	}
+	if (close_by > 0.0) {
+		found = mix(found, textureLod(track_map_near, at / track_size_near, 0.0).rgb, close_by);
+	}
+	return found;
+}
 uniform sampler2D detail_noise : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float wetness : hint_range(0.0, 1.0) = 0.0;   // darker and glossier while it rains
 // Low quality (world_quality 0): no light on the sea floor, no prints, no grain in sand and snow.
@@ -271,42 +285,50 @@ void fragment() {
 	vec2 from_centre = mod(flat_at - track_centre + 2048.0, 4096.0) - 2048.0;
 	float track_reach = track_size * 0.46;
 	if (close_detail && max(marks, stony) > 0.05 && max(abs(from_centre.x), abs(from_centre.y)) < track_reach && away < track_reach * 1.4) {
+		// On the ground's own slope: how far along it one goes east and south, and its way out.
+		vec3 out_of = normalize(world_facet);
 		vec3 east = normalize(cross(upright, vec3(0.0, 0.0, 1.0)));
 		vec3 south = cross(east, upright);
-		float edge_fade = 1.0 - smoothstep(track_reach * 0.8, track_reach, max(abs(from_centre.x), abs(from_centre.y)));
+		vec3 along_east = normalize(east - upright * dot(east, out_of) / max(dot(upright, out_of), 0.2));
+		vec3 along_south = normalize(south - upright * dot(south, out_of) / max(dot(upright, out_of), 0.2));
+		float out_there = max(abs(from_centre.x), abs(from_centre.y));
+		float edge_fade = 1.0 - smoothstep(track_reach * 0.8, track_reach, out_there);
+		float close_by = 1.0 - smoothstep(track_size_near * 0.32, track_size_near * 0.42, out_there);
 		float fade = edge_fade * marks;
-		vec2 uv = flat_at / track_size;
-		vec3 found = textureLod(track_map, uv, 0.0).rgb;
+		vec2 at = flat_at;
+		vec3 found = tracks_at(at, close_by);
 		vec2 here = found.rg;
 		color = mix(color, color * 1.25 + vec3(0.05), found.b * stony * edge_fade * 0.8);   // scratched rock
 		if (here.r + here.g > 0.004 && marks > 0.05) {
 			// Parallax: the floor of a print shows a little further from the eye than its rim.
 			vec3 eye = normalize(world_view.xyz - world_pos);
-			vec2 eye_flat = vec2(dot(eye, east), dot(eye, south));
+			vec3 eye_along = eye - out_of * dot(eye, out_of);
+			// Pixels of the map; the fine one is read a little softer than it is.
+			float metres = mix(track_size, track_size_near * 1.4, close_by) / float(textureSize(track_map, 0).x);
 			// Shifted by a softened depth: a hard step at the print's side would tear its wall.
-			float step_uv = 1.5 / float(textureSize(track_map, 0).x);
-			float soft_depth = 0.25 * (textureLod(track_map, uv + vec2(step_uv, 0.0), 0.0).r + textureLod(track_map, uv - vec2(step_uv, 0.0), 0.0).r
-					+ textureLod(track_map, uv + vec2(0.0, step_uv), 0.0).r + textureLod(track_map, uv - vec2(0.0, step_uv), 0.0).r);
-			uv -= eye_flat / max(dot(eye, upright), 0.35) * TRACK_DEPTH * min(soft_depth, 1.0) * fade / track_size;
-			here = textureLod(track_map, uv, 0.0).rg;
-			float texel = 1.0 / float(textureSize(track_map, 0).x);
-			float metres = track_size * texel;
+			float apart = metres * 1.5;
+			float soft_depth = 0.25 * (tracks_at(at + vec2(apart, 0.0), close_by).r + tracks_at(at - vec2(apart, 0.0), close_by).r
+					+ tracks_at(at + vec2(0.0, apart), close_by).r + tracks_at(at - vec2(0.0, apart), close_by).r);
+			at -= vec2(dot(eye_along, east), dot(eye_along, south)) / max(dot(eye, out_of), 0.5) * TRACK_PARALLAX * min(soft_depth, 1.0) * fade;
+			here = tracks_at(at, close_by).rg;
 			float h = TRACK_HEIGHT(here);
-			vec2 slope = vec2(TRACK_HEIGHT(textureLod(track_map, uv + vec2(texel, 0.0), 0.0).rg) - TRACK_HEIGHT(textureLod(track_map, uv - vec2(texel, 0.0), 0.0).rg),
-					TRACK_HEIGHT(textureLod(track_map, uv + vec2(0.0, texel), 0.0).rg) - TRACK_HEIGHT(textureLod(track_map, uv - vec2(0.0, texel), 0.0).rg));
+			vec2 slope = vec2(TRACK_HEIGHT(tracks_at(at + vec2(metres, 0.0), close_by).rg) - TRACK_HEIGHT(tracks_at(at - vec2(metres, 0.0), close_by).rg),
+					TRACK_HEIGHT(tracks_at(at + vec2(0.0, metres), close_by).rg) - TRACK_HEIGHT(tracks_at(at - vec2(0.0, metres), close_by).rg));
 			slope *= TRACK_DEPTH / (2.0 * metres) * fade;
-			vec3 dented = normalize(upright - (east * slope.x + south * slope.y) * 2.0);   // a little more than it is, to read
-			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(dented - upright, 0.0)).xyz);
+			slope = slope / (1.0 + 0.5 * length(slope));   // walls lean, they never stand on end
+			vec3 dented = normalize(out_of - (along_east * slope.x + along_south * slope.y) * 1.5);
+			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(dented - out_of, 0.0)).xyz);
 			// Toward the sun the surface stands higher: its shadow falls into the print.
 			vec3 sun = world_sun_direction;
-			vec2 sun_flat = vec2(dot(sun, east), dot(sun, south));
-			float rise = max(dot(sun, upright), 0.05);
-			vec2 toward = sun_flat / max(length(sun_flat), 0.001) * min(TRACK_DEPTH * max(here.r, 0.2) / rise, 0.2);
-			float there = TRACK_HEIGHT(textureLod(track_map, uv + toward / track_size, 0.0).rg);
-			float shade = smoothstep(0.02, 0.2, (there - h) * fade) * world_state.w;
+			vec3 sun_along = sun - out_of * dot(sun, out_of);
+			vec2 sun_flat = vec2(dot(sun_along, east), dot(sun_along, south));
+			float rise = max(dot(sun, out_of), 0.05);
+			vec2 toward = sun_flat / max(length(sun_flat), 0.001) * min(TRACK_DEPTH * max(here.r, 0.2) / rise, 0.12);
+			float there = max(TRACK_HEIGHT(tracks_at(at + toward, close_by).rg), TRACK_HEIGHT(tracks_at(at + toward * 0.45, close_by).rg) - 0.3);
+			float shade = smoothstep(0.05, 0.35, (there - h) * fade) * world_state.w;
 			float deep = min(here.r, 1.0) * fade;
-			color *= (1.0 - 0.3 * deep) * (1.0 - 0.55 * shade) * (1.0 + 0.08 * here.g * fade);
-			color *= 1.0 - 0.5 * min(here.r, 1.0) * edge_fade * grassy;   // trodden grass is darker
+			color *= (1.0 - 0.22 * deep) * (1.0 - 0.5 * shade) * (1.0 + 0.08 * here.g * fade);
+			color *= 1.0 - 0.45 * min(here.r, 1.0) * edge_fade * grassy;   // trodden grass is darker
 			color = mix(color, color * vec3(0.84, 0.91, 1.1), snow * deep * 0.6);   // blue in the snow's dents
 		}
 	}

@@ -11,6 +11,11 @@
 
 namespace unp::physics {
 
+namespace {
+constexpr float kSlipFromDegrees = 41.0f; // feet begin to slip on ground this steep
+constexpr float kSlipSpeed = 2.4f;        // m/s, just before it is too steep to stand on
+} // namespace
+
 CharacterController::CharacterController(PhysicsWorld &world, JPH::RVec3Arg feet_position,
 		const CharacterSettings &settings) :
 		m_world(world), m_settings(settings) {
@@ -105,6 +110,9 @@ void CharacterController::update(float dt) {
 	crouch(m_input.crouch && !m_swimming);
 	m_character->UpdateGroundVelocity();
 
+	m_sliding = !m_swimming && m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnSteepGround &&
+			m_character->GetLinearVelocity().Length() > 1.0f;
+
 	const JPH::Vec3 desired = level * m_input.horizontal;
 	const JPH::Vec3 current = m_character->GetLinearVelocity();
 	const bool grounded = m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround &&
@@ -122,6 +130,16 @@ void CharacterController::update(float dt) {
 		velocity = current + (0.55f * desired + drift + up * target - current) * std::min(1.0f, 4.0f * dt);
 	} else if (grounded && !moving_away) {
 		velocity = m_character->GetGroundVelocity() + desired + 0.35f * drift;
+		// Feet slip on steep ground, the more the closer it is to too steep to stand on.
+		const JPH::Vec3 normal = m_character->GetGroundNormal();
+		const float cosine = normal.Dot(up);
+		const float grip = std::cos(JPH::DegreesToRadians(kSlipFromDegrees));
+		const float none = std::cos(JPH::DegreesToRadians(m_settings.max_slope_degrees));
+		if (cosine < grip) {
+			const float share = std::min((grip - cosine) / (grip - none), 1.0f);
+			velocity += (normal - up * cosine).NormalizedOr(JPH::Vec3::sZero()) * (kSlipSpeed * share);
+			m_sliding = share > 0.35f;
+		}
 		if (m_input.jump) {
 			velocity += up * m_settings.jump_speed;
 		}

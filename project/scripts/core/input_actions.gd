@@ -15,7 +15,7 @@ const SLOTS := 3   # bindings per control
 
 ## Group id -> title, note (optional, shown under it) and controls: id -> [label, bindings...]
 const GROUPS := {
-	"general": {"title": "General", "note": "Esc (Pause / Back), Tab, Enter and the arrow keys are reserved for menus and cannot be changed.", "actions": {
+	"general": {"title": "General", "note": "Esc (Pause / Back) cannot be changed. Menus also use Tab, Enter and the arrow keys.", "actions": {
 		&"pause": ["Pause"],
 		&"quick_save": ["Quick save", "key:F5"],
 		&"photo_mode": ["Photo mode", "key:P"],
@@ -40,7 +40,7 @@ const GROUPS := {
 	}},
 	"camera": {"title": "Camera", "note": "In build mode the right mouse button removes blocks. Use the second binding to zoom.", "actions": {
 		&"zoom": ["Zoom (hold)", "mouse:2", "key:Z"],
-		&"camera_view": ["First / third person", "key:V"],
+		&"camera_view": ["First / third person", "key:Tab"],
 	}},
 	"building": {"title": "Building", "actions": {
 		&"build_toggle_mode": ["Toggle build mode", "key:B"],

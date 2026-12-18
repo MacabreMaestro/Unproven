@@ -103,6 +103,11 @@ func is_on_ground() -> bool:
 	return _handle >= 0 and physics_world.is_character_on_ground(_handle)
 
 
+## True while the ground is too steep to hold them and they slip down it.
+func is_sliding() -> bool:
+	return _handle >= 0 and physics_world.is_character_sliding(_handle)
+
+
 func is_swimming() -> bool:
 	return _handle >= 0 and physics_world.is_character_swimming(_handle)
 

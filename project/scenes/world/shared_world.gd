@@ -333,7 +333,7 @@ func _receive_player(from: int, data: PackedByteArray) -> bool:
 
 
 ## The others leave prints too, and push grass aside.
-func _follow_others() -> void:
+func _follow_others(delta: float) -> void:
 	var pushing := PackedVector4Array()
 	for who: int in _others:
 		var other: OtherPlayer = _others[who]
@@ -350,7 +350,7 @@ func _follow_others() -> void:
 		if last[1] > 0.95:
 			last[1] = 0.0
 			last[2] = not last[2]
-			tracks.step_of_other(place, moved.angle(), last[2])
+			tracks.step_of_other(place, moved.angle(), last[2], moved.length() / maxf(delta, 0.001))
 	view.other_movers = pushing
 
 
@@ -638,10 +638,10 @@ func _makes_lightning() -> bool:
 
 # ------------------------------------------------------------------ giving out
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	weather.makes_lightning = _makes_lightning()
 	build_tool.others = others_near(player.feet_position(), BuildTool.REACH + 3.0)
-	_follow_others()
+	_follow_others(delta)
 
 
 func _physics_process(delta: float) -> void:

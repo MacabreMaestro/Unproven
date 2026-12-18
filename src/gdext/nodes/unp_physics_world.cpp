@@ -76,6 +76,7 @@ void UnpPhysicsWorld::_bind_methods() {
 			DEFVAL(0.35f), DEFVAL(1.8f));
 	ClassDB::bind_method(D_METHOD("set_character_input", "handle", "horizontal_velocity", "jump", "rise", "crouch", "dive"),
 			&UnpPhysicsWorld::set_character_input, DEFVAL(false), DEFVAL(false), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("is_character_sliding", "handle"), &UnpPhysicsWorld::is_character_sliding);
 	ClassDB::bind_method(D_METHOD("is_character_crouched", "handle"), &UnpPhysicsWorld::is_character_crouched);
 	ClassDB::bind_method(D_METHOD("get_character_ground_repairs", "handle"), &UnpPhysicsWorld::get_character_ground_repairs);
 	ClassDB::bind_method(D_METHOD("get_character_position", "handle"), &UnpPhysicsWorld::get_character_position);
@@ -543,6 +544,12 @@ void UnpPhysicsWorld::set_character_input(int64_t handle, const Vector3 &horizon
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_MSG(c, "set_character_input: invalid character handle.");
 	c->set_input({ to_jolt_vec3(horizontal_velocity), jump, rise, crouch, dive });
+}
+
+bool UnpPhysicsWorld::is_character_sliding(int64_t handle) const {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_V_MSG(c, false, "is_character_sliding: invalid character handle.");
+	return c->is_sliding();
 }
 
 bool UnpPhysicsWorld::is_character_crouched(int64_t handle) const {
