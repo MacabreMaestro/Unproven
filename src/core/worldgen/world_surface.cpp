@@ -37,7 +37,11 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 	m_dune_seed = rng.next_u32();
 	m_scatter_seed = rng.next();
 	m_dunes_turned = rng.uniform() < 0.5f;
+	m_islet_seed = rng.next_u32();   // drawn last, so every other seed stays as it was
 	const auto waves = [this](double meters) { return net_cells(m_size / meters); };
+	m_islet_groups = waves(40000);
+	m_islet_shape = waves(6000);
+	m_islet_detail = waves(1400);
 	m_cells = { waves(900), 0, waves(260), waves(46), waves(150), waves(520), waves(700), waves(140), waves(24), waves(7), waves(11), waves(4.5),
 		waves(30), waves(12), waves(420), waves(900), waves(260), waves(240), waves(75), waves(2600) };
 	// Pixels of large maps are kilometres wide: coasts wander between them at every scale down
@@ -70,6 +74,11 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 					const float e = map.elevation()[wrapped_index(x + dx, y + dy, res)];
 					top = std::max(top, e > 0.0f ? e * WorldMap::kMaxLandMeters * 1.3f + 60.0f : e * WorldMap::kMaxDepthMeters + 12.0f);
 					wet = map.shape()[wrapped_index(x + dx, y + dy, res)] < safe ? 1.0f : wet;
+					// Islets may stand in the sea off any coast (islets()).
+					const float off = -map.shape()[wrapped_index(x + dx, y + dy, res)] * WorldMap::kShapeRange * float(m_size);
+					if (off > 0.0f && off < kIsletsTo + 2.0f * float(pixel)) {
+						top = std::max(top, kIsletTop);
+					}
 					// Where a pixel can't show the ridges, go by how high they could be.
 					if (pixel > 1000.0 && map.shape()[wrapped_index(x + dx, y + dy, res)] > -0.01f) {
 						GroundInput in;
@@ -150,6 +159,30 @@ float WorldSurface::dunes(double u, double v) const {
 			crest(m_dune_seed + 3u, m_cells.ripple_across, m_cells.ripple_along) * 1.6f;
 }
 
+// Islets: islands from a few hundred metres to a few kilometres across, which the map is too
+// coarse to hold (a pixel of an Earth-sized world is over ten kilometres wide). They stand in
+// groups and chains off the coasts, the open-ocean islands' included, out to kIsletsTo, in some
+// stretches of sea and not others. Like all ground they follow from the seed and the place.
+float WorldSurface::islets(double u, double v, float sea, float &weight) const {
+	weight = smoothstep(kIsletsFrom, 3.0f * kIsletsFrom, sea) * (1.0f - smoothstep(0.6f * kIsletsTo, kIsletsTo, sea));
+	if (weight <= 0.0f) {
+		return -1000.0f;
+	}
+	const float group = net_noise(m_islet_seed, u, v, m_islet_groups);
+	weight *= smoothstep(0.05f, 0.35f, group);
+	if (weight <= 0.0f) {
+		return -1000.0f;
+	}
+	// Chains: the shape noise is stretched one way in some groups and the other way in others.
+	const bool along_u = net_noise(m_islet_seed + 3u, u, v, m_islet_groups) > 0.0f;
+	const int a = m_islet_shape;
+	const int b = std::max(2, m_islet_shape / 3);
+	const float shape = net_noise(m_islet_seed + 1u, u, v, along_u ? b : a, along_u ? a : b) * 0.75f +
+			net_noise(m_islet_seed + 2u, u, v, m_islet_detail) * 0.25f;
+	// The coast where `shape` is 0.38; about 1 m higher for every 0.003 above it.
+	return (shape - 0.38f) * 330.0f + 25.0f * smoothstep(0.35f, 0.6f, group);
+}
+
 SurfacePoint WorldSurface::sample(double x, double z) const {
 	wrap_place(x, z, m_size);
 	const double u = x / m_size;
@@ -192,7 +225,14 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 	if (in.coast > 0.0f || cliffs) { // a cliff goes on below the water, as high as its mountain makes it
 		in.relief = sample_relief(m_relief, u, v, kEverything, in.rugged);
 	}
-	const Ground ground = shape_ground(in);
+	Ground ground = shape_ground(in);
+	if (in.coast < -kIsletsFrom && in.coast > -kIsletsTo) {
+		float weight = 0.0f;
+		const float islet = islets(u, v, -in.coast, weight);
+		if (weight > 0.0f && islet > ground.height) {
+			ground.height += (std::min(islet, kIsletTop - 10.0f) - ground.height) * weight;
+		}
+	}
 
 	SurfacePoint out;
 	out.height = ground.height;

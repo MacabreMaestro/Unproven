@@ -55,6 +55,12 @@ private:
 	};
 	Layers layers(double u, double v) const;
 	float dunes(double u, double v) const;
+	// Islets: islands too small for the map's pixels (see sample()). How high the ground would
+	// stand there, and how much of it shows (0 = none), at `sea` metres from the map's coast.
+	float islets(double u, double v, float sea, float &weight) const;
+	static constexpr float kIsletsFrom = 300.0f;    // metres off a coast
+	static constexpr float kIsletsTo = 70000.0f;
+	static constexpr float kIsletTop = 75.0f;       // metres: none stands higher
 
 	int m_resolution;
 	double m_size;
@@ -63,7 +69,8 @@ private:
 	int m_wander_octaves;
 	float m_wander; // metres
 	std::uint64_t m_scatter_seed;
-	std::uint32_t m_coast_seed, m_ground_seed, m_rock_seed, m_dune_seed;
+	std::uint32_t m_coast_seed, m_ground_seed, m_rock_seed, m_dune_seed, m_islet_seed;
+	int m_islet_groups, m_islet_shape, m_islet_detail;   // waves across the map
 	bool m_dunes_turned; // dunes lie across the prevailing wind
 	std::vector<Layers> m_layers;
 	// For squares of pixels, each level twice as wide as the one before.

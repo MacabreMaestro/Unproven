@@ -206,12 +206,16 @@ std::vector<Bump> grow_continents(const WorldMapSettings &s, Rng &rng, std::vect
 	return out;
 }
 
-// 2. Islands: clusters and arcs just off the coasts, plus chains in the open ocean.
-std::vector<Bump> scatter_islands(const WorldMapSettings &s, Rng &rng, const std::vector<Continent> &continents) {
+// 2. Islands: arcs and clusters just off the coasts, tight archipelagos, and long chains of
+//    larger, mountainous islands in the open ocean (as over a hot spot). More of all of them on
+//    larger worlds. The open-ocean ones come last; `open_ocean` says how many there are.
+std::vector<Bump> scatter_islands(const WorldMapSettings &s, Rng &rng, const std::vector<Continent> &continents, std::size_t &open_ocean) {
 	std::vector<Bump> islands;
+	open_ocean = 0;
 	if (s.island_amount <= 0.0f) {
 		return islands;
 	}
+	const float more = std::pow(richness(s.size_km), 0.8f); // 1 at 1000 km, about 4 at 40,000 km
 	constexpr float kTau = float(2.0 * kPi);
 	// Islands grow with the square root of the world, in radians.
 	const float max_island = 1.3f * std::sqrt(s.size_km) / s.size_km;
@@ -221,30 +225,49 @@ std::vector<Bump> scatter_islands(const WorldMapSettings &s, Rng &rng, const std
 		return std::max(visible, max_island * (0.4f + 0.75f * u * u)); // mostly small, a few medium
 	};
 	for (const Continent &c : continents) {
-		const int clusters = int(std::lround(rng.range(0.7f, 3.0f) * s.island_amount));
+		// Arcs and scattered clusters off the coast.
+		const int clusters = int(std::lround(rng.range(1.0f, 3.0f) * more * s.island_amount));
 		for (int k = 0; k < clusters; ++k) {
 			const float phi = rng.range(0.0f, kTau);
 			const Vec3d centre = walk(c.at, phi, c.radius * rng.range(1.05f, 1.6f));
 			const float arc = c.radius * rng.range(0.25f, 0.7f);
 			const float along = rng.range(0.0f, kTau);
-			const int n = rng.range_int(3, 9);
+			const int n = rng.range_int(3, 10);
 			for (int i = 0; i < n; ++i) {
 				const Vec3d on_arc = walk(centre, along, rng.range(-1.0f, 1.0f) * arc);
-				islands.push_back({ walk(on_arc, along + 0.25f * kTau, rng.range(-0.25f, 0.25f) * arc), island_radius(), rng.range(0.75f, 1.0f) });
+				islands.push_back({ walk(on_arc, along + 0.25f * kTau, rng.range(-0.25f, 0.25f) * arc), island_radius(), rng.range(0.92f, 1.0f) });
+			}
+		}
+		// Archipelagos: many small islands close together, near the coast.
+		const int groups = int(std::lround(rng.range(0.3f, 1.6f) * more * s.island_amount));
+		for (int k = 0; k < groups; ++k) {
+			const Vec3d centre = walk(c.at, rng.range(0.0f, kTau), c.radius * rng.range(1.1f, 1.5f));
+			const float spread = std::max(visible, max_island) * rng.range(4.0f, 7.0f);
+			const int n = rng.range_int(6, 16);
+			for (int i = 0; i < n; ++i) {
+				const float r = rng.uniform();
+				islands.push_back({ walk(centre, rng.range(0.0f, kTau), spread * std::sqrt(r)),
+						std::max(visible, max_island * rng.range(0.25f, 0.6f)), rng.range(0.9f, 1.0f) });
 			}
 		}
 	}
-	const int chains = rng.range_int(0, 2) + int(std::lround((richness(s.size_km) - 1.0f) * s.island_amount));
+	// Chains in the open ocean: larger islands in a slightly bending line, the oldest (smallest)
+	// at one end.
+	const int chains = rng.range_int(1, 3) + int(std::lround((richness(s.size_km) - 1.0f) * 1.3f * s.island_amount));
+	std::vector<Bump> far_out;
 	for (int k = 0; k < chains; ++k) {
 		Vec3d at = random_direction(rng);
 		float heading = rng.range(0.0f, kTau);
-		const int n = rng.range_int(3, 7);
+		const int n = rng.range_int(4, 10);
 		for (int i = 0; i < n; ++i) {
-			islands.push_back({ at, std::max(visible, max_island * rng.range(0.15f, 0.5f)), rng.range(0.8f, 1.0f) });
-			heading += rng.range(-0.3f, 0.3f);
-			at = walk(at, heading, std::max(visible, max_island) * 2.5f);
+			const float young = float(i + 1) / float(n);
+			far_out.push_back({ at, std::max(visible, max_island * rng.range(0.45f, 1.1f) * (0.55f + 0.45f * young)), rng.range(0.95f, 1.0f) });
+			heading += rng.range(-0.25f, 0.25f);
+			at = walk(at, heading, std::max(visible, max_island) * rng.range(2.6f, 3.6f));
 		}
 	}
+	open_ocean = far_out.size();
+	islands.insert(islands.end(), far_out.begin(), far_out.end());
 	return islands;
 }
 
@@ -281,15 +304,18 @@ void turn_to_open_sea(std::vector<Bump> &land) {
 
 // 3. The coastline: warped continents and islands plus fractal detail, cut at the sea level
 //    that leaves the wanted share of water.
-void make_shape(WorldMap &map, const SphereGrid &grid, Rng &rng) {
+// Returns the open-ocean islands, where they ended up: they are made mountainous (make_rugged).
+std::vector<Bump> make_shape(WorldMap &map, const SphereGrid &grid, Rng &rng) {
 	const WorldMapSettings &s = map.settings();
 	const int res = s.resolution;
 	std::vector<Continent> continents;
 	std::vector<Bump> land = grow_continents(s, rng, continents);
 	const std::size_t continent_bumps = land.size();
-	const std::vector<Bump> small_land = scatter_islands(s, rng, continents);
+	std::size_t open_ocean = 0;
+	const std::vector<Bump> small_land = scatter_islands(s, rng, continents, open_ocean);
 	land.insert(land.end(), small_land.begin(), small_land.end());
 	turn_to_open_sea(land);
+	const std::vector<Bump> far_out(land.end() - std::ptrdiff_t(open_ocean), land.end());
 	const auto split = land.begin() + std::ptrdiff_t(continent_bumps);
 	const std::vector<float> base = draw(std::vector<Bump>(land.begin(), split), grid);
 	const std::vector<float> islands = draw(std::vector<Bump>(split, land.end()), grid);
@@ -355,6 +381,7 @@ void make_shape(WorldMap &map, const SphereGrid &grid, Rng &rng) {
 		map.shape()[i] += gradient_fbm3(crag_seed, d.x * waves, d.y * waves, d.z * waves, 2) * 1.5f / float(res);
 	}
 	measure_coast(map.shape(), res);
+	return far_out;
 }
 
 // 4. Biomes by climate. Arctic at both poles (reaching further on high and inland ground), desert
@@ -410,7 +437,7 @@ void make_biomes(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 
 // 5. Ruggedness: patches of plains, clumps of hills and ranges of mountains. How common each
 //    is depends on the biome: the arctic is the most mountainous, the desert mostly dunes.
-void make_rugged(WorldMap &map, const SphereGrid &grid, const std::vector<float> &coast, Rng &rng) {
+void make_rugged(WorldMap &map, const SphereGrid &grid, const std::vector<float> &coast, Rng &rng, const std::vector<Bump> &open_ocean) {
 	const int res = map.resolution();
 	const std::uint32_t clump_seed = rng.next_u32();
 	const std::uint32_t range_seed = rng.next_u32();
@@ -454,6 +481,18 @@ void make_rugged(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 			map.rugged()[i] = arctic * a + desert * d + grass * std::max(0.0f, 1.0f - a - d);
 		}
 	});
+	// Islands far out in the ocean rise steeply from it: mountains in the middle (so cliffs at
+	// many of their shores, and now and then a volcano), whatever the ruggedness around.
+	if (!open_ocean.empty()) {
+		std::vector<Bump> cores = open_ocean;
+		for (Bump &b : cores) {
+			b.radius *= 0.9f;
+		}
+		const std::vector<float> high = draw(cores, grid);
+		for (std::size_t i = 0; i < high.size(); ++i) {
+			map.rugged()[i] = std::max(map.rugged()[i], 0.95f * smoothstep(0.15f, 0.7f, high[i]));
+		}
+	}
 }
 
 } // namespace
@@ -473,16 +512,17 @@ WorldMap generate_world_map(const WorldMapSettings &settings) {
 	const std::uint64_t shape_seed = rng.next();
 	const std::uint64_t biome_seed = rng.next();
 	const std::uint64_t rugged_seed = rng.next();
+	std::vector<Bump> open_ocean;
 	if (!map.settings().blank) {
 		Rng shape_rng(shape_seed);
-		make_shape(map, *grid, shape_rng);
+		open_ocean = make_shape(map, *grid, shape_rng);
 	}
 	const std::vector<float> coast = coast_distance(map.shape(), map.resolution());
 	Rng biome_rng(biome_seed);
 	make_biomes(map, *grid, coast, biome_rng);
 	if (!map.settings().blank) { // a blank canvas starts flat
 		Rng rugged_rng(rugged_seed);
-		make_rugged(map, *grid, coast, rugged_rng);
+		make_rugged(map, *grid, coast, rugged_rng, open_ocean);
 	}
 	commit_layers(map, ReliefNoise(map.settings()));
 	return map;

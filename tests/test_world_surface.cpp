@@ -96,10 +96,13 @@ TEST_CASE("world surface: the same for everyone, and lands where the map says") 
 		const float on_map = test_map().elevation_m(p.x * 0.001, p.z * 0.001);
 		CHECK(std::fabs(a.height - on_map) < 12.0f + 0.35f * std::max(on_map, a.height));
 	}
-	for (const Spot &p : sea) {
-		wrong += surface->sample(p.x, p.z).height >= -0.5f ? 1 : 0;
-	}
 	CHECK(wrong == 0);
+	// At sea only islets stand above the water (WorldSurface::islets): a few places, not many.
+	int islets = 0;
+	for (const Spot &p : sea) {
+		islets += surface->sample(p.x, p.z).height >= -0.5f ? 1 : 0;
+	}
+	CHECK(islets < int(sea.size()) / 10);
 	// Past the edge the same world comes round again, turned half way, and back once more.
 	const double side = surface->size();
 	for (const Spot &p : inland) {
@@ -153,9 +156,15 @@ TEST_CASE("world surface: coasts are gentle beaches or sheer cliffs, 100 m deep 
 	CHECK(beaches > 50);
 	CHECK(cliffs > 3);
 	CHECK(deepest < -35.0f);
-	for (const Spot &p : places(50, [](float s, float, float, float) { return s < -0.4f; })) {
-		CHECK(surface->sample(p.x, p.z).height == doctest::Approx(-100.0f).epsilon(0.08));
+	// Further out it is 100 m deep, apart from the banks and islets of the islet groups.
+	int level = 0;
+	const std::vector<Spot> far_out = places(100, [](float s, float, float, float) { return s < -0.4f; });
+	for (const Spot &p : far_out) {
+		const float h = surface->sample(p.x, p.z).height;
+		CHECK(h > -108.0f);
+		level += std::fabs(h + 100.0f) < 8.0f ? 1 : 0;
 	}
+	CHECK(level > int(far_out.size()) * 6 / 10);
 }
 
 TEST_CASE("world surface: arctic ground is the roughest, desert the smoothest but mostly dunes") {

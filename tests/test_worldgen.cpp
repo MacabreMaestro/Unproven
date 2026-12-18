@@ -5,6 +5,7 @@
 #include "core/worldgen/noise.h"
 #include "core/worldgen/relief.h"
 #include "core/worldgen/world_map.h"
+#include "core/worldgen/world_surface.h"
 
 #include <algorithm>
 #include <chrono>
@@ -316,4 +317,46 @@ TEST_CASE("world map: full-size generation is fast enough for the menu") {
 	}
 	const double frame = std::chrono::duration<double>(std::chrono::steady_clock::now() - paint_start).count() / 10.0;
 	MESSAGE("painting, per update: " << frame * 1000.0 << " ms");
+}
+
+TEST_CASE("islands: plenty on large worlds, chains and archipelagos") {
+	for (std::uint64_t seed : { 3ull, 11ull }) {
+		for (float size : { 1000.0f, 40000.0f }) {
+			WorldMapSettings s;
+			s.seed = seed;
+			s.size_km = size;
+			s.resolution = size > 2000.0f ? 2048 : 1024;
+			const MapStats stats = generate_world_map(s).stats();
+			// On the map alone; islets too small for its pixels come on top (WorldSurface).
+			CHECK(stats.islands >= (size > 2000.0f ? 50 : 15));
+		}
+	}
+}
+
+TEST_CASE("islets: small islands off the coasts, under the map's bound") {
+	WorldMapSettings s;
+	s.seed = 5;
+	s.size_km = 4000.0f;
+	s.resolution = 1024;
+	const WorldMap map = generate_world_map(s);
+	const WorldSurface surface(map);
+	int sea_on_map = 0;
+	int islet_land = 0;
+	const double half = surface.size() * 0.5;
+	for (double z = -half; z < half; z += 2000.0) {
+		for (double x = -half; x < half; x += 2000.0) {
+			double xk = x / 1000.0;
+			double zk = z / 1000.0;
+			if (map.elevation_m(xk, zk) >= -5.0f) {
+				continue;
+			}
+			++sea_on_map;
+			const float h = surface.sample(x, z).height;
+			CHECK(h <= surface.highest(x - 1000.0, z - 1000.0, 2000.0));
+			islet_land += h > 0.0f ? 1 : 0;
+		}
+	}
+	MESSAGE("islet land at ", islet_land, " of ", sea_on_map, " points where the map shows sea");
+	CHECK(islet_land > 0);
+	CHECK(islet_land < sea_on_map / 20);
 }
