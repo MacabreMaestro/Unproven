@@ -36,6 +36,21 @@ static func direction(up: Vector3, right: Vector3, time_of_day: float, year: flo
 		- east * (cos(tilt) * sin(hour))
 
 
+## Turn from the celestial sphere (StarCatalog.direction: +z the north celestial pole, +x right
+## ascension 0) to the sky at a place (+x right, +y up, +z down the map, as direction()). The sky
+## goes round once a day about the same pole as the sun, and the stars of midnight move on through
+## the year as the sun moves among them.
+static func sky_turn(up: Vector3, right: Vector3, time_of_day: float, year: float) -> Basis:
+	var down := right.cross(up)
+	var north := Vector3(Vector3.UP.dot(right), 0.0, Vector3.UP.dot(down))
+	north = north.normalized() if north.length_squared() > 1e-8 else Vector3.FORWARD
+	var east := north.cross(Vector3.UP)
+	var latitude := asin(clampf(up.y, -1.0, 1.0)) * MILDER
+	var sidereal := (time_of_day - 0.5) * TAU + year * TAU   # the sun's hour angle plus its right ascension
+	var on_sky := Basis(Vector3.UP * cos(latitude) - north * sin(latitude), east, Vector3.UP * sin(latitude) + north * cos(latitude))
+	return on_sky * Basis(Vector3(0.0, 0.0, 1.0), -sidereal)
+
+
 ## How far the moon is through its month, 0..1: 0 new, 0.5 full.
 static func moon_phase(day: int, time_of_day: float, days_per_month: int) -> float:
 	return fposmod((day - 1 + time_of_day) / maxf(days_per_month, 1.0), 1.0)

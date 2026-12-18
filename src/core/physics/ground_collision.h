@@ -40,8 +40,14 @@ public:
 	// Call once per step: drops tiles that haven't been required for a few seconds.
 	void advance(float dt);
 	std::size_t tile_count() const { return m_tiles.size(); }
+	// Whether a body is one of the ground's tiles.
+	static bool is_tile(std::uint64_t user_data) { return user_data == kTileTag; }
+	// Drops the tiles in the square, to be made again when needed: for a tile that turned out to
+	// disagree with the ground (see CharacterController::update).
+	void rebuild(double x, double z, double radius);
 
 private:
+	static constexpr std::uint64_t kTileTag = 0x47524f554e44ull; // "GROUND"
 	struct Tile {
 		JPH::BodyID body;
 		double last_required = 0.0;

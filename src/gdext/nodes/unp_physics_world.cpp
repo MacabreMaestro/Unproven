@@ -66,8 +66,10 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("apply_impulse", "body_id", "impulse"), &UnpPhysicsWorld::apply_impulse);
 	ClassDB::bind_method(D_METHOD("create_character", "feet_position", "radius", "height"), &UnpPhysicsWorld::create_character,
 			DEFVAL(0.35f), DEFVAL(1.8f));
-	ClassDB::bind_method(D_METHOD("set_character_input", "handle", "horizontal_velocity", "jump", "rise"), &UnpPhysicsWorld::set_character_input,
-			DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("set_character_input", "handle", "horizontal_velocity", "jump", "rise", "crouch", "dive"),
+			&UnpPhysicsWorld::set_character_input, DEFVAL(false), DEFVAL(false), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("is_character_crouched", "handle"), &UnpPhysicsWorld::is_character_crouched);
+	ClassDB::bind_method(D_METHOD("get_character_ground_repairs", "handle"), &UnpPhysicsWorld::get_character_ground_repairs);
 	ClassDB::bind_method(D_METHOD("get_character_position", "handle"), &UnpPhysicsWorld::get_character_position);
 	ClassDB::bind_method(D_METHOD("set_character_position", "handle", "feet_position"), &UnpPhysicsWorld::set_character_position);
 	ClassDB::bind_method(D_METHOD("get_character_velocity", "handle"), &UnpPhysicsWorld::get_character_velocity);
@@ -438,10 +440,23 @@ int64_t UnpPhysicsWorld::create_character(const Vector3 &feet_position, float ra
 	return (int64_t)m_characters.size() - 1;
 }
 
-void UnpPhysicsWorld::set_character_input(int64_t handle, const Vector3 &horizontal_velocity, bool jump, bool rise) {
+// `horizontal_velocity`: along the ground where the character is (x east, z south there).
+void UnpPhysicsWorld::set_character_input(int64_t handle, const Vector3 &horizontal_velocity, bool jump, bool rise, bool crouch, bool dive) {
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_MSG(c, "set_character_input: invalid character handle.");
-	c->set_input(to_jolt_vec3(horizontal_velocity), jump, rise);
+	c->set_input({ to_jolt_vec3(horizontal_velocity), jump, rise, crouch, dive });
+}
+
+bool UnpPhysicsWorld::is_character_crouched(int64_t handle) const {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_V_MSG(c, false, "is_character_crouched: invalid character handle.");
+	return c->is_crouched();
+}
+
+int64_t UnpPhysicsWorld::get_character_ground_repairs(int64_t handle) const {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_V_MSG(c, 0, "get_character_ground_repairs: invalid character handle.");
+	return c->ground_repairs();
 }
 
 Vector3 UnpPhysicsWorld::get_character_position(int64_t handle) const {

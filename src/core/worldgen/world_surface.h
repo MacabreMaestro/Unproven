@@ -10,6 +10,8 @@
 // the edges of the map the same world comes round again. Thread-safe once built.
 
 #include "core/common/ground_source.h"
+
+#include <cmath>
 #include "core/worldgen/relief.h"
 #include "core/worldgen/world_map.h"
 
@@ -35,6 +37,7 @@ public:
 	// its 2 m triangles, which makes rock faces more jagged than soil.
 	void lattice(std::int64_t x0, std::int64_t z0, std::int64_t step, int count_x, int count_z, SurfacePoint *out) const;
 	void heights(std::int64_t x0, std::int64_t z0, int count, float *out) const override;
+	bool sea_possible(double x, double z) const override { return has_sea(std::floor(x / 64.0) * 64.0, std::floor(z / 64.0) * 64.0, 64.0); }
 
 	// No ground in the square is higher than this. Cheap: from the map, without sampling.
 	float highest(double x0, double z0, double side) const { return look_up(m_highest, x0, z0, side); }

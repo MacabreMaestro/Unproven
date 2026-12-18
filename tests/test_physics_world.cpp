@@ -201,7 +201,7 @@ TEST_CASE("sea: timber floats, stone sinks, the player swims and walks out again
 	const JPH::BodyID stone = world.create_dynamic_box(JPH::RVec3(40, 1, 6), half, JPH::Quat::sIdentity(), { 2400.0f, 0.6f, 0.0f });
 	unp::physics::CharacterController player(world, JPH::RVec3(40, -3, -6));
 	for (int i = 0; i < 600; ++i) {
-		player.set_input(JPH::Vec3::sZero(), false);
+		player.set_input({ JPH::Vec3::sZero() });
 		player.update(1.0f / 60.0f);
 		world.step(1.0f / 60.0f);
 	}
@@ -210,7 +210,7 @@ TEST_CASE("sea: timber floats, stone sinks, the player swims and walks out again
 	CHECK(player.is_swimming());
 	CHECK(double(player.get_feet_position().GetY()) == doctest::Approx(-1.4).epsilon(0.1)); // head above water
 	for (int i = 0; i < 1200; ++i) {
-		player.set_input(JPH::Vec3(-5, 0, 0), false);
+		player.set_input({ JPH::Vec3(-5, 0, 0) });
 		player.update(1.0f / 60.0f);
 		world.step(1.0f / 60.0f);
 	}
@@ -253,7 +253,7 @@ TEST_CASE("character walks, lands, jumps and stays on the terrain") {
 
 	auto tick = [&](int frames, JPH::Vec3 input, bool jump) {
 		for (int i = 0; i < frames; ++i) {
-			player.set_input(input, jump && i == 0);
+			player.set_input({ input, jump && i == 0 });
 			player.update(1.0f / 60.0f);
 			world.step(1.0f / 60.0f);
 		}
@@ -273,4 +273,44 @@ TEST_CASE("character walks, lands, jumps and stays on the terrain") {
 
 	player.set_feet_position(JPH::RVec3(2.0f, ground->height(2, 2) + 0.05f, 2.0f));
 	CHECK(player.get_velocity().Length() == doctest::Approx(0.0f));
+}
+
+TEST_CASE("character crouches under a roof, dives in the sea, and its ground never needs repair") {
+	unp::physics::PhysicsWorld world;
+	const auto ground = make_ground(world);
+	unp::physics::CharacterController player(world, JPH::RVec3(0, ground->height(0, 0) + 0.1f, 0));
+	auto tick = [&](int frames, const unp::physics::CharacterInput &input) {
+		for (int i = 0; i < frames; ++i) {
+			player.set_input(input);
+			player.update(1.0f / 60.0f);
+			world.step(1.0f / 60.0f);
+		}
+	};
+	tick(30, {});
+	unp::physics::CharacterInput low;
+	low.crouch = true;
+	tick(10, low);
+	CHECK(player.is_crouched());
+	CHECK(player.height() == doctest::Approx(0.9f));
+	// A roof 1.3 m over the feet: crouched, it can't stand up; once out from under it, it can.
+	const double floor = ground->height(0, 0);
+	world.create_static_box(JPH::RVec3(0, floor + 1.3 + 0.1, 0), JPH::Vec3(1.5f, 0.1f, 1.5f));
+	tick(10, {});
+	CHECK(player.is_crouched());
+	tick(90, { JPH::Vec3(4, 0, 0) });
+	CHECK_FALSE(player.is_crouched());
+	CHECK(player.ground_repairs() == 0);
+
+	unp::physics::PhysicsWorld sea;
+	make_ground(sea, true); // 4 m deep at x = 40
+	unp::physics::CharacterController swimmer(sea, JPH::RVec3(40, -1.4, 0));
+	unp::physics::CharacterInput dive;
+	dive.dive = true;
+	for (int i = 0; i < 120; ++i) {
+		swimmer.set_input(dive);
+		swimmer.update(1.0f / 60.0f);
+		sea.step(1.0f / 60.0f);
+	}
+	CHECK(swimmer.is_swimming());
+	CHECK(double(swimmer.get_feet_position().GetY()) < -2.8); // well under; it floats back up when let go
 }

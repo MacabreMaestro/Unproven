@@ -55,6 +55,15 @@ Add a node to `scenes/world/world.tscn` with exported references to what it need
 ## Add a game setting
 Settings of one world (not of the player) go in `scenes/world/game_settings.gd`: add a row or a tab, keep the value in the system it belongs to, and save it there.
 
+## Show what something costs (F1 / F2)
+`PerfStats.begin()` / `PerfStats.end(&"Name", started)` around the work, `PerfStats.count(&"Name", &"what", n)` for numbers. The F2 panel lists any new name by itself; nothing is measured while it is closed.
+
+## Make something follow the quality setting
+Shaders read `world_quality` (0 low .. 3 ultra, from `world_common.gdshaderinc`) and leave out what is expensive on low; scripts read `Settings.QUALITY_TIERS.find(Settings.get_value("graphics", "quality"))` and listen to `Settings.changed`. Note what it leaves out in `docs/graphics_settings.md` and `QUALITY_INFO` in `settings_menu.gd`.
+
+## Show it in the collider view (F3)
+`ColliderView` (`scenes/world/collider_view.gd`) calls `set_collider_view(on)` on the systems that draw something with a collider, and hides its `decorations`. A new body type: give it a plain `collider.gdshader` material in its colour while it is on. Something purely visual: add it to `decorations`.
+
 ## Light a 3D scene
 Add a `Node3D` with `scripts/render/lighting_rig.gd`, pick a preset (MENU / LOADING / OUTDOOR), set the sun angle. Don't add your own WorldEnvironment or sun: the rig follows the quality setting and palette.
 

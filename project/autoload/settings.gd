@@ -134,6 +134,8 @@ func _apply_shadow_quality(level: int) -> void:
 ## Global (per-viewport / RenderingServer) quality knobs. Per-scene effects live in LightingRig.
 func _apply_render_quality(quality: String) -> void:
 	var tier := maxi(0, QUALITY_TIERS.find(quality))
+	# Shaders read it themselves (world_common.gdshaderinc: world_quality).
+	RenderingServer.global_shader_parameter_set(&"world_quality", float(tier))
 	var ssao_quality: Array[RenderingServer.EnvironmentSSAOQuality] = [
 		RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW,
 		RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH]

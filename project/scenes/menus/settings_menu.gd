@@ -20,10 +20,10 @@ const TAB_INFO := {
 }
 
 const QUALITY_INFO := {
-	"low": "Basic shadows, no ambient occlusion, reflections or fog effects. For older or integrated GPUs.",
-	"medium": "Soft shadows, ambient occlusion and glow. A balance for mid-range hardware.",
-	"high": "Adds screen-space reflections, bounce light (SSIL), volumetric fog and refraction.",
-	"ultra": "Everything on: Global illumination (SDFGI), long-range soft shadows, auto exposure and the best filtering. Recommended for modern GPUs.",
+	"low": "Fastest. No glow, ambient occlusion, reflections, fog effects or bounce light. No footprints, sand and snow grain, light on the sea floor, underwater light rays or Milky Way. A third of the rain, no blowing dust or sea spray. Coarse clouds. For older or integrated GPUs.",
+	"medium": "Ambient occlusion, glow, footprints, light rays underwater and on the sea floor (up to 80 m). Half the rain and dust. A balance for mid-range hardware.",
+	"high": "Adds screen-space reflections, bounce light (SSIL), volumetric fog, finer clouds, finer footprints and more particles.",
+	"ultra": "Everything on: Global illumination (SDFGI), the finest clouds, every particle, light on the sea floor up to 160 m and the best filtering. Recommended for modern GPUs.",
 }
 
 const PALETTE_INFO := {
@@ -34,9 +34,9 @@ const PALETTE_INFO := {
 
 const SHADOW_INFO := {
 	"off": "No shadows at all.",
-	"low": "Soft-edged shadows close to you: 60 m, plants up to 30 m.",
-	"high": "Sharp shadows up to 160 m, plants up to 70 m.",
-	"ultra": "The sharpest shadows, up to 280 m, with every plant in view casting one.",
+	"low": "Coarse shadows close to you: 60 m, plants up to 30 m, stones up to 60 m.",
+	"high": "Sharp, soft-edged shadows up to 160 m, plants up to 70 m, stones up to 140 m.",
+	"ultra": "The sharpest shadows, up to 280 m: plants up to 160 m, stones up to 280 m.",
 }
 
 @onready var _tabs: TabContainer = %Tabs

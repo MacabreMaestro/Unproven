@@ -9,10 +9,11 @@ float sea_depth(vec2 flat_at) {
 	return textureLod(depth_map, (flat_at - depth_place.xy) / depth_place.z + 0.5, 0.0).r * 64.0;
 }
 
-// How far the waves have grown over this depth.
+// How big the waves are over water this deep: none on the beach, about as high as the water is
+// deep close to the shore, twice that far out (wave_strength() in waves.h).
 float sea_strength(float depth) {
-	float grown = clamp((depth - 0.5) / 32.0, 0.0, 1.0);
-	return grown * (2.0 - grown) * (0.85 + 0.65 * world_state.y);
+	float shore = clamp((depth - 0.3) / 1.2, 0.0, 1.0);
+	return shore * (0.7 + 1.3 * smoothstep(6.0, 60.0, depth)) * (0.85 + 0.65 * world_state.y);
 }
 
 // Height of the waves before sea_strength(), about -1.5..1.5 m.

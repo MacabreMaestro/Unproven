@@ -6,21 +6,31 @@ extends Node3D
 ## plants bending in the wind. All of it goes by the weather there (Weather.look); clouds and
 ## distant rain are CloudLayer's, lightning is Lightning's.
 ##
-## Rain and dust come in two layers each: ordinary drops, and many more tiny faint ones close by
-## that look like the rain further away, so it seems to go on into the distance without drawing it.
+## Rain and dust come in two layers each: ordinary drops, and many more tiny faint ones that look
+## like the rain further away (each the smaller and slower the further it is from the camera), so
+## it seems to go on into the distance without drawing it. Dust and snow keep to the ground and are
+## blown over hills (a small picture of the ground around the camera, _update_ground_map). Zooming
+## draws the same particles further along the view (streak.gdshader), so a magnified view is just
+## as full and as calm as the normal one.
+##
+## Quality: the number of particles (QUALITY_SHARE), and no spray or dust on the lowest setting.
 
 const RAIN_SPEED := 9.0             # m/s, falling
 const RAIN_COLOR := Color(0.7, 0.76, 0.84, 0.3)
 const SAND_COLOR := Color(0.8, 0.68, 0.5, 0.75)
 const SNOW_COLOR := Color(0.95, 0.97, 1.0, 0.75)
 const DUST_COLOR := Color(0.62, 0.58, 0.5, 0.3)
-## name: amount, half size of the box, streak length, width, colour's alpha share, near fade, dots
+## name: amount, half size of the box, streak length, width, colour's alpha share, near fade, dots,
+## metres after which a particle seems twice as far away (0: never)
 const LAYERS := {
-	"rain": [5000, Vector3(14, 12, 14), 0.55, 0.012, 1.0, 0.6, false],
-	"rain_fine": [9000, Vector3(6, 6, 6), 0.2, 0.0035, 0.55, 0.3, false],
-	"dust": [2500, Vector3(18, 9, 18), 0.35, 0.07, 1.0, 0.6, true],
-	"dust_fine": [3500, Vector3(7, 9, 7), 0.12, 0.025, 0.8, 0.3, true],
+	"rain": [6000, Vector3(20, 14, 20), 0.55, 0.012, 1.0, 0.6, false, 0.0],
+	"rain_fine": [12000, Vector3(14, 10, 14), 0.22, 0.004, 0.6, 0.3, false, 7.0],
+	"dust": [3000, Vector3(26, 4, 26), 0.3, 0.06, 1.0, 0.6, true, 0.0],
+	"dust_fine": [5000, Vector3(16, 4, 16), 0.1, 0.022, 0.8, 0.3, true, 7.0],
 }
+const QUALITY_SHARE: Array[float] = [0.3, 0.55, 0.8, 1.0]   # of the particles, per Settings.QUALITY_TIERS
+const GROUND_SAMPLES := 32          # the ground picture for dust: samples across
+const GROUND_ROWS_EACH_FRAME := 8   # made a few rows at a time
 const SPRAY_AMOUNT := 400
 const SPRAY_REACH := 80.0           # m
 const BOLT_SECONDS := 0.28
@@ -44,6 +54,13 @@ var _frozen := false
 var _breeze := BREEZE             # follows the wind smoothly, for the plants
 var _gust_offset := Vector2.ZERO  # how far the gusts have rolled
 var _quality_scale := 1.0
+var _lowest := false
+# The ground picture for dust and snow (see _update_ground_map).
+var _ground_image := Image.create_empty(GROUND_SAMPLES, GROUND_SAMPLES, false, Image.FORMAT_RF)
+var _ground_texture: ImageTexture
+var _ground_row := -1               # row being made; -1: none
+var _ground_making := {}            # place, basis, span of the picture being made
+var _ground_live := {}              # and of the one in use
 
 
 func _ready() -> void:
@@ -57,7 +74,8 @@ func _ready() -> void:
 
 func _read_quality() -> void:
 	var tier := maxi(0, Settings.QUALITY_TIERS.find(str(Settings.get_value("graphics", "quality"))))
-	_quality_scale = [0.3, 0.55, 0.8, 1.0][tier]
+	_quality_scale = QUALITY_SHARE[tier]
+	_lowest = tier == 0
 
 
 func _build_layers() -> void:
@@ -67,11 +85,13 @@ func _build_layers() -> void:
 		process.shader = preload("res://assets/shaders/drifting_particles.gdshader")
 		process.set_shader_parameter(&"half_size", spec[1])
 		process.set_shader_parameter(&"length_", spec[2])
+		process.set_shader_parameter(&"far_after", spec[7])
 		var draw := ShaderMaterial.new()
 		draw.shader = preload("res://assets/shaders/streak.gdshader")
 		draw.set_shader_parameter(&"width", spec[3])
 		draw.set_shader_parameter(&"near_fade", spec[5])
 		draw.set_shader_parameter(&"round_", 1.0 if spec[6] else 0.0)
+		draw.set_shader_parameter(&"hugs_ground", 1.0 if spec[6] else 0.0)
 		var quad := QuadMesh.new()
 		quad.size = Vector2.ONE
 		quad.material = draw
@@ -86,6 +106,7 @@ func _build_layers() -> void:
 		particles.draw_pass_1 = quad
 		particles.collision_base_size = 0.05
 		var reach: Vector3 = spec[1] * 1.5
+		reach = Vector3.ONE * maxf(reach.x, reach.y) * 30.0   # drawn further away when zooming
 		particles.visibility_aabb = AABB(-reach, reach * 2.0)
 		particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		particles.amount_ratio = 0.0
@@ -126,6 +147,18 @@ func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return
+	var started := PerfStats.begin()
+	_drive_all(camera, delta)
+	PerfStats.end(&"Rain, dust and spray", started)
+	if PerfStats.enabled:
+		var drawn := 0.0
+		for layer: String in _layers:
+			var particles: GPUParticles3D = _layers[layer][0]
+			drawn += particles.amount * particles.amount_ratio if particles.emitting else 0.0
+		PerfStats.count(&"Rain, dust and spray", &"particles", drawn + (SPRAY_AMOUNT if _spray.emitting else 0))
+
+
+func _drive_all(camera: Camera3D, delta: float) -> void:
 	var look := weather.look
 	var place := physics_world.to_world(camera.global_position)
 	var wind := look.wind * UnpWeather.gust(place[0], place[2], weather.clock)
@@ -149,15 +182,18 @@ func _process(delta: float) -> void:
 	var speed := wind.length()
 	var loose := maxf(0.25, maxf(_ground_kind.g, _ground_kind.b))   # sand and snow blow most
 	var dust := smoothstep(6.0, 18.0, speed) * loose * _quality_scale
-	if not shown or view.altitude_above_ground > 40.0 or rain > 0.3:
+	if not shown or _lowest or view.altitude_above_ground > 40.0 or rain > 0.3:
 		dust = 0.0
 	var color := DUST_COLOR.lerp(SAND_COLOR, _ground_kind.g).lerp(SNOW_COLOR, _ground_kind.b)
-	var blow := upright * Vector3(wind.x, -0.6 - 0.8 * _ground_kind.b, wind.y)
+	# A little slower than the wind; in a light wind it hugs the ground, in a gale it is blown up.
+	var blow := upright * Vector3(wind.x * 0.8, -0.25 - 0.35 * _ground_kind.b, wind.y * 0.8)
+	if dust > 0.01:
+		_update_ground_map(camera.global_position, upright, zoom)
 	for layer: String in ["dust", "dust_fine"]:
-		_drive(layer, camera, upright, blow, dust, color, sky, zoom, 1.2 + speed * 0.08, lerpf(0.1, 0.6, smoothstep(8.0, 26.0, speed)))
+		_drive(layer, camera, upright, blow, dust, color, sky, zoom, 0.9 + speed * 0.06, lerpf(0.08, 0.6, smoothstep(10.0, 28.0, speed)))
 	_collider.visible = rain > 0.01 or dust > 0.01   # it costs a pass of its own
 
-	_spray.emitting = look.sea() > 0.35 and view.altitude < SPRAY_REACH and not view.underwater
+	_spray.emitting = look.sea() > 0.35 and view.altitude < SPRAY_REACH and not view.underwater and not _lowest
 	MaterialLibrary.spray().set_shader_parameter(&"wind", wind)
 
 	var raining := look.rain > 0.08
@@ -186,10 +222,7 @@ func _drive(layer: String, camera: Camera3D, upright: Basis, velocity: Vector3, 
 			particles.restart()
 	if not on:
 		return
-	var half: Vector3 = LAYERS[layer][1]
 	var centre := camera.global_position
-	if rise > 0.0:   # the box stands on the ground under the camera
-		centre -= upright.y * (minf(view.altitude_above_ground, 40.0) + 0.3 - half.y)
 	particles.global_position = camera.global_position
 	var process: ShaderMaterial = parts[1]
 	process.set_shader_parameter(&"centre", centre)
@@ -203,6 +236,55 @@ func _drive(layer: String, camera: Camera3D, upright: Basis, velocity: Vector3, 
 	var lit := Color(color.r * sky.x, color.g * sky.y, color.b * sky.z, color.a * LAYERS[layer][4])
 	draw.set_shader_parameter(&"tint", lit)
 	draw.set_shader_parameter(&"zoom", maxf(zoom, 1.0))
+	if rise > 0.0:
+		draw.set_shader_parameter(&"box_centre", centre)
+		draw.set_shader_parameter(&"box_basis", upright)
+		for material: ShaderMaterial in [process, draw]:
+			_give_ground(material, centre, upright)
+
+
+## The ground picture's place, as the shaders want it (particle_ground.gdshaderinc).
+func _give_ground(material: ShaderMaterial, centre: Vector3, upright: Basis) -> void:
+	if _ground_live.is_empty():
+		material.set_shader_parameter(&"ground_known", 0.0)
+		return
+	var offset: Vector3 = (_ground_live.place as Vector3) - centre
+	material.set_shader_parameter(&"ground_map", _ground_texture)
+	material.set_shader_parameter(&"ground_centre", Vector3(offset.dot(upright.x), offset.dot(upright.y), offset.dot(upright.z)))
+	material.set_shader_parameter(&"ground_span", _ground_live.span)
+	material.set_shader_parameter(&"ground_known", 1.0)
+
+
+## Keeps a small picture of the ground around the camera for dust and snow: how far below the
+## camera it is, in the camera's own up and across (so it has the bend of the world in it). It
+## covers what the dust is drawn over, zoomed in or not, and is made again a few rows a frame
+## when the camera has gone some way or zoomed.
+func _update_ground_map(camera_at: Vector3, upright: Basis, zoom: float) -> void:
+	var half: Vector3 = LAYERS["dust"][1]
+	var span := half.x * 3.0 * maxf(zoom, 1.0)
+	if _ground_row < 0:
+		var stale: bool = _ground_live.is_empty() or camera_at.distance_to(_ground_live.place) > _ground_live.span / 8.0 \
+				or absf(span / _ground_live.span - 1.0) > 0.25
+		if not stale:
+			return
+		_ground_making = {"place": camera_at, "basis": upright, "span": span}
+		_ground_row = 0
+	var place: Vector3 = _ground_making.place
+	var basis: Basis = _ground_making.basis
+	var step: float = _ground_making.span / GROUND_SAMPLES
+	for j in range(_ground_row, mini(_ground_row + GROUND_ROWS_EACH_FRAME, GROUND_SAMPLES)):
+		for i in GROUND_SAMPLES:
+			var at := place + basis * Vector3((i + 0.5) * step - _ground_making.span * 0.5, 0.0, (j + 0.5) * step - _ground_making.span * 0.5)
+			var above := minf(physics_world.get_height_above_ground(at), physics_world.to_world(at)[1])   # the sea counts as ground
+			_ground_image.set_pixel(i, j, Color(-above, 0.0, 0.0))
+	_ground_row += GROUND_ROWS_EACH_FRAME
+	if _ground_row >= GROUND_SAMPLES:
+		_ground_row = -1
+		if _ground_texture == null:
+			_ground_texture = ImageTexture.create_from_image(_ground_image)
+		else:
+			_ground_texture.update(_ground_image)
+		_ground_live = _ground_making
 
 
 ## Stops rain, dust and the gusts in mid-air (photo mode). The camera can still move through them.
@@ -213,6 +295,8 @@ func set_frozen(on: bool) -> void:
 
 ## The scene's origin moved (WorldView.origin_shifted): start everything again around the camera.
 func shift(_move: Transform3D) -> void:
+	_ground_live = {}
+	_ground_row = -1
 	for layer: String in _layers:
 		(_layers[layer][0] as GPUParticles3D).restart()
 	_spray.restart()

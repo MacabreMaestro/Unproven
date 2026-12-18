@@ -17,6 +17,9 @@ global uniform vec3 world_water_color;
 // stormy the sea is 0..1, how strongly the sun or moon casts shadows 0..1, how bright direct light
 // is next to the sky's 0..1 (LightingRig.direct_light: little by moonlight).
 global uniform vec4 world_state;
+// Settings.QUALITY_TIERS: 0 low .. 3 ultra. What each shader leaves out on the lower ones is
+// noted where it does.
+global uniform float world_quality;
 
 const float PLANET_RADIUS = 6366197.72;
 const float AIR_HEIGHT = 8000.0;         // the sky thins out over this many metres
@@ -89,22 +92,87 @@ vec3 sky_light(vec3 direction, vec3 horizon, vec3 zenith, vec3 sun, vec3 glow, o
 	return mix(color, horizon, murk * exp(-rise * mix(14.0, 0.7, murk)));
 }
 
-// Beams of sunlight in the water, fanning out from where the sun is.
+// What is seen with the camera inside the ground (photo mode): earth, a few metres in.
+const vec3 INSIDE_GROUND_COLOR = vec3(0.05, 0.04, 0.032);
+
+// Smooth noise 0..1 on a grid of `cells` (a whole number) across ORIGIN_STEP (4096 m), so it
+// repeats where the scene's moves do and never shows a seam.
+float wrapped_hash(ivec2 c) {
+	uint h = uint(c.x) * 1664525u ^ uint(c.y) * 1013904223u;
+	h ^= h >> 16u;
+	h *= 0x7feb352du;
+	h ^= h >> 15u;
+	h *= 0x846ca68bu;
+	h ^= h >> 16u;
+	return float(h) / 4294967295.0;
+}
+
+float wrapped_noise(vec2 at, float cells) {
+	vec2 p = at * (cells / 4096.0);
+	vec2 i = floor(p);
+	vec2 f = p - i;
+	f = f * f * (3.0 - 2.0 * f);
+	ivec2 c = ivec2(mod(i, cells));
+	ivec2 d = ivec2(mod(i + 1.0, cells));
+	return mix(mix(wrapped_hash(c), wrapped_hash(ivec2(d.x, c.y)), f.x),
+			mix(wrapped_hash(ivec2(c.x, d.y)), wrapped_hash(d), f.x), f.y);
+}
+
+// Speeds that bring a pattern back where it was after the sea's clock (3600 s) goes round:
+// a whole number of 4096 m.
+const float SEA_DRIFT = 4096.0 / 3600.0;   // m/s
+
+// Where the waves overhead gather the sunlight into the water: bright patches on the surface that
+// drift, merge and break up as the waves cross. Godrays are as bright as them (sun_shafts),
+// the light on the sea floor is it again, finer (terrain.gdshader: caustics). `at`: flat place
+// on the surface, as world_place.
+float sea_light_patches(vec2 at) {
+	float t = world_state.x;
+	float a = wrapped_noise(at + vec2(2.0, 1.0) * SEA_DRIFT * t, 1365.0);   // 3 m
+	float b = wrapped_noise(vec2(at.x * 0.8 - at.y * 0.6, at.x * 0.6 + at.y * 0.8) + vec2(-1.0, 2.0) * SEA_DRIFT * t, 745.0);   // 5.5 m
+	float c = wrapped_noise(at + vec2(0.0, -1.0) * SEA_DRIFT * t, 256.0);   // 16 m: clumps and clear stretches
+	return smoothstep(0.4, 0.75, a * 0.55 + b * 0.45 + (c - 0.5) * 0.5);
+}
+
+// The sun's direction under water: bent toward straight down by the surface.
+vec3 sun_in_water() {
+	return normalize(vec3(world_sun_direction.x * 0.7, max(world_sun_direction.y, 0.2), world_sun_direction.z * 0.7));
+}
+
+// Beams of sunlight in the water, fanning out from where the sun is. They all point at the sun,
+// so where they meet stays put whichever way you swim, as it does in real water; but each beam is
+// as bright as the patch of light the waves gather overhead where it comes down near you
+// (sea_light_patches), so they sway, brighten and die away as the waves go over, and swimming
+// across them slides them past.
 float sun_shafts(vec3 ray) {
-	vec3 sun = normalize(vec3(world_sun_direction.x * 0.7, max(world_sun_direction.y, 0.2), world_sun_direction.z * 0.7));   // bent by the surface
+	if (world_quality < 0.5) {   // low: no beams
+		return 0.0;
+	}
+	vec3 sun = sun_in_water();
 	vec3 side = normalize(cross(sun, vec3(0.31, 0.2, 0.93)));
+	vec3 other = cross(sun, side);
 	float toward = dot(ray, sun);
-	float around = atan(dot(ray, side), dot(ray, cross(sun, side)));
+	float around = atan(dot(ray, side), dot(ray, other));
+	vec2 way = vec2(cos(around), sin(around));
 	float t = world_state.x * 0.0017453293;   // one turn in an hour
-	float beams = sin(around * 7.0 + t * 90.0) + sin(around * 17.0 - t * 140.0) + sin(around * 31.0 + t * 190.0);
+	vec3 here = vec3(world_place.x, world_view.w, world_place.z);
+	float slide = dot(vec2(dot(here, side), dot(here, other)), way) * 0.6;   // swimming across them
+	float beams = sin(around * 7.0 + t * 90.0 + slide) + sin(around * 17.0 - t * 140.0 + slide * 1.7) + sin(around * 31.0 + t * 190.0 + slide * 2.9);
+	float deep = max(-world_view.w, 0.0);
+	vec2 comes_down = world_place.xz + sun.xz * (deep / sun.y) + vec2(dot(side, vec3(1.0, 0.0, 0.0)), dot(side, vec3(0.0, 0.0, 1.0))) * way.x * 5.0
+			+ vec2(dot(other, vec3(1.0, 0.0, 0.0)), dot(other, vec3(0.0, 0.0, 1.0))) * way.y * 5.0;
+	float gathered = sea_light_patches(comes_down);
 	float strength = smoothstep(-0.5, 1.0, toward) * (1.0 - smoothstep(0.97, 1.0, toward) * 0.5);
-	return smoothstep(0.2, 2.2, beams) * strength * exp(min(world_view.w, 0.0) * 0.045) * world_state.w * 1.6;
+	return smoothstep(0.2, 2.2, beams) * mix(0.1, 1.7, gathered) * strength * exp(min(world_view.w, 0.0) * 0.045) * world_state.w * 1.6;
 }
 
 // Colour and strength of the air between the camera and a position in the scene, for FOG.
 vec4 world_haze_at(vec3 position) {
 	vec3 to = position - world_view.xyz;
 	float far = length(to);
+	if (world_place.w > 0.5) {   // the camera is inside the ground (photo mode): earth all round
+		return vec4(INSIDE_GROUND_COLOR, 1.0 - exp(-far * 0.4));
+	}
 	if (world_haze.w > 0.5) {
 		vec3 ray = to / max(far, 0.001);
 		return vec4(world_water_color * (1.0 + sun_shafts(ray) * (1.0 - exp(-far * 0.06))), 1.0 - exp(-far * world_haze.x));
@@ -117,7 +185,11 @@ vec4 world_haze_at(vec3 position) {
 	vec3 direction = to / max(far, 0.001);
 	float toward_sun = max(dot(direction, world_sun_direction), 0.0);
 	vec3 color = mix(world_zenith_color, world_horizon_color, mix(0.45, 1.0, max(amount, 1.0 - world_haze.z)));
-	color += world_sun_glow * (0.35 * pow(toward_sun, 6.0) + 0.5 * pow(toward_sun, 40.0)) * amount;
+	// The air is lit: warmer and brighter toward the sun, cooler and bluer away from it, so hills
+	// one behind the other stand apart in layers of colour.
+	color *= mix(vec3(0.9, 0.96, 1.1), vec3(1.06, 1.02, 0.95), smoothstep(-0.4, 0.8, dot(direction, world_sun_direction))) * world_haze.z
+			+ (1.0 - world_haze.z);
+	color += world_sun_glow * (0.6 * pow(toward_sun, 3.0) + 0.35 * pow(toward_sun, 6.0) + 0.5 * pow(toward_sun, 40.0)) * amount;
 	return vec4(color * light_at(up_at(position)), amount);
 }
 

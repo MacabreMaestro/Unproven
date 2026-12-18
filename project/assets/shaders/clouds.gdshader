@@ -57,11 +57,14 @@ float low_cloud(vec2 flat_at, float level, float away, float share) {
 	if (level <= 0.0 || level >= 1.0) {
 		return 0.0;
 	}
-	float body = cloud_body(flat_at, share, log2(max(away * pixel_angle * broad_turns * 512.0, 1.0)));
+	vec2 body_depth = cloud_body_depth(flat_at, share, log2(max(away * pixel_angle * broad_turns * 512.0, 1.0)));
+	float body = body_depth.x;
 	if (body <= 0.0) {
 		return 0.0;
 	}
-	float height = mix(0.22, 1.0, body);
+	// Low at the edges, rising toward the middle: domes and heaps, tall only in the middle of a
+	// big cloud, not columns with steep sides.
+	float height = mix(0.18, 1.0, body_depth.y * body_depth.y);
 	float shape = body * smoothstep(0.0, 0.07, level) * (1.0 - smoothstep(height * 0.45, height, level));
 	if (shape > 0.0) {
 		float altitude = level * (CLOUD_TOP - CLOUD_BOTTOM);

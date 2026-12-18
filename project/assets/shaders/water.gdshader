@@ -43,7 +43,7 @@ void vertex() {
 		float up = sea_waves(flat_at);
 		float strength = sea_strength(floor_depth) * calm;
 		height = up * strength;
-		crest = up * smoothstep(0.3, 1.0, strength);
+		crest = up * smoothstep(0.6, 2.0, strength);   // whitecaps on big waves only, not on the swell by the shore
 	}
 	world_pos = bend(flat_at, height);
 	VERTEX = (world_pos - corner) / cell;
@@ -62,6 +62,12 @@ void fragment() {
 	vec3 facet = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 	facet = (INV_VIEW_MATRIX * vec4(facet, 0.0)).xyz;
 	facet = dot(facet, up) < 0.0 ? -facet : facet;
+	// Where a pixel covers more than a wave's slope can show (far off, at a flat angle, which a
+	// zoomed view reaches with near water), the slopes flicker from frame to frame and the sun
+	// catches them in flashes: there the surface is taken as level and rougher.
+	float pixel = length(fwidth(world_pos));
+	float blur = smoothstep(0.25, 1.5, pixel);
+	facet = normalize(mix(facet, up, blur));
 	vec3 world_normal = facet;
 	vec2 ripple = vec2(0.0);
 	if (away < RIPPLES_TO) {
@@ -74,7 +80,7 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(below ? -world_normal : world_normal, 0.0)).xyz);
 	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	ALBEDO = vec3(0.0);
-	ROUGHNESS = mix(0.08, 0.25, max(storm, far_share));
+	ROUGHNESS = mix(0.08, 0.25, max(max(storm, far_share), blur));
 	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.01, 1.0);
 	if (below) {
 		// Straight up you look out; at a flat angle the surface mirrors the deep.
@@ -103,7 +109,7 @@ void fragment() {
 		vec3 light = color * (1.0 - clear) * body + sky * fresnel + foam * vec3(0.8, 0.85, 0.87) * daylight * 1.2;
 		EMISSION = mix(light / max(cover, 0.01), sea_light(to_eye, up, flat_at), far_share);
 		ALPHA = mix(cover, 1.0, far_share);
-		SPECULAR = 0.5 * (1.0 - far_share) * (1.0 - foam);
+		SPECULAR = 0.5 * (1.0 - far_share) * (1.0 - foam) * (1.0 - blur);
 	}
 	FOG = world_haze_at(world_pos);
 }

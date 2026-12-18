@@ -22,7 +22,7 @@ void start() {
 	vec2 at = world_place.xz + (vec2(random(seed), random(seed + 1u)) * 2.0 - 1.0) * reach;
 	float depth = sea_depth(at);
 	float up = sea_waves(at);
-	float size = depth > 6.0 && up > 0.45 ? 0.6 + random(seed + 3u) : 0.0;
+	float size = depth > 1.5 && up > 0.45 ? 0.6 + random(seed + 3u) : 0.0;
 	TRANSFORM = mat4(1.0);
 	TRANSFORM[3].xyz = bend(at, up * sea_strength(depth) + 0.1);
 	VELOCITY = vec3(wind.x * 0.55, 1.6 + 1.6 * random(seed + 2u), wind.y * 0.55);

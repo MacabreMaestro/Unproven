@@ -22,6 +22,16 @@ struct CharacterSettings {
 	float jump_speed = 5.2f;       // m/s
 	float air_control = 0.25f;     // 0 = no steering in the air, 1 = full
 	float step_height = 0.45f;     // stairs / small ledges climbed automatically
+	float crouched_height = 0.9f;  // total while crouching
+};
+
+// What the player asks for this tick.
+struct CharacterInput {
+	JPH::Vec3 horizontal = JPH::Vec3::sZero(); // velocity along the ground: x and z where the character is
+	bool jump = false;   // one-shot, kept until the next update
+	bool rise = false;   // in the water: swim up
+	bool crouch = false; // lower and slower; stands up again only where there is room
+	bool dive = false;   // in the water: swim down (otherwise it floats at the surface)
 };
 
 class CharacterController {
@@ -31,9 +41,7 @@ public:
 	CharacterController(const CharacterController &) = delete;
 	CharacterController &operator=(const CharacterController &) = delete;
 
-	// Desired velocity along the ground (x and z at the character; y ignored), a one-shot jump request for the next update, and
-	// whether to swim upward while in the water.
-	void set_input(JPH::Vec3Arg horizontal_velocity, bool jump, bool rise = false);
+	void set_input(const CharacterInput &input);
 	void update(float dt);
 
 	JPH::RVec3 get_feet_position() const;
@@ -43,16 +51,26 @@ public:
 	void change_chart(const Chart &from, const Chart &to);
 	bool is_on_ground() const;
 	bool is_swimming() const { return m_swimming; }
+	bool is_crouched() const { return m_crouched; }
+	float height() const { return m_crouched ? m_settings.crouched_height : m_settings.height; }
+	// How often a ground tile under the character had to be made again (should stay 0).
+	int ground_repairs() const { return m_repairs; }
 	const CharacterSettings &settings() const { return m_settings; }
 
 private:
+	JPH::RefConst<JPH::Shape> make_shape(float height) const;
+	void crouch(bool wanted);
+	void check_ground(const Place &place);
+
 	PhysicsWorld &m_world;
 	CharacterSettings m_settings;
 	JPH::Ref<JPH::CharacterVirtual> m_character;
-	JPH::Vec3 m_desired = JPH::Vec3::sZero();
-	bool m_jump_requested = false;
-	bool m_rise = false;
+	JPH::RefConst<JPH::Shape> m_standing;
+	JPH::RefConst<JPH::Shape> m_crouching;
+	CharacterInput m_input;
 	bool m_swimming = false;
+	bool m_crouched = false;
+	int m_repairs = 0;
 };
 
 } // namespace unp::physics

@@ -7,8 +7,8 @@ signal state_changed(old_state: State, new_state: State)
 enum State { BOOT, MAIN_MENU, LOADING, IN_GAME, PAUSED }
 
 # Autoloads preload helpers instead of relying on class_name (robust before the editor's class cache exists).
-const _GameInfo := preload("res://scripts/core/game_info.gd")
 const _InputActions := preload("res://scripts/core/input_actions.gd")
+const _PerformanceOverlay := preload("res://scripts/ui/performance_overlay.gd")
 # These use class_name scripts themselves, so they are loaded on first use.
 const _SAVE_SYSTEM := "res://scripts/game/save_system.gd"
 const _WORLD_DRAFT := "res://scripts/game/world_draft.gd"
@@ -42,21 +42,26 @@ var _state_after_loading: State = State.IN_GAME
 var _session := {}
 var _fade: ColorRect
 var _fade_label: Label
-var _debug_label: Label
+var _performance: Control   # PerformanceOverlay: F1 numbers, F2 graphs
 var _transitioning: bool = false
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # keeps fades/overlay alive while the tree is paused
 	_build_overlay()
-	_debug_label.visible = bool(Settings.get_value("interface", "show_debug_overlay"))
+	_show_performance(bool(Settings.get_value("interface", "show_debug_overlay")), false)
 	Settings.changed.connect(_on_setting_changed)
 	_handle_screenshot_arg()
 
 
 func _on_setting_changed(section: String, key: String, value: Variant) -> void:
 	if section == "interface" and key == "show_debug_overlay":
-		_debug_label.visible = bool(value)
+		_show_performance(bool(value), false)
+
+
+## F1 (saved, "show_debug_overlay"): the numbers; F2: graphs and breakdown as well.
+func _show_performance(numbers: bool, graphs: bool) -> void:
+	_performance.set(&"level", 2 if graphs else (1 if numbers else 0))
 
 
 # --------------------------------------------------------------- state
@@ -215,8 +220,11 @@ func toggle_pause() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _transitioning:
 		return
-	if _InputActions.triggered(event, &"toggle_debug_overlay"):
-		Settings.set_value("interface", "show_debug_overlay", not _debug_label.visible)
+	if _InputActions.triggered(event, &"toggle_performance"):
+		Settings.set_value("interface", "show_debug_overlay", int(_performance.get(&"level")) == 0)
+		get_viewport().set_input_as_handled()
+	elif _InputActions.triggered(event, &"toggle_performance_graphs"):
+		_show_performance(bool(Settings.get_value("interface", "show_debug_overlay")), int(_performance.get(&"level")) != 2)
 		get_viewport().set_input_as_handled()
 	elif state in [State.IN_GAME, State.PAUSED] and (_InputActions.triggered(event, &"pause") or _InputActions.is_escape(event)):
 		toggle_pause()
@@ -245,20 +253,8 @@ func _build_overlay() -> void:
 	_fade_label.visible = false
 	_fade.add_child(_fade_label)
 
-	_debug_label = Label.new()
-	_debug_label.name = "DebugOverlay"
-	_debug_label.position = Vector2(12, 8)
-	_debug_label.add_theme_font_size_override(&"font_size", 14)
-	_debug_label.add_theme_color_override(&"font_outline_color", Color.BLACK)
-	_debug_label.add_theme_constant_override(&"outline_size", 4)
-	_debug_label.visible = false
-	layer.add_child(_debug_label)
-
-
-func _process(_delta: float) -> void:
-	if _debug_label.visible:
-		_debug_label.text = "FPS %d  |  state %s  |  %s" % [
-			Engine.get_frames_per_second(), State.keys()[state], _GameInfo.version_string()]
+	_performance = _PerformanceOverlay.new()
+	layer.add_child(_performance)
 
 
 # --------------------------------------------------------------- dev tools

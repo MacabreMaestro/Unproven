@@ -20,8 +20,10 @@ const GROUPS := {
 		&"quick_save": ["Quick save", "key:F5"],
 		&"photo_mode": ["Photo mode", "key:P"],
 		&"game_settings": ["Game settings", "key:N"],
-		&"toggle_controls_hint": ["Toggle controls overlay", "key:F1"],
-		&"toggle_debug_overlay": ["Toggle debug overlay", "key:F3"],
+		&"toggle_performance": ["Performance numbers", "key:F1"],
+		&"toggle_performance_graphs": ["Performance graphs and breakdown", "key:F2"],
+		&"toggle_collider_view": ["Collider view (physics shapes only)", "key:F3"],
+		&"toggle_controls_hint": ["Toggle controls overlay", "key:F4"],
 	}},
 	"editing": {"title": "Undo and redo", "note": "Available while building and in the map editor.", "actions": {
 		&"undo": ["Undo", "ctrl+key:Z"],
@@ -34,9 +36,11 @@ const GROUPS := {
 		&"move_right": ["Right", "key:D"],
 		&"jump": ["Jump / swim up", "key:Space"],
 		&"sprint": ["Sprint", "key:Shift"],
+		&"crouch": ["Crouch / swim down (look down)", "key:Ctrl"],
 	}},
 	"camera": {"title": "Camera", "note": "In build mode the right mouse button removes blocks. Use the second binding to zoom.", "actions": {
 		&"zoom": ["Zoom (hold)", "mouse:2", "key:Z"],
+		&"camera_view": ["First / third person", "key:V"],
 	}},
 	"building": {"title": "Building", "actions": {
 		&"build_toggle_mode": ["Toggle build mode", "key:B"],

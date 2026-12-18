@@ -5,13 +5,23 @@ extends Node3D
 ## physics ticks so it stays smooth at any frame rate. Reads mouse/FOV options from Settings live.
 ##
 ## Multiplayer: the body is driven only by what _physics_process hands to set_character_input()
-## (a velocity and two buttons), which is all a client would have to send.
+## (a velocity and four buttons), which is all a client would have to send.
+##
+## First or third person ("camera_view"): in third person the camera hangs behind and above,
+## doesn't bob with the steps and follows jumps and falls a little late, so they look smooth.
 
 const EYE_HEIGHT := 1.62
 const HEIGHT := 1.8
+const CROUCHED_HEIGHT := 0.9      # the same as CharacterSettings::crouched_height
+const CROUCHED_EYE := 0.74
+const CROUCHED_SPEED := 0.7       # share of the speed left while crouching
+const DIVE_PITCH := -0.25         # radians: crouching and looking further down than this swims down
 const RADIUS := 0.35
 const WALK_SPEED := 4.5
 const SPRINT_SPEED := 7.5
+const THIRD_PERSON_DISTANCE := 3.6
+const THIRD_PERSON_RISE := 0.45   # above the eyes
+const THIRD_PERSON_LAG := 6.0     # 1/s: how quickly the camera catches up with jumps and falls
 const ZOOM_FOV := 20.0
 const WIND_EFFECT := 0.022        # share of the speed lost or won per m/s of wind from ahead or behind
 const MOST_SLOWED := 0.5
@@ -28,10 +38,12 @@ var pitch := 0.0   # radians, clamped to ±89°
 var active := true
 ## True while build mode is on: a zoom binding that also removes blocks doesn't zoom then.
 var building := false
+var third_person := false
 
 @onready var camera: Camera3D = $Camera
 
 var _handle := -1
+var _ground_repairs := 0
 var _prev_feet := Vector3.ZERO
 var _curr_feet := Vector3.ZERO
 var _sensitivity := 1.0
@@ -40,6 +52,9 @@ var _fov := 75.0
 var _zoom := CameraZoom.new(75.0, ZOOM_FOV)
 var _bob_time := 0.0
 var _body: MeshInstance3D
+var _eye := EYE_HEIGHT            # eases between standing and crouching
+var _camera_rise := 0.0           # third person: how far the camera lags behind the feet, up or down
+var _last_feet := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -90,6 +105,11 @@ func is_on_ground() -> bool:
 
 func is_swimming() -> bool:
 	return _handle >= 0 and physics_world.is_character_swimming(_handle)
+
+
+## The character in the physics world (UnpPhysicsWorld), -1 before it is first put down.
+func character_handle() -> int:
+	return _handle
 
 
 func velocity() -> Vector3:
@@ -152,17 +172,24 @@ func _physics_process(delta: float) -> void:
 	# The world steps after us (higher priority), so this reads the result of the last step.
 	_prev_feet = _curr_feet
 	_curr_feet = physics_world.get_character_position(_handle)
+	var repairs := physics_world.get_character_ground_repairs(_handle)
+	if repairs != _ground_repairs:   # should never happen: say so, it was put right
+		push_warning("The ground under the character didn't match the world and was rebuilt (%d times so far)." % repairs)
+		_ground_repairs = repairs
 
 	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back") if active else Vector2.ZERO
 	var speed := SPRINT_SPEED if Input.is_action_pressed(&"sprint") else WALK_SPEED
 	var upright := physics_world.get_upright(_curr_feet)
 	var way := Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)
+	var crouch := active and Input.is_action_pressed(&"crouch")
+	if is_crouched():
+		speed *= CROUCHED_SPEED
 	if not is_swimming():   # wind holds them back or helps, but never moves them by itself
 		speed *= 1.0 + clampf(wind.dot(Vector2(way.x, way.z).normalized()) * WIND_EFFECT, -MOST_SLOWED, MOST_PUSHED)
-	var desired := upright * way * speed
 	var jump := active and Input.is_action_just_pressed(&"jump")
 	var rise := active and Input.is_action_pressed(&"jump")
-	physics_world.set_character_input(_handle, desired, jump, rise)
+	# Along the ground where they stand: the physics turns it to the way up there itself.
+	physics_world.set_character_input(_handle, way * speed, jump, rise, crouch, crouch and pitch < DIVE_PITCH)
 
 	var horizontal_speed := velocity().slide(upright.y).length()
 	if is_on_ground() and horizontal_speed > 0.5:
@@ -174,8 +201,46 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	if _handle < 0:
 		return
+	if active and Game.state == Game.State.IN_GAME and Input.is_action_just_pressed(&"camera_view"):
+		set_third_person(not third_person)
 	_zoom.update(camera, active and Game.state == Game.State.IN_GAME and _zoom_held(), delta)
-	_place_camera(_prev_feet.lerp(_curr_feet, Engine.get_physics_interpolation_fraction()))
+	var crouched := is_crouched()
+	_eye = move_toward(_eye, CROUCHED_EYE if crouched else EYE_HEIGHT, delta * 4.0)
+	_body.scale.y = _eye / EYE_HEIGHT
+	_body.position.y = HEIGHT * 0.5 * _body.scale.y
+	var feet := _prev_feet.lerp(_curr_feet, Engine.get_physics_interpolation_fraction())
+	# Third person: the camera keeps some of its height when the feet go up or down quickly.
+	var up := physics_world.get_upright(feet).y
+	_camera_rise -= (feet - _last_feet).dot(up) if _last_feet.distance_to(feet) < 5.0 else 0.0
+	_camera_rise = clampf(_camera_rise * exp(-delta * THIRD_PERSON_LAG), -0.8, 0.8)
+	_last_feet = feet
+	_place_camera(feet)
+
+
+func is_crouched() -> bool:
+	return _handle >= 0 and physics_world.is_character_crouched(_handle)
+
+
+## Where the character's eyes are: what it aims from, in first and third person.
+func eye_position() -> Vector3:
+	return global_transform * Vector3(0.0, _eye, 0.0)
+
+
+func set_third_person(on: bool) -> void:
+	third_person = on
+	_camera_rise = 0.0
+	show_body(on)
+
+
+## The collider view (F3): the body is drawn as its collision cylinder in a flat colour.
+func set_collider_view(on: bool) -> void:
+	if on:
+		var flat := ShaderMaterial.new()
+		flat.shader = preload("res://assets/shaders/collider.gdshader")
+		flat.set_shader_parameter(&"color", Color(0.95, 0.55, 0.2))
+		_body.material_override = flat
+	else:
+		_body.material_override = MaterialLibrary.get_material(&"player")
 
 
 ## In build mode, the button that removes blocks doesn't zoom as well.
@@ -185,6 +250,21 @@ func _zoom_held() -> bool:
 
 func _place_camera(feet: Vector3) -> void:
 	global_transform = Transform3D(physics_world.get_upright(feet), feet)
-	var bob := sin(_bob_time) * 0.035
-	camera.position = Vector3(0.0, EYE_HEIGHT + bob, 0.0)
 	camera.rotation = Vector3(pitch, yaw, 0.0)
+	if not third_person:
+		camera.position = Vector3(0.0, _eye + sin(_bob_time) * 0.035, 0.0)
+		return
+	# Behind and above the head, pulled in where the ground or a block is in the way.
+	var eye := Vector3(0.0, _eye + THIRD_PERSON_RISE + _camera_rise, 0.0)
+	var back := camera.basis.z * THIRD_PERSON_DISTANCE
+	var from := global_transform * eye
+	var to := global_transform * (eye + back)
+	var hit := physics_world.raycast(from, to, -1)
+	var reach := 1.0
+	if hit.get("hit", false):
+		reach = clampf((from.distance_to(hit.position) - 0.3) / THIRD_PERSON_DISTANCE, 0.1, 1.0)
+	var at := global_transform * (eye + back * reach)
+	var above := physics_world.get_height_above_ground(at)
+	if above < 0.3:   # never under the ground
+		at += global_transform.basis.y * (0.3 - above)
+	camera.global_position = at

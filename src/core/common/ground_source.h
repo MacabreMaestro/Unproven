@@ -15,6 +15,9 @@ public:
 	virtual void heights(std::int64_t x0, std::int64_t z0, int count, float *out) const = 0;
 	// Height anywhere, on the triangles between whole metres.
 	float height(double x, double z) const;
+	// False where there is certainly no sea, even below sea level (nothing is drawn there, so
+	// nothing should swim there either).
+	virtual bool sea_possible(double x, double z) const { return true; }
 };
 
 } // namespace unp

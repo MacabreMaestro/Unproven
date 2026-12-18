@@ -32,6 +32,8 @@ In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to la
 | Keys (defaults) | |
 |---|---|
 | **WASD** / **Space** / **Shift** | move / jump, swim up / sprint |
+| **Ctrl** | crouch (lower, a little slower); in water, hold it and look down to dive (you float at the surface otherwise) |
+| **V** | first or third person (the third-person camera follows smoothly and doesn't bob) |
 | **Mouse** | look (sensitivity, invert Y and FOV in Settings → Gameplay) |
 | **Z**, or **RMB** while build mode is off | zoom (hold) |
 | **LMB** / **RMB** | place / remove the block you aim at, hold to repeat (blocks snap flush to the face you look at, or to a 1 m ground grid) |
@@ -44,11 +46,16 @@ In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to la
 | **F5** | quick save |
 | **Esc** | pause (also goes back everywhere); a key of your own can be added |
 | **Tab / Shift+Tab**, **Enter** | move through / activate any UI; the mouse works everywhere too |
-| **F1** / **F3** | show / hide the controls help / FPS and debug overlay |
+| **F1** | performance: frame rate and frame time at the top of the screen |
+| **F2** | performance graphs: frame time, FPS, memory, draw calls over time and what each part of the game costs |
+| **F3** | collider view: only what the physics sees (ground, blocks, the character as a cylinder) in plain colours; no plants, sea, clouds, particles or effects. Also a quick way to a higher frame rate |
+| **F4** | show / hide the controls help |
 
 Everything except Esc and the menu keys can be changed in Settings → Controls, up to three bindings each, modifiers included.
 
-**How far you see** (Settings → Graphics): *View distance* (10 to 500 km, 120 by default) is for ground and sea as real shapes; past it the planet is a picture on a sphere. *Ground detail* sets how many triangles ground and sea are made of (what you stand on never changes). *Object distance* (100 to 2,000 m, 250 by default) is for grass, stones and other small things, and for waves. *Shadows* (Off, Low, High, Ultra) sets how far they reach. Every world curves exactly like the Earth, whatever its size, so things sink behind the horizon and mountains stay in sight for as long as they stand above it. Zooming in shows everything in more detail; if that takes a moment, the view blinks black instead of showing things pop in. From space a small world is stretched to fit the planet once.
+**How far you see** (Settings → Graphics): *View distance* (10 to 500 km, 120 by default) is for ground and sea as real shapes; past it the planet is a picture on a sphere. *Ground detail* sets how many triangles ground and sea are made of (what you stand on never changes). *Object distance* (100 to 2,000 m, 250 by default) is for grass, stones and other small things, and for waves. *Shadows* (Off, Low, High, Ultra) sets how far they reach. What each *Graphics quality* and *Shadows* level leaves out is in [docs/graphics_settings.md](docs/graphics_settings.md). Every world curves exactly like the Earth, whatever its size, so things sink behind the horizon and mountains stay in sight for as long as they stand above it. Zooming in shows everything in more detail; if that takes a moment, the view blinks black instead of showing things pop in. From space a small world is stretched to fit the planet once.
+
+The night sky is the same on every world: the real stars seen from the Earth, with their colours and brightness, turning once a day. Stare at it for a while.
 
 **Photo mode** leaves your character where it stands. Its panel changes the time of day, weather, filter, brightness and field of view, or hides the character. It only applies while photo mode is on, and is remembered until you close the game. Pictures go to `user://pictures/`; their size is Settings → Graphics → Photo resolution.
 
@@ -68,6 +75,7 @@ After `--`: `--screenshot=C:/temp/shot.png` saves the screen after a few seconds
 ## Docs
 * `docs/SETUP_GUIDE.md`: full toolchain setup and troubleshooting
 * `docs/architecture.md`: layering rules, what exists, roadmap
+* `docs/graphics_settings.md`: what each quality and shadow level leaves out, with measured frame times
 * `docs/EXTENDING.md`: recipes (new C++ node, singleton, scene, input action, setting, rename, version bump)
 * `docs/decisions/`: decision records
 

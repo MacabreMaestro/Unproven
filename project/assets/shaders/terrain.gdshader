@@ -22,11 +22,16 @@ uniform vec3 desert_rock_color : source_color = vec3(0.55, 0.36, 0.24);
 // Footprints and scrapes near the player (Tracks): depth 0..1 in a picture that wraps around
 // every `track_size` metres, kept around `track_centre` (flat place, wrapped every 4096 m).
 uniform sampler2D track_map : filter_linear, repeat_enable;
-uniform float track_size = 32.0;
+uniform float track_size = 64.0;
 uniform vec2 track_centre = vec2(1e9);
-const float TRACK_DEPTH = 0.05;       // metres a full print goes down
+const float TRACK_DEPTH = 0.1;        // metres a full print goes down
+const float TRACK_RIM = 0.3;          // how high the rim of pushed-aside sand or snow stands, as a share
+// Height of the surface from the track map (red: down in a print, green: up on its rim).
+#define TRACK_HEIGHT(t) (dot(t, vec2(-1.0, TRACK_RIM)))
 uniform sampler2D detail_noise : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float wetness : hint_range(0.0, 1.0) = 0.0;   // darker and glossier while it rains
+// Low quality (world_quality 0): no light on the sea floor, no prints, no grain in sand and snow.
+// Above that the light on the sea floor reaches further each step.
 
 varying vec3 world_pos;     // bent around the planet
 varying vec2 flat_at;       // the same place on the flat plane
@@ -85,22 +90,45 @@ float face_relief(vec2 at, float pixel) {
 	return smoothstep(0.3, 0.48, grooves) * 5.0 + smoothstep(0.38, 0.56, ribs) * 1.6 + rough * 1.2;
 }
 
-float caustic_net(vec2 p, float t) {
-	vec2 q = p + vec2(sin(p.y + t * 0.9), sin(p.x - t * 0.8));
-	q += 0.6 * vec2(sin(q.y * 2.0 - t * 1.1), sin(q.x * 2.0 + t * 1.3));
-	return pow(1.0 - abs(sin(q.x) * cos(q.y)), 6.0);
+// A net of bright lines where the cells of moving points meet (F2 - F1 of a Worley pattern):
+// `cells` across 4096 m (a whole number, so it repeats where the scene's moves do).
+float caustic_cells(vec2 at, float cells, float t) {
+	vec2 p = at * (cells / 4096.0);
+	vec2 i = floor(p);
+	vec2 f = p - i;
+	float first = 9.0;
+	float second = 9.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 o = vec2(float(x), float(y));
+			ivec2 c = ivec2(mod(i + o, cells));
+			float h = wrapped_hash(c);
+			float g = wrapped_hash(c + ivec2(7, 13));
+			vec2 point = o + 0.5 + 0.4 * vec2(sin(t * (0.6 + 0.5 * h) + h * 40.0), cos(t * (0.5 + 0.5 * g) + g * 40.0));
+			float d = length(point - f);
+			second = d < first ? first : min(second, d);
+			first = min(first, d);
+		}
+	}
+	return 1.0 - smoothstep(0.0, 0.13, second - first);
 }
 
-// Light that the waves gather on the sea floor: two nets of different size and direction where
-// both are bright, in patches that drift; so it never shows the same pattern twice. Everything
-// repeats after ORIGIN_STEP (4096 m), like the scene's moves.
-float caustics(vec2 at) {
+// Light that the waves gather on the sea floor: a net of bright lines, bent about so no two
+// cells are alike, finer lines over coarser ones, and gathered where the waves overhead gather
+// the light (sea_light_patches, the same patches godrays come from): it merges into bright
+// clumps, breaks into clear stretches and drifts, and never shows the same pattern twice.
+float caustics(vec2 at, float below) {
 	float t = world_state.x;
-	vec2 p = at * (6.2831853 * 420.0 / 4096.0);
-	vec2 r = vec2(at.x * 0.8 - at.y * 0.6, at.x * 0.6 + at.y * 0.8) * (6.2831853 * 290.0 / 4096.0);
-	float nets = sqrt(caustic_net(p, t) * caustic_net(r + 3.1, t * 1.27));
-	float patches = smoothstep(0.3, 0.7, textureLod(detail_noise, at / 32.0 + vec2(t * 0.0021, t * 0.0013), 2.0).r);
-	return (nets * 1.5 - 0.12) * mix(0.25, 1.0, patches);
+	vec2 bent = at + (vec2(wrapped_noise(at, 512.0), wrapped_noise(at + 97.0, 512.0)) - 0.5) * 5.0;   // 8 m swirls
+	float coarse = caustic_cells(bent, 1600.0, t * 0.8);    // 2.6 m
+	float fine = caustic_cells(bent * 1.0 + 31.0, 3413.0, t * 1.1);   // 1.2 m
+	float vary = wrapped_noise(bent, 1024.0);   // 4 m: lines bright in some stretches, faint in others
+	float net = max(coarse * (0.35 + vary), fine * 0.6 * (1.15 - vary));
+	vec3 sun = sun_in_water();
+	vec2 above = at + vec2(sun.x, sun.z) * (below / max(sun.y, 0.2));   // where its light came in
+	float gathered = sea_light_patches(above);
+	float clumps = smoothstep(0.3, 0.72, wrapped_noise(above + vec2(1.0, -1.0) * SEA_DRIFT * t, 160.0));   // 25 m
+	return net * mix(0.15, 1.9, gathered) * mix(0.1, 1.0, clumps) - 0.05;
 }
 
 void fragment() {
@@ -185,37 +213,52 @@ void fragment() {
 	color = mix(color, snow_color, snow);
 
 	// Light that the waves gather on the sea floor.
-	if (real_height < -0.3 && away < 120.0) {
-		color *= 1.0 + caustics(flat_at) * smoothstep(-0.3, -2.0, real_height) * (1.0 - smoothstep(8.0, 30.0, -real_height))
-				* (1.0 - smoothstep(60.0, 120.0, away)) * world_state.w * up;
+	float caustics_reach = world_quality < 0.5 ? 0.0 : 40.0 + 40.0 * world_quality;
+	if (real_height < -0.3 && away < caustics_reach) {
+		color *= 1.0 + caustics(flat_at, -real_height) * smoothstep(-0.3, -2.0, real_height) * (1.0 - smoothstep(8.0, 30.0, -real_height))
+				* (1.0 - smoothstep(caustics_reach * 0.5, caustics_reach, away)) * world_state.w * up;
 	}
 
-	// Prints in sand and snow: lit like dents, with the shadow of their sunward edge in them.
-	vec2 from_centre = mod(flat_at - track_centre + 2048.0, 4096.0) - 2048.0;
+	// Sand and snow up close: a fine grain, and prints lit like dents with a pushed-up rim, the
+	// shadow of their sunward edge in them, and a touch of parallax so they look as deep as they are.
 	float loose = max(max(desert, arctic), snow) * (1.0 - rock) * smoothstep(0.85, 0.95, up);
-	if (loose > 0.05 && max(abs(from_centre.x), abs(from_centre.y)) < track_size * 0.45 && away < 40.0) {
+	bool close_detail = world_quality > 0.5;
+	if (close_detail && loose > 0.05 && away < 30.0) {
+		float grain = mix(noise_at(flat_at, along_x, along_y, 1.0 / 24.0), noise_at(flat_at.yx, along_x.yx, along_y.yx, 1.0 / 7.0), 0.5) - 0.5;   // 5 and 1.4 cm
+		color *= 1.0 + grain * 0.2 * loose * (1.0 - smoothstep(12.0, 30.0, away));
+	}
+	vec2 from_centre = mod(flat_at - track_centre + 2048.0, 4096.0) - 2048.0;
+	float track_reach = track_size * 0.46;
+	if (close_detail && loose > 0.05 && max(abs(from_centre.x), abs(from_centre.y)) < track_reach && away < track_reach * 1.4) {
+		vec3 east = normalize(cross(upright, vec3(0.0, 0.0, 1.0)));
+		vec3 south = cross(east, upright);
+		float fade = (1.0 - smoothstep(track_reach * 0.8, track_reach, max(abs(from_centre.x), abs(from_centre.y)))) * loose;
 		vec2 uv = flat_at / track_size;
-		float texel = 1.0 / float(textureSize(track_map, 0).x);
-		float edge = 1.0 - smoothstep(track_size * 0.35, track_size * 0.45, max(abs(from_centre.x), abs(from_centre.y)));
-		float depth = min(textureLod(track_map, uv, 0.0).r, 1.0) * edge * loose;
-		if (depth > 0.003) {
+		vec2 here = textureLod(track_map, uv, 0.0).rg;
+		if (here.r + here.g > 0.004) {
+			// Parallax: the floor of a print shows a little further from the eye than its rim.
+			vec3 eye = normalize(world_view.xyz - world_pos);
+			vec2 eye_flat = vec2(dot(eye, east), dot(eye, south));
+			uv -= eye_flat / max(dot(eye, upright), 0.25) * TRACK_DEPTH * here.r * fade / track_size;
+			here = textureLod(track_map, uv, 0.0).rg;
+			float texel = 1.0 / float(textureSize(track_map, 0).x);
 			float metres = track_size * texel;
-			vec2 slope = vec2(min(textureLod(track_map, uv + vec2(texel, 0.0), 0.0).r, 1.0) - min(textureLod(track_map, uv - vec2(texel, 0.0), 0.0).r, 1.0),
-					min(textureLod(track_map, uv + vec2(0.0, texel), 0.0).r, 1.0) - min(textureLod(track_map, uv - vec2(0.0, texel), 0.0).r, 1.0)) * edge * loose;
-			slope *= TRACK_DEPTH / (2.0 * metres);
-			vec3 east = normalize(cross(upright, vec3(0.0, 0.0, 1.0)));
-			vec3 south = cross(east, upright);
-			vec3 dented = normalize(upright + (east * slope.x + south * slope.y) * 2.5);   // a little more than it is, to read
+			float h = TRACK_HEIGHT(here);
+			vec2 slope = vec2(TRACK_HEIGHT(textureLod(track_map, uv + vec2(texel, 0.0), 0.0).rg) - TRACK_HEIGHT(textureLod(track_map, uv - vec2(texel, 0.0), 0.0).rg),
+					TRACK_HEIGHT(textureLod(track_map, uv + vec2(0.0, texel), 0.0).rg) - TRACK_HEIGHT(textureLod(track_map, uv - vec2(0.0, texel), 0.0).rg));
+			slope *= TRACK_DEPTH / (2.0 * metres) * fade;
+			vec3 dented = normalize(upright - (east * slope.x + south * slope.y) * 2.0);   // a little more than it is, to read
 			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(dented - upright, 0.0)).xyz);
-			// Toward the sun the print's edge stands higher: a little shadow in it.
+			// Toward the sun the surface stands higher: its shadow falls into the print.
 			vec3 sun = world_sun_direction;
 			vec2 sun_flat = vec2(dot(sun, east), dot(sun, south));
 			float rise = max(dot(sun, upright), 0.05);
-			vec2 toward = sun_flat / max(length(sun_flat), 0.001) * min(TRACK_DEPTH * depth / rise, 0.15);
-			float there = min(textureLod(track_map, uv + toward / track_size, 0.0).r, 1.0) * edge * loose;
-			float shade = smoothstep(0.03, 0.25, depth - there) * world_state.w;
-			color *= (1.0 - 0.22 * depth) * (1.0 - 0.5 * shade);
-			color = mix(color, color * vec3(0.86, 0.92, 1.08), snow * depth * 0.5);   // blue in the snow's dents
+			vec2 toward = sun_flat / max(length(sun_flat), 0.001) * min(TRACK_DEPTH * max(here.r, 0.2) / rise, 0.2);
+			float there = TRACK_HEIGHT(textureLod(track_map, uv + toward / track_size, 0.0).rg);
+			float shade = smoothstep(0.02, 0.2, (there - h) * fade) * world_state.w;
+			float deep = min(here.r, 1.0) * fade;
+			color *= (1.0 - 0.3 * deep) * (1.0 - 0.55 * shade) * (1.0 + 0.08 * here.g * fade);
+			color = mix(color, color * vec3(0.84, 0.91, 1.1), snow * deep * 0.6);   // blue in the snow's dents
 		}
 	}
 

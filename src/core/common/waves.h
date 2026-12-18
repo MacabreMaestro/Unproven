@@ -26,13 +26,23 @@ inline constexpr Wave kWaves[] = {
 	{ 163.0f, -149.0f, float(1047.0 * kTurn / kWavePeriod), 0.08f },
 	{ 211.0f, 283.0f, float(1324.0 * kTurn / kWavePeriod), 0.055f },
 };
-inline constexpr float kHighestWave = 2.4f; // metres above the still sea, in the worst storm
+inline constexpr float kHighestWave = 5.0f; // metres above the still sea, in the worst storm
+
+// How big the waves are over water this deep, as a share of wave_pattern(): none on the beach,
+// about as high as the water is deep close to the shore (up to a metre or so), twice that far
+// out to sea. `storm`: 0..1. The same as sea_strength() in sea.gdshaderinc.
+inline double wave_strength(double depth, double storm) {
+	const double shore = std::clamp((depth - 0.3) / 1.2, 0.0, 1.0);
+	const double t = std::clamp((depth - 6.0) / 54.0, 0.0, 1.0);
+	const double out_to_sea = t * t * (3.0 - 2.0 * t);
+	return shore * (0.7 + 1.3 * out_to_sea) * (0.85 + 0.65 * storm);
+}
 
 // Height of the surface above the still sea. `depth`: of the water there; waves grow with it.
 // `storm`: 0..1.
 inline double wave_height(double x, double z, double time, double depth, double storm) {
-	const double grown = std::clamp((depth - 0.5) / 32.0, 0.0, 1.0);
-	if (grown <= 0.0) {
+	const double strength = wave_strength(depth, storm);
+	if (strength <= 0.0) {
 		return 0.0;
 	}
 	x = std::fmod(x, kWaveRepeat) * (kTurn / kWaveRepeat);
@@ -45,7 +55,7 @@ inline double wave_height(double x, double z, double time, double depth, double 
 	}
 	const double group = 0.8 + 0.35 * std::sin(x * 11.0 - z * 17.0 - time * (90.0 * kTurn / kWavePeriod)) *
 			std::sin(x * 19.0 + z * 7.0 + time * (63.0 * kTurn / kWavePeriod));
-	return sum * group * grown * (2.0 - grown) * (0.85 + 0.65 * storm);
+	return sum * group * strength;
 }
 
 } // namespace unp

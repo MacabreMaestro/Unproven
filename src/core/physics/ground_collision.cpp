@@ -64,6 +64,7 @@ JPH::BodyID GroundCollision::make_tile(std::int64_t x, std::int64_t z) {
 	const JPH::Quat level = upright_at(middle);
 	JPH::BodyCreationSettings body(shape.Get(), middle - level * JPH::Vec3(kHalf, 0, kHalf), level, JPH::EMotionType::Static, Layers::NON_MOVING);
 	body.mFriction = 0.8f;
+	body.mUserData = kTileTag;
 	return m_system.GetBodyInterface().CreateAndAddBody(body, JPH::EActivation::DontActivate);
 }
 
@@ -80,6 +81,20 @@ void GroundCollision::require(double x, double z, double radius) {
 				entry->second.body = make_tile(tx, tz);
 			}
 			entry->second.last_required = m_time;
+		}
+	}
+}
+
+void GroundCollision::rebuild(double x, double z, double radius) {
+	const std::int64_t x1 = std::int64_t(std::floor((x + radius) / kTileMeters));
+	const std::int64_t z1 = std::int64_t(std::floor((z + radius) / kTileMeters));
+	for (std::int64_t tz = std::int64_t(std::floor((z - radius) / kTileMeters)); tz <= z1; ++tz) {
+		for (std::int64_t tx = std::int64_t(std::floor((x - radius) / kTileMeters)); tx <= x1; ++tx) {
+			const auto found = m_tiles.find(tile_key(tx, tz));
+			if (found != m_tiles.end()) {
+				remove(found->second);
+				m_tiles.erase(found);
+			}
 		}
 	}
 }

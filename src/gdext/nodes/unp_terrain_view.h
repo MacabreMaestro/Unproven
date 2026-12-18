@@ -67,6 +67,10 @@ public:
 	int get_missing_scatter_count() const;
 	int get_drawn_count() const { return m_drawn_count; }
 	int get_sea_count() const { return int(m_sea.size()); }
+	// Hides the sea (the collider view shows only what things stand on).
+	void set_sea_visible(bool visible);
+	// Plants and stones, with their shadows (the collider view hides them).
+	void set_scatter_visible(bool visible);
 	int get_triangle_count() const;
 
 protected:
@@ -122,6 +126,8 @@ private:
 	PackedInt32Array m_indices;
 	Ref<Material> m_material;
 	int m_sea_cells = 32;
+	bool m_sea_visible = true;
+	bool m_scatter_visible = true;
 	Ref<ArrayMesh> m_sea_mesh; // one square of it, in cells; every tile is the same, scaled
 	Ref<Material> m_sea_near, m_sea_far;
 	std::unordered_map<unp::worldgen::ChunkKey, SeaTile, unp::worldgen::ChunkKeyHash> m_sea;

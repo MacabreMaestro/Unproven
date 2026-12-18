@@ -42,7 +42,11 @@ func _process(_delta: float) -> void:
 		var at := physics_world.from_world(record.x, record.y, record.z)
 		var far := camera == null or at.distance_to(camera.global_position) > view.object_distance()
 		if age > MARK_SECONDS or age < -1.0 or not weather.strikes.has(record):
-			decal.queue_free()
+			if decal:
+				decal.queue_free()
+			continue
+		if decal == null:   # a strike on the sea leaves nothing behind
+			shown.append(mark)
 			continue
 		decal.visible = not far
 		decal.global_transform = Transform3D(physics_world.get_upright(at), at)
@@ -281,6 +285,10 @@ static func _smoke() -> GPUParticles3D:
 
 
 func _add_mark(record: Dictionary) -> void:
+	var at := physics_world.from_world(record.x, record.y, record.z)
+	if record.get("block", -1) == -1 and physics_world.get_ground_height(at) < -0.2:
+		_marks.append({"record": record, "decal": null})   # on the sea: the flash and sparks only
+		return
 	var decal := Decal.new()
 	decal.size = Vector3(MARK_SIZE, 4.0, MARK_SIZE)
 	decal.texture_albedo = _mark_texture

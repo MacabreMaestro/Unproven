@@ -1,0 +1,49 @@
+# What each graphics setting does
+
+All in Settings → Graphics. Each step down is faster; the lowest settings trade looks for frame rate.
+
+## Graphics quality
+
+| | Low | Medium | High | Ultra |
+|---|---|---|---|---|
+| Glow, ambient occlusion (SSAO) | off | on | on | on |
+| Bounce light (SSIL), screen-space reflections, volumetric fog | off | off | on | on |
+| Global illumination (SDFGI) | off | off | off | on |
+| Anti-aliasing | FXAA | MSAA 2× | MSAA 4× + SMAA | MSAA 4× + SMAA |
+| Clouds (resolution, steps) | 1/6, 14 | 1/5, 20 | 1/4, 28 | 1/3, 36 |
+| Rain, snow and dust particles | 30 % | 55 % | 80 % | 100 % |
+| Blowing sand and snow, sea spray | off | on | on | on |
+| Footprints and tracks (map resolution) | off | 3 cm | 2 cm | 2 cm |
+| Sand and snow grain, print depth (parallax) | off | on | on | on |
+| Light patterns on the sea floor | off | to 80 m | to 120 m | to 160 m |
+| Light rays underwater | off | on | on | on |
+| Milky Way | off | on | on | on |
+| Mesh detail (LOD threshold) | coarsest | coarse | normal | finest |
+
+## Shadows
+
+| | Off | Low | High | Ultra |
+|---|---|---|---|---|
+| Sun shadows reach | none | 60 m | 160 m | 280 m |
+| Plants cast shadows to | none | 30 m | 70 m | 160 m |
+| Stones cast shadows to | none | 60 m | 140 m | 280 m |
+| Softness | — | hard, 2 splits | soft, 4 splits | softest, 4 splits |
+| Shadow map | — | 2048 | 4096 | 8192 |
+
+High up, shadows reach further by the camera's height, so something flying still casts its shadow on the ground; small things' shadows do not grow with it.
+
+## View distance, ground detail, object distance
+
+*View distance* is how far ground and sea are real shapes (past it, a picture of the planet). *Ground detail* is how many triangles they are made of near you. *Object distance* is how far grass, stones and waves go. All three cost CPU (building) as well as GPU (drawing).
+
+## Measured (0.1.22, 1920×1080, editor build, one view on land)
+
+| Quality / Shadows | Frame | GPU |
+|---|---|---|
+| Low / Off | 3.4 ms | 0.9 ms |
+| Medium / Low | 4.1 ms | 1.6 ms |
+| High / High | 5.3 ms | 4.2 ms |
+| Ultra / High | 8.5 ms | 7.1 ms |
+| Ultra / Ultra | 9.7 ms | 8.5 ms |
+
+The game's own systems (ground streaming, weather, clouds, prints) take under 1.2 ms of CPU together; F2 shows them live.

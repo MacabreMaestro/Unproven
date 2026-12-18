@@ -17,7 +17,8 @@ One machine (the host or a server) runs the physics. The others send their input
 ## What has to be sent
 | What | Where it is now |
 |---|---|
-| Player input: a velocity and two buttons per tick | `Player._physics_process` → `UnpPhysicsWorld.set_character_input()` |
+| Player input: a velocity and four buttons per tick (jump, rise, crouch, dive) | `Player._physics_process` → `UnpPhysicsWorld.set_character_input()` |
+| Footprints of other players | `Tracks.put_foot()` takes one print; feed it from their positions, or send nothing and walk the same model for them |
 | Player positions and where they look | `get_character_position()`, yaw, pitch |
 | Placing and removing blocks | `BlockStore.place()` / `remove()` are the only two ways |
 | Moving bodies (sleeping ones don't change) | `get_body_transform()` |

@@ -453,7 +453,7 @@ TEST_CASE("weather: the same for everyone, smooth in time, and goes by its setti
 	CHECK(picture.size() == 160u * 160u * 4u);
 }
 
-TEST_CASE("waves: none on the beach, about a metre far out, higher in storms") {
+TEST_CASE("waves: none on the beach, as high as the water is deep by the shore, about two metres far out, higher in storms") {
 	double calm = 0.0;
 	double storm = 0.0;
 	double highest = 0.0;
@@ -471,8 +471,43 @@ TEST_CASE("waves: none on the beach, about a metre far out, higher in storms") {
 	}
 	const double usual = 4.0 * std::sqrt(calm / 20000.0); // how people judge the height of waves
 	MESSAGE("waves " << usual << " m high, in a storm " << 4.0 * std::sqrt(storm / 20000.0) << " m");
-	CHECK(usual > 0.7);
-	CHECK(usual < 1.3);
+	CHECK(usual > 1.4);
+	CHECK(usual < 2.6);
+	// By the shore about as high as the water is deep, at most a metre or so.
+	double shore = 0.0;
+	for (int i = 0; i < 4000; ++i) {
+		const double x = double(rng.uniform()) * 4096.0;
+		const double z = double(rng.uniform()) * 4096.0;
+		const double t = double(rng.uniform()) * 3600.0;
+		shore += std::pow(wave_height(x, z, t, 1.0, 0.0), 2.0);
+		CHECK(std::fabs(wave_height(x, z, t, 1.0, 0.0)) < 1.0);
+	}
+	MESSAGE("by the shore, 1 m deep: " << 4.0 * std::sqrt(shore / 4000.0) << " m");
+	CHECK(4.0 * std::sqrt(shore / 4000.0) > 0.3);
 	CHECK(storm > calm * 1.5);
 	CHECK(highest < double(kHighestWave));
+}
+
+TEST_CASE("world surface: wherever the ground is under the sea, the sea is drawn") {
+	// Physics has water everywhere below sea level; only where has_sea() says so is it drawn.
+	// Ground below the sea without it would be dry-looking land you swim over in the air.
+	const auto surface = test_surface();
+	Rng rng(11);
+	const double side = surface->size();
+	int under = 0, missing = 0;
+	double worst = 0.0;
+	for (int i = 0; i < 400000; ++i) {
+		const double x = double(rng.range(-0.5f, 0.5f)) * side;
+		const double z = double(rng.range(-0.5f, 0.5f)) * side;
+		const float h = surface->sample(x, z).height;
+		if (h < -0.2f) {
+			++under;
+			if (!surface->has_sea(std::floor(x / 64.0) * 64.0, std::floor(z / 64.0) * 64.0, 64.0)) {
+				++missing;
+				worst = std::min(worst, double(h));
+			}
+		}
+	}
+	MESSAGE("below sea level: " << under << ", without water drawn: " << missing << ", lowest " << worst);
+	CHECK(missing == 0);
 }

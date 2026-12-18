@@ -29,7 +29,24 @@ func _ready() -> void:
 		if type.id == &"glass":
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(instance)
-		_types.append({"ids": [], "packed": PackedInt64Array(), "multimesh": multimesh})
+		_types.append({"ids": [], "packed": PackedInt64Array(), "multimesh": multimesh, "instance": instance})
+
+
+## The collider view (F3): every block a flat box in its material's colour, no shadows.
+func set_collider_view(on: bool) -> void:
+	for i in _types.size():
+		var type := BlockCatalog.get_type(i)
+		var instance: MultiMeshInstance3D = _types[i].instance
+		if on:
+			var flat := ShaderMaterial.new()
+			flat.shader = preload("res://assets/shaders/collider.gdshader")
+			flat.set_shader_parameter(&"color", type.color)
+			instance.material_override = flat
+			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			instance.material_override = MaterialLibrary.get_material(type.id)
+			instance.cast_shadow = (GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if type.id == &"glass"
+				else GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 
 
 func count() -> int:

@@ -158,7 +158,7 @@ func _process(delta: float) -> void:
 		_held = &""
 		target = {}
 		return
-	update_target(player.camera.global_position, player.look_direction())
+	update_target(player.eye_position(), player.look_direction())
 	_repeat_held(delta)
 	_ghost.visible = target.has("position")
 	if _ghost.visible:
@@ -179,7 +179,7 @@ func _repeat_held(delta: float) -> void:
 	_repeat_in = REPEAT_INTERVAL
 	var changed := place_at_target() if _held == &"build_place" else remove_at_target()
 	if changed >= 0:   # aim again, so the preview never shows the old state
-		update_target(player.camera.global_position, player.look_direction())
+		update_target(player.eye_position(), player.look_direction())
 
 
 func _hold(action: StringName) -> void:

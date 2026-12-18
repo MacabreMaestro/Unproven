@@ -29,6 +29,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var hud: Hud = $HUD/Hud
 @onready var pause_menu: PauseMenu = $PauseMenu
 @onready var photo_mode: PhotoMode = $PhotoMode
+@onready var collider_view: ColliderView = $ColliderView
 
 var config := {}          # WorldConfig dictionary
 var world_map: UnpWorldMap
@@ -188,6 +189,7 @@ func _set_clock() -> void:
 	var upright := physics_world.get_upright(at)
 	lighting.set_sun(time, upright * SunPath.direction(up, right, time, year),
 		upright * SunPath.moon_direction(up, right, time, year, phase), SunPath.moon_lit(phase))
+	lighting.set_star_turn(upright * SunPath.sky_turn(up, right, time, year))
 
 
 ## What the general tab of the game settings says.
@@ -255,6 +257,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if InputActions.triggered(event, &"quick_save"):
 		save_game("Quick save complete")
+		get_viewport().set_input_as_handled()
+	elif InputActions.triggered(event, &"toggle_collider_view"):
+		collider_view.toggle()
 		get_viewport().set_input_as_handled()
 	elif InputActions.triggered(event, &"toggle_controls_hint") and not photo_mode.active:
 		Settings.set_value("interface", "show_controls_hint",
@@ -363,6 +368,53 @@ func upgrade_state(state: Dictionary, format: int) -> void:
 
 
 # ------------------------------------------------------------------ automated smoke test
+
+func _check_teleports(failures: PackedStringArray) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var start := physics_world.to_world(player.feet_position())
+	var problems := 0
+	var repairs := physics_world.get_character_ground_repairs(player.character_handle())
+	for k in 24:
+		var reach := 300.0 if k % 3 == 0 else (6000.0 if k % 3 == 1 else 90000.0)
+		var angle := rng.randf() * TAU
+		var x := float(start[0]) + cos(angle) * reach * rng.randf_range(0.5, 1.0)
+		var z := float(start[2]) + sin(angle) * reach * rng.randf_range(0.5, 1.0)
+		var ground := surface.get_height(x, z)
+		if ground < -1.0 or (k % 2 == 0 and ground > 6.0):
+			continue   # under the sea: swimming is checked elsewhere. Half of them by the coast.
+		if k % 4 == 1:   # the way photo mode does it: fly the camera there, bring the character
+			photo_mode.enter()
+			await get_tree().process_frame
+			var here := physics_world.to_world(photo_mode.camera.global_position)
+			var steps := 12
+			for s in steps:
+				var cam := physics_world.to_world(photo_mode.camera.global_position)
+				var target := Vector3(x - float(cam[0]), 0.0, z - float(cam[2])) / float(steps - s)
+				photo_mode.fly(target + Vector3.UP * ((ground + 1.7 - float(cam[1])) / float(steps - s)))
+				await get_tree().process_frame
+			photo_mode.bring_character()
+			photo_mode.leave()
+		else:
+			player.spawn(physics_world.put_on_ground(physics_world.from_world(x, 0.0, z), 0.05))
+		await _physics_frames(40)
+		var off := physics_world.get_height_above_ground(player.feet_position())
+		Input.action_press(&"jump")
+		await _physics_frames(2)
+		Input.action_release(&"jump")
+		await _physics_frames(90)
+		var after := physics_world.get_height_above_ground(player.feet_position())
+		if absf(off) > 0.3 or absf(after) > 0.3:
+			problems += 1
+			if problems <= 3:
+				failures.append("teleport to (%.0f, %.0f), ground %.1f m: feet %.2f m off the ground, %.2f m after a jump" % [x, z, ground, off, after])
+	# The ground the character stands on never had to be put right (CharacterController::check_ground).
+	if physics_world.get_character_ground_repairs(player.character_handle()) != repairs:
+		failures.append("the character's ground had to be repaired %d times while teleporting"
+			% (physics_world.get_character_ground_repairs(player.character_handle()) - repairs))
+	player.spawn(physics_world.put_on_ground(physics_world.from_world(float(start[0]), 0.0, float(start[2])), 0.05))
+	await _physics_frames(30)
+
 
 func _physics_frames(count: int) -> void:
 	for i in count:
@@ -593,6 +645,10 @@ func _run_smoke_test() -> void:
 	await get_tree().process_frame
 	if get_tree().paused or pause_menu.is_open() or Game.state != Game.State.IN_GAME:
 		failures.append("resume didn't unpause")
+
+	# 8. Teleports near and far (across origin shifts), to coasts and hollows too: the character
+	# lands on the ground and stays there after a jump, never on something unseen above it.
+	await _check_teleports(failures)
 
 	print("WORLD SMOKE TEST %s (seed %d, start %s km, ground %.0f m, blocks %d, bodies %d)" % [
 		"PASS" if failures.is_empty() else "FAIL\n  - " + "\n  - ".join(failures),

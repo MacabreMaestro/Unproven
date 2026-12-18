@@ -23,8 +23,11 @@ const SHIFT_BEYOND := 3000.0         # from high up, further: nothing near shows
 const PLANET_RADIUS := 40.0e6 / TAU
 const NORMAL_FOV := 75.0             # zoom 1
 const MAX_DETAIL_ZOOM := 2.0         # zooming further than this doesn't load finer ground
-const BLINK_LONGEST := 0.6           # seconds the view may stay closed while zoomed detail loads
-const BLINK_LOAD_MS := 24.0          # time per frame for loading while it is closed
+const VEIL_LONGEST := 0.8            # seconds the view may stay veiled while zoomed detail loads
+const VEIL_LOAD_MS := 16.0           # time per frame for loading while it is veiled
+const VEIL_DARKEST := 0.8            # the veil is a soft fade, not a black screen
+const VEIL_IN := 5.0                 # per second
+const VEIL_OUT := 2.5
 const TALLEST := 3600.0              # nothing on the planet stands higher (m)
 const BUILDINGS_UP_TO := 4000.0      # m; further away a block is smaller than a pixel
 const UPLOAD_MS := 2.0               # time per frame for new ground and objects
@@ -79,7 +82,10 @@ var _object_distance := 250.0
 var _tiles_up_to := 150000.0   # above this altitude only the globe is drawn
 var _loading := true
 var _haze_reach := INF         # m: beyond this the air hides everything (fog, storms)
-var _blink := -1.0                # seconds the view has been closed for zoomed detail; -1 = open
+var _veil := -1.0                 # seconds the view has been veiled for zoomed detail; -1 = open
+var _collider_view := false       # F3: only what physics sees (ColliderView)
+var _collider_ground: ShaderMaterial
+var _shadow_reach := 0.0          # last height above the ground the sun's shadows were set for
 var _last_zoom := 1.0
 var _push_marks: Array[Dictionary] = []
 var _inside_ground := false       # the camera (photo mode) is under the ground's surface   # see _push_plants()
@@ -245,13 +251,22 @@ func _process(delta: float) -> void:
 	var half_angle := atan(half_height * Vector2(size.x / maxf(size.y, 1.0), 1.0).length())
 	var detail_zoom := minf(zoom, MAX_DETAIL_ZOOM)
 	var tiles := altitude < _tiles_up_to
-	var budget := 50.0 if _loading else (BLINK_LOAD_MS if _blink >= 0.0 else (UPLOAD_MS if zoom < 1.2 else UPLOAD_ZOOMED_MS))
+	var budget := 50.0 if _loading else (VEIL_LOAD_MS if _veil >= 0.0 else (UPLOAD_MS if zoom < 1.2 else UPLOAD_ZOOMED_MS))
+	var started := PerfStats.begin()
 	if tiles:
+		var objects := 0.0 if _collider_view else object_distance()
 		_terrain.update_view(at, -camera.global_basis.z, physics_world.get_origin_x(), physics_world.get_origin_z(),
-			above_ground, view_distance(), object_distance(), object_distance() * CLEAR_WATER, detail_zoom, half_angle, budget)
+			above_ground, view_distance(), objects, object_distance() * CLEAR_WATER, detail_zoom, half_angle, budget)
 	else:
 		_terrain.hide_all()
+	PerfStats.end(&"Ground and objects (loading)", started)
+	PerfStats.count(&"Ground and objects (loading)", &"ground triangles", _terrain.get_triangle_count())
+	PerfStats.count(&"Ground and objects (loading)", &"tiles", _terrain.get_drawn_count())
+	PerfStats.count(&"Ground and objects (loading)", &"sea tiles", _terrain.get_sea_count())
 	_material.set_shader_parameter(&"lod_range", _terrain.get_base_range(detail_zoom))
+	if _collider_ground:
+		_collider_ground.set_shader_parameter(&"lod_range", _terrain.get_base_range(detail_zoom))
+	_reach_shadows(above_ground)
 	var sea_range := _terrain.get_sea_base_range(detail_zoom)
 	var water := MaterialLibrary.water()
 	water.set_shader_parameter(&"lod_range", sea_range)
@@ -267,29 +282,55 @@ func _process(delta: float) -> void:
 	if _loading and missing == 0 and _terrain.get_missing_scatter_count() == 0:
 		_loading = false
 	# Zooming in asks for finer ground and more objects at once. Rather than show them popping in,
-	# the view closes like a blink until most of it is there (or a moment has passed).
+	# the view fades softly while most of it loads (or a moment has passed), then fades back.
 	var waiting := missing + _terrain.get_missing_scatter_count() * 0.25
 	var zooming_in := minf(zoom, MAX_DETAIL_ZOOM) > minf(_last_zoom, MAX_DETAIL_ZOOM) + 0.001
 	_last_zoom = zoom
 	if _loading:
-		_blink = -1.0
-	elif _blink >= 0.0:
-		_blink += delta
-		if (waiting < 3.0 and not zooming_in) or _blink > BLINK_LONGEST:
-			_blink = -1.0
+		_veil = -1.0
+	elif _veil >= 0.0:
+		_veil += delta
+		if (waiting < 3.0 and not zooming_in) or _veil > VEIL_LONGEST:
+			_veil = -1.0
 	elif zooming_in and waiting > 8.0:
-		_blink = 0.0
-	if _blink >= 0.0:
-		_dim.color.a = 1.0
+		_veil = 0.0
+	if _veil >= 0.0:
+		_dim.color.a = move_toward(_dim.color.a, VEIL_DARKEST, delta * VEIL_IN)
 	elif not _loading:
-		_dim.color.a = move_toward(_dim.color.a, 0.0, delta * 10.0)
+		_dim.color.a = move_toward(_dim.color.a, 0.0, delta * (VEIL_OUT if _dim.color.a < VEIL_DARKEST + 0.01 else 10.0))
 
 	var upright := physics_world.get_upright(at)
+	lighting.set_up_hint(upright.y)
 	_set_air(at, place, above_ground)
 	_show_planet(at, place, upright)
 	if _clouds:
-		_clouds.update(camera, place, upright, weather, lighting, underwater, delta)
+		started = PerfStats.begin()
+		_clouds.update(camera, place, upright, weather, lighting, underwater or _collider_view or _inside_ground, delta)
+		PerfStats.end(&"Clouds", started)
 	_push_plants(at, delta)
+
+
+## The collider view (F3): the ground in one flat colour, no sea, clouds, planet, grass or stones.
+func set_collider_view(on: bool) -> void:
+	_collider_view = on
+	if on and _collider_ground == null:
+		_collider_ground = ShaderMaterial.new()
+		_collider_ground.shader = preload("res://assets/shaders/collider.gdshader")
+		_collider_ground.set_shader_parameter(&"ground", true)
+		_collider_ground.set_shader_parameter(&"color", Color(0.42, 0.47, 0.4))
+	_terrain.set_material(_collider_ground if on else _material)
+	_terrain.set_sea_visible(not on)
+	_terrain.set_scatter_visible(not on)   # plants and stones have no colliders
+	# The globe goes too (_show_planet).
+
+
+## The sun's shadows reach down to the ground from as high as the camera is, so what flies
+## (the character, later vehicles) still throws its shadow; small things' shadows don't grow.
+func _reach_shadows(above_ground: float) -> void:
+	var height := snappedf(minf(above_ground, 1200.0), 10.0)
+	if height != _shadow_reach:
+		_shadow_reach = height
+		lighting.set_shadow_reach_above(height)
 
 
 ## Keeps a picture of how deep the sea is around the camera: waves grow with the depth.
@@ -356,8 +397,9 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 
 
 func _show_planet(at: Vector3, place: PackedFloat64Array, upright: Basis) -> void:
-	_globe.visible = not underwater
-	if underwater:
+	# From inside the ground it was a pale plane with cloud shadows on it.
+	_globe.visible = not underwater and not _inside_ground and not _collider_view
+	if not _globe.visible:
 		return
 	_globe.global_transform = Transform3D(upright, at)
 	var horizon := atan2(horizon_distance(altitude), PLANET_RADIUS)

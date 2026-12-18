@@ -59,6 +59,8 @@ void UnpTerrainView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_missing_scatter_count"), &UnpTerrainView::get_missing_scatter_count);
 	ClassDB::bind_method(D_METHOD("set_sea", "cells", "near_material", "far_material"), &UnpTerrainView::set_sea);
 	ClassDB::bind_method(D_METHOD("hide_all"), &UnpTerrainView::hide_all);
+	ClassDB::bind_method(D_METHOD("set_sea_visible", "visible"), &UnpTerrainView::set_sea_visible);
+	ClassDB::bind_method(D_METHOD("set_scatter_visible", "visible"), &UnpTerrainView::set_scatter_visible);
 	ClassDB::bind_method(D_METHOD("get_sea_count"), &UnpTerrainView::get_sea_count);
 	ClassDB::bind_method(D_METHOD("get_sea_base_range", "zoom"), &UnpTerrainView::get_sea_base_range);
 	ClassDB::bind_method(D_METHOD("get_base_range", "zoom"), &UnpTerrainView::get_base_range);
@@ -320,6 +322,7 @@ void UnpTerrainView::update_sea(const unp::worldgen::TerrainView &view, float ne
 			rs->instance_geometry_set_cast_shadows_setting(tile.instance, RenderingServer::SHADOW_CASTING_SETTING_OFF);
 			rs->instance_geometry_set_flag(tile.instance, RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
 			place(tile.instance, key, m_sea_cells, true, -unp::kHighestWave, unp::kHighestWave);
+			rs->instance_set_visible(tile.instance, m_sea_visible);
 		}
 		if (fresh || tile.near_material != near_tile) {
 			tile.near_material = near_tile;
@@ -336,7 +339,30 @@ void UnpTerrainView::update_sea(const unp::worldgen::TerrainView &view, float ne
 	}
 }
 
+void UnpTerrainView::set_sea_visible(bool visible) {
+	m_sea_visible = visible;
+	RenderingServer *rs = RenderingServer::get_singleton();
+	for (const auto &entry : m_sea) {
+		rs->instance_set_visible(entry.second.instance, visible);
+	}
+}
+
 // ------------------------------------------------------------------ scatter
+
+void UnpTerrainView::set_scatter_visible(bool visible) {
+	m_scatter_visible = visible;
+	RenderingServer *rs = RenderingServer::get_singleton();
+	for (const auto &entry : m_cells) {
+		for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
+			if (entry.second.instance[kind].is_valid()) {
+				rs->instance_set_visible(entry.second.instance[kind], visible);
+			}
+			if (entry.second.shadow[kind].is_valid()) {
+				rs->instance_set_visible(entry.second.shadow[kind], visible && entry.second.casts[kind]);
+			}
+		}
+	}
+}
 
 void UnpTerrainView::set_scatter_mesh(int kind, const Ref<Mesh> &mesh, const Ref<Mesh> &far_mesh) {
 	ERR_FAIL_INDEX(kind, unp::worldgen::kScatterKinds);
@@ -375,7 +401,7 @@ void UnpTerrainView::update_shadows(Cell &cell, double distance, bool behind) {
 			rs->instance_geometry_set_flag(cell.shadow[kind], RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
 			rs->instance_set_transform(cell.shadow[kind], cell.at);
 		}
-		rs->instance_set_visible(cell.shadow[kind], casts);
+		rs->instance_set_visible(cell.shadow[kind], casts && m_scatter_visible);
 	}
 }
 
@@ -465,6 +491,7 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data) {
 		rs->instance_set_extra_visibility_margin(cell.instance[kind], 4.0f); // swaying, and the planet's curve
 		rs->instance_geometry_set_cast_shadows_setting(cell.instance[kind], RenderingServer::SHADOW_CASTING_SETTING_OFF);
 		rs->instance_geometry_set_flag(cell.instance[kind], RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
+		rs->instance_set_visible(cell.instance[kind], m_scatter_visible);
 	}
 	place(data.key, cell);
 	m_cells.emplace(data.key, std::move(cell));

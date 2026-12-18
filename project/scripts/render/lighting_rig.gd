@@ -24,7 +24,7 @@ const MOON_LIGHT := 0.3            # share of the sun's energy the full moon giv
 
 ## Outdoor colours by the sun's height (sine of its angle above the horizon): sky, light, ambient.
 const _SKY_KEYS: Array[Dictionary] = [
-	{"at": -0.22, "zenith": Color(0.07, 0.1, 0.2), "horizon": Color(0.16, 0.21, 0.33), "glow": Color(0, 0, 0), "cloud": Color(0.17, 0.21, 0.31), "ambient": 2.0},
+	{"at": -0.22, "zenith": Color(0.07, 0.1, 0.2), "horizon": Color(0.11, 0.145, 0.24), "glow": Color(0, 0, 0), "cloud": Color(0.17, 0.21, 0.31), "ambient": 2.0},   # only a little lighter low down: no glow
 	{"at": -0.08, "zenith": Color(0.1, 0.14, 0.31), "horizon": Color(0.4, 0.31, 0.39), "glow": Color(0.55, 0.2, 0.1), "cloud": Color(0.3, 0.24, 0.32), "ambient": 3.4},
 	{"at": 0.02, "zenith": Color(0.17, 0.25, 0.46), "horizon": Color(0.82, 0.5, 0.34), "glow": Color(0.98, 0.42, 0.13), "cloud": Color(0.72, 0.45, 0.4), "ambient": 2.3},
 	{"at": 0.14, "zenith": Color(0.2, 0.33, 0.58), "horizon": Color(0.84, 0.66, 0.5), "glow": Color(0.85, 0.46, 0.2), "cloud": Color(0.85, 0.7, 0.62), "ambient": 1.2},
@@ -70,7 +70,16 @@ var _ambient := 0.75
 var _exposure := 1.0
 var bounces_paused := false
 var _bounces := false             # wanted by the graphics quality
+var _shadow_height := 0.0         # see set_shadow_reach_above()
+var _simple := false              # see set_simple()
 var _sky_age := 0.0               # seconds since the sky was last updated, 0 = never
+# The stars (_update_stars)
+const STARE_SECONDS := 12.0
+var _star_turn := Basis.IDENTITY
+var _up_hint := Vector3.UP
+var _last_look := Vector3.FORWARD
+var _stared := 0.0
+var _lines := 0.0
 var _sky_horizon := Vector3.ZERO   # as it was then
 var _sky_sun := Vector3.ZERO
 var _lightning_light: DirectionalLight3D
@@ -103,8 +112,10 @@ func _build() -> void:
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
 	environment.tonemap_exposure = 1.0
 	environment.adjustment_enabled = true
-	environment.adjustment_contrast = 1.06
-	environment.adjustment_saturation = 0.95
+	# AgX pales colours on its own: a little more contrast and colour back, for daylight that
+	# doesn't look flat. Costs nothing (part of the tonemap pass).
+	environment.adjustment_contrast = 1.1
+	environment.adjustment_saturation = 1.08
 	# Glare: wide multi-level glow on HDR highlights (sun glints, lightning, emissives).
 	environment.glow_intensity = 0.6
 	environment.glow_strength = 1.05
@@ -131,6 +142,15 @@ func _build() -> void:
 		_outdoor_sky = ShaderMaterial.new()
 		_outdoor_sky.shader = SKY_SHADER
 		_outdoor_sky.set_shader_parameter(&"moon_surface", MoonSurface.texture())
+		_outdoor_sky.set_shader_parameter(&"star_map", StarCatalog.star_map())
+		_outdoor_sky.set_shader_parameter(&"line_map", StarCatalog.line_map())
+		var polar := StarCatalog.polar_stars()
+		var polar_colors := StarCatalog.polar_colors()
+		polar.resize(8)
+		polar_colors.resize(8)
+		_outdoor_sky.set_shader_parameter(&"polar_stars", polar)
+		_outdoor_sky.set_shader_parameter(&"polar_colors", polar_colors)
+		_outdoor_sky.set_shader_parameter(&"polar_count", StarCatalog.polar_stars().size())
 		var sky := Sky.new()
 		sky.sky_material = _outdoor_sky
 		sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
@@ -373,12 +393,47 @@ func _update_sky() -> void:
 func _process(delta: float) -> void:
 	if preset != Preset.OUTDOOR:
 		return
+	_update_stars(delta)
 	_sky_age += delta
 	# The light that comes from the sky takes Godot several frames to work out, and every change
 	# makes it start over. So changes wait until there is something to see.
 	var changed := _sky_horizon.distance_to(horizon_color) > 0.02 or _sky_sun.distance_to(_base.toward_sun) > 0.03
 	if _sky_age > 5.0 or (changed and _sky_age > 0.4):
 		_update_sky()
+
+
+## How the stars stand at the camera (SunPath.sky_turn, in the scene's directions).
+func set_star_turn(turn: Basis) -> void:
+	_star_turn = turn
+
+
+## The stars' globals for sky.gdshader, every frame (changing the sky's own uniforms would make
+## Godot work out the sky's light again). And the constellation lines: they come out, very faint,
+## when the camera has looked at the starry sky without moving for STARE_SECONDS.
+func _update_stars(delta: float) -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera == null:
+		return
+	var rs := RenderingServer
+	var axes := camera.global_basis
+	var high := float(get_viewport().get_visible_rect().size.y)
+	var pixel := 2.0 * tan(deg_to_rad(camera.fov) * 0.5) / maxf(high, 1.0)
+	var look := -axes.z
+	var still := look.angle_to(_last_look) < delta * 0.02   # hardly turning
+	_last_look = look
+	var night := float(_base.get("stars", 0.0)) > 0.8
+	var skyward := look.dot(_up_hint) > 0.25
+	_stared = _stared + delta if still and night and skyward else 0.0
+	var wanted := 1.0 if _stared > STARE_SECONDS else 0.0
+	_lines = move_toward(_lines, wanted, delta * (0.25 if wanted > _lines else 1.0))
+	rs.global_shader_parameter_set(&"world_star_turn", _star_turn)
+	rs.global_shader_parameter_set(&"world_view_axes", axes)
+	rs.global_shader_parameter_set(&"world_stars", Vector4(pixel, fposmod(Time.get_ticks_msec() * 0.001, 3600.0), _lines, 0.0))
+
+
+## Which way is up where the camera is (WorldView), for telling whether it looks at the sky.
+func set_up_hint(up: Vector3) -> void:
+	_up_hint = up
 
 
 ## Where the light that casts the shadows comes from (sun or moon).
@@ -437,17 +492,38 @@ func apply_quality(quality: String) -> void:
 	camera_attributes.dof_blur_far_enabled = tier >= 2 and preset == Preset.MENU
 
 	_apply_shadows()
+	if _simple:
+		set_simple(true)
 
 
 func _apply_shadows() -> void:
 	var level := maxi(0, Settings.SHADOW_LEVELS.find(str(Settings.get_value("graphics", "shadows"))))
-	sun.shadow_enabled = level > 0
+	sun.shadow_enabled = level > 0 and not _simple
 	sun.shadow_bias = 0.08 if level <= 1 else 0.03   # coarser shadows need more to stay off flat ground
 	sun.shadow_normal_bias = [4.0, 3.0, 1.4, 1.2][level]
 	sun.light_angular_distance = 0.0 if level <= 1 else sun_angular_size
 	sun.directional_shadow_mode = (DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if level <= 1
 		else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
-	sun.directional_shadow_max_distance = SHADOW_DISTANCES[level] if preset == Preset.OUTDOOR else 40.0
+	sun.directional_shadow_max_distance = SHADOW_DISTANCES[level] + _shadow_height * 1.3 if preset == Preset.OUTDOOR else 40.0
+
+
+## The camera is this high above the ground: the shadows reach that much further, so the ground
+## under something flying still shows its shadow (WorldView._reach_shadows).
+func set_shadow_reach_above(height: float) -> void:
+	_shadow_height = maxf(height, 0.0)
+	_apply_shadows()
+
+
+## The collider view (F3): no shadows, fog, reflections or other screen effects, for speed.
+func set_simple(on: bool) -> void:
+	_simple = on
+	if on:
+		for flag in [&"glow_enabled", &"ssao_enabled", &"ssil_enabled", &"ssr_enabled", &"volumetric_fog_enabled", &"sdfgi_enabled", &"fog_enabled"]:
+			environment.set(flag, false)
+		sun.shadow_enabled = false
+	else:
+		environment.fog_enabled = true
+		apply_quality(str(Settings.get_value("graphics", "quality")))
 
 
 # ------------------------------------------------------------------ lightning

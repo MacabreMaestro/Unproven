@@ -38,6 +38,7 @@ var _screen_material: ShaderMaterial
 var _screen: MeshInstance3D
 var _side := 1.0
 var _broad := 1             # how many times the broad pattern fits along the map's side
+var _group := 1             # and the pattern that groups clouds (cloud_cover.gdshaderinc)
 var _small := Vector2i(1, 0)
 var _shrink := 4
 
@@ -56,6 +57,7 @@ var _shown: Weather.Conditions = null   # what the pictures show instead of the 
 func _init(world_seed: int, side_m: float) -> void:
 	_side = side_m
 	_broad = maxi(1, roundi(side_m / BROAD))
+	_group = maxi(1, roundi(_broad / 3.0))
 	_small = Vector2i(roundi(side_m / SMALL * cos(SMALL_TURN)), roundi(side_m / SMALL * sin(SMALL_TURN)))
 	if _small == Vector2i.ZERO:
 		_small.x = 1
@@ -98,6 +100,7 @@ func _init(world_seed: int, side_m: float) -> void:
 		material.set_shader_parameter(&"weather_map", _weather_textures[0])
 		material.set_shader_parameter(&"weather_next", _weather_textures[1])
 		material.set_shader_parameter(&"broad_turns", _broad / _side)
+		material.set_shader_parameter(&"group_turns", _group / _side)
 		material.set_shader_parameter(&"small_turns", Vector2(_small) / _side)
 
 
@@ -157,6 +160,7 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 		material.set_shader_parameter(&"weather_blend", blend)
 		material.set_shader_parameter(&"broad_at", _moved(Vector2.ONE * _broad, back))
 		material.set_shader_parameter(&"lag_at", _moved(Vector2.ONE * _broad, slower))
+		material.set_shader_parameter(&"group_at", _moved(Vector2.ONE * _group, back))
 		material.set_shader_parameter(&"small_at", Vector2(
 			fposmod((back.x * _small.x - back.y * _small.y) / _side, 1.0), fposmod((back.x * _small.y + back.y * _small.x) / _side, 1.0)))
 		material.set_shader_parameter(&"eye", altitude)
@@ -181,7 +185,9 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 # ------------------------------------------------------------------ pictures of the weather
 
 func _update_pictures(place: PackedFloat64Array, altitude: float, weather: Weather, delta: float) -> void:
-	if _job >= 0 and WorkerThreadPool.is_task_completed(_job):
+	# A new picture takes over exactly when the clock reaches the one it follows, so the blend
+	# never jumps: it is drawn from the moment the one before took over, two seconds ahead.
+	if _job >= 0 and WorkerThreadPool.is_task_completed(_job) and weather.clock >= _times[1]:
 		_take_pictures()
 	_whole_age += delta
 	var replaced := weather.look_override
@@ -216,7 +222,7 @@ func _update_pictures(place: PackedFloat64Array, altitude: float, weather: Weath
 		_whole_age = 0.0
 		return
 	# The next moment is drawn while the shaders blend towards the one before it.
-	if _job >= 0 or clock < _times[1] - PICTURE_EVERY * 0.5:
+	if _job >= 0 or not _result.is_empty():
 		return
 	var whole := altitude > FADE_FROM and _whole_age > WHOLE_EVERY
 	_job = WorkerThreadPool.add_task(_draw_pictures.bind(weather.core, place, extent, _times[1] + PICTURE_EVERY, weather.settings(), whole),
