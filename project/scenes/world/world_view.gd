@@ -478,7 +478,7 @@ func _push_plants(at: Vector3, delta: float) -> void:
 	var count := pushers.size()
 	pushers.resize(MAX_PUSHERS)
 	strengths.resize(MAX_PUSHERS)
-	for material in MaterialLibrary.plants():
+	for material in MaterialLibrary.pushed():
 		material.set_shader_parameter(&"pushers", pushers)
 		material.set_shader_parameter(&"push_strength", strengths)
 		material.set_shader_parameter(&"pusher_count", count)

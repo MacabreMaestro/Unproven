@@ -5,6 +5,7 @@ extends RefCounted
 ## PLANTS are in pairs: each one and its shadow on the ground.
 ##   MaterialLibrary.get_material(&"timber")   blocks: timber, stone, steel, glass
 ##   get_material(&"grass") / (&"shrub") / (&"pebble") small things on the ground, (&"player")
+##   TREES / trees(): the models of trees and bushes, and the pictures of them far away
 ##   MaterialLibrary.terrain() / water() / get_material(&"water_far") / ghost(valid); get_material(&"rain") / (&"lightning")
 
 const TERRAIN_SHADER := preload("res://assets/shaders/terrain.gdshader")
@@ -17,6 +18,11 @@ const PLANT_SHADOW_SHADER := preload("res://assets/shaders/plant_shadow.gdshader
 const SPRAY_SHADER := preload("res://assets/shaders/spray.gdshader")
 const PLANTS: Array[StringName] = [&"grass", &"grass_shadow", &"shrub", &"shrub_shadow"]
 const _SWAY := {&"grass": 1.0, &"grass_shadow": 1.0, &"shrub": 0.4, &"shrub_shadow": 0.4}
+
+const TREE_SHADER := preload("res://assets/shaders/tree.gdshader")
+const TREE_FAR_SHADER := preload("res://assets/shaders/tree_far.gdshader")
+const TREES: Array[StringName] = [&"tree_wood", &"tree_leaves", &"bush_wood", &"bush_leaves", &"tree_far"]
+const PUSHED: Array[StringName] = [&"bush_wood", &"bush_leaves"]   # trees stand, bushes give way
 
 static var _cache := {}
 
@@ -44,6 +50,35 @@ static func plants() -> Array[ShaderMaterial]:
 	for kind in PLANTS:
 		out.append(get_material(kind) as ShaderMaterial)
 	return out
+
+
+static func trees() -> Array[ShaderMaterial]:
+	var out: Array[ShaderMaterial] = []
+	for kind in TREES:
+		out.append(get_material(kind) as ShaderMaterial)
+	return out
+
+
+## Everything that is pushed aside by what moves through it.
+static func pushed() -> Array[ShaderMaterial]:
+	var out := plants()
+	for kind in PUSHED:
+		out.append(get_material(kind) as ShaderMaterial)
+	return out
+
+
+## The four pictures of leaves (UnpWorldSurface.make_leaf_picture) side by side.
+static func leaf_pictures() -> Texture2D:
+	if not _cache.has(&"leaf_pictures"):
+		const SIDE := 512
+		var all := Image.create_empty(SIDE * 4, SIDE, false, Image.FORMAT_LA8)
+		for i in 4:
+			var one := UnpWorldSurface.make_leaf_picture(i, SIDE)
+			one.clear_mipmaps()
+			all.blit_rect(one, Rect2i(0, 0, SIDE, SIDE), Vector2i(i * SIDE, 0))
+		all.generate_mipmaps()
+		_cache[&"leaf_pictures"] = ImageTexture.create_from_image(all)
+	return _cache[&"leaf_pictures"]
 
 
 ## The waves as the physics has them, for everything that draws them.
@@ -137,6 +172,18 @@ static func _create(material_name: StringName) -> Material:
 					m.set_shader_parameter(&"color_bottom", Color(0.3, 0.29, 0.28))
 					m.set_shader_parameter(&"color_top", Color(0.46, 0.45, 0.43))
 					m.set_shader_parameter(&"stone", true)
+			return m
+		&"tree_wood", &"tree_leaves", &"bush_wood", &"bush_leaves":
+			var m := ShaderMaterial.new()
+			m.shader = TREE_SHADER
+			m.set_shader_parameter(&"noise", noise_texture(0.012))
+			m.set_shader_parameter(&"leaf_pictures", leaf_pictures())
+			m.set_shader_parameter(&"leafy", material_name in [&"tree_leaves", &"bush_leaves"])
+			m.set_shader_parameter(&"sway", 0.3 if material_name in PUSHED else 0.07)
+			return m
+		&"tree_far":
+			var m := ShaderMaterial.new()
+			m.shader = TREE_FAR_SHADER
 			return m
 		&"player":
 			var m := StandardMaterial3D.new()

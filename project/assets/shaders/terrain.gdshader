@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode cull_back;
 // The ground. Tiles of several detail levels (src/core/worldgen/terrain_chunk.h) slide into each
 // other with distance; every triangle is shaded flat. What the ground is made of comes per vertex:
-// CUSTOM1 = rock, desert, arctic, cliff. Beaches and snow caps follow from the height.
+// CUSTOM0 = height in the next level, cell width, how wooded it is; CUSTOM1 = rock, desert, arctic, cliff. Beaches and snow caps follow from the height.
 // Texture scales are multiples of 1/4096, so moving the scene's origin in 4096 m steps
 // (WorldView) never shows.
 
@@ -11,6 +11,9 @@ render_mode cull_back;
 uniform float lod_range = 268.8;   // UnpTerrainView.get_base_range()
 uniform vec3 grass_color : source_color = vec3(0.2, 0.31, 0.12);
 uniform vec3 grass_dry_color : source_color = vec3(0.39, 0.39, 0.18);
+uniform vec3 forest_floor_color : source_color = vec3(0.25, 0.23, 0.13);   // old leaves and needles
+uniform vec3 forest_color : source_color = vec3(0.13, 0.21, 0.09);         // woods from afar
+uniform vec2 tree_reach = vec2(2600.0, 3000.0);   // Forests: single trees are drawn up to here
 uniform vec3 sand_color : source_color = vec3(0.7, 0.62, 0.45);
 uniform vec3 seabed_color : source_color = vec3(0.36, 0.38, 0.32);
 uniform vec3 desert_color : source_color = vec3(0.76, 0.56, 0.34);
@@ -40,6 +43,7 @@ varying vec3 world_pos;     // bent around the planet
 varying vec2 flat_at;       // the same place on the flat plane
 varying float real_height;  // above the sea
 varying vec4 materials;
+varying float wooded;       // share of the ground under trees (forest.h: forest_cover)
 
 void vertex() {
 	vec3 corner = MODEL_MATRIX[3].xyz;   // tiles are only moved, never turned
@@ -51,6 +55,7 @@ void vertex() {
 	VERTEX = world_pos - corner;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	materials = CUSTOM1;
+	wooded = CUSTOM0.z;
 }
 
 float noise_at(vec2 at, vec2 along_x, vec2 along_y, float scale) {
@@ -174,6 +179,11 @@ void fragment() {
 	color = mix(color, mix(snow_color, ice_color, smoothstep(0.55, 0.8, large)) * (0.94 + 0.08 * fine), arctic);
 	// Ground is matte: soil, grass and sand hardly mirror anything. Patches differ a little.
 	float roughness = mix(0.97, 0.82, arctic) - 0.05 * fine;
+
+	// Under trees; and instead of them, where they are too far away to be drawn.
+	float woods = smoothstep(0.1, 0.6, wooded) * (1.0 - desert);
+	color = mix(color, forest_floor_color * (0.75 + 0.5 * fine), woods * 0.6 * (1.0 - arctic));
+	color = mix(color, forest_color * (0.75 + 0.5 * broad), wooded * 0.9 * (1.0 - desert) * smoothstep(tree_reach.x, tree_reach.y, away));
 
 	// Beaches, then the sea floor.
 	float sand = (1.0 - smoothstep(2.2, 4.2, real_height + 2.5 * (large - 0.5))) * (1.0 - materials.a) * (1.0 - 0.8 * arctic);

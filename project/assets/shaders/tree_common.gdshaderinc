@@ -1,0 +1,49 @@
+// Colours and seasons of trees and bushes, shared by their models up close (tree.gdshader) and the
+// pictures of them further away (tree_far.gdshader), so one fades into the other unseen.
+// INSTANCE_CUSTOM: snow 0..1, model (kind * 2 + variant), chance 0..1, desert 0..1.
+
+const int TREE_KINDS = 9;   // src/core/worldgen/forest.h: TreeKind
+//                                  spruce                     pine                       oak                        birch                      maple                      gnarly                     cactus                     bush                       dry bush
+const vec3 BARK[9] = vec3[](vec3(0.085, 0.06, 0.045), vec3(0.16, 0.085, 0.05), vec3(0.085, 0.07, 0.055), vec3(0.5, 0.48, 0.43), vec3(0.11, 0.095, 0.08), vec3(0.13, 0.105, 0.08), vec3(0.075, 0.15, 0.055), vec3(0.1, 0.075, 0.05), vec3(0.2, 0.155, 0.11));
+const vec3 LEAVES[9] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.075, 0.145, 0.055), vec3(0.1, 0.18, 0.035), vec3(0.16, 0.24, 0.05), vec3(0.1, 0.2, 0.04), vec3(0.14, 0.165, 0.075), vec3(0.075, 0.15, 0.055), vec3(0.1, 0.185, 0.045), vec3(0.1, 0.1, 0.05));
+const vec3 AUTUMN[9] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.075, 0.145, 0.055), vec3(0.3, 0.12, 0.025), vec3(0.55, 0.36, 0.03), vec3(0.5, 0.07, 0.015), vec3(0.11, 0.13, 0.06), vec3(0.075, 0.15, 0.055), vec3(0.33, 0.06, 0.03), vec3(0.1, 0.1, 0.05));
+const vec3 AUTUMN_TOO[9] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.075, 0.145, 0.055), vec3(0.38, 0.2, 0.03), vec3(0.6, 0.44, 0.06), vec3(0.62, 0.24, 0.02), vec3(0.11, 0.13, 0.06), vec3(0.075, 0.15, 0.055), vec3(0.42, 0.18, 0.03), vec3(0.1, 0.1, 0.05));
+const float SHEDS[9] = float[](0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0);   // loses its leaves in winter
+
+// Seasons where the camera is (Forests): x fresh spring green, y autumn colour, z leaves fallen; 0..1 each.
+uniform vec4 season = vec4(0.0);
+// Metres: models fade into pictures from x to y; pictures fade out from z to w.
+uniform vec4 reach = vec4(80.0, 100.0, 2700.0, 3000.0);
+
+int tree_kind(float model) {
+	return clamp(int(model + 0.5) / 2, 0, TREE_KINDS - 1);
+}
+
+// Each tree turns and sheds in its own time.
+float own_time(float amount, float chance) {
+	return smoothstep(0.0, 0.45, amount - 0.55 * chance);
+}
+
+vec3 leaf_color(int kind, float chance) {
+	vec3 color = LEAVES[kind] * (0.82 + 0.36 * fract(chance * 7.7));
+	if (SHEDS[kind] > 0.5) {
+		color = mix(color, color * vec3(1.45, 1.35, 0.9), season.x);
+		color = mix(color, mix(AUTUMN[kind], AUTUMN_TOO[kind], fract(chance * 5.3)), own_time(season.y, chance));
+	}
+	return color;
+}
+
+// Share of its leaves a tree still has.
+float leaves_left(int kind, float chance) {
+	return 1.0 - SHEDS[kind] * own_time(season.z, fract(chance * 3.7));
+}
+
+// Light of the sky that comes through a crown from all sides, which shadows on flat cards miss.
+vec3 sky_through_leaves() {
+	return (world_zenith_color + world_horizon_color) * 0.16;
+}
+
+// 0..1 in a fine, even pattern on screen, for fading without blending.
+float screen_pattern(vec2 pixel) {
+	return fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715))));
+}

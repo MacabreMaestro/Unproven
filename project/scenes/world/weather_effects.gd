@@ -36,6 +36,7 @@ const SPRAY_REACH := 80.0           # m
 const BOLT_SECONDS := 0.28
 const BREEZE := Vector2(1.3, 0.55)  # m/s, even on a calm day
 const GUST_REPEAT := 256.0          # metres after which the gusts' pattern repeats (plant.gdshaderinc)
+const WAVE_LENGTH := 38.0           # metres, as in plant.gdshaderinc
 const CLOUD_BASE := 1500.0          # no rain above the clouds
 
 @export var weather: Weather
@@ -54,6 +55,8 @@ var _wetness := 0.0
 var _frozen := false
 var _breeze := BREEZE             # follows the wind smoothly, for the plants
 var _gust_offset := Vector2.ZERO  # how far the gusts have rolled
+var _wave := Vector4(1.0, 0.0, 0.0, 0.0)   # see _roll_waves()
+var _wave_seen := PackedFloat64Array()      # where the camera was then (to_world)
 var _quality_scale := 1.0
 var _lowest := false
 # The ground picture for dust and snow (see _update_ground_map).
@@ -205,9 +208,27 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 		var blowing := look.wind if look.wind.length() > BREEZE.length() else BREEZE
 		_breeze = _breeze.lerp(blowing, 1.0 - exp(-delta * 1.5))
 		_gust_offset = (_gust_offset + _breeze * delta).posmod(GUST_REPEAT)
-	for material in MaterialLibrary.plants():
+	_roll_waves(place, 0.0 if _frozen else delta)
+	for material in MaterialLibrary.plants() + MaterialLibrary.trees():
 		material.set_shader_parameter(&"wind", _breeze)
 		material.set_shader_parameter(&"gust_offset", _gust_offset)
+		material.set_shader_parameter(&"wave", _wave)
+
+
+## The waves of wind that roll over fields and woods (plant.gdshaderinc). They are counted from the
+## camera, so that a change of the wind's direction turns them around it and nothing far away jumps;
+## what the camera moves is taken back out, so they stay where they are in the world.
+func _roll_waves(place: PackedFloat64Array, delta: float) -> void:
+	var speed := _breeze.length()
+	var along := _breeze / maxf(speed, 0.01)
+	var moved := Vector2.ZERO
+	if not _wave_seen.is_empty():
+		moved = Vector2(place[0] - _wave_seen[0], place[2] - _wave_seen[2])
+	_wave_seen = place
+	if moved.length() > 500.0:   # somewhere else altogether
+		moved = Vector2.ZERO
+	var rolled := (2.0 + speed * 0.8) * delta - moved.dot(along)
+	_wave = Vector4(along.x, along.y, fposmod(_wave.z + rolled * TAU / WAVE_LENGTH, TAU), 1.0 - exp(-speed * 0.1))
 
 
 ## Moves a layer's box to the camera and sets how much of it there is and how it moves.

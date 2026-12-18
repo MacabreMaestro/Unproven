@@ -22,6 +22,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var view: WorldView = $View
 @onready var icebergs: IcebergField = $Icebergs
 @onready var volcanoes: Volcanoes = $Volcanoes
+@onready var forests: Forests = $Forests
 @onready var player: Player = $Player
 @onready var blocks: BlockStore = $Blocks
 @onready var build_tool: BuildTool = $BuildTool
@@ -117,7 +118,7 @@ func spawn_km() -> Vector2:
 
 ## False while the surroundings are still being built; Game keeps the screen covered until then.
 func is_loaded() -> bool:
-	return surface == null or view.is_loaded()
+	return surface == null or (view.is_loaded() and forests.is_loaded())
 
 
 func _build_world() -> void:
@@ -128,6 +129,7 @@ func _build_world() -> void:
 	view.setup(surface, world_map)
 	icebergs.setup(surface, world_map)
 	volcanoes.setup(surface)
+	forests.setup(surface, world_map)
 
 
 ## Puts the scene's origin near a place (in world metres) about to be shown.
@@ -188,6 +190,7 @@ func _set_clock() -> void:
 	var km := Vector2(place[0], place[2]) / 1000.0
 	var year := SunPath.year_fraction(day, time_of_day, WorldConfig.days_per_year(config))
 	icebergs.year = year
+	forests.year = year
 	var phase := SunPath.moon_phase(day, time_of_day, int(config.days_per_month))
 	var up := world_map.direction_at(km)
 	var right := world_map.right_at(km)
@@ -421,6 +424,49 @@ func _check_teleports(failures: PackedStringArray) -> void:
 	await _physics_frames(30)
 
 
+## Trees stop the character, only those near it are solid, and one never appears where something stands.
+func _check_trees(failures: PackedStringArray) -> void:
+	var start := physics_world.to_world(player.feet_position())
+	var tree := PackedFloat64Array()
+	for ring in range(1, 400):
+		for side in 8:
+			var at := Vector2.from_angle(TAU * side / 8.0) * ring * 150.0
+			for i in range(0, surface.get_trees(start[0] + at.x, start[2] + at.y, 20.0).size(), 5):
+				var one := surface.get_trees(start[0] + at.x, start[2] + at.y, 20.0).slice(i, i + 5)
+				if surface.get_trees(one[0], one[2] + 2.0, 3.0).size() == 5:   # room to walk up to it
+					tree = one
+					break
+			if not tree.is_empty():
+				break
+		if not tree.is_empty():
+			break
+	if tree.is_empty():
+		failures.append("no tree within 60 km of the start")
+		return
+	# From 4 m south of it, straight north.
+	player.spawn(physics_world.put_on_ground(physics_world.from_world(tree[0], 0.0, tree[2] + 4.0), 0.05))
+	await _physics_frames(30)
+	Input.action_press(&"move_forward")
+	await _physics_frames(150)
+	Input.action_release(&"move_forward")
+	var here := physics_world.to_world(player.feet_position())
+	var gap := here[2] - tree[2]
+	if gap < tree[3] + Player.RADIUS - 0.05 or gap > tree[3] + Player.RADIUS + 0.4 or absf(here[0] - tree[0]) > 0.3:
+		failures.append("walking into a tree (radius %.2f m) ended %.2f m from it, %.2f m aside" % [tree[3], gap, here[0] - tree[0]])
+	if forests.solid_count() == 0 or forests.solid_count() > 80:
+		failures.append("%d trees are solid around one character" % forests.solid_count())
+	# Put down where the tree stands: it makes room.
+	player.spawn(physics_world.put_on_ground(physics_world.from_world(tree[0], 0.0, tree[2] + 60.0), 0.05))
+	await _physics_frames(30)
+	player.spawn(physics_world.put_on_ground(physics_world.from_world(tree[0], 0.0, tree[2]), 0.05))
+	await _physics_frames(60)
+	here = physics_world.to_world(player.feet_position())
+	if Vector2(here[0] - tree[0], here[2] - tree[2]).length() > 0.5 or absf(physics_world.get_height_above_ground(player.feet_position())) > 0.3:
+		failures.append("a tree threw out the character put down in its place")
+	player.spawn(start_position())
+	await _physics_frames(30)
+
+
 func _physics_frames(count: int) -> void:
 	for i in count:
 		await get_tree().physics_frame
@@ -650,6 +696,8 @@ func _run_smoke_test() -> void:
 	await get_tree().process_frame
 	if get_tree().paused or pause_menu.is_open() or Game.state != Game.State.IN_GAME:
 		failures.append("resume didn't unpause")
+
+	await _check_trees(failures)
 
 	# 8. Teleports near and far (across origin shifts), to coasts and hollows too: the character
 	# lands on the ground and stays there after a jump, never on something unseen above it.

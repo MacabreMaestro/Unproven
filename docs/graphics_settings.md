@@ -36,6 +36,10 @@ High up, shadows reach further by the camera's height, so something flying still
 
 *View distance* is how far ground and sea are real shapes (past it, a picture of the planet). *Ground detail* is how many triangles they are made of near you. *Object distance* is how far grass, stones and waves go. All three cost CPU (building) as well as GPU (drawing).
 
+## Trees
+
+*Tree distance* is how far single trees are drawn; past it, woods are a darker green on the ground. Trees close to you are models, the rest flat pictures of those same models, one draw call per 256 x 256 m of forest. How far the models reach goes by the graphics quality: 35, 50, 65 or 80 m. The pictures, turned to the sun, also throw every tree's shadow, as far as the sun's shadows reach. A dense forest (250,000 trees in reach) costs about 2 ms of GPU time more than open land on Ultra, and 0.4 ms of CPU time.
+
 ## Measured (0.1.22, 1920×1080, editor build, one view on land)
 
 | Quality / Shadows | Frame | GPU |

@@ -8,6 +8,7 @@
 #include <godot_cpp/variant/color.hpp>
 
 #include "core/worldgen/world_surface.h"
+#include "core/worldgen/forest.h"
 #include "gdext/resources/unp_world_map.h"
 
 #include <memory>
@@ -29,6 +30,13 @@ public:
 	// (metres), kind ("strato", "shield", "cinder")}.
 	Array get_volcanoes() const;
 
+	// The trees (not bushes) within `radius` metres of a place, five numbers each: x, height of the
+	// ground, z, the trunk's radius, the tree's height (all metres). For physics; the same trees
+	// UnpForestView draws.
+	PackedFloat64Array get_trees(double x, double z, double radius) const;
+	// Woods there, 0..1 (how much of the ground trees cover).
+	double get_forest_cover(double x, double z) const;
+
 	// Depth of the sea at resolution^2 points `step` metres apart around (x, z), for the waves: L8,
 	// 255 = 64 m or more, 0 = land. May run on any thread.
 	Ref<Image> make_depths(double x, double z, double step, int resolution) const;
@@ -36,6 +44,8 @@ public:
 	// Textures for the clouds above it (core/worldgen/clouds.h): L8, cover as one image, billows
 	// as the layers of a 3D texture.
 	static Ref<Image> make_cloud_cover(int64_t seed, int resolution);
+	// Leaves for the models of trees (core/worldgen/forest.h: LeafPicture): LA8 with mipmaps.
+	static Ref<Image> make_leaf_picture(int which, int side);
 	static TypedArray<Image> make_cloud_billows(int64_t seed, int resolution);
 
 	const std::shared_ptr<const unp::worldgen::WorldSurface> &surface() const { return m_surface; }
@@ -44,6 +54,8 @@ protected:
 	static void _bind_methods();
 
 private:
+	// Blocks of trees asked for lately, newest last (get_trees).
+	mutable std::vector<std::pair<unp::worldgen::ScatterKey, std::vector<unp::worldgen::TreeItem>>> m_tree_blocks;
 	std::shared_ptr<const unp::worldgen::WorldSurface> m_surface;
 };
 

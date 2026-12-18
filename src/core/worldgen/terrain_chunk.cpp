@@ -1,5 +1,7 @@
 #include "core/worldgen/terrain_chunk.h"
 
+#include "core/worldgen/forest.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -16,7 +18,7 @@ ChunkMesh build_chunk(const WorldSurface &surface, const ChunkKey &key, int cell
 	mesh.lowest = mesh.highest = points[0].height;
 	const std::size_t count = std::size_t(n) * n;
 	mesh.positions.reserve(count * 3);
-	mesh.morph.reserve(count * 2);
+	mesh.morph.reserve(count * 3);
 	mesh.materials.reserve(count * 4);
 	for (int z = 0; z < n; ++z) {
 		for (int x = 0; x < n; ++x) {
@@ -26,7 +28,8 @@ ChunkMesh build_chunk(const WorldSurface &surface, const ChunkKey &key, int cell
 			const int oz = z & 1;
 			const float coarse = 0.5f * (points[at - std::size_t(oz) * n - ox].height + points[at + std::size_t(oz) * n + ox].height);
 			mesh.positions.insert(mesh.positions.end(), { float(x * step), p.height, float(z * step) });
-			mesh.morph.insert(mesh.morph.end(), { coarse, float(step) });
+			const float woods = forest_cover(surface, double(key.x * key.side(cells) + x * step), double(key.z * key.side(cells) + z * step), p, 0.0f);
+			mesh.morph.insert(mesh.morph.end(), { coarse, float(step), woods });
 			for (float w : { p.rock, p.desert, p.arctic, p.cliff }) {
 				mesh.materials.push_back(std::uint8_t(std::clamp(w, 0.0f, 1.0f) * 255.0f + 0.5f));
 			}

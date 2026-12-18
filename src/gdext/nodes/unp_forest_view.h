@@ -1,0 +1,78 @@
+#pragma once
+// Draws the forests (core/worldgen/forest.h) around a camera. Two layers:
+//  - far: every tree in reach is one flat picture, whatever its kind, so each loaded cell of
+//    256 x 256 m is a single draw call;
+//    It also throws the shadows of all trees near enough to have one;
+//  - near: trees and bushes close to the camera are real models, one draw call per model. They are
+//    collected again whenever the camera has moved a few metres.
+// The shaders fade from one to the other, so both know the same distances.
+#include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/classes/multi_mesh.hpp>
+#include <godot_cpp/classes/node3d.hpp>
+
+#include "core/worldgen/forest.h"
+#include "gdext/resources/unp_world_surface.h"
+
+#include <memory>
+#include <unordered_map>
+
+namespace unp::gdext {
+using namespace godot;
+
+class UnpForestView : public Node3D {
+	GDCLASS(UnpForestView, Node3D)
+
+public:
+	static constexpr double kRegather = 12.0; // metres the camera moves before near trees are collected again
+
+	~UnpForestView() override;
+	void _notification(int what);
+
+	void set_surface(const Ref<UnpWorldSurface> &surface);
+	// The model of a kind and variant (kind * 2 + variant).
+	void set_model(int model, const Ref<Mesh> &mesh);
+	// A flat square 1 x 1 around its middle, with the material that shows the pictures.
+	void set_far_mesh(const Ref<Mesh> &mesh) { m_far_mesh = mesh; }
+	// Call each frame. `camera` is a scene position, the origin the scene's (UnpPhysicsWorld).
+	// `reach`: how far trees are drawn at all; `near_reach`: up to here as models;
+	// `bushes`: how far bushes are drawn. Uploads finished cells for about `budget_ms`.
+	void update_view(const Vector3 &camera, int64_t origin_x, int64_t origin_z, float above_ground, float reach, float near_reach,
+			float bushes, float budget_ms);
+	// Cells within `distance` metres that aren't loaded yet.
+	int get_missing_count(float distance) const { return m_streamer ? m_streamer->missing(distance) : 0; }
+	int get_near_count() const { return m_near_count; }
+	int get_far_count() const { return m_far_count; }
+	// Trees throw shadows up to this distance. The pictures do it, turned to the sun, also for
+	// the models close up: a fraction of the cost and the same shadow. 0 = none.
+	void set_shadow_distance(float distance) { m_shadow_distance = distance; }
+
+protected:
+	static void _bind_methods();
+
+private:
+	struct Cell {
+		unp::worldgen::ForestCell data;
+		Ref<MultiMesh> multimesh;
+		RID instance;
+		int shown = -1;
+		bool casts = false;
+	};
+	void clear();
+	void upload(unp::worldgen::ForestCell &&data);
+	void place(const Cell &cell) const;
+	void gather(double x, double z, double reach);
+
+	std::unique_ptr<unp::worldgen::ForestStreamer> m_streamer;
+	std::unordered_map<unp::worldgen::ScatterKey, Cell, unp::worldgen::ScatterKeyHash> m_cells;
+	Ref<Mesh> m_far_mesh;
+	Ref<MultiMesh> m_near[unp::worldgen::kTreeModels];
+	RID m_near_instance[unp::worldgen::kTreeModels];
+	float m_shadow_distance = 0.0f;
+	bool m_stale = true; // the near trees must be collected again
+	double m_gathered_x = 0.0, m_gathered_z = 0.0, m_gathered_reach = -1.0;
+	int64_t m_origin_x = 0, m_origin_z = 0;
+	int m_near_count = 0;
+	int m_far_count = 0;
+};
+
+} // namespace unp::gdext

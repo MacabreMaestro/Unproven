@@ -1,0 +1,84 @@
+#pragma once
+// Trees and bushes. Like everything that grows they follow from the seed and the place alone, so
+// every player has the same forests and nothing about them is saved or sent.
+//
+// They are decided in blocks of 32 m (build_trees), which physics can ask for anywhere; for
+// drawing, blocks are gathered into cells that are loaded around the camera (ForestStreamer).
+
+#include "core/common/build_queue.h"
+#include "core/worldgen/scatter.h"
+#include "core/worldgen/world_surface.h"
+
+#include <cstdint>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace unp::worldgen {
+
+// The order is that of the colours in tree_common.gdshaderinc and the models in TreeMeshes.
+enum class TreeKind : std::uint8_t { Spruce, Pine, Oak, Birch, Maple, Gnarly, Cactus, Bush, DryBush, Count };
+constexpr int kTreeKinds = int(TreeKind::Count);
+constexpr int kTreeVariants = 2;   // models of each kind
+constexpr int kTreeModels = kTreeKinds * kTreeVariants;
+
+inline bool is_bush(TreeKind kind) { return kind == TreeKind::Bush || kind == TreeKind::DryBush; }
+
+struct TreeItem {
+	float x, y, z;     // from the block's or cell's corner; y = height of the ground
+	float yaw;         // radians
+	float height;      // metres
+	float width;       // compared to the model's, about 1
+	float arctic, desert; // 0..1
+	float chance;      // 0..1, random: small differences in colour and season
+	TreeKind kind;
+	std::uint8_t variant;
+	int model() const { return int(kind) * kTreeVariants + variant; }
+};
+
+// Radius of its trunk near the ground, metres. 0 for bushes: they bend aside, nothing hits them.
+float trunk_radius(const TreeItem &tree);
+
+// How much of the ground trees cover there, 0..1. `slope`: rise per metre (0 if not known).
+// Forests lie mostly in and around mountains, with clumps and stragglers everywhere; none on ice,
+// beaches, steep ground or high up.
+float forest_cover(const WorldSurface &surface, double x, double z, const SurfacePoint &ground, float slope);
+
+constexpr int kTreeBlock = 32; // metres
+// Appends the trees of one block, places from its corner plus (offset_x, offset_z).
+void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t block_z, float offset_x, float offset_z, std::vector<TreeItem> &out);
+
+struct ForestCell {
+	static constexpr int kSide = 256; // metres
+	ScatterKey key;
+	// In random order, trees before bushes: drawing only the first part thins a cell out evenly.
+	std::vector<TreeItem> items;
+	int trees = 0; // how many of them aren't bushes
+	float lowest = 0.0f;
+	float highest = 0.0f; // tops of trees
+};
+ForestCell build_forest(const WorldSurface &surface, const ScatterKey &key);
+
+// Which cells a camera needs: all around, so turning round never shows a gap.
+class ForestStreamer {
+public:
+	ForestStreamer(std::shared_ptr<const WorldSurface> surface, int threads);
+	void update(double x, double z, double reach);
+	bool take(ForestCell &out);
+	std::vector<ScatterKey> expired(); // beyond reach: free them
+	// Cells not loaded yet whose nearest corner is within `distance` of the camera.
+	int missing(double distance) const;
+
+private:
+	double away(const ScatterKey &key) const;
+	std::shared_ptr<const WorldSurface> m_surface;
+	std::unordered_map<ScatterKey, bool, ScatterKeyHash> m_cells; // wanted ones -> loaded
+	double m_x = 0.0, m_z = 0.0, m_reach = -1.0;
+	BuildQueue<ScatterKey, ScatterKeyHash, ForestCell> m_queue; // last: its threads use the rest
+};
+
+// Pictures of leaves for the models: `side` x `side` pixels of brightness and opacity (0..255).
+enum class LeafPicture { Broad, Small, Needles, Frond, Count };
+std::vector<std::uint8_t> leaf_picture(LeafPicture which, int side);
+
+} // namespace unp::worldgen

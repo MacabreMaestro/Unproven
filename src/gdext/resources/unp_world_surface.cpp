@@ -1,10 +1,12 @@
 #include "gdext/resources/unp_world_surface.h"
 
 #include "core/worldgen/clouds.h"
+#include "core/worldgen/forest.h"
 
 #include <godot_cpp/core/class_db.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -16,6 +18,9 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_height", "x", "z"), &UnpWorldSurface::get_height);
 	ClassDB::bind_method(D_METHOD("get_materials", "x", "z"), &UnpWorldSurface::get_materials);
 	ClassDB::bind_method(D_METHOD("get_volcanoes"), &UnpWorldSurface::get_volcanoes);
+	ClassDB::bind_method(D_METHOD("get_trees", "x", "z", "radius"), &UnpWorldSurface::get_trees);
+	ClassDB::bind_method(D_METHOD("get_forest_cover", "x", "z"), &UnpWorldSurface::get_forest_cover);
+	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_leaf_picture", "which", "side"), &UnpWorldSurface::make_leaf_picture);
 	ClassDB::bind_method(D_METHOD("make_depths", "x", "z", "step", "resolution"), &UnpWorldSurface::make_depths);
 	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_cover", "seed", "resolution"), &UnpWorldSurface::make_cloud_cover);
 	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_billows", "seed", "resolution"), &UnpWorldSurface::make_cloud_billows);
@@ -24,6 +29,7 @@ void UnpWorldSurface::_bind_methods() {
 bool UnpWorldSurface::create(const Ref<UnpWorldMap> &map) {
 	ERR_FAIL_COND_V_MSG(map.is_null() || !map->is_generated(), false, "UnpWorldSurface.create: map not generated.");
 	m_surface = std::make_shared<const unp::worldgen::WorldSurface>(map->world_map());
+	m_tree_blocks.clear();
 	return true;
 }
 
@@ -47,6 +53,56 @@ Array UnpWorldSurface::get_volcanoes() const {
 		out.push_back(d);
 	}
 	return out;
+}
+
+PackedFloat64Array UnpWorldSurface::get_trees(double x, double z, double radius) const {
+	PackedFloat64Array out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	constexpr std::size_t kKept = 256;
+	constexpr double kBlock = unp::worldgen::kTreeBlock;
+	radius = std::clamp(radius, 0.0, 200.0);
+	for (int bz = int(std::floor((z - radius) / kBlock)); bz <= int(std::floor((z + radius) / kBlock)); ++bz) {
+		for (int bx = int(std::floor((x - radius) / kBlock)); bx <= int(std::floor((x + radius) / kBlock)); ++bx) {
+			const unp::worldgen::ScatterKey key{ bx, bz };
+			auto found = std::find_if(m_tree_blocks.begin(), m_tree_blocks.end(), [&](const auto &b) { return b.first == key; });
+			if (found == m_tree_blocks.end()) {
+				if (m_tree_blocks.size() >= kKept) {
+					m_tree_blocks.erase(m_tree_blocks.begin(), m_tree_blocks.begin() + kKept / 2);
+				}
+				m_tree_blocks.push_back({ key, {} });
+				found = m_tree_blocks.end() - 1;
+				unp::worldgen::build_trees(*m_surface, bx, bz, 0.0f, 0.0f, found->second);
+			}
+			for (const unp::worldgen::TreeItem &tree : found->second) {
+				const double tx = bx * kBlock + tree.x;
+				const double tz = bz * kBlock + tree.z;
+				const double r = unp::worldgen::trunk_radius(tree);
+				if (r > 0.0 && (tx - x) * (tx - x) + (tz - z) * (tz - z) < radius * radius) {
+					for (const double v : { tx, double(tree.y), tz, r, double(tree.height) }) {
+						out.push_back(v);
+					}
+				}
+			}
+		}
+	}
+	return out;
+}
+
+double UnpWorldSurface::get_forest_cover(double x, double z) const {
+	ERR_FAIL_COND_V_MSG(!m_surface, 0.0, "UnpWorldSurface: call create() first.");
+	return double(unp::worldgen::forest_cover(*m_surface, x, z, m_surface->sample(x, z), 0.0f));
+}
+
+Ref<Image> UnpWorldSurface::make_leaf_picture(int which, int side) {
+	ERR_FAIL_INDEX_V(which, int(unp::worldgen::LeafPicture::Count), Ref<Image>());
+	ERR_FAIL_COND_V(side < 16 || side > 1024, Ref<Image>());
+	const std::vector<std::uint8_t> values = unp::worldgen::leaf_picture(unp::worldgen::LeafPicture(which), side);
+	PackedByteArray bytes;
+	bytes.resize(int64_t(values.size()));
+	std::memcpy(bytes.ptrw(), values.data(), values.size());
+	const Ref<Image> image = Image::create_from_data(side, side, false, Image::FORMAT_LA8, bytes);
+	image->generate_mipmaps();
+	return image;
 }
 
 Color UnpWorldSurface::get_materials(double x, double z) const {

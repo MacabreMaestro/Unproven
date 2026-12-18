@@ -2,6 +2,7 @@
 
 #include "core/common/version.h"
 #include "core/physics/jolt_runtime.h"
+#include "gdext/nodes/unp_forest_view.h"
 #include "gdext/nodes/unp_physics_world.h"
 #include "gdext/nodes/unp_terrain_view.h"
 #include "gdext/resources/unp_weather.h"
@@ -41,6 +42,7 @@ void initialize_unproven(ModuleInitializationLevel level) {
 	GDREGISTER_CLASS(unp::gdext::UnpWorldMap);
 	GDREGISTER_CLASS(unp::gdext::UnpWorldSurface);
 	GDREGISTER_CLASS(unp::gdext::UnpTerrainView);
+	GDREGISTER_CLASS(unp::gdext::UnpForestView);
 	// Later: UnpStructure, UnpPartDefinition...
 
 	// --- Engine singletons ---

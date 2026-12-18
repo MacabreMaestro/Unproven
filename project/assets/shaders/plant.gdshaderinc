@@ -9,6 +9,10 @@ uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 // anything jump.
 uniform vec2 wind = vec2(1.0, 0.3);   // m/s
 uniform vec2 gust_offset = vec2(0.0); // metres
+// Waves of wind that roll over whole fields and woods, like those on a shore: their direction, how
+// far they have rolled (radians, counted from where the camera is: WeatherEffects), strength 0..1.
+uniform vec4 wave = vec4(1.0, 0.0, 0.0, 0.2);
+const float WAVE_LENGTH = 38.0;       // metres
 // What is pushing plants aside: position in the scene, radius; and how hard, about -0.5..1 (it
 // swings back past upright when let go: WorldView._push_plants).
 uniform vec4 pushers[16];
@@ -34,6 +38,9 @@ vec3 plant_bend(vec3 point, vec2 flat_at, vec3 base, float height, float tallnes
 	// Broad gusts and smaller ones within them, rolling downwind.
 	float gust = textureLod(noise, (flat_at - gust_offset) * (1.0 / 128.0), 1.0).r * 0.65
 			+ textureLod(noise, (flat_at - gust_offset * 1.5) * (3.0 / 128.0), 1.0).r * 0.35;
+	// Regular waves, but broken up by the gusts, so they are never a comb.
+	float roll = 0.5 + 0.5 * sin(dot(flat_at - world_place.xz, wave.xy) * 6.2831853 / WAVE_LENGTH - wave.z + gust * 2.5);
+	gust = mix(gust, gust * 0.45 + roll * 0.5, 0.65);
 	float strength = 1.0 - exp(-speed * 0.07);
 	vec2 lean = along * strength * (0.1 + 0.45 * strength + 0.9 * smoothstep(0.25, 0.8, gust));
 	// Each plant also trembles a little in its own time, more in a strong wind.

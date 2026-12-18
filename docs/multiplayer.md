@@ -11,6 +11,7 @@ One machine (the host or a server) runs the physics. The others send their input
 * **Islets, ice shelves, fjords, crevasses:** part of the ground (`WorldSurface`), from the map and seed.
 * **Volcanoes:** shape from the map and seed (`WorldSurface`); smoke and glow from that and the weather (`Volcanoes`, `SmokePlume`).
 * **Icebergs:** from the seed, the place and the date (`IcebergField`); their colliders are fixed boxes each machine adds near its own player. Nothing about them is sent.
+* **Forests and bushes:** every tree, its kind and size, from the seed and the place (`forest.h`). Each machine makes a box only for the trees near what moves on it (`Forests`). Season and colours follow from the date, sway is each machine's own.
 * **What is drawn:** every machine streams tiles for its own camera (`WorldView`).
 * **Moon and its phase:** from `World.day` and `time_of_day` (`SunPath.moon_phase()`).
 * **Bolts, sparks and scorch marks:** drawn by `Lightning` from the strike records alone.

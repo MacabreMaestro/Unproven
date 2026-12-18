@@ -1,0 +1,147 @@
+#include <doctest/doctest.h>
+
+#include "core/worldgen/forest.h"
+#include "core/worldgen/noise.h"
+
+#include <chrono>
+#include <cmath>
+#include <memory>
+#include <thread>
+
+using namespace unp;
+using namespace unp::worldgen;
+
+namespace {
+std::shared_ptr<const WorldSurface> forest_surface() {
+	static const auto surface = [] {
+		WorldMapSettings settings;
+		settings.seed = 77;
+		settings.resolution = 512;
+		return std::make_shared<const WorldSurface>(generate_world_map(settings));
+	}();
+	return surface;
+}
+} // namespace
+
+TEST_CASE("trees follow from the place: each in its climate, none in the sea, on ice or on steep rock") {
+	const auto surface = forest_surface();
+	const double half = surface->size() * 0.5;
+	Rng rng(3);
+	int kinds[kTreeKinds] = {};
+	int green_cells = 0, wooded = 0, steep = 0, trees = 0;
+	for (int i = 0; i < 1500; ++i) {
+		const ScatterKey key{ int(std::floor(rng.range(float(-half), float(half)) / ForestCell::kSide)), int(std::floor(rng.range(float(-half), float(half)) / ForestCell::kSide)) };
+		const ForestCell cell = build_forest(*surface, key);
+		const SurfacePoint middle = surface->sample((key.x + 0.5) * ForestCell::kSide, (key.z + 0.5) * ForestCell::kSide);
+		if (middle.height > 10.0f && middle.desert + middle.arctic < 0.1f) {
+			++green_cells;
+			wooded += cell.trees > 300;
+		}
+		for (std::size_t n = 0; n < cell.items.size(); n += 7) {
+			const TreeItem &t = cell.items[n];
+			const double x = double(key.x) * ForestCell::kSide + t.x;
+			const double z = double(key.z) * ForestCell::kSide + t.z;
+			const SurfacePoint p = surface->sample(x, z);
+			++kinds[int(t.kind)];
+			CHECK(p.height >= 3.5f);
+			CHECK(std::fabs(p.height - t.y) < 0.6f);
+			CHECK(is_bush(t.kind) == (int(n) >= cell.trees));
+			CHECK((trunk_radius(t) > 0.0f) == !is_bush(t.kind));
+			if (t.kind == TreeKind::Cactus) {
+				CHECK(p.desert > 0.2f);
+			}
+			if (t.kind == TreeKind::Oak || t.kind == TreeKind::Maple) {
+				CHECK(p.arctic < 0.7f);
+			}
+			if (!is_bush(t.kind)) {
+				++trees;
+				steep += std::fabs(surface->sample(x + 4.0, z).height - surface->sample(x - 4.0, z).height) > 8.0f;
+			}
+		}
+	}
+	MESSAGE("spruce ", kinds[0], " pine ", kinds[1], " oak ", kinds[2], " birch ", kinds[3], " maple ", kinds[4], " gnarly ", kinds[5], " cactus ", kinds[6],
+			" bush ", kinds[7], " dry ", kinds[8], "; green cells ", green_cells, " wooded ", wooded, " steep ", steep, "/", trees);
+	for (const int count : kinds) {
+		CHECK(count > 0);
+	}
+	CHECK(wooded > green_cells / 12);   // woods are common
+	CHECK(wooded < green_cells * 3 / 4); // but not everywhere
+	CHECK(steep * 20 < trees);
+}
+
+TEST_CASE("trees are the same for drawing and for physics, and once around the world") {
+	const auto surface = forest_surface();
+	const std::int64_t cells = std::int64_t(surface->size()) / ForestCell::kSide;
+	int compared = 0;
+	Rng rng(9);
+	for (int i = 0; i < 400 && compared < 2000; ++i) {
+		const ScatterKey key{ rng.range_int(int(-cells / 3), int(cells / 3)), rng.range_int(int(-cells / 3), int(cells / 3)) };
+		const ForestCell cell = build_forest(*surface, key);
+		std::vector<TreeItem> blocks;
+		for (int j = 0; j < 8; ++j) {
+			for (int k = 0; k < 8; ++k) {
+				build_trees(*surface, key.x * 8 + k, key.z * 8 + j, float(k * kTreeBlock), float(j * kTreeBlock), blocks);
+			}
+		}
+		REQUIRE(blocks.size() == cell.items.size());
+		// One world further on both ways everything is the right way round again.
+		std::vector<TreeItem> here, there;
+		const std::int64_t around = std::int64_t(surface->size()) / kTreeBlock;
+		build_trees(*surface, key.x * 8, key.z * 8, 0.0f, 0.0f, here);
+		build_trees(*surface, key.x * 8 + around, key.z * 8 + around, 0.0f, 0.0f, there);
+		REQUIRE(here.size() == there.size());
+		for (std::size_t n = 0; n < here.size(); ++n) {
+			CHECK(here[n].x == there[n].x);
+			CHECK(here[n].y == doctest::Approx(there[n].y));
+			CHECK(here[n].kind == there[n].kind);
+		}
+		compared += int(blocks.size());
+	}
+	CHECK(compared > 500);
+}
+
+TEST_CASE("forests load around the camera and are forgotten behind it") {
+	const auto surface = forest_surface();
+	Rng rng(4);
+	double x = 0.0, z = 0.0;
+	for (int i = 0; i < 20000 && forest_cover(*surface, x, z, surface->sample(x, z), 0.0f) < 0.7f; ++i) {
+		x = rng.range(-0.4f, 0.4f) * surface->size();
+		z = rng.range(-0.4f, 0.4f) * surface->size();
+	}
+	ForestStreamer streamer(surface, 4);
+	const auto start = std::chrono::steady_clock::now();
+	streamer.update(x, z, 1500.0);
+	const int all = streamer.missing(1e9);
+	CHECK(all > 100);
+	ForestCell cell;
+	int taken = 0;
+	std::size_t items = 0;
+	while (streamer.missing(1e9) > 0 && std::chrono::steady_clock::now() - start < std::chrono::seconds(60)) {
+		if (streamer.take(cell)) {
+			++taken;
+			items += cell.items.size();
+		} else {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+	}
+	const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+	MESSAGE(all, " forest cells with ", items, " trees and bushes in ", ms, " ms");
+	CHECK(taken == all);
+	CHECK(streamer.expired().empty());
+	CHECK(items > 5000);
+	streamer.update(x + 1e6, z, 1500.0);
+	CHECK(int(streamer.expired().size()) == all);
+}
+
+TEST_CASE("leaf pictures have leaves and gaps") {
+	for (int which = 0; which < int(LeafPicture::Count); ++which) {
+		const auto picture = leaf_picture(LeafPicture(which), 128);
+		REQUIRE(picture.size() == 128u * 128u * 2u);
+		int covered = 0;
+		for (std::size_t i = 1; i < picture.size(); i += 2) {
+			covered += picture[i] > 0;
+		}
+		CHECK(covered > 128 * 128 / 8);
+		CHECK(covered < 128 * 128 * 4 / 5);
+	}
+}

@@ -24,6 +24,8 @@ struct SurfacePoint {
 	float desert = 0.0f;
 	float arctic = 0.0f;
 	float cliff = 0.0f; // at a sheer coast: no beach sand here
+	float rugged = 0.0f; // how mountainous the country around is
+	float ice = 0.0f;    // on an ice shelf
 };
 
 // A volcano: a cone on a mountain range with a crater at the top. Metres, on the map.

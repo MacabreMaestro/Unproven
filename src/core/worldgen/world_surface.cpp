@@ -484,6 +484,8 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 	out.height = ground.height;
 	out.desert = l.desert;
 	out.arctic = l.arctic;
+	out.rugged = l.rugged;
+	out.ice = std::max(shelf, shelf_face);
 	out.cliff = std::max(ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), shelf_face);
 	// An ice cliff is ice, not rock: the shader shows steep arctic ground without rock as ice.
 	out.rock = std::max({ smoothstep(0.04f, 0.3f, ground.massif), ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), fjord_wall, volcanic });

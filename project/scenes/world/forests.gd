@@ -1,0 +1,258 @@
+class_name Forests
+extends Node3D
+## Trees and bushes. Where they stand follows from the seed (src/core/worldgen/forest.h) and
+## UnpForestView draws them; this node gives it the models, makes the pictures of them that are shown
+## from afar, tells the shaders the season, and lets physics know about the few trees that matter.
+##
+## Physics: a tree is an upright box, made only while a character or a moving block is within a few
+## metres of it, so trees never cost anything in empty woods and never look for each other. Bushes
+## have none: they bend aside like grass.
+##
+## Multiplayer: every machine works out the same trees and makes the same boxes near whatever moves
+## on it. Nothing is sent. How exactly leaves sway is each machine's own.
+
+const NEAR_REACH: Array[float] = [35.0, 50.0, 65.0, 80.0]   # metres up to which trees are models, per Settings.QUALITY_TIERS
+const FADE := 14.0              # metres over which models fade into pictures
+const SHADOWS: Array[float] = [0.0, 60.0, 160.0, 280.0]   # metres, per Settings.SHADOW_LEVELS: as far as the sun's reach
+const BUSH_REACH := 450.0
+const MOST_ZOOM := 2.2          # models reach this much further in a zoomed view
+const PICTURE_SIZE := 256       # pixels of one tree's picture
+const TILE := 1.2               # its side, in tree heights (tree_far.gdshader: TILE_SIZE)
+const LOADED_WITHIN := 700.0    # metres of forest that must be there before the world is shown
+const SOLID_FROM := 9.0         # metres from something moving: its trees become solid
+const SOLID_UNTIL := 14.0
+const BOX_TOP := 0.85           # height of the box, as a share of the tree
+const MOST_MOVERS := 24
+const CHECK_TICKS := 8          # physics ticks between looks at what is near
+
+static var _pictures: Texture2D   # the same for every world
+
+@export var physics_world: UnpPhysicsWorld
+@export var view: WorldView
+@export var player: Player
+@export var blocks: BlockStore
+
+var year := 0.0                 # SunPath.year_fraction, set by the world
+
+var _surface: UnpWorldSurface
+var _map: UnpWorldMap
+var _forest: UnpForestView
+var _reach := 3000.0
+var _near := 100.0
+var _solid := {}                # Vector2i (decimetres) -> body id, or -1: something is in its place
+var _boxes: MultiMeshInstance3D # the solid ones, shown in the collider view
+var _box_list := {}             # the same keys -> [world x, altitude, z, radius, height]
+var _tick := 0
+
+
+func _ready() -> void:
+	process_priority = 105   # after WorldView: the scene's origin may have moved
+	_forest = UnpForestView.new()
+	_forest.name = "ForestView"
+	add_child(_forest)
+	_boxes = MultiMeshInstance3D.new()
+	_boxes.multimesh = MultiMesh.new()
+	_boxes.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	_boxes.multimesh.mesh = BoxMesh.new()
+	var flat := ShaderMaterial.new()
+	flat.shader = preload("res://assets/shaders/collider.gdshader")
+	flat.set_shader_parameter(&"color", Color(0.5, 0.36, 0.22))
+	_boxes.material_override = flat
+	_boxes.visible = false
+	add_child(_boxes)
+	_read_settings()
+	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
+		if section == "graphics":
+			_read_settings())
+
+
+func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
+	_surface = surface
+	_map = map
+	if DisplayServer.get_name() == "headless":   # nothing is drawn there
+		return
+	var models: Array[Mesh] = []
+	for kind: int in TreeMeshes.Kind.values():
+		for variant in TreeMeshes.VARIANTS:
+			models.append(TreeMeshes.create(kind, variant))
+			_forest.set_model(models.size() - 1, models[-1])
+	var quad := QuadMesh.new()
+	quad.material = MaterialLibrary.get_material(&"tree_far")
+	_forest.set_far_mesh(quad)
+	if _pictures == null:
+		await _take_pictures(models)
+	(quad.material as ShaderMaterial).set_shader_parameter(&"pictures", _pictures)
+	if is_inside_tree():
+		_forest.set_surface(surface)
+
+
+## False while the woods around the camera are still being planted.
+func is_loaded() -> bool:
+	return DisplayServer.get_name() == "headless" or (_pictures != null and _forest.get_missing_count(LOADED_WITHIN) == 0)
+
+
+## F3: only the boxes of trees that are solid right now.
+func set_collider_view(on: bool) -> void:
+	_forest.visible = not on
+	_boxes.visible = on
+
+
+func _read_settings() -> void:
+	_reach = float(Settings.get_value("graphics", "tree_distance")) * 1000.0
+	_near = NEAR_REACH[maxi(0, Settings.QUALITY_TIERS.find(str(Settings.get_value("graphics", "quality"))))]
+	_forest.set_shadow_distance(SHADOWS[maxi(0, Settings.SHADOW_LEVELS.find(str(Settings.get_value("graphics", "shadows"))))])
+
+
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or _surface == null or not _forest.visible:
+		return
+	var started := PerfStats.begin()
+	var zoom := minf(view.zoom, MOST_ZOOM)
+	var near := minf(_near * zoom, _reach * 0.5)
+	_forest.update_view(camera.global_position, physics_world.get_origin_x(), physics_world.get_origin_z(),
+		view.altitude_above_ground, _reach, near, BUSH_REACH * zoom, 12.0 if not view.is_loaded() else 1.5)
+	var reach := Vector4(near - FADE, near, _reach * 0.88, _reach)
+	var season := _season_at(camera.global_position)
+	for material in MaterialLibrary.trees():
+		material.set_shader_parameter(&"reach", reach)
+		material.set_shader_parameter(&"season", season)
+	MaterialLibrary.terrain().set_shader_parameter(&"tree_reach", Vector2(reach.z, reach.w))
+	PerfStats.end(&"Forests", started)
+	PerfStats.count(&"Forests", &"trees close", _forest.get_near_count())
+	PerfStats.count(&"Forests", &"trees far", _forest.get_far_count())
+
+
+## x fresh spring leaves, y autumn colours, z leaves fallen, 0..1 each. Near the equator trees keep
+## their leaves all year.
+func _season_at(position: Vector3) -> Vector4:
+	var place := physics_world.to_world(position)
+	var north := _map.direction_at(Vector2(place[0], place[2]) / 1000.0).y
+	var now := fposmod(year + (0.5 if north < 0.0 else 0.0), 1.0)   # 0 = the first day of spring here
+	var strength := smoothstep(0.15, 0.3, absf(north))
+	var fresh := 1.0 - smoothstep(0.08, 0.24, now) if now < 0.5 else smoothstep(0.85, 0.95, now)
+	var autumn := smoothstep(0.47, 0.64, now) * (1.0 - smoothstep(0.82, 0.86, now))
+	var fallen := smoothstep(0.6, 0.76, now) * (1.0 - smoothstep(0.86, 0.99, now))
+	return Vector4(fresh, autumn, fallen, 0.0) * strength
+
+
+# ------------------------------------------------------------------ pictures
+
+## Draws every model once, from the side with and without its leaves and from above, into one
+## picture (tree_far.gdshader). So from afar a tree looks like what it turns into close up.
+func _take_pictures(models: Array[Mesh]) -> void:
+	var columns := TreeMeshes.Kind.size()
+	const ROWS := 6
+	var stage := SubViewport.new()
+	stage.size = Vector2i(columns, ROWS) * PICTURE_SIZE
+	stage.own_world_3d = true
+	stage.transparent_bg = true
+	stage.msaa_3d = Viewport.MSAA_4X
+	stage.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = ROWS * TILE
+	camera.near = 0.1
+	camera.far = 20.0
+	camera.position = Vector3(0.0, 0.0, 10.0)
+	stage.add_child(camera)
+	var wood := ShaderMaterial.new()
+	wood.shader = preload("res://assets/shaders/tree_bake.gdshader")
+	var leaves := wood.duplicate() as ShaderMaterial
+	leaves.set_shader_parameter(&"leafy", true)
+	leaves.set_shader_parameter(&"leaf_pictures", MaterialLibrary.leaf_pictures())
+	for model in models.size():
+		var column := model / TreeMeshes.VARIANTS
+		for look in 3:   # side, bare, from above
+			var row := look * 2 + model % TreeMeshes.VARIANTS
+			var mesh := models[model]
+			if look == 1:   # only its wood
+				var bare := ArrayMesh.new()
+				bare.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(0))
+				mesh = bare
+			var item := MeshInstance3D.new()
+			item.mesh = mesh
+			item.set_surface_override_material(0, wood)
+			if mesh.get_surface_count() > 1:
+				item.set_surface_override_material(1, leaves)
+			var middle := Vector3((column + 0.5 - columns * 0.5) * TILE, (ROWS * 0.5 - row - 0.5) * TILE, 0.0)
+			if look == 2:
+				item.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), middle)   # its top toward the camera
+			else:
+				item.position = middle + Vector3.DOWN * (TILE * 0.5 - 0.05)
+			stage.add_child(item)
+	add_child(stage)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var image := stage.get_texture().get_image()
+	stage.queue_free()
+	image.generate_mipmaps()
+	_pictures = ImageTexture.create_from_image(image)
+
+
+# ------------------------------------------------------------------ physics
+
+func _physics_process(_delta: float) -> void:
+	_tick += 1
+	if _surface == null or _tick % CHECK_TICKS != 0:
+		return
+	var movers := physics_world.get_moving(player.feet_position(), 1e7, MOST_MOVERS)
+	var wanted := {}
+	for mover in movers:
+		var at := Vector3(mover.x, mover.y, mover.z)
+		if physics_world.get_height_above_ground(at) > 25.0:
+			continue
+		var place := physics_world.to_world(at)
+		var found := _surface.get_trees(place[0], place[2], SOLID_UNTIL)
+		for i in range(0, found.size(), 5):
+			var key := Vector2i(roundi(found[i] * 10.0), roundi(found[i + 2] * 10.0))
+			if wanted.has(key):
+				continue
+			if not _solid.has(key):
+				if Vector2(found[i] - place[0], found[i + 2] - place[2]).length() > SOLID_FROM:
+					continue
+				_make_solid(key, found.slice(i, i + 5), movers)
+			wanted[key] = true
+	for key: Vector2i in _solid.keys():
+		if not wanted.has(key):
+			if _solid[key] >= 0:
+				physics_world.remove_body(_solid[key])
+			_solid.erase(key)
+			_box_list.erase(key)
+	if _boxes.visible:
+		_show_boxes()
+
+
+## Not where something already is: a tree never throws out what stands in its place (a block built
+## there, a character put down inside it). It is looked at again once nothing is near any more.
+func _make_solid(key: Vector2i, tree: PackedFloat64Array, movers: PackedVector4Array) -> void:
+	var half := Vector3(tree[3], tree[4] * BOX_TOP * 0.5, tree[3])
+	var centre := physics_world.from_world(tree[0], tree[1] + half.y - 0.2, tree[2])
+	var level := physics_world.get_upright(centre).inverse()
+	_solid[key] = -1
+	for mover in movers:
+		var from := level * (Vector3(mover.x, mover.y, mover.z) - centre)
+		if Vector2(from.x, from.z).length() < mover.w + half.x * 1.5 and absf(from.y) < half.y + mover.w:
+			return
+	for id in blocks.ids_near(centre, half.y + 2.0):
+		var from := level * (blocks.get_transform_of(id).origin - centre)
+		if Vector2(from.x, from.z).length() < half.x * 1.42 + BlockCatalog.SIZE * 0.75:
+			return
+	_solid[key] = physics_world.add_static_box(centre, half)
+	_box_list[key] = tree
+
+
+func solid_count() -> int:
+	return _box_list.size()
+
+
+func _show_boxes() -> void:
+	var mm := _boxes.multimesh
+	mm.instance_count = _box_list.size()
+	var i := 0
+	for key: Vector2i in _box_list:
+		var tree: PackedFloat64Array = _box_list[key]
+		var tall: float = tree[4] * BOX_TOP
+		var at := physics_world.from_world(tree[0], tree[1] + tall * 0.5 - 0.2, tree[2])
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(tree[3] * 2.0, tall, tree[3] * 2.0)), at))
+		i += 1

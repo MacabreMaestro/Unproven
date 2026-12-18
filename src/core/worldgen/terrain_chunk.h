@@ -40,7 +40,7 @@ struct ChunkMesh {
 	// 8 x 8 bits, row by row: whether the sea may show in that part of the tile.
 	std::uint64_t wet = 0;
 	std::vector<float> positions;        // xyz; x and z from the tile's corner, y = height
-	std::vector<float> morph;            // per vertex: height in the next level, cell width (m)
+	std::vector<float> morph;            // per vertex: height in the next level, cell width (m), forest_cover()
 	std::vector<std::uint8_t> materials; // per vertex: rock, desert, arctic, cliff
 };
 

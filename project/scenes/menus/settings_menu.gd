@@ -144,6 +144,9 @@ func _build_graphics(page: VBoxContainer) -> void:
 	_add_slider(page, "Object distance", "graphics", "object_distance",
 		"How far you see small things: Grass, stones and shrubs, and later doors and people. Zooming in shows them further away.",
 		100.0, 2000.0, 50.0, func(v: float) -> String: return "%d m" % roundi(v))
+	_add_slider(page, "Tree distance", "graphics", "tree_distance",
+		"How far you see single trees. Beyond it, woods are only a darker green on the ground. Up close they are full models, further away flat pictures of them, so a long distance costs less than it seems.",
+		0.5, 6.0, 0.5, func(v: float) -> String: return "%.1f km" % v)
 	var heights: Array = []
 	heights.assign(Settings.PHOTO_HEIGHTS)
 	_add_choice(page, "Photo resolution", "graphics", "photo_height", heights,
