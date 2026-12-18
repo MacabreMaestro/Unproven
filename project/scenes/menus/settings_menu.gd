@@ -158,6 +158,8 @@ func _build_graphics(page: VBoxContainer) -> void:
 	levels.assign(Settings.SHADOW_LEVELS)
 	_add_choice(page, "Shadows", "graphics", "shadows", levels, ["Off", "Low", "High (recommended)", "Ultra"],
 		"How sharp shadows are and how far they reach. Turning them off is the quickest way to a higher frame rate.", SHADOW_INFO)
+	_add_toggle(page, "Particle effects", "graphics", "effects",
+		"Blowing sand and snow, sea spray, the puffs of your steps and volcanic smoke. Turning them off saves the most where there is a lot of it; rain and snowfall stay. Volcanoes then show only a thin, cheap plume.")
 
 
 func _build_controls(page: VBoxContainer) -> void:

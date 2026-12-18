@@ -49,6 +49,7 @@ var _collider: GPUParticlesCollisionHeightField3D
 var _ground_kind := Color()      # what the ground near the camera is (UnpWorldSurface.get_materials)
 var _ground_checked_at := Vector3.INF
 var _spray: GPUParticles3D
+var _effects := true   # Settings graphics.effects
 var _wetness := 0.0
 var _frozen := false
 var _breeze := BREEZE             # follows the wind smoothly, for the plants
@@ -76,6 +77,7 @@ func _read_quality() -> void:
 	var tier := maxi(0, Settings.QUALITY_TIERS.find(str(Settings.get_value("graphics", "quality"))))
 	_quality_scale = QUALITY_SHARE[tier]
 	_lowest = tier == 0
+	_effects = bool(Settings.get_value("graphics", "effects"))
 
 
 func _build_layers() -> void:
@@ -182,7 +184,7 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	var speed := wind.length()
 	var loose := maxf(0.25, maxf(_ground_kind.g, _ground_kind.b))   # sand and snow blow most
 	var dust := smoothstep(6.0, 18.0, speed) * loose * _quality_scale
-	if not shown or _lowest or view.altitude_above_ground > 40.0 or rain > 0.3:
+	if not shown or _lowest or not _effects or view.altitude_above_ground > 40.0 or rain > 0.3:
 		dust = 0.0
 	var color := DUST_COLOR.lerp(SAND_COLOR, _ground_kind.g).lerp(SNOW_COLOR, _ground_kind.b)
 	# A little slower than the wind; in a light wind it hugs the ground, in a gale it is blown up.
@@ -193,7 +195,7 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 		_drive(layer, camera, upright, blow, dust, color, sky, zoom, 0.9 + speed * 0.06, lerpf(0.08, 0.6, smoothstep(10.0, 28.0, speed)))
 	_collider.visible = rain > 0.01 or dust > 0.01   # it costs a pass of its own
 
-	_spray.emitting = look.sea() > 0.35 and view.altitude < SPRAY_REACH and not view.underwater and not _lowest
+	_spray.emitting = look.sea() > 0.35 and view.altitude < SPRAY_REACH and not view.underwater and not _lowest and _effects
 	MaterialLibrary.spray().set_shader_parameter(&"wind", wind)
 
 	var raining := look.rain > 0.08

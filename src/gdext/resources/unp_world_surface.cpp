@@ -15,6 +15,7 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_created"), &UnpWorldSurface::is_created);
 	ClassDB::bind_method(D_METHOD("get_height", "x", "z"), &UnpWorldSurface::get_height);
 	ClassDB::bind_method(D_METHOD("get_materials", "x", "z"), &UnpWorldSurface::get_materials);
+	ClassDB::bind_method(D_METHOD("get_volcanoes"), &UnpWorldSurface::get_volcanoes);
 	ClassDB::bind_method(D_METHOD("make_depths", "x", "z", "step", "resolution"), &UnpWorldSurface::make_depths);
 	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_cover", "seed", "resolution"), &UnpWorldSurface::make_cloud_cover);
 	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_billows", "seed", "resolution"), &UnpWorldSurface::make_cloud_billows);
@@ -29,6 +30,23 @@ bool UnpWorldSurface::create(const Ref<UnpWorldMap> &map) {
 double UnpWorldSurface::get_height(double x, double z) const {
 	ERR_FAIL_COND_V_MSG(!m_surface, 0.0, "UnpWorldSurface: call create() first.");
 	return double(m_surface->height(x, z));
+}
+
+Array UnpWorldSurface::get_volcanoes() const {
+	ERR_FAIL_COND_V_MSG(!m_surface, Array(), "UnpWorldSurface: call create() first.");
+	Array out;
+	for (const unp::worldgen::Volcano &v : m_surface->volcanoes()) {
+		Dictionary d;
+		d["x"] = v.x;
+		d["z"] = v.z;
+		d["rim"] = m_surface->sample(v.x + v.crater, v.z).height;
+		d["floor"] = m_surface->sample(v.x, v.z).height;
+		d["crater"] = v.crater;
+		d["radius"] = v.radius;
+		d["kind"] = v.kind == unp::worldgen::Volcano::kStrato ? "strato" : v.kind == unp::worldgen::Volcano::kShield ? "shield" : "cinder";
+		out.push_back(d);
+	}
+	return out;
 }
 
 Color UnpWorldSurface::get_materials(double x, double z) const {

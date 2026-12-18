@@ -1,4 +1,4 @@
-[gd_scene format=3]
+﻿[gd_scene format=3]
 
 [ext_resource type="Script" path="res://scenes/world/world.gd" id="1_world"]
 [ext_resource type="Script" path="res://scripts/render/lighting_rig.gd" id="2_rig"]
@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://scenes/world/lightning.gd" id="7_lightning"]
 [ext_resource type="Script" path="res://scenes/world/tracks.gd" id="7_tracks"]
 [ext_resource type="Script" path="res://scenes/world/iceberg_field.gd" id="7_icebergs"]
+[ext_resource type="Script" path="res://scenes/world/volcanoes.gd" id="7_volcanoes"]
 [ext_resource type="Script" path="res://scenes/world/hud.gd" id="8_hud"]
 [ext_resource type="Script" path="res://scenes/world/pause_menu.gd" id="9_pause"]
 [ext_resource type="Script" path="res://scenes/world/world_view.gd" id="10_view"]
@@ -89,13 +90,18 @@ script = ExtResource("7_icebergs")
 physics_world = NodePath("../UnpPhysicsWorld")
 player = NodePath("../Player")
 
+[node name="Volcanoes" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "weather")]
+script = ExtResource("7_volcanoes")
+physics_world = NodePath("../UnpPhysicsWorld")
+weather = NodePath("../Weather")
+
 [node name="ColliderView" type="Node" parent="." node_paths=PackedStringArray("view", "blocks", "player", "lighting", "decorations")]
 script = ExtResource("13_colliders")
 view = NodePath("../View")
 blocks = NodePath("../Blocks")
 player = NodePath("../Player")
 lighting = NodePath("../LightingRig")
-decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks")]
+decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes")]
 
 [node name="HUD" type="CanvasLayer" parent="."]
 layer = 10

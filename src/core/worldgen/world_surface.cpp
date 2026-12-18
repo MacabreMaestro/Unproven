@@ -127,6 +127,19 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 		}
 		return out;
 	};
+	// Volcanoes stand above all that.
+	place_volcanoes(map);
+	for (const Volcano &v : m_volcanoes) {
+		const int reach = int(v.radius / pixel) + 3;
+		const int cx = int((v.x / m_size + 0.5) * res);
+		const int cz = int((v.z / m_size + 0.5) * res);
+		for (int dy = -reach; dy <= reach; ++dy) {
+			for (int dx = -reach; dx <= reach; ++dx) {
+				float &top = level[wrapped_index(cx + dx, cz + dy, res)];
+				top += v.height + 40.0f;
+			}
+		}
+	}
 	m_highest = build(std::move(level), res);
 	m_sea = build(std::move(sea), res);
 }
@@ -299,6 +312,107 @@ float WorldSurface::crevasse(double u, double v, float shelf) const {
 	return depth;
 }
 
+// Volcanoes are rare: a few on a small world, at most 64 on an Earth-sized one. They rise from
+// high, rugged ground (mountain ranges), most often in the arctic and near coasts (islands),
+// seldom in green land or desert. Three kinds:
+//   strato: tall (900-1900 m) and steep, with a small crater at the top;
+//   shield: low (350-900 m) and very broad, with a wide caldera;
+//   cinder: small (200-450 m), with a crater half as wide as it is high.
+void WorldSurface::place_volcanoes(const WorldMap &map) {
+	Rng rng(map.settings().seed ^ 0x9E3779B97F4A7C15ull ^ 0x766F6C63ull);
+	const int res = m_resolution;
+	const double km = m_size / 1000.0;
+	const int wanted = std::min(64, int(std::lround(km / 260.0 * rng.range(0.6f, 1.4f))) + (rng.uniform() < 0.7f ? 1 : 0));
+	for (int tries = 0; tries < 6000 * std::max(wanted, 1) && int(m_volcanoes.size()) < wanted; ++tries) {
+		const int px = rng.range_int(0, res - 1);
+		const int py = rng.range_int(0, res - 1);
+		const std::size_t i = std::size_t(py) * res + px;
+		const float high = map.elevation()[i] * WorldMap::kMaxLandMeters;
+		if (high < 500.0f || map.rugged()[i] < 0.5f) {
+			continue;
+		}
+		const float arctic = map.arctic()[i];
+		const float desert = map.desert()[i];
+		const float near_sea = map.shape()[i] < 0.12f ? 2.0f : 1.0f;
+		const float chance = near_sea * (arctic > 0.5f ? 1.0f : desert > 0.5f ? 0.08f : 0.18f);
+		if (rng.uniform() >= chance) {
+			continue;
+		}
+		Volcano v{};
+		const float kind = rng.uniform();
+		if (kind < 0.45f) {
+			v.kind = Volcano::kStrato;
+			v.height = rng.range(900.0f, 1900.0f);
+			v.radius = v.height * rng.range(3.2f, 4.2f);
+			v.crater = v.height * rng.range(0.1f, 0.18f);
+		} else if (kind < 0.7f) {
+			v.kind = Volcano::kShield;
+			v.height = rng.range(350.0f, 900.0f);
+			v.radius = v.height * rng.range(7.0f, 9.0f);
+			v.crater = v.height * rng.range(0.6f, 1.0f);
+		} else {
+			v.kind = Volcano::kCinder;
+			v.height = rng.range(200.0f, 450.0f);
+			v.radius = v.height * rng.range(3.0f, 3.8f);
+			v.crater = v.height * rng.range(0.4f, 0.6f);
+		}
+		v.depth = std::min(v.crater * 0.55f, v.height * 0.6f);
+		float sum = 0.0f;
+		for (int dy = -1; dy <= 1; ++dy) {
+			for (int dx = -1; dx <= 1; ++dx) {
+				sum += map.elevation()[wrapped_index(px + dx, py + dy, res)];
+			}
+		}
+		v.base = std::max(sum / 9.0f * WorldMap::kMaxLandMeters, 0.85f * high);   // not pulled down by the sea beside it
+		v.x = ((px + rng.uniform()) / res - 0.5) * m_size;
+		v.z = ((py + rng.uniform()) / res - 0.5) * m_size;
+		// Not by the map's edge (where the world turns over), and apart from each other.
+		const double edge = m_size * 0.5 - 2.0 * v.radius;
+		if (std::fabs(v.x) > edge || std::fabs(v.z) > edge) {
+			continue;
+		}
+		bool apart = true;
+		for (const Volcano &o : m_volcanoes) {
+			const double dx = o.x - v.x;
+			const double dz = o.z - v.z;
+			apart = apart && dx * dx + dz * dz > (2.0 * (o.radius + v.radius)) * (2.0 * (o.radius + v.radius));
+		}
+		if (apart) {
+			m_volcanoes.push_back(v);
+		}
+	}
+}
+
+float WorldSurface::with_volcanoes(double x, double z, float ground, float &rock) const {
+	for (const Volcano &v : m_volcanoes) {
+		const double dx = x - v.x;
+		const double dz = z - v.z;
+		if (std::fabs(dx) >= v.radius || std::fabs(dz) >= v.radius) {
+			continue;
+		}
+		const float r = float(std::sqrt(dx * dx + dz * dz));
+		if (r >= v.radius) {
+			continue;
+		}
+		float h = 0.0f;
+		if (r >= v.crater) {
+			// Concave flanks, flat where they meet the ground.
+			const float s = (v.radius - r) / (v.radius - v.crater);
+			h = v.height * s * std::sqrt(s);
+		} else {
+			// A bowl, its floor nearly flat, rounded at the rim.
+			const float q = r / v.crater;
+			const float in = 1.0f - q * q;
+			h = v.height - v.depth * in * (2.0f - in);
+		}
+		const float cone = v.base + h;
+		const float own = 1.0f - smoothstep(0.55f, 1.0f, r / v.radius);   // how much it is the volcano's
+		ground += (cone - ground) * own;
+		rock = std::max(rock, 1.0f - smoothstep(0.25f, 0.55f, r / v.radius));
+	}
+	return ground;
+}
+
 SurfacePoint WorldSurface::sample(double x, double z) const {
 	wrap_place(x, z, m_size);
 	const double u = x / m_size;
@@ -361,13 +475,18 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 		}
 	}
 
+	float volcanic = 0.0f;
+	if (!m_volcanoes.empty()) {
+		ground.height = with_volcanoes(x, z, ground.height, volcanic);
+	}
+
 	SurfacePoint out;
 	out.height = ground.height;
 	out.desert = l.desert;
 	out.arctic = l.arctic;
 	out.cliff = std::max(ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), shelf_face);
 	// An ice cliff is ice, not rock: the shader shows steep arctic ground without rock as ice.
-	out.rock = std::max({ smoothstep(0.04f, 0.3f, ground.massif), ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), fjord_wall });
+	out.rock = std::max({ smoothstep(0.04f, 0.3f, ground.massif), ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), fjord_wall, volcanic });
 
 	// Nothing is ever perfectly flat: broad swells, dips, and small bumps underfoot. Arctic ground
 	// is the roughest (about half a metre more), desert the smoothest apart from its dunes. The

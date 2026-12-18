@@ -9,6 +9,7 @@ One machine (the host or a server) runs the physics. The others send their input
 * **Map, ground, small things:** computed from the map and its seed. A player joining needs the save's `map.bin` (a few hundred kB) and `world.json`, or just the settings for an unpainted map.
 * **Clouds:** the world's seed, its clock and the weather (`cloud_layer.gd`).
 * **Islets, ice shelves, fjords, crevasses:** part of the ground (`WorldSurface`), from the map and seed.
+* **Volcanoes:** shape from the map and seed (`WorldSurface`); smoke and glow from that and the weather (`Volcanoes`, `SmokePlume`).
 * **Icebergs:** from the seed, the place and the date (`IcebergField`); their colliders are fixed boxes each machine adds near its own player. Nothing about them is sent.
 * **What is drawn:** every machine streams tiles for its own camera (`WorldView`).
 * **Moon and its phase:** from `World.day` and `time_of_day` (`SunPath.moon_phase()`).

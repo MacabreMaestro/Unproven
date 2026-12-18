@@ -567,3 +567,33 @@ TEST_CASE("world surface: arctic coasts have ice shelves, fjords and crevasses, 
 	CHECK(fjord_sea > 0);
 	CHECK(worst_step < 8.0f);   // crevasse walls are steep, but the ground never jumps
 }
+
+TEST_CASE("world surface: volcanoes are rare cones with craters, on mountains, mostly in the cold") {
+	int total = 0, cold = 0;
+	for (std::uint64_t seed : { 2ull, 5ull, 9ull, 14ull }) {
+		WorldMapSettings s;
+		s.seed = seed;
+		s.size_km = 3000.0f;
+		s.resolution = 512;
+		const WorldMap map = generate_world_map(s);
+		const WorldSurface surface(map);
+		CHECK(surface.volcanoes().size() <= 64u);
+		for (const Volcano &v : surface.volcanoes()) {
+			++total;
+			const SurfacePoint middle = surface.sample(v.x, v.z);
+			const SurfacePoint rim = surface.sample(v.x + v.crater, v.z);
+			const SurfacePoint flank = surface.sample(v.x + v.crater + 0.5 * (v.radius - v.crater), v.z);
+			cold += middle.arctic > 0.5f ? 1 : 0;
+			CHECK(middle.height < rim.height - 0.5f * v.depth);   // a crater
+			CHECK(flank.height < rim.height);                     // and slopes down from its rim
+			CHECK(rim.height > 300.0f);                           // on high ground
+			CHECK(rim.height <= surface.highest(v.x + v.crater - 1.0, v.z - 1.0, 2.0));
+			if (v.kind == Volcano::kStrato) {
+				CHECK(v.crater < 0.2f * v.height);   // taller: smaller crater
+			}
+		}
+		MESSAGE("seed ", seed, ": ", surface.volcanoes().size(), " volcanoes");
+	}
+	CHECK(total > 0);
+	CHECK(cold * 3 >= total);
+}

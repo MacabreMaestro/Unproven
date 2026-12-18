@@ -26,11 +26,25 @@ struct SurfacePoint {
 	float cliff = 0.0f; // at a sheer coast: no beach sand here
 };
 
+// A volcano: a cone on a mountain range with a crater at the top. Metres, on the map.
+struct Volcano {
+	enum Kind { kStrato, kShield, kCinder };
+	double x, z;
+	float height;   // of the rim above the ground it stands on
+	float radius;   // of the base
+	float crater;   // radius of the crater's rim
+	float depth;    // of the crater below the rim
+	float base;     // height of the ground it stands on (smoothed, from the map)
+	Kind kind;
+};
+
 class WorldSurface final : public GroundSource {
 public:
 	explicit WorldSurface(const WorldMap &map);
 
 	double size() const { return m_size; } // metres, side of the map
+	// Rare; on mountain ranges, most often in the cold and on islands. From the seed and map.
+	const std::vector<Volcano> &volcanoes() const { return m_volcanoes; }
 	std::uint64_t scatter_seed() const { return m_scatter_seed; }
 	SurfacePoint sample(double x, double z) const;
 	// count_x * count_z points, `step` metres apart. At 1 m steps rocky ground is pulled toward
@@ -74,6 +88,10 @@ private:
 	float ice_shelf(double u, double v, float coast, float arctic, float ground, float &face, float &top) const;
 	// How deep a crevasse cuts here, metres (0 = none). `shelf`: 0..1, how much of the ground is shelf.
 	float crevasse(double u, double v, float shelf) const;
+	void place_volcanoes(const WorldMap &map);
+	// The ground with volcanoes: their cones replace it near the middle and merge into it toward
+	// their foot. `rock`: how much of it is their bare rock.
+	float with_volcanoes(double x, double z, float ground, float &rock) const;
 
 	int m_resolution;
 	double m_size;
@@ -85,6 +103,7 @@ private:
 	std::uint32_t m_coast_seed, m_ground_seed, m_rock_seed, m_dune_seed, m_islet_seed;
 	int m_islet_groups, m_islet_shape, m_islet_detail;   // waves across the map
 	std::uint32_t m_ice_seed;
+	std::vector<Volcano> m_volcanoes;
 	int m_shelf_kind, m_shelf_height, m_shelf_wave, m_fjord_lines, m_fjord_length, m_crack_lines, m_crack_fine, m_crack_pieces, m_crack_size;
 	bool m_dunes_turned; // dunes lie across the prevailing wind
 	std::vector<Layers> m_layers;

@@ -21,6 +21,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var lighting: LightingRig = $LightingRig
 @onready var view: WorldView = $View
 @onready var icebergs: IcebergField = $Icebergs
+@onready var volcanoes: Volcanoes = $Volcanoes
 @onready var player: Player = $Player
 @onready var blocks: BlockStore = $Blocks
 @onready var build_tool: BuildTool = $BuildTool
@@ -126,6 +127,7 @@ func _build_world() -> void:
 	_place_origin(spawn_km() * 1000.0)
 	view.setup(surface, world_map)
 	icebergs.setup(surface, world_map)
+	volcanoes.setup(surface)
 
 
 ## Puts the scene's origin near a place (in world metres) about to be shown.

@@ -295,7 +295,7 @@ func _slide(at: Vector2, depth: float) -> void:
 
 ## A small puff of sand, snow or dust where a foot comes down.
 func _puff(at: Vector2) -> void:
-	if _puffs.is_empty() or view == null:
+	if _puffs.is_empty() or view == null or not Settings.get_value("graphics", "effects"):
 		return
 	var real := at + _unwrap
 	var kind := view.ground_kind(real.x, real.y)

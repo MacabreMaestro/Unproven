@@ -47,3 +47,7 @@ High up, shadows reach further by the camera's height, so something flying still
 | Ultra / Ultra | 9.7 ms | 8.5 ms |
 
 The game's own systems (ground streaming, weather, clouds, prints) take under 1.2 ms of CPU together; F2 shows them live.
+
+## Particle effects
+
+On by default. Covers blowing sand and snow, sea spray, the puffs of your steps and the near, dense part of volcanic smoke. Rain and snowfall always stay, because they show the weather. With it off, a volcano still shows its thin far plume (16 large billboards) and its glow. Each `SmokePlume` costs one or two draw calls: one far layer of a few large lit billboards, and a near layer of 90 smaller ones within a few kilometres.
