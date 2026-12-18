@@ -29,7 +29,7 @@ jobs:
       - name: C++ unit tests
         run: ctest --preset dev
 
-      - name: Godot headless smoke tests (benchmark, UI, world)
+      - name: Godot headless smoke tests (benchmark, UI, world, multiplayer)
         shell: pwsh
         run: |
           $zip = "Godot_v$env:GODOT_VERSION`_win64.exe.zip"
@@ -42,4 +42,6 @@ jobs:
           & $g --headless --path project res://scenes/tests/ui_self_test.tscn -- --default-settings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $g --headless --path project res://scenes/world/world.tscn -- --smoke-test --default-settings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $g --headless --path project res://scenes/tests/net_self_test.tscn -- --default-settings
           exit $LASTEXITCODE
