@@ -62,6 +62,26 @@ static func load_from(dir: String) -> UnpWorldMap:
 	return map if map.unpack(settings, painted, layers) else null
 
 
+## The map as it is sent to a player who joins, and back (null if it makes no sense).
+static func to_bytes(map: UnpWorldMap) -> PackedByteArray:
+	var all := var_to_bytes([map.get_settings(), map.is_painted(), map.pack()])
+	var out := PackedByteArray()
+	out.resize(4)
+	out.encode_u32(0, all.size())
+	return out + all.compress(FileAccess.COMPRESSION_ZSTD)
+
+
+static func from_bytes(bytes: PackedByteArray) -> UnpWorldMap:
+	if bytes.size() < 8 or bytes.decode_u32(0) > 10 * 4096 * 4096:
+		return null
+	var all := bytes.slice(4).decompress(bytes.decode_u32(0), FileAccess.COMPRESSION_ZSTD)
+	var data: Variant = bytes_to_var(all) if all.size() >= 4 else null
+	if not (data is Array and data.size() == 3 and data[0] is Dictionary and data[1] is bool and data[2] is PackedByteArray):
+		return null
+	var map := UnpWorldMap.new()
+	return map if map.unpack(data[0], data[1], data[2]) else null
+
+
 ## The map picture as a texture, or null.
 static func load_picture(dir: String) -> Texture2D:
 	var path := dir.path_join("map.png")

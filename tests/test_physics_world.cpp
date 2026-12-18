@@ -314,3 +314,31 @@ TEST_CASE("character crouches under a roof, dives in the sea, and its ground nev
 	CHECK(swimmer.is_swimming());
 	CHECK(double(swimmer.get_feet_position().GetY()) < -2.8); // well under; it floats back up when let go
 }
+
+TEST_CASE("taking away a block wakes what stands on it, and a body can be put somewhere at rest") {
+	unp::physics::PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(20, 1, 20));
+	const JPH::BodyID low = world.create_dynamic_box(JPH::RVec3(0, 0.5, 0), JPH::Vec3::sReplicate(0.5f));
+	const JPH::BodyID high = world.create_dynamic_box(JPH::RVec3(0, 1.5, 0), JPH::Vec3::sReplicate(0.5f));
+	for (int i = 0; i < 300; ++i) {
+		world.step(1.0f / 60.0f);
+	}
+	REQUIRE(world.awake_bodies().empty());
+	world.remove_body(low);
+	for (int i = 0; i < 120; ++i) {
+		world.step(1.0f / 60.0f);
+	}
+	CHECK(double(world.get_position(high).GetY()) < 0.6);
+
+	world.set_body_state(high, JPH::RVec3(5, 8, 0), JPH::Quat::sIdentity(), JPH::Vec3(1, 0, 0), JPH::Vec3::sZero(), false);
+	world.step(1.0f / 60.0f);
+	CHECK(world.awake_bodies().empty());
+	CHECK(double(world.get_position(high).GetY()) == doctest::Approx(8.0)); // at rest until something touches it
+	world.set_body_state(high, JPH::RVec3(5, 8, 0), JPH::Quat::sIdentity(), JPH::Vec3(2, 0, 0), JPH::Vec3::sZero(), true);
+	for (int i = 0; i < 30; ++i) {
+		world.step(1.0f / 60.0f);
+	}
+	CHECK(world.awake_bodies().size() == 1);
+	CHECK(double(world.get_position(high).GetX()) > 5.8);
+	CHECK(double(world.get_position(high).GetY()) < 7.5);
+}

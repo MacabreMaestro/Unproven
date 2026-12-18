@@ -27,6 +27,8 @@ var active := true:
 		active = value
 		if not value:
 			_held = &""
+## Feet of other players nearby: no block is put into them.
+var others := PackedVector3Array()
 var rotation_steps := 0   # quarter turns around Y for blocks placed on the ground
 
 ## Current aim: { valid: bool, position, rotation, hovered_block: int (-1 = none) }
@@ -240,8 +242,7 @@ func _is_free(position: Vector3) -> bool:
 	for p in blocks.positions():
 		if p.distance_to(position) < BlockCatalog.SIZE * 0.9:
 			return false
-	if player:
-		var feet := player.feet_position()
+	for feet in PackedVector3Array([player.feet_position()]) + others:
 		var from_feet := physics_world.get_upright(feet).inverse() * (position - feet)
 		if Vector2(from_feet.x, from_feet.z).length() < 0.35 + 0.5 + 0.05 and from_feet.y > -0.5 and from_feet.y < 1.8 + 0.5:
 			return false   # would trap the player

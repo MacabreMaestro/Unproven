@@ -6,6 +6,7 @@
 #include "core/physics/physics_world.h"
 #include "gdext/convert.h"
 #include "core/common/waves.h"
+#include "core/worldgen/net.h"
 #include "gdext/resources/unp_weather.h"
 #include "gdext/resources/unp_world_surface.h"
 
@@ -39,6 +40,11 @@ void UnpPhysicsWorld::_bind_methods() {
 			&UnpPhysicsWorld::spawn_block);
 	ClassDB::bind_method(D_METHOD("remove_body", "body_id"), &UnpPhysicsWorld::remove_body);
 	ClassDB::bind_method(D_METHOD("is_body_valid", "body_id"), &UnpPhysicsWorld::is_body_valid);
+	ClassDB::bind_method(D_METHOD("get_body_place", "body_id"), &UnpPhysicsWorld::get_body_place);
+	ClassDB::bind_method(D_METHOD("set_body_place", "body_id", "place", "velocity", "angular_velocity", "awake"), &UnpPhysicsWorld::set_body_place);
+	ClassDB::bind_method(D_METHOD("get_awake_bodies"), &UnpPhysicsWorld::get_awake_bodies);
+	ClassDB::bind_method(D_METHOD("get_body_motion", "body_id"), &UnpPhysicsWorld::get_body_motion);
+	ClassDB::bind_method(D_METHOD("frame_at", "x", "altitude", "z"), &UnpPhysicsWorld::frame_at);
 	ClassDB::bind_method(D_METHOD("set_ground", "surface", "sea"), &UnpPhysicsWorld::set_ground);
 	ClassDB::bind_method(D_METHOD("get_ground_height", "position"), &UnpPhysicsWorld::get_ground_height);
 	ClassDB::bind_method(D_METHOD("set_origin", "x", "z", "around"), &UnpPhysicsWorld::set_origin, DEFVAL(Vector3()));
@@ -128,8 +134,8 @@ void UnpPhysicsWorld::_physics_process(double delta) {
 	}
 }
 
-// Keeps the simulation's origin near the first character. (Multiplayer: players far apart each
-// need a simulation of their own around them, see PhysicsWorld.)
+// Keeps the simulation's origin near the first character. (Multiplayer: other players are simulated on
+// their own machines, see SharedWorld.)
 void UnpPhysicsWorld::follow_characters() {
 	if (m_characters.empty()) {
 		return;
@@ -246,6 +252,68 @@ bool UnpPhysicsWorld::is_body_valid(int64_t body_id) const {
 	return m_world && body_id >= 0 && m_world->is_valid(to_body_id(body_id));
 }
 
+PackedFloat64Array UnpPhysicsWorld::get_body_place(int64_t body_id) const {
+	PackedFloat64Array out;
+	out.resize(7);
+	out.set(6, 1.0);
+	if (is_body_valid(body_id)) {
+		const JPH::RVec3 at = m_world->get_position(to_body_id(body_id));
+		const unp::Place place = m_world->chart().place(to_planet(at));
+		const JPH::Quat turn = (unp::physics::upright_at(at).Conjugated() * m_world->get_rotation(to_body_id(body_id))).Normalized();
+		out.set(0, place.x);
+		out.set(1, place.altitude);
+		out.set(2, place.z);
+		out.set(3, turn.GetX());
+		out.set(4, turn.GetY());
+		out.set(5, turn.GetZ());
+		out.set(6, turn.GetW());
+	}
+	return out;
+}
+
+void UnpPhysicsWorld::set_body_place(int64_t body_id, const PackedFloat64Array &place, const Vector3 &velocity,
+		const Vector3 &angular_velocity, bool awake) {
+	ERR_FAIL_COND_MSG(place.size() != 7, "set_body_place: expected x, altitude, z and a rotation.");
+	if (!is_body_valid(body_id)) {
+		return;
+	}
+	double x = place[0];
+	double z = place[2];
+	const bool turned = m_map_side > 0.0 && unp::worldgen::nearest_copy(x, z, m_world->chart().x, m_world->chart().z, m_map_side);
+	const JPH::RVec3 at = to_jolt(m_world->chart().position({ x, place[1], z }));
+	JPH::Quat frame = unp::physics::upright_at(at);
+	if (turned) {
+		frame = frame * JPH::Quat(0, 1, 0, 0); // half way round
+	}
+	const JPH::Quat turn = JPH::Quat(float(place[3]), float(place[4]), float(place[5]), float(place[6]));
+	ERR_FAIL_COND_MSG(!(turn.LengthSq() > 0.25f), "set_body_place: not a rotation.");
+	m_world->set_body_state(to_body_id(body_id), at, frame * turn.Normalized(), frame * to_jolt_vec3(velocity), frame * to_jolt_vec3(angular_velocity), awake);
+}
+
+PackedVector3Array UnpPhysicsWorld::get_body_motion(int64_t body_id) const {
+	PackedVector3Array out;
+	out.resize(2);
+	if (is_body_valid(body_id)) {
+		const JPH::BodyID id = to_body_id(body_id);
+		JPH::Vec3 velocity, angular;
+		m_world->system().GetBodyInterface().GetLinearAndAngularVelocity(id, velocity, angular);
+		const JPH::Quat level = unp::physics::upright_at(m_world->get_position(id)).Conjugated();
+		out.set(0, to_godot(level * velocity));
+		out.set(1, to_godot(level * angular));
+	}
+	return out;
+}
+
+PackedInt64Array UnpPhysicsWorld::get_awake_bodies() const {
+	PackedInt64Array out;
+	if (m_world) {
+		for (const JPH::BodyID &id : m_world->awake_bodies()) {
+			out.push_back(from_body_id(id));
+		}
+	}
+	return out;
+}
+
 int64_t UnpPhysicsWorld::add_static_box(const Vector3 &position, const Vector3 &half_extents) {
 	ensure_world();
 	const JPH::BodyID id = m_world->create_static_box(UNP_IN(position).position, to_jolt_vec3(half_extents));
@@ -313,6 +381,16 @@ PackedFloat64Array UnpPhysicsWorld::to_world(const Vector3 &position) const {
 
 Vector3 UnpPhysicsWorld::from_world(double x, double altitude, double z) const {
 	return to_godot(m_scene.position({ x, altitude, z }));
+}
+
+Transform3D UnpPhysicsWorld::frame_at(double x, double altitude, double z) const {
+	const bool turned = m_map_side > 0.0 && unp::worldgen::nearest_copy(x, z, m_scene.x, m_scene.z, m_map_side);
+	const Vector3 at = from_world(x, altitude, z);
+	Basis frame = get_upright(at);
+	if (turned) {
+		frame = frame * Basis(Vector3(0, 1, 0), real_t(3.14159265358979)); // half way round
+	}
+	return Transform3D(frame, at);
 }
 
 Quaternion UnpPhysicsWorld::to_world_rotation(const Vector3 &position, const Quaternion &rotation) const {

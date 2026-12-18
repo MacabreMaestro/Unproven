@@ -4,8 +4,8 @@ extends Node3D
 ## this script turns input into a desired velocity and places the camera, interpolated between
 ## physics ticks so it stays smooth at any frame rate. Reads mouse/FOV options from Settings live.
 ##
-## Multiplayer: the body is driven only by what _physics_process hands to set_character_input()
-## (a velocity and four buttons), which is all a client would have to send.
+## Multiplayer: each player's own machine moves them; the others are told where they are
+## (SharedWorld) and show them as an OtherPlayer.
 ##
 ## First or third person ("camera_view"): in third person the camera hangs behind and above,
 ## doesn't bob with the steps and follows jumps and falls a little late, so they look smooth.
@@ -177,17 +177,18 @@ func _physics_process(delta: float) -> void:
 		push_warning("The ground under the character didn't match the world and was rebuilt (%d times so far)." % repairs)
 		_ground_repairs = repairs
 
-	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back") if active else Vector2.ZERO
+	var controlled := active and Game.state == Game.State.IN_GAME   # a menu doesn't stop a shared world
+	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back") if controlled else Vector2.ZERO
 	var speed := SPRINT_SPEED if Input.is_action_pressed(&"sprint") else WALK_SPEED
 	var upright := physics_world.get_upright(_curr_feet)
 	var way := Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)
-	var crouch := active and Input.is_action_pressed(&"crouch")
+	var crouch := controlled and Input.is_action_pressed(&"crouch")
 	if is_crouched():
 		speed *= CROUCHED_SPEED
 	if not is_swimming():   # wind holds them back or helps, but never moves them by itself
 		speed *= 1.0 + clampf(wind.dot(Vector2(way.x, way.z).normalized()) * WIND_EFFECT, -MOST_SLOWED, MOST_PUSHED)
-	var jump := active and Input.is_action_just_pressed(&"jump")
-	var rise := active and Input.is_action_pressed(&"jump")
+	var jump := controlled and Input.is_action_just_pressed(&"jump")
+	var rise := controlled and Input.is_action_pressed(&"jump")
 	# Along the ground where they stand: the physics turns it to the way up there itself.
 	physics_world.set_character_input(_handle, way * speed, jump, rise, crouch, crouch and pitch < DIVE_PITCH)
 

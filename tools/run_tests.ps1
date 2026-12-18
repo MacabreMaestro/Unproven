@@ -25,4 +25,5 @@ Invoke-Godot "$project --editor --quit-after 300" 6>$null | Out-Null
 Test-Scene 'Benchmark smoke test (1000 cubes)' 'res://scenes/benchmark/performance_benchmark.tscn' '--smoke-test'
 Test-Scene 'UI self test' 'res://scenes/tests/ui_self_test.tscn' ''
 Test-Scene 'World smoke test' 'res://scenes/world/world.tscn' '--smoke-test'
+Test-Scene 'Multiplayer self test (three copies of the game)' 'res://scenes/tests/net_self_test.tscn' ''
 Write-Host 'All tests passed.' -ForegroundColor Green

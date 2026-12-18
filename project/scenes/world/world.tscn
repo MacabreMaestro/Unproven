@@ -18,6 +18,7 @@
 [ext_resource type="Script" path="res://scenes/world/photo_mode.gd" id="11_photo"]
 [ext_resource type="Script" path="res://scenes/world/game_settings.gd" id="12_game"]
 [ext_resource type="Script" path="res://scenes/world/collider_view.gd" id="13_colliders"]
+[ext_resource type="Script" path="res://scenes/world/shared_world.gd" id="14_shared"]
 
 [node name="World" type="Node3D"]
 script = ExtResource("1_world")
@@ -111,6 +112,17 @@ player = NodePath("../Player")
 forests = NodePath("../Forests")
 lighting = NodePath("../LightingRig")
 decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes")]
+
+[node name="Shared" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player", "blocks", "build_tool", "weather", "tracks", "view", "hud")]
+script = ExtResource("14_shared")
+physics_world = NodePath("../UnpPhysicsWorld")
+player = NodePath("../Player")
+blocks = NodePath("../Blocks")
+build_tool = NodePath("../BuildTool")
+weather = NodePath("../Weather")
+tracks = NodePath("../Tracks")
+view = NodePath("../View")
+hud = NodePath("../HUD/Hud")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 layer = 10

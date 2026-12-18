@@ -6,7 +6,7 @@ extends Node
 ## game settings panel changes.
 ##
 ## Multiplayer: the weather at any place follows from the world's seed, its clock and the settings
-## (see serialize()). Only those and the lightning strikes have to be sent; the host's count. A
+## (see serialize()). Only those, the host's, and the lightning strikes are sent (SharedWorld). A
 ## strike is a small dictionary (see strike()) that is all anybody needs to draw the same bolt and
 ## the same mark on the ground; the recent ones are kept in `strikes` and saved with the world.
 
@@ -15,6 +15,8 @@ signal settings_changed
 signal storm_passed(count: int)
 ## A strike to draw (Lightning): see strike() for what it holds.
 signal struck(strike: Dictionary)
+## The same, only for those this machine made: the other players have to be told.
+signal struck_here(strike: Dictionary)
 
 const BLEND := 60.0            # seconds in which new settings take over, so nothing jumps
 const DRAG := 8.0              # gameplay multiplier on what the wind does to blocks
@@ -66,6 +68,8 @@ var clock := 0.0
 var automatic := true
 var choices := DEFAULTS.duplicate()
 var storms_weathered := 0
+## Off when the machine of a player nearby makes the lightning (SharedWorld).
+var makes_lightning := true
 ## Around the player: what counts for the game.
 var here := Conditions.new()
 ## Around the camera: what is seen and heard.
@@ -138,6 +142,18 @@ func serialize() -> Dictionary:
 
 
 func deserialize(data: Dictionary) -> void:
+	storms_weathered = int(data.get("weathered", 0))
+	strikes.clear()
+	var saved_strikes: Variant = data.get("strikes")
+	if saved_strikes is Array:
+		for s: Variant in saved_strikes:
+			if s is Dictionary and (s as Dictionary).has_all(["x", "y", "z", "clock", "seed"]):
+				strikes.append(s)
+	take_settings(data)
+
+
+## Only the settings out of serialize(): from a save, or the host's.
+func take_settings(data: Dictionary) -> void:
 	automatic = bool(data.get("automatic", true))
 	var saved: Variant = data.get("choices")
 	for key in KEYS:
@@ -146,13 +162,6 @@ func deserialize(data: Dictionary) -> void:
 	var old: Variant = data.get("from")
 	_from = PackedFloat32Array(old) if old is Array and old.size() == _to.size() else _to
 	_since = float(data.get("since", clock - BLEND))
-	storms_weathered = int(data.get("weathered", 0))
-	strikes.clear()
-	var saved_strikes: Variant = data.get("strikes")
-	if saved_strikes is Array:
-		for s: Variant in saved_strikes:
-			if s is Dictionary and (s as Dictionary).has_all(["x", "y", "z", "clock", "seed"]):
-				strikes.append(s)
 	settings_changed.emit()
 
 
@@ -253,7 +262,7 @@ func _physics_process(delta: float) -> void:
 			storms_weathered += 1
 			storm_passed.emit(storms_weathered)
 		_stormy = 0.0
-	if here.tower > 0.45 and here.rain > 0.3:
+	if makes_lightning and here.tower > 0.45 and here.rain > 0.3:
 		_strike_in -= delta * here.rain * here.tower
 		if _strike_in <= 0.0:
 			_strike_in = _rng.randf_range(2.5, 8.0)
@@ -273,19 +282,21 @@ func strike() -> void:
 	var target := _highest_below(aim, BOLT_HEIGHT * 0.5)
 	var block: int = target[1]
 	var hit: Vector3 = target[0]
-	if block >= 0:
-		var type := BlockCatalog.get_type(blocks.type_index_of(block))
-		var mass := float(type.density) * pow(BlockCatalog.SIZE, 3.0)
-		var kick := Vector3(_rng.randf_range(-1, 1), 1.5, _rng.randf_range(-1, 1)).normalized() * mass * 5.0
-		physics_world.apply_impulse(block, kick)
 	var world := physics_world.to_world(hit)
 	var record := {"x": world[0], "y": world[1], "z": world[2], "clock": clock, "seed": _rng.randi(), "block": block}
 	add_strike(record)
-	lighting.flash(1.3)
+	struck_here.emit(record)
 
 
-## Takes a strike (ours, or the host's in multiplayer) and has it drawn.
+## Takes a strike, ours or another player's, and has it drawn.
 func add_strike(record: Dictionary) -> void:
+	var block := int(record.get("block", -1))
+	if blocks.has_block(block):
+		var mass := float(BlockCatalog.get_type(blocks.type_index_of(block)).density) * pow(BlockCatalog.SIZE, 3.0)
+		var angle := float(int(record.seed) % 628) / 100.0   # the same on every machine
+		physics_world.apply_impulse(block, Vector3(cos(angle), 1.5, sin(angle)).normalized() * mass * 5.0)
+	if physics_world.from_world(record.x, record.y, record.z).distance_to(player.feet_position()) < 3000.0:
+		lighting.flash(1.3)
 	strikes.append(record)
 	_forget_old_strikes()
 	struck.emit(record)

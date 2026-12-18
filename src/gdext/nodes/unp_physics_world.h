@@ -5,6 +5,7 @@
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_int64_array.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/packed_vector4_array.hpp>
 
 #include <godot_cpp/variant/dictionary.hpp>
@@ -62,6 +63,15 @@ public:
 			float density, float friction, float restitution);
 	void remove_body(int64_t body_id);
 	bool is_body_valid(int64_t body_id) const;
+	// Where a body is in the world: x, altitude, z and its rotation relative to the ground there (x, y,
+	// z, w). Exact however far away it is, so this is what to save and to send.
+	PackedFloat64Array get_body_place(int64_t body_id) const;
+	// Puts a dynamic body there, moving (velocities are relative to the ground there too) or at
+	// rest. The place may come from another machine, in another copy of the map: the nearest is meant.
+	void set_body_place(int64_t body_id, const PackedFloat64Array &place, const Vector3 &velocity, const Vector3 &angular_velocity, bool awake);
+	// [velocity, angular velocity], relative to the ground there.
+	PackedVector3Array get_body_motion(int64_t body_id) const;
+	PackedInt64Array get_awake_bodies() const;
 
 	// --- Ground and origin ---
 	// The world's ground; with `sea`, water at height 0. Collision exists only around things.
@@ -85,6 +95,10 @@ public:
 	// A position as [x, altitude, z], a place, and back.
 	PackedFloat64Array to_world(const Vector3 &position) const;
 	Vector3 from_world(double x, double altitude, double z) const;
+	// The same for a place from another machine, which may be in another copy of the map (it repeats
+	// as you go round): the nearest one. The basis turns directions and rotations that are relative
+	// to the ground there into the scene's.
+	Transform3D frame_at(double x, double altitude, double z) const;
 	// A rotation relative to the ground there, to store with a place, and back.
 	Quaternion to_world_rotation(const Vector3 &position, const Quaternion &rotation) const;
 	Quaternion from_world_rotation(const Vector3 &position, const Quaternion &rotation) const;

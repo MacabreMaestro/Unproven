@@ -271,8 +271,41 @@ void PhysicsWorld::remove_body(const JPH::BodyID &id) {
 		return;
 	}
 	JPH::BodyInterface &bi = m_system->GetBodyInterface();
+	const bool held = is_dynamic(id); // what lies on it or leans against it must notice
+	JPH::AABox around = bi.GetTransformedShape(id).GetWorldSpaceBounds();
 	bi.RemoveBody(id);
 	bi.DestroyBody(id);
+	if (held) {
+		around.ExpandBy(JPH::Vec3::sReplicate(0.1f));
+		bi.ActivateBodiesInAABox(around, {}, {});
+	}
+}
+
+void PhysicsWorld::set_body_state(const JPH::BodyID &id, JPH::RVec3Arg position, JPH::QuatArg rotation, JPH::Vec3Arg velocity,
+		JPH::Vec3Arg angular_velocity, bool awake) {
+	if (!is_dynamic(id)) {
+		return;
+	}
+	JPH::BodyInterface &bi = m_system->GetBodyInterface();
+	bi.SetPositionAndRotation(id, position, rotation.Normalized(), awake ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+	if (awake) {
+		bi.SetLinearAndAngularVelocity(id, velocity, angular_velocity);
+	} else {
+		bi.DeactivateBody(id); // also stops it
+	}
+}
+
+std::vector<JPH::BodyID> PhysicsWorld::awake_bodies() const {
+	JPH::BodyIDVector ids;
+	m_system->GetActiveBodies(JPH::EBodyType::RigidBody, ids);
+	std::vector<JPH::BodyID> out;
+	out.reserve(ids.size());
+	for (const JPH::BodyID &id : ids) {
+		if (is_dynamic(id)) {
+			out.push_back(id);
+		}
+	}
+	return out;
 }
 
 void PhysicsWorld::optimize_broad_phase() { m_system->OptimizeBroadPhase(); }

@@ -166,6 +166,16 @@ func put_foot(flat: Vector2, angle: float, left: bool, depth := 0.9, length := 1
 	_pending.append([_foot, flat, angle + PI * 0.5, FOOT_SIZE * Vector2(-1.0 if left else 1.0, length), depth])
 
 
+## A step of another player at a place in the world, heading `angle` on the map.
+func step_of_other(place: PackedFloat64Array, angle: float, left: bool) -> void:
+	var at := Vector2(place[0] - _unwrap.x, place[2] - _unwrap.y)
+	if _centre == Vector2.INF or at.distance_to(_centre) > SIZE * 0.45 or (view != null and view.get_terrain().has_stone_at(place[0], place[2], 0.05)):
+		return
+	at += _beside(angle, left)
+	put_foot(at, angle + (-TOE_OUT if left else TOE_OUT), left)
+	_puff(at)
+
+
 ## Keeps the map around the player: what comes in on one side is cleared first, so prints from
 ## SIZE metres away don't show up again.
 func _follow(flat: Vector2) -> void:

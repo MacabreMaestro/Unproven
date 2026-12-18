@@ -71,15 +71,17 @@ The ground behaves as one mesh of 1 m triangles for the whole map, but a 400 km 
 
 * **Seen:** `TerrainStreamer` keeps a quadtree of square tiles around the camera, built on worker threads. Level 0 has 1 m triangles; each level doubles the size and reaches twice as far. Every vertex also carries its height in the next level, and the shader slides toward it with distance, so levels change without a jump and neighbours meet exactly. Rock uses 2 m triangles for a more jagged face. Only tiles that clear the horizon are built (`common/planet.h`, Earth's radius), and those behind the camera get less detail. The sea uses the same tree, skips places under land, and is a plain surface further out (`water_far.gdshader`). Where tiles end, `globe.gdshader` shows the map as a picture on the planet.
 * **Solid:** `GroundCollision` makes 32 m collision tiles within a few metres of moving bodies and players (further for fast ones) and drops them when nothing needs them. Nothing exists below: whatever gets under the surface rises back out (`PhysicsWorld::raise_buried`). Tunnels will have to change those two places.
+* **Multiplayer:** `Net` (the session) and `SharedWorld` (what is said about the world), see [multiplayer.md](multiplayer.md).
 * **Forests:** `forest.h` places trees and bushes in 32 m blocks from the seed; `ForestStreamer` grows them in 256 m cells on worker threads and `UnpForestView` draws them (models close up, pictures of the same models further away). `TreeMeshes` grows the models, `Forests` renders the pictures at the first start of a world, follows the season and makes boxes for the trees near anything that moves. Wind is one wave function shared by all plants (`plant.gdshaderinc`), so swaying costs no CPU time.
 * **Small things:** `ScatterStreamer` places grass, stones and shrubs in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.27)
+## What exists today (v0.1.28)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |
 | `Settings` autoload | `project/autoload/settings.gd` | `user://settings.cfg` load/save/apply (display, frame-rate limit, graphics quality, audio buses, gameplay, palette, UI scale, debug overlay). `--default-settings` = ephemeral |
+| `Net` autoload | `project/autoload/net.gd` | Multiplayer session: hosting, joining, who is there, changing the host |
 | `Game` autoload | `project/autoload/game.gd` | State machine, fades, loading-screen flow, new game / continue sessions, pause (Esc), F3 overlay, `--screenshot=` / `--goto=` dev flags |
 | `GameInfo` | `project/scripts/core/game_info.gd` | Title, tagline, studio, versions (game, core, Jolt, Godot) |
 | `InputActions` | `project/scripts/core/input_actions.gd` | Every control: default bindings, rebinding, reading input |

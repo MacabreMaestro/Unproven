@@ -90,6 +90,8 @@ var _collider_view := false       # F3: only what physics sees (ColliderView)
 var _collider_ground: ShaderMaterial
 var _shadow_reach := 0.0          # last height above the ground the sun's shadows were set for
 var _last_zoom := 1.0
+## What else pushes plants aside, as get_moving() has it: other players (SharedWorld).
+var other_movers := PackedVector4Array()
 var _push_marks: Array[Dictionary] = []
 var _inside_ground := false       # the camera (photo mode) is under the ground's surface   # see _push_plants()
 var _steady_for := 1.0            # seconds since the camera last was fast or high
@@ -437,6 +439,9 @@ func _show_planet(at: Vector3, place: PackedFloat64Array, upright: Basis) -> voi
 ## it while the mover is on it, then lets go and swings out (PUSH_SPRING) and settles.
 func _push_plants(at: Vector3, delta: float) -> void:
 	var movers := physics_world.get_moving(at, PUSH_DISTANCE, MAX_PUSHERS)
+	for other in other_movers:
+		if Vector3(other.x, other.y, other.z).distance_to(at) < PUSH_DISTANCE:
+			movers.append(other)
 	for mark: Dictionary in _push_marks:
 		mark.held = false
 	for mover in movers:

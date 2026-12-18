@@ -92,6 +92,9 @@ func _ready() -> void:
 	_build_panel()
 	set_options(_remembered)
 	Game.state_changed.connect(func(_old: int, _new: int) -> void: _update_interface())
+	Net.changed.connect(func() -> void:
+		if frozen and Net.is_online():
+			set_frozen(false))
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "controls":
 			_refresh_hint())
@@ -359,6 +362,7 @@ func set_filter(filter_name: String) -> void:
 
 ## Stops blocks, the weather, the sea and the clock where they are.
 func set_frozen(on: bool) -> void:
+	on = on and not Net.is_online()   # a shared world goes on
 	frozen = on
 	physics_world.simulating = not on
 	weather.set_physics_process(not on)

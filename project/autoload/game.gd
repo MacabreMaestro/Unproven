@@ -19,6 +19,7 @@ const SCENE_ABOUT := "res://scenes/menus/about_page.tscn"
 const SCENE_NEW_WORLD := "res://scenes/menus/new_world_page.tscn"
 const SCENE_MAP_EDITOR := "res://scenes/menus/map_editor_page.tscn"
 const SCENE_LOAD_GAME := "res://scenes/menus/load_game_page.tscn"
+const SCENE_JOIN := "res://scenes/menus/join_page.tscn"
 const SCENE_LOADING := "res://scenes/loading/loading_screen.tscn"
 const SCENE_BENCHMARK := "res://scenes/benchmark/performance_benchmark.tscn"
 const SCENE_WORLD := "res://scenes/world/world.tscn"
@@ -29,6 +30,9 @@ var state: State = State.BOOT
 ## Scene the loading screen is currently loading (read by loading_screen.gd).
 var loading_target := ""
 
+## Shown once by the main menu.
+var menu_message := ""
+
 ## The New World page's settings and map. Kept for the whole session, so leaving the page (or
 ## opening the map editor) never loses them. A WorldDraft, made on first use.
 var world_draft: RefCounted:
@@ -38,7 +42,8 @@ var world_draft: RefCounted:
 		return world_draft
 
 var _state_after_loading: State = State.IN_GAME
-# What the world scene should open: { "slot": String, "autosave": String ("" = the save itself) }. Empty = a throwaway world (dev runs).
+# What the world scene should open: { "slot": String, "autosave": String ("" = the save itself) }, or
+# { "shared": true } for the world of a host. Empty = a throwaway world (dev runs).
 var _session := {}
 var _fade: ColorRect
 var _fade_label: Label
@@ -51,6 +56,9 @@ func _ready() -> void:
 	_build_overlay()
 	_show_performance(bool(Settings.get_value("interface", "show_debug_overlay")), false)
 	Settings.changed.connect(_on_setting_changed)
+	Net.changed.connect(func() -> void:
+		if state == State.PAUSED:
+			get_tree().paused = not Net.is_online())
 	_handle_screenshot_arg()
 
 
@@ -80,7 +88,9 @@ func is_transitioning() -> bool:
 
 # --------------------------------------------------------------- navigation
 
-func goto_main_menu() -> void:
+## `why`: what the menu says when it opens, if something went wrong.
+func goto_main_menu(why := "") -> void:
+	menu_message = why
 	get_tree().paused = false
 	change_scene(SCENE_MAIN_MENU)
 
@@ -109,6 +119,10 @@ func open_map_editor() -> void:
 	change_scene(SCENE_MAP_EDITOR)
 
 
+func open_join() -> void:
+	change_scene(SCENE_JOIN)
+
+
 func open_load_game() -> void:
 	get_tree().paused = false
 	change_scene(SCENE_LOAD_GAME)
@@ -122,6 +136,12 @@ func play_slot(slot: String, autosave := "") -> void:
 		return
 	load(_SAVE_SYSTEM).touch(slot)
 	_session = {"slot": slot, "autosave": autosave}
+	load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
+
+
+## Plays the world another player hosts, once Net.join() has fetched it.
+func play_shared() -> void:
+	_session = {"shared": true}
 	load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
 
 
@@ -210,7 +230,7 @@ func toggle_pause() -> void:
 	match state:
 		State.IN_GAME:
 			set_state(State.PAUSED)
-			get_tree().paused = true
+			get_tree().paused = not Net.is_online()   # a shared world goes on
 		State.PAUSED:
 			set_state(State.IN_GAME)
 			get_tree().paused = false
@@ -259,7 +279,7 @@ func _build_overlay() -> void:
 
 # --------------------------------------------------------------- dev tools
 
-## `godot --path project -- --screenshot=C:/path/shot.png [--goto=settings|about|benchmark|new_world|map_editor|load|play]`
+## `godot --path project -- --screenshot=C:/path/shot.png [--goto=settings|about|benchmark|new_world|map_editor|load|join|play]`
 ## saves a PNG after ~3 s (after navigating, if --goto is given), then quits.
 func _handle_screenshot_arg() -> void:
 	var shot_path := ""
@@ -280,6 +300,7 @@ func _handle_screenshot_arg() -> void:
 			"new_world": open_new_world()
 			"map_editor": open_map_editor()
 			"load": open_load_game()
+			"join": open_join()
 			"play": load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
 		await get_tree().create_timer(4.0 if goto in ["benchmark", "play"] else 1.0).timeout
 	await get_tree().create_timer(3.0).timeout

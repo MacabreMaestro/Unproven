@@ -1,41 +1,62 @@
-# Multiplayer: what is ready and what is missing
+# Multiplayer
 
-There is no networking yet. This is how the game is built so that it can be added, and what to keep to.
+Up to 8 players in one world. One opens it (Pause menu → Multiplayer → *Open to Other Players*), the others join from the main menu (*Join World*) with the host's address and port. The host can make someone else the host while playing, and if the host disappears another player's computer takes over.
 
-## The plan
-One machine (the host or a server) runs the physics. The others send their input and show the state they receive. Physics is not run in lockstep: Jolt is deterministic only under conditions we don't want to depend on.
-
-## What follows from the world alone (nothing to send)
-* **Map, ground, small things:** computed from the map and its seed. A player joining needs the save's `map.bin` (a few hundred kB) and `world.json`, or just the settings for an unpainted map.
-* **Clouds:** the world's seed, its clock and the weather (`cloud_layer.gd`).
-* **Islets, ice shelves, fjords, crevasses:** part of the ground (`WorldSurface`), from the map and seed.
-* **Volcanoes:** shape from the map and seed (`WorldSurface`); smoke and glow from that and the weather (`Volcanoes`, `SmokePlume`).
-* **Icebergs:** from the seed, the place and the date (`IcebergField`); their colliders are fixed boxes each machine adds near its own player. Nothing about them is sent.
-* **Forests and bushes:** every tree, its kind and size, from the seed and the place (`forest.h`). Each machine makes a box only for the trees near what moves on it (`Forests`). Season and colours follow from the date, sway is each machine's own.
-* **What is drawn:** every machine streams tiles for its own camera (`WorldView`).
-* **Moon and its phase:** from `World.day` and `time_of_day` (`SunPath.moon_phase()`).
-* **Bolts, sparks and scorch marks:** drawn by `Lightning` from the strike records alone.
-* **Footprints and scrapes:** local only (`Tracks`), each machine draws them for the characters and blocks it shows. They don't affect the ground's shape or collision.
-* **Weather, wind and waves:** a function of the world's seed, its clock and the weather settings (`Weather.serialize()`). The same on every machine, different from place to place.
-
-## What has to be sent
-| What | Where it is now |
+## Who does what
+| Code | Job |
 |---|---|
-| Player input: a velocity and four buttons per tick (jump, rise, crouch, dive) | `Player._physics_process` → `UnpPhysicsWorld.set_character_input()` |
-| Footprints of other players | `Tracks.put_foot()` takes one print; feed it from their positions, or send nothing and walk the same model for them |
-| Player positions and where they look | `get_character_position()`, yaw, pitch |
-| Placing and removing blocks | `BlockStore.place()` / `remove()` are the only two ways |
-| Moving bodies (sleeping ones don't change) | `get_body_transform()` |
-| Weather settings (the host's, when they change), clock | `Weather.serialize()`, `World.day` and `time_of_day` |
-| Lightning strikes: where, when and a seed for the shape of the bolt (the host picks them) | `Weather.strike()` makes one, `Weather.add_strike()` takes one; recent ones are in `Weather.strikes` and saved |
+| `autoload/net.gd` (`Net`) | the session: connecting, who is there, versions, changing the host. Carries messages, knows nothing about the world |
+| `scenes/world/shared_world.gd` (`SharedWorld`) | what is said about the world, and checking what is received |
+| `scenes/world/other_player.gd` (`OtherPlayer`) | another player as they are shown here |
+| `scenes/world/players_panel.gd`, `scenes/menus/join_page.gd` | the two pages |
+
+Everyone is connected to the host only (ENet, UDP port 24870 unless changed, compressed). The host checks what guests send and passes it on.
+
+**Each machine moves its own player.** So there is no delay on your own controls. The others are shown 0.14 s late, which is what makes them move smoothly. Players don't bump into each other.
+
+**Blocks are simulated on every machine**, and the machine of the player nearest to a block has the say about it: ten times a second it tells where its moving blocks are, and exactly where they came to rest. The others follow. Physics is never run in lockstep (Jolt is deterministic only under conditions we don't want to depend on). Players can be any distance apart, since nobody has to simulate what is far away.
+
+## What follows from the world alone (nothing is sent)
+* **Map, ground, small things, islets, ice shelves, fjords, crevasses:** from the map and its seed. A player who joins gets the map (a few hundred kB) once.
+* **Forests and bushes:** every tree from the seed and the place (`forest.h`). Each machine makes a box only for the trees near what moves on it. Season and colours follow from the date; how leaves sway and bushes bend is each machine's own.
+* **Volcanoes, smoke, icebergs, moon, stars, clouds:** from the seed, the place, the clock and the weather settings.
+* **Weather, wind and waves:** a function of the seed, the clock and the weather settings.
+* **Footprints and scrapes:** each machine draws them for the players and blocks it shows.
+
+## What is sent
+| What | How often | Size |
+|---|---|---|
+| Where a player is and looks | 15 times a second while it changes, else once a second | 25 bytes |
+| Moving blocks | 10 times a second, at most 32 at a time; only those that moved 1 cm | 36 bytes each |
+| Blocks that came to rest | once | 41 bytes each |
+| Placing / removing a block | once | 41 / 4 bytes |
+| Weather settings | when the host changes them | about 200 bytes |
+| The clock | every 5 s | about 30 bytes |
+| Lightning (made near each player, once for players close together) | per strike | 28 bytes |
+
+Players more than 3 km apart hear of each other's movements once a second. Measured: a host sends 0.7 kB/s to two guests while one of them walks.
+
+## Changing the host
+* **Planned** (`Net.hand_over()`): the new host opens its port first. Only if that works is everyone told to go there. The game goes on meanwhile; changes made in those moments are sent again to the new host.
+* **The host quits:** the same, to the first player who can.
+* **The host crashes or loses its connection:** everyone notices within about 10 seconds and knows the same order (who joined first). The first one still there takes over and the others connect to them.
+* Nobody loads anything again: every machine already has the whole world. The new host saves it as a world of its own.
+
+**What it needs:** the new host must be reachable by the others. In one home network that is the case (Windows asks once whether the game may use the network). Over the internet the new host's router must forward the port as well; if nobody can be reached, everyone plays on alone in their own copy and is told so. There is no relay or matchmaking server.
 
 ## Rules
-* Send **world** positions and rotations (`to_world()`, `to_world_rotation()`): every machine has its own scene origin.
-* Game rules must not read the camera, view settings, or photo mode. Those are local.
-* Randomness that affects the game comes from the world's seed or is decided by the host.
-* Collision with the ground already works around any number of players and bodies.
+* Send **places** (`to_world()`, `get_body_place()`), never scene positions: every machine has its own origin. A place may come from another copy of the map; `frame_at()` and `set_body_place()` take the nearest.
+* A block is known by its number (`BlockStore.number_of()`), the same everywhere. Body ids are one machine's own.
+* `BlockStore.place()` and `remove()` are the only ways to change what is built; the others hear of it by themselves.
+* Game rules must not read the camera, view settings or photo mode.
+* Randomness that affects the game comes from the seed or is decided on one machine and sent.
+* Check everything that is received: size, range, finite numbers. Objects are never decoded.
+* All players need the same version of the game.
 
-## Still to do
-* Network ids for blocks: body ids belong to one machine's physics world. `BlockStore` should map ids when this starts.
-* Pausing: a shared world can't stop because one player opened the menu.
-* Undo per player, permissions, joining and leaving, prediction for the own character.
+## Not there (yet)
+* Passwords, kicking, permissions: anyone who can reach the port can join and build, and players learn each other's addresses. Play with people you trust.
+* Chat, and names or colours to choose beyond the name.
+* Players bumping into each other.
+
+## Test
+`res://scenes/tests/net_self_test.tscn` starts three copies of the game on this computer that build, walk, hand over, and lose their host (part of `tools/run_tests.ps1`).

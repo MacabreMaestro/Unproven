@@ -44,7 +44,7 @@ struct WorldSettings {
 //
 // Everything is pulled toward the centre of the planet. Jolt's coordinates are positions in
 // chart(), so shapes are only exact around its anchor (micrometres within 10 km): move the anchor
-// along with the players. In multiplayer, groups of players far apart each get a world.
+// along with the players. In multiplayer every machine has one, around its own player.
 // Later: structures, constraints, contact listeners and queries hang off this.
 class PhysicsWorld {
 public:
@@ -94,6 +94,13 @@ public:
 
 	// Instant velocity change of a dynamic body (N*s), applied at its centre of mass.
 	void apply_impulse(const JPH::BodyID &id, JPH::Vec3Arg impulse);
+
+	// Puts a dynamic body somewhere as it is elsewhere (another player's machine): moving, or at
+	// rest and left alone until something touches it.
+	void set_body_state(const JPH::BodyID &id, JPH::RVec3Arg position, JPH::QuatArg rotation, JPH::Vec3Arg velocity,
+			JPH::Vec3Arg angular_velocity, bool awake);
+	// The dynamic bodies that aren't asleep.
+	std::vector<JPH::BodyID> awake_bodies() const;
 
 	bool is_dynamic(const JPH::BodyID &id) const;
 	bool is_valid(const JPH::BodyID &id) const;

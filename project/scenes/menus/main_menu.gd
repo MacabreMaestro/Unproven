@@ -4,6 +4,7 @@ extends Node3D
 ## No button is focused on open: keyboard users press Tab to start navigating.
 ##   Continue   plays the most recently played world
 ##   Load World  lists every saved world (play / delete)
+##   Join World  connects to a world another player hosts
 ##   New Game   opens the New World page (each world gets its own save, nothing is overwritten)
 
 
@@ -29,6 +30,12 @@ func _ready() -> void:
 	new_game.tooltip_text = "Configure and create a new world."
 	new_game.activated.connect(Game.open_new_world)
 
+	(%JoinWorld as UiButton).tooltip_text = "Play in a world another player hosts."
+	(%JoinWorld as UiButton).activated.connect(Game.open_join)
+
 	(%Settings as UiButton).activated.connect(Game.open_settings)
 	(%About as UiButton).activated.connect(Game.open_about)
 	(%Quit as UiButton).activated.connect(Game.quit_game)
+	if not Game.menu_message.is_empty():
+		UiDialog.tell($UI/Root, "Game Ended", Game.menu_message)
+		Game.menu_message = ""

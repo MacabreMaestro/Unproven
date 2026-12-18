@@ -14,7 +14,15 @@ static func ask(parent: Node, title: String, message: String, answers: Dictionar
 	return dialog
 
 
-func _build(title: String, message: String, answers: Dictionary) -> void:
+## Only says something.
+static func tell(parent: Node, title: String, message: String) -> UiDialog:
+	var dialog := UiDialog.new()
+	dialog._build(title, message, {}, "OK")
+	parent.add_child(dialog)
+	return dialog
+
+
+func _build(title: String, message: String, answers: Dictionary, close_text := "Cancel") -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	var dim := ColorRect.new()
@@ -48,10 +56,10 @@ func _build(title: String, message: String, answers: Dictionary) -> void:
 		_add_button(row, answer, func() -> void:
 			close()
 			action.call())
-	_add_button(row, "Cancel", close)
+	_add_button(row, close_text, close)
 	var hint := Label.new()
 	hint.theme_type_variation = &"Caption"
-	hint.text = "Press Esc to cancel."
+	hint.text = "Press Esc to %s." % ("cancel" if not answers.is_empty() else "close")
 	column.add_child(hint)
 
 

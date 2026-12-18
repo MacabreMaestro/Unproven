@@ -20,7 +20,7 @@ Godot 4.8 front end, C++ GDExtension back end with its own Jolt Physics world.
 ## Build / run / test
 ```powershell
 powershell -File tools\build.ps1            # preset: dev (default) | debug | release
-powershell -File tools\run_tests.ps1        # build + C++ unit tests + headless benchmark, UI and world tests
+powershell -File tools\run_tests.ps1        # build + C++ unit tests + headless benchmark, UI, world and multiplayer tests
 powershell -File tools\regenerate_theme.ps1 # after editing UiPalette / UiThemeBuilder (editor preview only)
 & $env:GODOT4 --path project --editor       # open the Godot editor
 ```
@@ -56,6 +56,8 @@ Everything except Esc and the menu keys can be changed in Settings → Controls,
 **How far you see** (Settings → Graphics): *View distance* (10 to 500 km, 120 by default) is for ground and sea as real shapes; past it the planet is a picture on a sphere. *Ground detail* sets how many triangles ground and sea are made of (what you stand on never changes). *Object distance* (100 to 2,000 m, 250 by default) is for grass, stones and other small things, and for waves. *Tree distance* (0.5 to 6 km, 3 by default) is how far you see single trees. *Shadows* (Off, Low, High, Ultra) sets how far they reach. What each *Graphics quality* and *Shadows* level leaves out is in [docs/graphics_settings.md](docs/graphics_settings.md). Every world curves exactly like the Earth, whatever its size, so things sink behind the horizon and mountains stay in sight for as long as they stand above it. Zooming in shows everything in more detail; if that takes a moment, the view blinks black instead of showing things pop in. From space a small world is stretched to fit the planet once.
 
 The night sky is the same on every world: the real stars seen from the Earth, with their colours and brightness, turning once a day. Stare at it for a while.
+
+**Multiplayer** (up to 8): open your world from the pause menu (*Multiplayer*), and others join from the main menu (*Join World*) with your address and port. It works in one network, or over the internet if your router forwards the port. The host can hand the world to another player while everyone keeps playing, and if the host leaves or crashes, someone else's computer takes over. The world is saved by whoever hosts. How it works and what it doesn't do: [docs/multiplayer.md](docs/multiplayer.md).
 
 **Photo mode** leaves your character where it stands. Its panel changes the time of day, weather, filter, brightness and field of view, or hides the character. It only applies while photo mode is on, and is remembered until you close the game. Pictures go to `user://pictures/`; their size is Settings → Graphics → Photo resolution.
 

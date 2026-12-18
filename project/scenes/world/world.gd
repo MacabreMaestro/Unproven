@@ -33,6 +33,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var pause_menu: PauseMenu = $PauseMenu
 @onready var photo_mode: PhotoMode = $PhotoMode
 @onready var collider_view: ColliderView = $ColliderView
+@onready var shared: SharedWorld = $Shared
 
 var config := {}          # WorldConfig dictionary
 var world_map: UnpWorldMap
@@ -43,6 +44,9 @@ var time_of_day := MORNING
 var day := 1
 
 var _autosave := AutosavePolicy.new()
+var _foreign := false     # it came from a host: if it is saved here, it gets a name of its own
+var _clock_error := 0.0   # days the host's clock is ahead of ours
+var _failed := false      # it couldn't be opened: on the way back to the menu
 var _closing := false     # the window was closed once; closing it again quits
 
 
@@ -52,7 +56,19 @@ func _ready() -> void:
 	var state := {}
 	var format := SaveSystem.FORMAT_VERSION
 	slot = str(session.get("slot", ""))
-	if slot.is_empty():
+	shared.world = self
+	pause_menu.set_shared(shared)
+	if session.get("shared", false):
+		_foreign = true
+		if Net.welcome.is_empty():
+			_back_to_menu("The connection to the host was lost.")
+			return
+		config = WorldConfig.sanitize(Net.welcome.config)
+		world_map = Net.welcome.map
+		Net.welcome = {}
+		shared.is_ready = false
+		Net.lost_before_start.connect(_back_to_menu)
+	elif slot.is_empty():
 		_make_throwaway_world()
 	else:
 		var data := SaveSystem.load_world(slot, str(session.get("autosave", "")))
@@ -92,6 +108,9 @@ func _ready() -> void:
 	pause_menu.leave_requested.connect(leave)
 	weather.storm_passed.connect(func(_count: int) -> void: autosave("After a storm"))
 	blocks.blocks_changed.connect(func(_count: int) -> void: _autosave.block_changed())
+	Net.became_host.connect(_on_became_host)
+	if not shared.is_ready:
+		Net.enter()   # now the state of the world comes
 	get_tree().auto_accept_quit = false   # closing the window asks first (_notification)
 
 	if "--storm-now" in OS.get_cmdline_user_args():   # dev: skip straight to a storm
@@ -100,6 +119,19 @@ func _ready() -> void:
 		get_tree().create_timer(1.0).timeout.connect(Game.toggle_pause)
 	if "--smoke-test" in OS.get_cmdline_user_args():
 		_run_smoke_test.call_deferred()
+
+
+func _back_to_menu(why: String) -> void:
+	_failed = true
+	while Game.is_transitioning():
+		await get_tree().process_frame
+	Game.goto_main_menu(why)
+
+
+## This machine took over from the host: from now on the world is saved here.
+func _on_became_host() -> void:
+	if slot.is_empty():
+		save_game("You are now the host. The world is saved on your computer from now on.")
 
 
 ## Default world with a random seed.
@@ -118,7 +150,7 @@ func spawn_km() -> Vector2:
 
 ## False while the surroundings are still being built; Game keeps the screen covered until then.
 func is_loaded() -> bool:
-	return surface == null or (view.is_loaded() and forests.is_loaded())
+	return surface == null or _failed or (shared.is_ready and view.is_loaded() and forests.is_loaded())
 
 
 func _build_world() -> void:
@@ -155,11 +187,14 @@ func _spawn_new() -> void:
 
 
 func _process(delta: float) -> void:
-	if Game.state != Game.State.IN_GAME:
+	if surface == null or not Game.state in [Game.State.IN_GAME, Game.State.PAUSED]:   # paused, a shared world goes on
 		return
 	play_time += delta
 	if not photo_mode.frozen:
-		time_of_day += delta / (float(config.cycle_minutes) * 60.0)
+		var step := delta / (float(config.cycle_minutes) * 60.0)
+		var put_right := clampf(_clock_error, -0.5 * step, 0.5 * step)   # unseen, over a few seconds
+		_clock_error -= put_right
+		time_of_day += step + put_right
 		if time_of_day >= 1.0:
 			time_of_day -= 1.0
 			day += 1
@@ -178,6 +213,17 @@ func set_time_of_day(time: float) -> void:
 		day += 1
 	time_of_day = time
 	_set_clock()
+	shared.tell_clock()
+
+
+## Keeps to the host's clock.
+func follow_clock(host_day: int, host_time: float, at_once: bool) -> void:
+	_clock_error = (host_day - day) + (host_time - time_of_day)
+	if at_once or absf(_clock_error) * float(config.cycle_minutes) * 60.0 > 2.0:
+		_clock_error = 0.0
+		day = host_day
+		time_of_day = host_time
+		_set_clock()
 
 
 ## Tells the weather, the sea and the sun what time it is. The sun goes by where the camera is.
@@ -254,6 +300,9 @@ func leave(destination: PauseMenu.Destination, save: bool) -> void:
 	if save and not save_game():
 		Game.toggle_pause()
 		return
+	if Net.is_online():
+		hud.show_toast("Leaving…")
+		await Net.leave()
 	match destination:
 		PauseMenu.Destination.LOAD_PAGE: Game.open_load_game()
 		PauseMenu.Destination.MAIN_MENU: Game.goto_main_menu()
@@ -290,14 +339,20 @@ func collect_state() -> Dictionary:
 		"selected_block": build_tool.selected,
 		"weather": weather.serialize(),
 		"blocks": blocks.serialize(),
+		"players": shared.all_places(),
 	}
 
 
 ## Saves into this world's slot (a throwaway world gets its own slot on its first save).
 func save_game(message := "Game saved") -> bool:
 	_autosave.saved()
+	if not Net.is_authority():
+		hud.show_toast("The host saves this world.")
+		return false
 	var err := OK
 	if slot.is_empty():
+		if _foreign:
+			config.name = SaveSystem.free_name(str(config.name))
 		slot = SaveSystem.create_slot(str(config.name))
 		err = ERR_CANT_CREATE if slot.is_empty() else MapFile.save(SaveSystem.slot_dir(slot), world_map)
 	if err == OK:
@@ -314,7 +369,7 @@ func save_game(message := "Game saved") -> bool:
 ## was never saved (started from the editor) has nowhere to keep it.
 func autosave(reason: String) -> void:
 	_autosave.saved()
-	if slot.is_empty():
+	if slot.is_empty() or not Net.is_authority():
 		return
 	var err := SaveSystem.write_autosave(slot, config, collect_state(), reason, int(Settings.get_value("gameplay", "autosave_keep")))
 	if err != OK:
@@ -340,6 +395,8 @@ func restore(state: Dictionary) -> void:
 	elif not bool(WorldConfig.preset_flag(config, "storms")):
 		weather.start_calm()
 	blocks.deserialize(state.get("blocks", []))
+	if state.get("players") is Dictionary:
+		shared.places = state.players
 	build_tool.clear_history()
 
 
@@ -412,7 +469,10 @@ func _check_teleports(failures: PackedStringArray) -> void:
 		Input.action_release(&"jump")
 		await _physics_frames(90)
 		var after := physics_world.get_height_above_ground(player.feet_position())
-		if absf(off) > 0.3 or absf(after) > 0.3:
+		# On a slope the edge of the feet rests on it, not their middle.
+		var slope := Vector2(surface.get_height(x + 0.5, z) - surface.get_height(x - 0.5, z), surface.get_height(x, z + 0.5) - surface.get_height(x, z - 0.5)).length()
+		var allowed := 0.3 + slope * Player.RADIUS
+		if absf(off) > allowed or absf(after) > allowed:
 			problems += 1
 			if problems <= 3:
 				failures.append("teleport to (%.0f, %.0f), ground %.1f m: feet %.2f m off the ground, %.2f m after a jump" % [x, z, ground, off, after])

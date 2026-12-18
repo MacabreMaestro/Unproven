@@ -4,8 +4,7 @@ extends CanvasLayer
 ## "game_settings" (N) while playing. The world runs on behind it, so changes to the weather can be
 ## watched. Everything here is saved with the world.
 ##
-## Multiplayer: whoever hosts the world decides. The panel only calls Weather.choose() and
-## `set_time`; those settings are what a host sends to everyone else.
+## Multiplayer: whoever hosts the world decides; for the others the panel only shows.
 
 ## Sliders of the weather tab: key in Weather.choices -> [title, names from low to high].
 const SLIDERS := {
@@ -31,6 +30,7 @@ var _sliders := {}      # key -> HSlider
 var _names := {}        # key -> Label with the value
 var _now: Label
 var _time: HSlider
+var _host_note: Label
 var _time_name: Label
 var _time_held := false
 var _facts: GridContainer
@@ -42,6 +42,7 @@ func _ready() -> void:
 	visible = false
 	_build()
 	weather.settings_changed.connect(_show_weather)
+	Net.changed.connect(_show_weather)
 	Game.state_changed.connect(func(_old: int, _new: int) -> void: _update_mouse())
 
 
@@ -109,14 +110,18 @@ func _choose() -> void:
 
 func _show_weather() -> void:
 	_automatic.set_pressed_no_signal(weather.automatic)
+	var allowed := Net.is_authority()
+	_automatic.disabled = not allowed
+	_time.editable = allowed
+	_host_note.visible = not allowed
 	# Natural: the sliders show what the weather around the player is like right now, so setting
 	# it by hand starts from there.
 	var shown := weather.natural_choices() if weather.automatic else weather.choices
 	for key: String in _sliders:
 		var slider: HSlider = _sliders[key]
 		slider.set_value_no_signal(float(shown[key]))
-		slider.editable = not weather.automatic
-		slider.modulate.a = 0.4 if weather.automatic else 1.0
+		slider.editable = allowed and not weather.automatic
+		slider.modulate.a = 1.0 if slider.editable else 0.4
 		var steps: Array = SLIDERS[key][1]
 		(_names[key] as Label).text = steps[roundi(slider.value * (steps.size() - 1))]
 		(_names[key] as Label).modulate.a = slider.modulate.a
@@ -198,6 +203,11 @@ func _build_weather(page: VBoxContainer) -> void:
 	_now = Label.new()
 	_now.theme_type_variation = &"Body"
 	page.add_child(_now)
+	_host_note = Label.new()
+	_host_note.theme_type_variation = &"Caption"
+	_host_note.text = "Only the host can change these."
+	_host_note.visible = false
+	page.add_child(_host_note)
 	_automatic = CheckBox.new()
 	_automatic.text = "Natural weather"
 	_automatic.toggled.connect(func(_on: bool) -> void: _choose())

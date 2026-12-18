@@ -47,6 +47,16 @@ static func find_slot(world_name: String) -> String:
 	return ""
 
 
+## `world_name`, or with the first number behind it that makes it new.
+static func free_name(world_name: String) -> String:
+	var out := Storage.clean_name(world_name)
+	var n := 2
+	while not find_slot(out).is_empty():
+		out = "%s (%d)" % [Storage.clean_name(world_name).left(42), n]
+		n += 1
+	return out
+
+
 ## "World 1", or the first number no world uses yet.
 static func unused_name() -> String:
 	var n := 1
