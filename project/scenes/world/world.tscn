@@ -19,6 +19,7 @@
 [ext_resource type="Script" path="res://scenes/world/game_settings.gd" id="12_game"]
 [ext_resource type="Script" path="res://scenes/world/collider_view.gd" id="13_colliders"]
 [ext_resource type="Script" path="res://scenes/world/shared_world.gd" id="14_shared"]
+[ext_resource type="Script" path="res://scenes/world/inland_waters.gd" id="15_waters"]
 
 [node name="World" type="Node3D"]
 script = ExtResource("1_world")
@@ -104,6 +105,12 @@ view = NodePath("../View")
 player = NodePath("../Player")
 blocks = NodePath("../Blocks")
 
+[node name="InlandWaters" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "view", "weather")]
+script = ExtResource("15_waters")
+physics_world = NodePath("../UnpPhysicsWorld")
+view = NodePath("../View")
+weather = NodePath("../Weather")
+
 [node name="ColliderView" type="Node" parent="." node_paths=PackedStringArray("view", "blocks", "player", "forests", "lighting", "decorations")]
 script = ExtResource("13_colliders")
 view = NodePath("../View")
@@ -111,7 +118,7 @@ blocks = NodePath("../Blocks")
 player = NodePath("../Player")
 forests = NodePath("../Forests")
 lighting = NodePath("../LightingRig")
-decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes")]
+decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes"), NodePath("../InlandWaters")]
 
 [node name="Shared" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player", "blocks", "build_tool", "weather", "tracks", "view", "hud")]
 script = ExtResource("14_shared")

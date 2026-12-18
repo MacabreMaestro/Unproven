@@ -1,0 +1,224 @@
+class_name InlandWaters
+extends Node3D
+## Draws rivers and lakes (src/core/worldgen/waters.h; the physics knows them by itself). Their
+## meshes are made in squares on worker threads: fine ones close by, ever larger and coarser ones
+## further out, which leave out what is too narrow to be seen. Most squares of a world hold no
+## water and cost nothing.
+##
+## Multiplayer: everything follows from the world's map and seed, and the date. Nothing is sent.
+
+## Side of a square, metres between the rows of a river, half the width a river must have to be in
+## it, and how far away such squares are used (metres).
+const LEVELS: Array[Array] = [
+	[2048.0, 8.0, 0.0, 3500.0],
+	[8192.0, 40.0, 2.5, 14000.0],
+	[32768.0, 160.0, 10.0, 50000.0],
+	[131072.0, 600.0, 50.0, 180000.0],
+]
+const SPLIT := 4                 # squares of one level across one of the next
+const MOST_JOBS := 4
+const KEPT := 400                # squares remembered
+## Arctic rivers run in these parts of the year (0 = the first day of spring there).
+const SUMMER_FROM := 0.14
+const SUMMER_TO := 0.56
+
+@export var physics_world: UnpPhysicsWorld
+@export var view: WorldView
+@export var weather: Weather
+
+var year := 0.0                  # SunPath.year_fraction, set by the world
+
+var _surface: UnpWorldSurface
+var _map: UnpWorldMap
+var _squares := {}               # Vector3i (level, x, z) -> {node (null: no water), used}; missing: not made yet
+var _jobs := {}                  # Vector3i -> task id
+var _results := {}               # Vector3i -> Dictionary, written by the tasks
+var _lock := Mutex.new()
+var _round := 0
+var _wanted: Array = []          # [distance, key] of squares to make
+var _material: ShaderMaterial
+var _turned_material: ShaderMaterial
+var _runs := true
+
+
+func _ready() -> void:
+	process_priority = 104   # after WorldView: the scene's origin may have moved
+
+
+func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
+	_surface = surface
+	_map = map
+	_material = MaterialLibrary.get_material(&"inland_water") as ShaderMaterial
+	_turned_material = MaterialLibrary.get_material(&"inland_water_turned") as ShaderMaterial
+
+
+func _exit_tree() -> void:
+	for key: Vector3i in _jobs:
+		WorkerThreadPool.wait_for_task_completion(_jobs[key])
+	_jobs.clear()
+
+
+## False while the water close by is still being made.
+func is_loaded() -> bool:
+	if _surface == null or DisplayServer.get_name() == "headless":
+		return true
+	return _round > 1 and not _wanted.any(func(w: Array) -> bool: return w[0] < 3000.0)
+
+
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if _surface == null or camera == null:
+		return
+	var place := physics_world.to_world(camera.global_position)
+	_set_season(place)
+	if DisplayServer.get_name() == "headless":   # nothing is drawn there
+		return
+	var started := PerfStats.begin()
+	_take_results()
+	_round += 1
+	_wanted.clear()
+	for key: Vector3i in _squares:
+		if _squares[key].node:
+			(_squares[key].node as Node3D).visible = false
+	if view.altitude < 400000.0:
+		var top := LEVELS.size() - 1
+		var side: float = LEVELS[top][0]
+		var reach := minf(LEVELS[top][3], view.view_distance())
+		for z in range(floori((place[2] - reach) / side), floori((place[2] + reach) / side) + 1):
+			for x in range(floori((place[0] - reach) / side), floori((place[0] + reach) / side) + 1):
+				_show(Vector3i(top, x, z), place, reach)
+	_start_jobs()
+	_forget()
+	var wind := weather.wind_at(camera.global_position).length()
+	for material: ShaderMaterial in [_material, _turned_material]:
+		material.set_shader_parameter(&"chop", smoothstep(2.5, 9.0, wind))
+		material.set_shader_parameter(&"far_from", view.object_distance() * 2.0)
+		material.set_shader_parameter(&"far_to", view.object_distance() * 5.0)
+	PerfStats.end(&"Rivers and lakes", started)
+
+
+func _set_season(place: PackedFloat64Array) -> void:
+	var north := _map.direction_at(Vector2(place[0], place[2]) / 1000.0).y
+	var now := fposmod(year + (0.5 if north < 0.0 else 0.0), 1.0)
+	var runs := now > SUMMER_FROM and now < SUMMER_TO
+	if runs != _runs or _round == 0:
+		_runs = runs
+		physics_world.set_arctic_rivers(runs)
+		for material: ShaderMaterial in [_material, _turned_material]:
+			material.set_shader_parameter(&"arctic_runs", runs)
+
+
+## Shows the water of a square: its own mesh, or those of the smaller squares in it where it is near. False if
+## something is still missing; then coarser water stands in for it.
+func _show(key: Vector3i, place: PackedFloat64Array, reach: float) -> bool:
+	var side: float = LEVELS[key.x][0]
+	var away := Vector3(maxf(absf((key.y + 0.5) * side - place[0]) - side * 0.5, 0.0), maxf(view.altitude_above_ground - 200.0, 0.0),
+		maxf(absf((key.z + 0.5) * side - place[2]) - side * 0.5, 0.0)).length()
+	if away > reach:
+		return true
+	if key.x > 0 and away < float(LEVELS[key.x - 1][3]) * minf(view.zoom, 4.0):
+		var complete := true
+		for i in SPLIT * SPLIT:
+			var child := Vector3i(key.x - 1, key.y * SPLIT + i % SPLIT, key.z * SPLIT + i / SPLIT)
+			complete = _show(child, place, reach) and complete
+		if complete or not _squares.has(key):
+			return complete
+		_hide_below(key)
+	if not _squares.has(key):
+		_wanted.append([away / side, key] if key.x > 0 else [0.0, key])
+		return false
+	var square: Dictionary = _squares[key]
+	square.used = _round
+	if square.node:
+		var node := square.node as MeshInstance3D
+		node.visible = true
+		var corner: Vector2 = square.corner
+		node.position = Vector3(corner.x - physics_world.get_origin_x(), 0.0, corner.y - physics_world.get_origin_z())
+	return true
+
+
+func _hide_below(key: Vector3i) -> void:
+	for i in SPLIT * SPLIT:
+		var child := Vector3i(key.x - 1, key.y * SPLIT + i % SPLIT, key.z * SPLIT + i / SPLIT)
+		if _squares.has(child) and _squares[child].node:
+			(_squares[child].node as Node3D).visible = false
+		if child.x > 0:
+			_hide_below(child)
+
+
+func _start_jobs() -> void:
+	if _wanted.is_empty() or _jobs.size() >= MOST_JOBS:
+		return
+	_wanted.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for w: Array in _wanted:
+		var key: Vector3i = w[1]
+		if _jobs.size() >= MOST_JOBS:
+			return
+		if not _jobs.has(key):
+			_jobs[key] = WorkerThreadPool.add_task(_make.bind(key), false, "Water")
+
+
+## On a worker thread. Past the edge of the map it is the same water as on it, perhaps turned.
+func _make(key: Vector3i) -> void:
+	var level: Array = LEVELS[key.x]
+	var side: float = level[0]
+	var map_side := _map.get_side_m()
+	var x: float = (key.y + 0.5) * side
+	var z: float = (key.z + 0.5) * side
+	var i := floorf(x / map_side + 0.5)
+	var j := floorf(z / map_side + 0.5)
+	var turned := absf(fmod(i + j, 2.0)) > 0.5
+	x -= i * map_side
+	z -= j * map_side
+	if turned:
+		x = -x
+		z = -z
+	var made := _surface.make_water(x - side * 0.5, z - side * 0.5, side, level[1], level[2])
+	made.turned = turned
+	_lock.lock()
+	_results[key] = made
+	_lock.unlock()
+
+
+func _take_results() -> void:
+	_lock.lock()
+	var results := _results
+	_results = {}
+	_lock.unlock()
+	for key: Vector3i in results:
+		WorkerThreadPool.wait_for_task_completion(_jobs[key])
+		_jobs.erase(key)
+		var made: Dictionary = results[key]
+		var square := {"node": null, "used": _round}
+		if made.has("arrays"):
+			var side: float = LEVELS[key.x][0]
+			var turned: bool = made.turned
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, made.arrays, [], {}, made.format)
+			var node := MeshInstance3D.new()
+			node.mesh = mesh
+			node.material_override = _turned_material if turned else _material
+			# Where the shader puts it: turned, and bent down with the planet's curve.
+			node.custom_aabb = AABB(Vector3(-side if turned else 0.0, float(made.low) - 6000.0, -side if turned else 0.0),
+				Vector3(side, float(made.high) - float(made.low) + 6100.0, side))
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			node.visible = false
+			add_child(node)
+			square.node = node
+			square.corner = Vector2(key.y + (1 if turned else 0), key.z + (1 if turned else 0)) * side
+		_squares[key] = square
+
+
+func _forget() -> void:
+	if _squares.size() <= KEPT:
+		return
+	for key: Vector3i in _squares.keys():
+		if _round - int(_squares[key].used) > 600:
+			if _squares[key].node:
+				(_squares[key].node as Node).queue_free()
+			_squares.erase(key)
+
+
+func set_collider_view(on: bool) -> void:
+	visible = not on

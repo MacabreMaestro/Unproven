@@ -86,7 +86,9 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 					density = (0.6f + 0.7f * a.arctic + 1.5f * a.rock - 0.1f * a.desert) * (1.0f - smoothstep(1.0f, 1.6f, slope)); // they would roll off
 					break;
 			}
-			if (density <= 0.0f || item.y < 0.3f || keep >= density) {
+			density *= which < 2 ? 1.0f - smoothstep(0.1f, 0.6f, a.wet) : 1.0f;
+			density *= 1.0f - a.frozen;
+			if (density <= 0.0f || item.y < 0.3f || a.water > item.y - 0.1f || keep >= density) {
 				continue;
 			}
 			// Whole stretches have more or less of everything; inside them lie the patches.

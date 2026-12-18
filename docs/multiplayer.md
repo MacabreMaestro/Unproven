@@ -19,6 +19,7 @@ Everyone is connected to the host only (ENet, UDP port 24870 unless changed, com
 ## What follows from the world alone (nothing is sent)
 * **Map, ground, small things, islets, ice shelves, fjords, crevasses:** from the map and its seed. A player who joins gets the map (a few hundred kB) once.
 * **Forests and bushes:** every tree from the seed and the place (`forest.h`). Each machine makes a box only for the trees near what moves on it. Season and colours follow from the date; how leaves sway and bushes bend is each machine's own.
+* **Rivers and lakes:** from the map and the seed; the flow from the place, arctic ones from the date.
 * **Volcanoes, smoke, icebergs, moon, stars, clouds:** from the seed, the place, the clock and the weather settings.
 * **Weather, wind and waves:** a function of the seed, the clock and the weather settings.
 * **Footprints and scrapes:** each machine draws them for the players and blocks it shows.

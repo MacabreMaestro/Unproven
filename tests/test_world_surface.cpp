@@ -118,7 +118,7 @@ TEST_CASE("world surface: the same for everyone, and lands where the map says") 
 	}
 }
 
-TEST_CASE("world surface: coasts are gentle beaches or sheer cliffs, 100 m deep further out") {
+TEST_CASE("world surface: coasts are gentle beaches or sheer cliffs, the open ocean is deep") {
 	const auto surface = test_surface();
 	const WorldMap &map = test_map();
 	const int res = map.resolution();
@@ -157,15 +157,15 @@ TEST_CASE("world surface: coasts are gentle beaches or sheer cliffs, 100 m deep 
 	CHECK(beaches > 50);
 	CHECK(cliffs > 3);
 	CHECK(deepest < -35.0f);
-	// Further out it is 100 m deep, apart from the banks and islets of the islet groups.
+	// Far out it is up to 1500 m deep, apart from the banks and islets of the islet groups.
 	int level = 0;
 	const std::vector<Spot> far_out = places(100, [](float s, float, float, float) { return s < -0.4f; });
 	for (const Spot &p : far_out) {
 		const float h = surface->sample(p.x, p.z).height;
-		CHECK(h > -108.0f);
-		level += std::fabs(h + 100.0f) < 8.0f ? 1 : 0;
+		CHECK(h > -1510.0f);
+		level += h < -600.0f ? 1 : 0;
 	}
-	CHECK(level > int(far_out.size()) * 6 / 10);
+	CHECK(level > int(far_out.size()) * 5 / 10);
 }
 
 TEST_CASE("world surface: arctic ground is the roughest, desert the smoothest but mostly dunes") {
@@ -509,8 +509,9 @@ TEST_CASE("world surface: wherever the ground is under the sea, the sea is drawn
 	for (int i = 0; i < 400000; ++i) {
 		const double x = double(rng.range(-0.5f, 0.5f)) * side;
 		const double z = double(rng.range(-0.5f, 0.5f)) * side;
-		const float h = surface->sample(x, z).height;
-		if (h < -0.2f) {
+		const SurfacePoint p = surface->sample(x, z);
+		const float h = p.height;
+		if (h < -0.2f && p.water < 0.5f) { // else it is the bed of a lake
 			++under;
 			if (!surface->has_sea(std::floor(x / 64.0) * 64.0, std::floor(z / 64.0) * 64.0, 64.0)) {
 				++missing;

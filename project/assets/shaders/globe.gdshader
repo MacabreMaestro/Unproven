@@ -83,8 +83,7 @@ void fragment() {
 		land = mix(land, whole.a, from_space);
 	}
 	vec3 up = up_at(world_pos);
-	vec3 to_eye = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
-	vec3 water = sea_light(to_eye, up, vec2(0.0));
+	vec3 water = sea_light(up, vec2(0.0));
 	float cover = 0.0;
 	float storm = 0.0;
 	if (clouds > 0.0) {

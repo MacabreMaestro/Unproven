@@ -6,7 +6,7 @@ extends RefCounted
 ## branch; UV2 = how far out on its branch, height; COLOR = light inside the crown, a number per
 ## cluster of leaves.
 
-enum Kind { SPRUCE, PINE, OAK, BIRCH, MAPLE, GNARLY, CACTUS, BUSH, DRY_BUSH }
+enum Kind { SPRUCE, PINE, OAK, BIRCH, MAPLE, GNARLY, CACTUS, BUSH, DRY_BUSH, PALM }
 enum Leaf { BROAD, SMALL, NEEDLES, FROND }   # LeafPicture in forest.h
 
 const VARIANTS := 2
@@ -41,6 +41,7 @@ func _grow(kind: Kind, variant: int) -> ArrayMesh:
 		Kind.CACTUS: _cactus(variant)
 		Kind.BUSH: _bush(true)
 		Kind.DRY_BUSH: _bush(false)
+		Kind.PALM: _palm(variant)
 	var bush := is_bush(kind)
 	_wood.set_material(MaterialLibrary.get_material(&"bush_wood" if bush else &"tree_wood"))
 	var mesh := _wood.commit()
@@ -265,6 +266,22 @@ func _column(points: PackedVector3Array, radius: float) -> void:
 		points.append(end + along * radius * step.x)
 		radii.append(radius * step.y)
 	_branch(points, radii, 10)
+
+
+## A bare trunk with a bend in it, and long fronds that arch out of its top.
+func _palm(variant: int) -> void:
+	_crown = Vector3(0.0, 0.8, 0.0)
+	_crown_size = 0.4
+	var lean := 0.1 + 0.08 * variant
+	var top := Vector3(lean, 0.8, 0.0)
+	_branch(PackedVector3Array([Vector3.ZERO, Vector3(lean * 0.15, 0.2, 0.0), Vector3(lean * 0.5, 0.5, 0.0), top]),
+		PackedFloat32Array([0.03, 0.019, 0.016, 0.014]), 7)
+	const FRONDS := 15
+	for i in FRONDS:
+		var angle := i * 2.4 + _rng.randf_range(-0.2, 0.2)
+		var t := float(i) / (FRONDS - 1)
+		var direction := Vector3(cos(angle), lerpf(0.05, 1.1, t), sin(angle)).normalized()
+		_frond(top, direction, _rng.randf_range(0.34, 0.44), 0.2, lerpf(0.55, 0.85, t))
 
 
 ## Thick stems from one foot; twigs on them, with or without leaves.

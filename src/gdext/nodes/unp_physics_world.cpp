@@ -63,11 +63,13 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_ground_tile_count"), &UnpPhysicsWorld::get_ground_tile_count);
 	ClassDB::bind_method(D_METHOD("is_character_swimming", "handle"), &UnpPhysicsWorld::is_character_swimming);
 	ClassDB::bind_method(D_METHOD("add_static_box", "position", "half_extents"), &UnpPhysicsWorld::add_static_box);
+	ClassDB::bind_method(D_METHOD("add_static_hull", "position", "points"), &UnpPhysicsWorld::add_static_hull);
 	ClassDB::bind_method(D_METHOD("raycast", "from", "to", "ignore_body_id"), &UnpPhysicsWorld::raycast, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("apply_wind", "wind_velocity", "drag_scale"), &UnpPhysicsWorld::apply_wind, DEFVAL(1.0f));
 	ClassDB::bind_method(D_METHOD("apply_weather", "weather", "clock", "settings", "drag_scale"), &UnpPhysicsWorld::apply_weather);
 	ClassDB::bind_method(D_METHOD("set_sea_state", "time", "storm"), &UnpPhysicsWorld::set_sea_state);
-	ClassDB::bind_method(D_METHOD("get_sea_level", "position"), &UnpPhysicsWorld::get_sea_level);
+	ClassDB::bind_method(D_METHOD("get_water_level", "position"), &UnpPhysicsWorld::get_water_level);
+	ClassDB::bind_method(D_METHOD("set_arctic_rivers", "running"), &UnpPhysicsWorld::set_arctic_rivers);
 	ClassDB::bind_static_method("UnpPhysicsWorld", D_METHOD("get_waves"), &UnpPhysicsWorld::get_waves);
 	ClassDB::bind_method(D_METHOD("apply_impulse", "body_id", "impulse"), &UnpPhysicsWorld::apply_impulse);
 	ClassDB::bind_method(D_METHOD("create_character", "feet_position", "radius", "height"), &UnpPhysicsWorld::create_character,
@@ -321,6 +323,18 @@ int64_t UnpPhysicsWorld::add_static_box(const Vector3 &position, const Vector3 &
 	return from_body_id(id);
 }
 
+int64_t UnpPhysicsWorld::add_static_hull(const Vector3 &position, const PackedVector3Array &points) {
+	ensure_world();
+	std::vector<JPH::Vec3> corners;
+	corners.reserve(std::size_t(points.size()));
+	for (const Vector3 &p : points) {
+		corners.push_back(to_jolt_vec3(p));
+	}
+	const JPH::BodyID id = m_world->create_static_hull(UNP_IN(position).position, corners);
+	ERR_FAIL_COND_V_MSG(id.IsInvalid(), -1, "add_static_hull: Jolt rejected the points.");
+	return from_body_id(id);
+}
+
 void UnpPhysicsWorld::set_ground(const Ref<UnpWorldSurface> &surface, bool sea) {
 	ERR_FAIL_COND_MSG(surface.is_null() || !surface->is_created(), "set_ground: the surface isn't created.");
 	ensure_world();
@@ -484,8 +498,14 @@ void UnpPhysicsWorld::set_sea_state(double time, float storm) {
 	m_world->set_sea_state(time, storm);
 }
 
-double UnpPhysicsWorld::get_sea_level(const Vector3 &position) const {
-	return m_world && m_world->has_sea() ? m_world->sea_level(m_scene.place(to_vec3d(position))) : 0.0;
+double UnpPhysicsWorld::get_water_level(const Vector3 &position) const {
+	unp::physics::PhysicsWorld::Water water;
+	return m_world && m_world->water_at(m_scene.place(to_vec3d(position)), water) ? water.level : -1e6;
+}
+
+void UnpPhysicsWorld::set_arctic_rivers(bool running) {
+	ensure_world();
+	m_world->set_arctic_rivers(running);
 }
 
 PackedVector4Array UnpPhysicsWorld::get_waves() {

@@ -3,6 +3,7 @@
 #include "core/worldgen/clouds.h"
 #include "core/worldgen/forest.h"
 
+#include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
 #include <algorithm>
@@ -17,6 +18,10 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_created"), &UnpWorldSurface::is_created);
 	ClassDB::bind_method(D_METHOD("get_height", "x", "z"), &UnpWorldSurface::get_height);
 	ClassDB::bind_method(D_METHOD("get_materials", "x", "z"), &UnpWorldSurface::get_materials);
+	ClassDB::bind_method(D_METHOD("get_lakes"), &UnpWorldSurface::get_lakes);
+	ClassDB::bind_method(D_METHOD("get_rivers"), &UnpWorldSurface::get_rivers);
+	ClassDB::bind_method(D_METHOD("get_wetness", "x", "z"), &UnpWorldSurface::get_wetness);
+	ClassDB::bind_method(D_METHOD("make_water", "x", "z", "side", "step", "narrowest"), &UnpWorldSurface::make_water);
 	ClassDB::bind_method(D_METHOD("get_volcanoes"), &UnpWorldSurface::get_volcanoes);
 	ClassDB::bind_method(D_METHOD("get_trees", "x", "z", "radius"), &UnpWorldSurface::get_trees);
 	ClassDB::bind_method(D_METHOD("get_forest_cover", "x", "z"), &UnpWorldSurface::get_forest_cover);
@@ -52,6 +57,78 @@ Array UnpWorldSurface::get_volcanoes() const {
 		d["kind"] = v.kind == unp::worldgen::Volcano::kStrato ? "strato" : v.kind == unp::worldgen::Volcano::kShield ? "shield" : "cinder";
 		out.push_back(d);
 	}
+	return out;
+}
+
+Array UnpWorldSurface::get_lakes() const {
+	ERR_FAIL_COND_V_MSG(!m_surface, Array(), "UnpWorldSurface: call create() first.");
+	Array out;
+	for (const unp::worldgen::Lake &lake : m_surface->waters().lakes()) {
+		Dictionary d;
+		d["x"] = lake.x;
+		d["z"] = lake.z;
+		d["radius"] = lake.radius;
+		d["level"] = lake.level;
+		d["depth"] = lake.depth;
+		d["kind"] = lake.kind == unp::worldgen::Lake::kFrozen ? "frozen" : lake.kind == unp::worldgen::Lake::kOasis ? "oasis" : "clear";
+		out.push_back(d);
+	}
+	return out;
+}
+
+PackedFloat64Array UnpWorldSurface::get_rivers() const {
+	PackedFloat64Array out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	const unp::worldgen::Waters &waters = m_surface->waters();
+	for (const unp::worldgen::RiverLink &link : waters.links()) {
+		const double t = 0.5;
+		double x = 0.0, z = 0.0;
+		waters.unbend(link.ax + (link.bx - link.ax) * t, link.az + (link.bz - link.az) * t, x, z);
+		const float level = waters.level(link, float(t));
+		const float fall = waters.level(link, 0.0f) - waters.level(link, 1.0f);
+		const double length = std::sqrt((link.bx - link.ax) * (link.bx - link.ax) + (link.bz - link.az) * (link.bz - link.az));
+		for (const double v : { x, z, double(level), 0.5 * double(link.from + link.to), double(fall) / length, link.arctic ? 1.0 : 0.0 }) {
+			out.push_back(v);
+		}
+	}
+	return out;
+}
+
+Vector4 UnpWorldSurface::get_wetness(double x, double z) const {
+	ERR_FAIL_COND_V_MSG(!m_surface, Vector4(), "UnpWorldSurface: call create() first.");
+	const unp::worldgen::SurfacePoint p = m_surface->sample(x, z);
+	return Vector4(p.wet, p.water, p.oasis, p.frozen);
+}
+
+Dictionary UnpWorldSurface::make_water(double x, double z, double side, double step, double narrowest) const {
+	Dictionary out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	const unp::worldgen::WaterMesh mesh = m_surface->waters().mesh(x, z, side, std::max(step, 1.0), float(narrowest));
+	if (mesh.indices.empty()) {
+		return out;
+	}
+	PackedVector3Array points;
+	points.resize(int64_t(mesh.positions.size() / 3));
+	std::memcpy(points.ptrw(), mesh.positions.data(), mesh.positions.size() * sizeof(float));
+	const auto floats = [](const std::vector<float> &from) {
+		PackedFloat32Array to;
+		to.resize(int64_t(from.size()));
+		std::memcpy(to.ptrw(), from.data(), from.size() * sizeof(float));
+		return to;
+	};
+	PackedInt32Array indices;
+	indices.resize(int64_t(mesh.indices.size()));
+	std::memcpy(indices.ptrw(), mesh.indices.data(), mesh.indices.size() * sizeof(std::int32_t));
+	Array arrays;
+	arrays.resize(Mesh::ARRAY_MAX);
+	arrays[Mesh::ARRAY_VERTEX] = points;
+	arrays[Mesh::ARRAY_CUSTOM0] = floats(mesh.flow);
+	arrays[Mesh::ARRAY_CUSTOM1] = floats(mesh.kind);
+	arrays[Mesh::ARRAY_INDEX] = indices;
+	out["arrays"] = arrays;
+	out["format"] = (int64_t(Mesh::ARRAY_CUSTOM_RGBA_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT) | (int64_t(Mesh::ARRAY_CUSTOM_RGBA_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM1_SHIFT);
+	out["low"] = mesh.lowest;
+	out["high"] = mesh.highest;
 	return out;
 }
 

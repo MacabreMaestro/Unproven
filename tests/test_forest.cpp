@@ -61,8 +61,8 @@ TEST_CASE("trees follow from the place: each in its climate, none in the sea, on
 	}
 	MESSAGE("spruce ", kinds[0], " pine ", kinds[1], " oak ", kinds[2], " birch ", kinds[3], " maple ", kinds[4], " gnarly ", kinds[5], " cactus ", kinds[6],
 			" bush ", kinds[7], " dry ", kinds[8], "; green cells ", green_cells, " wooded ", wooded, " steep ", steep, "/", trees);
-	for (const int count : kinds) {
-		CHECK(count > 0);
+	for (int kind = 0; kind < int(TreeKind::Palm); ++kind) { // palms: see test_waters.cpp
+		CHECK(kinds[kind] > 0);
 	}
 	CHECK(wooded > green_cells / 12);   // woods are common
 	CHECK(wooded < green_cells * 3 / 4); // but not everywhere

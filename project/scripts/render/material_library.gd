@@ -6,11 +6,12 @@ extends RefCounted
 ##   MaterialLibrary.get_material(&"timber")   blocks: timber, stone, steel, glass
 ##   get_material(&"grass") / (&"shrub") / (&"pebble") small things on the ground, (&"player")
 ##   TREES / trees(): the models of trees and bushes, and the pictures of them far away
-##   MaterialLibrary.terrain() / water() / get_material(&"water_far") / ghost(valid); get_material(&"rain") / (&"lightning")
+##   MaterialLibrary.terrain() / water() / get_material(&"water_far") / (&"inland_water") / ghost(valid); get_material(&"rain") / (&"lightning")
 
 const TERRAIN_SHADER := preload("res://assets/shaders/terrain.gdshader")
 const WATER_SHADER := preload("res://assets/shaders/water.gdshader")
 const WATER_FAR_SHADER := preload("res://assets/shaders/water_far.gdshader")
+const INLAND_WATER_SHADER := preload("res://assets/shaders/inland_water.gdshader")
 const SCATTER_SHADER := preload("res://assets/shaders/scatter.gdshader")
 const GLASS_SHADER := preload("res://assets/shaders/glass.gdshader")
 
@@ -132,6 +133,12 @@ static func _create(material_name: StringName) -> Material:
 			m.shader = WATER_SHADER
 			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true, true))
 			_add_waves(m)
+			return m
+		&"inland_water", &"inland_water_turned":
+			var m := ShaderMaterial.new()
+			m.shader = INLAND_WATER_SHADER
+			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true, true))
+			m.set_shader_parameter(&"turn", Vector2.ONE if material_name == &"inland_water" else -Vector2.ONE)
 			return m
 		&"spray":
 			var m := ShaderMaterial.new()

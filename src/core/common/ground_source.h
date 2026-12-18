@@ -8,6 +8,13 @@
 
 namespace unp {
 
+// Water that isn't the sea: a lake or a river.
+struct InlandWater {
+	double level = 0.0;                  // altitude of its surface
+	float flow_x = 0.0f, flow_z = 0.0f;  // m/s
+	bool arctic_river = false;           // these only run in summer
+};
+
 class GroundSource {
 public:
 	virtual ~GroundSource() = default;
@@ -18,6 +25,8 @@ public:
 	// False where there is certainly no sea, even below sea level (nothing is drawn there, so
 	// nothing should swim there either).
 	virtual bool sea_possible(double x, double z) const { return true; }
+	// Lakes and rivers: false if there is none here. The ground may still stand above its surface.
+	virtual bool inland_water(double x, double z, InlandWater &out) const { return false; }
 };
 
 } // namespace unp

@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode cull_back;
 // The ground. Tiles of several detail levels (src/core/worldgen/terrain_chunk.h) slide into each
 // other with distance; every triangle is shaded flat. What the ground is made of comes per vertex:
-// CUSTOM0 = height in the next level, cell width, how wooded it is; CUSTOM1 = rock, desert, arctic, cliff. Beaches and snow caps follow from the height.
+// CUSTOM0 = height in the next level, cell width, how wooded it is (below 0: mud by water); CUSTOM1 = rock, desert, arctic, cliff. Beaches and snow caps follow from the height.
 // Texture scales are multiples of 1/4096, so moving the scene's origin in 4096 m steps
 // (WorldView) never shows.
 
@@ -16,6 +16,8 @@ uniform vec3 forest_color : source_color = vec3(0.13, 0.21, 0.09);         // wo
 uniform vec2 tree_reach = vec2(2600.0, 3000.0);   // Forests: single trees are drawn up to here
 uniform vec3 sand_color : source_color = vec3(0.7, 0.62, 0.45);
 uniform vec3 seabed_color : source_color = vec3(0.36, 0.38, 0.32);
+uniform vec3 mud_color : source_color = vec3(0.33, 0.27, 0.19);
+uniform vec3 cold_mud_color : source_color = vec3(0.6, 0.68, 0.74);   // ice and ground rock
 uniform vec3 desert_color : source_color = vec3(0.76, 0.56, 0.34);
 uniform vec3 snow_color : source_color = vec3(0.79, 0.83, 0.88);
 uniform vec3 ice_color : source_color = vec3(0.62, 0.71, 0.79);
@@ -44,6 +46,7 @@ varying vec2 flat_at;       // the same place on the flat plane
 varying float real_height;  // above the sea
 varying vec4 materials;
 varying float wooded;       // share of the ground under trees (forest.h: forest_cover)
+varying float muddy;        // the bed and banks of rivers and lakes
 
 void vertex() {
 	vec3 corner = MODEL_MATRIX[3].xyz;   // tiles are only moved, never turned
@@ -55,7 +58,8 @@ void vertex() {
 	VERTEX = world_pos - corner;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	materials = CUSTOM1;
-	wooded = CUSTOM0.z;
+	wooded = max(CUSTOM0.z, 0.0);
+	muddy = max(-CUSTOM0.z, 0.0);
 }
 
 float noise_at(vec2 at, vec2 along_x, vec2 along_y, float scale) {
@@ -186,10 +190,15 @@ void fragment() {
 	color = mix(color, forest_color * (0.75 + 0.5 * broad), wooded * 0.9 * (1.0 - desert) * smoothstep(tree_reach.x, tree_reach.y, away));
 
 	// Beaches, then the sea floor.
-	float sand = (1.0 - smoothstep(2.2, 4.2, real_height + 2.5 * (large - 0.5))) * (1.0 - materials.a) * (1.0 - 0.8 * arctic);
+	float sand = (1.0 - smoothstep(2.2, 4.2, real_height + 2.5 * (large - 0.5))) * (1.0 - materials.a) * (1.0 - 0.8 * arctic) * (1.0 - smoothstep(0.3, 0.9, muddy));
 	vec3 shore = mix(sand_color, seabed_color, smoothstep(-2.0, -25.0, real_height)) * (0.92 + 0.14 * fine);
 	shore *= mix(0.72, 1.0, smoothstep(-0.2, 0.7, real_height));   // wet where the waves reach
 	color = mix(color, shore, sand);
+
+	// Beds and banks of rivers and lakes: mud, icy in the cold; sand takes over toward the sea.
+	float mud = smoothstep(0.1, 0.65, muddy + 0.35 * (large - 0.5)) * (1.0 - sand);
+	color = mix(color, mix(mud_color, cold_mud_color, arctic) * (0.72 + 0.35 * fine + 0.15 * large), mud);
+	roughness = mix(roughness, 0.7, mud);
 
 	float rock = max(materials.r, 1.0 - smoothstep(0.55, 0.75, up));
 	rock *= 1.0 - 0.6 * smoothstep(0.86, 0.97, up) * (1.0 - materials.a);
@@ -220,6 +229,15 @@ void fragment() {
 	stone = mix(stone, mix(ice_wall_color, ice_color * 1.08, smoothstep(0.25, 0.85, fine * 0.7 + broad * 0.3)) * (0.82 + 0.3 * broad), ice);
 	color = mix(color, stone, rock);
 	roughness = mix(roughness, mix(0.92, 0.45, ice), rock);
+	// A lake that is frozen over: cloudy ice, only the top of it clear, with pale cracks.
+	float lake_ice = smoothstep(0.75, 0.95, materials.a) * smoothstep(0.75, 0.95, arctic) * (1.0 - materials.r) * smoothstep(0.96, 0.985, up);
+	if (lake_ice > 0.0) {
+		float crack = 1.0 - smoothstep(0.0, 0.035, abs(large - 0.5 + 0.12 * (fine - 0.5)));
+		vec3 sheet = mix(ice_wall_color * 0.9, ice_color, smoothstep(0.3, 0.7, 0.6 * field + 0.4 * large)) * (0.9 + 0.2 * fine);
+		sheet = mix(sheet, snow_color, 0.55 * crack * (1.0 - smoothstep(60.0, 500.0, away)) + 0.5 * smoothstep(0.56, 0.7, region * 0.5 + large * 0.5));
+		color = mix(color, sheet, lake_ice);
+		roughness = mix(roughness, 0.16 + 0.3 * crack, lake_ice);
+	}
 
 	// Snow stays on high ground that isn't too steep, and on arctic rock.
 	float snow_line = 900.0 + 500.0 * (region - 0.5) + 4000.0 * desert;
@@ -239,7 +257,7 @@ void fragment() {
 	// Sand and snow up close: a fine grain, and prints lit like dents with a pushed-up rim, the
 	// shadow of their sunward edge in them, and a touch of parallax so they look as deep as they are.
 	// Loose ground takes prints up to where it turns to rock (about 40 degrees); snow on rock too.
-	float loose = max(max(desert, arctic) * (1.0 - rock), snow) * smoothstep(0.6, 0.78, up);
+	float loose = max(max(max(desert, arctic), 0.8 * mud) * (1.0 - rock) * (1.0 - lake_ice), snow) * smoothstep(0.6, 0.78, up);
 	// Grass takes faint ones: pressed-down, darker, hardly any dent.
 	float grassy = max(1.0 - desert - arctic, 0.0) * (1.0 - rock) * (1.0 - snow) * smoothstep(0.6, 0.78, up);
 	float marks = max(loose, grassy * 0.35);
@@ -296,6 +314,6 @@ void fragment() {
 	float wet = wetness * (1.0 - max(arctic, snow));
 	ALBEDO = color * mix(1.0, 0.6, wet);
 	ROUGHNESS = mix(roughness, 0.5, wet * 0.8);
-	SPECULAR = mix(0.12, 0.3, wet);
+	SPECULAR = mix(max(0.12, 0.5 * lake_ice), 0.3, wet);
 	FOG = world_haze_at(world_pos);
 }

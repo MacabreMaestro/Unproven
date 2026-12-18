@@ -23,8 +23,17 @@ global uniform float world_quality;
 
 const float PLANET_RADIUS = 6366197.72;
 const float AIR_HEIGHT = 8000.0;         // the sky thins out over this many metres
-const vec3 SEA_DEEP = vec3(0.0055, 0.024, 0.042);
-const vec3 SEA_SHALLOW = vec3(0.0246, 0.107, 0.107);
+// The sea has no mirror in it: waves and depth make it one opaque blue, greyer in the cold, clearer
+// and bluer in warm parts (world_warmth, 0..1 where the camera is).
+global uniform float world_warmth;
+// Metres the camera is under the surface of the sea, a lake or a river; 0 above it.
+global uniform float world_under;
+vec3 sea_deep() {
+	return mix(vec3(0.016, 0.052, 0.075), vec3(0.006, 0.075, 0.135), world_warmth);
+}
+vec3 sea_shallow() {
+	return mix(vec3(0.03, 0.11, 0.115), vec3(0.03, 0.26, 0.27), world_warmth);
+}
 
 // sin(a) / a, exact enough for small angles where sin() on a graphics card isn't.
 float sinc(float a) {
@@ -155,19 +164,17 @@ float sun_shafts(vec3 ray) {
 	float around = atan(dot(ray, side), dot(ray, other));
 	vec2 way = vec2(cos(around), sin(around));
 	float t = world_state.x * 0.0017453293;   // one turn in an hour
-	vec3 here = vec3(world_place.x, world_view.w, world_place.z);
-	float slide = dot(vec2(dot(here, side), dot(here, other)), way) * 0.6;   // swimming across them
 	// Few, broad and soft: a handful of wide beams that drift and merge, not a comb.
-	float beams = sin(around * 3.0 + t * 60.0 + slide * 0.5) + 0.7 * sin(around * 5.0 - t * 85.0 + slide * 0.8) + 0.4 * sin(around * 8.0 + t * 110.0 + slide * 1.2);
-	float deep = max(-world_view.w, 0.0);
+	float beams = sin(around * 3.0 + t * 60.0) + 0.7 * sin(around * 5.0 - t * 85.0) + 0.4 * sin(around * 8.0 + t * 110.0);
+	float deep = world_under;
 	vec2 comes_down = world_place.xz + sun.xz * (deep / sun.y) + vec2(dot(side, vec3(1.0, 0.0, 0.0)), dot(side, vec3(0.0, 0.0, 1.0))) * way.x * 5.0
 			+ vec2(dot(other, vec3(1.0, 0.0, 0.0)), dot(other, vec3(0.0, 0.0, 1.0))) * way.y * 5.0;
 	// Only the broad clumps (16 m): finer patches would flicker from beam to beam like a comb.
 	float gathered = smoothstep(0.3, 0.7, wrapped_noise(comes_down * 0.4 + vec2(0.0, -1.0) * SEA_DRIFT * world_state.x, 256.0));
 	float strength = smoothstep(-0.5, 1.0, toward) * (1.0 - smoothstep(0.97, 1.0, toward) * 0.5);
-	float soft = 0.35 + 0.65 * smoothstep(-1.2, 2.1, beams);
+	float soft = 0.12 + 1.1 * smoothstep(-1.0, 1.9, beams);
 	// Clouds over the sun take them away (world_state.z: how strongly the sun casts shadows now).
-	return soft * mix(0.4, 1.3, gathered) * strength * exp(min(world_view.w, 0.0) * 0.045) * world_state.w * world_state.z * 0.9;
+	return soft * mix(0.4, 1.3, gathered) * strength * exp(-world_under * 0.045) * world_state.w * world_state.z * 0.9;
 }
 
 // Colour and strength of the air between the camera and a position in the scene, for FOG.
@@ -197,17 +204,13 @@ vec4 world_haze_at(vec3 position) {
 	return vec4(color * light_at(up_at(position)), amount);
 }
 
-// Open water from far away, all in: its own colour, the sky and the sun in it. `flat_at`: broad
-// patches of wind on it, so it isn't one even sheet.
-vec3 sea_light(vec3 to_eye, vec3 up, vec2 flat_at) {
-	float facing = clamp(dot(to_eye, up), 0.0, 1.0);
+// Open water from far away, all in. `flat_at`: broad patches of wind on it, so it isn't one even
+// sheet.
+vec3 sea_light(vec3 up, vec2 flat_at) {
 	vec2 p = flat_at * (6.2831853 / 4096.0);
 	p += 0.8 * vec2(sin(p.y * 2.0 + p.x), sin(p.x * 3.0 - p.y));
 	float patches = sin(p.x * 3.0 + p.y * 2.0) * sin(p.y * 4.0 - p.x);
-	float mirror = 0.02 + (0.66 + 0.07 * patches) * pow(1.0 - facing, 4.0);   // waves keep it from being a full mirror
 	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.02, 1.0);
-	vec3 sky = mix(world_horizon_color, world_zenith_color, clamp(facing * 1.5, 0.0, 1.0));
-	float glint = pow(max(dot(normalize(to_eye + world_sun_direction), up), 0.0), 220.0);
-	vec3 color = mix(SEA_DEEP * (1.15 + 0.2 * patches) * daylight, sky, mirror) + world_sun_glow * 2.0 * glint;
+	vec3 color = sea_deep() * (1.0 + 0.12 * patches) * daylight;
 	return color * light_at(up);
 }

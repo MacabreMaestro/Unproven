@@ -17,7 +17,7 @@
 namespace unp::worldgen {
 
 // The order is that of the colours in tree_common.gdshaderinc and the models in TreeMeshes.
-enum class TreeKind : std::uint8_t { Spruce, Pine, Oak, Birch, Maple, Gnarly, Cactus, Bush, DryBush, Count };
+enum class TreeKind : std::uint8_t { Spruce, Pine, Oak, Birch, Maple, Gnarly, Cactus, Bush, DryBush, Palm, Count };
 constexpr int kTreeKinds = int(TreeKind::Count);
 constexpr int kTreeVariants = 2;   // models of each kind
 constexpr int kTreeModels = kTreeKinds * kTreeVariants;

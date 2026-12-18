@@ -96,9 +96,12 @@ void CharacterController::update(float dt) {
 			return;
 		}
 	}
-	const bool sea = m_world.has_sea() && place.altitude < 0.5 && (m_world.ground() == nullptr || m_world.ground()->ground().sea_possible(place.x, place.z));
-	const float feet = float(place.altitude - (sea ? m_world.sea_level(place) : 0.0)); // from the water
-	m_swimming = sea && feet < -0.65f * m_settings.height;
+	PhysicsWorld::Water water{ 0.0, JPH::Vec3::sZero() };
+	const bool wet = m_world.water_at(place, water);
+	const float feet = wet ? float(place.altitude - water.level) : 0.0f; // from the water's surface
+	m_swimming = wet && feet < -0.65f * m_settings.height;
+	// A river carries swimmers along, and tugs at the legs of those who wade.
+	const JPH::Vec3 drift = level * water.flow * std::clamp(-feet / (0.65f * m_settings.height), 0.0f, 1.0f);
 	crouch(m_input.crouch && !m_swimming);
 	m_character->UpdateGroundVelocity();
 
@@ -116,9 +119,9 @@ void CharacterController::update(float dt) {
 		if (m_input.dive && !m_input.rise) {
 			target = -1.6f;
 		}
-		velocity = current + (0.55f * desired + up * target - current) * std::min(1.0f, 4.0f * dt);
+		velocity = current + (0.55f * desired + drift + up * target - current) * std::min(1.0f, 4.0f * dt);
 	} else if (grounded && !moving_away) {
-		velocity = m_character->GetGroundVelocity() + desired;
+		velocity = m_character->GetGroundVelocity() + desired + 0.35f * drift;
 		if (m_input.jump) {
 			velocity += up * m_settings.jump_speed;
 		}

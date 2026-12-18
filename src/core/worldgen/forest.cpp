@@ -29,6 +29,7 @@ constexpr Model kModels[kTreeKinds] = {
 	{ 1.8f, 6.0f, 0.055f },   // cactus
 	{ 0.8f, 2.1f, 0.0f },     // bush
 	{ 0.6f, 1.6f, 0.0f },     // dry bush
+	{ 5.0f, 10.0f, 0.022f },  // palm
 };
 
 float noise_at(const WorldSurface &surface, std::uint32_t salt, double x, double z, double metres) {
@@ -44,13 +45,13 @@ float trunk_radius(const TreeItem &tree) {
 }
 
 float forest_cover(const WorldSurface &surface, double x, double z, const SurfacePoint &p, float slope) {
-	if (p.height < 3.0f || p.ice > 0.5f) {
+	if (p.height < 3.0f || p.ice > 0.5f || p.water > p.height - 0.2f) {
 		return 0.0f;
 	}
 	const float green = std::clamp(1.0f - p.desert - p.arctic, 0.0f, 1.0f);
 	// The treeline: lower in the cold.
 	const float line = mix(1250.0f, 650.0f, p.arctic);
-	const float ground = smoothstep(4.0f, 9.0f, p.height) * (1.0f - smoothstep(line - 350.0f, line + 250.0f, p.height)) *
+	const float ground = smoothstep(4.0f, 9.0f, p.height) * (1.0f - smoothstep(0.05f, 0.5f, p.wet)) * (1.0f - smoothstep(line - 350.0f, line + 250.0f, p.height)) *
 			(1.0f - 0.8f * p.rock) * (1.0f - p.cliff) * (1.0f - smoothstep(0.3f, 0.95f, slope));
 	if (ground <= 0.0f) {
 		return 0.0f;
@@ -63,7 +64,7 @@ float forest_cover(const WorldSurface &surface, double x, double z, const Surfac
 	const float wooded = std::max(woods, 0.018f) * green + std::max(0.62f * woods, 0.01f) * p.arctic;
 	// Deserts never have woods, only scattered stands.
 	const float dry = p.desert * (0.012f + 0.05f * smoothstep(0.0f, 0.5f, n));
-	return std::clamp((wooded + dry) * ground, 0.0f, 1.0f);
+	return std::clamp((wooded + dry + 0.4f * p.oasis) * ground, 0.0f, 1.0f);
 }
 
 void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t block_z, float offset_x, float offset_z, std::vector<TreeItem> &out) {
@@ -112,7 +113,7 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 		item.y = here.height;
 		item.arctic = here.arctic;
 		item.desert = here.desert;
-		if (here.height < 3.5f) {
+		if (here.height < 3.5f || here.water > here.height || here.wet > 0.5f || here.frozen > 0.0f) {
 			return;
 		}
 		if (turned) {
@@ -164,7 +165,9 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 				continue;
 			}
 			const SurfacePoint &p = ground[near_point(item)];
-			if (p.desert > 0.2f && odd < smoothstep(0.2f, 0.7f, p.desert)) {
+			if (p.oasis > 0.1f) {
+				item.kind = odd < 0.75f ? TreeKind::Palm : TreeKind::Cactus;
+			} else if (p.desert > 0.2f && odd < smoothstep(0.2f, 0.7f, p.desert)) {
 				item.kind = sort < 0.6f && p.desert > 0.5f ? TreeKind::Cactus : TreeKind::Gnarly;
 			} else if (p.arctic > 0.3f && odd < smoothstep(0.2f, 0.6f, p.arctic)) {
 				item.kind = TreeKind::Spruce;
@@ -202,7 +205,7 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 			const float slope = std::max(std::fabs(ground[right].height - p.height), std::fabs(ground[down].height - p.height)) / kStep;
 			const float green = std::clamp(1.0f - p.desert - p.arctic, 0.0f, 1.0f);
 			const float edge = 4.0f * cover[at] * (1.0f - cover[at]);   // most of all along the edges of woods
-			const float density = (green * (0.05f + 0.3f * thicket + 0.25f * edge) + 0.05f * p.arctic + 0.07f * p.desert) *
+			const float density = (1.0f - p.wet) * (green * (0.05f + 0.3f * thicket + 0.25f * edge) + 0.05f * p.arctic + 0.07f * p.desert) *
 					(1.0f - p.rock) * (1.0f - p.cliff) * (1.0f - smoothstep(0.35f, 0.8f, slope)) * (1.0f - smoothstep(1100.0f, 1600.0f, p.height));
 			if (keep >= density) {
 				continue;

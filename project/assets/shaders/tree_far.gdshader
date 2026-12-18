@@ -14,7 +14,7 @@ uniform sampler2D pictures : source_color, filter_linear_mipmap, repeat_disable;
 // rolled (radians), how strongly it blows 0..1.
 uniform vec4 wave = vec4(1.0, 0.0, 0.0, 0.2);
 
-const vec2 TILES = vec2(9.0, 6.0);
+const vec2 TILES = vec2(10.0, 6.0);
 const float TILE_SIZE = 1.2;     // of the model's height, a picture's side (Forests)
 const float WAVE_LENGTH = 38.0;  // metres, as in plant.gdshaderinc
 

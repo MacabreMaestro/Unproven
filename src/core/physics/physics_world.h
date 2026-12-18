@@ -54,6 +54,8 @@ public:
 	PhysicsWorld &operator=(const PhysicsWorld &) = delete;
 
 	JPH::BodyID create_static_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents);
+	// The smallest convex shape around the points (relative to `position`). Invalid id if they are flat.
+	JPH::BodyID create_static_hull(JPH::RVec3Arg position, const std::vector<JPH::Vec3> &points);
 	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
 			JPH::QuatArg rotation = JPH::Quat::sIdentity());
 	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
@@ -91,6 +93,14 @@ public:
 	void set_sea_state(double time, float storm);
 	// Altitude of the surface of the sea at a place.
 	double sea_level(const Place &place) const;
+	// The water a place is in or over: the sea with its waves, a lake or a river.
+	struct Water {
+		double level;        // altitude of its surface there
+		JPH::Vec3 flow;      // m/s, level: x and z as on the map, y 0
+	};
+	bool water_at(const Place &place, Water &out) const;
+	// Arctic rivers run in summer only.
+	void set_arctic_rivers(bool running) { m_arctic_rivers = running; }
 
 	// Instant velocity change of a dynamic body (N*s), applied at its centre of mass.
 	void apply_impulse(const JPH::BodyID &id, JPH::Vec3Arg impulse);
@@ -145,6 +155,7 @@ private:
 	std::unique_ptr<GroundCollision> m_ground;
 	Chart m_chart;
 	bool m_sea = false;
+	bool m_arctic_rivers = true;
 	double m_sea_time = 0.0;
 	float m_sea_storm = 0.0f;
 	JPH::BodyIDVector m_active; // reused every step

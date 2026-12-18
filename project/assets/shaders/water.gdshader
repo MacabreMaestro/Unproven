@@ -17,7 +17,6 @@ uniform float lod_range = 134.4;        // UnpTerrainView.get_sea_base_range()
 uniform float waves_to = 250.0;         // distance at which the waves are flat
 uniform float far_from = 300.0;         // distance over which it turns into the far sea
 uniform float far_to = 600.0;
-uniform float absorption = 0.16;        // per metre of water
 uniform sampler2D ripple_normal : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest, repeat_disable;
 
@@ -89,27 +88,26 @@ void fragment() {
 		ALPHA = 1.0 - 0.75 * window;
 		SPECULAR = 0.0;
 	} else {
-		vec3 to_eye = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 		// How much water is between the surface and what is behind it; far away it is all sea.
 		float depth = 1000.0;
 		if (far_share < 1.0) {
 			vec4 behind = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth_texture, SCREEN_UV).r, 1.0);
 			depth = abs(behind.w) > 1e-12 ? max(0.0, VERTEX.z - behind.z / behind.w) : 1000.0;
 		}
-		float clear = exp(-absorption * depth) * (1.0 - far_share);
-		vec3 color = mix(SEA_DEEP, SEA_SHALLOW, exp(-min(depth, floor_depth + 4.0) * 0.06)) * daylight * (1.0 + 0.5 * clamp(crest, -0.6, 1.0));
+		float clear = exp(-mix(0.42, 0.17, world_warmth) * depth) * (1.0 - far_share);
+		vec3 color = mix(sea_deep(), sea_shallow(), exp(-min(depth, floor_depth + 2.0) * 0.16)) * daylight;
+		// Waves show by the light on their slopes and through their crests, not as a mirror.
+		vec3 lit = normalize(world_sun_direction + up);
+		color *= 1.0 + 0.5 * clamp(crest, -0.6, 1.0) + 1.1 * (dot(world_normal, lit) - dot(up, lit)) * (1.0 - far_share);
 		// Foam along the shore, and whitecaps where storm waves break.
 		float foam = (1.0 - smoothstep(0.0, 0.5, depth + ripple.x * 0.8)) * 0.6;
 		foam = max(foam, smoothstep(0.42, 0.8, crest * (1.05 + 0.9 * (ripple.x + ripple.y))) * smoothstep(0.25, 0.7, storm));
-		float fresnel = (0.02 + 0.78 * pow(1.0 - facing, 5.0)) * (1.0 - foam);
-		vec3 mirrored = reflect(-to_eye, world_normal);
-		vec3 sky = mix(world_zenith_color, world_horizon_color, exp(-max(dot(mirrored, up), 0.0) * 4.5));
-		float body = (1.0 - fresnel) * (1.0 - foam);
+		float body = 1.0 - foam;
 		float cover = 1.0 - clear * body;
-		vec3 light = color * (1.0 - clear) * body + sky * fresnel + foam * vec3(0.8, 0.85, 0.87) * daylight * 1.2;
-		EMISSION = mix(light / max(cover, 0.01), sea_light(to_eye, up, flat_at), far_share);
+		vec3 light = color * (1.0 - clear) * body + foam * vec3(0.8, 0.85, 0.87) * daylight * 1.2;
+		EMISSION = mix(light / max(cover, 0.01), sea_light(up, flat_at), far_share);
 		ALPHA = mix(cover, 1.0, far_share);
-		SPECULAR = 0.5 * (1.0 - far_share) * (1.0 - foam) * (1.0 - blur);
+		SPECULAR = 0.0;
 	}
 	FOG = world_haze_at(world_pos);
 }

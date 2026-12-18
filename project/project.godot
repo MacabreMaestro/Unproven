@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Unproven"
 config/description="Build against the coming storm. A physics-based building game by Nitty Gritty."
-config/version="0.1.28"
+config/version="0.1.29"
 run/main_scene="res://scenes/main/boot.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 
@@ -105,6 +105,14 @@ world_stars={
 world_moon_direction={
 "type": "vec3",
 "value": Vector3(0, -1, 0)
+}
+world_under={
+"type": "float",
+"value": 0.0
+}
+world_warmth={
+"type": "float",
+"value": 0.5
 }
 world_quality={
 "type": "float",

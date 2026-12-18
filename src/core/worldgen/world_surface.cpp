@@ -142,6 +142,11 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 	}
 	m_highest = build(std::move(level), res);
 	m_sea = build(std::move(sea), res);
+	m_waters = std::make_unique<const Waters>(map, m_volcanoes, [this](double x, double z) {
+		wrap_place(x, z, m_size);
+		float uneven = 0.0f;
+		return dry(x, z, uneven);
+	});
 }
 
 WorldSurface::Layers WorldSurface::layers(double u, double v) const {
@@ -415,6 +420,25 @@ float WorldSurface::with_volcanoes(double x, double z, float ground, float &rock
 
 SurfacePoint WorldSurface::sample(double x, double z) const {
 	wrap_place(x, z, m_size);
+	float uneven = 0.0f;
+	SurfacePoint p = dry(x, z, uneven);
+	m_waters->carve(x, z, uneven, p);
+	return p;
+}
+
+bool WorldSurface::inland_water(double x, double z, InlandWater &out) const {
+	const bool turned = wrap_place(x, z, m_size);
+	if (!m_waters->at(x, z, out)) {
+		return false;
+	}
+	if (turned) {
+		out.flow_x = -out.flow_x;
+		out.flow_z = -out.flow_z;
+	}
+	return true;
+}
+
+SurfacePoint WorldSurface::dry(double x, double z, float &uneven) const {
 	const double u = x / m_size;
 	const double v = z / m_size;
 	const Layers l = layers(u, v);
@@ -458,6 +482,9 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 		in.relief = sample_relief(m_relief, u, v, kEverything, in.rugged);
 	}
 	Ground ground = shape_ground(in);
+	// Beyond the shelf around every coast the sea floor drops away to the deep ocean. Islets and
+	// the islands of the open sea stand in it, so their slopes go down steeply.
+	ground.height -= kOceanDeeper * smoothstep(2500.0f, 13000.0f, -in.coast);
 	if (in.coast < -kIsletsFrom && in.coast > -kIsletsTo) {
 		float weight = 0.0f;
 		const float islet = islets(u, v, -in.coast, weight);
@@ -495,7 +522,7 @@ SurfacePoint WorldSurface::sample(double x, double z) const {
 	// large ones fade out at the waterline, so beaches stay whole.
 	const float inland = smoothstep(0.0f, 200.0f, from_coast);
 	const float calm = 1.0f - 0.55f * l.desert;
-	float uneven = inland * calm *
+	uneven = inland * calm *
 			(2.2f * net_fbm(m_ground_seed, u, v, m_cells.swell, 2) + 0.9f * net_fbm(m_ground_seed + 11u, u, v, m_cells.dip, 2));
 	float bumps = 0.22f * net_noise(m_ground_seed + 21u, u, v, m_cells.bump) + 0.1f * net_noise(m_ground_seed + 22u, u, v, m_cells.pebble);
 	if (l.arctic > 0.0f) {

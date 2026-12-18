@@ -34,6 +34,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var photo_mode: PhotoMode = $PhotoMode
 @onready var collider_view: ColliderView = $ColliderView
 @onready var shared: SharedWorld = $Shared
+@onready var inland_waters: InlandWaters = $InlandWaters
 
 var config := {}          # WorldConfig dictionary
 var world_map: UnpWorldMap
@@ -150,7 +151,7 @@ func spawn_km() -> Vector2:
 
 ## False while the surroundings are still being built; Game keeps the screen covered until then.
 func is_loaded() -> bool:
-	return surface == null or _failed or (shared.is_ready and view.is_loaded() and forests.is_loaded())
+	return surface == null or _failed or (shared.is_ready and view.is_loaded() and forests.is_loaded() and inland_waters.is_loaded())
 
 
 func _build_world() -> void:
@@ -162,6 +163,7 @@ func _build_world() -> void:
 	icebergs.setup(surface, world_map)
 	volcanoes.setup(surface)
 	forests.setup(surface, world_map)
+	inland_waters.setup(surface, world_map)
 
 
 ## Puts the scene's origin near a place (in world metres) about to be shown.
@@ -177,9 +179,18 @@ func _on_origin_shifted(move: Transform3D) -> void:
 	photo_mode.shift(move)   # after the player, which it may follow
 
 
-## Scene position of the start point, on the ground.
+## Scene position of the start point, on the ground: beside a river or lake, if it lies in one (the
+## map it was chosen on doesn't show them).
 func start_position() -> Vector3:
-	return physics_world.put_on_ground(physics_world.from_world(spawn_km().x * 1000.0, 0.0, spawn_km().y * 1000.0), 0.05)
+	var start := spawn_km() * 1000.0
+	for i in 300:
+		var at := start + Vector2.from_angle(i * 2.4) * 25.0 * sqrt(i)   # ever further out, up to 430 m
+		var here := surface.get_wetness(at.x, at.y)
+		if here.x < 0.05 and here.y < -1.0e4 and here.w <= 0.0:
+			if surface.get_height(at.x, at.y) > 0.5 or i == 0:
+				start = at
+				break
+	return physics_world.put_on_ground(physics_world.from_world(start.x, 0.0, start.y), 0.05)
 
 
 func _spawn_new() -> void:
@@ -237,6 +248,7 @@ func _set_clock() -> void:
 	var year := SunPath.year_fraction(day, time_of_day, WorldConfig.days_per_year(config))
 	icebergs.year = year
 	forests.year = year
+	inland_waters.year = year
 	var phase := SunPath.moon_phase(day, time_of_day, int(config.days_per_month))
 	var up := world_map.direction_at(km)
 	var right := world_map.right_at(km)
@@ -482,6 +494,32 @@ func _check_teleports(failures: PackedStringArray) -> void:
 			% (physics_world.get_character_ground_repairs(player.character_handle()) - repairs))
 	player.spawn(physics_world.put_on_ground(physics_world.from_world(float(start[0]), 0.0, float(start[2])), 0.05))
 	await _physics_frames(30)
+
+
+## Lakes carry a swimmer at their own level, rivers carry one along.
+func _check_waters(failures: PackedStringArray) -> void:
+	for lake: Dictionary in surface.get_lakes():
+		if lake.kind != "clear" or float(lake.depth) < 5.0:
+			continue
+		player.spawn(physics_world.from_world(lake.x, float(lake.level) - 1.0, lake.z))
+		await _physics_frames(60)
+		var level := physics_world.get_water_level(player.feet_position())
+		if not player.is_swimming() or absf(level - float(lake.level)) > 0.1:
+			failures.append("in a lake at %.1f m: swimming %s, water at %.1f m" % [lake.level, player.is_swimming(), level])
+		break
+	var rivers := surface.get_rivers()
+	var widest := -1
+	for i in range(0, rivers.size(), 6):   # x, z, level, half the width, slope, arctic
+		if rivers[i + 2] > 3.0 and rivers[i + 5] < 0.5 and (widest < 0 or rivers[i + 3] > rivers[widest + 3]):
+			widest = i
+	if widest >= 0:
+		player.spawn(physics_world.from_world(rivers[widest], rivers[widest + 2] - 0.8, rivers[widest + 1]))
+		await _physics_frames(20)
+		var before := physics_world.to_world(player.feet_position())
+		await _physics_frames(180)
+		var after := physics_world.to_world(player.feet_position())
+		if Vector2(after[0] - before[0], after[2] - before[2]).length() < 0.15:
+			failures.append("a river %.0f m wide didn't carry the character along" % (rivers[widest + 3] * 2.0))
 
 
 ## Trees stop the character, only those near it are solid, and one never appears where something stands.
@@ -758,6 +796,7 @@ func _run_smoke_test() -> void:
 		failures.append("resume didn't unpause")
 
 	await _check_trees(failures)
+	await _check_waters(failures)
 
 	# 8. Teleports near and far (across origin shifts), to coasts and hollows too: the character
 	# lands on the ground and stays there after a jump, never on something unseen above it.

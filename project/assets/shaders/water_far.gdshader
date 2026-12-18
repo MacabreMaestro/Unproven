@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode shadows_disabled, ambient_light_disabled, specular_disabled;
-// The sea far from the camera: a plain surface in one colour, with the sky and the sun in it.
+// The sea far from the camera: a plain surface in one colour.
 // Nothing of what lies below shows, so it costs next to nothing.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
@@ -25,6 +25,6 @@ void vertex() {
 void fragment() {
 	ALBEDO = vec3(0.0);
 	SPECULAR = 0.0;
-	EMISSION = sea_light((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, up_at(world_pos), flat_place);
+	EMISSION = sea_light(up_at(world_pos), flat_place);
 	FOG = world_haze_at(world_pos);
 }

@@ -65,8 +65,10 @@ const STONE_SHADOWS: Array[float] = [0.0, 60.0, 140.0, 280.0]
 var fog := 0.0
 ## How much larger than normal things look (1 = not zoomed).
 var zoom := 1.0
-## Whether the camera is under the sea.
+## Whether the camera is under water.
 var underwater := false
+## How far it is under the surface, of the sea or a lake (m).
+var under_by := 0.0
 ## Altitude of the camera above the sea (m).
 var altitude := 0.0
 var altitude_above_ground := 0.0
@@ -241,7 +243,8 @@ func _process(delta: float) -> void:
 	var place := physics_world.to_world(at)
 	altitude = place[1]
 	var ground_below := physics_world.get_height_above_ground(at)
-	underwater = altitude < physics_world.get_sea_level(at) if absf(altitude) < 4.0 else altitude < 0.0
+	under_by = maxf(0.0, physics_world.get_water_level(at) - altitude)
+	underwater = under_by > 0.0
 	underwater = underwater and ground_below > -0.5   # inside the ground (photo mode) isn't in the sea
 	var above_ground := maxf(0.0, ground_below)
 	_inside_ground = ground_below < -0.5
@@ -386,7 +389,10 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	rs.global_shader_parameter_set(&"world_sun_direction", lighting.light_direction())
 	rs.global_shader_parameter_set(&"world_sun_glow", lighting.sun_glow)
 	var brightness := clampf((horizon.x + horizon.y + horizon.z) * 0.6, 0.02, 1.0)
-	var water := Vector3(0.03, 0.17, 0.21) * brightness * exp(minf(altitude, 0.0) * 0.02)
+	var water := Vector3(0.03, 0.17, 0.21) * brightness * exp(-under_by * 0.02)
+	var north := _map.direction_at(Vector2(place[0], place[2]) / 1000.0).y
+	rs.global_shader_parameter_set(&"world_under", under_by)
+	rs.global_shader_parameter_set(&"world_warmth", 1.0 - smoothstep(0.3, 0.75, absf(north)))
 	rs.global_shader_parameter_set(&"world_water_color", water)
 
 	var bad := maxf(weather.look.rain * 0.8, fog)

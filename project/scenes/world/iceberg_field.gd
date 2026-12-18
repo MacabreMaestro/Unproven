@@ -7,7 +7,7 @@ extends Node3D
 ##
 ## Cheap by design: icebergs are only worked out in cells near the camera, a few cells a frame;
 ## they are drawn through one MultiMesh for each of a few shapes; and only those near the player
-## get a collider (a fixed box: they never move, whatever hits them).
+## get a collider (a fixed hull: they never move, whatever hits them).
 ##
 ## Multiplayer: everything follows from the world's seed, the place and the date. Nothing about
 ## icebergs is stored or sent.
@@ -35,10 +35,12 @@ var _regions := {}                # Vector2i -> bool: arctic land near
 var _todo: Array[Vector2i] = []
 var _centre := Vector2i(1 << 30, 0)
 var _meshes: Array[MultiMeshInstance3D] = []
+var _corners: Array[PackedVector3Array] = []   # of each shape
 var _dirty := true
 var _season := -1.0               # the winter share the shown set was picked for
 var _origin := Vector2i.ZERO
 var _colliders := {}              # "x,z" -> body id
+var _collider_sizes := {}         # the same keys -> _size_now() they were made for
 var _shown := 0
 
 
@@ -46,11 +48,8 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 	_surface = surface
 	_map = map
 	_seed = map.get_seed()
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.4
-	material.rim_enabled = true
-	material.rim = 0.3
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://assets/shaders/iceberg.gdshader")
 	for shape in SHAPES:
 		var holder := MultiMeshInstance3D.new()
 		holder.multimesh = MultiMesh.new()
@@ -59,6 +58,10 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 		holder.material_override = material
 		add_child(holder)
 		_meshes.append(holder)
+		var corners := {}   # each once: the hull around them is what is solid
+		for p: Vector3 in holder.multimesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			corners[p] = true
+		_corners.append(PackedVector3Array(corners.keys()))
 
 
 func _process(_delta: float) -> void:
@@ -156,11 +159,15 @@ func _make_cell(c: Vector2i) -> Array:
 	return out
 
 
-## Whether a berg is there at this time of year: all of them in midwinter; by midsummer only
-## some of those nearest the pole.
-func _here_now(berg: Array) -> bool:
-	var winter := _winter(berg[8])
-	return berg[6] < lerpf(0.06 * berg[7], 1.0, smoothstep(0.1, 0.9, winter))
+## How much of a berg is there at this time of year, 0..1: all of them in midwinter; by midsummer
+## only some of those nearest the pole. Each melts away, and freezes again, over a few weeks.
+func _size_now(berg: Array) -> float:
+	var there := lerpf(0.06 * berg[7], 1.0, smoothstep(0.1, 0.9, _winter(berg[8])))
+	return smoothstep(0.0, 1.0, (there - berg[6]) / 0.12)
+
+
+static func _turn_and_size(berg: Array, size: float) -> Basis:
+	return Basis(Vector3.UP, berg[5]).scaled_local(Vector3(berg[2], berg[3], berg[2]) * size)
 
 
 func _show() -> void:
@@ -170,10 +177,11 @@ func _show() -> void:
 	_shown = 0
 	for c: Vector2i in _cells:
 		for berg: Array in _cells[c]:
-			if not _here_now(berg):
+			var size := _size_now(berg)
+			if size < 0.12:   # less than that is a floe, not a berg
 				continue
 			var at := physics_world.from_world(berg[0], 0.0, berg[1])
-			var basis := physics_world.get_upright(at) * Basis(Vector3.UP, berg[5]).scaled(Vector3(berg[2], berg[3], berg[2]))
+			var basis := physics_world.get_upright(at) * _turn_and_size(berg, size)
 			lists[berg[4]].append(Transform3D(basis, at))
 			_shown += 1
 	for shape in SHAPES:
@@ -195,20 +203,22 @@ func _collide() -> void:
 		for berg: Array in _cells[c]:
 			var key := "%d,%d" % [roundi(berg[0]), roundi(berg[1])]
 			var d: float = Vector2(berg[0] - place[0], berg[1] - place[2]).length() - berg[2]
-			if not _here_now(berg) or d > (COLLIDE_UNTIL if _colliders.has(key) else COLLIDE_FROM):
+			var size := _size_now(berg)
+			if size < 0.12 or d > (COLLIDE_UNTIL if _colliders.has(key) else COLLIDE_FROM):
 				continue
 			near[key] = true
+			if _colliders.has(key) and absf(size - _collider_sizes[key]) > 0.05:   # melted on
+				physics_world.remove_body(_colliders[key])
+				_colliders.erase(key)
 			if not _colliders.has(key):
-				# A box well inside the shape: from deep under the water to its lowest top.
-				var r: float = berg[2] * 0.62
-				var top: float = berg[3] * 0.8
-				var bottom: float = -berg[3] * HIDDEN_PER_SHOWN * 0.6
-				var centre := physics_world.from_world(berg[0], (top + bottom) * 0.5, berg[1])
-				_colliders[key] = physics_world.add_static_box(centre, Vector3(r, (top - bottom) * 0.5, r))
+				_collider_sizes[key] = size
+				_colliders[key] = physics_world.add_static_hull(physics_world.from_world(berg[0], 0.0, berg[1]),
+					Transform3D(_turn_and_size(berg, size), Vector3.ZERO) * _corners[berg[4]])
 	for key: String in _colliders.keys():
 		if not near.has(key):
 			physics_world.remove_body(_colliders[key])
 			_colliders.erase(key)
+			_collider_sizes.erase(key)
 
 
 func shown_count() -> int:

@@ -278,7 +278,8 @@ func _step(at: Vector2, heading: float, depth: float, length: float) -> void:
 	if not on_stone:
 		put_foot(at, angle, _left, depth, length)
 		_slide(at, depth)
-		_puff(at)
+		if physics_world.get_water_level(player.feet_position()) < physics_world.get_altitude(player.feet_position()):
+			_puff(at)   # not while wading
 	_last_angle = angle
 	_last_print = at
 	_left = not _left

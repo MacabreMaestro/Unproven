@@ -12,10 +12,14 @@
 #include "core/common/ground_source.h"
 
 #include <cmath>
+#include <memory>
 #include "core/worldgen/relief.h"
+#include "core/worldgen/waters.h"
 #include "core/worldgen/world_map.h"
 
 namespace unp::worldgen {
+
+constexpr float kNoWater = -1e5f;
 
 struct SurfacePoint {
 	float height = 0.0f;
@@ -26,6 +30,10 @@ struct SurfacePoint {
 	float cliff = 0.0f; // at a sheer coast: no beach sand here
 	float rugged = 0.0f; // how mountainous the country around is
 	float ice = 0.0f;    // on an ice shelf
+	float wet = 0.0f;    // 0..1, the bed and banks of a river or lake: soft mud
+	float oasis = 0.0f;  // green land around a puddle in the desert
+	float frozen = 0.0f; // 1 on a lake that is frozen over
+	float water = kNoWater; // level of a lake or river standing above the ground here
 };
 
 // A volcano: a cone on a mountain range with a crater at the top. Metres, on the map.
@@ -49,6 +57,8 @@ public:
 	const std::vector<Volcano> &volcanoes() const { return m_volcanoes; }
 	std::uint64_t scatter_seed() const { return m_scatter_seed; }
 	SurfacePoint sample(double x, double z) const;
+	const Waters &waters() const { return *m_waters; }
+	bool inland_water(double x, double z, InlandWater &out) const override;
 	// count_x * count_z points, `step` metres apart. At 1 m steps rocky ground is pulled toward
 	// its 2 m triangles, which makes rock faces more jagged than soil.
 	void lattice(std::int64_t x0, std::int64_t z0, std::int64_t step, int count_x, int count_z, SurfacePoint *out) const;
@@ -70,12 +80,15 @@ private:
 		int bend, crest_across, crest_along, ripple_across, ripple_along, tall;
 	};
 	Layers layers(double u, double v) const;
+	// The ground before rivers and lakes shaped it, on the map. `uneven`: the bumps in it.
+	SurfacePoint dry(double x, double z, float &uneven) const;
 	float dunes(double u, double v) const;
 	// Islets: islands too small for the map's pixels (see sample()). How high the ground would
 	// stand there, and how much of it shows (0 = none), at `sea` metres from the map's coast.
 	float islets(double u, double v, float sea, float &weight) const;
 	static constexpr float kIsletsFrom = 300.0f;    // metres off a coast
 	static constexpr float kIsletsTo = 70000.0f;
+	static constexpr float kOceanDeeper = 1400.0f;  // metres, far from any coast
 	static constexpr float kIsletTop = 75.0f;       // metres: none stands higher
 	// Ice shelves along arctic coasts (see sample()): how far inland they reach, how high
 	// they stand, and how far fjords cut in.
@@ -114,6 +127,7 @@ private:
 	float look_up(const Pyramid &pyramid, double x0, double z0, double side) const;
 	Pyramid m_highest; // metres
 	Pyramid m_sea;     // 1 where there may be sea
+	std::unique_ptr<const Waters> m_waters;
 };
 
 } // namespace unp::worldgen

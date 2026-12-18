@@ -56,6 +56,8 @@ public:
 	void create_ground(const Vector3 &half_extents);
 	// Fixed, invisible box (e.g. the boundary of the playable area). Returns the body id.
 	int64_t add_static_box(const Vector3 &position, const Vector3 &half_extents);
+	// The same with the smallest convex shape around the points (relative to `position`, in map directions).
+	int64_t add_static_hull(const Vector3 &position, const PackedVector3Array &points);
 	int64_t spawn_box(const Vector3 &position, const Vector3 &half_extents, const Quaternion &rotation);
 	Transform3D get_body_transform(int64_t body_id) const;
 	// Dynamic box with a physical material (density kg/m^3, friction, restitution).
@@ -106,7 +108,9 @@ public:
 	// The sea's waves: their clock (s) and how stormy it is, 0..1. Set every tick.
 	void set_sea_state(double time, float storm);
 	// Altitude of the sea's surface there, waves included.
-	double get_sea_level(const Vector3 &position) const;
+	// Altitude of the surface of the sea, lake or river at a position; -1e6 if there is no water.
+	double get_water_level(const Vector3 &position) const;
+	void set_arctic_rivers(bool running); // they only run in summer
 	// What sea.gdshaderinc needs to draw the same waves: (x, z, speed, height) each.
 	static PackedVector4Array get_waves();
 

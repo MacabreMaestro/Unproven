@@ -28,7 +28,8 @@ ChunkMesh build_chunk(const WorldSurface &surface, const ChunkKey &key, int cell
 			const int oz = z & 1;
 			const float coarse = 0.5f * (points[at - std::size_t(oz) * n - ox].height + points[at + std::size_t(oz) * n + ox].height);
 			mesh.positions.insert(mesh.positions.end(), { float(x * step), p.height, float(z * step) });
-			const float woods = forest_cover(surface, double(key.x * key.side(cells) + x * step), double(key.z * key.side(cells) + z * step), p, 0.0f);
+			// One number for two things that exclude each other: woods > 0, mud < 0.
+			const float woods = p.wet > 0.02f ? -p.wet : forest_cover(surface, double(key.x * key.side(cells) + x * step), double(key.z * key.side(cells) + z * step), p, 0.0f);
 			mesh.morph.insert(mesh.morph.end(), { coarse, float(step), woods });
 			for (float w : { p.rock, p.desert, p.arctic, p.cliff }) {
 				mesh.materials.push_back(std::uint8_t(std::clamp(w, 0.0f, 1.0f) * 255.0f + 0.5f));
@@ -36,7 +37,7 @@ ChunkMesh build_chunk(const WorldSurface &surface, const ChunkKey &key, int cell
 			mesh.lowest = std::min(mesh.lowest, p.height);
 			mesh.highest = std::max(mesh.highest, p.height);
 			mesh.detail = std::max(mesh.detail, std::fabs(p.height - coarse));
-			if (p.height < kHighestWave) {
+			if (p.height < kHighestWave && p.water < 0.5f && p.frozen <= 0.0f) { // a lake hides the sea's level under it
 				// On the line between parts it counts for both.
 				for (const int bz : { std::max(z - 1, 0) * 8 / cells, std::min(z, cells - 1) * 8 / cells }) {
 					for (const int bx : { std::max(x - 1, 0) * 8 / cells, std::min(x, cells - 1) * 8 / cells }) {

@@ -10,6 +10,7 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 
 #include <algorithm>
 #include <chrono>
@@ -47,6 +48,17 @@ JPH::BodyID PhysicsWorld::create_static_box(JPH::RVec3Arg position, JPH::Vec3Arg
 	return m_system->GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
 }
 
+JPH::BodyID PhysicsWorld::create_static_hull(JPH::RVec3Arg position, const std::vector<JPH::Vec3> &points) {
+	const JPH::ConvexHullShapeSettings hull(points.data(), int(points.size()));
+	const JPH::ShapeSettings::ShapeResult shape = hull.Create();
+	if (shape.HasError()) {
+		return JPH::BodyID();
+	}
+	const JPH::BodyCreationSettings bcs(shape.Get(), position, JPH::Quat::sIdentity(), JPH::EMotionType::Static,
+			Layers::NON_MOVING);
+	return m_system->GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
+}
+
 JPH::BodyID PhysicsWorld::create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
 		JPH::QuatArg rotation) {
 	JPH::BodyCreationSettings bcs(new JPH::BoxShape(half_extents), position, rotation,
@@ -79,6 +91,19 @@ void PhysicsWorld::set_sea_state(double time, float storm) {
 
 double PhysicsWorld::sea_level(const Place &place) const {
 	return m_ground ? wave_height(place.x, place.z, m_sea_time, -double(m_ground->ground().height(place.x, place.z)), double(m_sea_storm)) : 0.0;
+}
+
+bool PhysicsWorld::water_at(const Place &place, Water &out) const {
+	InlandWater inland;
+	if (m_ground && m_ground->ground().inland_water(place.x, place.z, inland) && (m_arctic_rivers || !inland.arctic_river)) {
+		out = { inland.level, JPH::Vec3(inland.flow_x, 0.0f, inland.flow_z) };
+		return true;
+	}
+	if (m_sea && place.altitude < double(kHighestWave) && (!m_ground || m_ground->ground().sea_possible(place.x, place.z))) {
+		out = { sea_level(place), JPH::Vec3::sZero() };
+		return true;
+	}
+	return false;
 }
 
 void PhysicsWorld::set_chart(const Chart &chart, double side) {
@@ -128,13 +153,14 @@ void PhysicsWorld::prepare_bodies(float dt) {
 		if (m_ground) {
 			m_ground->require(place.x, place.z, reach);
 		}
-		if (m_sea && place.altitude < double(half.Length() + kHighestWave)) {
+		Water water;
+		if (water_at(place, water) && place.altitude < water.level + double(half.Length())) {
 			JPH::BodyLockWrite again(m_system->GetBodyLockInterface(), id);
 			if (again.Succeeded()) {
 				JPH::Body &wet = again.GetBody();
 				const float density = 1.0f / (wet.GetMotionProperties()->GetInverseMass() * std::max(wet.GetShape()->GetVolume(), 1e-6f));
-				wet.ApplyBuoyancyImpulse(to_jolt(m_chart.position({ place.x, sea_level(place), place.z })), up_at(at), 1000.0f / density, 0.5f, 0.05f,
-						JPH::Vec3::sZero(), gravity, dt);
+				wet.ApplyBuoyancyImpulse(to_jolt(m_chart.position({ place.x, water.level, place.z })), up_at(at), 1000.0f / density, 0.5f, 0.05f,
+						upright_at(at) * water.flow, gravity, dt);
 			}
 		}
 	}
