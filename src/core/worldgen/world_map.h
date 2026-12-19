@@ -51,7 +51,7 @@ public:
 	static constexpr float kMaxSizeKm = 40000.0f;
 	static constexpr int kMaxContinents = 20;
 	static constexpr float kMaxLandMeters = 3600.0f;  // elevation 1
-	static constexpr float kMaxDepthMeters = 120.0f;  // elevation -1
+	static constexpr float kMaxDepthMeters = 4500.0f;  // elevation -1
 	// shape = distance to the coast / kShapeRange, with distance in map widths.
 	static constexpr float kShapeRange = 0.05f;
 

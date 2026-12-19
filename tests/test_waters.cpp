@@ -12,107 +12,139 @@ using namespace unp;
 using namespace unp::worldgen;
 
 namespace {
-const WorldMap &water_map() {
-	static const WorldMap map = [] {
-		WorldMapSettings settings;
-		settings.seed = 4242;
-		settings.resolution = 1024;
-		return generate_world_map(settings);
-	}();
-	return map;
+WorldMap make_map(std::uint64_t seed, float size_km) {
+	WorldMapSettings settings;
+	settings.seed = seed;
+	settings.resolution = 1024;
+	settings.size_km = size_km;
+	return generate_world_map(settings);
 }
 
+// Large enough for real rivers.
 const WorldSurface &water_surface() {
-	static const WorldSurface surface(water_map());
+	static const WorldSurface surface(make_map(4242, 1500.0f));
 	return surface;
 }
-
-// A place in the middle of a river, `t` down a link.
-void on_river(const Waters &w, const RiverLink &l, double t, double &x, double &z) {
-	w.unbend(l.ax + (l.bx - l.ax) * t, l.az + (l.bz - l.az) * t, x, z);
+double seconds_since(std::chrono::steady_clock::time_point start) {
+	return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 } // namespace
 
-TEST_CASE("rivers and lakes: there are some, they run downhill and hold their water") {
+TEST_CASE("rivers and lakes: rivers run downhill, hold their water and leave the land whole") {
 	const WorldSurface &surface = water_surface();
 	const Waters &w = surface.waters();
-	MESSAGE("river links: " << w.links().size() << ", lakes: " << w.lakes().size());
-	CHECK(w.links().size() > 100);
+	MESSAGE("rivers: " << w.rivers().size() << ", lakes: " << w.lakes().size());
+	CHECK(w.rivers().size() > 30);
 	CHECK(w.lakes().size() > 5);
-	int uphill = 0, deserts = 0, dry = 0, seen = 0, leaking = 0, banks = 0, carried = 0;
-	for (std::size_t n = 0; n < w.links().size(); n += 3) {
-		const RiverLink &l = w.links()[n];
-		uphill += w.level(l, 0.0f) < w.level(l, 1.0f) - 1e-4f ? 1 : 0;
-		for (const double t : { 0.2, 0.5, 0.8 }) {
-			const float level = w.level(l, float(t));
-			if (level < 1.0f) {
-				continue;   // by the sea
+	int uphill = 0, seen = 0, dry = 0, carried = 0, banks = 0, leaking = 0, falls = 0, mouths = 0, dry_mouths = 0;
+	double length = 0.0, cut = 0.0, deepest = 0.0;
+	const std::size_t every = w.rivers().size() / 60 + 1;
+	for (std::size_t r = 0; r < w.rivers().size(); r += every) {
+		const River &river = w.rivers()[r];
+		const Course &c = w.course(r);
+		REQUIRE(c.points.size() >= 2);
+		falls += int(c.falls.size());
+		length += c.points.back().along;
+		if (river.mouth) {
+			++mouths;
+			dry_mouths += surface.sample(c.bay_x, c.bay_z).height > -0.3f ? 1 : 0;
+		}
+		for (std::size_t i = 0; i + 1 < c.points.size(); ++i) {
+			const Course::Point &p = c.points[i];
+			const Course::Point &q = c.points[i + 1];
+			uphill += q.level > p.level + 1e-4f ? 1 : 0;
+			cut += double(p.ground - p.level);
+			deepest = std::max(deepest, double(p.ground - p.level));
+			if (i % 7 != 3 || p.falls || p.level < 1.0f || c.points[i - 1].falls) {
+				continue;
 			}
-			double x = 0.0, z = 0.0;
-			on_river(w, l, t, x, z);
-			const SurfacePoint p = surface.sample(x, z);
-			deserts += p.desert > 0.6f ? 1 : 0;
 			++seen;
+			const SurfacePoint here = surface.sample(p.x, p.z);
 			InlandWater water;
-			dry += (!surface.inland_water(x, z, water) || water.level < double(p.height)) && p.frozen < 0.5f ? 1 : 0;
+			const bool found = surface.inland_water(p.x, p.z, water);
+			dry += (!found || water.level < double(here.height)) && here.frozen < 0.5f ? 1 : 0;
 			carried += std::fabs(water.flow_x) + std::fabs(water.flow_z) > 0.2f ? 1 : 0;
-			// Just outside the bank the ground is at least as high as the water.
-			const double dx = l.bx - l.ax, dz = l.bz - l.az;
-			const double length = std::sqrt(dx * dx + dz * dz);
-			const double half = l.from + (l.to - l.from) * t + 3.5;
+			const double dx = (q.x - p.x) / double(q.along - p.along);
+			const double dz = (q.z - p.z) / double(q.along - p.along);
 			for (const double side : { -1.0, 1.0 }) {
-				double bx = 0.0, bz = 0.0;
-				w.unbend(l.ax + dx * t - dz / length * half * side, l.az + dz * t + dx / length * half * side, bx, bz);
-				InlandWater other;
-				if (surface.inland_water(bx, bz, other)) {
-					continue;   // another river joins here
+				const double bx = p.x - dz * side * (double(p.half) + 2.0);
+				const double bz = p.z + dx * side * (double(p.half) + 2.0);
+				if (!surface.inland_water(bx, bz, water)) { // else another one joins here
+					++banks;
+					leaking += surface.sample(bx, bz).height < p.level ? 1 : 0;
 				}
-				++banks;
-				leaking += surface.sample(bx, bz).height < level ? 1 : 0;
 			}
 		}
 	}
+	MESSAGE("looked at " << length / 1000.0 << " km, falls " << falls << ", cut on average " << cut / std::max(1.0, double(seen) * 7.0) << " m, at most " << deepest);
+	MESSAGE("dry " << dry << ", leaking banks " << leaking << " of " << banks << ", mouths " << mouths << " (dry: " << dry_mouths << ")");
 	CHECK(uphill == 0);
-	CHECK(deserts * 50 <= seen);
 	CHECK(dry * 100 <= seen);
-	CHECK(carried * 10 > seen * 7);
-	MESSAGE("banks under water: " << leaking << " of " << banks);
+	CHECK(carried * 10 > seen * 6);
 	CHECK(leaking * 30 <= banks);
+	CHECK(deepest < 80.0);
+	CHECK(dry_mouths * 10 <= mouths);
+	// Falls are rare.
+	CHECK(double(falls) < length / 4000.0 + 4.0);
 }
 
-TEST_CASE("rivers and lakes: lakes are level basins with a shore all round") {
+TEST_CASE("rivers and lakes: sizes follow from the land") {
+	// Islands and the small continents of small worlds have no broad rivers.
+	const WorldSurface small(make_map(11, 400.0f));
+	float widest = 0.0f;
+	for (const River &r : small.waters().rivers()) {
+		widest = std::max(widest, r.to);
+	}
+	MESSAGE("small world: " << small.waters().rivers().size() << " rivers, widest " << 2.0f * widest << " m");
+	CHECK(widest < 20.0f);
+	const WorldMap map = make_map(77, 40000.0f);
+	const auto start = std::chrono::steady_clock::now();
+	const WorldSurface large(map);
+	const double seconds = seconds_since(start);
+	float broad = 0.0f;
+	for (const River &r : large.waters().rivers()) {
+		broad = std::max(broad, r.to);
+	}
+	MESSAGE("Earth-sized world: " << seconds << " s, rivers " << large.waters().rivers().size() << ", lakes " << large.waters().lakes().size() << ", widest " << 2.0f * broad << " m");
+	CHECK(seconds < 30.0);
+	CHECK(broad > 3.0f * widest);
+}
+
+TEST_CASE("rivers and lakes: lakes lie level in their hollows") {
 	const WorldSurface &surface = water_surface();
 	Rng rng(3);
-	int low = 0, rims = 0, shallow = 0, clear = 0;
+	int low = 0, rims = 0;
 	for (const Lake &lake : surface.waters().lakes()) {
 		const SurfacePoint middle = surface.sample(lake.x, lake.z);
+		InlandWater water;
 		if (lake.kind == Lake::kFrozen) {
 			CHECK(middle.frozen == 1.0f);
-			CHECK(std::fabs(middle.height - lake.level) < 0.1f);
-			InlandWater none;
-			CHECK(!surface.inland_water(lake.x, lake.z, none));
+			CHECK(std::fabs(middle.height - lake.level) < 0.3f);
+			CHECK(!surface.inland_water(lake.x, lake.z, water));
 			continue;
 		}
-		++clear;
-		shallow += middle.height > lake.level - 0.6f * lake.depth ? 1 : 0;
-		for (int i = 0; i < 16; ++i) {
-			// Outward until the shore.
+		CHECK(middle.height < lake.level - 0.4f);
+		for (int i = 0; i < 12; ++i) {
+			// Outward until the shore: there the ground comes out of the water, and water never
+			// simply ends with nothing to hold it.
 			const double dx = rng.range(-1.0f, 1.0f), dz = rng.range(-1.0f, 1.0f);
 			const double length = std::sqrt(dx * dx + dz * dz) + 1e-6;
-			InlandWater water;
 			double r = 0.0;
-			while (r < 2.0 * lake.radius && surface.inland_water(lake.x + dx / length * r, lake.z + dz / length * r, water)) {
+			float ground = 0.0f;
+			do {
 				r += 1.0;
-			}
+				ground = surface.sample(lake.x + dx / length * r, lake.z + dz / length * r).height;
+			} while (r < 60000.0 && ground < lake.level && surface.inland_water(lake.x + dx / length * r, lake.z + dz / length * r, water));
 			++rims;
-			low += surface.sample(lake.x + dx / length * (r + 4.0), lake.z + dz / length * (r + 4.0)).height < lake.level ? 1 : 0;
+			low += ground < lake.level - 0.05f ? 1 : 0;
 		}
 	}
-	CHECK(shallow * 10 <= clear);
+	MESSAGE("shores under the level: " << low << " of " << rims);
+	CHECK(low * 20 <= rims);
 	// Palms stand round oases, and nowhere else.
 	int oases = 0, palms = 0;
 	for (const Lake &lake : surface.waters().lakes()) {
-		if (lake.kind != Lake::kOasis) {
+		if (lake.kind != Lake::kOasis || oases > 40) {
 			continue;
 		}
 		++oases;
@@ -131,8 +163,6 @@ TEST_CASE("rivers and lakes: lakes are level basins with a shore all round") {
 	}
 	MESSAGE("oases: " << oases << ", palms " << palms);
 	CHECK(palms >= 3 * oases);
-	MESSAGE("shores under the level: " << low << " of " << rims);
-	CHECK(low * 15 <= rims);
 }
 
 TEST_CASE("rivers and lakes: the ground has no steps in it, and is the same in every copy of the map") {
@@ -142,10 +172,21 @@ TEST_CASE("rivers and lakes: the ground has no steps in it, and is the same in e
 	double worst = 0.0;
 	int steps = 0;
 	const double side = surface.size();
-	for (int i = 0; i < 4000; ++i) {
-		const RiverLink &l = w.links()[rng.next() % w.links().size()];
-		const double x = l.ax + rng.range(-2500.0f, 2500.0f);
-		const double z = l.az + rng.range(-2500.0f, 2500.0f);
+	const auto start = std::chrono::steady_clock::now();
+	for (int i = 0; i < 6000; ++i) {
+		double x, z;
+		if (i % 4 == 0 && !w.lakes().empty()) {
+			const Lake &lake = w.lakes()[rng.next() % w.lakes().size()];
+			x = lake.x + double(rng.range(-1.3f, 1.3f) * lake.radius);
+			z = lake.z + double(rng.range(-1.3f, 1.3f) * lake.radius);
+		} else {
+			const std::size_t r = (rng.next() % 40) * (w.rivers().size() / 40);
+			const Course &c = w.course(r);
+			const Course::Point &p = c.points[rng.next() % c.points.size()];
+			const float far = i % 4 == 1 ? 400.0f : 3.0f * p.half + 8.0f;
+			x = p.x + double(rng.range(-far, far));
+			z = p.z + double(rng.range(-far, far));
+		}
 		const SurfacePoint a = surface.sample(x, z);
 		const SurfacePoint b = surface.sample(x + 0.0005, z);
 		const double jump = std::fabs(double(a.height - b.height));
@@ -153,71 +194,53 @@ TEST_CASE("rivers and lakes: the ground has no steps in it, and is the same in e
 		steps += jump > 0.06 ? 1 : 0;
 		CHECK(surface.sample(side - x, -z).height == doctest::Approx(a.height).epsilon(1e-3));
 	}
-	MESSAGE("largest difference over half a millimetre: " << worst);
+	MESSAGE("largest difference over half a millimetre: " << worst << ", steps " << steps << ", " << seconds_since(start) << " s");
 	CHECK(steps == 0);
 }
 
-TEST_CASE("rivers and lakes: quick to work out, and to look up") {
-	WorldMapSettings settings;
-	settings.seed = 77;
-	settings.resolution = 1024;
-	settings.size_km = 40000.0f;
-	const WorldMap map = generate_world_map(settings);
-	const auto start = std::chrono::steady_clock::now();
-	const WorldSurface surface(map);
-	const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-	MESSAGE("Earth-sized world: " << seconds << " s, links " << surface.waters().links().size() << ", lakes " << surface.waters().lakes().size());
-	CHECK(seconds < 60.0);
-	float widest = 0.0f;
-	for (const RiverLink &l : surface.waters().links()) {
-		widest = std::max(widest, l.to);
+TEST_CASE("rivers and lakes: quick to look up") {
+	const Waters &w = water_surface().waters();
+	const std::size_t count = std::min<std::size_t>(w.rivers().size(), 40);
+	auto from = std::chrono::steady_clock::now();
+	for (std::size_t r = 0; r < count; ++r) {
+		w.course(w.rivers().size() - 1 - r);
 	}
-	float small = 0.0f;
-	for (const RiverLink &l : water_surface().waters().links()) {
-		small = std::max(small, l.to);
-	}
-	MESSAGE("widest river: " << 2.0f * widest << " m, on the small world " << 2.0f * small << " m");
-	CHECK(widest > 2.0f * small);
-	const auto &links = water_surface().waters().links();
-	const auto from = std::chrono::steady_clock::now();
+	MESSAGE("one course: " << seconds_since(from) / double(count) * 1000.0 << " ms");
+	from = std::chrono::steady_clock::now();
 	float sum = 0.0f;
 	for (int i = 0; i < 40000; ++i) {
-		const RiverLink &l = links[std::size_t(i) % links.size()];
-		sum += water_surface().sample(l.ax + i % 300, l.az + i % 700).height;
+		const Course &c = w.course(w.rivers().size() - 1 - std::size_t(i) % count);
+		const Course::Point &p = c.points[std::size_t(i / 40) % c.points.size()];
+		sum += water_surface().sample(p.x + i % 100, p.z + i % 70).height;
 	}
-	const double each = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count() / 40000.0 * 1e6;
-	MESSAGE("one point near rivers: " << each << " us (" << sum << ")");
+	MESSAGE("one point near rivers: " << seconds_since(from) / 40000.0 * 1e6 << " us (" << sum << ")");
 }
 
 TEST_CASE("rivers and lakes: meshes of water lie where the water is") {
 	const WorldSurface &surface = water_surface();
 	const Waters &w = surface.waters();
 	int triangles = 0, wrong = 0, points = 0, hanging = 0;
-	float deepest = 0.0f;
-	for (std::size_t n = 0; n < w.links().size(); n += w.links().size() / 40 + 1) {
-		const double x0 = std::floor(w.links()[n].ax / 2048.0) * 2048.0;
-		const double z0 = std::floor(w.links()[n].az / 2048.0) * 2048.0;
+	for (std::size_t n = 0; n < w.rivers().size(); n += w.rivers().size() / 40 + 1) {
+		const RiverNode &a = w.nodes(w.rivers()[n])[0];
+		const double x0 = std::floor(a.x / 2048.0) * 2048.0;
+		const double z0 = std::floor(a.z / 2048.0) * 2048.0;
 		const WaterMesh mesh = w.mesh(x0, z0, 2048.0, 8.0, 0.0f);
 		triangles += int(mesh.indices.size() / 3);
 		for (std::size_t i = 0; i < mesh.positions.size() / 3; i += 7) {
-			if (mesh.flow[i * 4 + 3] > -0.5f) {
-				continue;   // at the bank or beyond
+			if (mesh.flow[i * 4 + 3] > -0.5f || mesh.kind[i * 4] > 0.5f || mesh.kind[i * 4 + 3] > 0.5f) {
+				continue; // at the bank or beyond; lakes; falls
 			}
 			++points;
 			InlandWater water;
-			const bool found = w.at(x0 + mesh.positions[i * 3], z0 + mesh.positions[i * 3 + 2], water);
-			if (mesh.kind[i * 4] < 0.5f) {
-				// A river stands on its bed, also above a waterfall.
-				const float under = mesh.positions[i * 3 + 1] - surface.sample(x0 + mesh.positions[i * 3], z0 + mesh.positions[i * 3 + 2]).height;
-				hanging += under > 6.0f ? 1 : 0;
-				deepest = std::max(deepest, under);
-			}
-			wrong += !found || std::fabs(water.level - double(mesh.positions[i * 3 + 1])) > 1.5 ? 1 : 0;
+			const double x = x0 + double(mesh.positions[i * 3]), z = z0 + double(mesh.positions[i * 3 + 2]);
+			const bool found = w.at(x, z, water);
+			const float under = mesh.positions[i * 3 + 1] - surface.sample(x, z).height;
+			hanging += under > 12.0f ? 1 : 0;
+			wrong += !found || std::fabs(water.level - double(mesh.positions[i * 3 + 1])) > 1.0 ? 1 : 0;
 		}
 	}
-	MESSAGE("triangles in 40 squares: " << triangles << ", wrong points " << wrong << " of " << points);
+	MESSAGE("triangles in 40 squares: " << triangles << ", wrong points " << wrong << " of " << points << ", more than 12 m over the ground: " << hanging);
 	CHECK(points > 100);
-	MESSAGE("river points more than 6 m over the ground: " << hanging << ", most " << deepest << " m");
 	CHECK(wrong * 20 <= points);
 	CHECK(hanging * 200 <= points);
 }

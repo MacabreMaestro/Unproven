@@ -140,6 +140,11 @@ static func _create(material_name: StringName) -> Material:
 			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true, true))
 			m.set_shader_parameter(&"turn", Vector2.ONE if material_name == &"inland_water" else -Vector2.ONE)
 			return m
+		&"reef":
+			var m := ShaderMaterial.new()
+			m.shader = preload("res://assets/shaders/reef.gdshader")
+			m.set_shader_parameter(&"noise", noise_texture(0.012))
+			return m
 		&"spray":
 			var m := ShaderMaterial.new()
 			m.shader = SPRAY_SHADER

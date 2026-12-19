@@ -4,6 +4,7 @@
 #include "core/worldgen/world_surface.h"
 
 #include "core/worldgen/noise.h"
+#include "core/worldgen/parallel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,7 +30,7 @@ std::int64_t floor_even(std::int64_t v) { return v - (v & 1); }
 } // namespace
 
 WorldSurface::WorldSurface(const WorldMap &map) :
-		m_resolution(map.resolution()), m_size(map.side()), m_relief(map.settings().seed, map.side()) {
+		m_resolution(map.resolution()), m_size(map.side()), m_relief(map.settings().seed, map.side()), m_sea_floor(map.settings().seed, map.side()) {
 	Rng rng(map.settings().seed ^ 0x61C8864680B583EBull);
 	m_coast_seed = rng.next_u32();
 	m_ground_seed = rng.next_u32();
@@ -65,8 +66,35 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 	}
 
 	m_layers.resize(map.pixel_count());
+	const std::vector<float> coast = coast_distance(map.shape(), m_resolution); // further out than the map's shape layer tells
 	for (std::size_t i = 0; i < m_layers.size(); ++i) {
-		m_layers[i] = { map.shape()[i], map.arctic()[i], map.desert()[i], map.rugged()[i] };
+		m_layers[i] = { map.shape()[i], map.arctic()[i], map.desert()[i], map.rugged()[i], std::max(0.0f, -coast[i]) * float(m_size) };
+	}
+	// Distances have sharp creases where two coasts are equally far: those are evened out, the
+	// more the further out.
+	for (int pass = 0; pass < 2; ++pass) {
+		std::vector<float> row(m_layers.size());
+		for (const bool across : { true, false }) {
+			const int reach = m_resolution / 64;
+			parallel_rows(m_resolution, [&](int begin, int end) {
+				std::vector<double> sums(std::size_t(m_resolution + 2 * reach) + 1, 0.0);
+				for (int line = begin; line < end; ++line) {
+					for (int k = -reach; k < m_resolution + reach; ++k) {
+						const std::size_t at = across ? wrapped_index(k, line, m_resolution) : wrapped_index(line, k, m_resolution);
+						sums[std::size_t(k + reach) + 1] = sums[std::size_t(k + reach)] + double(m_layers[at].out);
+					}
+					for (int k = 0; k < m_resolution; ++k) {
+						const std::size_t at = across ? std::size_t(line) * m_resolution + k : std::size_t(k) * m_resolution + line;
+						row[at] = float((sums[std::size_t(k + 2 * reach) + 1] - sums[std::size_t(k)]) / double(2 * reach + 1));
+					}
+				}
+			});
+			const float far = 2.5f * float(reach) * float(m_size) / float(m_resolution);
+			for (std::size_t i = 0; i < m_layers.size(); ++i) {
+				const float out = m_layers[i].out;
+				m_layers[i].out += (row[i] - out) * smoothstep(0.5f * far, far, out);
+			}
+		}
 	}
 
 	// Highest ground around each pixel, then around ever larger squares of pixels. Fine ridges
@@ -142,10 +170,14 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 	}
 	m_highest = build(std::move(level), res);
 	m_sea = build(std::move(sea), res);
-	m_waters = std::make_unique<const Waters>(map, m_volcanoes, [this](double x, double z) {
+	m_waters = std::make_unique<const Waters>(map, m_volcanoes, [this](double x, double z, float *uneven) {
 		wrap_place(x, z, m_size);
-		float uneven = 0.0f;
-		return dry(x, z, uneven);
+		float bumps = 0.0f;
+		const SurfacePoint p = dry(x, z, bumps);
+		if (uneven != nullptr) {
+			*uneven = bumps;
+		}
+		return p;
 	});
 }
 
@@ -158,7 +190,7 @@ WorldSurface::Layers WorldSurface::layers(double u, double v) const {
 	float wz[4];
 	spline_weights(std::clamp(float(px - fx), 0.0f, 1.0f), wx);
 	spline_weights(std::clamp(float(pz - fz), 0.0f, 1.0f), wz);
-	Layers out{ 0.0f, 0.0f, 0.0f, 0.0f };
+	Layers out{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 	for (int j = 0; j < 4; ++j) {
 		for (int i = 0; i < 4; ++i) {
 			const Layers &l = m_layers[wrapped_index(int(fx) + i - 1, int(fz) + j - 1, m_resolution)];
@@ -167,6 +199,7 @@ WorldSurface::Layers WorldSurface::layers(double u, double v) const {
 			out.arctic += l.arctic * w;
 			out.desert += l.desert * w;
 			out.rugged += l.rugged * w;
+			out.out += l.out * w;
 		}
 	}
 	return out;
@@ -418,11 +451,11 @@ float WorldSurface::with_volcanoes(double x, double z, float ground, float &rock
 	return ground;
 }
 
-SurfacePoint WorldSurface::sample(double x, double z) const {
+SurfacePoint WorldSurface::sample(double x, double z, double finest) const {
 	wrap_place(x, z, m_size);
 	float uneven = 0.0f;
 	SurfacePoint p = dry(x, z, uneven);
-	m_waters->carve(x, z, uneven, p);
+	m_waters->carve(x, z, uneven, float(finest), p);
 	return p;
 }
 
@@ -438,7 +471,55 @@ bool WorldSurface::inland_water(double x, double z, InlandWater &out) const {
 	return true;
 }
 
+bool WorldSurface::reef_at(double x, double z, SeaCave &cave) const {
+	wrap_place(x, z, m_size);
+	// Neighbouring points ask for the same reef: its floor is kept.
+	struct Floor {
+		const WorldSurface *surface = nullptr;
+		double x = 0.0, z = 0.0;
+		float height = 0.0f;
+	};
+	static thread_local Floor last;
+	return m_sea_floor.cave_near(x, z, [this](double cx, double cz) {
+		if (last.surface != this || last.x != cx || last.z != cz) {
+			float uneven = 0.0f;
+			const SurfacePoint floor = without_reefs(cx, cz, uneven);
+			last = { this, cx, cz, floor.arctic < 0.5f ? floor.height : 0.0f }; // none in the cold
+		}
+		return last.height;
+	}, cave);
+}
+
+std::vector<SeaCave> WorldSurface::reefs_near(double x, double z, double radius) const {
+	std::vector<SeaCave> out;
+	constexpr double kCell = SeaFloor::kCaveCell;
+	for (double cz = std::floor((z - radius) / kCell); cz <= std::floor((z + radius) / kCell); cz += 1.0) {
+		for (double cx = std::floor((x - radius) / kCell); cx <= std::floor((x + radius) / kCell); cx += 1.0) {
+			SeaCave cave;
+			float uneven = 0.0f;
+			if (!m_sea_floor.cave_in(int(cx), int(cz), cave)) {
+				continue;
+			}
+			const SurfacePoint floor = without_reefs(cave.x, cave.z, uneven);
+			if (floor.arctic < 0.5f && m_sea_floor.settle([&](double, double) { return floor.height; }, cave) &&
+					(cave.x - x) * (cave.x - x) + (cave.z - z) * (cave.z - z) < (radius + double(cave.radius)) * (radius + double(cave.radius))) {
+				out.push_back(cave);
+			}
+		}
+	}
+	return out;
+}
+
 SurfacePoint WorldSurface::dry(double x, double z, float &uneven) const {
+	SurfacePoint p = without_reefs(x, z, uneven);
+	SeaCave reef;
+	if (p.height < -8.0f && reef_at(x, z, reef)) {
+		p.height = SeaFloor::with_reef(reef, x, z, p.height, p.rock);
+	}
+	return p;
+}
+
+SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) const {
 	const double u = x / m_size;
 	const double v = z / m_size;
 	const Layers l = layers(u, v);
@@ -482,12 +563,24 @@ SurfacePoint WorldSurface::dry(double x, double z, float &uneven) const {
 		in.relief = sample_relief(m_relief, u, v, kEverything, in.rugged);
 	}
 	Ground ground = shape_ground(in);
-	// Beyond the shelf around every coast the sea floor drops away to the deep ocean. Islets and
-	// the islands of the open sea stand in it, so their slopes go down steeply.
-	ground.height -= kOceanDeeper * smoothstep(2500.0f, 13000.0f, -in.coast);
+	float sea_rock = 0.0f;
+	if (in.coast < -60.0f) {
+		const float out = -in.coast;
+		const float range = WorldMap::kShapeRange * in.world_size;
+		// The shape layer ends at `range`; from there the true distance takes over.
+		const float far = out + std::max(l.out - out, 0.0f) * smoothstep(0.7f * range, 0.95f * range, out);
+		if (ground.cliff < 1.0f) {
+			ground.height += (sea_floor(far) - sea_floor(out)) * (1.0f - ground.cliff);
+		}
+		const SeaFloor::Shaped shaped = m_sea_floor.shape(u, v, far, ground.height);
+		ground.height = shaped.height;
+		sea_rock = shaped.rock;
+	}
 	if (in.coast < -kIsletsFrom && in.coast > -kIsletsTo) {
 		float weight = 0.0f;
-		const float islet = islets(u, v, -in.coast, weight);
+		float islet = islets(u, v, -in.coast, weight);
+		islet *= islet < 0.0f ? 1.0f - islet / 120.0f : 1.0f;
+		weight *= 1.0f - smoothstep(250.0f, 1100.0f, -ground.height); // they stand on the shelf, not in the deep
 		if (weight > 0.0f && islet > ground.height) {
 			ground.height += (std::min(islet, kIsletTop - 10.0f) - ground.height) * weight;
 		}
@@ -507,6 +600,7 @@ SurfacePoint WorldSurface::dry(double x, double z, float &uneven) const {
 		ground.height = with_volcanoes(x, z, ground.height, volcanic);
 	}
 
+	sea_rock *= smoothstep(-3.0f, -12.0f, ground.height); // not on islands that stand there
 	SurfacePoint out;
 	out.height = ground.height;
 	out.desert = l.desert;
@@ -515,7 +609,7 @@ SurfacePoint WorldSurface::dry(double x, double z, float &uneven) const {
 	out.ice = std::max(shelf, shelf_face);
 	out.cliff = std::max(ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), shelf_face);
 	// An ice cliff is ice, not rock: the shader shows steep arctic ground without rock as ice.
-	out.rock = std::max({ smoothstep(0.04f, 0.3f, ground.massif), ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), fjord_wall, volcanic });
+	out.rock = std::max({ smoothstep(0.04f, 0.3f, ground.massif), ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), fjord_wall, volcanic, sea_rock });
 
 	// Nothing is ever perfectly flat: broad swells, dips, and small bumps underfoot. Arctic ground
 	// is the roughest (about half a metre more), desert the smoothest apart from its dunes. The
@@ -553,7 +647,7 @@ void WorldSurface::lattice(std::int64_t x0, std::int64_t z0, std::int64_t step, 
 	if (step != 1) {
 		for (int j = 0; j < count_z; ++j) {
 			for (int i = 0; i < count_x; ++i) {
-				out[std::size_t(j) * count_x + i] = sample(double(x0 + i * step), double(z0 + j * step));
+				out[std::size_t(j) * count_x + i] = sample(double(x0 + i * step), double(z0 + j * step), 0.5 * double(step));
 			}
 		}
 		return;

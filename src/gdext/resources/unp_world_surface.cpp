@@ -2,6 +2,7 @@
 
 #include "core/worldgen/clouds.h"
 #include "core/worldgen/forest.h"
+#include "core/worldgen/net.h"
 
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
@@ -20,6 +21,9 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_materials", "x", "z"), &UnpWorldSurface::get_materials);
 	ClassDB::bind_method(D_METHOD("get_lakes"), &UnpWorldSurface::get_lakes);
 	ClassDB::bind_method(D_METHOD("get_rivers"), &UnpWorldSurface::get_rivers);
+	ClassDB::bind_method(D_METHOD("get_river_course", "river"), &UnpWorldSurface::get_river_course);
+	ClassDB::bind_method(D_METHOD("get_falls", "x", "z", "radius"), &UnpWorldSurface::get_falls);
+	ClassDB::bind_method(D_METHOD("get_cave_roofs", "x", "z", "radius"), &UnpWorldSurface::get_cave_roofs);
 	ClassDB::bind_method(D_METHOD("get_wetness", "x", "z"), &UnpWorldSurface::get_wetness);
 	ClassDB::bind_method(D_METHOD("make_water", "x", "z", "side", "step", "narrowest"), &UnpWorldSurface::make_water);
 	ClassDB::bind_method(D_METHOD("get_volcanoes"), &UnpWorldSurface::get_volcanoes);
@@ -80,16 +84,72 @@ PackedFloat64Array UnpWorldSurface::get_rivers() const {
 	PackedFloat64Array out;
 	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
 	const unp::worldgen::Waters &waters = m_surface->waters();
-	for (const unp::worldgen::RiverLink &link : waters.links()) {
-		const double t = 0.5;
-		double x = 0.0, z = 0.0;
-		waters.unbend(link.ax + (link.bx - link.ax) * t, link.az + (link.bz - link.az) * t, x, z);
-		const float level = waters.level(link, float(t));
-		const float fall = waters.level(link, 0.0f) - waters.level(link, 1.0f);
-		const double length = std::sqrt((link.bx - link.ax) * (link.bx - link.ax) + (link.bz - link.az) * (link.bz - link.az));
-		for (const double v : { x, z, double(level), 0.5 * double(link.from + link.to), double(fall) / length, link.arctic ? 1.0 : 0.0 }) {
+	for (const unp::worldgen::River &river : waters.rivers()) {
+		const unp::worldgen::RiverNode *nodes = waters.nodes(river);
+		const unp::worldgen::RiverNode &a = nodes[0];
+		const unp::worldgen::RiverNode &b = nodes[1];
+		const double length = std::max(std::sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)), 1.0);
+		for (const double v : { a.x, a.z, double(a.level), double(river.from), double(a.level - b.level) / length, river.arctic ? 1.0 : 0.0 }) {
 			out.push_back(v);
 		}
+	}
+	return out;
+}
+
+PackedFloat64Array UnpWorldSurface::get_river_course(int64_t river) const {
+	PackedFloat64Array out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	ERR_FAIL_INDEX_V(river, int64_t(m_surface->waters().rivers().size()), out);
+	for (const unp::worldgen::Course::Point &p : m_surface->waters().course(std::size_t(river)).points) {
+		for (const double v : { p.x, p.z, double(p.level), double(p.half) }) {
+			out.push_back(v);
+		}
+	}
+	return out;
+}
+
+PackedFloat64Array UnpWorldSurface::get_falls(double x, double z, double radius) const {
+	PackedFloat64Array out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	const double ax = x;
+	const double az = z;
+	const bool turned = unp::worldgen::wrap_place(x, z, m_surface->size());
+	for (const unp::worldgen::Course::Fall &fall : m_surface->waters().falls_near(x, z, std::clamp(radius, 0.0, 20000.0))) {
+		const double way = turned ? -1.0 : 1.0;
+		for (const double v : { ax + (fall.x - x) * way, az + (fall.z - z) * way, double(fall.top), double(fall.bottom), double(fall.half), double(fall.way_x) * way, double(fall.way_z) * way }) {
+			out.push_back(v);
+		}
+	}
+	return out;
+}
+
+Array UnpWorldSurface::get_cave_roofs(double x, double z, double radius) const {
+	Array out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	const double ax = x;
+	const double az = z;
+	const double way = unp::worldgen::wrap_place(x, z, m_surface->size()) ? -1.0 : 1.0;
+	radius = std::clamp(radius, 0.0, 5000.0);
+	for (const unp::worldgen::SeaCave &cave : m_surface->reefs_near(x, z, radius)) {
+		const unp::worldgen::SeaFloor::Roof roof = unp::worldgen::SeaFloor::roof(cave);
+		const auto points = [way](const std::vector<float> &from) {
+			PackedVector3Array to;
+			to.resize(int64_t(from.size() / 3));
+			for (std::size_t i = 0; i < from.size() / 3; ++i) {
+				to[int64_t(i)] = Vector3(from[i * 3] * float(way), from[i * 3 + 1], from[i * 3 + 2] * float(way));
+			}
+			return to;
+		};
+		Dictionary d;
+		d["x"] = ax + (cave.x - x) * way;
+		d["z"] = az + (cave.z - z) * way;
+		d["radius"] = cave.radius;
+		d["way"] = Vector2(cave.way_x * float(way), cave.way_z * float(way));
+		d["base"] = cave.base;
+		d["room"] = cave.room;
+		d["triangles"] = points(roof.triangles);
+		d["hulls"] = points(roof.hulls);
+		out.push_back(d);
 	}
 	return out;
 }

@@ -3,6 +3,7 @@
 #include "core/worldgen/net.h"
 #include "core/worldgen/noise.h"
 #include "core/worldgen/parallel.h"
+#include "core/worldgen/sea_floor.h"
 
 #include <cmath>
 #include <thread>
@@ -123,9 +124,9 @@ Ground shape_ground(const GroundInput &in) {
 	const float land = std::max(in.coast, 0.0f);
 	const float sea = std::max(-in.coast, 0.0f);
 	const auto ease = [](float t) { return t < 1.0f ? t * (2.0f - t) : 1.0f; };
-	// Beach: one even slope through the waterline (1 in 20), levelling off a few metres up and
-	// at 100 m down.
-	const float beach = 6.0f * ease(land / 240.0f) - 100.0f * ease(sea / 4000.0f);
+	// Beach: one even slope through the waterline (1 in 20), levelling off a few metres up; then
+	// the sea floor.
+	const float beach = 6.0f * ease(land / 240.0f) + sea_floor(sea);
 	const float inland = 40.0f * land / (land + 10000.0f) * (1.0f + 0.6f * in.relief.rolling);
 	const float hilly = smoothstep(kHillsFrom, 0.42f, in.rugged) * (1.0f - 0.75f * in.desert);
 	const float plains = beach + inland + hilly * in.relief.hills * 380.0f * smoothstep(0.0f, 1500.0f, land);
@@ -150,7 +151,7 @@ Ground shape_ground(const GroundInput &in) {
 		const float top = 0.6f * peak / (1.0f + 0.6f * peak / 260.0f);
 		const float above = std::max(plains + top + (peak - top) * approach, 0.0f);
 		const float foot = 95.0f * smoothstep(0.015f, 0.4f, out.massif);
-		const float below = -foot - (100.0f - foot) * ease(sea / 4000.0f);
+		const float below = std::min(-foot, sea_floor(sea));
 		const float tall = top + foot;
 		// An even, almost vertical face: the triangles of a straight one lie in one plane, so it
 		// looks whole however steep it is. Here and there a ledge runs along it.

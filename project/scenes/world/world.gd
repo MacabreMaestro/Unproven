@@ -35,6 +35,8 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var collider_view: ColliderView = $ColliderView
 @onready var shared: SharedWorld = $Shared
 @onready var inland_waters: InlandWaters = $InlandWaters
+@onready var waterfalls: Waterfalls = $Waterfalls
+@onready var sea_caves: SeaCaves = $SeaCaves
 
 var config := {}          # WorldConfig dictionary
 var world_map: UnpWorldMap
@@ -164,6 +166,8 @@ func _build_world() -> void:
 	volcanoes.setup(surface)
 	forests.setup(surface, world_map)
 	inland_waters.setup(surface, world_map)
+	waterfalls.setup(surface)
+	sea_caves.setup(surface)
 
 
 ## Puts the scene's origin near a place (in world metres) about to be shown.
@@ -513,7 +517,9 @@ func _check_waters(failures: PackedStringArray) -> void:
 		if rivers[i + 2] > 3.0 and rivers[i + 5] < 0.5 and (widest < 0 or rivers[i + 3] > rivers[widest + 3]):
 			widest = i
 	if widest >= 0:
-		player.spawn(physics_world.from_world(rivers[widest], rivers[widest + 2] - 0.8, rivers[widest + 1]))
+		var course := surface.get_river_course(widest / 6)   # it may start and end in a lake
+		var middle := course.size() / 8 * 4
+		player.spawn(physics_world.from_world(course[middle], course[middle + 2] - 0.8, course[middle + 1]))
 		await _physics_frames(20)
 		var before := physics_world.to_world(player.feet_position())
 		await _physics_frames(180)

@@ -146,6 +146,9 @@ TEST_CASE("world surface: coasts are gentle beaches or sheer cliffs, the open oc
 			}
 			if (!rock) {
 				++beaches;
+				if (steepest >= 0.45f) {
+					MESSAGE("steep at " << kx * 1000.0 << ", " << ky * 1000.0 << " last " << last << " " << steepest);
+				}
 				CHECK(steepest < 0.45f);
 			} else if (steepest > 2.0f) {
 				++cliffs;
@@ -157,14 +160,17 @@ TEST_CASE("world surface: coasts are gentle beaches or sheer cliffs, the open oc
 	CHECK(beaches > 50);
 	CHECK(cliffs > 3);
 	CHECK(deepest < -35.0f);
-	// Far out it is up to 1500 m deep, apart from the banks and islets of the islet groups.
+	// As deep as the distance to the next coast makes it, apart from banks and islets.
 	int level = 0;
+	float total = 0.0f;
 	const std::vector<Spot> far_out = places(100, [](float s, float, float, float) { return s < -0.4f; });
 	for (const Spot &p : far_out) {
 		const float h = surface->sample(p.x, p.z).height;
-		CHECK(h > -1510.0f);
-		level += h < -600.0f ? 1 : 0;
+		CHECK(h > -9500.0f);
+		total += h;
+		level += h < -100.0f ? 1 : 0;
 	}
+	MESSAGE("far out " << -total / float(far_out.size()) << " m deep on average, size " << surface->size());
 	CHECK(level > int(far_out.size()) * 5 / 10);
 }
 

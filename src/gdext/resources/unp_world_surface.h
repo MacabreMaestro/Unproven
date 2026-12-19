@@ -39,6 +39,13 @@ public:
 
 	// Every lake: {x, z, radius, level, depth (metres), kind ("clear", "frozen", "oasis")}.
 	Array get_lakes() const;
+	// The way of one river (its place in get_rivers() / 6): x, z, level, half the width, four numbers for each point.
+	PackedFloat64Array get_river_course(int64_t river) const;
+	// Waterfalls around a place: x, z, top, bottom, half the width, and which way (x, z) it falls, seven numbers each.
+	PackedFloat64Array get_falls(double x, double z, double radius) const;
+	// Caves in reefs on the sea floor around a place: {x, z, radius, base, room, way, triangles, hulls}, points from
+	// (x, sea level, z); `hulls`: convex pieces of 8 points.
+	Array get_cave_roofs(double x, double z, double radius) const;
 	// Places down every river, six numbers each: x, z, level, half its width, how steeply it falls
 	// there, 1 = arctic.
 	PackedFloat64Array get_rivers() const;

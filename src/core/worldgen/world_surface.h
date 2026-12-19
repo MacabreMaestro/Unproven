@@ -14,6 +14,7 @@
 #include <cmath>
 #include <memory>
 #include "core/worldgen/relief.h"
+#include "core/worldgen/sea_floor.h"
 #include "core/worldgen/waters.h"
 #include "core/worldgen/world_map.h"
 
@@ -51,12 +52,18 @@ struct Volcano {
 class WorldSurface final : public GroundSource {
 public:
 	explicit WorldSurface(const WorldMap &map);
+	WorldSurface(const WorldSurface &) = delete; // its Waters look at it
+	WorldSurface &operator=(const WorldSurface &) = delete;
 
 	double size() const { return m_size; } // metres, side of the map
 	// Rare; on mountain ranges, most often in the cold and on islands. From the seed and map.
 	const std::vector<Volcano> &volcanoes() const { return m_volcanoes; }
 	std::uint64_t scatter_seed() const { return m_scatter_seed; }
-	SurfacePoint sample(double x, double z) const;
+	// `finest`: metres between the points of a coarse view; rivers narrower than that are left out.
+	SurfacePoint sample(double x, double z, double finest = 1.0) const;
+	// The reef whose hill covers a place, if any: its cave has a roof (SeaFloor::roof).
+	bool reef_at(double x, double z, SeaCave &cave) const;
+	std::vector<SeaCave> reefs_near(double x, double z, double radius) const;
 	const Waters &waters() const { return *m_waters; }
 	bool inland_water(double x, double z, InlandWater &out) const override;
 	// count_x * count_z points, `step` metres apart. At 1 m steps rocky ground is pulled toward
@@ -73,6 +80,7 @@ public:
 private:
 	struct Layers {
 		float shape, arctic, desert, rugged;
+		float out; // metres from the coast, at sea
 	};
 	// Waves across the map for noise about this many metres long.
 	struct Cells {
@@ -82,13 +90,13 @@ private:
 	Layers layers(double u, double v) const;
 	// The ground before rivers and lakes shaped it, on the map. `uneven`: the bumps in it.
 	SurfacePoint dry(double x, double z, float &uneven) const;
+	SurfacePoint without_reefs(double x, double z, float &uneven) const;
 	float dunes(double u, double v) const;
 	// Islets: islands too small for the map's pixels (see sample()). How high the ground would
 	// stand there, and how much of it shows (0 = none), at `sea` metres from the map's coast.
 	float islets(double u, double v, float sea, float &weight) const;
 	static constexpr float kIsletsFrom = 300.0f;    // metres off a coast
 	static constexpr float kIsletsTo = 70000.0f;
-	static constexpr float kOceanDeeper = 1400.0f;  // metres, far from any coast
 	static constexpr float kIsletTop = 75.0f;       // metres: none stands higher
 	// Ice shelves along arctic coasts (see sample()): how far inland they reach, how high
 	// they stand, and how far fjords cut in.
@@ -111,6 +119,7 @@ private:
 	int m_resolution;
 	double m_size;
 	ReliefWaves m_relief;
+	SeaFloor m_sea_floor;
 	Cells m_cells;
 	int m_wander_octaves;
 	float m_wander; // metres
