@@ -9,13 +9,19 @@ extends Node3D
 const SIZE := 1.0                  # metres
 const COLOR := Color(0.2, 0.72, 0.34)
 const SEEN_UP_TO := 2000.0         # metres
+const SOLID_FROM := 5.0            # metres from where something moving is or is about to be
+const SOLID_UNTIL := 8.0
+const AHEAD := 0.5                 # seconds
+const CHECK_TICKS := 6
 
 signal opened
 
 @export var physics_world: UnpPhysicsWorld
 @export var reach: Reach
 
-var _benches: Array[Dictionary] = []   # {place: [x, altitude, z] of its middle, body, node}
+var _benches: Array[Dictionary] = []   # {place: [x, altitude, z] of its middle, body (-1: nothing is near), node}
+var _collider_view := false
+var _tick := 0
 
 
 func _ready() -> void:
@@ -55,10 +61,40 @@ func _add(place: Array) -> void:
 	(node.mesh as BoxMesh).size = Vector3.ONE * SIZE
 	node.material_override = MaterialLibrary.get_material(&"workbench")
 	add_child(node)
-	var body := physics_world.add_static_box(physics_world.from_world(place[0], place[1], place[2]), Vector3.ONE * SIZE * 0.5)
-	reach.add(body, "Open the vehicle workbench", func() -> void: opened.emit())
-	_benches.append({"place": place, "body": body, "node": node})
+	_benches.append({"place": place, "body": -1, "node": node})
+	_make_solid()
 	_put_in_place()
+
+
+## They are solid only while something is near that could touch them.
+func _physics_process(_delta: float) -> void:
+	_tick += 1
+	if _tick % CHECK_TICKS == 0:
+		_make_solid()
+
+
+func _make_solid() -> void:
+	for i in _benches.size():
+		var bench := _benches[i]
+		var at := position_of(i)
+		var away := physics_world.get_distance_to_paths(at, AHEAD) - SIZE
+		if bench.body < 0 and away < SOLID_FROM:
+			bench.body = physics_world.add_static_box(at, Vector3.ONE * SIZE * 0.5)
+			reach.add(bench.body, "Open the vehicle workbench", func() -> void: opened.emit())
+		elif bench.body >= 0 and away > SOLID_UNTIL:
+			_let_go(bench)
+
+
+func _let_go(bench: Dictionary) -> void:
+	if bench.body >= 0:
+		reach.forget(bench.body)
+		physics_world.remove_body(bench.body)
+		bench.body = -1
+
+
+## How many are solid now.
+func solid_count() -> int:
+	return _benches.filter(func(bench: Dictionary) -> bool: return bench.body >= 0).size()
 
 
 func count() -> int:
@@ -73,8 +109,7 @@ func position_of(index: int) -> Vector3:
 
 func clear() -> void:
 	for bench in _benches:
-		reach.forget(bench.body)
-		physics_world.remove_body(bench.body)
+		_let_go(bench)
 		(bench.node as Node).queue_free()
 	_benches.clear()
 
@@ -92,8 +127,9 @@ func deserialize(places: Variant) -> void:
 			_add(place)
 
 
-## F3: flat colours.
+## F3: flat colours, and only those that are solid.
 func set_collider_view(on: bool) -> void:
+	_collider_view = on
 	var material := MaterialLibrary.get_material(&"workbench")
 	if on:
 		material = ShaderMaterial.new()
@@ -112,6 +148,6 @@ func _put_in_place() -> void:
 	for i in _benches.size():
 		var node: MeshInstance3D = _benches[i].node
 		var at := position_of(i)
-		node.visible = camera != null and camera.global_position.distance_to(at) < SEEN_UP_TO
+		node.visible = camera != null and camera.global_position.distance_to(at) < SEEN_UP_TO and (not _collider_view or _benches[i].body >= 0)
 		if node.visible:
 			node.global_transform = Transform3D(physics_world.get_upright(at), at)

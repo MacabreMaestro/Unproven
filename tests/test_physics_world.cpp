@@ -124,6 +124,57 @@ TEST_CASE("ground: works the same hundreds of kilometres from the centre") {
 	CHECK(world.ground()->tile_count() <= 4);
 }
 
+TEST_CASE("physics: solid ground only near what moves and ahead of it, and nothing moves where nobody is") {
+	unp::physics::PhysicsWorld world;
+	const auto ground = make_ground(world);
+	const double side = unp::physics::GroundCollision::kTileMeters;
+	// Along the ground at 200 m/s: solid for the next tenths of a second, not behind or beside.
+	world.require_ground(JPH::RVec3(2, ground->height(2, 2) + 1, 2), JPH::Vec3(200, 0, 0), 0.5);
+	double least_x = 1e9, most_x = -1e9, least_z = 1e9, most_z = -1e9;
+	for (const auto &[x, z] : world.ground()->tile_corners()) {
+		least_x = std::min(least_x, x);
+		most_x = std::max(most_x, x + side);
+		least_z = std::min(least_z, z);
+		most_z = std::max(most_z, z + side);
+	}
+	CHECK(most_x >= 62.0);
+	CHECK(least_x >= -side);
+	CHECK(most_z - least_z <= 2.0 * side);
+	// High up: none at all.
+	const std::size_t before = world.ground()->tile_count();
+	world.require_ground(JPH::RVec3(500, 900, 500), JPH::Vec3(0, -50, 0), 0.5);
+	CHECK(world.ground()->tile_count() == before);
+
+	// A box falls while somebody is near, hangs still while nobody is, and goes on after.
+	const JPH::BodyID box = world.create_dynamic_box(JPH::RVec3(0, 200, 0), JPH::Vec3(0.5f, 0.5f, 0.5f));
+	const auto run = [&](double watcher, int ticks) {
+		world.set_watchers({ JPH::RVec3(watcher, 200, 0) });
+		for (int i = 0; i < ticks; ++i) {
+			world.step(1.0f / 60.0f);
+		}
+		return double(world.get_position(box).GetY());
+	};
+	const double first = run(0.0, 60);
+	CHECK(first < 197.0);
+	run(5000.0, 2);
+	const double still = run(5000.0, 60);
+	CHECK(still > first - 1.0);
+	CHECK(run(5000.0, 60) == doctest::Approx(still));
+	CHECK(run(0.0, 60) < still - 12.0);
+
+	// Somebody who falls from high up finds solid ground.
+	unp::physics::CharacterController player(world, JPH::RVec3(300, 600, 300));
+	world.set_watchers({ player.get_feet_position() });
+	for (int i = 0; i < 60 * 20; ++i) {
+		player.set_input({});
+		player.update(1.0f / 60.0f);
+		world.step(1.0f / 60.0f);
+	}
+	CHECK(player.is_on_ground());
+	CHECK(player.ground_repairs() == 0);
+	CHECK(double(player.get_feet_position().GetY()) == doctest::Approx(ground->height(300, 300)).epsilon(0.05));
+}
+
 TEST_CASE("planet: things fall toward its centre, wherever they are and whatever the anchor") {
 	unp::physics::PhysicsWorld world;
 	const unp::Chart start{ 0.0, 0.0 };

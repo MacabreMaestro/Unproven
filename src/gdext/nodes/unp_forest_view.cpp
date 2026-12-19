@@ -23,6 +23,8 @@ constexpr int kFloats = 16; // per tree: 3 x 4 transform, then arctic, model, ch
 // Beyond this fewer of them are drawn, down to kFewest: there each is a few pixels high.
 constexpr double kAllWithin = 1400.0;
 constexpr double kFewest = 0.45;
+constexpr double kComeUp = 1.0; // seconds until all trees of a new cell stand there
+constexpr double kSteps = 12.0; // in so many steps
 
 void write(const TreeItem &tree, double x, double z, float *out) {
 	const float across = tree.height * tree.width;
@@ -78,6 +80,12 @@ void UnpForestView::clear() {
 		}
 		instance = RID();
 	}
+	for (const Cell &cell : m_old) {
+		if (rs) {
+			rs->free_rid(cell.instance);
+		}
+	}
+	m_old.clear();
 	m_cells.clear();
 	m_streamer.reset();
 	m_near_count = m_far_count = 0;
@@ -115,7 +123,9 @@ void UnpForestView::upload(ForestCell &&data) {
 	if (cell.instance.is_valid()) {
 		rs->free_rid(cell.instance);
 	}
-	cell = Cell{ std::move(data), Ref<MultiMesh>(), RID(), -1, false };
+	cell = Cell{};
+	cell.data = std::move(data);
+	cell.since = std::chrono::steady_clock::now();
 	if (cell.data.items.empty()) {
 		return;
 	}
@@ -131,6 +141,7 @@ void UnpForestView::upload(ForestCell &&data) {
 	cell.multimesh->set_use_custom_data(true);
 	cell.multimesh->set_mesh(m_far_mesh);
 	cell.multimesh->set_instance_count(int32_t(cell.data.items.size()));
+	cell.multimesh->set_visible_instance_count(0);
 	cell.multimesh->set_buffer(buffer);
 	cell.instance = rs->instance_create2(cell.multimesh->get_rid(), get_world_3d()->get_scenario());
 	rs->instance_geometry_set_cast_shadows_setting(cell.instance, RenderingServer::SHADOW_CASTING_SETTING_OFF);
@@ -166,7 +177,10 @@ void UnpForestView::gather(double x, double z, double reach) {
 			if (found == m_cells.end()) {
 				continue;
 			}
-			for (const TreeItem &tree : found->second.data.items) {
+			const std::vector<TreeItem> &items = found->second.data.items;
+			const std::size_t standing = std::size_t(std::ceil(double(items.size()) * found->second.grown));
+			for (std::size_t i = 0; i < standing; ++i) {
+				const TreeItem &tree = items[i];
 				const double tx = cx * kSide + tree.x;
 				const double tz = cz * kSide + tree.z;
 				if ((tx - x) * (tx - x) + (tz - z) * (tz - z) > reach * reach) {
@@ -227,18 +241,30 @@ void UnpForestView::update_view(const Vector3 &camera, int64_t origin_x, int64_t
 	m_streamer->update(x, z, ground_reach);
 	const auto start = std::chrono::steady_clock::now();
 	ForestCell data;
-	while (std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count() < budget_ms && m_streamer->take(data)) {
-		const double dx = (data.key.x + 0.5) * ForestCell::kSide - x;
-		const double dz = (data.key.z + 0.5) * ForestCell::kSide - z;
-		m_stale = m_stale || std::sqrt(dx * dx + dz * dz) < near_reach + ForestCell::kSide;
+	const auto in_time = [&] { return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count() < budget_ms; };
+	while (m_streamer->take(data)) {
 		upload(std::move(data));
+		if (!in_time()) {
+			break;
+		}
 	}
 	RenderingServer *rs = RenderingServer::get_singleton();
+	while (!m_old.empty()) {
+		rs->free_rid(m_old.back().instance);
+		m_old.pop_back();
+		if (!in_time()) {
+			break;
+		}
+	}
 	for (const ScatterKey &key : m_streamer->expired()) {
 		const auto found = m_cells.find(key);
 		if (found != m_cells.end()) {
 			if (found->second.instance.is_valid()) {
-				rs->free_rid(found->second.instance);
+				if (found->second.casts) {
+					rs->instance_set_visible(found->second.instance, false);
+				}
+				rs->instance_set_layer_mask(found->second.instance, 0); // far quicker than hiding it
+				m_old.push_back(std::move(found->second));
 			}
 			m_cells.erase(found);
 		}
@@ -260,12 +286,18 @@ void UnpForestView::update_view(const Vector3 &camera, int64_t origin_x, int64_t
 		const double dx = std::max({ entry.first.x * double(ForestCell::kSide) - x, x - (entry.first.x + 1) * double(ForestCell::kSide), 0.0 });
 		const double dz = std::max({ entry.first.z * double(ForestCell::kSide) - z, z - (entry.first.z + 1) * double(ForestCell::kSide), 0.0 });
 		const double away = std::sqrt(dx * dx + dz * dz + up * up);
+		if (cell.grown < 1.0) {
+			const double grown = std::min(1.0, std::ceil(std::chrono::duration<double>(start - cell.since).count() / kComeUp * kSteps) / kSteps);
+			m_stale = m_stale || (grown != cell.grown && away < near_reach + kRegather);
+			cell.grown = grown;
+		}
 		int shown = cell.data.trees;
 		if (away < bushes) {
 			shown = int(cell.data.items.size());
 		} else if (away > kAllWithin) {
 			shown = int(std::ceil(shown * std::max(kFewest, kAllWithin / away)));
 		}
+		shown = std::min(shown, int(std::ceil(double(cell.data.items.size()) * cell.grown)));
 		m_far_count += shown;
 		const bool casts = away < m_shadow_distance;
 		if (casts != cell.casts) {

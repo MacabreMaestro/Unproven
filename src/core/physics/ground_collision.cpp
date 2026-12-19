@@ -9,14 +9,16 @@
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace unp::physics {
 
 namespace {
 
-constexpr double kKeepSeconds = 4.0;
-// Jolt needs an even number of samples. 33 make 32 cells; the last row and column are left open.
+constexpr double kKeepSeconds = 1.0;
+constexpr double kFurthestAhead = 600.0; // metres
+// Jolt needs an even number of samples. 9 make 8 cells; the last row and column are left open.
 constexpr int kSamples = GroundCollision::kTileMeters + 2;
 
 std::uint64_t tile_key(std::int64_t x, std::int64_t z) {
@@ -68,10 +70,29 @@ JPH::BodyID GroundCollision::make_tile(std::int64_t x, std::int64_t z) {
 	return m_system.GetBodyInterface().CreateAndAddBody(body, JPH::EActivation::DontActivate);
 }
 
-void GroundCollision::require(double x, double z, double radius) {
-	if (!(std::fabs(x) < 1e8 && std::fabs(z) < 1e8)) {
+void GroundCollision::require(double x, double z, double radius, double ahead_x, double ahead_z) {
+	if (!(std::fabs(x) < 1e8 && std::fabs(z) < 1e8 && std::fabs(ahead_x) < 1e8 && std::fabs(ahead_z) < 1e8)) {
 		return; // not a real position
 	}
+	require_square(x, z, radius);
+	const double length = std::hypot(ahead_x, ahead_z);
+	const double far = std::min(length, kFurthestAhead);
+	const double step = std::max(radius, 1.0);
+	for (double at = step; length > 0.1 && at < far + step; at += step) {
+		const double share = std::min(at, far) / length;
+		require_square(x + ahead_x * share, z + ahead_z * share, radius);
+	}
+}
+
+std::vector<std::pair<double, double>> GroundCollision::tile_corners() const {
+	std::vector<std::pair<double, double>> out;
+	for (const auto &entry : m_tiles) {
+		out.emplace_back(double(std::int32_t(entry.first >> 32)) * kTileMeters, double(std::int32_t(entry.first & 0xffffffffu)) * kTileMeters);
+	}
+	return out;
+}
+
+void GroundCollision::require_square(double x, double z, double radius) {
 	const std::int64_t x1 = std::int64_t(std::floor((x + radius) / kTileMeters));
 	const std::int64_t z1 = std::int64_t(std::floor((z + radius) / kTileMeters));
 	for (std::int64_t tz = std::int64_t(std::floor((z - radius) / kTileMeters)); tz <= z1; ++tz) {
@@ -104,7 +125,7 @@ void GroundCollision::advance(float dt) {
 	if (m_time < m_next_sweep) {
 		return;
 	}
-	m_next_sweep = m_time + 1.0;
+	m_next_sweep = m_time + 0.25;
 	for (auto it = m_tiles.begin(); it != m_tiles.end();) {
 		if (m_time - it->second.last_required > kKeepSeconds) {
 			remove(it->second);

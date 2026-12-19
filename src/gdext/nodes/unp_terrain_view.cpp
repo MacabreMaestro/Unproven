@@ -22,6 +22,7 @@ namespace {
 // Shadows and bounced light don't reach further than this many levels (about 1 km).
 constexpr int kShadowLevels = 2;
 constexpr double kHalfCell = unp::worldgen::ScatterCell::kSide * 0.7072;
+constexpr float kComeUp = 0.7f; // seconds until everything in a new cell stands there
 constexpr double kBehindFrom = 24.0; // metres: closer, shadows behind the camera may still reach into the view
 
 Vector3 bent(double x, double z, double altitude) {
@@ -67,6 +68,7 @@ void UnpTerrainView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_sea_base_range", "zoom"), &UnpTerrainView::get_sea_base_range);
 	ClassDB::bind_method(D_METHOD("get_base_range", "zoom"), &UnpTerrainView::get_base_range);
 	ClassDB::bind_method(D_METHOD("get_missing_count"), &UnpTerrainView::get_missing_count);
+	ClassDB::bind_method(D_METHOD("get_width_below"), &UnpTerrainView::get_width_below);
 	ClassDB::bind_method(D_METHOD("get_drawn_count"), &UnpTerrainView::get_drawn_count);
 	ClassDB::bind_method(D_METHOD("get_triangle_count"), &UnpTerrainView::get_triangle_count);
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "material", PROPERTY_HINT_RESOURCE_TYPE, "Material"), "set_material", "get_material");
@@ -99,6 +101,16 @@ void UnpTerrainView::clear() {
 	for (const auto &entry : m_cells) {
 		free_cell(entry.second);
 	}
+	for (const Tile &tile : m_old_tiles) {
+		if (rs) {
+			rs->free_rid(tile.instance);
+		}
+	}
+	for (const Cell &cell : m_old_cells) {
+		free_cell(cell);
+	}
+	m_old_tiles.clear();
+	m_old_cells.clear();
 	forget_sea();
 	m_tiles.clear();
 	m_cells.clear();
@@ -189,10 +201,13 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 	}
 	m_streamer->update(view);
 
-	const auto start = std::chrono::steady_clock::now();
+	m_until = std::chrono::steady_clock::now() + std::chrono::microseconds(std::int64_t(budget_ms * 1000.0f));
 	unp::worldgen::ChunkMesh mesh;
-	while (std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count() < budget_ms && m_streamer->take(mesh)) {
+	while (m_streamer->take(mesh)) {
 		upload(mesh);
+		if (!in_time()) {
+			break;
+		}
 	}
 
 	RenderingServer *rs = RenderingServer::get_singleton();
@@ -210,6 +225,7 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 	++m_round;
 	const std::vector<unp::worldgen::ChunkKey> &drawn = m_streamer->drawn();
 	m_drawn_count = int(drawn.size());
+	m_width_below = 0.0f;
 	for (const unp::worldgen::ChunkKey &key : drawn) {
 		const auto found = m_tiles.find(key);
 		if (found == m_tiles.end()) {
@@ -217,6 +233,10 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 		}
 		Tile &tile = found->second;
 		tile.drawn_round = m_round;
+		const double side = double(key.side(m_streamer->cells()));
+		if (view.x >= key.x * side && view.x < (key.x + 1) * side && view.z >= key.z * side && view.z < (key.z + 1) * side) {
+			m_width_below = float(side);
+		}
 		if (tile.origin_x != origin_x || tile.origin_z != origin_z) {
 			tile.origin_x = origin_x;
 			tile.origin_z = origin_z;
@@ -236,12 +256,33 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 	for (const unp::worldgen::ChunkKey &key : m_streamer->expired()) {
 		const auto found = m_tiles.find(key);
 		if (found != m_tiles.end()) {
-			rs->free_rid(found->second.instance);
+			m_old_tiles.push_back(std::move(found->second));
 			m_tiles.erase(found);
 		}
 	}
 	update_sea(view, sea_distance);
-	update_scatter(view, scatter_distance, budget_ms);
+	update_scatter(view, scatter_distance);
+	empty_trash();
+}
+
+bool UnpTerrainView::in_time() const { return std::chrono::steady_clock::now() < m_until; }
+
+void UnpTerrainView::empty_trash() {
+	RenderingServer *rs = RenderingServer::get_singleton();
+	while (!m_old_cells.empty()) {
+		free_cell(m_old_cells.back());
+		m_old_cells.pop_back();
+		if (!in_time()) {
+			return;
+		}
+	}
+	while (!m_old_tiles.empty()) {
+		rs->free_rid(m_old_tiles.back().instance);
+		m_old_tiles.pop_back();
+		if (!in_time()) {
+			return;
+		}
+	}
 }
 
 // Places a flat tile; `scaled`: its mesh is in cells, not metres.
@@ -439,23 +480,27 @@ void UnpTerrainView::update_shadows(Cell &cell, double distance, bool behind) {
 	}
 }
 
-void UnpTerrainView::update_scatter(const unp::worldgen::TerrainView &view, float distance, float budget_ms) {
+void UnpTerrainView::update_scatter(const unp::worldgen::TerrainView &view, float distance) {
 	m_scatter->update(view, distance);
-	const auto start = std::chrono::steady_clock::now();
+	constexpr double kSide = unp::worldgen::ScatterCell::kSide;
+	const double full = 90.0 * view.zoom; // up to here all of them are drawn
 	unp::worldgen::ScatterCell data;
-	while (std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count() < budget_ms && m_scatter->take(data)) {
-		upload(data);
+	while (m_scatter->take(data)) {
+		upload(data, std::hypot((data.key.x + 0.5) * kSide - view.x, (data.key.z + 0.5) * kSide - view.z) - kHalfCell > full * 0.8);
+		if (!in_time()) {
+			break;
+		}
 	}
 	for (const unp::worldgen::ScatterKey &key : m_scatter->expired()) {
 		const auto found = m_cells.find(key);
 		if (found != m_cells.end()) {
-			free_cell(found->second);
+			hide(found->second);
+			m_old_cells.push_back(std::move(found->second));
 			m_cells.erase(found);
 		}
 	}
 	// Thin out with distance: far away fewer are enough, and each is smaller than a pixel anyway.
-	constexpr double kSide = unp::worldgen::ScatterCell::kSide;
-	const double full = 90.0 * view.zoom;
+	const auto now = std::chrono::steady_clock::now();
 	m_zoom = float(view.zoom);
 	for (auto &entry : m_cells) {
 		Cell &cell = entry.second;
@@ -467,17 +512,16 @@ void UnpTerrainView::update_scatter(const unp::worldgen::TerrainView &view, floa
 			const double angle = std::acos(std::clamp((dx * view.forward_x + dz * view.forward_z) / away, -1.0, 1.0));
 			behind = angle > view.half_angle + 0.3 + std::asin(std::min(1.0, kHalfCell / away));
 		}
-		const double share = std::min(1.0, full / std::max(1.0, away));
+		const double grown = std::min(1.0, double(std::chrono::duration<float>(now - cell.since).count() / kComeUp));
+		const double share = std::min(1.0, full / std::max(1.0, away)) * grown;
 		const bool simple = away - kHalfCell > full * 0.8;
-		const bool change = simple != cell.simple;
-		cell.simple = simple;
+		if (simple != cell.simple && in_time()) {
+			change_meshes(cell, simple);
+		}
 		update_shadows(cell, away - kHalfCell, behind);
 		for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
 			const Ref<MultiMesh> &multimesh = cell.multimesh[kind];
 			if (multimesh.is_valid()) {
-				if (change && m_scatter_far_mesh[kind].is_valid()) {
-					multimesh->set_mesh(simple ? m_scatter_far_mesh[kind] : m_scatter_mesh[kind]);
-				}
 				const bool hidden = m_scatter_reach[kind] > 0.0f && away - kHalfCell > m_scatter_reach[kind];
 				const int visible = hidden ? 0 : int(std::ceil(multimesh->get_instance_count() * share));
 				if (multimesh->get_visible_instance_count() != visible) {
@@ -488,7 +532,7 @@ void UnpTerrainView::update_scatter(const unp::worldgen::TerrainView &view, floa
 	}
 }
 
-void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data) {
+void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data, bool simple) {
 	RenderingServer *rs = RenderingServer::get_singleton();
 	const auto old = m_cells.find(data.key);
 	if (old != m_cells.end()) {
@@ -496,6 +540,8 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data) {
 		m_cells.erase(old);
 	}
 	Cell cell;
+	cell.simple = simple;
+	cell.since = std::chrono::steady_clock::now();
 	for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
 		const std::vector<unp::worldgen::ScatterItem> &items = data.items[kind];
 		if (unp::worldgen::is_stone(unp::worldgen::ScatterKind(kind))) {
@@ -520,14 +566,9 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data) {
 			std::copy(row, row + 16, out);
 			out += 16;
 		}
-		Ref<MultiMesh> &multimesh = cell.multimesh[kind];
-		multimesh.instantiate();
-		multimesh->set_transform_format(MultiMesh::TRANSFORM_3D);
-		multimesh->set_use_custom_data(true);
-		multimesh->set_mesh(m_scatter_mesh[kind]);
-		multimesh->set_instance_count(int32_t(items.size()));
-		multimesh->set_buffer(buffer);
-		cell.instance[kind] = rs->instance_create2(multimesh->get_rid(), get_world_3d()->get_scenario());
+		cell.buffer[kind] = buffer;
+		cell.multimesh[kind] = make_multimesh(kind, buffer, cell.simple);
+		cell.instance[kind] = rs->instance_create2(cell.multimesh[kind]->get_rid(), get_world_3d()->get_scenario());
 		rs->instance_set_extra_visibility_margin(cell.instance[kind], 4.0f); // swaying, and the planet's curve
 		rs->instance_geometry_set_cast_shadows_setting(cell.instance[kind], RenderingServer::SHADOW_CASTING_SETTING_OFF);
 		rs->instance_geometry_set_flag(cell.instance[kind], RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
@@ -545,6 +586,48 @@ void UnpTerrainView::place(const unp::worldgen::ScatterKey &key, Cell &cell) con
 		for (const RID &instance : { cell.instance[kind], cell.shadow[kind] }) {
 			if (instance.is_valid()) {
 				RenderingServer::get_singleton()->instance_set_transform(instance, transform);
+			}
+		}
+	}
+}
+
+Ref<MultiMesh> UnpTerrainView::make_multimesh(int kind, const PackedFloat32Array &buffer, bool simple) const {
+	Ref<MultiMesh> multimesh;
+	multimesh.instantiate();
+	multimesh->set_transform_format(MultiMesh::TRANSFORM_3D);
+	multimesh->set_use_custom_data(true);
+	multimesh->set_mesh(simple && m_scatter_far_mesh[kind].is_valid() ? m_scatter_far_mesh[kind] : m_scatter_mesh[kind]);
+	multimesh->set_instance_count(int32_t(buffer.size() / 16));
+	multimesh->set_visible_instance_count(0);
+	multimesh->set_buffer(buffer);
+	return multimesh;
+}
+
+// The simple models from afar, the others close by. A new MultiMesh each time: giving one another
+// mesh makes Godot read it back from the graphics card, which stops everything for milliseconds.
+void UnpTerrainView::change_meshes(Cell &cell, bool simple) {
+	cell.simple = simple;
+	RenderingServer *rs = RenderingServer::get_singleton();
+	for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
+		if (cell.multimesh[kind].is_null() || m_scatter_far_mesh[kind].is_null()) {
+			continue;
+		}
+		const Ref<MultiMesh> old = cell.multimesh[kind];
+		cell.multimesh[kind] = make_multimesh(kind, cell.buffer[kind], simple);
+		cell.multimesh[kind]->set_visible_instance_count(old->get_visible_instance_count());
+		for (const RID &instance : { cell.instance[kind], cell.shadow[kind] }) {
+			if (instance.is_valid()) {
+				rs->instance_set_base(instance, cell.multimesh[kind]->get_rid());
+			}
+		}
+	}
+}
+
+void UnpTerrainView::hide(const Cell &cell) {
+	for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
+		for (const RID &instance : { cell.instance[kind], cell.shadow[kind] }) {
+			if (instance.is_valid()) {
+				RenderingServer::get_singleton()->instance_set_layer_mask(instance, 0); // far quicker than hiding it
 			}
 		}
 	}

@@ -146,7 +146,17 @@ public:
 	// bodies. For what they push aside, like grass.
 	PackedVector4Array get_moving(const Vector3 &around, double distance, int most) const;
 
+	// Where things must be solid: near everything that moves, and ahead of it as far as it gets in
+	// `seconds`, not to its sides or behind it. As pairs of (x, y, z, radius) and (how far it gets
+	// in that time, 0), nearest to the first character first.
+	PackedVector4Array get_paths(double seconds, int most) const;
+	// The distance (m) of a position from the nearest of those.
+	double get_distance_to_paths(const Vector3 &position, double seconds) const;
+
 	// --- Stats ---
+	// The corners of the squares of ground that are solid now, from the scene's origin, as if the planet were flat.
+	PackedVector2Array get_ground_tiles() const;
+	int get_ground_tile_size() const;
 	int get_body_count() const;
 	int get_active_body_count() const;
 	int get_ground_tile_count() const;

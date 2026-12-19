@@ -3,12 +3,13 @@ extends Node3D
 ## The roofs of the caves in reefs on the sea floor (src/core/worldgen/sea_floor.h). The reef and
 ## the passage through it are part of the ground, which has one height at every place; the rock
 ## over the passage is a body of its own: drawn while the camera is near and near the water, solid
-## while the player is.
+## while something moves there.
 ##
 ## Multiplayer: follows from the map and the seed; nothing is sent.
 
 const SEEN := 450.0            # metres
-const SOLID := 60.0            # beyond the reef's edge
+const SOLID := 8.0             # beyond the reef's edge, from where something moving is or is about to be
+const AHEAD := 0.5             # seconds
 const HIGHEST := 60.0          # metres over the sea: from higher up the sea hides them
 
 @export var physics_world: UnpPhysicsWorld
@@ -39,7 +40,7 @@ func _physics_process(_delta: float) -> void:
 		var roof: Dictionary = _roofs[key]
 		var at := physics_world.from_world(roof.data.x, 0.0, roof.data.z)
 		(roof.node as Node3D).global_transform = Transform3D(physics_world.get_upright(at), at)
-		var near := player.feet_position().distance_to(at + physics_world.get_upright(at) * Vector3(0.0, roof.data.base, 0.0)) < float(roof.data.radius) + SOLID
+		var near := physics_world.get_distance_to_paths(at + physics_world.get_upright(at) * Vector3(0.0, roof.data.base, 0.0), AHEAD) < float(roof.data.radius) + SOLID
 		if near and roof.bodies.is_empty():
 			_make_solid(roof, at)
 		elif not near and not roof.bodies.is_empty():

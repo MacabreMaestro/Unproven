@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <memory>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace JPH {
@@ -25,7 +26,7 @@ namespace unp::physics {
 
 class GroundCollision {
 public:
-	static constexpr int kTileMeters = 32;
+	static constexpr int kTileMeters = 8;
 
 	GroundCollision(JPH::PhysicsSystem &system, std::shared_ptr<const GroundSource> ground);
 	~GroundCollision();
@@ -35,11 +36,15 @@ public:
 	const GroundSource &ground() const { return *m_ground; }
 	// Drops all tiles; new ones are placed for this chart.
 	void set_chart(const Chart &chart);
-	// Makes sure the square x, z +- radius (places, see planet.h) is solid. Cheap if it already is.
-	void require(double x, double z, double radius);
+	// Makes sure the square x, z +- radius (places, see planet.h) is solid, and the same along the
+	// way from there by `ahead_x`, `ahead_z`: where something is about to be. Nothing to its sides
+	// or behind it. Cheap if it already is.
+	void require(double x, double z, double radius, double ahead_x = 0.0, double ahead_z = 0.0);
 	// Call once per step: drops tiles that haven't been required for a few seconds.
 	void advance(float dt);
 	std::size_t tile_count() const { return m_tiles.size(); }
+	// The corner (least x and z) of each tile there is, in metres.
+	std::vector<std::pair<double, double>> tile_corners() const;
 	// Whether a body is one of the ground's tiles.
 	static bool is_tile(std::uint64_t user_data) { return user_data == kTileTag; }
 	// Drops the tiles in the square, to be made again when needed: for a tile that turned out to
@@ -52,6 +57,7 @@ private:
 		JPH::BodyID body;
 		double last_required = 0.0;
 	};
+	void require_square(double x, double z, double radius);
 	void remove(const Tile &tile);
 	JPH::BodyID make_tile(std::int64_t x, std::int64_t z);
 

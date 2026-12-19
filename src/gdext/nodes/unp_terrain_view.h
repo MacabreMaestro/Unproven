@@ -16,6 +16,8 @@
 #include "core/worldgen/terrain_streamer.h"
 #include "gdext/resources/unp_world_surface.h"
 
+#include <chrono>
+#include <deque>
 #include <memory>
 #include <unordered_map>
 
@@ -58,7 +60,8 @@ public:
 
 	// `camera` is a scene position and (origin_x, origin_z) the scene's origin, see
 	// UnpPhysicsWorld. `zoom` 2 = twice as large on screen. `half_angle`: half the width of the
-	// view in radians, pi = all around. Uploads finished tiles for about `budget_ms`.
+	// view in radians, pi = all around. Puts in finished pieces and takes out old ones for about
+	// `budget_ms`, but always at least one.
 	void update_view(const Vector3 &camera, const Vector3 &forward, int64_t origin_x, int64_t origin_z, float above_ground,
 			float view_distance, float scatter_distance, float sea_distance, float zoom, float half_angle, float budget_ms);
 	// Draws nothing (but keeps what is loaded): from space the planet is one sphere.
@@ -70,6 +73,8 @@ public:
 	int get_missing_count() const;
 	int get_missing_scatter_count() const;
 	int get_drawn_count() const { return m_drawn_count; }
+	// Width (m) of the piece of ground under the camera; 0: none is loaded there yet.
+	float get_width_below() const { return m_width_below; }
 	int get_sea_count() const { return int(m_sea.size()); }
 	// Hides the sea (the collider view shows only what things stand on).
 	void set_sea_visible(bool visible);
@@ -96,10 +101,12 @@ private:
 	};
 	struct Cell {
 		Ref<MultiMesh> multimesh[unp::worldgen::kScatterKinds];
+		PackedFloat32Array buffer[unp::worldgen::kScatterKinds]; // what is in them
 		RID instance[unp::worldgen::kScatterKinds];
 		RID shadow[unp::worldgen::kScatterKinds]; // made when it is first close enough
 		bool casts[unp::worldgen::kScatterKinds] = {};
 		bool simple = false; // shows the far meshes
+		std::chrono::steady_clock::time_point since; // its plants and stones come up one after another
 		Transform3D at;
 		// Stones: x, z from the cell's corner (world metres), radius. For has_stone_at().
 		std::vector<Vector3> stones;
@@ -110,10 +117,15 @@ private:
 		bool near_material = false;
 	};
 	void upload(const unp::worldgen::ChunkMesh &mesh);
-	void upload(const unp::worldgen::ScatterCell &cell);
-	void update_scatter(const unp::worldgen::TerrainView &view, float distance, float budget_ms);
+	void upload(const unp::worldgen::ScatterCell &cell, bool simple);
+	void update_scatter(const unp::worldgen::TerrainView &view, float distance);
+	bool in_time() const; // for another piece this frame
+	void empty_trash();
 	void place(const unp::worldgen::ScatterKey &key, Cell &cell) const;
 	static void free_cell(const Cell &cell);
+	static void hide(const Cell &cell);
+	Ref<MultiMesh> make_multimesh(int kind, const PackedFloat32Array &buffer, bool simple) const;
+	void change_meshes(Cell &cell, bool simple);
 	void place(RID instance, const unp::worldgen::ChunkKey &key, int cells, bool scaled, float lowest, float highest) const;
 	void update_sea(const unp::worldgen::TerrainView &view, float near_distance);
 	void forget_sea();
@@ -143,6 +155,11 @@ private:
 	std::unordered_map<unp::worldgen::ChunkKey, SeaTile, unp::worldgen::ChunkKeyHash> m_sea;
 	int m_round = 0;
 	int m_drawn_count = 0;
+	float m_width_below = 0.0f;
+	std::chrono::steady_clock::time_point m_until;
+	// No longer drawn, freed a few at a time.
+	std::deque<Tile> m_old_tiles;
+	std::deque<Cell> m_old_cells;
 };
 
 } // namespace unp::gdext

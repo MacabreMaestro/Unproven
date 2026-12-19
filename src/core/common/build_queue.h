@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -45,14 +46,14 @@ public:
 		m_wake.notify_all();
 	}
 
-	// Next finished result, if any.
+	// Next finished result, if any: the one that was wanted most comes first.
 	bool take(Result &out) {
 		const std::lock_guard<std::mutex> lock(m_mutex);
 		if (m_done.empty()) {
 			return false;
 		}
-		out = std::move(m_done.back());
-		m_done.pop_back();
+		out = std::move(m_done.front());
+		m_done.pop_front();
 		m_started.erase(out.key);
 		return true;
 	}
@@ -82,7 +83,7 @@ private:
 	std::condition_variable m_wake;
 	std::vector<Key> m_wanted;
 	std::unordered_set<Key, Hash> m_started;
-	std::vector<Result> m_done;
+	std::deque<Result> m_done;
 	bool m_stop = false;
 	std::vector<std::thread> m_threads;
 };

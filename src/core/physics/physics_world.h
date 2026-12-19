@@ -70,8 +70,13 @@ public:
 	void set_chart(const Chart &chart, double side = 0.0);
 	GroundCollision *ground() { return m_ground.get(); }
 	bool has_sea() const { return m_sea; }
-	// How far from something moving at `speed` (m/s) the ground must be solid.
-	static double collision_reach(float speed) { return 4.0 + double(speed) * 0.25; }
+	// Makes the ground solid under something of this radius, and ahead of it as far as it gets in
+	// kAhead seconds. Nothing is made for what is too high up to touch the ground by then.
+	void require_ground(JPH::RVec3Arg at, JPH::Vec3Arg velocity, double radius);
+	// Only what is this near one of these positions is simulated; the rest stands still, as it is,
+	// until somebody comes. None: everything is. Call before each step.
+	void set_watchers(std::vector<JPH::RVec3> watchers) { m_watchers = std::move(watchers); }
+	static constexpr double kSimulated = 300.0;
 	void remove_body(const JPH::BodyID &id);
 	void optimize_broad_phase();
 
@@ -125,6 +130,7 @@ public:
 	struct Moving {
 		JPH::RVec3 position;
 		float radius;
+		JPH::Vec3 velocity;
 	};
 	std::vector<Moving> moving() const;
 
@@ -136,12 +142,15 @@ public:
 	JPH::TempAllocator &temp_allocator() { return *m_temp; }
 
 private:
-	// Wind only reaches this far from the anchor; further away nothing is watched or simulated.
-	static constexpr double kWindReach = 20000.0;
+	static constexpr float kAhead = 0.3f;       // seconds
+	static constexpr double kGroundMargin = 2.5; // metres of solid ground around a body
 	static constexpr float kFeltWind = 7.0f; // m/s
 	// Around each step: the planet's pull, solid ground under every moving body, buoyancy, and nothing below ground.
 	void prepare_bodies(float dt);
 	void raise_buried();
+	bool watched(JPH::RVec3Arg at, double reach) const;
+	void rest_far_bodies();
+	void wake_near_bodies();
 
 	WorldSettings m_settings;
 	double m_last_step_ms = 0.0;
@@ -159,6 +168,13 @@ private:
 	double m_sea_time = 0.0;
 	float m_sea_storm = 0.0f;
 	JPH::BodyIDVector m_active; // reused every step
+	std::vector<JPH::RVec3> m_watchers;
+	struct Resting { // a body that stands still because nobody is near
+		JPH::BodyID body;
+		JPH::Vec3 velocity; // it goes on with
+		JPH::Vec3 angular;
+	};
+	std::vector<Resting> m_resting;
 };
 
 } // namespace unp::physics

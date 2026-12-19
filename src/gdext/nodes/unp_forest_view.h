@@ -13,6 +13,8 @@
 #include "core/worldgen/forest.h"
 #include "gdext/resources/unp_world_surface.h"
 
+#include <chrono>
+#include <deque>
 #include <memory>
 #include <unordered_map>
 
@@ -35,7 +37,7 @@ public:
 	void set_far_mesh(const Ref<Mesh> &mesh) { m_far_mesh = mesh; }
 	// Call each frame. `camera` is a scene position, the origin the scene's (UnpPhysicsWorld).
 	// `reach`: how far trees are drawn at all; `near_reach`: up to here as models;
-	// `bushes`: how far bushes are drawn. Uploads finished cells for about `budget_ms`.
+	// `bushes`: how far bushes are drawn. Puts in finished cells for about `budget_ms`, at least one.
 	void update_view(const Vector3 &camera, int64_t origin_x, int64_t origin_z, float above_ground, float reach, float near_reach,
 			float bushes, float budget_ms);
 	// Cells within `distance` metres that aren't loaded yet.
@@ -56,6 +58,8 @@ private:
 		RID instance;
 		int shown = -1;
 		bool casts = false;
+		std::chrono::steady_clock::time_point since; // its trees come up one after another
+		double grown = 0.0; // share of them that stand, 0..1
 	};
 	void clear();
 	void upload(unp::worldgen::ForestCell &&data);
@@ -68,6 +72,7 @@ private:
 	Ref<MultiMesh> m_near[unp::worldgen::kTreeModels];
 	RID m_near_instance[unp::worldgen::kTreeModels];
 	float m_shadow_distance = 0.0f;
+	std::deque<Cell> m_old; // no longer drawn, freed one by one
 	bool m_stale = true; // the near trees must be collected again
 	double m_gathered_x = 0.0, m_gathered_z = 0.0, m_gathered_reach = -1.0;
 	int64_t m_origin_x = 0, m_origin_z = 0;

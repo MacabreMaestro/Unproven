@@ -23,16 +23,14 @@ const SHIFT_BEYOND := 3000.0         # from high up, further: nothing near shows
 const PLANET_RADIUS := 40.0e6 / TAU
 const NORMAL_FOV := 75.0             # zoom 1
 const MAX_DETAIL_ZOOM := 2.0         # zooming further than this doesn't load finer ground
-const VEIL_LONGEST := 0.8            # seconds the view may stay veiled while zoomed detail loads
-const VEIL_LOAD_MS := 16.0           # time per frame for loading while it is veiled
-const VEIL_DARKEST := 0.8            # the veil is a soft fade, not a black screen
-const VEIL_FROM := 40.0              # tiles (and stone and plant cells / 4) waiting: a big load
-const VEIL_AFTER := 0.2              # seconds it must last before the view fades
-const VEIL_IN := 5.0                 # per second
-const VEIL_OUT := 2.5
+const ARRIVED := 300.0               # m: somewhere new can be seen once the ground below is in pieces this fine
+const ARRIVE_LONGEST := 1.0          # seconds
+const MIST_CLEARS := 3.0             # per second, after arriving
 const TALLEST := 3600.0              # nothing on the planet stands higher (m)
-const UPLOAD_MS := 2.0               # time per frame for new ground and objects
-const UPLOAD_ZOOMED_MS := 3.0
+const LEAST_WORK_MS := 0.7           # time per frame for putting in what has been built
+const MOST_WORK_MS := 4.0
+const FIRST_WORK_MS := 50.0          # behind the loading screen
+const LATE := 1.3                    # times the usual: a frame that took this long came late
 const AIR_HEIGHT := 8000.0           # m, as in world_common.gdshaderinc
 const CLEAR_AIR := 1.0 / 150000.0    # share of the view lost per metre at sea level
 const STORM_AIR := 1.0 / 9000.0
@@ -77,22 +75,25 @@ var _material: ShaderMaterial
 var _globe: MeshInstance3D
 var _globe_material: ShaderMaterial
 var _clouds: CloudLayer
-var _dim: ColorRect
+var _mist: ColorRect                 # over the view when it has just come somewhere new
 var _view_distance := 150000.0
 var _object_distance := 250.0
 var _tiles_up_to := 150000.0   # above this altitude only the globe is drawn
 var _loading := true
 var _haze_reach := INF         # m: beyond this the air hides everything (fog, storms)
-var _veil := -1.0                 # seconds the view has been veiled for zoomed detail; -1 = open
-var _veil_wait := 0.0             # seconds a big load has been waiting while zooming in
+var _opened := false              # everything has been there once: no loading screen any more
+var _arriving := -1.0             # seconds since the camera came somewhere else altogether; -1 = long ago
+var _usual_frame := 0.016         # seconds
 var _collider_view := false       # F3: only what physics sees (ColliderView)
 var _collider_ground: ShaderMaterial
 var _shadow_reach := 0.0          # last height above the ground the sun's shadows were set for
-var _last_zoom := 1.0
+## Milliseconds per frame for putting finished ground, plants, trees and water into the scene, a piece
+## at a time. Less when frames come late, more when there is time to spare.
+var work_ms := FIRST_WORK_MS
 ## What else pushes plants aside, as get_moving() has it: other players (SharedWorld).
 var other_movers := PackedVector4Array()
-var _push_marks: Array[Dictionary] = []
-var _inside_ground := false       # the camera (photo mode) is under the ground's surface   # see _push_plants()
+var _push_marks: Array[Dictionary] = []   # see _push_plants()
+var _inside_ground := false       # the camera (photo mode) is under the ground's surface
 var _last_place := Vector3.ZERO   # of the camera, in the scene
 # The sea's depth around the camera, drawn on another thread.
 var _depth_texture: ImageTexture
@@ -111,11 +112,11 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 1
 	add_child(layer)
-	_dim = ColorRect.new()
-	_dim.color = Color(0, 0, 0, 0)
-	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(_dim)
+	_mist = ColorRect.new()
+	_mist.color = Color(0, 0, 0, 0)
+	_mist.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mist.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_mist)
 	_read_settings()
 	Settings.changed.connect(func(section: String, key: String, _value: Variant) -> void:
 		if section == "graphics":
@@ -236,7 +237,7 @@ func _process(delta: float) -> void:
 		at = camera.global_position
 	if at.distance_to(_last_place) > maxf(2000.0, altitude * 0.5):   # somewhere else altogether
 		_loading = true
-		_dim.color.a = 1.0
+		_arriving = 0.0
 	_last_place = at
 	var place := physics_world.to_world(at)
 	altitude = place[1]
@@ -257,12 +258,12 @@ func _process(delta: float) -> void:
 	var half_angle := atan(half_height * Vector2(size.x / maxf(size.y, 1.0), 1.0).length())
 	var detail_zoom := minf(zoom, MAX_DETAIL_ZOOM)
 	var tiles := altitude < _tiles_up_to
-	var budget := 50.0 if _loading else (VEIL_LOAD_MS if _veil >= 0.0 else (UPLOAD_MS if zoom < 1.2 else UPLOAD_ZOOMED_MS))
+	_plan_work(delta)
 	var started := PerfStats.begin()
 	if tiles:
 		var objects := 0.0 if _collider_view else object_distance()
 		_terrain.update_view(at, -camera.global_basis.z, physics_world.get_origin_x(), physics_world.get_origin_z(),
-			above_ground, view_distance(), objects, object_distance() * CLEAR_WATER, detail_zoom, half_angle, budget)
+			above_ground, view_distance(), objects, object_distance() * CLEAR_WATER, detail_zoom, half_angle, work_ms)
 	else:
 		_terrain.hide_all()
 	PerfStats.end(&"Ground and objects (loading)", started)
@@ -270,8 +271,12 @@ func _process(delta: float) -> void:
 	PerfStats.count(&"Ground and objects (loading)", &"tiles", _terrain.get_drawn_count())
 	PerfStats.count(&"Ground and objects (loading)", &"sea tiles", _terrain.get_sea_count())
 	_material.set_shader_parameter(&"lod_range", _terrain.get_base_range(detail_zoom))
-	if _collider_ground:
+	if _collider_view:
 		_collider_ground.set_shader_parameter(&"lod_range", _terrain.get_base_range(detail_zoom))
+		var solid := physics_world.get_ground_tiles().slice(0, 64)
+		_collider_ground.set_shader_parameter(&"solid_count", solid.size())
+		solid.resize(64)
+		_collider_ground.set_shader_parameter(&"solid", solid)
 	_reach_shadows(above_ground)
 	var sea_range := _terrain.get_sea_base_range(detail_zoom)
 	var water := MaterialLibrary.water()
@@ -287,29 +292,8 @@ func _process(delta: float) -> void:
 	var missing := _terrain.get_missing_count() if tiles else 0
 	if _loading and missing == 0 and _terrain.get_missing_scatter_count() == 0:
 		_loading = false
-	# Zooming in asks for finer ground and more objects at once. Rather than show them popping in,
-	# the view fades softly while most of it loads (or a moment has passed), then fades back.
-	var waiting := missing + _terrain.get_missing_scatter_count() * 0.25
-	var zooming_in := minf(zoom, MAX_DETAIL_ZOOM) > minf(_last_zoom, MAX_DETAIL_ZOOM) + 0.001
-	_last_zoom = zoom
-	if _loading:
-		_veil = -1.0
-	elif _veil >= 0.0:
-		_veil += delta
-		if (waiting < 3.0 and not zooming_in) or _veil > VEIL_LONGEST:
-			_veil = -1.0
-	elif zooming_in and waiting > VEIL_FROM:
-		# Only a big load that is still going after a moment: a small one just loads, unseen.
-		_veil_wait += delta
-		if _veil_wait > VEIL_AFTER:
-			_veil = 0.0
-			_veil_wait = 0.0
-	else:
-		_veil_wait = 0.0
-	if _veil >= 0.0:
-		_dim.color.a = move_toward(_dim.color.a, VEIL_DARKEST, delta * VEIL_IN)
-	elif not _loading:
-		_dim.color.a = move_toward(_dim.color.a, 0.0, delta * (VEIL_OUT if _dim.color.a < VEIL_DARKEST + 0.01 else 10.0))
+	_opened = _opened or not _loading
+	_show_arrival(delta, tiles)
 
 	var upright := physics_world.get_upright(at)
 	lighting.set_up_hint(upright.y)
@@ -322,6 +306,33 @@ func _process(delta: float) -> void:
 	_push_plants(at, delta)
 
 
+## Nothing is put into the scene at the cost of a smooth picture.
+func _plan_work(delta: float) -> void:
+	if not _opened:
+		work_ms = FIRST_WORK_MS
+		return
+	if delta > _usual_frame * LATE:
+		work_ms *= 0.7
+	else:
+		work_ms += 0.05
+	work_ms = clampf(work_ms, LEAST_WORK_MS, MOST_WORK_MS)
+	_usual_frame = lerpf(_usual_frame, minf(delta, 0.1), 0.05)
+
+
+## For the first moments somewhere else there is nothing but a coarse picture of the ground: they
+## pass in mist, which then clears while everything else comes up.
+func _show_arrival(delta: float, tiles: bool) -> void:
+	if not _opened or _arriving < 0.0:
+		_mist.color.a = move_toward(_mist.color.a, 0.0, delta * MIST_CLEARS)
+		return
+	_arriving += delta
+	var width := _terrain.get_width_below()
+	if not tiles or altitude_above_ground > 5000.0 or (width > 0.0 and width <= maxf(ARRIVED, altitude_above_ground)) or _arriving > ARRIVE_LONGEST:
+		_arriving = -1.0
+	var color := lighting.horizon_color
+	_mist.color = Color(color.x, color.y, color.z).clamp().linear_to_srgb()
+
+
 ## The collider view (F3): the ground in one flat colour, no sea, clouds, planet, grass or stones.
 func set_collider_view(on: bool) -> void:
 	_collider_view = on
@@ -329,7 +340,8 @@ func set_collider_view(on: bool) -> void:
 		_collider_ground = ShaderMaterial.new()
 		_collider_ground.shader = preload("res://assets/shaders/collider.gdshader")
 		_collider_ground.set_shader_parameter(&"ground", true)
-		_collider_ground.set_shader_parameter(&"color", Color(0.42, 0.47, 0.4))
+		_collider_ground.set_shader_parameter(&"color", Color(0.2, 0.22, 0.24))
+		_collider_ground.set_shader_parameter(&"solid_side", float(physics_world.get_ground_tile_size()))
 	_terrain.set_material(_collider_ground if on else _material)
 	_terrain.set_sea_visible(not on)
 	_terrain.set_scatter_visible(not on)   # plants and stones have no colliders

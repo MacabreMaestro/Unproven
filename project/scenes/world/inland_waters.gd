@@ -188,7 +188,14 @@ func _make(key: Vector3i) -> void:
 func _take_results() -> void:
 	_lock.lock()
 	var results := _results
-	_results = {}
+	if view.is_loaded():   # one a frame
+		results = {}
+		for key: Vector3i in _results:
+			results[key] = _results[key]
+			_results.erase(key)
+			break
+	else:
+		_results = {}
 	_lock.unlock()
 	for key: Vector3i in results:
 		WorkerThreadPool.wait_for_task_completion(_jobs[key])

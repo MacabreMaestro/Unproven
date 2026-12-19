@@ -77,7 +77,7 @@ void CharacterController::check_ground(const Place &place) {
 	if (above > 0.35) {
 		++m_repairs;
 		ground->rebuild(place.x, place.z, 2.0 * GroundCollision::kTileMeters);
-		ground->require(place.x, place.z, PhysicsWorld::collision_reach(0.0f));
+		m_world.require_ground(m_character->GetPosition(), JPH::Vec3::sZero(), double(m_settings.radius));
 	}
 }
 
@@ -118,7 +118,7 @@ void CharacterController::update(float dt) {
 	m_character->SetRotation(level);
 	const Place place = m_world.chart().place(to_planet(at));
 	if (GroundCollision *ground = m_world.ground()) {
-		ground->require(place.x, place.z, PhysicsWorld::collision_reach(m_character->GetLinearVelocity().Length()));
+		m_world.require_ground(at, m_character->GetLinearVelocity(), double(m_settings.radius));
 		// Never stay under the surface (a hard push can do that): rise back out of it.
 		const float depth = float(double(ground->ground().height(place.x, place.z)) - place.altitude);
 		if (depth > 0.3f) {

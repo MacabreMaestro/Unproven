@@ -5,7 +5,7 @@ extends Node3D
 ## from afar, tells the shaders the season, and lets physics know about the few trees that matter.
 ##
 ## Physics: a tree is an upright box, made only while a character or a moving thing is within a few
-## metres of it, so trees never cost anything in empty woods and never look for each other. Bushes
+## metres of it or about to be, so trees never cost anything in empty woods and never look for each other. Bushes
 ## have none: they bend aside like grass.
 ##
 ## Multiplayer: every machine works out the same trees and makes the same boxes near whatever moves
@@ -19,8 +19,9 @@ const MOST_ZOOM := 2.2          # models reach this much further in a zoomed vie
 const PICTURE_SIZE := 256       # pixels of one tree's picture
 const TILE := 1.2               # its side, in tree heights (tree_far.gdshader: TILE_SIZE)
 const LOADED_WITHIN := 700.0    # metres of forest that must be there before the world is shown
-const SOLID_FROM := 9.0         # metres from something moving: its trees become solid
-const SOLID_UNTIL := 14.0
+const SOLID_FROM := 6.0         # metres from where something moving is or is about to be: trees become solid
+const SOLID_UNTIL := 9.0
+const AHEAD := 0.5              # seconds it looks ahead
 const BOX_TOP := 0.85           # height of the box, as a share of the tree
 const MOST_MOVERS := 24
 const CHECK_TICKS := 8          # physics ticks between looks at what is near
@@ -117,7 +118,7 @@ func _process(_delta: float) -> void:
 	var zoom := minf(view.zoom, MOST_ZOOM)
 	var near := minf(_near * zoom, _reach * 0.5)
 	_forest.update_view(camera.global_position, physics_world.get_origin_x(), physics_world.get_origin_z(),
-		view.altitude_above_ground, _reach, near, BUSH_REACH * zoom, 12.0 if not view.is_loaded() else 1.5)
+		view.altitude_above_ground, _reach, near, BUSH_REACH * zoom, view.work_ms * 0.5)
 	var reach := Vector4(near - FADE, near, _reach * 0.88, _reach)
 	var season := _season_at(camera.global_position)
 	for material in MaterialLibrary.trees():
@@ -203,22 +204,17 @@ func _physics_process(_delta: float) -> void:
 	if _surface == null or _tick % CHECK_TICKS != 0:
 		return
 	var movers := physics_world.get_moving(player.feet_position(), 1e7, MOST_MOVERS)
+	var paths := physics_world.get_paths(AHEAD, MOST_MOVERS)
 	var wanted := {}
-	for mover in movers:
-		var at := Vector3(mover.x, mover.y, mover.z)
-		if physics_world.get_height_above_ground(at) > 25.0:
-			continue
-		var place := physics_world.to_world(at)
-		var found := _surface.get_trees(place[0], place[2], SOLID_UNTIL)
-		for i in range(0, found.size(), 5):
-			var key := Vector2i(roundi(found[i] * 10.0), roundi(found[i + 2] * 10.0))
-			if wanted.has(key):
+	for path in range(0, paths.size(), 2):
+		var from := Vector3(paths[path].x, paths[path].y, paths[path].z)
+		var way := Vector3(paths[path + 1].x, paths[path + 1].y, paths[path + 1].z)
+		var steps := ceili(way.length() / SOLID_UNTIL)
+		for step in steps + 1:   # along where it is about to be
+			var at := from + way * (float(step) / maxi(steps, 1))
+			if physics_world.get_height_above_ground(at) > 25.0:
 				continue
-			if not _solid.has(key):
-				if Vector2(found[i] - place[0], found[i + 2] - place[2]).length() > SOLID_FROM:
-					continue
-				_make_solid(key, found.slice(i, i + 5), movers)
-			wanted[key] = true
+			_look_at_trees(at, movers, wanted)
 	for key: Vector2i in _solid.keys():
 		if not wanted.has(key):
 			if _solid[key] >= 0:
@@ -227,6 +223,20 @@ func _physics_process(_delta: float) -> void:
 			_box_list.erase(key)
 	if _boxes.visible:
 		_show_boxes()
+
+
+func _look_at_trees(at: Vector3, movers: PackedVector4Array, wanted: Dictionary) -> void:
+	var place := physics_world.to_world(at)
+	var found := _surface.get_trees(place[0], place[2], SOLID_UNTIL)
+	for i in range(0, found.size(), 5):
+		var key := Vector2i(roundi(found[i] * 10.0), roundi(found[i + 2] * 10.0))
+		if wanted.has(key):
+			continue
+		if not _solid.has(key):
+			if Vector2(found[i] - place[0], found[i + 2] - place[2]).length() > SOLID_FROM:
+				continue
+			_make_solid(key, found.slice(i, i + 5), movers)
+		wanted[key] = true
 
 
 ## Not where something already is: a tree never throws out what stands in its place (a character

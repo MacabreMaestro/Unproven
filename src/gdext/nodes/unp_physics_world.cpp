@@ -60,6 +60,10 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_origin_z"), &UnpPhysicsWorld::get_origin_z);
 	ClassDB::bind_method(D_METHOD("to_world", "position"), &UnpPhysicsWorld::to_world);
 	ClassDB::bind_method(D_METHOD("from_world", "x", "altitude", "z"), &UnpPhysicsWorld::from_world);
+	ClassDB::bind_method(D_METHOD("get_paths", "seconds", "most"), &UnpPhysicsWorld::get_paths);
+	ClassDB::bind_method(D_METHOD("get_distance_to_paths", "position", "seconds"), &UnpPhysicsWorld::get_distance_to_paths);
+	ClassDB::bind_method(D_METHOD("get_ground_tiles"), &UnpPhysicsWorld::get_ground_tiles);
+	ClassDB::bind_method(D_METHOD("get_ground_tile_size"), &UnpPhysicsWorld::get_ground_tile_size);
 	ClassDB::bind_method(D_METHOD("get_ground_tile_count"), &UnpPhysicsWorld::get_ground_tile_count);
 	ClassDB::bind_method(D_METHOD("is_character_swimming", "handle"), &UnpPhysicsWorld::is_character_swimming);
 	ClassDB::bind_method(D_METHOD("add_static_box", "position", "half_extents"), &UnpPhysicsWorld::add_static_box);
@@ -130,9 +134,12 @@ void UnpPhysicsWorld::_ready() {
 void UnpPhysicsWorld::_physics_process(double delta) {
 	if (m_world && m_simulating) {
 		follow_characters();
+		std::vector<JPH::RVec3> watchers;
 		for (const auto &c : m_characters) {
 			c->update((float)delta);
+			watchers.push_back(c->get_feet_position());
 		}
+		m_world->set_watchers(std::move(watchers));
 		m_world->step((float)delta);
 	}
 }
@@ -446,6 +453,61 @@ PackedVector4Array UnpPhysicsWorld::get_moving(const Vector3 &around, double dis
 	return out;
 }
 
+PackedVector4Array UnpPhysicsWorld::get_paths(double seconds, int most) const {
+	PackedVector4Array out;
+	if (!m_world) {
+		return out;
+	}
+	struct Path {
+		double distance;
+		Vector4 from, way;
+	};
+	std::vector<Path> paths;
+	Vector3 first;
+	const auto add = [&](JPH::RVec3Arg position, float radius, JPH::Vec3Arg velocity) {
+		const unp::physics::Move moved = UNP_OUT(position);
+		const Vector3 at = to_scene(moved.position);
+		const Vector3 way = to_godot(moved.turn * velocity) * real_t(seconds);
+		first = paths.empty() ? at : first;
+		paths.push_back({ double(at.distance_to(first)), Vector4(at.x, at.y, at.z, radius), Vector4(way.x, way.y, way.z, 0.0f) });
+	};
+	for (const auto &c : m_characters) {
+		add(c->get_feet_position(), c->settings().radius, c->get_velocity());
+	}
+	for (const unp::physics::PhysicsWorld::Moving &body : m_world->moving()) {
+		add(body.position, body.radius, body.velocity);
+	}
+	std::stable_sort(paths.begin(), paths.end(), [](const Path &a, const Path &b) { return a.distance < b.distance; });
+	for (std::size_t i = 0; i < paths.size() && int(i) < most; ++i) {
+		out.push_back(paths[i].from);
+		out.push_back(paths[i].way);
+	}
+	return out;
+}
+
+double UnpPhysicsWorld::get_distance_to_paths(const Vector3 &position, double seconds) const {
+	const PackedVector4Array paths = get_paths(seconds, INT32_MAX);
+	double best = 1e12;
+	for (int64_t i = 0; i + 1 < paths.size(); i += 2) {
+		const Vector3 from(paths[i].x, paths[i].y, paths[i].z);
+		const Vector3 way(paths[i + 1].x, paths[i + 1].y, paths[i + 1].z);
+		const real_t length = way.length_squared();
+		const real_t share = length > 1e-6f ? std::clamp((position - from).dot(way) / length, real_t(0), real_t(1)) : real_t(0);
+		best = std::min(best, double(position.distance_to(from + way * share)) - double(paths[i].w));
+	}
+	return best;
+}
+
+PackedVector2Array UnpPhysicsWorld::get_ground_tiles() const {
+	PackedVector2Array out;
+	if (m_world && m_world->ground()) {
+		for (const auto &[x, z] : m_world->ground()->tile_corners()) {
+			out.push_back(Vector2(float(x - m_scene.x), float(z - m_scene.z)));
+		}
+	}
+	return out;
+}
+
 Dictionary UnpPhysicsWorld::raycast(const Vector3 &from, const Vector3 &to, int64_t ignore_body_id) const {
 	Dictionary out;
 	out["hit"] = false;
@@ -598,6 +660,8 @@ bool UnpPhysicsWorld::is_character_swimming(int64_t handle) const {
 int UnpPhysicsWorld::get_ground_tile_count() const {
 	return m_world && m_world->ground() ? int(m_world->ground()->tile_count()) : 0;
 }
+
+int UnpPhysicsWorld::get_ground_tile_size() const { return unp::physics::GroundCollision::kTileMeters; }
 
 int UnpPhysicsWorld::get_body_count() const {
 	return m_world ? (int)m_world->get_body_count() : 0;

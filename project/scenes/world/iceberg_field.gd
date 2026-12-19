@@ -16,8 +16,10 @@ const CELL := 1500.0              # metres
 const REACH := 16                 # cells out from the camera's cell: drawn up to ~24 km
 const CELLS_PER_FRAME := 24
 const REGION := 24000.0           # how far around to look for arctic land
-const COLLIDE_FROM := 700.0       # metres from the player: a collider
-const COLLIDE_UNTIL := 1000.0
+const COLLIDE_FROM := 30.0        # metres from where something moving is or is about to be: a collider
+const COLLIDE_UNTIL := 60.0
+const AHEAD := 1.0                # seconds
+const MOST_AHEAD := 3000.0        # metres of those looked through
 const DEEPER_THAN := -60.0        # sea floor, metres
 const SHAPES := 4
 const HIDDEN_PER_SHOWN := 4.0     # depth under the water for each metre above it
@@ -60,7 +62,8 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 		_meshes.append(holder)
 		var corners := {}   # each once: the hull around them is what is solid
 		for p: Vector3 in holder.multimesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-			corners[p] = true
+			if p.y > 0.5 or p.y < -HIDDEN_PER_SHOWN + 0.1 or absf(p.y) < 0.1:   # top, waterline, foot: enough for a hull
+				corners[p] = true
 		_corners.append(PackedVector3Array(corners.keys()))
 
 
@@ -193,16 +196,16 @@ func _show() -> void:
 
 
 func _collide() -> void:
-	if player == null or Engine.get_process_frames() % 20 != 0:
+	if player == null or Engine.get_process_frames() % 10 != 0:
 		return
 	var place := physics_world.to_world(player.feet_position())
 	var near := {}
 	for c: Vector2i in _cells:
-		if absf((c.x + 0.5) * CELL - place[0]) > COLLIDE_UNTIL + CELL or absf((c.y + 0.5) * CELL - place[2]) > COLLIDE_UNTIL + CELL:
+		if absf((c.x + 0.5) * CELL - place[0]) > MOST_AHEAD or absf((c.y + 0.5) * CELL - place[2]) > MOST_AHEAD:
 			continue
 		for berg: Array in _cells[c]:
 			var key := "%d,%d" % [roundi(berg[0]), roundi(berg[1])]
-			var d: float = Vector2(berg[0] - place[0], berg[1] - place[2]).length() - berg[2]
+			var d := physics_world.get_distance_to_paths(physics_world.from_world(berg[0], 0.0, berg[1]), AHEAD) - float(berg[2]) * 1.2
 			var size := _size_now(berg)
 			if size < 0.12 or d > (COLLIDE_UNTIL if _colliders.has(key) else COLLIDE_FROM):
 				continue

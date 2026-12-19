@@ -1,8 +1,8 @@
 class_name ColliderView
 extends Node
-## F3: shows only what physics works with, in flat colours, and nothing else. The ground is
-## one colour on its own triangles (the same as its collision),
-## the character a cylinder. Trees near something moving are their boxes. Grass, stones, the sea, clouds, rain, dust, lightning, prints, shadows,
+## F3: shows only what physics works with, in flat colours, and nothing else. The ground is dark, and
+## light in the squares that are solid at this moment: under what moves and where it is going. The
+## character is a cylinder, trees and workbenches are boxes while they are solid. Grass, stones, the sea, clouds, rain, dust, lightning, prints, shadows,
 ## fog and screen effects are all off, so it is also a quick way to see what those cost.
 ##
 ## Later: vehicles and buildings add their collision shapes in set_on().

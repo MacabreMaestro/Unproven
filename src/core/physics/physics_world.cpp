@@ -133,7 +133,71 @@ void PhysicsWorld::set_chart(const Chart &chart, double side) {
 	m_chart = chart;
 }
 
+void PhysicsWorld::require_ground(JPH::RVec3Arg at, JPH::Vec3Arg velocity, double radius) {
+	if (!m_ground) {
+		return;
+	}
+	const Place place = m_chart.place(to_planet(at));
+	const JPH::Vec3 way = upright_at(at).Conjugated() * velocity * kAhead; // x and z as on the map
+	const double low = place.altitude - radius - kGroundMargin + std::min(0.0, double(way.GetY()));
+	const GroundSource &ground = m_ground->ground();
+	const double far = std::hypot(double(way.GetX()), double(way.GetZ()));
+	// Cliffs on the way count as well: the ground may rise as fast as one gets there.
+	if (low - far > std::max(double(ground.height(place.x, place.z)), double(ground.height(place.x + way.GetX(), place.z + way.GetZ())))) {
+		return;
+	}
+	m_ground->require(place.x, place.z, radius + kGroundMargin, way.GetX(), way.GetZ());
+}
+
+bool PhysicsWorld::watched(JPH::RVec3Arg at, double reach) const {
+	for (const JPH::RVec3 &watcher : m_watchers) {
+		if (double((at - watcher).LengthSq()) < reach * reach) {
+			return true;
+		}
+	}
+	return m_watchers.empty();
+}
+
+// What is far from everybody stops where it is.
+void PhysicsWorld::rest_far_bodies() {
+	if (m_watchers.empty()) {
+		return;
+	}
+	JPH::BodyInterface &bodies = m_system->GetBodyInterface();
+	m_active.clear();
+	m_system->GetActiveBodies(JPH::EBodyType::RigidBody, m_active);
+	for (const JPH::BodyID &id : m_active) {
+		if (bodies.GetMotionType(id) == JPH::EMotionType::Dynamic && !watched(bodies.GetCenterOfMassPosition(id), kSimulated * 1.1)) {
+			Resting resting{ id, JPH::Vec3::sZero(), JPH::Vec3::sZero() };
+			bodies.GetLinearAndAngularVelocity(id, resting.velocity, resting.angular);
+			bodies.DeactivateBody(id);
+			m_resting.push_back(resting);
+		}
+	}
+}
+
+// And goes on when somebody comes near.
+void PhysicsWorld::wake_near_bodies() {
+	const auto done = [this](const Resting &resting) {
+		if (!is_valid(resting.body)) {
+			return true;
+		}
+		JPH::BodyInterface &bodies = m_system->GetBodyInterface();
+		if (!watched(bodies.GetCenterOfMassPosition(resting.body), kSimulated)) {
+			return false;
+		}
+		if (!bodies.IsActive(resting.body)) { // else something has woken it already
+			bodies.ActivateBody(resting.body);
+			bodies.SetLinearAndAngularVelocity(resting.body, resting.velocity, resting.angular);
+		}
+		return true;
+	};
+	m_resting.erase(std::remove_if(m_resting.begin(), m_resting.end(), done), m_resting.end());
+}
+
 void PhysicsWorld::prepare_bodies(float dt) {
+	wake_near_bodies();
+	rest_far_bodies();
 	m_active.clear();
 	m_system->GetActiveBodies(JPH::EBodyType::RigidBody, m_active);
 	for (const JPH::BodyID &id : m_active) {
@@ -148,11 +212,9 @@ void PhysicsWorld::prepare_bodies(float dt) {
 		// Jolt itself pulls straight down; this is what is missing to the planet's centre.
 		body.AddForce((gravity - m_system->GetGravity()) / body.GetMotionProperties()->GetInverseMass());
 		const Place place = m_chart.place(to_planet(at));
-		const double reach = std::max(half.GetX(), half.GetZ()) + collision_reach(body.GetLinearVelocity().Length());
+		const JPH::Vec3 velocity = body.GetLinearVelocity();
 		lock.ReleaseLock(); // adding ground tiles locks bodies itself
-		if (m_ground) {
-			m_ground->require(place.x, place.z, reach);
-		}
+		require_ground(at, velocity, double(half.ReduceMax()));
 		Water water;
 		if (water_at(place, water) && place.altitude < water.level + double(half.Length())) {
 			JPH::BodyLockWrite again(m_system->GetBodyLockInterface(), id);
@@ -260,7 +322,7 @@ void PhysicsWorld::apply_wind(const std::function<JPH::Vec3(const Place &)> &win
 			extent = bounds.GetSize();
 			const JPH::RVec3 at = lock.GetBody().GetCenterOfMassPosition();
 			const Place place = m_chart.place(to_planet(at));
-			if (std::hypot(place.x - m_chart.x, place.z - m_chart.z) > kWindReach) {
+			if (!watched(at, kSimulated)) {
 				continue;
 			}
 			wind = wind_at(place);
@@ -364,7 +426,7 @@ std::vector<PhysicsWorld::Moving> PhysicsWorld::moving() const {
 	for (const JPH::BodyID &id : m_active) {
 		JPH::BodyLockRead lock(m_system->GetBodyLockInterface(), id);
 		if (lock.Succeeded() && lock.GetBody().IsDynamic()) {
-			out.push_back({ lock.GetBody().GetCenterOfMassPosition(), 0.6f * lock.GetBody().GetWorldSpaceBounds().GetExtent().Length() });
+			out.push_back({ lock.GetBody().GetCenterOfMassPosition(), 0.6f * lock.GetBody().GetWorldSpaceBounds().GetExtent().Length(), lock.GetBody().GetLinearVelocity() });
 		}
 	}
 	return out;
