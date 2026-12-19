@@ -362,3 +362,19 @@ TEST_CASE("islets: small islands off the coasts, under the map's bound") {
 	CHECK(islet_land > 0);
 	CHECK(islet_land < sea_on_map / 20);
 }
+
+// Players on different systems share a world, and saves move between them. These numbers come from
+// the Windows build; they change if a compiler draws random numbers in another order. (Not compared
+// to the last bit: the systems' sines and powers differ there.)
+TEST_CASE("world map: the same world whichever compiler built the game") {
+	const WorldMap map = small_map(3);
+	const std::size_t res = std::size_t(map.resolution());
+	float steepest = 0.0f;
+	for (std::size_t i = res; i < map.arctic().size(); ++i) {
+		steepest = std::max(steepest, std::fabs(map.arctic()[i] - map.arctic()[i - res]));
+	}
+	CHECK(steepest == doctest::Approx(0.5632f).epsilon(0.01));
+	CHECK(WorldSurface(small_map(3, 3000.0f)).volcanoes().size() == 5);
+	CHECK(WorldSurface(small_map(50, 3000.0f)).volcanoes().size() == 8);
+	CHECK(WorldSurface(small_map(1, 3000.0f)).volcanoes().size() == 7);
+}

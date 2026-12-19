@@ -241,7 +241,8 @@ std::vector<Bump> scatter_islands(const WorldMapSettings &s, Rng &rng, const std
 		// Archipelagos: many small islands close together, near the coast.
 		const int groups = int(std::lround(rng.range(0.3f, 1.6f) * more * s.island_amount));
 		for (int k = 0; k < groups; ++k) {
-			const Vec3d centre = walk(c.at, rng.range(0.0f, kTau), c.radius * rng.range(1.1f, 1.5f));
+			const float away = c.radius * rng.range(1.1f, 1.5f);
+			const Vec3d centre = walk(c.at, rng.range(0.0f, kTau), away);
 			const float spread = std::max(visible, max_island) * rng.range(4.0f, 7.0f);
 			const int n = rng.range_int(6, 16);
 			for (int i = 0; i < n; ++i) {

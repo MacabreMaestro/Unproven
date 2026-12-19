@@ -380,7 +380,9 @@ void WorldSurface::place_volcanoes(const WorldMap &map) {
 	Rng rng(map.settings().seed ^ 0x9E3779B97F4A7C15ull ^ 0x766F6C63ull);
 	const int res = m_resolution;
 	const double km = m_size / 1000.0;
-	const int wanted = std::min(64, int(std::lround(km / 260.0 * rng.range(0.6f, 1.4f))) + (rng.uniform() < 0.7f ? 1 : 0));
+	// (One random number a statement: C++ leaves the order within one open, and compilers differ.)
+	const int one_more = rng.uniform() < 0.7f ? 1 : 0;
+	const int wanted = std::min(64, int(std::lround(km / 260.0 * rng.range(0.6f, 1.4f))) + one_more);
 	for (int tries = 0; tries < 6000 * std::max(wanted, 1) && int(m_volcanoes.size() - drawn) < wanted; ++tries) {
 		const int px = rng.range_int(0, res - 1);
 		const int py = rng.range_int(0, res - 1);
