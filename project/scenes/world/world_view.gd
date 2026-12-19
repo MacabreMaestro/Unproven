@@ -136,6 +136,10 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 	_terrain.material = _material
 	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_GRASS, ScatterMeshes.grass(), ScatterMeshes.grass(true))
 	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_SHRUB, ScatterMeshes.shrub(), ScatterMeshes.shrub(true))
+	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_SEAGRASS, ScatterMeshes.seagrass(), ScatterMeshes.seagrass(true))
+	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_WEED, ScatterMeshes.weed(), ScatterMeshes.weed(true))
+	for kind: int in [UnpTerrainView.SCATTER_SEAGRASS, UnpTerrainView.SCATTER_WEED]:
+		_terrain.set_scatter_reach(kind, MaterialLibrary.WEED_REACH)
 	for kind: int in _STONES:
 		_terrain.set_scatter_mesh(kind, ScatterMeshes.stone(_STONES[kind]), ScatterMeshes.stone(_STONES[kind], true))
 	# The planet's picture takes over where its pixels are about as fine as the tiles.

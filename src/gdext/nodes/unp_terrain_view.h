@@ -33,6 +33,8 @@ public:
 		SCATTER_FLAT_STONE,
 		SCATTER_TALL_STONE,
 		SCATTER_POINTED_STONE,
+		SCATTER_SEAGRASS,
+		SCATTER_WEED,
 	};
 
 	~UnpTerrainView() override;
@@ -51,6 +53,8 @@ public:
 	// How a kind throws shadows up to `distance` metres: with a material, its model is drawn
 	// once more as a shadow on the ground; without one it uses the light's shadow map. 0 = none.
 	void set_scatter_shadow(int kind, const Ref<Material> &material, float distance);
+	// Metres up to which a kind is drawn at all (plants under water, which hides them soon).
+	void set_scatter_reach(int kind, float distance);
 
 	// `camera` is a scene position and (origin_x, origin_z) the scene's origin, see
 	// UnpPhysicsWorld. `zoom` 2 = twice as large on screen. `half_angle`: half the width of the
@@ -124,6 +128,7 @@ private:
 	Ref<Mesh> m_scatter_far_mesh[unp::worldgen::kScatterKinds];
 	Ref<Material> m_shadow_material[unp::worldgen::kScatterKinds];
 	float m_shadow_distance[unp::worldgen::kScatterKinds] = {};
+	float m_scatter_reach[unp::worldgen::kScatterKinds] = {}; // 0: as far as they are loaded
 	float m_zoom = 1.0f; // of the last view
 	// The place the scene is around; all instances are placed for it.
 	int64_t m_origin_x = 0;

@@ -32,6 +32,8 @@ const PIXELS: Array[int] = [0, 1024, 2048, 2048]   # of each map, per Settings.Q
 const FOOT_APART := 0.12       # metres from the line of the walk to each foot
 const FOOT_SIZE := Vector2(0.17, 0.37)          # a man's boot, with the sand it pushes aside
 const FOOT_PIXELS := Vector2i(64, 140)
+const BRUSH_EVERY := 0.7       # metres swum from one cloud of sand to the next
+const BRUSH_WITHIN := 0.5      # metres above the bottom
 const SPRINTING := 6.0         # m/s: from here on a foot kicks up what it stands on
 const TOE_OUT := 0.1           # radians each foot points outward
 const STEP_TURN := 0.6         # radians a foot can point away from the one before
@@ -78,6 +80,7 @@ var _closed := true            # feet are together (no closing step needed)
 var _unwrap := Vector2.ZERO    # world place minus the wrapped flat place, this frame
 var _slid := 0.0               # metres slid since the last bit of groove
 var _spray_in := 0.0
+var _brushed := 0.0            # metres swum along the bottom since the last cloud of sand
 
 
 func _ready() -> void:
@@ -263,7 +266,10 @@ func _footsteps(feet: Vector3, flat: Vector2, delta: float) -> void:
 	if player.is_sliding():
 		_slide_along(flat, moved, delta)
 		return
-	if not player.is_on_ground() or player.is_swimming():
+	if player.is_swimming():
+		_brush(feet, moved, delta)
+		return
+	if not player.is_on_ground():
 		return
 	var upright := physics_world.get_upright(feet)
 	var along := Vector2(moved.dot(upright.x), moved.dot(upright.z))
@@ -348,6 +354,25 @@ func _slide_along(flat: Vector2, moved: Vector3, delta: float) -> void:
 		var normal := (upright.y - upright.x * rise.x - upright.z * rise.y).normalized()
 		_kick.burst(_scene_place(flat) + normal * 0.03, normal, moved.normalized() * minf(speed, 5.0) * 0.6 + normal * 1.2, GroundKick.color_of(kind),
 			{"amount": 0.7 * _looseness(kind), "patch": Vector2(0.2, 0.1), "scatter": 0.6, "lasts": 0.7})
+
+
+## A swimmer close to the bottom stirs it up: a cloud of sand that hangs behind, sinks and is gone.
+func _brush(feet: Vector3, moved: Vector3, delta: float) -> void:
+	_brushed += moved.length()
+	if _brushed < BRUSH_EVERY or physics_world.get_height_above_ground(feet) > BRUSH_WITHIN or not _may_kick():
+		return
+	_brushed = 0.0
+	var speed := moved.length() / maxf(delta, 0.001)
+	var upright := physics_world.get_upright(feet)
+	var place := physics_world.to_world(feet)
+	var flat := Vector2(place[0], place[2]) - _unwrap
+	var rise := _slope_at(flat)
+	var normal := (upright.y - upright.x * rise.x - upright.z * rise.y).normalized()
+	var deep := maxf(0.0, physics_world.get_water_level(feet) - place[1])
+	_kick.light *= Vector3(1.4, 1.6, 1.7) * exp(-deep * 0.02)   # less light gets down there
+	_kick.burst(_scene_place(flat) + normal * 0.03, normal, -moved.normalized() * minf(speed, 4.0) * 0.55 + normal * 1.7,
+		GroundKick.color_of(_kind_at(flat).lerp(Color(0.0, 1.0, 0.0), 0.6)),
+		{"width": 0.085, "lasts": 1.6, "weight": 0.9, "drag": 2.0, "scatter": 1.0, "patch": Vector2(0.35, 0.3)})
 
 
 ## A foot that pushes off in a sprint scuffs the ground: grains fly backward from its heel.

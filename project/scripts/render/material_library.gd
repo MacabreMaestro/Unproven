@@ -24,6 +24,9 @@ const TREE_SHADER := preload("res://assets/shaders/tree.gdshader")
 const TREE_FAR_SHADER := preload("res://assets/shaders/tree_far.gdshader")
 const TREES: Array[StringName] = [&"tree_wood", &"tree_leaves", &"bush_wood", &"bush_leaves", &"tree_far"]
 const PUSHED: Array[StringName] = [&"bush_wood", &"bush_leaves"]   # trees stand, bushes give way
+const WEEDS: Array[StringName] = [&"seagrass", &"weed"]   # under water
+
+const WEED_REACH := 110.0   # metres: water hides them further away
 
 static var _cache := {}
 
@@ -63,23 +66,9 @@ static func trees() -> Array[ShaderMaterial]:
 ## Everything that is pushed aside by what moves through it.
 static func pushed() -> Array[ShaderMaterial]:
 	var out := plants()
-	for kind in PUSHED:
+	for kind in PUSHED + WEEDS:
 		out.append(get_material(kind) as ShaderMaterial)
 	return out
-
-
-## The four pictures of leaves (UnpWorldSurface.make_leaf_picture) side by side.
-static func leaf_pictures() -> Texture2D:
-	if not _cache.has(&"leaf_pictures"):
-		const SIDE := 512
-		var all := Image.create_empty(SIDE * 4, SIDE, false, Image.FORMAT_LA8)
-		for i in 4:
-			var one := UnpWorldSurface.make_leaf_picture(i, SIDE)
-			one.clear_mipmaps()
-			all.blit_rect(one, Rect2i(0, 0, SIDE, SIDE), Vector2i(i * SIDE, 0))
-		all.generate_mipmaps()
-		_cache[&"leaf_pictures"] = ImageTexture.create_from_image(all)
-	return _cache[&"leaf_pictures"]
 
 
 ## The waves as the physics has them, for everything that draws them.
@@ -185,11 +174,20 @@ static func _create(material_name: StringName) -> Material:
 					m.set_shader_parameter(&"color_top", Color(0.46, 0.45, 0.43))
 					m.set_shader_parameter(&"stone", true)
 			return m
+		&"seagrass", &"weed":
+			var m := ShaderMaterial.new()
+			m.shader = preload("res://assets/shaders/seaweed.gdshader")
+			m.set_shader_parameter(&"noise", noise_texture(0.012))
+			m.set_shader_parameter(&"fade_distance", WEED_REACH)
+			if material_name == &"weed":
+				m.set_shader_parameter(&"color_bottom", Color(0.1, 0.13, 0.05))
+				m.set_shader_parameter(&"color_top", Color(0.34, 0.36, 0.12))
+				m.set_shader_parameter(&"limp", 0.6)
+			return m
 		&"tree_wood", &"tree_leaves", &"bush_wood", &"bush_leaves":
 			var m := ShaderMaterial.new()
 			m.shader = TREE_SHADER
 			m.set_shader_parameter(&"noise", noise_texture(0.012))
-			m.set_shader_parameter(&"leaf_pictures", leaf_pictures())
 			m.set_shader_parameter(&"leafy", material_name in [&"tree_leaves", &"bush_leaves"])
 			m.set_shader_parameter(&"sway", 0.3 if material_name in PUSHED else 0.07)
 			return m

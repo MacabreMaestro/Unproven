@@ -56,6 +56,7 @@ void UnpTerrainView::_bind_methods() {
 			&UnpTerrainView::update_view);
 	ClassDB::bind_method(D_METHOD("set_scatter_mesh", "kind", "mesh", "far_mesh"), &UnpTerrainView::set_scatter_mesh);
 	ClassDB::bind_method(D_METHOD("set_scatter_shadow", "kind", "material", "distance"), &UnpTerrainView::set_scatter_shadow);
+	ClassDB::bind_method(D_METHOD("set_scatter_reach", "kind", "distance"), &UnpTerrainView::set_scatter_reach);
 	ClassDB::bind_method(D_METHOD("get_missing_scatter_count"), &UnpTerrainView::get_missing_scatter_count);
 	ClassDB::bind_method(D_METHOD("set_sea", "cells", "near_material", "far_material"), &UnpTerrainView::set_sea);
 	ClassDB::bind_method(D_METHOD("hide_all"), &UnpTerrainView::hide_all);
@@ -76,6 +77,8 @@ void UnpTerrainView::_bind_methods() {
 	BIND_ENUM_CONSTANT(SCATTER_FLAT_STONE);
 	BIND_ENUM_CONSTANT(SCATTER_TALL_STONE);
 	BIND_ENUM_CONSTANT(SCATTER_POINTED_STONE);
+	BIND_ENUM_CONSTANT(SCATTER_SEAGRASS);
+	BIND_ENUM_CONSTANT(SCATTER_WEED);
 }
 
 UnpTerrainView::~UnpTerrainView() { clear(); }
@@ -402,6 +405,11 @@ void UnpTerrainView::set_scatter_shadow(int kind, const Ref<Material> &material,
 	m_shadow_distance[kind] = distance;
 }
 
+void UnpTerrainView::set_scatter_reach(int kind, float distance) {
+	ERR_FAIL_INDEX(kind, unp::worldgen::kScatterKinds);
+	m_scatter_reach[kind] = distance;
+}
+
 void UnpTerrainView::update_shadows(Cell &cell, double distance, bool behind) {
 	RenderingServer *rs = RenderingServer::get_singleton();
 	for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
@@ -470,7 +478,8 @@ void UnpTerrainView::update_scatter(const unp::worldgen::TerrainView &view, floa
 				if (change && m_scatter_far_mesh[kind].is_valid()) {
 					multimesh->set_mesh(simple ? m_scatter_far_mesh[kind] : m_scatter_mesh[kind]);
 				}
-				const int visible = int(std::ceil(multimesh->get_instance_count() * share));
+				const bool hidden = m_scatter_reach[kind] > 0.0f && away - kHalfCell > m_scatter_reach[kind];
+				const int visible = hidden ? 0 : int(std::ceil(multimesh->get_instance_count() * share));
 				if (multimesh->get_visible_instance_count() != visible) {
 					multimesh->set_visible_instance_count(visible);
 				}
@@ -489,7 +498,7 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data) {
 	Cell cell;
 	for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
 		const std::vector<unp::worldgen::ScatterItem> &items = data.items[kind];
-		if (kind >= int(unp::worldgen::ScatterKind::RoundStone)) {
+		if (unp::worldgen::is_stone(unp::worldgen::ScatterKind(kind))) {
 			for (const unp::worldgen::ScatterItem &item : items) {
 				cell.stones.push_back(Vector3(item.x, item.z, item.scale * 0.85f));   // about the stone's base
 			}

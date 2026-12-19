@@ -1,5 +1,5 @@
 #pragma once
-// Small things on the ground: grass, stones, shrubs. Like the ground they follow from the seed
+// Small things on the ground: grass, stones, shrubs, plants under water. Like the ground they follow from the seed
 // and the place alone, so every player sees the same ones and nothing needs to be saved or sent.
 // They come in square cells that are loaded within the second, shorter view distance.
 
@@ -14,8 +14,10 @@
 
 namespace unp::worldgen {
 
-// Four shapes of stone: round, flat, tall and pointed.
-enum class ScatterKind { Grass, Shrub, RoundStone, FlatStone, TallStone, PointedStone, Count };
+// Four shapes of stone: round, flat, tall and pointed. On the floor of seas and lakes: seagrass in
+// meadows, and tall weeds.
+enum class ScatterKind { Grass, Shrub, RoundStone, FlatStone, TallStone, PointedStone, Seagrass, Weed, Count };
+inline bool is_stone(ScatterKind kind) { return kind >= ScatterKind::RoundStone && kind <= ScatterKind::PointedStone; }
 constexpr int kScatterKinds = int(ScatterKind::Count);
 
 struct ScatterItem {
@@ -27,6 +29,7 @@ struct ScatterItem {
 	float chance;  // 0..1, random: for small differences in looks
 	float rock;    // 0..1, how rocky the ground is
 	float slope_x, slope_z; // rise per metre of the ground there
+	float deep = 0.0f; // metres of water over it, for plants in it
 };
 
 struct ScatterKey {

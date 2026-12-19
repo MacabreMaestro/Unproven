@@ -59,6 +59,8 @@ var _last_feet := Vector3.ZERO
 
 func _ready() -> void:
 	var mesh := CylinderMesh.new()
+	mesh.radial_segments = 8   # plain polygons, like the world
+	mesh.rings = 1
 	mesh.top_radius = RADIUS
 	mesh.bottom_radius = RADIUS
 	mesh.height = HEIGHT

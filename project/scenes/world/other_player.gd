@@ -36,6 +36,8 @@ func setup(physics_world: UnpPhysicsWorld, who: int) -> void:
 	look.albedo_color = color
 	look.roughness = 0.8
 	var body := CylinderMesh.new()
+	body.radial_segments = 8   # plain polygons, like the world
+	body.rings = 1
 	body.top_radius = Player.RADIUS
 	body.bottom_radius = Player.RADIUS
 	body.height = Player.HEIGHT

@@ -63,8 +63,6 @@ public:
 	// Textures for the clouds above it (core/worldgen/clouds.h): L8, cover as one image, billows
 	// as the layers of a 3D texture.
 	static Ref<Image> make_cloud_cover(int64_t seed, int resolution);
-	// Leaves for the models of trees (core/worldgen/forest.h: LeafPicture): LA8 with mipmaps.
-	static Ref<Image> make_leaf_picture(int which, int side);
 	static TypedArray<Image> make_cloud_billows(int64_t seed, int resolution);
 
 	const std::shared_ptr<const unp::worldgen::WorldSurface> &surface() const { return m_surface; }

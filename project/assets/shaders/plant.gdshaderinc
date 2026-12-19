@@ -30,6 +30,22 @@ float plant_size(vec2 flat_at) {
 	return 1.0 - smoothstep(0.8, 1.0, length(vec2(distance(flat_at, world_place.xz), world_place.y)) / fade_distance);
 }
 
+// How far what moves through them pushes a plant with its foot at `base` aside (xy), and down (z).
+vec3 pushed_aside(vec2 flat_at, vec3 base) {
+	vec3 push = vec3(0.0);
+	if (distance(flat_at, world_place.xz) < 80.0) {
+		for (int i = 0; i < pusher_count; i++) {
+			vec3 from = base - pushers[i].xyz;
+			float radius = pushers[i].w + 0.45;
+			float beside = length(from.xz);
+			float near = (1.0 - smoothstep(0.35 * radius, radius, beside)) * (1.0 - smoothstep(pushers[i].w, pushers[i].w + 0.8, -from.y));
+			push.xy += from.xz / max(beside, 0.05) * near * 0.85 * push_strength[i];
+			push.z = max(push.z, near * max(push_strength[i], 0.0));
+		}
+	}
+	return push;
+}
+
 // Moves a point of a plant, given from its foot at `base`. `height` 0..1, `chance` its own number.
 vec3 plant_bend(vec3 point, vec2 flat_at, vec3 base, float height, float tallness, float chance) {
 	float tall = height * height * tallness;
@@ -49,20 +65,11 @@ vec3 plant_bend(vec3 point, vec2 flat_at, vec3 base, float height, float tallnes
 	lean += vec2(sin(time * 2.1 + own), cos(time * 1.7 + own * 1.7)) * (0.025 + 0.05 * strength);
 	lean += along * sin(time * 9.0 + own * 3.0) * 0.09 * strength * strength;
 	lean *= sway;
-	float pressed = 0.0;
-	if (distance(flat_at, world_place.xz) < 80.0) {
-		for (int i = 0; i < pusher_count; i++) {
-			vec3 from = base - pushers[i].xyz;
-			float radius = pushers[i].w + 0.45;
-			float beside = length(from.xz);
-			float near = (1.0 - smoothstep(0.35 * radius, radius, beside)) * (1.0 - smoothstep(pushers[i].w, pushers[i].w + 0.8, -from.y));
-			lean += from.xz / max(beside, 0.05) * near * 0.85 * push_strength[i];
-			pressed = max(pressed, near * max(push_strength[i], 0.0));
-		}
-	}
+	vec3 push = pushed_aside(flat_at, base);
+	lean += push.xy;
 	// Bend over without getting longer.
 	float bent = min(length(lean), MOST_BENT);
 	point.xz += lean / max(length(lean), 0.001) * sin(bent) * tall;
-	point.y -= (1.0 - cos(bent) * (1.0 - 0.35 * pressed)) * tall;
+	point.y -= (1.0 - cos(bent) * (1.0 - 0.35 * push.z)) * tall;
 	return point;
 }

@@ -19,8 +19,11 @@ namespace unp::worldgen {
 // The order is that of the colours in tree_common.gdshaderinc and the models in TreeMeshes.
 enum class TreeKind : std::uint8_t { Spruce, Pine, Oak, Birch, Maple, Gnarly, Cactus, Bush, DryBush, Palm, Count };
 constexpr int kTreeKinds = int(TreeKind::Count);
-constexpr int kTreeVariants = 2;   // models of each kind
-constexpr int kTreeModels = kTreeKinds * kTreeVariants;
+// How many models there are of each kind, and which is its first (tree_common.gdshaderinc has the
+// same list the other way round).
+constexpr int kTreeVariants[kTreeKinds] = { 3, 3, 4, 3, 4, 4, 8, 3, 2, 2 };
+constexpr int kFirstTreeModel[kTreeKinds] = { 0, 3, 6, 10, 13, 17, 21, 29, 32, 34 };
+constexpr int kTreeModels = 36;
 
 inline bool is_bush(TreeKind kind) { return kind == TreeKind::Bush || kind == TreeKind::DryBush; }
 
@@ -33,15 +36,15 @@ struct TreeItem {
 	float chance;      // 0..1, random: small differences in colour and season
 	TreeKind kind;
 	std::uint8_t variant;
-	int model() const { return int(kind) * kTreeVariants + variant; }
+	int model() const { return kFirstTreeModel[int(kind)] + variant; }
 };
 
 // Radius of its trunk near the ground, metres. 0 for bushes: they bend aside, nothing hits them.
 float trunk_radius(const TreeItem &tree);
 
 // How much of the ground trees cover there, 0..1. `slope`: rise per metre (0 if not known).
-// Forests lie mostly in and around mountains, with clumps and stragglers everywhere; none on ice,
-// beaches, steep ground or high up.
+// Forests lie mostly in and around mountains and thin out slowly into open land, with stragglers
+// everywhere; none on ice, beaches, steep ground or high up. Deserts have next to nothing.
 float forest_cover(const WorldSurface &surface, double x, double z, const SurfacePoint &ground, float slope);
 
 constexpr int kTreeBlock = 32; // metres
@@ -76,9 +79,5 @@ private:
 	double m_x = 0.0, m_z = 0.0, m_reach = -1.0;
 	BuildQueue<ScatterKey, ScatterKeyHash, ForestCell> m_queue; // last: its threads use the rest
 };
-
-// Pictures of leaves for the models: `side` x `side` pixels of brightness and opacity (0..255).
-enum class LeafPicture { Broad, Small, Needles, Frond, Count };
-std::vector<std::uint8_t> leaf_picture(LeafPicture which, int side);
 
 } // namespace unp::worldgen

@@ -13,6 +13,9 @@ extends Node3D
 ## draws the same particles further along the view (streak.gdshader), so a magnified view is just
 ## as full and as calm as the normal one.
 ##
+## Under water the same boxes hold dark specks that hang there and drift with slow currents, so
+## swimming feels like moving.
+##
 ## Quality: the number of particles (QUALITY_SHARE), and no spray or dust on the lowest setting.
 
 const RAIN_SPEED := 9.0             # m/s, falling
@@ -20,13 +23,18 @@ const RAIN_COLOR := Color(0.7, 0.76, 0.84, 0.3)
 const SAND_COLOR := Color(0.8, 0.68, 0.5, 0.75)
 const SNOW_COLOR := Color(0.95, 0.97, 1.0, 0.75)
 const DUST_COLOR := Color(0.62, 0.58, 0.5, 0.3)
-## name: amount, half size of the box, streak length, width, colour's alpha share, near fade, dots,
-## metres after which a particle seems twice as far away (0: never)
+enum Grain { STREAK, ON_GROUND, FLOATING }
+const SPECK_COLOR := Color(0.035, 0.05, 0.045, 0.75)
+const SPECK_DRIFT := Vector3(0.12, -0.015, 0.07)   # m/s
+## name: amount, half size of the box, streak length, width, colour's alpha share, near fade, what
+## they are, metres after which a particle seems twice as far away (0: never)
 const LAYERS := {
-	"rain": [6000, Vector3(20, 14, 20), 0.55, 0.012, 1.0, 0.6, false, 0.0],
-	"rain_fine": [12000, Vector3(14, 10, 14), 0.22, 0.004, 0.6, 0.3, false, 7.0],
-	"dust": [3000, Vector3(26, 4, 26), 0.3, 0.06, 1.0, 0.6, true, 0.0],
-	"dust_fine": [5000, Vector3(16, 4, 16), 0.1, 0.022, 0.8, 0.3, true, 7.0],
+	"rain": [6000, Vector3(20, 14, 20), 0.55, 0.012, 1.0, 0.6, Grain.STREAK, 0.0],
+	"rain_fine": [12000, Vector3(14, 10, 14), 0.22, 0.004, 0.6, 0.3, Grain.STREAK, 7.0],
+	"dust": [3000, Vector3(26, 4, 26), 0.3, 0.06, 1.0, 0.6, Grain.ON_GROUND, 0.0],
+	"dust_fine": [5000, Vector3(16, 4, 16), 0.1, 0.022, 0.8, 0.3, Grain.ON_GROUND, 7.0],
+	"specks": [3200, Vector3(11, 8, 11), 0.02, 0.03, 1.0, 0.25, Grain.FLOATING, 0.0],
+	"specks_fine": [6000, Vector3(8, 6, 8), 0.01, 0.015, 0.75, 0.12, Grain.FLOATING, 5.0],
 }
 const QUALITY_SHARE: Array[float] = [0.3, 0.55, 0.8, 1.0]   # of the particles, per Settings.QUALITY_TIERS
 const GROUND_SAMPLES := 32          # the ground picture for dust: samples across
@@ -95,8 +103,8 @@ func _build_layers() -> void:
 		draw.shader = preload("res://assets/shaders/streak.gdshader")
 		draw.set_shader_parameter(&"width", spec[3])
 		draw.set_shader_parameter(&"near_fade", spec[5])
-		draw.set_shader_parameter(&"round_", 1.0 if spec[6] else 0.0)
-		draw.set_shader_parameter(&"hugs_ground", 1.0 if spec[6] else 0.0)
+		draw.set_shader_parameter(&"round_", 0.0 if spec[6] == Grain.STREAK else 1.0)
+		draw.set_shader_parameter(&"hugs_ground", 1.0 if spec[6] == Grain.ON_GROUND else 0.0)
 		var quad := QuadMesh.new()
 		quad.size = Vector2.ONE
 		quad.material = draw
@@ -196,6 +204,11 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 		_update_ground_map(camera.global_position, upright, zoom)
 	for layer: String in ["dust", "dust_fine"]:
 		_drive(layer, camera, upright, blow, dust, color, sky, zoom, 0.9 + speed * 0.06, lerpf(0.08, 0.6, smoothstep(10.0, 28.0, speed)))
+	# What floats in the water, up to its surface.
+	var specks := 0.0 if shown or not _effects else lerpf(0.5, 1.0, _quality_scale)
+	for layer: String in ["specks", "specks_fine"]:
+		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"ceiling_", view.under_by - 0.05)
+		_drive(layer, camera, upright, upright * SPECK_DRIFT, specks, SPECK_COLOR, sky, zoom, 0.1, 0.0)
 	_collider.visible = rain > 0.01 or dust > 0.01   # it costs a pass of its own
 
 	_spray.emitting = look.sea() > 0.35 and view.altitude < SPRAY_REACH and not view.underwater and not _lowest and _effects

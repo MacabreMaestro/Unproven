@@ -1,10 +1,12 @@
 // Colours and seasons of trees and bushes, shared by their models up close (tree.gdshader) and the
 // pictures of them further away (tree_far.gdshader), so one fades into the other unseen.
-// INSTANCE_CUSTOM: snow 0..1, model (kind * 2 + variant), chance 0..1, desert 0..1.
+// INSTANCE_CUSTOM: snow 0..1, model, chance 0..1, desert 0..1.
 
-const int TREE_KINDS = 10;   // src/core/worldgen/forest.h: TreeKind
+// src/core/worldgen/forest.h: how many models there are, and which kind each is (kTreeVariants).
+const int TREE_MODELS = 36;
+const int KIND_OF[36] = int[](0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 8, 8, 9, 9);
 //                                  spruce                     pine                       oak                        birch                      maple                      gnarly                     cactus                     bush                       dry bush                   palm
-const vec3 BARK[10] = vec3[](vec3(0.085, 0.06, 0.045), vec3(0.16, 0.085, 0.05), vec3(0.085, 0.07, 0.055), vec3(0.5, 0.48, 0.43), vec3(0.11, 0.095, 0.08), vec3(0.13, 0.105, 0.08), vec3(0.075, 0.15, 0.055), vec3(0.1, 0.075, 0.05), vec3(0.2, 0.155, 0.11), vec3(0.17, 0.125, 0.08));
+const vec3 BARK[10] = vec3[](vec3(0.085, 0.06, 0.045), vec3(0.16, 0.085, 0.05), vec3(0.085, 0.07, 0.055), vec3(0.5, 0.48, 0.43), vec3(0.11, 0.095, 0.08), vec3(0.13, 0.105, 0.08), vec3(0.13, 0.25, 0.1), vec3(0.1, 0.075, 0.05), vec3(0.2, 0.155, 0.11), vec3(0.17, 0.125, 0.08));
 const vec3 LEAVES[10] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.075, 0.145, 0.055), vec3(0.1, 0.18, 0.035), vec3(0.16, 0.24, 0.05), vec3(0.1, 0.2, 0.04), vec3(0.14, 0.165, 0.075), vec3(0.075, 0.15, 0.055), vec3(0.1, 0.185, 0.045), vec3(0.1, 0.1, 0.05), vec3(0.11, 0.2, 0.05));
 const vec3 AUTUMN[10] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.075, 0.145, 0.055), vec3(0.3, 0.12, 0.025), vec3(0.55, 0.36, 0.03), vec3(0.5, 0.07, 0.015), vec3(0.11, 0.13, 0.06), vec3(0.075, 0.15, 0.055), vec3(0.33, 0.06, 0.03), vec3(0.1, 0.1, 0.05), vec3(0.11, 0.2, 0.05));
 const vec3 AUTUMN_TOO[10] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.075, 0.145, 0.055), vec3(0.38, 0.2, 0.03), vec3(0.6, 0.44, 0.06), vec3(0.62, 0.24, 0.02), vec3(0.11, 0.13, 0.06), vec3(0.075, 0.15, 0.055), vec3(0.42, 0.18, 0.03), vec3(0.1, 0.1, 0.05), vec3(0.11, 0.2, 0.05));
@@ -16,7 +18,7 @@ uniform vec4 season = vec4(0.0);
 uniform vec4 reach = vec4(80.0, 100.0, 2700.0, 3000.0);
 
 int tree_kind(float model) {
-	return clamp(int(model + 0.5) / 2, 0, TREE_KINDS - 1);
+	return KIND_OF[clamp(int(model + 0.5), 0, TREE_MODELS - 1)];
 }
 
 // Each tree turns and sheds in its own time.

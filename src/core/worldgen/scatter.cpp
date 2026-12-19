@@ -22,6 +22,9 @@ struct Spread {
 constexpr Spread kGrass{ 1240, 0.16f, 24.0, 0.06f };
 constexpr Spread kShrub{ 380, 0.12f, 30.0, 0.14f };
 constexpr Spread kStone{ 60, 0.17f, 12.0, 0.45f };
+constexpr Spread kSeagrass{ 900, 0.03f, 26.0, 0.02f };
+constexpr Spread kWeed{ 150, 0.05f, 17.0, 0.2f };
+constexpr float kDeepestPlant = 40.0f; // metres of water that still let enough light through
 } // namespace
 
 ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
@@ -29,8 +32,8 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 	constexpr int kCount = kSide + 1;
 	ScatterCell cell;
 	cell.key = key;
-	if (surface.highest(double(key.x) * kSide, double(key.z) * kSide, kSide) < 0.5f) {
-		return cell; // open sea
+	if (surface.highest(double(key.x) * kSide, double(key.z) * kSide, kSide) < -kDeepestPlant) {
+		return cell; // deep sea
 	}
 	// Past the edge of the map it is the same cell as on it, perhaps turned half way round.
 	const std::int64_t cells = std::int64_t(surface.size()) / kSide; // even, see net_side()
@@ -41,6 +44,12 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 	const std::int64_t z0 = (kz - cells / 2) * kSide;
 	std::vector<SurfacePoint> ground(std::size_t(kCount) * kCount);
 	surface.lattice(x0, z0, 1, kCount, kCount, ground.data());
+	bool dry = false;   // somewhere in the cell
+	bool flooded = false;
+	for (const SurfacePoint &p : ground) {
+		dry = dry || (p.height > 0.3f && p.water < p.height);
+		flooded = flooded || p.height < -1.0f || p.water > p.height + 0.8f;
+	}
 
 	const auto seed = std::uint32_t(surface.scatter_seed());
 	Rng rng((std::uint64_t(std::uint32_t(kx)) << 32 | std::uint32_t(kz)) ^ surface.scatter_seed());
@@ -77,10 +86,10 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 			float density = 0.0f;
 			switch (which) {
 				case 0: // off the beach, not on steep ground, sparse in deserts and more so in the cold
-					density = std::max(green, (0.025f * a.desert + 0.0125f * a.arctic) * (1.0f - a.rock)) * smoothstep(3.0f, 5.0f, item.y) * (1.0f - smoothstep(0.5f, 0.9f, slope));
+					density = std::max(green, (0.006f * a.desert + 0.0125f * a.arctic) * (1.0f - a.rock)) * smoothstep(3.0f, 5.0f, item.y) * (1.0f - smoothstep(0.5f, 0.9f, slope));
 					break;
 				case 1:
-					density = (green + (0.11f * a.desert + 0.055f * a.arctic) * (1.0f - a.rock)) * smoothstep(3.0f, 4.5f, item.y) * (1.0f - smoothstep(0.3f, 0.6f, slope));
+					density = (green + (0.027f * a.desert + 0.055f * a.arctic) * (1.0f - a.rock)) * smoothstep(3.0f, 4.5f, item.y) * (1.0f - smoothstep(0.3f, 0.6f, slope));
 					break;
 				default:
 					density = (0.6f + 0.7f * a.arctic + 1.5f * a.rock - 0.1f * a.desert) * (1.0f - smoothstep(1.0f, 1.6f, slope)); // they would roll off
@@ -88,7 +97,16 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 			}
 			density *= which < 2 ? 1.0f - smoothstep(0.1f, 0.6f, a.wet) : 1.0f;
 			density *= 1.0f - a.frozen;
-			if (density <= 0.0f || item.y < 0.3f || a.water > item.y - 0.1f || keep >= density) {
+			const bool under = which >= int(ScatterKind::Seagrass);
+			if (under) {
+				// Under water: meadows on sand where light gets down to, weeds rather among rocks.
+				const float deep = std::max(a.water, 0.0f) - item.y;
+				const bool grass = which == int(ScatterKind::Seagrass);
+				density = (1.0f - smoothstep(0.45f, 0.9f, slope)) * (1.0f - smoothstep(0.3f, 0.7f, a.arctic)) * (1.0f - a.frozen);
+				density *= grass ? smoothstep(1.0f, 2.2f, deep) * (1.0f - smoothstep(14.0f, 30.0f, deep)) * (1.0f - a.rock) : smoothstep(2.5f, 5.0f, deep) * (1.0f - smoothstep(20.0f, kDeepestPlant, deep)) * (0.45f + 0.55f * a.rock);
+				item.deep = deep;
+			}
+			if (density <= 0.0f || (!under && (item.y < 0.3f || a.water > item.y - 0.1f)) || keep >= density) {
 				continue;
 			}
 			// Whole stretches have more or less of everything; inside them lie the patches.
@@ -102,6 +120,14 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 				case 0:
 					item.scale = (0.55f + 0.6f * item.scale) * (0.85f + 0.3f * patch);
 					item.stretch = 0.75f + 0.5f * item.stretch;
+					break;
+				case int(ScatterKind::Seagrass):
+					item.scale = (0.5f + 0.6f * item.scale) * (0.8f + 0.4f * patch);
+					item.stretch = 0.8f + 0.5f * item.stretch;
+					break;
+				case int(ScatterKind::Weed): // as tall as the water lets it
+					item.scale = 0.6f + 0.6f * item.scale;
+					item.stretch = std::min(1.2f + 3.6f * item.stretch, 0.7f * item.deep) / item.scale;
 					break;
 				case 1:
 					item.scale = 0.45f + 0.85f * item.scale * item.scale;
@@ -124,9 +150,16 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 		}
 	};
 	// Places are tried in random order, so drawing only the first part thins a cell out evenly.
-	spread(int(ScatterKind::Grass), kGrass);
-	spread(int(ScatterKind::Shrub), kShrub);
-	spread(int(ScatterKind::RoundStone), kStone);
+	if (dry) {
+		spread(int(ScatterKind::Grass), kGrass);
+		spread(int(ScatterKind::Shrub), kShrub);
+		spread(int(ScatterKind::RoundStone), kStone);
+	}
+	if (flooded) {
+		rng = Rng((std::uint64_t(std::uint32_t(kx)) << 32 | std::uint32_t(kz)) ^ surface.scatter_seed() ^ 0x5EA6A55ull);
+		spread(int(ScatterKind::Seagrass), kSeagrass);
+		spread(int(ScatterKind::Weed), kWeed);
+	}
 	return cell;
 }
 

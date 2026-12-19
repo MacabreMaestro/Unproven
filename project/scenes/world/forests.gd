@@ -73,7 +73,7 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 		return
 	var models: Array[Mesh] = []
 	for kind: int in TreeMeshes.Kind.values():
-		for variant in TreeMeshes.VARIANTS:
+		for variant in TreeMeshes.VARIANTS[kind]:
 			models.append(TreeMeshes.create(kind, variant))
 			_forest.set_model(models.size() - 1, models[-1])
 	var quad := QuadMesh.new()
@@ -141,10 +141,11 @@ func _season_at(position: Vector3) -> Vector4:
 ## Draws every model once, from the side with and without its leaves and from above, into one
 ## picture (tree_far.gdshader). So from afar a tree looks like what it turns into close up.
 func _take_pictures(models: Array[Mesh]) -> void:
-	var columns := TreeMeshes.Kind.size()
-	const ROWS := 6
+	const COLUMNS := 12   # tree_far.gdshader: TILES
+	const ROWS_EACH := 3
+	const ROWS := ROWS_EACH * 3
 	var stage := SubViewport.new()
-	stage.size = Vector2i(columns, ROWS) * PICTURE_SIZE
+	stage.size = Vector2i(COLUMNS, ROWS) * PICTURE_SIZE
 	stage.own_world_3d = true
 	stage.transparent_bg = true
 	stage.msaa_3d = Viewport.MSAA_4X
@@ -160,11 +161,10 @@ func _take_pictures(models: Array[Mesh]) -> void:
 	wood.shader = preload("res://assets/shaders/tree_bake.gdshader")
 	var leaves := wood.duplicate() as ShaderMaterial
 	leaves.set_shader_parameter(&"leafy", true)
-	leaves.set_shader_parameter(&"leaf_pictures", MaterialLibrary.leaf_pictures())
 	for model in models.size():
-		var column := model / TreeMeshes.VARIANTS
+		var column := model % COLUMNS
 		for look in 3:   # side, bare, from above
-			var row := look * 2 + model % TreeMeshes.VARIANTS
+			var row := look * ROWS_EACH + model / COLUMNS
 			var mesh := models[model]
 			if look == 1:   # only its wood
 				var bare := ArrayMesh.new()
@@ -175,7 +175,7 @@ func _take_pictures(models: Array[Mesh]) -> void:
 			item.set_surface_override_material(0, wood)
 			if mesh.get_surface_count() > 1:
 				item.set_surface_override_material(1, leaves)
-			var middle := Vector3((column + 0.5 - columns * 0.5) * TILE, (ROWS * 0.5 - row - 0.5) * TILE, 0.0)
+			var middle := Vector3((column + 0.5 - COLUMNS * 0.5) * TILE, (ROWS * 0.5 - row - 0.5) * TILE, 0.0)
 			if look == 2:
 				item.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), middle)   # its top toward the camera
 			else:

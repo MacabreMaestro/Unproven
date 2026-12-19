@@ -3,8 +3,8 @@ render_mode cull_disabled, skip_vertex_transform;
 // Trees too far away for their models: one flat picture each, of the same model (tree_bake.gdshader,
 // Forests), turned to the camera. Seen from high above it lies flat and shows the crown from above.
 // They also throw the shadows, for the models close up too: turned to the sun.
-// Pictures: a column for each kind; rows: two variants from the side, two without leaves, two from
-// above. Red = light, green = leaves (else wood), blue = how much it faces up.
+// Pictures: one for each model, in rows of twelve; first all from the side, then without leaves, then
+// from above. Red = light, green = leaves (else wood), blue = how much it faces up.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/tree_common.gdshaderinc"
@@ -14,7 +14,8 @@ uniform sampler2D pictures : source_color, filter_linear_mipmap, repeat_disable;
 // rolled (radians), how strongly it blows 0..1.
 uniform vec4 wave = vec4(1.0, 0.0, 0.0, 0.2);
 
-const vec2 TILES = vec2(10.0, 6.0);
+const vec2 TILES = vec2(12.0, 9.0);
+const float ROWS_EACH = 3.0;     // rows of one look
 const float TILE_SIZE = 1.2;     // of the model's height, a picture's side (Forests)
 const float WAVE_LENGTH = 38.0;  // metres, as in plant.gdshaderinc
 
@@ -32,7 +33,7 @@ void vertex() {
 	vec3 base = bend(flat_at, MODEL_MATRIX[3].y - 0.12);
 	traits = INSTANCE_CUSTOM;
 	kind = tree_kind(traits.y);
-	float variant = mod(floor(traits.y + 0.5), 2.0);
+	float model = floor(traits.y + 0.5);
 	float tall = length(MODEL_MATRIX[1].xyz);
 	float wide = length(vec2(MODEL_MATRIX[0].x, MODEL_MATRIX[0].z));
 	float away = length(vec2(distance(flat_at, world_place.xz), world_place.y));
@@ -62,7 +63,7 @@ void vertex() {
 		float gust = 0.5 + 0.5 * sin(dot(flat_at - world_place.xz, wave.xy) * 6.2831853 / WAVE_LENGTH - wave.z);
 		point += vec3(wave.x, 0.0, wave.y) * gust * wave.w * 0.035 * tall * (VERTEX.y + 0.5) * (VERTEX.y + 0.5);
 	}
-	tile = vec2(float(kind), from_above > 0.5 ? 4.0 + variant : variant);
+	tile = vec2(mod(model, TILES.x), floor(model / TILES.x) + (from_above > 0.5 ? ROWS_EACH * 2.0 : 0.0));
 	facing = normalize(mix(level, up, 0.45));
 	world_pos = base + point * size;
 	VERTEX = (VIEW_MATRIX * vec4(world_pos, 1.0)).xyz;
@@ -89,7 +90,7 @@ void fragment() {
 		vec2 clump = floor(uv * 22.0);
 		float gone = fract(sin(dot(clump, vec2(12.9898, 78.233)) + traits.z * 40.0) * 43758.5453);
 		if (gone > left) {
-			found = from_above > 0.5 ? vec4(0.5, 0.0, 0.5, found.a * 0.45) : picture(uv, 2.0, along_x, along_y);
+			found = from_above > 0.5 ? vec4(0.5, 0.0, 0.5, found.a * 0.45) : picture(uv, ROWS_EACH, along_x, along_y);
 		}
 	}
 	// Small pictures lose their edges: make up for it, or woods would thin out with distance.

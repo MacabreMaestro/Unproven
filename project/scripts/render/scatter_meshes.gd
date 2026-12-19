@@ -37,18 +37,85 @@ static func _blades(count: int, spread: float, width: float, height: float, lean
 	return tool.commit()
 
 
+## A tuft of long ribbons, each in a few straight pieces so a swell can run up them.
+static func seagrass(simple := false) -> Mesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var count := 4 if simple else 7
+	var pieces := 2 if simple else 4
+	for i in count:
+		var angle := TAU * (i + rng.randf() * 0.6) / count
+		var out := Vector3(cos(angle), 0.0, sin(angle))
+		var root := out * rng.randf_range(0.04, 0.3)
+		var side := out.cross(Vector3.UP).rotated(Vector3.UP, rng.randf_range(-1.0, 1.0))
+		var tall := rng.randf_range(0.6, 1.0)
+		var width := 0.075 if simple else 0.042
+		_ribbon(tool, root, root + out * rng.randf_range(0.05, 0.25) + Vector3.UP * tall, side * width, pieces)
+	tool.set_material(MaterialLibrary.get_material(&"seagrass"))
+	return tool.commit()
+
+
+## Tall weeds: a few thin stems with pointed leaves on both sides all the way up.
+static func weed(simple := false) -> Mesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 2 if simple else 4:
+		var angle := TAU * (i + rng.randf() * 0.5) / 4.0
+		var out := Vector3(cos(angle), 0.0, sin(angle))
+		var root := out * rng.randf_range(0.05, 0.3)
+		var tall := 1.0 if i == 0 else rng.randf_range(0.5, 0.9)
+		var tip := root + out * 0.1 + Vector3.UP * tall
+		_ribbon(tool, root, tip, out.cross(Vector3.UP) * 0.02, 2 if simple else 5)
+		var leaves := 6 if simple else 13
+		for k in leaves:
+			var t := (k + 0.8) / (leaves + 0.5)
+			var from := root.lerp(tip, t)
+			var way := Vector3.RIGHT.rotated(Vector3.UP, k * 2.4 + i)
+			var length := (0.52 if simple else 0.42) * (1.15 - 0.7 * t)
+			var middle := from + way * length * 0.45 + Vector3.UP * 0.02
+			var across := way.cross(Vector3.UP) * length * (0.26 if simple else 0.17)
+			_triangle(tool, from, middle + across, middle - across)
+			_triangle(tool, middle - across, middle + across, from + way * length + Vector3.UP * 0.05)
+	tool.set_material(MaterialLibrary.get_material(&"weed"))
+	return tool.commit()
+
+
+static func _ribbon(tool: SurfaceTool, root: Vector3, tip: Vector3, side: Vector3, pieces: int) -> void:
+	for k in pieces:
+		var low := root.lerp(tip, float(k) / pieces)
+		var high := root.lerp(tip, float(k + 1) / pieces)
+		var a := side * (1.0 - 0.5 * k / pieces)
+		var b := side * (1.0 - 0.5 * (k + 1) / pieces)
+		if k == pieces - 1:
+			_triangle(tool, low - a, low + a, high)
+		else:
+			_triangle(tool, low - a, low + a, high + b)
+			_triangle(tool, low - a, high + b, high - b)
+
+
+static func _triangle(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	tool.set_normal((b - a).cross(c - a).normalized())
+	for p: Vector3 in [a, b, c]:
+		tool.set_uv(Vector2(0.0, clampf(p.y, 0.0, 1.0)))
+		tool.add_vertex(p)
+
+
 enum Stone { ROUND, FLAT, TALL, POINTED }
 
 
-## A lump with flat facets, sunk a little into the ground. Most stones are worn smooth: many small
-## facets around an even shape. Pointed ones are broken rock: few facets, sharp edges.
+## A lump with flat facets, sunk a little into the ground. Most are worn: broad facets around an
+## even shape. Pointed ones are broken rock: fewer facets, sharp edges.
 static func stone(kind: Stone, simple := false) -> Mesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = [3, 14, 25, 36][kind]
 	var sharp := kind == Stone.POINTED
 	var size: Vector3 = [Vector3(0.95, 0.72, 0.85), Vector3(1.15, 0.4, 0.95), Vector3(0.7, 1.05, 0.62), Vector3(0.8, 1.2, 0.7)][kind]
-	var sides := 4 if simple else (6 if sharp else 9)
-	var levels: Array = [-0.3, 0.45] if simple else ([-0.35, 0.15, 0.6] if sharp else [-0.4, 0.0, 0.42, 0.78])
+	var sides := 4 if simple else (5 if sharp else 6)
+	var levels: Array = [-0.3, 0.45] if simple else ([-0.35, 0.15, 0.6] if sharp else [-0.4, 0.12, 0.66])
 	var outline := PackedFloat32Array()   # broad dents and bulges from top to bottom, so it isn't an egg
 	for i in sides:
 		outline.append(rng.randf_range(0.72, 1.12) if sharp else rng.randf_range(0.86, 1.08))

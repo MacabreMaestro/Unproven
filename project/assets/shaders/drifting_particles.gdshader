@@ -1,5 +1,6 @@
 shader_type particles;
-// Things carried by the weather around the camera: rain, blowing dust and snow (WeatherEffects).
+// Things carried around the camera: rain, blowing dust and snow, and what floats in the water
+// (WeatherEffects).
 // They fill a box around the camera and move with the world, not with the camera. A particle
 // that leaves the box comes back in on the other side, so walking or flying through them looks
 // like moving through weather that goes on everywhere, and there are always the same number.
@@ -22,6 +23,7 @@ uniform float swirl = 0.0;             // m/s of wandering, for dust and snow
 uniform float rise = 0.0;              // dust and snow: share of the box's height they reach, 0..1
 uniform float far_after = 0.0;         // metres; > 0: smaller and slower with distance (see above)
 uniform float frozen = 0.0;            // 1: everything hangs in the air
+uniform float ceiling_ = 1e9;           // none higher than this over the camera: the water's surface
 uniform float length_ = 0.5;           // metres the streak of a particle is long at most
 
 float random(uint seed) {
@@ -109,5 +111,5 @@ void process() {
 	// Fade at the edges of a ball inside the box, so nothing pops in or out; dust only at the
 	// sides, as it keeps to the ground.
 	float edge = rise > 0.0 ? length(local.xz / half_size.xz) : length(local / half_size);
-	COLOR.a = 1.0 - smoothstep(0.7, 0.98, edge);
+	COLOR.a = (1.0 - smoothstep(0.7, 0.98, edge)) * step(local.y, ceiling_);
 }

@@ -29,7 +29,6 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_volcanoes"), &UnpWorldSurface::get_volcanoes);
 	ClassDB::bind_method(D_METHOD("get_trees", "x", "z", "radius"), &UnpWorldSurface::get_trees);
 	ClassDB::bind_method(D_METHOD("get_forest_cover", "x", "z"), &UnpWorldSurface::get_forest_cover);
-	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_leaf_picture", "which", "side"), &UnpWorldSurface::make_leaf_picture);
 	ClassDB::bind_method(D_METHOD("make_depths", "x", "z", "step", "resolution"), &UnpWorldSurface::make_depths);
 	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_cover", "seed", "resolution"), &UnpWorldSurface::make_cloud_cover);
 	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_billows", "seed", "resolution"), &UnpWorldSurface::make_cloud_billows);
@@ -228,18 +227,6 @@ PackedFloat64Array UnpWorldSurface::get_trees(double x, double z, double radius)
 double UnpWorldSurface::get_forest_cover(double x, double z) const {
 	ERR_FAIL_COND_V_MSG(!m_surface, 0.0, "UnpWorldSurface: call create() first.");
 	return double(unp::worldgen::forest_cover(*m_surface, x, z, m_surface->sample(x, z), 0.0f));
-}
-
-Ref<Image> UnpWorldSurface::make_leaf_picture(int which, int side) {
-	ERR_FAIL_INDEX_V(which, int(unp::worldgen::LeafPicture::Count), Ref<Image>());
-	ERR_FAIL_COND_V(side < 16 || side > 1024, Ref<Image>());
-	const std::vector<std::uint8_t> values = unp::worldgen::leaf_picture(unp::worldgen::LeafPicture(which), side);
-	PackedByteArray bytes;
-	bytes.resize(int64_t(values.size()));
-	std::memcpy(bytes.ptrw(), values.data(), values.size());
-	const Ref<Image> image = Image::create_from_data(side, side, false, Image::FORMAT_LA8, bytes);
-	image->generate_mipmaps();
-	return image;
 }
 
 Color UnpWorldSurface::get_materials(double x, double z) const {

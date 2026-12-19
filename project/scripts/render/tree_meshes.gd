@@ -1,15 +1,15 @@
 class_name TreeMeshes
 extends RefCounted
-## Models of trees and bushes, grown by rule: two of each kind (src/core/worldgen/forest.h:
-## TreeKind). Each is one unit tall and stands on the origin; its wood and its leaves are separate
-## surfaces. What the shader (tree.gdshader) reads: UV = place on the leaf picture, or around the
-## branch; UV2 = how far out on its branch, height; COLOR = light inside the crown, a number per
-## cluster of leaves.
+## Models of trees and bushes, grown by rule, all of them plain polygons: crowns are lumps with flat
+## faces, spruces are tiers of points, cacti have edges for ribs. Several of each kind
+## (src/core/worldgen/forest.h: kTreeVariants). Each is one unit tall and stands on the origin; its
+## wood and its leaves are separate surfaces. What the shader (tree.gdshader) reads: UV = place
+## around the branch; UV2 = how far out on its branch, height; COLOR = light inside the crown, a
+## number for each lump of leaves, a number for each face.
 
 enum Kind { SPRUCE, PINE, OAK, BIRCH, MAPLE, GNARLY, CACTUS, BUSH, DRY_BUSH, PALM }
-enum Leaf { BROAD, SMALL, NEEDLES, FROND }   # LeafPicture in forest.h
 
-const VARIANTS := 2
+const VARIANTS: Array[int] = [3, 3, 4, 3, 4, 4, 8, 3, 2, 2]   # as in forest.h
 
 var _wood := SurfaceTool.new()
 var _leaves := SurfaceTool.new()
@@ -17,6 +17,9 @@ var _has_leaves := false
 var _rng := RandomNumberGenerator.new()
 var _crown := Vector3(0.0, 0.6, 0.0)   # leaves are lit as part of a ball around this
 var _crown_size := 0.45
+
+static var _ball_points := PackedVector3Array()   # see _ball()
+static var _ball_faces := {}                       # detail -> PackedInt32Array
 
 
 static func create(kind: Kind, variant: int) -> ArrayMesh:
@@ -34,13 +37,13 @@ func _grow(kind: Kind, variant: int) -> ArrayMesh:
 	match kind:
 		Kind.SPRUCE: _spruce(variant)
 		Kind.PINE: _pine(variant)
-		Kind.OAK: _broadleaf(0.032, 0.24, 9, 0.42, 0.55, 0.19, Leaf.BROAD, 5 + variant)
-		Kind.BIRCH: _broadleaf(0.014, 0.3, 11, 0.25, 0.95, 0.135, Leaf.SMALL, 5)
-		Kind.MAPLE: _broadleaf(0.024, 0.2, 10, 0.34, 0.8, 0.17, Leaf.BROAD, 5 + variant)
-		Kind.GNARLY: _gnarly()
+		Kind.OAK: _broadleaf(0.032, 0.3, 0.27, 6 + variant % 3, 0.19, Vector3(1.1, 0.82, 1.1), 0.82)
+		Kind.BIRCH: _birch(variant)
+		Kind.MAPLE: _broadleaf(0.024, 0.24, 0.2, 7 + variant % 2, 0.175, Vector3(1.0, 1.0, 1.0), 0.84)
+		Kind.GNARLY: _gnarly(variant)
 		Kind.CACTUS: _cactus(variant)
-		Kind.BUSH: _bush(true)
-		Kind.DRY_BUSH: _bush(false)
+		Kind.BUSH: _bush(variant)
+		Kind.DRY_BUSH: _dry_bush()
 		Kind.PALM: _palm(variant)
 	var bush := is_bush(kind)
 	_wood.set_material(MaterialLibrary.get_material(&"bush_wood" if bush else &"tree_wood"))
@@ -53,36 +56,23 @@ func _grow(kind: Kind, variant: int) -> ArrayMesh:
 
 # ------------------------------------------------------------------ parts
 
-## A branch along a line of points, `radii` at each, with `sides` sides.
-func _branch(points: PackedVector3Array, radii: PackedFloat32Array, sides: int, out_from := 0.0, out_to := 0.0) -> void:
-	var rings: Array[PackedVector3Array] = []
-	var normals: Array[PackedVector3Array] = []
-	var side := Vector3.ZERO
-	for i in points.size():
-		var along := (points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)]).normalized()
-		if side == Vector3.ZERO:
-			side = along.cross(Vector3.FORWARD if absf(along.z) < 0.9 else Vector3.RIGHT)
-		side = (side - along * side.dot(along)).normalized()   # carried along, so it never twists
-		var other := along.cross(side)
-		var ring := PackedVector3Array()
-		var normal := PackedVector3Array()
-		for s in sides + 1:
-			var angle := TAU * s / sides
-			var out := side * cos(angle) + other * sin(angle)
-			normal.append(out)
-			ring.append(points[i] + out * radii[i])
-		rings.append(ring)
-		normals.append(normal)
-	for i in points.size() - 1:
-		for s in sides:
-			for corner: Vector2i in [Vector2i(i, s), Vector2i(i + 1, s), Vector2i(i, s + 1), Vector2i(i, s + 1), Vector2i(i + 1, s), Vector2i(i + 1, s + 1)]:
-				var p := rings[corner.x][corner.y]
-				var t := float(corner.x) / (points.size() - 1)
-				_wood.set_normal(normals[corner.x][corner.y])
-				_wood.set_uv(Vector2(float(corner.y) / sides, t))
-				_wood.set_uv2(Vector2(lerpf(out_from, out_to, t), clampf(p.y, 0.0, 1.0)))
-				_wood.set_color(Color(_light_at(p), 0.0, 0.0))
-				_wood.add_vertex(p)
+## One flat face. `out`: how far out on their branch its corners are.
+func _face(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, away_from: Vector3, number: float,
+		out := Vector3.ONE, around := Vector3.ZERO) -> void:
+	var normal := (b - a).cross(c - a)
+	if normal.length_squared() < 1e-14:
+		return
+	normal = normal.normalized()
+	if normal.dot((a + b + c) / 3.0 - away_from) < 0.0:
+		normal = -normal
+	var tone := _rng.randf()
+	var corners: Array[Vector3] = [a, b, c]
+	for i in 3:
+		tool.set_normal(normal)
+		tool.set_uv(Vector2(around[i], clampf(corners[i].y, 0.0, 1.0)))
+		tool.set_uv2(Vector2(out[i], clampf(corners[i].y, 0.0, 1.0)))
+		tool.set_color(Color(_light_at(corners[i]), number, tone))
+		tool.add_vertex(corners[i])
 
 
 ## How much light gets to a point of the crown: little near its middle and low down.
@@ -91,218 +81,368 @@ func _light_at(p: Vector3) -> float:
 	return clampf(0.3 + 0.6 * from.length() + 0.35 * from.y, 0.12, 1.0)
 
 
-func _leaf_corner(p: Vector3, uv: Vector2, picture: Leaf, number: float, out: float) -> void:
-	_leaves.set_normal((p - _crown + Vector3.UP * _crown_size * 0.35).normalized())
-	_leaves.set_uv(Vector2((picture + clampf(uv.x, 0.004, 0.996)) / 4.0, uv.y))
-	_leaves.set_uv2(Vector2(out, clampf(p.y, 0.0, 1.0)))
-	_leaves.set_color(Color(_light_at(p), number, 0.0))
-	_leaves.add_vertex(p)
+## A branch along a line of points, `radii` at each, with `sides` flat sides. `rib` < 1: every other
+## edge lies that much closer in, which makes ribs.
+func _branch(points: PackedVector3Array, radii: PackedFloat32Array, sides: int, out_from := 0.0, out_to := 0.0, rib := 1.0) -> void:
+	var rings: Array[PackedVector3Array] = []
+	var side := Vector3.ZERO
+	for i in points.size():
+		var along := (points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)]).normalized()
+		if side == Vector3.ZERO:
+			side = along.cross(Vector3.FORWARD if absf(along.z) < 0.9 else Vector3.RIGHT)
+		side = (side - along * side.dot(along)).normalized()   # carried along, so it never twists
+		var other := along.cross(side)
+		var ring := PackedVector3Array()
+		for s in sides:
+			var angle := TAU * s / sides
+			ring.append(points[i] + (side * cos(angle) + other * sin(angle)) * radii[i] * (rib if s % 2 == 1 else 1.0))
+		rings.append(ring)
+	for i in points.size() - 1:
+		var middle := (points[i] + points[i + 1]) * 0.5
+		var o0 := lerpf(out_from, out_to, float(i) / (points.size() - 1))
+		var o1 := lerpf(out_from, out_to, float(i + 1) / (points.size() - 1))
+		for s in sides:
+			var n := (s + 1) % sides
+			var u0 := float(s) / sides
+			var u1 := float(s + 1) / sides
+			_face(_wood, rings[i][s], rings[i + 1][s], rings[i][n], middle, 0.0, Vector3(o0, o1, o0), Vector3(u0, u0, u1))
+			_face(_wood, rings[i][n], rings[i + 1][s], rings[i + 1][n], middle, 0.0, Vector3(o0, o1, o1), Vector3(u1, u0, u1))
 
 
-## A cluster of leaves: one flat card, turned at random but mostly facing out and up.
-func _cluster(at: Vector3, size: float, picture: Leaf) -> void:
+## A lump of leaves: a ball of flat faces, pushed about, with points sticking out here and there.
+func _lump(at: Vector3, size: float, shape := Vector3.ONE, detail := 1, rough := 0.2) -> void:
 	_has_leaves = true
-	var facing := ((at - _crown).normalized() + Vector3(0.0, 0.5, 0.0) + _any(0.95)).normalized()
-	var right := facing.cross(Vector3(_rng.randf_range(-1, 1), 1.0, _rng.randf_range(-1, 1))).normalized() * size * 0.5
-	var up := right.cross(facing).normalized() * size * 0.5
+	var faces := _ball(detail)
+	var turn := Basis.from_euler(Vector3(_rng.randf() * TAU, _rng.randf() * TAU, 0.0))
+	var points := PackedVector3Array()
+	for p in _ball_points:
+		points.append(at + (turn * p) * shape * size * _rng.randf_range(1.0 - rough, 1.0 + rough * 0.6))
 	var number := _rng.randf()
-	for corner: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(0, 1), Vector2(1, 0), Vector2(1, 1)]:
-		_leaf_corner(at + right * (corner.x * 2.0 - 1.0) - up * (corner.y * 2.0 - 1.0), corner, picture, number, 1.0)
+	for i in range(0, faces.size(), 3):
+		var a := points[faces[i]]
+		var b := points[faces[i + 1]]
+		var c := points[faces[i + 2]]
+		if _rng.randf() < 0.3:
+			var middle := (a + b + c) / 3.0
+			var tip := middle + (middle - at) * _rng.randf_range(0.16, 0.34) + Vector3.DOWN * size * 0.05
+			_face(_leaves, a, b, tip, at, number)
+			_face(_leaves, b, c, tip, at, number)
+			_face(_leaves, c, a, tip, at, number)
+		else:
+			_face(_leaves, a, b, c, at, number)
 
 
-## A long branch of needles, folded along its middle like a roof and hanging down toward its end.
-func _frond(from: Vector3, direction: Vector3, length: float, width: float, droop: float) -> void:
-	_has_leaves = true
-	var number := _rng.randf()
-	var aside := direction.cross(Vector3.UP).normalized() * width * 0.5
-	var edge := Vector3.DOWN * width * 0.22
-	const STEPS := 2
-	var spine := PackedVector3Array()
-	for i in STEPS + 1:
-		var t := float(i) / STEPS
-		spine.append(from + direction * length * t + Vector3.DOWN * droop * length * t * t)
-	for way: float in [-1.0, 1.0]:
-		var v := 0.5 + 0.5 * way
-		for i in STEPS:
-			var a := spine[i]
-			var b := spine[i + 1]
-			var c := a + aside * way + edge
-			var d := b + aside * way + edge
-			var u0 := float(i) / STEPS
-			var u1 := float(i + 1) / STEPS
-			for corner: Array in [[a, u0, 0.5], [b, u1, 0.5], [c, u0, v], [c, u0, v], [b, u1, 0.5], [d, u1, v]]:
-				_leaf_corner(corner[0], Vector2(corner[1], corner[2]), Leaf.FROND, number, corner[1])
+## The 20 faces of an icosahedron (detail 0), each cut in four (detail 1).
+static func _ball(detail: int) -> PackedInt32Array:
+	if _ball_faces.is_empty():
+		var t := (1.0 + sqrt(5.0)) / 2.0
+		for p: Vector3 in [Vector3(-1, t, 0), Vector3(1, t, 0), Vector3(-1, -t, 0), Vector3(1, -t, 0), Vector3(0, -1, t), Vector3(0, 1, t),
+				Vector3(0, -1, -t), Vector3(0, 1, -t), Vector3(t, 0, -1), Vector3(t, 0, 1), Vector3(-t, 0, -1), Vector3(-t, 0, 1)]:
+			_ball_points.append(p.normalized())
+		var coarse := PackedInt32Array([0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+			3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1])
+		var fine := PackedInt32Array()
+		var between := {}
+		var half := func(i: int, j: int) -> int:
+			var key := Vector2i(mini(i, j), maxi(i, j))
+			if not between.has(key):
+				_ball_points.append((_ball_points[i] + _ball_points[j]).normalized())
+				between[key] = _ball_points.size() - 1
+			return between[key]
+		for i in range(0, coarse.size(), 3):
+			var a := coarse[i]
+			var b := coarse[i + 1]
+			var c := coarse[i + 2]
+			var ab: int = half.call(a, b)
+			var bc: int = half.call(b, c)
+			var ca: int = half.call(c, a)
+			fine.append_array(PackedInt32Array([a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca]))
+		_ball_faces[0] = coarse
+		_ball_faces[1] = fine
+	return _ball_faces[detail]
 
 
 func _any(amount: float) -> Vector3:
 	return Vector3(_rng.randf_range(-amount, amount), _rng.randf_range(-amount, amount), _rng.randf_range(-amount, amount))
 
 
+## Bare twigs inside a lump, to be seen when its leaves have fallen.
+func _twigs(at: Vector3, from: Vector3, size: float, count: int, thick: float) -> void:
+	for i in count:
+		var end := at + ((at - from).normalized() * 0.5 + _any(0.8) + Vector3.UP * 0.3).normalized() * size * 0.85
+		_branch(PackedVector3Array([from.lerp(at, 0.75), end]), PackedFloat32Array([thick, thick * 0.25]), 3, 0.4, 1.0)
+
+
 # ------------------------------------------------------------------ kinds
 
-## A straight trunk with rings of drooping branches, shorter toward the top.
+## A straight trunk with tiers of points that hang a little, each narrower than the one below.
 func _spruce(variant: int) -> void:
 	_crown = Vector3(0.0, 0.4, 0.0)
 	_crown_size = 0.5
-	_branch(PackedVector3Array([Vector3.ZERO, Vector3(0.004, 0.5, 0.0), Vector3(0.0, 0.985, 0.0)]), PackedFloat32Array([0.018, 0.011, 0.002]), 6)
-	var spread := 0.27 if variant == 0 else 0.2
-	const RINGS := 17
-	for ring in RINGS:
-		var t := float(ring) / (RINGS - 1)
-		var y := lerpf(0.1, 0.95, pow(t, 0.92))
-		var length := spread * pow(1.0 - t, 0.8) + 0.035
-		var count := 7 if t < 0.5 else (6 if t < 0.8 else 4)
+	_has_leaves = true
+	_branch(PackedVector3Array([Vector3.ZERO, Vector3(0.004, 0.5, 0.0), Vector3(0.0, 0.94, 0.0)]), PackedFloat32Array([0.02, 0.011, 0.002]), 5)
+	var spread: float = [0.25, 0.19, 0.22][variant]
+	var tiers: int = [9, 11, 8][variant]
+	var foot: float = [0.1, 0.07, 0.17][variant]
+	for tier in tiers:
+		var t := float(tier) / (tiers - 1)
+		var rim := lerpf(foot, 0.87, pow(t, 0.93))
+		var width := spread * pow(1.0 - t, 0.85) + 0.035
+		var top := Vector3(0.0, minf(rim + 0.12 + width * 0.35, 1.0) if tier < tiers - 1 else 1.0, 0.0)
+		var under := Vector3(0.0, rim + width * 0.22, 0.0)
+		var points := 14 if t < 0.4 else (12 if t < 0.75 else 8)
 		var turn := _rng.randf() * TAU
-		for i in count:
-			var angle := turn + TAU * (i + _rng.randf_range(-0.25, 0.25)) / count
-			var direction := Vector3(cos(angle), lerpf(-0.18, 0.55, t * t), sin(angle)).normalized()
-			_frond(Vector3(0.0, y + _rng.randf_range(-0.015, 0.015), 0.0), direction, length * _rng.randf_range(0.8, 1.12), length * 0.75 + 0.02, 0.35)
-	_frond(Vector3(0.0, 0.94, 0.0), Vector3(0.05, 1.0, 0.0).normalized(), 0.06, 0.03, 0.0)
+		var edge := PackedVector3Array()
+		for i in points:
+			var angle := turn + TAU * (i + _rng.randf_range(-0.2, 0.2)) / points
+			var reach := width * (_rng.randf_range(0.92, 1.12) if i % 2 == 0 else _rng.randf_range(0.58, 0.72))
+			edge.append(Vector3(cos(angle) * reach, rim + (_rng.randf_range(-0.012, 0.004) if i % 2 == 0 else 0.018 + width * 0.08), sin(angle) * reach))
+		var number := _rng.randf()
+		for i in points:
+			var a := edge[i]
+			var b := edge[(i + 1) % points]
+			_face(_leaves, top, a, b, Vector3(0.0, rim - 0.1, 0.0), number, Vector3(0.0, 1.0, 1.0))
+			_face(_leaves, under, a, b, top, number, Vector3(0.0, 1.0, 1.0))
 
 
-## A tall bare trunk with tufts of needles on the upper branches.
+## A tall bare trunk with flat clumps of needles on the upper branches.
 func _pine(variant: int) -> void:
-	_crown = Vector3(0.0, 0.72, 0.0)
-	_crown_size = 0.32
-	var lean := Vector3(_rng.randf_range(-0.04, 0.04), 0.0, _rng.randf_range(-0.04, 0.04))
-	var top := Vector3(0.0, 0.94, 0.0) + lean * 0.9
+	_crown = Vector3(0.0, 0.74, 0.0)
+	_crown_size = 0.3
+	var lean := Vector3(_rng.randf_range(-0.05, 0.05), 0.0, _rng.randf_range(-0.05, 0.05))
+	var top := Vector3(0.0, 0.9, 0.0) + lean * 0.9
 	_branch(PackedVector3Array([Vector3.ZERO, Vector3(0.0, 0.3, 0.0) + lean, Vector3(0.0, 0.65, 0.0) + lean * 0.4, top]),
-		PackedFloat32Array([0.019, 0.015, 0.01, 0.003]), 6)
-	var count := 15 + variant * 4
+		PackedFloat32Array([0.02, 0.015, 0.01, 0.004]), 6)
+	var count := 7 + variant
 	for i in count:
 		var t := float(i) / (count - 1)
-		var from := Vector3(0.0, lerpf(0.46, 0.92, t), 0.0) + lean * 0.5
+		var from := Vector3(0.0, lerpf(0.46, 0.84, t), 0.0) + lean * 0.5
 		var angle := i * 2.4 + _rng.randf_range(-0.4, 0.4)
-		var length := (0.26 if variant == 0 else 0.21) * (1.0 - 0.65 * t * t) * _rng.randf_range(0.7, 1.1)
-		var out := Vector3(cos(angle), 0.25 + 0.4 * t, sin(angle)) * length
-		_branch(PackedVector3Array([from, from + out * 0.55 + _any(0.01), from + out]), PackedFloat32Array([0.006, 0.004, 0.0015]), 4, 0.1, 1.0)
-		for k in 4:
-			_cluster(from + out * (0.55 + 0.16 * k) + _any(0.035), _rng.randf_range(0.12, 0.165), Leaf.NEEDLES)
-	for k in 3:
-		_cluster(top + _any(0.03), 0.12, Leaf.NEEDLES)
+		var length: float = [0.23, 0.18, 0.2][variant] * (1.0 - 0.6 * t * t) * _rng.randf_range(0.75, 1.1)
+		var at := from + Vector3(cos(angle), 0.22 + 0.3 * t, sin(angle)) * length
+		_branch(PackedVector3Array([from, from.lerp(at, 0.5) + _any(0.012), at]), PackedFloat32Array([0.008, 0.005, 0.002]), 4, 0.1, 1.0)
+		_lump(at + Vector3.UP * 0.015, _rng.randf_range(0.1, 0.135) * (1.15 - 0.4 * t), Vector3(1.15, 0.5, 1.15), 1, 0.24)
+	_lump(top + Vector3.UP * 0.02, 0.1, Vector3(1.0, 0.7, 1.0), 1, 0.24)
 
 
-## A trunk that forks into branches, twigs on those, leaves around their ends. `first`: height of
-## the lowest branch; `rise`: how steeply they climb; `leaf`: size of a cluster of leaves.
-func _broadleaf(radius: float, first: float, branches: int, spread: float, rise: float, leaf: float, picture: Leaf, sides: int) -> void:
-	_crown = Vector3(0.0, 0.62, 0.0)
-	_crown_size = maxf(spread, 0.33)
+## A trunk that forks into strong branches, each with a lump of leaves at its end, and one on top.
+## `first`: height of the lowest branch; `spread`: how far out they reach; `leaf`: size of a lump.
+func _broadleaf(radius: float, first: float, spread: float, lumps: int, leaf: float, shape: Vector3, high: float) -> void:
+	_crown = Vector3(0.0, 0.6, 0.0)
+	_crown_size = 0.36
 	var lean := Vector3(_rng.randf_range(-0.05, 0.05), 0.0, _rng.randf_range(-0.05, 0.05))
-	_branch(PackedVector3Array([Vector3.ZERO, Vector3(0.0, 0.16, 0.0) + lean * 0.5, Vector3(0.0, 0.42, 0.0) + lean,
-			Vector3(0.0, 0.68, 0.0) - lean * 0.6, Vector3(0.0, 0.88, 0.0) + lean * 0.3]),
-		PackedFloat32Array([radius * 1.35, radius, radius * 0.75, radius * 0.42, radius * 0.12]), sides)
-	for i in branches:
-		var t := float(i) / (branches - 1)
-		var y := lerpf(first, 0.8, t)
-		var from := Vector3(0.0, y, 0.0) + lean * maxf(0.0, 1.0 - absf(y - 0.42) * 3.0)
-		var angle := i * 2.4 + _rng.randf_range(-0.3, 0.3)
-		var length := spread * (0.75 + 0.5 * sin(PI * minf(t + 0.25, 1.0))) * _rng.randf_range(0.8, 1.1)
-		var out := Vector3(cos(angle), rise * (0.6 + 0.8 * t), sin(angle)).normalized() * length
-		out.y = minf(out.y, 0.93 - from.y)
-		var middle := from + out * 0.5 + Vector3.DOWN * length * 0.06 + _any(0.02)
-		var tip := from + out
-		_branch(PackedVector3Array([from, middle, tip]), PackedFloat32Array([radius * 0.45, radius * 0.28, radius * 0.08]), 4, 0.0, 0.8)
-		_cluster(tip + _any(0.02), leaf * _rng.randf_range(0.95, 1.2), picture)
-		for k in 4:
-			var start := from.lerp(middle, 0.7) if k < 2 else middle.lerp(tip, 0.45)
-			var end := start + (out.normalized() + _any(0.95)).normalized() * spread * _rng.randf_range(0.3, 0.5)
-			end.y = clampf(end.y, first, 0.95)
-			_branch(PackedVector3Array([start, end]), PackedFloat32Array([radius * 0.16, radius * 0.05]), 3, 0.4, 1.0)
-			_cluster(end, leaf * _rng.randf_range(0.85, 1.2), picture)
-			_cluster(end + _any(leaf * 0.5), leaf * _rng.randf_range(0.8, 1.1), picture)
-			_cluster(start.lerp(end, 0.5) + _any(leaf * 0.45), leaf * _rng.randf_range(0.7, 1.0), picture)
-	for k in 5:
-		_cluster(Vector3(0.0, 0.9, 0.0) + _any(0.06), leaf, picture)
+	_branch(PackedVector3Array([Vector3.ZERO, Vector3(0.0, 0.1, 0.0) + lean * 0.3, Vector3(0.0, 0.42, 0.0) + lean, Vector3(0.0, 0.72, 0.0) - lean * 0.6]),
+		PackedFloat32Array([radius * 1.6, radius, radius * 0.75, radius * 0.25]), 6)
+	for i in lumps:
+		var t := float(i) / (lumps - 1)
+		var from := Vector3(0.0, lerpf(first, 0.62, t), 0.0) + lean * maxf(0.0, 1.0 - absf(lerpf(first, 0.62, t) - 0.42) * 3.0)
+		var angle := i * 2.4 + _rng.randf_range(-0.35, 0.35)
+		var reach := spread * (1.05 - 0.5 * t * t) * _rng.randf_range(0.85, 1.1)
+		var at := Vector3(cos(angle) * reach, lerpf(first + 0.17, high - leaf * 0.55, t) + _rng.randf_range(-0.03, 0.03), sin(angle) * reach)
+		_branch(PackedVector3Array([from, from.lerp(at, 0.5) + Vector3.DOWN * 0.02 + _any(0.02), at]), PackedFloat32Array([radius * 0.5, radius * 0.32, radius * 0.12]), 4, 0.0, 0.7)
+		var size := leaf * _rng.randf_range(0.82, 1.12) * (1.0 - 0.12 * t)
+		_lump(at, size, shape)
+		_twigs(at, from, size, 4, radius * 0.14)
+		# A smaller one beside it breaks up the outline.
+		_lump(at + (Vector3(cos(angle + 0.9), _rng.randf_range(-0.5, 0.5), sin(angle + 0.9))) * size * 0.95, size * 0.5, shape, 0, 0.16)
+	var crest := Vector3(0.0, high, 0.0) + _any(0.02)
+	_lump(crest, minf(leaf * 0.95, (1.0 - high) / shape.y), shape)
+	_twigs(crest, Vector3(0.0, 0.6, 0.0), leaf, 4, radius * 0.14)
 
 
-## Short, thick and bent every which way by wind and drought, with a few hard leaves.
-func _gnarly() -> void:
+## A slender white trunk with many small, upright lumps close to it.
+func _birch(variant: int) -> void:
+	_crown = Vector3(0.0, 0.62, 0.0)
+	_crown_size = 0.32
+	var lean := Vector3(_rng.randf_range(-0.06, 0.06), 0.0, _rng.randf_range(-0.06, 0.06))
+	_branch(PackedVector3Array([Vector3.ZERO, Vector3(0.0, 0.35, 0.0) + lean, Vector3(0.0, 0.7, 0.0) - lean * 0.4, Vector3(0.0, 0.92, 0.0)]),
+		PackedFloat32Array([0.016, 0.012, 0.007, 0.002]), 5)
+	var count := 10 + variant * 2
+	for i in count:
+		var t := float(i) / (count - 1)
+		var from := Vector3(0.0, lerpf(0.3, 0.82, t), 0.0) + lean * maxf(0.0, 1.0 - t * 1.6)
+		var angle := i * 2.4 + _rng.randf_range(-0.4, 0.4)
+		var reach := 0.15 * (1.05 - 0.75 * t) * _rng.randf_range(0.8, 1.2)
+		var at := from + Vector3(cos(angle) * reach, reach * 0.75, sin(angle) * reach)
+		at.y = minf(at.y, 0.9)
+		_branch(PackedVector3Array([from, at]), PackedFloat32Array([0.005, 0.0015]), 3, 0.1, 0.9)
+		var size := _rng.randf_range(0.072, 0.1) * (1.1 - 0.25 * t)
+		_lump(at, size, Vector3(0.95, 1.25, 0.95), 1 if i % 2 == 0 else 0)
+		_twigs(at, from, size, 2, 0.0025)
+	_lump(Vector3(0.0, 0.92, 0.0), 0.07, Vector3(0.85, 1.15, 0.85), 0)
+
+
+## Short, thick and bent every which way by wind and drought, with a few flat, hard crowns.
+func _gnarly(variant: int) -> void:
 	_crown = Vector3(0.0, 0.65, 0.0)
 	_crown_size = 0.45
 	var points := PackedVector3Array([Vector3.ZERO])
 	for i in 4:
-		points.append(points[i] + Vector3(_rng.randf_range(-0.14, 0.14), _rng.randf_range(0.1, 0.17), _rng.randf_range(-0.14, 0.14)))
-	_branch(points, PackedFloat32Array([0.06, 0.046, 0.04, 0.034, 0.022]), 6)
-	for i in 6:
+		points.append(points[i] + Vector3(_rng.randf_range(-0.15, 0.15), _rng.randf_range(0.1, 0.17), _rng.randf_range(-0.15, 0.15)))
+	_branch(points, PackedFloat32Array([0.07, 0.046, 0.042, 0.034, 0.022]), 6)
+	var limbs := 4 + variant % 3
+	for i in limbs:
 		var angle := i * 2.4 + _rng.randf_range(-0.5, 0.5)
 		var line := PackedVector3Array([points[2 + i % 3]])
 		var way := Vector3(cos(angle), _rng.randf_range(0.2, 0.9), sin(angle)).normalized()
 		for s in 3:
 			var next := line[s] + way * _rng.randf_range(0.1, 0.16)
-			next.y = minf(next.y, 0.94)
+			next.y = clampf(next.y, 0.2, 0.9)
 			line.append(next)
 			way = (way + _any(0.75)).normalized()
-		_branch(line, PackedFloat32Array([0.022, 0.016, 0.01, 0.004]), 5, 0.0, 0.6)
+		_branch(line, PackedFloat32Array([0.024, 0.017, 0.011, 0.004]), 5, 0.0, 0.6)
 		for s in 2:
 			var end := line[3 - s] + (_any(1.0) + Vector3.UP * 0.5).normalized() * 0.12
-			_branch(PackedVector3Array([line[3 - s], end]), PackedFloat32Array([0.006, 0.002]), 3, 0.6, 1.0)
-			for k in 2:
-				_cluster(end + _any(0.04), _rng.randf_range(0.12, 0.17), Leaf.SMALL)
-		_cluster(line[3], 0.15, Leaf.SMALL)
+			_branch(PackedVector3Array([line[3 - s], end]), PackedFloat32Array([0.007, 0.002]), 3, 0.6, 1.0)
+		if i % 4 != 3:   # some limbs are dead
+			_lump(line[3] + Vector3.UP * 0.02, _rng.randf_range(0.11, 0.16), Vector3(1.2, 0.45, 1.2), 1, 0.26)
 
 
-## A ribbed column, usually with arms that bend up.
+## Eight quite different ones (forest.cpp: kCacti): columns with 0 to 5 arms, organ pipes, a prickly
+## pear, barrels.
 func _cactus(variant: int) -> void:
 	_crown = Vector3(0.0, 0.2, 0.0)
 	_crown_size = 0.6
-	_column(PackedVector3Array([Vector3.ZERO, Vector3(0.0, 0.1, 0.0), Vector3(0.0, 0.5, 0.0), Vector3(0.0, 0.94, 0.0)]), 0.055)
-	for i in (3 if variant == 0 else 1):
-		var angle := i * 2.3 + _rng.randf_range(-0.4, 0.4)
-		var out := Vector3(cos(angle), 0.0, sin(angle))
-		var y := _rng.randf_range(0.32, 0.5)
-		var top := _rng.randf_range(0.7, 0.88)
-		_column(PackedVector3Array([Vector3(0.0, y, 0.0), out * 0.1 + Vector3.UP * (y + 0.01), out * 0.16 + Vector3.UP * (y + 0.05),
-			out * 0.175 + Vector3.UP * (y + 0.13), out * 0.18 + Vector3.UP * top]), 0.036)
+	match variant:
+		5:   # many columns from one foot
+			for i in 8:
+				var angle := i * 2.4 + _rng.randf_range(-0.3, 0.3)
+				var out := Vector3(cos(angle), 0.0, sin(angle)) * (0.05 + 0.03 * i)
+				var tall := 0.96 if i == 0 else _rng.randf_range(0.45, 0.9)
+				_column(PackedVector3Array([out * 0.4, out * 0.9 + Vector3.UP * 0.12, out * 1.1 + Vector3.UP * (tall * 0.6), out * 1.15 + Vector3.UP * (tall - 0.035)]), _rng.randf_range(0.038, 0.05), 12)
+		6:   # flat pads growing out of each other
+			_pads(Vector3.ZERO, Vector3(0.1, 1.0, 0.0).normalized(), _rng.randf() * TAU, 0.2, 3)
+			_pads(Vector3(0.08, 0.0, 0.06), Vector3(0.75, 1.0, 0.5).normalized(), _rng.randf() * TAU, 0.17, 1)
+			_pads(Vector3(-0.08, 0.0, -0.03), Vector3(-0.8, 1.0, -0.3).normalized(), _rng.randf() * TAU, 0.17, 1)
+		7:   # a big barrel and its young
+			_barrel(Vector3.ZERO, 0.4, 1.0)
+			_barrel(Vector3(0.52, 0.0, 0.18), 0.21, 0.5)
+			_barrel(Vector3(-0.24, 0.0, 0.5), 0.15, 0.34)
+		_:
+			var arms: int = [0, 1, 2, 3, 5][variant]
+			var radius := 0.058 - 0.002 * arms
+			var lean := _any(0.03) * Vector3(1.0, 0.0, 1.0)
+			_column(PackedVector3Array([Vector3.ZERO, Vector3(0.0, 0.12, 0.0), Vector3(0.0, 0.5, 0.0) + lean, Vector3(0.0, 0.95, 0.0)]), radius, 14)
+			var turn := _rng.randf() * TAU
+			for i in arms:
+				var angle := turn + i * (PI + 0.45 if arms < 4 else 2.4) + _rng.randf_range(-0.35, 0.35)
+				var out := Vector3(cos(angle), 0.0, sin(angle))
+				var y := _rng.randf_range(0.3, 0.56)
+				var elbow := _rng.randf_range(0.11, 0.17)
+				var tall := _rng.randf_range(0.12, 0.36)
+				var thick := radius * _rng.randf_range(0.6, 0.74)
+				var bend := PackedVector3Array([Vector3(0.0, y, 0.0), out * elbow * 0.75 + Vector3.UP * (y + 0.005), out * elbow + Vector3.UP * (y + 0.05),
+					out * (elbow + 0.01) + Vector3.UP * minf(y + tall, 0.9)])
+				_column(bend, thick, 12)
+				if i == 1 and arms > 2:   # an arm of the arm
+					var aside := out.cross(Vector3.UP)
+					_column(PackedVector3Array([bend[2] + Vector3.UP * 0.05, bend[2] + aside * 0.07 + Vector3.UP * 0.08, bend[2] + aside * 0.08 + Vector3.UP * 0.2]), thick * 0.7, 10)
 
 
-## One of its parts: even in width, with a round end.
-func _column(points: PackedVector3Array, radius: float) -> void:
+## A ribbed part of a cactus, even in width, with a blunt, cut-off end.
+func _column(points: PackedVector3Array, radius: float, edges: int) -> void:
 	var radii := PackedFloat32Array()
 	radii.resize(points.size())
 	radii.fill(radius)
 	var end := points[-1]
 	var along := (end - points[-2]).normalized()
-	for step: Vector2 in [Vector2(0.55, 0.85), Vector2(0.9, 0.5), Vector2(1.0, 0.02)]:
-		points.append(end + along * radius * step.x)
-		radii.append(radius * step.y)
-	_branch(points, radii, 10)
+	points.append(end + along * radius * 0.7)
+	radii.append(radius * 0.62)
+	points.append(end + along * radius * 0.86)
+	radii.append(0.0001)
+	_branch(points, radii, edges, 0.0, 0.0, 0.76)
 
 
-## A bare trunk with a bend in it, and long fronds that arch out of its top.
+func _barrel(at: Vector3, radius: float, tall: float) -> void:
+	_branch(PackedVector3Array([at, at + Vector3.UP * tall * 0.3, at + Vector3.UP * tall * 0.72, at + Vector3.UP * tall * 0.95, at + Vector3.UP * tall]),
+		PackedFloat32Array([radius * 0.75, radius, radius * 0.92, radius * 0.5, 0.0001]), 18, 0.0, 0.0, 0.8)
+
+
+## A pad of a prickly pear: a thick plate with eight corners, and more on its upper edge.
+func _pads(foot: Vector3, up: Vector3, turn: float, size: float, more: int) -> void:
+	var across := up.cross(Vector3(cos(turn), 0.0, sin(turn))).normalized()
+	var flat := across.cross(up).normalized()
+	var middle := foot + up * size * 0.9
+	var rim := PackedVector3Array()
+	for i in 8:
+		var angle := TAU * (i + 0.5) / 8.0
+		rim.append(middle + across * cos(angle) * size * 0.72 * (1.0 + 0.12 * sin(angle)) + up * sin(angle) * size)
+	for way: float in [-1.0, 1.0]:
+		var face := middle + flat * way * size * 0.17
+		for i in 8:
+			_face(_wood, rim[i], rim[(i + 1) % 8], face, middle - flat * way * size, 0.0, Vector3.ZERO)
+	if more <= 0:
+		return
+	for i in 3 if more > 1 else 2:
+		var angle := PI * (0.25 + 0.5 * i / 2.0) + _rng.randf_range(-0.15, 0.15)
+		var root := middle + across * cos(angle) * size * 0.68 + up * sin(angle) * size * 0.92
+		var way := (up * 0.8 + across * cos(angle) * 0.9 + flat * _rng.randf_range(-0.35, 0.35)).normalized()
+		if root.y + size * 1.6 < 1.0:
+			_pads(root, way, turn + _rng.randf_range(-0.7, 0.7), size * _rng.randf_range(0.72, 0.9), more - 1)
+
+
+## A bare trunk with a bend in it, and long fronds of pointed leaves that arch out of its top.
 func _palm(variant: int) -> void:
 	_crown = Vector3(0.0, 0.8, 0.0)
 	_crown_size = 0.4
+	_has_leaves = true
 	var lean := 0.1 + 0.08 * variant
-	var top := Vector3(lean, 0.8, 0.0)
+	var top := Vector3(lean, 0.82, 0.0)
 	_branch(PackedVector3Array([Vector3.ZERO, Vector3(lean * 0.15, 0.2, 0.0), Vector3(lean * 0.5, 0.5, 0.0), top]),
-		PackedFloat32Array([0.03, 0.019, 0.016, 0.014]), 7)
-	const FRONDS := 15
+		PackedFloat32Array([0.032, 0.019, 0.016, 0.014]), 6)
+	const FRONDS := 13
+	const STEPS := 6
 	for i in FRONDS:
 		var angle := i * 2.4 + _rng.randf_range(-0.2, 0.2)
 		var t := float(i) / (FRONDS - 1)
-		var direction := Vector3(cos(angle), lerpf(0.05, 1.1, t), sin(angle)).normalized()
-		_frond(top, direction, _rng.randf_range(0.34, 0.44), 0.2, lerpf(0.55, 0.85, t))
+		var way := Vector3(cos(angle), lerpf(0.1, 1.1, t), sin(angle)).normalized()
+		var length := _rng.randf_range(0.32, 0.42)
+		var droop := lerpf(0.6, 0.85, t)
+		var aside := way.cross(Vector3.UP).normalized()
+		var number := _rng.randf()
+		var spine := PackedVector3Array()
+		for k in STEPS + 1:
+			var s := float(k) / STEPS
+			spine.append(top + way * length * s + Vector3.DOWN * droop * length * s * s)
+		for k in STEPS:
+			var s := (k + 0.5) / STEPS
+			var reach := 0.11 * (0.45 + 1.4 * s * (1.15 - s)) if k > 0 else 0.03
+			for hand: float in [-1.0, 1.0]:
+				var tip := spine[k + 1] + (spine[k + 1] - spine[k]) * 0.6 + aside * hand * reach + Vector3.DOWN * reach * 0.55
+				_face(_leaves, spine[k], spine[k + 1], tip, spine[k] - Vector3.UP, number, Vector3(s, s, s + 0.15))
 
 
-## Thick stems from one foot; twigs on them, with or without leaves.
-func _bush(leafy: bool) -> void:
+## Lumps of leaves close to the ground, on a few stems.
+func _bush(variant: int) -> void:
+	_crown = Vector3(0.0, 0.35, 0.0)
+	_crown_size = 0.55
+	var lumps := 4 + variant
+	for i in lumps:
+		var angle := TAU * (i + _rng.randf_range(-0.25, 0.25)) / lumps
+		var out := Vector3(cos(angle), 0.0, sin(angle))
+		var size := _rng.randf_range(0.2, 0.3)
+		var at := out * _rng.randf_range(0.2, 0.36) + Vector3.UP * _rng.randf_range(0.26, 0.5)
+		_branch(PackedVector3Array([out * 0.03, at]), PackedFloat32Array([0.016, 0.006]), 4, 0.0, 0.8)
+		_lump(at, size, Vector3(1.0, 0.85, 1.0))
+		_twigs(at, out * 0.03, size, 4, 0.006)
+	_lump(Vector3(0.0, 0.68, 0.0), 0.28, Vector3(1.0, 0.95, 1.0))
+	_twigs(Vector3(0.0, 0.6, 0.0), Vector3.ZERO, 0.4, 5, 0.008)
+
+
+## Thick stems from one foot with bare twigs on them.
+func _dry_bush() -> void:
 	_crown = Vector3(0.0, 0.4, 0.0)
 	_crown_size = 0.5
-	var stems := 9 if leafy else 12
-	for i in stems:
-		var angle := TAU * (i + _rng.randf_range(-0.3, 0.3)) / stems
+	const STEMS := 10
+	for i in STEMS:
+		var angle := TAU * (i + _rng.randf_range(-0.3, 0.3)) / STEMS
 		var out := Vector3(cos(angle), _rng.randf_range(0.7, 2.2), sin(angle)).normalized()
 		var length := _rng.randf_range(0.5, 0.85)
 		var from := Vector3(cos(angle), 0.0, sin(angle)) * 0.03
 		var middle := from + out * length * 0.5 + _any(0.05)
 		var tip := from + out * length + _any(0.08)
-		_branch(PackedVector3Array([from, middle, tip]), PackedFloat32Array([0.014, 0.009, 0.003]), 3, 0.0, 0.8)
-		for k in (2 if leafy else 4):
+		_branch(PackedVector3Array([from, middle, tip]), PackedFloat32Array([0.015, 0.009, 0.003]), 3, 0.0, 0.8)
+		for k in 4:
 			var start := middle.lerp(tip, 0.25 * k)
 			var end := start + (out + _any(0.9)).normalized() * _rng.randf_range(0.16, 0.3)
 			_branch(PackedVector3Array([start, end]), PackedFloat32Array([0.006, 0.0015]), 3, 0.5, 1.0)
-			if leafy:
-				_cluster(end, _rng.randf_range(0.24, 0.32), Leaf.SMALL)
-				_cluster(start + _any(0.1), _rng.randf_range(0.24, 0.32), Leaf.SMALL)
-		if leafy:
-			_cluster(tip, 0.28, Leaf.SMALL)
