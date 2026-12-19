@@ -45,8 +45,8 @@ In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to la
 | **F5** | quick save |
 | **Esc** | pause (also goes back everywhere); a key of your own can be added |
 | **Tab / Shift+Tab**, **Enter** | move through / activate any UI; the mouse works everywhere too |
-| **F1** | performance: frame rate and frame time at the top of the screen |
-| **F2** | performance graphs: frame time, FPS, memory, draw calls over time and what each part of the game costs |
+| **F1** | performance at a glance: frame rate, slowest frame, processor, graphics card, physics, triangles, memory |
+| **F2** | performance in full: what each frame's time goes into, stages of the graphics card, triangles, parts of the game, physics, memory |
 | **F3** | collider view: only what the physics sees (the light squares of ground that are solid right now, trees, workbenches, the character as a cylinder) in plain colours; no plants, sea, clouds, particles or effects. Also a quick way to a higher frame rate |
 | **F4** | show / hide the controls help |
 

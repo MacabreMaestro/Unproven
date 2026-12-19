@@ -28,10 +28,10 @@ const MOON_LIGHT := 0.3            # share of the sun's energy the full moon giv
 const _SKY_KEYS: Array[Dictionary] = [
 	{"at": -0.22, "zenith": Color(0.07, 0.1, 0.2), "horizon": Color(0.11, 0.145, 0.24), "glow": Color(0, 0, 0), "cloud": Color(0.17, 0.21, 0.31), "ambient": 26.0},   # only a little lighter low down: no glow
 	{"at": -0.08, "zenith": Color(0.1, 0.14, 0.31), "horizon": Color(0.4, 0.31, 0.39), "glow": Color(0.55, 0.2, 0.1), "cloud": Color(0.3, 0.24, 0.32), "ambient": 7.0},
-	{"at": 0.02, "zenith": Color(0.17, 0.25, 0.46), "horizon": Color(0.82, 0.5, 0.34), "glow": Color(0.98, 0.42, 0.13), "cloud": Color(0.72, 0.45, 0.4), "ambient": 2.6},
-	{"at": 0.14, "zenith": Color(0.2, 0.33, 0.58), "horizon": Color(0.84, 0.66, 0.5), "glow": Color(0.85, 0.46, 0.2), "cloud": Color(0.85, 0.7, 0.62), "ambient": 2.0},
-	{"at": 0.35, "zenith": Color(0.19, 0.37, 0.68), "horizon": Color(0.7, 0.76, 0.81), "glow": Color(0.4, 0.32, 0.2), "cloud": Color(0.92, 0.92, 0.92), "ambient": 1.75},
-	{"at": 1.0, "zenith": Color(0.14, 0.33, 0.7), "horizon": Color(0.62, 0.75, 0.87), "glow": Color(0.25, 0.24, 0.2), "cloud": Color(0.97, 0.98, 1.0), "ambient": 1.5},
+	{"at": 0.02, "zenith": Color(0.17, 0.25, 0.46), "horizon": Color(0.82, 0.5, 0.34), "glow": Color(0.98, 0.42, 0.13), "cloud": Color(0.72, 0.45, 0.4), "ambient": 3.6},
+	{"at": 0.14, "zenith": Color(0.2, 0.33, 0.58), "horizon": Color(0.84, 0.66, 0.5), "glow": Color(0.85, 0.46, 0.2), "cloud": Color(0.85, 0.7, 0.62), "ambient": 3.7},
+	{"at": 0.35, "zenith": Color(0.19, 0.37, 0.68), "horizon": Color(0.7, 0.76, 0.81), "glow": Color(0.4, 0.32, 0.2), "cloud": Color(0.92, 0.92, 0.92), "ambient": 3.9},
+	{"at": 1.0, "zenith": Color(0.14, 0.33, 0.7), "horizon": Color(0.62, 0.75, 0.87), "glow": Color(0.25, 0.24, 0.2), "cloud": Color(0.97, 0.98, 1.0), "ambient": 3.9},
 ]
 ## Share of red, green and blue the air takes out of sunlight that comes from straight above. Near
 ## the horizon the way through the air is up to LONGEST_WAY times longer.
@@ -129,8 +129,6 @@ func _build() -> void:
 	environment.ssr_depth_tolerance = 0.2
 	environment.ssao_radius = 1.4
 	environment.ssao_intensity = 1.6
-	environment.ssil_radius = 4.0
-	environment.ssil_intensity = 0.8
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 	if preset == Preset.OUTDOOR:
@@ -434,7 +432,7 @@ func apply_quality(quality: String) -> void:
 	# whole world and not be seen.
 	environment.glow_enabled = tier >= 1
 	environment.ssao_enabled = outdoor and tier >= 1
-	environment.ssil_enabled = outdoor and tier >= 2
+	environment.ssil_enabled = false   # a quarter of the graphics time in woods, for hardly any difference
 	environment.ssr_enabled = outdoor and tier >= 2
 	environment.ssr_max_steps = 96 if tier >= 3 else 56
 	environment.volumetric_fog_enabled = outdoor and tier >= 2

@@ -101,6 +101,11 @@ func is_loaded() -> bool:
 	return DisplayServer.get_name() == "headless" or (_pictures != null and _forest.get_missing_count(LOADED_WITHIN) == 0)
 
 
+## Trees that are solid right now.
+func get_solid_count() -> int:
+	return _box_list.size()
+
+
 ## F3: only the boxes of trees that are solid right now.
 func set_collider_view(on: bool) -> void:
 	_forest.visible = not on

@@ -56,7 +56,7 @@ Add a node to `scenes/world/world.tscn` with exported references to what it need
 Settings of one world (not of the player) go in `scenes/world/game_settings.gd`: add a row or a tab, keep the value in the system it belongs to, and save it there.
 
 ## Show what something costs (F1 / F2)
-`PerfStats.begin()` / `PerfStats.end(&"Name", started)` around the work, `PerfStats.count(&"Name", &"what", n)` for numbers. The F2 panel lists any new name by itself; nothing is measured while it is closed.
+`PerfStats.begin()` / `PerfStats.end(&"Name", started)` around the work, `PerfStats.count(&"Name", &"what", n)` for numbers. The F2 panel lists any new name by itself; nothing is measured while it is closed. The stages of the graphics card are marked by `GpuMarks`; a new pass that should show on its own gets a mark there.
 
 ## Make something follow the quality setting
 Shaders read `world_quality` (0 low .. 3 ultra, from `world_common.gdshaderinc`) and leave out what is expensive on low; scripts read `Settings.QUALITY_TIERS.find(Settings.get_value("graphics", "quality"))` and listen to `Settings.changed`. Note what it leaves out in `docs/graphics_settings.md` and `QUALITY_INFO` in `settings_menu.gd`.

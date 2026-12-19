@@ -112,11 +112,13 @@ void UnpTerrainView::clear() {
 	m_old_tiles.clear();
 	m_old_cells.clear();
 	forget_sea();
+	m_settled = false;
 	m_tiles.clear();
 	m_cells.clear();
 	m_streamer.reset();
 	m_scatter.reset();
 	m_drawn_count = 0;
+	m_settled = false;
 }
 
 void UnpTerrainView::set_surface(const Ref<UnpWorldSurface> &surface, int cells) {
@@ -199,18 +201,7 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 		view.forward_z = forward.z / level;
 		view.half_angle = half_angle;
 	}
-	m_streamer->update(view);
-
 	m_until = std::chrono::steady_clock::now() + std::chrono::microseconds(std::int64_t(budget_ms * 1000.0f));
-	unp::worldgen::ChunkMesh mesh;
-	while (m_streamer->take(mesh)) {
-		upload(mesh);
-		if (!in_time()) {
-			break;
-		}
-	}
-
-	RenderingServer *rs = RenderingServer::get_singleton();
 	const bool moved = m_origin_x != origin_x || m_origin_z != origin_z;
 	m_origin_x = origin_x;
 	m_origin_z = origin_z;
@@ -223,6 +214,32 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 		}
 	}
 	++m_round;
+	// Standing still or nearly so, all of it is as it was.
+	const double step = std::max(0.5, 0.01 * view.above_ground);
+	const bool same = m_settled && !moved && std::fabs(view.x - m_shown.x) < step && std::fabs(view.z - m_shown.z) < step &&
+			std::fabs(view.above_ground - m_shown.above_ground) < step && std::fabs(view.eye - m_shown.eye) < step && view.zoom == m_shown.zoom &&
+			view.view_distance == m_shown.view_distance && sea_distance == m_shown_sea &&
+			(view.zoom <= 1.0 || view.forward_x * m_shown.forward_x + view.forward_z * m_shown.forward_z > 0.9995);
+	if (!same) {
+		show_ground(view, sea_distance);
+	}
+	update_scatter(view, scatter_distance);
+	empty_trash();
+}
+
+void UnpTerrainView::show_ground(const unp::worldgen::TerrainView &view, float sea_distance) {
+	m_shown = view;
+	m_shown_sea = sea_distance;
+	m_streamer->update(view);
+	unp::worldgen::ChunkMesh mesh;
+	while (m_streamer->take(mesh)) {
+		upload(mesh);
+		if (!in_time()) {
+			break;
+		}
+	}
+	m_settled = m_streamer->missing() == 0;
+	RenderingServer *rs = RenderingServer::get_singleton();
 	const std::vector<unp::worldgen::ChunkKey> &drawn = m_streamer->drawn();
 	m_drawn_count = int(drawn.size());
 	m_width_below = 0.0f;
@@ -237,9 +254,9 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 		if (view.x >= key.x * side && view.x < (key.x + 1) * side && view.z >= key.z * side && view.z < (key.z + 1) * side) {
 			m_width_below = float(side);
 		}
-		if (tile.origin_x != origin_x || tile.origin_z != origin_z) {
-			tile.origin_x = origin_x;
-			tile.origin_z = origin_z;
+		if (tile.origin_x != m_origin_x || tile.origin_z != m_origin_z) {
+			tile.origin_x = m_origin_x;
+			tile.origin_z = m_origin_z;
 			place(tile.instance, key, m_streamer->cells(), false, tile.lowest, tile.highest);
 		}
 		if (!tile.visible) {
@@ -261,8 +278,6 @@ void UnpTerrainView::update_view(const Vector3 &camera, const Vector3 &forward, 
 		}
 	}
 	update_sea(view, sea_distance);
-	update_scatter(view, scatter_distance);
-	empty_trash();
 }
 
 bool UnpTerrainView::in_time() const { return std::chrono::steady_clock::now() < m_until; }
@@ -301,6 +316,7 @@ void UnpTerrainView::place(RID instance, const unp::worldgen::ChunkKey &key, int
 }
 
 void UnpTerrainView::hide_all() {
+	m_settled = false;
 	RenderingServer *rs = RenderingServer::get_singleton();
 	for (auto &entry : m_tiles) {
 		if (entry.second.visible) {
@@ -309,13 +325,16 @@ void UnpTerrainView::hide_all() {
 		}
 	}
 	forget_sea();
+	m_settled = false;
 	m_drawn_count = 0;
+	m_settled = false;
 }
 
 // ------------------------------------------------------------------ sea
 
 void UnpTerrainView::set_sea(int cells, const Ref<Material> &near_material, const Ref<Material> &far_material) {
 	forget_sea();
+	m_settled = false;
 	m_sea_cells = std::clamp(cells & ~3, 8, 128);
 	m_sea_near = near_material;
 	m_sea_far = far_material;

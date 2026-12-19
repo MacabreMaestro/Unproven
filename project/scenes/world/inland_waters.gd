@@ -39,6 +39,7 @@ var _wanted: Array = []          # [distance, key] of squares to make
 var _material: ShaderMaterial
 var _turned_material: ShaderMaterial
 var _runs := true
+var _shown := {}                # where from and how the squares on show were chosen; empty: choose anew
 
 
 func _ready() -> void:
@@ -81,6 +82,23 @@ func _process(_delta: float) -> void:
 	var started := PerfStats.begin()
 	_take_results()
 	_round += 1
+	# Standing still or nearly so, all of it is as it was.
+	var from := Vector3(place[0], view.altitude_above_ground, place[2])
+	var how := [view.zoom, view.view_distance(), physics_world.get_origin_x(), physics_world.get_origin_z()]
+	if _shown.is_empty() or not _wanted.is_empty() or _shown.how != how or from.distance_to(_shown.from) > maxf(2.0, from.y * 0.01):
+		_shown = {"from": from, "how": how}
+		_choose(place)
+		_start_jobs()
+		_forget()
+	var wind := weather.wind_at(camera.global_position).length()
+	for material: ShaderMaterial in [_material, _turned_material]:
+		material.set_shader_parameter(&"chop", smoothstep(2.5, 9.0, wind))
+		material.set_shader_parameter(&"far_from", view.object_distance() * 2.0)
+		material.set_shader_parameter(&"far_to", view.object_distance() * 5.0)
+	PerfStats.end(&"Rivers and lakes", started)
+
+
+func _choose(place: PackedFloat64Array) -> void:
 	_wanted.clear()
 	for key: Vector3i in _squares:
 		if _squares[key].node:
@@ -92,14 +110,6 @@ func _process(_delta: float) -> void:
 		for z in range(floori((place[2] - reach) / side), floori((place[2] + reach) / side) + 1):
 			for x in range(floori((place[0] - reach) / side), floori((place[0] + reach) / side) + 1):
 				_show(Vector3i(top, x, z), place, reach)
-	_start_jobs()
-	_forget()
-	var wind := weather.wind_at(camera.global_position).length()
-	for material: ShaderMaterial in [_material, _turned_material]:
-		material.set_shader_parameter(&"chop", smoothstep(2.5, 9.0, wind))
-		material.set_shader_parameter(&"far_from", view.object_distance() * 2.0)
-		material.set_shader_parameter(&"far_to", view.object_distance() * 5.0)
-	PerfStats.end(&"Rivers and lakes", started)
 
 
 func _set_season(place: PackedFloat64Array) -> void:
@@ -220,6 +230,7 @@ func _take_results() -> void:
 			square.node = node
 			square.corner = Vector2(key.y + (1 if turned else 0), key.z + (1 if turned else 0)) * side
 		_squares[key] = square
+		_shown = {}
 
 
 func _forget() -> void:

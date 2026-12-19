@@ -127,6 +127,7 @@ private:
 	Ref<MultiMesh> make_multimesh(int kind, const PackedFloat32Array &buffer, bool simple) const;
 	void change_meshes(Cell &cell, bool simple);
 	void place(RID instance, const unp::worldgen::ChunkKey &key, int cells, bool scaled, float lowest, float highest) const;
+	void show_ground(const unp::worldgen::TerrainView &view, float sea_distance);
 	void update_sea(const unp::worldgen::TerrainView &view, float near_distance);
 	void forget_sea();
 	void update_shadows(Cell &cell, double distance, bool behind);
@@ -148,6 +149,9 @@ private:
 	PackedInt32Array m_indices;
 	Ref<Material> m_material;
 	int m_sea_cells = 32;
+	unp::worldgen::TerrainView m_shown;   // what the tiles on show were chosen for
+	float m_shown_sea = 0.0f;
+	bool m_settled = false;               // nothing was missing then
 	bool m_sea_visible = true;
 	bool m_scatter_visible = true;
 	Ref<ArrayMesh> m_sea_mesh; // one square of it, in cells; every tile is the same, scaled

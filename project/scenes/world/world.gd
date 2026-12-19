@@ -242,6 +242,14 @@ func _process(delta: float) -> void:
 	if surface == null or not Game.state in [Game.State.IN_GAME, Game.State.PAUSED]:   # paused, a shared world goes on
 		return
 	play_time += delta
+	if PerfStats.enabled:
+		PerfStats.count(&"Physics", &"step ms", physics_world.get_last_step_ms())
+		PerfStats.count(&"Physics", &"bodies", physics_world.get_body_count())
+		PerfStats.count(&"Physics", &"moving", physics_world.get_active_body_count())
+		PerfStats.count(&"Physics", &"ground tiles", physics_world.get_ground_tile_count())
+		PerfStats.count(&"Physics", &"solid trees", forests.get_solid_count())
+		if Net.is_online():
+			PerfStats.count(&"Network", &"players", Net.roster.size())
 	if not photo_mode.frozen:
 		var put_right := clampf(_clock_error, -0.5 * delta, 0.5 * delta)   # unseen, over a few seconds
 		_clock_error -= put_right
