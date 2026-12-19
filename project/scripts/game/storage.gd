@@ -78,6 +78,26 @@ static func delete_folder(path: String, for_good := false) -> Error:
 	return DirAccess.remove_absolute(path)
 
 
+## The same for one file.
+static func delete_file(path: String) -> Error:
+	if not FileAccess.file_exists(path):
+		return ERR_DOES_NOT_EXIST
+	if use_trash and OS.move_to_trash(ProjectSettings.globalize_path(path)) == OK:
+		return OK
+	return DirAccess.remove_absolute(path)
+
+
+## A name for a file in `root` that isn't taken, made from `title`, without the extension.
+static func free_file(root: String, title: String, fallback: String, extension: String) -> String:
+	var base := _folder_name(title, fallback)
+	var out := base
+	var n := 2
+	while FileAccess.file_exists(root.path_join(out + "." + extension)):
+		out = "%s_%d" % [base, n]
+		n += 1
+	return out
+
+
 ## The metadata of every item in `root` that has any, newest `sort_key` first, with the folder
 ## name added under `id_key`.
 static func list_folders(root: String, id_key: String, sort_key: String) -> Array[Dictionary]:

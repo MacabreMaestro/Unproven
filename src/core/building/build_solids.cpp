@@ -1,0 +1,276 @@
+#include "core/building/build.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <tuple>
+#include <unordered_set>
+
+// The collision shapes of a build. What is seen fills its cells exactly; what collides is kGive of a
+// cell smaller on every surface, inside and out, so that a door fits its frame and somebody can walk
+// through an opening as wide as they are.
+//
+// Blocks: every cell is cut into its middle and the seams to its neighbours. A middle is solid if its
+// cell is; a seam only if all the cells around it are. What is left is exactly the solid with kGive
+// taken off all round, however the cells are arranged, and it is made of boxes that are then joined.
+//
+// Everything else is convex pieces: each of their flat sides moves in by kGive, or out by as much
+// where the build goes on behind it, so that it reaches into what is left of the neighbour.
+namespace unp::building {
+
+namespace {
+
+struct Box {
+	Cell low, high; // seams and middles: 2 * cell is its middle, 2 * cell + 1 the seam after it
+};
+
+int floor_half(int v) { return v >= 0 ? v / 2 : -((1 - v) / 2); }
+float begin_of(int v) { return v % 2 == 0 ? float(floor_half(v)) + Build::kGive : float(floor_half(v)) + 1.0f - Build::kGive; }
+float end_of(int v) { return v % 2 == 0 ? float(floor_half(v)) + 1.0f - Build::kGive : float(floor_half(v)) + 1.0f + Build::kGive; }
+
+struct Flat {
+	int a0, a1, b0, b1;
+	bool operator<(const Flat &o) const { return std::tie(a0, a1, b0, b1) < std::tie(o.a0, o.a1, o.b0, o.b1); }
+};
+
+// Joins little cells into boxes: rows along the first axis, then sheets, then blocks.
+std::vector<Box> join(const std::vector<Cell> &fine, int first) {
+	const int x = first, y = (first + 1) % 3, z = (first + 2) % 3;
+	std::vector<Cell> cells = fine;
+	std::sort(cells.begin(), cells.end(), [&](const Cell &p, const Cell &q) {
+		return p[z] != q[z] ? p[z] < q[z] : p[y] != q[y] ? p[y] < q[y] : p[x] < q[x];
+	});
+	std::vector<Box> out;
+	std::map<Flat, int> sheets; // those that end in the layer before -> where they begin
+	int before = 0;
+	const auto close = [&](const Flat &flat, int from, int to) {
+		Box box;
+		box.low[x] = flat.a0, box.high[x] = flat.a1;
+		box.low[y] = flat.b0, box.high[y] = flat.b1;
+		box.low[z] = from, box.high[z] = to;
+		out.push_back(box);
+	};
+	std::size_t i = 0;
+	while (i < cells.size()) {
+		const int layer = cells[i][z];
+		std::vector<Flat> done;
+		std::map<std::pair<int, int>, int> rows; // (a0, a1) -> b0, ending in the row before
+		int last = 0;
+		while (i < cells.size() && cells[i][z] == layer) {
+			const int row = cells[i][y];
+			std::map<std::pair<int, int>, int> now;
+			while (i < cells.size() && cells[i][z] == layer && cells[i][y] == row) {
+				const int a0 = cells[i][x];
+				int a1 = a0;
+				++i;
+				while (i < cells.size() && cells[i][z] == layer && cells[i][y] == row && cells[i][x] == a1 + 1) {
+					++a1;
+					++i;
+				}
+				const auto known = rows.find({ a0, a1 });
+				const bool goes_on = known != rows.end() && last == row - 1;
+				now[{ a0, a1 }] = goes_on ? known->second : row;
+				if (goes_on) {
+					rows.erase(known);
+				}
+			}
+			for (const auto &[span, b0] : rows) {
+				done.push_back({ span.first, span.second, b0, last });
+			}
+			rows = now;
+			last = row;
+		}
+		for (const auto &[span, b0] : rows) {
+			done.push_back({ span.first, span.second, b0, last });
+		}
+		std::map<Flat, int> here;
+		for (const Flat &flat : done) {
+			const auto known = sheets.find(flat);
+			const bool goes_on = known != sheets.end() && before == layer - 1;
+			here[flat] = goes_on ? known->second : layer;
+			if (goes_on) {
+				sheets.erase(known);
+			}
+		}
+		for (const auto &[flat, from] : sheets) {
+			close(flat, from, before);
+		}
+		sheets = here;
+		before = layer;
+	}
+	for (const auto &[flat, from] : sheets) {
+		close(flat, from, before);
+	}
+	return out;
+}
+
+struct Side {
+	Point normal;
+	float offset;
+};
+
+// The corners of what lies behind all the sides.
+std::vector<Point> corners(const std::vector<Side> &sides) {
+	std::vector<Point> out;
+	for (std::size_t i = 0; i < sides.size(); ++i) {
+		for (std::size_t j = i + 1; j < sides.size(); ++j) {
+			for (std::size_t k = j + 1; k < sides.size(); ++k) {
+				const Point jk = sides[j].normal.cross(sides[k].normal);
+				const float det = sides[i].normal.dot(jk);
+				if (std::fabs(det) < 1e-4f) {
+					continue;
+				}
+				const Point p = (jk * sides[i].offset + sides[k].normal.cross(sides[i].normal) * sides[j].offset +
+										sides[i].normal.cross(sides[j].normal) * sides[k].offset) *
+						(1.0f / det);
+				if (std::all_of(sides.begin(), sides.end(), [&](const Side &side) { return side.normal.dot(p) <= side.offset + 1e-3f; }) &&
+						std::none_of(out.begin(), out.end(), [&](const Point &q) { return (p - q).length() < 1e-3f; })) {
+					out.push_back(p);
+				}
+			}
+		}
+	}
+	return out;
+}
+
+} // namespace
+
+std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int body) const {
+	std::vector<Solid> out;
+	const BodyPlan &which = plan[std::size_t(body)];
+	std::unordered_map<Cell, int, CellHash> index;
+	for (std::size_t i = 1; i < plan.size(); ++i) {
+		index[plan[i].joint] = int(i);
+	}
+
+	std::unordered_set<Cell, CellHash> solid;
+	struct Wedged { // a convex piece of a part
+		Cell at;
+		const Part *part;
+		const Piece *piece;
+	};
+	std::vector<Wedged> pieces;
+	for (const auto &[at, part] : m_parts) {
+		const auto on = part.on_joint ? index.find(part.joint) : index.end();
+		const bool mine = (on == index.end() ? 0 : on->second) == body;
+		if (part.form().solid) {
+			if (mine) {
+				const Cell size = part.turned().size, low = at;
+				for (int z = 0; z < size.z; ++z) {
+					for (int y = 0; y < size.y; ++y) {
+						for (int x = 0; x < size.x; ++x) {
+							solid.insert(low + Cell{ x, y, z });
+						}
+					}
+				}
+			}
+			continue;
+		}
+		const bool root = !which.main && at == which.joint;
+		const bool has_body = part.form().joint != Joint::kNone && index.count(at);
+		for (const Piece &piece : part.turned().pieces) {
+			if (piece.moving && has_body ? root : mine) {
+				pieces.push_back({ at, &part, &piece });
+			}
+		}
+	}
+
+	std::vector<Cell> fine;
+	fine.reserve(solid.size() * 4);
+	for (const Cell &c : solid) {
+		bool next[8];
+		for (int i = 0; i < 8; ++i) {
+			next[i] = solid.count(c + Cell{ i & 1, (i >> 1) & 1, (i >> 2) & 1 }) > 0;
+		}
+		for (int i = 0; i < 8; ++i) {
+			bool all = true;
+			for (int k = 0; k < 8; ++k) {
+				all &= (k & ~i) != 0 || next[k]; // every neighbour the seam touches
+			}
+			if (all) {
+				fine.push_back({ 2 * c.x + (i & 1), 2 * c.y + ((i >> 1) & 1), 2 * c.z + ((i >> 2) & 1) });
+			}
+		}
+	}
+	std::vector<Box> boxes = join(fine, 0);
+	for (int first = 1; first < 3 && fine.size() < 600000; ++first) { // whichever way gives the fewest
+		std::vector<Box> other = join(fine, first);
+		if (other.size() < boxes.size()) {
+			boxes = std::move(other);
+		}
+	}
+	for (const Box &box : boxes) {
+		Solid one;
+		for (int axis = 0; axis < 3; ++axis) {
+			const float a = begin_of(box.low[axis]) * kCell, b = end_of(box.high[axis]) * kCell;
+			one.middle[axis] = 0.5f * (a + b);
+			one.half[axis] = 0.5f * (b - a);
+		}
+		out.push_back(one);
+	}
+
+	// Pieces in a row, like the parts of a long slope, are one. What they have in common:
+	using Kind = std::tuple<int, int, const Piece *, std::uint32_t, int, int, int>;
+	struct Row {
+		int along;           // where it begins
+		Wedged piece;
+		std::uint32_t behind; // sides where the build goes on
+	};
+	std::map<Kind, std::vector<Row>> rows;
+	int loose = 0;
+	for (const Wedged &wedged : pieces) {
+		const Turned &turned = wedged.part->turned();
+		std::uint32_t behind = 0, ends = 0;
+		for (std::size_t i = 0; i < wedged.piece->planes.size(); ++i) {
+			const Piece::Plane &plane = wedged.piece->planes[i];
+			if (plane.side < 0) {
+				continue;
+			}
+			Face face;
+			face.side = plane.side;
+			face.points = plane.points;
+			face.moving = wedged.piece->moving;
+			if (hidden(wedged.at, *wedged.part, face)) {
+				behind |= 1u << i;
+			}
+			if (plane.side / 2 == turned.run_axis) {
+				ends |= 1u << i;
+			}
+		}
+		const int run = turned.run_axis;
+		const int a = run < 0 ? ++loose : wedged.at[(run + 1) % 3], b = run < 0 ? 0 : wedged.at[(run + 2) % 3];
+		rows[{ run, run < 0 ? 0 : turned.size[run], wedged.piece, behind & ~ends, a, b, 0 }].push_back({ run < 0 ? 0 : wedged.at[run], wedged, behind });
+	}
+	for (auto &[kind, list] : rows) {
+		const int run = std::get<0>(kind), step = std::get<1>(kind);
+		std::sort(list.begin(), list.end(), [](const Row &p, const Row &q) { return p.along < q.along; });
+		for (std::size_t i = 0; i < list.size();) {
+			std::size_t last = i;
+			while (run >= 0 && last + 1 < list.size() && list[last + 1].along == list[last].along + step) {
+				++last;
+			}
+			const Cell at = list[i].piece.at;
+			std::vector<Side> sides;
+			for (std::size_t k = 0; k < list[i].piece.piece->planes.size(); ++k) {
+				const Piece::Plane &plane = list[i].piece.piece->planes[k];
+				const bool far_end = run >= 0 && plane.side == run * 2 + 1;
+				const std::uint32_t behind = far_end ? list[last].behind : list[i].behind;
+				float offset = plane.offset + (plane.inner ? 0.0f : behind & (1u << k) ? kGive : -kGive);
+				offset += far_end ? float(list[last].along - list[i].along) : 0.0f;
+				sides.push_back({ plane.normal, offset });
+			}
+			Solid one;
+			one.box = false;
+			for (const Point &p : corners(sides)) {
+				one.points.push_back(Point{ p.x + float(at.x), p.y + float(at.y), p.z + float(at.z) } * kCell);
+			}
+			if (one.points.size() >= 4) {
+				out.push_back(one);
+			}
+			i = last + 1;
+		}
+	}
+	return out;
+}
+
+} // namespace unp::building

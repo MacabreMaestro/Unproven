@@ -1,0 +1,294 @@
+#include <doctest/doctest.h>
+
+#include "core/building/build.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <set>
+
+using namespace unp::building;
+
+namespace {
+Part make(const char *name, int turn = 0) {
+	Part part;
+	const int shape = find_shape(name);
+	REQUIRE(shape >= 0);
+	part.shape = std::uint16_t(shape);
+	part.turn = std::uint8_t(turn);
+	return part;
+}
+
+// Volume behind the triangles, in cells.
+double volume(const Mesh &mesh) {
+	double sum = 0;
+	for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+		const Point a = mesh.points[std::size_t(mesh.indices[i])], b = mesh.points[std::size_t(mesh.indices[i + 2])], c = mesh.points[std::size_t(mesh.indices[i + 1])];
+		sum += double(a.dot(b.cross(c))) / 6.0;
+	}
+	return sum / double(kCell * kCell * kCell);
+}
+
+Solid only(const Build &build) {
+	const std::vector<Solid> solids = build.body_solids(build.bodies(), 0);
+	REQUIRE(solids.size() == 1);
+	return solids[0];
+}
+} // namespace
+
+TEST_CASE("building: every part is closed and as big as it says in all 24 turns") {
+	for (const Shape &shape : shapes()) {
+		std::set<int> sizes;
+		for (int turn = 0; turn < kTurns; ++turn) {
+			INFO(shape.name << " turn " << turn);
+			CHECK(volume(Build::part_mesh(find_shape(shape.name), turn)) == doctest::Approx(double(shape.volume)).epsilon(0.001));
+			for (int axis = 0; axis < 3; ++axis) {
+				const int other = shape.mirrors[std::size_t(turn)][std::size_t(axis)].turn;
+				REQUIRE(other >= 0);
+				CHECK(shape.mirrors[std::size_t(other)][std::size_t(axis)].turn >= 0);
+			}
+		}
+		CHECK(shape.paints <= kPaints);
+	}
+	CHECK(shapes()[std::size_t(find_shape("wedge"))].volume == doctest::Approx(0.5));
+	CHECK(shapes()[std::size_t(find_shape("corner"))].volume == doctest::Approx(1.0 / 3));
+	CHECK(shapes()[std::size_t(find_shape("inner_corner"))].volume == doctest::Approx(2.0 / 3));
+	CHECK(shapes()[std::size_t(find_shape("pyramid"))].volume == doctest::Approx(1.0 / 3));
+	CHECK(shapes()[std::size_t(find_shape("inverted_pyramid"))].volume == doctest::Approx(2.0 / 3));
+	CHECK(shapes()[std::size_t(find_shape("block"))].solid);
+	CHECK_FALSE(shapes()[std::size_t(find_shape("wedge"))].solid);
+	std::set<int> all;
+	for (int axis = 0; axis < 3; ++axis) {
+		for (int turn = 0; turn < kTurns; ++turn) {
+			CHECK(quarter_turn(quarter_turn(turn, axis, false), axis, true) == turn);
+			all.insert(quarter_turn(turn, axis, false));
+		}
+	}
+	CHECK(all.size() == std::size_t(kTurns));
+}
+
+TEST_CASE("building: faces between parts are left out, and what is flat is one rectangle") {
+	Build build;
+	for (int x = 0; x < 10; ++x) {
+		for (int z = 0; z < 6; ++z) {
+			REQUIRE(build.place({ x, 0, z }, make("block")));
+		}
+	}
+	const Mesh mesh = build.body_mesh(build.bodies(), 0);
+	CHECK(mesh.indices.size() == 6 * 6);
+	CHECK(volume(mesh) == doctest::Approx(60));
+	// Wedges side by side: the triangles between them go.
+	Build slope;
+	slope.place({ 0, 0, 0 }, make("wedge"));
+	slope.place({ 1, 0, 0 }, make("wedge"));
+	slope.place({ 0, 0, 1 }, make("block_1x2", 1));
+	const Mesh sloping = slope.body_mesh(slope.bodies(), 0);
+	CHECK(volume(sloping) == doctest::Approx(3));
+	std::size_t between = 0;
+	for (std::size_t i = 0; i < sloping.points.size(); ++i) {
+		between += std::fabs(sloping.points[i].x - kCell) < 1e-4f && std::fabs(sloping.normals[i].x) > 0.9f;
+	}
+	CHECK(between == 0);
+	// The chunks together are the same as the whole.
+	Build big;
+	std::srand(3);
+	for (int i = 0; i < 3000; ++i) {
+		Part part = make(shapes()[std::size_t(std::rand()) % shapes().size()].name.c_str(), std::rand() % kTurns);
+		part.paint[0] = std::rand() % 2 ? kWhite : 0xFF0000;
+		big.place({ std::rand() % 40 - 20, std::rand() % 40 - 20, std::rand() % 40 - 20 }, part);
+	}
+	double sum = 0;
+	for (int x = -2; x < 2; ++x) {
+		for (int y = -2; y < 2; ++y) {
+			for (int z = -2; z < 2; ++z) {
+				sum += volume(big.chunk_mesh({ x, y, z }));
+			}
+		}
+	}
+	CHECK(sum == doctest::Approx(volume(big.body_mesh(big.bodies(), 0))).epsilon(0.001));
+}
+
+TEST_CASE("building: collisions are a tenth of a cell smaller all round, and few") {
+	const float give = Build::kGive * kCell;
+	Build wall; // 5 wide, 4 high, with a doorway of 1 x 3
+	for (int x = 0; x < 5; ++x) {
+		for (int y = 0; y < 4; ++y) {
+			if (x != 2 || y == 3) {
+				wall.place({ x, y, 0 }, make("block"));
+			}
+		}
+	}
+	const std::vector<Solid> solids = wall.body_solids(wall.bodies(), 0);
+	CHECK(solids.size() <= 4);
+	const auto solid_at = [&](float x, float y, float z) {
+		for (const Solid &s : solids) {
+			if (std::fabs(x - s.middle.x) <= s.half.x + 1e-5f && std::fabs(y - s.middle.y) <= s.half.y + 1e-5f && std::fabs(z - s.middle.z) <= s.half.z + 1e-5f) {
+				return true;
+			}
+		}
+		return false;
+	};
+	const float z = 0.5f * kCell, e = 0.002f;
+	CHECK(solid_at(give + e, 0.3f, z));
+	CHECK_FALSE(solid_at(give - e, 0.3f, z));
+	CHECK(solid_at(2 * kCell - give - e, 0.3f, z)); // the doorway is wider than it looks
+	CHECK_FALSE(solid_at(2 * kCell - give + e, 0.3f, z));
+	CHECK(solid_at(2.5f * kCell, 3 * kCell + give + e, z));
+	CHECK_FALSE(solid_at(2.5f * kCell, 3 * kCell + give - e, z));
+	for (float x = give + e; x < 5 * kCell - give; x += 0.01f) { // no gaps where blocks meet
+		CHECK(solid_at(x, 3.5f * kCell, z));
+	}
+	// A long slope is one piece, and reaches into the block behind it.
+	Build slope;
+	for (int x = 0; x < 8; ++x) {
+		slope.place({ x, 0, 0 }, make("wedge"));
+	}
+	const Solid ramp = only(slope);
+	CHECK_FALSE(ramp.box);
+	CHECK(ramp.points.size() == 6);
+	Build tips; // tip to tip they are apart
+	tips.place({ 0, 0, 1 }, make("wedge"));
+	tips.place({ 0, 0, 0 }, make("wedge", 2));
+	const std::vector<Solid> two = tips.body_solids(tips.bodies(), 0);
+	REQUIRE(two.size() == 2);
+	// Every part leaves something that collides, inside what is seen.
+	for (const Shape &shape : shapes()) {
+		Build one;
+		one.place({}, make(shape.name.c_str()));
+		const std::vector<Solid> rest = one.body_solids(one.bodies(), 0);
+		INFO(shape.name);
+		CHECK(rest.size() == (shape.solid ? 1 : shape.turned[0].pieces.size()));
+	}
+	// Large and solid: still one box, and quickly.
+	Build cube;
+	for (int i = 0; i < 1000; ++i) {
+		cube.place({ (i % 10) * 4, (i / 10 % 10) * 4, (i / 100) * 4 }, make("block_4x4x4"));
+	}
+	CHECK(only(cube).half.x == doctest::Approx(0.5f * 40 * kCell - give));
+}
+
+TEST_CASE("building: rays find the part, its face and the free cell in front") {
+	Build build;
+	build.place({ 0, 0, 0 }, make("wedge"));
+	build.place({ 0, 0, 1 }, make("plate_4x4"));
+	Hit hit;
+	REQUIRE(build.cast({ 0.1f, 5.0f, 0.5f }, { 0, -1, 0 }, hit));
+	CHECK(hit.part == Cell{ 0, 0, 1 });
+	CHECK(hit.free == Cell{ 0, 1, 2 });
+	CHECK(hit.distance == doctest::Approx(4.8f));
+	REQUIRE(build.cast({ 0.1f, 5.0f, 0.1f }, { 0, -1, 0 }, hit)); // the slope
+	CHECK(hit.part == Cell{ 0, 0, 0 });
+	CHECK(hit.free == Cell{ 0, 1, 0 });
+	CHECK(hit.point.y == doctest::Approx(0.1f));
+	CHECK_FALSE(build.cast({ 0.1f, 5.0f, -0.1f }, { 0, -1, 0 }, hit));
+	REQUIRE(build.cast({ 0.1f, 0.15f, -2.0f }, { 0, 0, 1 }, hit)); // over the tip of the wedge, onto its slope
+	CHECK(hit.part == Cell{ 0, 0, 0 });
+	REQUIRE(build.cast({ 0.5f, 0.1f, -2.0f }, { 0, 0, 1 }, hit)); // past it
+	CHECK(hit.part == Cell{ 0, 0, 1 });
+	CHECK(hit.side == 4);
+	CHECK(hit.free == Cell{ 2, 0, 0 });
+}
+
+TEST_CASE("building: undo, bytes and changes from elsewhere") {
+	Build build;
+	build.begin();
+	build.place({ 0, 0, 0 }, make("block"));
+	build.end(100);
+	const std::vector<std::uint8_t> first = build.to_bytes();
+	std::srand(5);
+	std::vector<Step> steps;
+	for (int i = 0; i < 300; ++i) {
+		build.begin();
+		for (int k = 0; k < 5; ++k) {
+			Part part = make(shapes()[std::size_t(std::rand()) % shapes().size()].name.c_str(), std::rand() % kTurns);
+			part.on_joint = std::rand() % 4 == 0;
+			part.joint = { std::rand() % 3, 0, 0 };
+			const Cell at{ std::rand() % 30 - 15, std::rand() % 30 - 15, std::rand() % 30 - 15 };
+			const int what = std::rand() % 4;
+			Cell there;
+			if (what < 2) {
+				build.place(at, part);
+			} else if (build.find(at, there)) {
+				what == 2 ? build.remove(there) : build.set_paint(there, std::rand() % kPaints, std::uint32_t(std::rand()) & 0xFFFFFF);
+			}
+		}
+		steps.push_back(build.end(1000));
+	}
+	const std::vector<std::uint8_t> last = build.to_bytes();
+	Build read;
+	REQUIRE(read.take_bytes(last.data(), last.size()));
+	CHECK(read.to_bytes() == last);
+	while (build.can_undo() && build.count() > 0) {
+		build.undo();
+	}
+	CHECK(build.count() == 0);
+	while (build.can_redo()) {
+		build.redo();
+	}
+	CHECK(build.to_bytes() == last);
+	// Somebody else follows the steps.
+	Build other;
+	REQUIRE(other.take_bytes(first.data(), first.size()));
+	for (const Step &step : steps) {
+		const std::vector<std::uint8_t> bytes = Build::step_to_bytes(step);
+		Step done;
+		REQUIRE(other.take_step(bytes.data(), bytes.size(), done));
+	}
+	CHECK(other.to_bytes() == last);
+	// Damage is noticed or harmless, never a crash.
+	for (int i = 0; i < 3000; ++i) {
+		std::vector<std::uint8_t> bad = last;
+		for (int k = 0; k < 3; ++k) {
+			bad[std::size_t(std::rand()) % bad.size()] = std::uint8_t(std::rand());
+		}
+		bad.resize(std::size_t(std::rand()) % bad.size() + 1);
+		Build none;
+		none.take_bytes(bad.data(), bad.size());
+		Step done;
+		none.take_step(bad.data(), bad.size(), done);
+	}
+}
+
+TEST_CASE("building: bodies on pivots") {
+	Build build; // a frame with a door on a pivot at its foot
+	build.place({ 0, 0, 0 }, make("plate_4x4"));
+	build.place({ 0, 1, 0 }, make("pivot"));
+	Part door = make("block");
+	door.on_joint = true;
+	door.joint = { 0, 1, 0 };
+	for (int x = 0; x < 4; ++x) {
+		for (int y = 2; y < 8; ++y) {
+			REQUIRE(build.place({ x, y, 0 }, door));
+		}
+	}
+	build.place({ 0, 12, 0 }, make("block")); // apart from everything, but not on the pivot
+	std::vector<BodyPlan> plan = build.bodies();
+	REQUIRE(plan.size() == 2);
+	CHECK(plan[0].parts == 3);
+	CHECK(plan[1].parts == 24);
+	CHECK(plan[1].axis.y == doctest::Approx(1));
+	CHECK(plan[1].parent == 0);
+	const double whole = volume(build.body_mesh(plan, 0)) + volume(build.body_mesh(plan, 1));
+	// (The block on the head of the pivot hides its top, which is a little smaller than the block.)
+	CHECK(whole == doctest::Approx(16 + 1 + 24 + shapes()[std::size_t(find_shape("pivot"))].volume).epsilon(0.02));
+	CHECK(build.body_solids(plan, 1).size() == 2); // the door, and the head of the pivot
+	build.remove({ 0, 1, 0 }); // without the pivot it is all one
+	plan = build.bodies();
+	CHECK(plan.size() == 1);
+	CHECK(plan[0].parts == 26);
+}
+
+TEST_CASE("building: only what can be seen from outside is painted from outside") {
+	Build box;
+	for (int x = 0; x < 5; ++x) {
+		for (int y = 0; y < 5; ++y) {
+			for (int z = 0; z < 5; ++z) {
+				if (x % 4 == 0 || y % 4 == 0 || z % 4 == 0) {
+					box.place({ x, y, z }, make("block"));
+				}
+			}
+		}
+	}
+	CHECK(box.outer_faces().size() == 6 * 25);
+	box.remove({ 2, 2, 0 });
+	CHECK(box.outer_faces().size() > 6 * 25);
+}

@@ -1,61 +1,53 @@
 class_name VehicleEditor
 extends CanvasLayer
 ## Where vehicles are built, opened at a workbench (World). It covers the world, which goes on
-## behind it undrawn; the character stands still meanwhile. Everything here happens only on this
-## computer, so it costs a shared world nothing, and the vehicle on the workbench is the same in
-## every world and on every server (VehicleLibrary.current()).
+## behind it; the character stands still meanwhile. Everything here happens only on this computer,
+## so it costs a shared world nothing, and the vehicle on the workbench is the same in every world
+## and on every server (VehicleLibrary.current()).
 ##
-## Blocks go on the face under the mouse. Deleting: hold the key and click, or just tap it.
-## Picking goes through the design's grid, so no physics is involved. Only blocks with a free side
-## are drawn, in one go (MultiMesh).
+## This is the tools and the files. The parts are in UnpBuild (C++, VehicleDesign.build), what is
+## drawn in EditorStage, the camera in EditorCamera, buttons and panels in VehicleEditorUi.
+## Nothing here uses the physics.
 
 signal closed
 
-const BACKGROUNDS := {"light": Color(0.62, 0.78, 0.91), "dark": Color(0.085, 0.105, 0.15)}
-const TAP := 0.25            # seconds: let go sooner, and the block under the mouse is deleted
-const NEAREST := 0.4         # metres from what the camera looks at
-const FURTHEST := 150.0
-const TURN := 0.0065         # radians per pixel
-const LIMIT := 1.5           # radians up and down
-const DELETE_COLOR := Color(1.0, 0.13, 0.1)
-const _SIDES: Array[Vector3i] = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]
+enum Tool {BUILD, DELETE, PAINT, MOVE}
+
+const TAP := 0.25            # seconds: the delete key held longer only lends the tool
+const SAVE_AFTER := 2.0      # seconds without a change, then a saved vehicle saves itself
+const SLOTS := 10
+## Which way these parts point: they turn to stand on what they are put on.
+const POINTING := {&"pivot": Vector3i.UP, &"rotor": Vector3i.UP, &"pipe_small": Vector3i.BACK, &"pipe_small_1x4": Vector3i.BACK,
+	&"pipe_large": Vector3i.BACK, &"pipe_large_1x4": Vector3i.BACK}
 
 var design: VehicleDesign
+var stage: EditorStage
+var view := EditorCamera.new()
+var ui: VehicleEditorUi
+var tool := Tool.BUILD
+var part := &"block"
 
 var _player: Player
 var _hud: Control
-var _root: Control
-var _viewport: SubViewport
-var _environment: Environment
-var _camera: Camera3D
-var _picture: MultiMesh
-var _cells: Array[Vector3i] = []   # drawn, by their number in the picture
-var _numbers := {}                 # cell -> that number
-var _outline: MeshInstance3D
-var _outline_material: ShaderMaterial
-
-var _title: Label
-var _new: UiButton
-var _undo: UiButton
-var _redo: UiButton
-var _background: UiButton
-var _facts: Label
-var _hint: Label
-var _message: Label
-var _message_tween: Tween
+var _area_frame: Callable          # () -> Transform3D: the area of this workbench in the scene
 var _dialog: Control               # a question or the list of vehicles over the editor
 
-var _focus := Vector3.ZERO         # what the camera turns around
-var _yaw := 0.7
-var _pitch := -0.45
-var _distance := 2.5
-var _eased := {}                   # focus and distance as shown, on their way to the above
-var _aim := {}                     # VehicleDesign.find_along() under the mouse
-var _turning := false
-var _panning := false
-var _deleting := false
+var _tool_before := Tool.BUILD
+var _turn := 0                     # how the part is turned (0..23)
+var _turned_by_hand := false       # else POINTING parts turn by themselves
+var _aim := {}                     # UnpBuild.cast() under the mouse
+var _delete_key := false           # the key is down
 var _delete_held := 0.0
-var _delete_clicked := false       # while held: letting go doesn't delete as well
+var _delete_used := false          # something was deleted while it was
+var _drag_from: Variant = null     # the part where deleting began (UnpBuild.get_part())
+var _drag_to: Variant = null
+var _arrow := -1                   # dragged with the move tool
+var _arrow_start := 0.0
+var _shift_start := Vector3i.ZERO
+var _place := Vector3.ZERO         # cell 0 in the area as shown, metres
+var _save_in := INF
+var _backed_up := -INF             # when (seconds)
+var _reminded := false
 
 
 func _ready() -> void:
@@ -64,7 +56,7 @@ func _ready() -> void:
 	set_process(false)
 	Game.state_changed.connect(func(_old: int, _new: int) -> void: _update_mouse())
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
-		if visible and section in ["interface", "controls"]:
+		if visible and section in ["interface", "controls", "editor"]:
 			_show_settings())
 
 
@@ -78,24 +70,29 @@ func is_open() -> bool:
 	return visible
 
 
-func open(player: Player, hud: Control) -> void:
+func open(player: Player, hud: Control, area_frame := Callable()) -> void:
 	if visible:
 		return
-	if _root == null:
-		_build()
+	if ui == null:
+		ui = VehicleEditorUi.new(self)
+		add_child(ui)
+		stage = ui.stage
 	design = VehicleLibrary.current()
 	design.changed.connect(_on_changed)
 	design.replaced.connect(_on_replaced)
+	view.design = design
 	_player = player
 	_hud = hud
+	_area_frame = area_frame
 	_player.active = false
 	_hud.visible = false
 	visible = true
 	set_process(true)
 	get_tree().root.disable_3d = true   # the world isn't drawn behind it
-	_on_replaced()
+	set_tool(Tool.BUILD)
 	_show_settings()
-	UI.push_focus_scope(_root)
+	_on_replaced()
+	UI.push_focus_scope(ui)
 	_update_mouse()
 
 
@@ -104,14 +101,17 @@ func close() -> void:
 		return
 	if is_instance_valid(_dialog):
 		_dialog.queue_free()
+	_take_thumbnail()
 	VehicleLibrary.keep_current()
 	design.changed.disconnect(_on_changed)
 	design.replaced.disconnect(_on_replaced)
 	_stop_moving()
+	ui.close_panels()
+	stage.set_background("light", null)   # lets go of the world
 	visible = false
 	set_process(false)
 	get_tree().root.disable_3d = false
-	UI.pop_focus_scope(_root)
+	UI.pop_focus_scope(ui)
 	UI.clear_focus()
 	_hud.visible = true
 	_player.active = true
@@ -120,157 +120,327 @@ func close() -> void:
 
 
 func _update_mouse() -> void:
-	if visible and DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if not visible:
+		return
 	if Game.state != Game.State.IN_GAME:
 		_stop_moving()
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _is_busy() -> bool:
 	return is_instance_valid(_dialog) and not _dialog.is_queued_for_deletion()
 
 
+func is_centred() -> bool:
+	return bool(Settings.get_value("editor", "auto_centre"))
+
+
 # ------------------------------------------------------------------ the vehicle
 
-func _on_changed(cell: Vector3i) -> void:
-	_show_cell(cell)
-	for side in _SIDES:
-		_show_cell(cell + side)
+func _on_changed(chunks: Array) -> void:
+	stage.show_chunks(design.build, chunks)
+	if design.file.is_empty():
+		if not _reminded:
+			_reminded = true
+			ui.say("Not saved yet: %s saves it. From then on it saves itself." % InputActions.text(&"quick_save"))
+	else:
+		_back_up()
+		_save_in = SAVE_AFTER
 	_refresh()
 
 
 func _on_replaced() -> void:
-	_cells.clear()
-	_numbers.clear()
-	for cell: Vector3i in design.blocks:
-		if _is_seen(cell):
-			_numbers[cell] = _cells.size()
-			_cells.append(cell)
-	_draw_all()
-	centre()
+	stage.show_all(design.build)
+	design.fixed = design.middle()
+	_place = Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID
+	_save_in = INF
+	_backed_up = -INF
+	_reminded = false
+	_drag_from = null
+	view.show_all()
 	_refresh()
 
 
-func _is_seen(cell: Vector3i) -> bool:
-	if not design.blocks.has(cell):
-		return false
-	for side in _SIDES:
-		if not design.blocks.has(cell + side):
-			return true
-	return false
+## Keeps how the saved vehicle was before it is changed.
+func _back_up() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _backed_up > VehicleLibrary.BACKUP_EVERY:
+		_backed_up = now
+		VehicleLibrary.back_up(design.file)
 
 
-func _draw_all() -> void:
-	_picture.instance_count = maxi(256, nearest_po2(_cells.size() + 1))
-	for i in _cells.size():
-		_picture.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(_cells[i]) * VehicleDesign.GRID))
-	_picture.visible_instance_count = _cells.size()
+## Where the chosen part would go for what is under the mouse: {at, shape, turn, on_joint, joint}.
+func target_for(aim: Dictionary) -> Dictionary:
+	var shape := PartCatalog.number_of(part)
+	var side: Vector3i = aim.side
+	var turn := _turn_for(side)
+	var size := UnpBuild.get_shape_size(shape, turn)
+	var at: Vector3i = aim.free
+	for axis in 3:
+		if side[axis] < 0:
+			at[axis] -= size[axis] - 1
+		elif side[axis] == 0 and size[axis] > 1:   # its middle where the mouse is
+			at[axis] = roundi(aim.point[axis] / VehicleDesign.GRID - size[axis] * 0.5)
+	var on: Dictionary = design.build.get_part(aim.part)
+	return {"at": at, "shape": shape, "turn": turn,
+		"on_joint": true if aim.moving else on.on_joint, "joint": aim.part if aim.moving else on.joint}
 
 
-func _show_cell(cell: Vector3i) -> void:
-	var seen := _is_seen(cell)
-	if seen == _numbers.has(cell):
-		return
-	if seen:
-		_numbers[cell] = _cells.size()
-		_cells.append(cell)
-		if _cells.size() > _picture.instance_count:
-			_draw_all()
-			return
-		_picture.set_instance_transform(_cells.size() - 1, Transform3D(Basis.IDENTITY, Vector3(cell) * VehicleDesign.GRID))
-	else:   # the last one takes its number
-		var number: int = _numbers[cell]
-		var last: Vector3i = _cells.pop_back()
-		_numbers.erase(cell)
-		if last != cell:
-			_cells[number] = last
-			_numbers[last] = number
-			_picture.set_instance_transform(number, Transform3D(Basis.IDENTITY, Vector3(last) * VehicleDesign.GRID))
-	_picture.visible_instance_count = _cells.size()
+func _turn_for(side: Vector3i) -> int:
+	if _turned_by_hand or not POINTING.has(part):
+		return _turn
+	return UnpBuild.turn_toward(POINTING[part], side, _turn)
 
 
-func drawn_count() -> int:
-	return _cells.size()
+## The same part on the other sides of the mirrors, itself first. Parts are {at, shape, turn, …}.
+func mirrored(one: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = [one]
+	var tools := ui.tools
+	for axis in 3:
+		if not tools.mirror[axis]:
+			continue
+		for other: Dictionary in out.duplicate():
+			var image: Dictionary = other.duplicate()
+			image.at[axis] = tools.mirror_at[axis] - other.at[axis] - UnpBuild.get_shape_size(other.shape, other.turn)[axis]
+			image.turn = UnpBuild.get_mirrored_turn(other.shape, other.turn, axis)
+			if image.has("paint_at"):
+				image.paint_at = UnpBuild.get_mirrored_paint(other.shape, other.turn, axis, other.paint_at)
+			if image.get("on_joint", false):
+				image.joint[axis] = tools.mirror_at[axis] - other.joint[axis] - 1
+			if not out.any(func(known: Dictionary) -> bool: return known.at == image.at):
+				out.append(image)
+	return out
 
 
-## Looks at the whole vehicle.
-func centre() -> void:
-	var box := design.bounds()
-	_focus = box.get_center()
-	_distance = clampf(box.size.length() * 1.5 + 1.2, NEAREST, FURTHEST)
-
-
-## Puts a block on a face: {cell, face} as find_along() gives it.
 func place_on(aim: Dictionary) -> void:
 	if aim.is_empty():
 		return
-	var cell: Vector3i = aim.cell + aim.face
-	var problem := design.why_not(cell)
-	if problem.is_empty():
-		design.place(cell)
+	var target := target_for(aim)
+	var problem := design.build.why_not(target.at, target.shape, target.turn)
+	if not problem.is_empty():
+		ui.say(problem)
+		return
+	design.edit(func(build: UnpBuild) -> void:
+		for one in mirrored(target):
+			var joint: Dictionary = build.get_part(one.joint) if one.on_joint else {}
+			var on_joint: bool = not joint.is_empty() and joint.at == one.joint and UnpBuild.is_joint(joint.shape)
+			build.place(one.at, one.shape, one.turn, on_joint, one.joint, 0xFFFFFF))
+
+
+## The parts in the box two of them span (or just the one), with their mirror images.
+func parts_between(from: Dictionary, to: Dictionary) -> Array[Dictionary]:
+	var out := {}
+	var box := _box_of(from, to)
+	var cells: Array = [from.at] if from.at == to.at else design.build.get_parts_in(box[0], box[1] - Vector3i.ONE)
+	for at: Vector3i in cells:
+		for image in mirrored(design.build.get_part(at)):
+			var there: Dictionary = design.build.get_part(image.at)
+			if not there.is_empty() and there.at == image.at:
+				out[there.at] = there
+	var list: Array[Dictionary] = []
+	list.assign(out.values())
+	return list
+
+
+## The cells two parts span: [low, high (the first one outside)].
+func _box_of(from: Dictionary, to: Dictionary) -> Array[Vector3i]:
+	var from_end: Vector3i = from.at + UnpBuild.get_shape_size(from.shape, from.turn)
+	var to_end: Vector3i = to.at + UnpBuild.get_shape_size(to.shape, to.turn)
+	return [(from.at as Vector3i).min(to.at), from_end.max(to_end)]
+
+
+func delete_parts(parts: Array[Dictionary]) -> void:
+	if parts.is_empty():
+		return
+	if parts.size() >= design.build.get_count():
+		ui.say("One part has to stay, so there is something to build on.")
+		return
+	design.edit(func(build: UnpBuild) -> void:
+		for one in parts:
+			build.remove(one.at))
+
+
+func paint_at(aim: Dictionary) -> void:
+	if not aim.is_empty():
+		design.edit(_paint.bind(design.build.get_part(aim.part), aim.paint))
+
+
+func _paint(build: UnpBuild, one: Dictionary, paint: int) -> void:
+	var color := ui.tools.color
+	var scope := ui.tools.scope
+	match scope:
+		"outside":
+			build.paint_outside(color)
+		"all":
+			build.paint_all(color)
+		"same":
+			build.replace_color(one.paint[paint], color)
+		_:
+			one["paint_at"] = paint
+			for image in mirrored(one):
+				var there := build.get_part(image.at)
+				if there.is_empty() or there.at != image.at or there.shape != image.shape or (there.turn != image.turn and scope == "face"):
+					continue
+				for i in there.paint.size():
+					if scope == "part" or i == image.paint_at:
+						build.set_paint(image.at, i, color)
+
+
+func turn_part(axis: int, back: bool) -> void:
+	if not _aim.is_empty():   # from how it is shown
+		_turn = _turn_for(_aim.side)
+	_turn = UnpBuild.turn_around(_turn, axis, back)
+	_turned_by_hand = true
+
+
+func choose_part(id: StringName) -> void:
+	if not PartCatalog.PARTS.has(id):
+		return
+	if id != part:
+		part = id
+		_turned_by_hand = false
+	set_tool(Tool.BUILD)
+
+
+func choose_slot(number: int) -> void:
+	var id := ui.slot_part(number)
+	if id.is_empty():
+		ui.say("This slot is empty. %s opens the parts." % InputActions.text(&"editor_inventory"))
 	else:
-		say(problem)
+		choose_part(id)
 
 
-func delete_at(aim: Dictionary) -> void:
-	if not aim.is_empty() and not design.remove(aim.cell):
-		say("The last block stays, so there is something to build on.")
+static func put_in_slot(number: int, id: StringName) -> void:
+	var bar: Array = (Settings.get_value("editor", "hotbar") as Array).duplicate()
+	bar.resize(SLOTS)
+	bar[number] = str(id)
+	Settings.set_value("editor", "hotbar", bar)
+
+
+func set_tool(to: Tool) -> void:
+	tool = to
+	_drag_from = null
+	_arrow = -1
+	refresh_tools()
+
+
+func toggle_mirror() -> void:
+	if ui.tools.has_mirror():
+		ui.tools.set_mirror([false, false, false])
+	else:
+		ui.tools.mirror_at = design.build.get_low() + design.build.get_high() + Vector3i.ONE
+		ui.tools.set_mirror([true, false, false])
+	refresh_tools()
 
 
 # ------------------------------------------------------------------ new, save, load
 
 func ask_new() -> void:
-	_unless_unsaved("Start a new vehicle?", func() -> void: design.reset())
+	_leave_vehicle("Start a new vehicle?", func() -> void: design.reset())
 
 
-## Does it at once, or asks first what to do with changes that aren't saved.
-func _unless_unsaved(title: String, action: Callable) -> void:
+## Does it at once, or asks first what to do with a vehicle that was never saved.
+func _leave_vehicle(title: String, action: Callable) -> void:
+	if not design.file.is_empty():
+		_take_thumbnail()
+		if design.unsaved and VehicleLibrary.save(design) != OK:
+			ui.say("Saving this vehicle failed, so it stays here.")
+			return
 	if not design.unsaved:
 		action.call()
 		return
-	_dialog = UiDialog.ask(_root, title, "The vehicle on the workbench has changes that aren't saved.",
+	_dialog = UiDialog.ask(ui, title, "The vehicle on the workbench hasn't been saved.",
 		{"Save first": func() -> void: save(action), "Don't save": action})
 
 
 ## Saves; a vehicle without a name gets one first. `then` runs once it is saved.
 func save(then := Callable()) -> void:
-	if not design.name.is_empty():
+	if design.file.is_empty():
+		_ask_name("Save vehicle", design.name, then)
+	else:
 		_write(then)
-		return
-	_dialog = UiDialog.ask_text(_root, "Save vehicle", "What is it called?", "", "Save", func(text: String) -> String:
-		var title := Storage.clean_name(text)
-		if title.is_empty():
+
+
+## Goes on with a copy under another name; the one so far stays as it is now.
+func save_as() -> void:
+	if not design.file.is_empty() and design.unsaved:
+		VehicleLibrary.save(design)
+	_ask_name("Save as a new vehicle", design.name, Callable())
+
+
+func _ask_name(title: String, text: String, then: Callable) -> void:
+	_dialog = UiDialog.ask_text(ui, title, "What is it called?", text, "Save", func(entered: String) -> String:
+		var chosen := Storage.clean_name(entered)
+		if chosen.is_empty():
 			return "Enter a name."
-		if not VehicleLibrary.find(title).is_empty():
+		if not VehicleLibrary.find(chosen).is_empty():
 			return "Another vehicle already has this name."
-		design.name = title
+		design.name = chosen
+		design.file = ""
 		_write(then)
 		return "")
 
 
 func _write(then: Callable) -> void:
+	_save_in = INF
 	var err := VehicleLibrary.save(design)
 	if err != OK:
-		say("Saving failed (%s)" % error_string(err))
+		ui.say("Saving failed (%s)" % error_string(err))
 		return
 	VehicleLibrary.keep_current()
+	_take_thumbnail()
 	_refresh()
-	say("Saved")
+	ui.say("Saved")
 	if then.is_valid():
 		then.call()
 
 
+func _take_thumbnail() -> void:
+	if design.file.is_empty():
+		return
+	var path := VehicleLibrary.thumbnail_path(design.file)
+	var image := await EditorStage.take_picture(get_parent(), stage.get_meshes(), design.bounds(), stage.get_plain_material())
+	if image and DirAccess.make_dir_recursive_absolute(path.get_base_dir()) == OK:
+		image.save_webp(path, true, 0.85)
+
+
 func ask_load() -> void:
 	var picker := VehiclePicker.new()
-	picker.chosen.connect(func(folder: String) -> void:
-		_unless_unsaved("Load another vehicle?", func() -> void:
-			if not VehicleLibrary.load_into(design, folder):
-				say("This vehicle can't be read.")))
+	picker.chosen.connect(func(file: String) -> void:
+		_leave_vehicle("Load another vehicle?", func() -> void:
+			if not VehicleLibrary.load_into(design, file):
+				ui.say("This vehicle can't be read.")))
+	picker.backup_chosen.connect(func(file: String, backup: String) -> void:
+		_leave_vehicle("Load another vehicle?", func() -> void:
+			if VehicleLibrary.load_backup(design, file, backup):
+				_take_thumbnail()
+				ui.say("The backup is back. How it was before is a backup now.")
+			else:
+				ui.say("This backup can't be read.")))
+	picker.deleted.connect(func(file: String) -> void:
+		if design.file == file:   # what is on the workbench stays, as one that was never saved
+			design.file = ""
+			design.name = ""
+			design.unsaved = true
+			_save_in = INF
+			_refresh())
 	_dialog = picker
-	_root.add_child(picker)
+	ui.add_child(picker)
 
 
 # ------------------------------------------------------------------ controls
+
+## Keys that menus would take for themselves otherwise (Tab).
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and _takes_input() and InputActions.triggered(event, &"editor_inventory"):
+		show_inventory(not ui.inventory.visible)
+		get_viewport().set_input_as_handled()
+
+
+func _takes_input() -> bool:
+	return visible and Game.state == Game.State.IN_GAME and not Game.is_transitioning() and not _is_busy()
+
 
 ## Everything pressed while the editor is open is for the editor, apart from the performance numbers.
 func _unhandled_input(event: InputEvent) -> void:
@@ -281,53 +451,25 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	if not _is_busy():
 		_take(event)
-	if not event is InputEventMouseMotion or _turning or _panning:
+	if not event is InputEventMouseMotion or not view.gesture.is_empty():
 		get_viewport().set_input_as_handled()
 
 
 func _take(event: InputEvent) -> void:
-	var motion := event as InputEventMouseMotion
-	if motion and _turning:
-		_yaw = wrapf(_yaw - motion.screen_relative.x * TURN, -PI, PI)
-		_pitch = clampf(_pitch - motion.screen_relative.y * TURN, -LIMIT, LIMIT)
-	elif motion and _panning:
-		var metres := 2.0 * _distance * tan(deg_to_rad(_camera.fov * 0.5)) / maxf(_root.get_window().size.y, 1.0)
-		_focus += _camera.basis * Vector3(-motion.screen_relative.x, motion.screen_relative.y, 0.0) * metres
-		_eased.focus = _focus
-	elif motion:
-		return
-	elif event.is_action_released(&"editor_turn"):
-		_turning = false
-	elif event.is_action_released(&"editor_pan"):
-		_panning = false
+	if event is InputEventMouseMotion:
+		view.take_motion(event.screen_relative, get_window().size.y)
+	elif event.is_action_released(&"editor_look") or event.is_action_released(&"editor_orbit") or event.is_action_released(&"editor_pan"):
+		view.end(get_viewport())
+	elif event.is_action_released(&"editor_place"):
+		_release()
 	elif event.is_action_released(&"editor_delete"):
-		if _deleting and not _delete_clicked and _delete_held < TAP:
-			delete_at(_aim)
-		_deleting = false
+		if _delete_key and tool == Tool.DELETE and (_delete_used or _delete_held > TAP):
+			set_tool(_tool_before)
+		_delete_key = false
 	elif InputActions.is_escape(event):
-		close()
-	elif InputActions.triggered(event, &"editor_delete"):
-		_deleting = true
-		_delete_held = 0.0
-		_delete_clicked = false
-	elif InputActions.triggered(event, &"editor_place"):
-		# Where it was clicked; with a key, where the mouse is.
-		_aim_at((event as InputEventMouse).position if event is InputEventMouse else get_viewport().get_mouse_position())
-		if _deleting:
-			_delete_clicked = true
-			delete_at(_aim)
-		else:
-			place_on(_aim)
-	elif InputActions.triggered(event, &"editor_turn"):
-		_turning = true
-	elif InputActions.triggered(event, &"editor_pan"):
-		_panning = true
-	elif InputActions.triggered(event, &"editor_zoom_in"):
-		_distance = maxf(_distance / 1.18, NEAREST)
-	elif InputActions.triggered(event, &"editor_zoom_out"):
-		_distance = minf(_distance * 1.18, FURTHEST)
-	elif InputActions.triggered(event, &"editor_centre"):
-		centre()
+		_go_back()
+	elif _take_camera(event) or _take_tool(event) or _take_part(event):
+		pass
 	elif InputActions.triggered(event, &"undo", true):
 		design.undo()
 	elif InputActions.triggered(event, &"redo", true):
@@ -336,199 +478,283 @@ func _take(event: InputEvent) -> void:
 		save()
 
 
+func _take_camera(event: InputEvent) -> bool:
+	for entry: Array in [[&"editor_pan", "pan"], [&"editor_orbit", "orbit"], [&"editor_look", "look"]]:
+		if InputActions.triggered(event, entry[0]):
+			_drag_from = null
+			_arrow = -1
+			view.begin(entry[1], get_viewport())
+			return true
+	if InputActions.triggered(event, &"editor_zoom_in"):
+		view.dash(1.0)
+	elif InputActions.triggered(event, &"editor_zoom_out"):
+		view.dash(-1.0)
+	elif InputActions.triggered(event, &"editor_centre"):
+		view.show_all()
+	else:
+		return false
+	return true
+
+
+func _take_tool(event: InputEvent) -> bool:
+	if InputActions.triggered(event, &"editor_delete"):
+		if tool == Tool.DELETE:
+			set_tool(Tool.BUILD)
+		else:
+			_tool_before = tool
+			set_tool(Tool.DELETE)
+			_delete_key = true
+			_delete_held = 0.0
+			_delete_used = false
+	elif InputActions.triggered(event, &"editor_place"):
+		_press(event)
+	elif InputActions.triggered(event, &"editor_paint"):
+		set_tool(Tool.PAINT if tool != Tool.PAINT else Tool.BUILD)
+	elif InputActions.triggered(event, &"editor_move_tool"):
+		set_tool(Tool.MOVE if tool != Tool.MOVE else Tool.BUILD)
+	elif InputActions.triggered(event, &"editor_mirror"):
+		toggle_mirror()
+	else:
+		return false
+	return true
+
+
+func _take_part(event: InputEvent) -> bool:
+	var axis := 0
+	for action: StringName in [&"editor_rotate_x", &"editor_rotate_y", &"editor_rotate_z"]:
+		if InputActions.triggered(event, action):
+			turn_part(axis, (event as InputEventWithModifiers).shift_pressed)
+			return true
+		axis += 1
+	for i in SLOTS:
+		if InputActions.triggered(event, StringName("editor_slot_%d" % (i + 1))):
+			choose_slot(i)
+			return true
+	return false
+
+
+## What Esc closes first.
+func _go_back() -> void:
+	if ui.inventory.visible:
+		show_inventory(false)
+	elif ui.settings_panel.visible:
+		ui.settings_panel.visible = false
+	elif _drag_from != null:
+		_drag_from = null
+	elif tool != Tool.BUILD:
+		set_tool(Tool.BUILD)
+	else:
+		close()
+
+
+func show_inventory(on: bool) -> void:
+	view.end(get_viewport())
+	ui.close_panels()
+	ui.inventory.visible = on
+	if on:
+		ui.inventory.search.grab_focus()
+		ui.inventory.search.select_all()
+	else:
+		UI.clear_focus()
+
+
+func _press(event: InputEvent) -> void:
+	# Where it was clicked; with a key, where the mouse is.
+	var point: Vector2 = (event as InputEventMouse).position if event is InputEventMouse else get_viewport().get_mouse_position()
+	UI.clear_focus()
+	_aim = _find_aim(point)
+	match tool:
+		Tool.BUILD:
+			place_on(_aim)
+		Tool.PAINT:
+			if not (event as InputEventWithModifiers).ctrl_pressed:
+				paint_at(_aim)
+			elif not _aim.is_empty():
+				ui.tools.set_color(design.build.get_part(_aim.part).paint[_aim.paint])
+		Tool.DELETE:
+			if not _aim.is_empty():
+				_drag_from = design.build.get_part(_aim.part)
+				_drag_to = _drag_from
+		Tool.MOVE:
+			_arrow = _arrow_under(point)
+			if _arrow >= 0:
+				_shift_start = design.shift
+				_arrow_start = _along_arrow(point)
+
+
+func _release() -> void:
+	if _drag_from != null and tool == Tool.DELETE:
+		_delete_used = true
+		delete_parts(parts_between(_drag_from, _drag_to))
+	_drag_from = null
+	_arrow = -1
+
+
+# ------------------------------------------------------------------ the move tool
+
+func _arrows_at() -> Vector3:
+	return design.bounds().get_center()
+
+
+## Which arrow is under a point of the screen: 0..2, or -1.
+func _arrow_under(point: Vector2) -> int:
+	var at := _arrows_at()
+	var length := stage.arrow_length(at)
+	var best := -1
+	var nearest := 22.0
+	for axis in 3:
+		var tip := Vector3.ZERO
+		tip[axis] = length
+		var on_line := Geometry2D.get_closest_point_to_segment(point, _to_screen(at + tip * 0.15), _to_screen(at + tip))
+		if on_line.distance_to(point) < nearest:
+			nearest = on_line.distance_to(point)
+			best = axis
+	return best
+
+
+## How far along the dragged arrow's line the mouse is, in the area (metres).
+func _along_arrow(point: Vector2) -> float:
+	var ray := _ray(point)
+	var line := _arrows_at() + _place
+	var way := Vector3.ZERO
+	way[_arrow] = 1.0
+	var points := Geometry3D.get_closest_points_between_segments(line - way * 400.0, line + way * 400.0, ray[0] + _place, ray[0] + _place + ray[1] * 800.0)
+	return points[0][_arrow]
+
+
+func _drag_arrow(point: Vector2) -> void:
+	var wanted := _shift_start
+	wanted[_arrow] += roundi((_along_arrow(point) - _arrow_start) / VehicleDesign.GRID)
+	if wanted != design.shift:
+		design.move_by(wanted - design.shift)
+		_after_moving()
+
+
+func _after_moving() -> void:
+	design.settle(is_centred())
+	# The vehicle moves and the camera stays, so in the vehicle's frame the camera moves back.
+	var now := Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID
+	view.shift(_place - now)
+	_place = now
+	if not design.file.is_empty():
+		_save_in = SAVE_AFTER
+	ui.tools.say_where(design.shift)
+	_refresh()
+
+
+func put_in_the_middle() -> void:
+	design.fixed = design.middle()
+	design.move_by(-design.shift)
+	_after_moving()
+
+
+# ------------------------------------------------------------------ every frame
+
 func _stop_moving() -> void:
-	_turning = false
-	_panning = false
-	_deleting = false
+	view.end(get_viewport())
+	_drag_from = null
+	_arrow = -1
+	if _delete_key:
+		_delete_key = false
+		set_tool(_tool_before)
 
 
 func _process(delta: float) -> void:
-	var playing := Game.state == Game.State.IN_GAME and not _is_busy()
+	var playing := _takes_input()
 	if not playing:
 		_stop_moving()
 	_delete_held += delta
-	if playing and not Input.is_key_pressed(KEY_CTRL):   # Ctrl+S and the like don't move anything
-		var way := Vector3(Input.get_axis(&"editor_left", &"editor_right"), Input.get_axis(&"editor_down", &"editor_up"),
-			Input.get_axis(&"editor_forward", &"editor_back"))
-		var fast := 3.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0
-		_focus += Basis(Vector3.UP, _yaw) * way * delta * fast * maxf(_distance * 0.7, 0.6)
-	_focus = _focus.clampf(-VehicleDesign.REACH * VehicleDesign.GRID * 1.2, VehicleDesign.REACH * VehicleDesign.GRID * 1.2)
-	var share := 1.0 - exp(-delta * 14.0)
-	_eased.focus = (_eased.get("focus", _focus) as Vector3).lerp(_focus, share)
-	_eased.distance = lerpf(_eased.get("distance", _distance), _distance, share)
-	_place_camera()
-	if playing and not _turning and not _panning and get_viewport().gui_get_hovered_control() == null:
-		_aim_at(get_viewport().get_mouse_position())
-	else:
-		_aim = {}
-	_show_aim()
+	_save_in -= delta
+	if _save_in <= 0.0:
+		_save_in = INF
+		if VehicleLibrary.save(design) != OK:
+			ui.say("Saving failed. Is the disk full?")
+		_refresh()
+	# Ctrl+S and the like don't move anything, nor does typing in the search.
+	view.step(delta, playing and not Input.is_key_pressed(KEY_CTRL) and get_viewport().gui_get_focus_owner() == null)
+	if _arrow < 0:
+		_place = _place.lerp(Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID, 1.0 - exp(-delta * 10.0))
+	stage.camera.transform = view.get_transform()
+	stage.place(_place, _area_frame.call() if _area_frame.is_valid() else Transform3D.IDENTITY)
+	var point := get_viewport().get_mouse_position()
+	_aim = _find_aim(point) if playing and view.gesture.is_empty() and get_viewport().gui_get_hovered_control() == null else {}
+	if _arrow >= 0:
+		_drag_arrow(point)
+	_show_aim(point)
 
 
-func _place_camera() -> void:
-	var turn := Basis.from_euler(Vector3(_pitch, _yaw, 0.0))
-	_camera.transform = Transform3D(turn, _eased.focus + turn.z * float(_eased.distance))
-
-
-## Finds what is under a point of the screen.
-func _aim_at(point: Vector2) -> void:
+## From and way of what is under a point of the screen, in the vehicle's frame.
+func _ray(point: Vector2) -> Array[Vector3]:
 	var screen := get_viewport().get_visible_rect().size.max(Vector2.ONE)
-	var pixel := point / screen * Vector2(_viewport.size)
-	_aim = design.find_along(_camera.project_ray_origin(pixel), _camera.project_ray_normal(pixel))
+	var pixel := point / screen * Vector2(stage.size)
+	var into := stage.frame.global_transform.affine_inverse()
+	return [into * stage.camera.project_ray_origin(pixel), into.basis * stage.camera.project_ray_normal(pixel)]
 
 
-func _show_aim() -> void:
-	_outline.visible = not _aim.is_empty()
-	if _aim.is_empty():
-		return
-	var cell: Vector3i = _aim.cell if _deleting else _aim.cell + _aim.face
-	_outline.position = Vector3(cell) * VehicleDesign.GRID
-	_outline.scale = Vector3.ONE * (1.04 if _deleting else 0.985)
-	_outline_material.set_shader_parameter(&"color", DELETE_COLOR if _deleting else Color(1, 1, 1, 0.9))
-	_outline_material.set_shader_parameter(&"fill", 0.4 if _deleting else 0.2)
+func _to_screen(at: Vector3) -> Vector2:
+	return stage.camera.unproject_position(stage.frame.global_transform * at) / Vector2(stage.size) * get_viewport().get_visible_rect().size
 
 
-# ------------------------------------------------------------------ interface
+func _find_aim(point: Vector2) -> Dictionary:
+	var ray := _ray(point)
+	return design.build.cast(ray[0], ray[1])
 
-func say(text: String) -> void:
-	_message.text = text
-	if _message_tween:
-		_message_tween.kill()
-	_message.modulate.a = 1.0
-	_message_tween = create_tween()
-	_message_tween.tween_interval(1.8)
-	_message_tween.tween_property(_message, "modulate:a", 0.0, 0.5)
 
+func _show_aim(point: Vector2) -> void:
+	var marked: Array[Dictionary] = []
+	var color := EditorStage.GHOST
+	var fill := 0.35
+	var box: Array[Vector3i] = [Vector3i.ZERO, Vector3i.ZERO]
+	if tool == Tool.DELETE:
+		color = EditorStage.DELETE
+		fill = 0.6
+		if _drag_from != null:
+			if not _aim.is_empty():
+				_drag_to = design.build.get_part(_aim.part)
+			marked = parts_between(_drag_from, _drag_to)
+			if _drag_to.at != _drag_from.at:
+				box = _box_of(_drag_from, _drag_to)
+		elif not _aim.is_empty():
+			var one := design.build.get_part(_aim.part)
+			marked = parts_between(one, one)
+	elif tool == Tool.BUILD and not _aim.is_empty():
+		var target := target_for(_aim)
+		if not design.build.why_not(target.at, target.shape, target.turn).is_empty():
+			color = EditorStage.REFUSED
+		marked = mirrored(target)
+	elif tool == Tool.PAINT and not _aim.is_empty():
+		color = Color.hex((ui.tools.color << 8) | 0xFF)
+		fill = 0.0
+		marked = [design.build.get_part(_aim.part)]
+	stage.show_parts(marked, color, fill)
+	stage.show_box(box[0], box[1])
+	if tool == Tool.MOVE:
+		stage.show_arrows(true, _arrows_at(), _arrow if _arrow >= 0 else _arrow_under(point))
+	else:
+		stage.show_arrows(false)
+
+
+# ------------------------------------------------------------------ what the interface shows
 
 func _refresh() -> void:
-	_title.text = ("New vehicle" if design.name.is_empty() else design.name) + ("  (not saved)" if design.unsaved else "")
-	_new.disabled = design.is_new()
-	_undo.disabled = not design.can_undo()
-	_redo.disabled = not design.can_redo()
-	var size := design.bounds().size
-	_facts.text = "%d %s  ·  %.1f m wide  ·  %.1f m high  ·  %.1f m long" % [design.blocks.size(),
-		"block" if design.blocks.size() == 1 else "blocks", size.x, size.y, size.z]
+	ui.show_design(design)
+	_show_mirror()
+
+
+func _show_mirror() -> void:
+	var planes: Array = [null, null, null]
+	for axis in 3:
+		if ui.tools.mirror[axis]:
+			planes[axis] = ui.tools.mirror_at[axis] * 0.5 * VehicleDesign.GRID
+	stage.show_mirror(planes, design.bounds())
+
+
+func refresh_tools() -> void:
+	ui.show_tool(tool, part, design.shift)
+	_show_mirror()
 
 
 func _show_settings() -> void:
-	var chosen := str(Settings.get_value("interface", "editor_background"))
-	_environment.background_color = BACKGROUNDS.get(chosen, BACKGROUNDS.light)
-	_background.text = "Dark background" if chosen != "dark" else "Light background"
-	_hint.visible = bool(Settings.get_value("interface", "show_controls_hint"))
-	var key := InputActions.text
-	_hint.text = "\n".join([
-		"%s: Place  ·  %s: Delete (tap, or hold and click)" % [key.call(&"editor_place"), key.call(&"editor_delete")],
-		"%s: Turn  ·  %s: Move  ·  %s / %s: Zoom  ·  %s: Show all" % [key.call(&"editor_turn"), key.call(&"editor_pan"),
-			key.call(&"editor_zoom_in"), key.call(&"editor_zoom_out"), key.call(&"editor_centre")],
-		"%s %s %s %s: Move  ·  %s / %s: Up / down  ·  %s / %s: Undo / redo  ·  Esc: Exit" % [key.call(&"editor_forward"), key.call(&"editor_left"),
-			key.call(&"editor_back"), key.call(&"editor_right"), key.call(&"editor_up"), key.call(&"editor_down"), key.call(&"undo"), key.call(&"redo")],
-	])
-
-
-func _build() -> void:
-	_root = Control.new()
-	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_root)
-	_build_stage()
-
-	var bar := PanelContainer.new()
-	bar.theme_type_variation = &"TitleBlock"
-	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_root.add_child(bar)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 10)
-	bar.add_child(row)
-	_title = Label.new()
-	_title.theme_type_variation = &"Heading"
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	row.add_child(_title)
-	_undo = _add_button(row, "Undo", func() -> void: design.undo())
-	_redo = _add_button(row, "Redo", func() -> void: design.redo())
-	_background = _add_button(row, "", func() -> void:
-		Settings.set_value("interface", "editor_background", "light" if str(Settings.get_value("interface", "editor_background")) == "dark" else "dark"))
-	_new = _add_button(row, "New vehicle", ask_new)
-	_add_button(row, "Save", func() -> void: save())
-	_add_button(row, "Load", ask_load)
-	_add_button(row, "Exit", close)
-
-	var corner := PanelContainer.new()
-	corner.theme_type_variation = &"TextBlock"
-	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	corner.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 24)
-	corner.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_root.add_child(corner)
-	var column := VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	corner.add_child(column)
-	_facts = Label.new()
-	_facts.theme_type_variation = &"Body"
-	column.add_child(_facts)
-	_hint = Label.new()
-	_hint.theme_type_variation = &"Caption"
-	column.add_child(_hint)
-
-	_message = Label.new()
-	_message.theme_type_variation = &"Heading"
-	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_message.add_theme_color_override(&"font_shadow_color", Color(0, 0, 0, 0.7))
-	_message.add_theme_constant_override(&"shadow_offset_y", 2)
-	_message.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 130)
-	_message.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_message.modulate.a = 0.0
-	_root.add_child(_message)
-
-
-func _add_button(row: Container, text: String, action: Callable) -> UiButton:
-	var button := UiButton.new()
-	button.theme_type_variation = &"SmallButton"
-	button.text = text
-	button.activated.connect(action)
-	row.add_child(button)
-	return button
-
-
-func _build_stage() -> void:
-	var holder := SubViewportContainer.new()
-	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
-	holder.stretch = true
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(holder)
-	_viewport = SubViewport.new()
-	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_4X
-	_viewport.handle_input_locally = false
-	holder.add_child(_viewport)
-	_environment = Environment.new()
-	_environment.background_mode = Environment.BG_COLOR
-	var world_environment := WorldEnvironment.new()
-	world_environment.environment = _environment
-	_viewport.add_child(world_environment)
-	_camera = Camera3D.new()
-	_camera.fov = 50.0
-	_camera.near = 0.02
-	_camera.far = 500.0
-	_viewport.add_child(_camera)
-
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3.ONE * VehicleDesign.GRID
-	_picture = MultiMesh.new()
-	_picture.transform_format = MultiMesh.TRANSFORM_3D
-	_picture.mesh = mesh
-	var material := ShaderMaterial.new()
-	material.shader = preload("res://assets/shaders/vehicle_block.gdshader")
-	material.set_shader_parameter(&"grid", VehicleDesign.GRID)
-	var blocks := MultiMeshInstance3D.new()
-	blocks.multimesh = _picture
-	blocks.material_override = material
-	blocks.custom_aabb = AABB(Vector3.ONE * -60.0, Vector3.ONE * 120.0)   # it changes with every block
-	_viewport.add_child(blocks)
-
-	_outline_material = ShaderMaterial.new()
-	_outline_material.shader = preload("res://assets/shaders/vehicle_outline.gdshader")
-	_outline_material.set_shader_parameter(&"half_side", VehicleDesign.GRID * 0.5)
-	_outline = MeshInstance3D.new()
-	_outline.mesh = mesh
-	_outline.material_override = _outline_material
-	_outline.visible = false
-	_viewport.add_child(_outline)
+	stage.set_background(str(Settings.get_value("editor", "background")), _player.camera if _area_frame.is_valid() else null)
+	ui.show_settings()
+	refresh_tools()

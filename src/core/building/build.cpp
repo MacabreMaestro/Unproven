@@ -1,0 +1,695 @@
+#include "core/building/build.h"
+
+#include <algorithm>
+#include <cmath>
+#include <deque>
+#include <map>
+#include <tuple>
+#include <unordered_set>
+
+namespace unp::building {
+
+namespace {
+
+constexpr float kClose = 1e-3f;
+
+Point to_point(const Cell &c) { return { float(c.x), float(c.y), float(c.z) }; }
+
+template <class F>
+void each_cell(const Cell &at, const Cell &size, F f) {
+	for (int z = 0; z < size.z; ++z) {
+		for (int y = 0; y < size.y; ++y) {
+			for (int x = 0; x < size.x; ++x) {
+				f(Cell{ at.x + x, at.y + y, at.z + z });
+			}
+		}
+	}
+}
+
+// The cells of a part's box along one side that a flat thing on that side lies over.
+template <class F>
+void each_under(const Cell &at, const Cell &size, int side, const std::vector<Point> &points, F f) {
+	const int axis = side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
+	float low_a = 1e9f, high_a = -1e9f, low_b = 1e9f, high_b = -1e9f;
+	for (const Point &p : points) {
+		low_a = std::min(low_a, p[a]), high_a = std::max(high_a, p[a]);
+		low_b = std::min(low_b, p[b]), high_b = std::max(high_b, p[b]);
+	}
+	Cell cell = at;
+	cell[axis] += side % 2 ? size[axis] - 1 : 0;
+	for (int i = int(std::floor(low_a + kClose)); i < int(std::ceil(high_a - kClose)); ++i) {
+		for (int k = int(std::floor(low_b + kClose)); k < int(std::ceil(high_b - kClose)); ++k) {
+			Cell c = cell;
+			c[a] += i;
+			c[b] += k;
+			f(c);
+		}
+	}
+}
+
+int floor_div(int a, int b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }
+
+} // namespace
+
+// ------------------------------------------------------------------ parts and changes
+
+Build::Refusal Build::why_not(const Cell &at, int shape, int turn) const {
+	if (shape < 0 || shape >= int(shapes().size()) || turn < 0 || turn >= kTurns) {
+		return Refusal::kNoSuchPart;
+	}
+	const Cell size = shapes()[std::size_t(shape)].turned[std::size_t(turn)].size;
+	for (int axis = 0; axis < 3; ++axis) {
+		if (at[axis] < -kReach || at[axis] + size[axis] > kReach) {
+			return Refusal::kTooFar;
+		}
+	}
+	bool taken = false;
+	each_cell(at, size, [&](const Cell &c) { taken |= m_cells.count(c) > 0; });
+	if (taken) {
+		return Refusal::kTaken;
+	}
+	return m_parts.size() >= kMostParts ? Refusal::kTooMany : Refusal::kNone;
+}
+
+const Part *Build::part(const Cell &at) const {
+	const auto found = m_parts.find(at);
+	return found == m_parts.end() ? nullptr : &found->second;
+}
+
+bool Build::find(const Cell &cell, Cell &at) const {
+	const auto found = m_cells.find(cell);
+	if (found == m_cells.end()) {
+		return false;
+	}
+	at = found->second;
+	return true;
+}
+
+void Build::bounds(Cell &low, Cell &high) const {
+	if (!m_bounds_known) {
+		m_bounds_known = true;
+		bool first = true;
+		for (const auto &[at, part] : m_parts) {
+			const Cell end = at + part.turned().size;
+			for (int axis = 0; axis < 3; ++axis) {
+				m_low[axis] = first ? at[axis] : std::min(m_low[axis], at[axis]);
+				m_high[axis] = first ? end[axis] - 1 : std::max(m_high[axis], end[axis] - 1);
+			}
+			first = false;
+		}
+	}
+	low = m_low;
+	high = m_high;
+}
+
+void Build::put(const Cell &at, const Part &part) {
+	const Cell size = part.turned().size;
+	each_cell(at, size, [&](const Cell &c) { m_cells[c] = at; });
+	if (m_parts.empty()) {
+		m_bounds_known = false;
+	} else if (m_bounds_known) {
+		for (int axis = 0; axis < 3; ++axis) {
+			m_low[axis] = std::min(m_low[axis], at[axis]);
+			m_high[axis] = std::max(m_high[axis], at[axis] + size[axis] - 1);
+		}
+	}
+	m_parts[at] = part;
+}
+
+void Build::drop(const Cell &at) {
+	const auto found = m_parts.find(at);
+	if (found == m_parts.end()) {
+		return;
+	}
+	each_cell(at, found->second.turned().size, [&](const Cell &c) { m_cells.erase(c); });
+	m_parts.erase(found);
+	m_bounds_known = false;
+}
+
+void Build::apply(const Cell &at, const Part *now) {
+	drop(at);
+	if (now) {
+		put(at, *now);
+	}
+}
+
+bool Build::place(const Cell &at, const Part &part) {
+	if (why_not(at, part.shape, part.turn) != Refusal::kNone) {
+		return false;
+	}
+	put(at, part);
+	Change change;
+	change.at = at;
+	change.has = true;
+	change.after = part;
+	m_step.push_back(change);
+	return true;
+}
+
+bool Build::remove(const Cell &at) {
+	const Part *old = part(at);
+	if (!old) {
+		return false;
+	}
+	Change change;
+	change.at = at;
+	change.had = true;
+	change.before = *old;
+	m_step.push_back(change);
+	drop(at);
+	return true;
+}
+
+bool Build::set_paint(const Cell &at, int paint, std::uint32_t color) {
+	const auto found = m_parts.find(at);
+	if (found == m_parts.end() || paint < 0 || paint >= found->second.form().paints || found->second.paint[std::size_t(paint)] == color) {
+		return false;
+	}
+	Change change;
+	change.at = at;
+	change.had = change.has = true;
+	change.before = found->second;
+	found->second.paint[std::size_t(paint)] = color;
+	change.after = found->second;
+	// Several faces of one part in one step are one change.
+	if (!m_step.empty() && m_step.back().at == at && m_step.back().has) {
+		m_step.back().after = change.after;
+	} else {
+		m_step.push_back(change);
+	}
+	return true;
+}
+
+const Step &Build::end(int most_undo) {
+	if (!m_step.empty()) {
+		m_done.push_back(m_step);
+		m_undone.clear();
+		if (int(m_done.size()) > std::max(1, most_undo)) {
+			m_done.erase(m_done.begin(), m_done.end() - std::max(1, most_undo));
+		}
+	}
+	return m_step;
+}
+
+Step Build::revert(const Step &step, bool back) {
+	Step done;
+	const auto one = [&](const Change &change) {
+		Change now;
+		now.at = change.at;
+		now.had = back ? change.has : change.had;
+		now.has = back ? change.had : change.has;
+		now.before = back ? change.after : change.before;
+		now.after = back ? change.before : change.after;
+		const Part *here = part(change.at);
+		if (now.had ? !here || !(*here == now.before) : here != nullptr) {
+			return; // it isn't what this step left
+		}
+		if (!now.had && why_not(now.at, now.after.shape, now.after.turn) != Refusal::kNone) {
+			return;
+		}
+		apply(now.at, now.has ? &now.after : nullptr);
+		done.push_back(now);
+	};
+	if (back) {
+		std::for_each(step.rbegin(), step.rend(), one);
+	} else {
+		std::for_each(step.begin(), step.end(), one);
+	}
+	return done;
+}
+
+Step Build::undo() {
+	if (m_done.empty()) {
+		return {};
+	}
+	m_undone.push_back(m_done.back());
+	m_done.pop_back();
+	return revert(m_undone.back(), true);
+}
+
+Step Build::redo() {
+	if (m_undone.empty()) {
+		return {};
+	}
+	m_done.push_back(m_undone.back());
+	m_undone.pop_back();
+	return revert(m_done.back(), false);
+}
+
+void Build::forget_steps() {
+	m_done.clear();
+	m_undone.clear();
+	m_step.clear();
+}
+
+void Build::clear() {
+	m_parts.clear();
+	m_cells.clear();
+	m_low = m_high = {};
+	m_bounds_known = true;
+	forget_steps();
+}
+
+void Build::move(const Cell &by) {
+	const std::unordered_map<Cell, Part, CellHash> old = std::move(m_parts);
+	m_parts.clear();
+	m_cells.clear();
+	forget_steps();
+	for (const auto &[at, part] : old) {
+		Part moved = part;
+		moved.joint = part.joint + by;
+		put(at + by, moved);
+	}
+	m_bounds_known = false;
+}
+
+// ------------------------------------------------------------------ finding
+
+bool Build::cast(const Point &from, const Point &way, Hit &out) const {
+	if (m_parts.empty() || way.length() < 1e-6f) {
+		return false;
+	}
+	const Point dir = way.normalized();
+	const Point start = from * (1.0f / kCell);
+	Cell low, high;
+	bounds(low, high);
+	float enter = 0.0f, leave = 1e9f;
+	for (int axis = 0; axis < 3; ++axis) {
+		const float a = float(low[axis]) - start[axis], b = float(high[axis] + 1) - start[axis];
+		if (std::fabs(dir[axis]) < 1e-7f) {
+			if (a > 0.0f || b < 0.0f) {
+				return false;
+			}
+			continue;
+		}
+		enter = std::max(enter, std::min(a / dir[axis], b / dir[axis]));
+		leave = std::min(leave, std::max(a / dir[axis], b / dir[axis]));
+	}
+	if (enter > leave) {
+		return false;
+	}
+	const Point entry = start + dir * (enter + 1e-4f);
+	Cell cell;
+	Point next{ 1e9f, 1e9f, 1e9f }, gap{ 1e9f, 1e9f, 1e9f };
+	for (int axis = 0; axis < 3; ++axis) {
+		cell[axis] = std::clamp(int(std::floor(entry[axis])), low[axis], high[axis]);
+		if (std::fabs(dir[axis]) > 1e-7f) {
+			gap[axis] = std::fabs(1.0f / dir[axis]);
+			next[axis] = enter + (dir[axis] > 0 ? float(cell[axis] + 1) - entry[axis] : entry[axis] - float(cell[axis])) * gap[axis];
+		}
+	}
+	float best = 1e9f;
+	Cell tried{ 1 << 30, 0, 0 };
+	while (true) {
+		const float until = std::min({ next.x, next.y, next.z });
+		Cell at;
+		if (find(cell, at) && at != tried) {
+			tried = at;
+			const Part &part = m_parts.at(at);
+			const Point local = start - to_point(at);
+			for (const Face &face : part.turned().faces) {
+				const float against = face.normal.dot(dir);
+				if (against > -1e-6f) {
+					continue;
+				}
+				const float t = (face.normal.dot(face.points[0]) - face.normal.dot(local)) / against;
+				if (t < 0.0f || t >= best) {
+					continue;
+				}
+				const Point p = local + dir * t;
+				bool inside = true;
+				for (std::size_t i = 0; inside && i < face.points.size(); ++i) {
+					const Point &a = face.points[i], &b = face.points[(i + 1) % face.points.size()];
+					inside = (b - a).cross(p - a).dot(face.normal) > -1e-4f;
+				}
+				if (!inside) {
+					continue;
+				}
+				best = t;
+				out.part = at;
+				out.paint = face.paint;
+				out.moving = face.moving;
+				out.distance = t * kCell;
+				out.point = (p + to_point(at)) * kCell;
+				out.normal = face.normal;
+				// The way out: where the face looks most; a slope as steep as it is wide leads up.
+				float most = 0.0f;
+				for (const int axis : { 1, 0, 2 }) {
+					if (std::fabs(face.normal[axis]) > most + 0.01f) {
+						most = std::fabs(face.normal[axis]);
+						out.side = axis * 2 + (face.normal[axis] > 0 ? 1 : 0);
+					}
+				}
+				const Point in = p + to_point(at) - face.normal * 0.01f;
+				const Cell size = part.turned().size;
+				for (int axis = 0; axis < 3; ++axis) {
+					out.free[axis] = std::clamp(int(std::floor(in[axis])), at[axis], at[axis] + size[axis] - 1);
+				}
+				const int axis = out.side / 2;
+				out.free[axis] = out.side % 2 ? at[axis] + size[axis] : at[axis] - 1;
+			}
+		}
+		if (best <= until + 1e-3f) {
+			return true;
+		}
+		const int axis = next.x <= next.y && next.x <= next.z ? 0 : next.y <= next.z ? 1 : 2;
+		cell[axis] += dir[axis] > 0 ? 1 : -1;
+		next[axis] += gap[axis];
+		if (cell[axis] < low[axis] || cell[axis] > high[axis]) {
+			return best < 1e8f;
+		}
+	}
+}
+
+std::vector<Cell> Build::parts_in(const Cell &low, const Cell &high) const {
+	std::vector<Cell> out;
+	const double cells = double(high.x - low.x + 1) * (high.y - low.y + 1) * (high.z - low.z + 1);
+	if (cells < double(m_parts.size()) * 4.0) {
+		std::unordered_set<Cell, CellHash> seen;
+		each_cell(low, high - low + Cell{ 1, 1, 1 }, [&](const Cell &c) {
+			Cell at;
+			if (find(c, at) && seen.insert(at).second) {
+				out.push_back(at);
+			}
+		});
+		return out;
+	}
+	for (const auto &[at, part] : m_parts) {
+		const Cell end = at + part.turned().size;
+		if (at.x <= high.x && at.y <= high.y && at.z <= high.z && end.x > low.x && end.y > low.y && end.z > low.z) {
+			out.push_back(at);
+		}
+	}
+	return out;
+}
+
+std::vector<std::pair<Cell, int>> Build::outer_faces() const {
+	std::vector<std::pair<Cell, int>> out;
+	if (m_parts.empty()) {
+		return out;
+	}
+	Cell low, high;
+	bounds(low, high);
+	low = low - Cell{ 1, 1, 1 };
+	const Cell size = high + Cell{ 2, 2, 2 } - low;
+	const std::size_t total = std::size_t(size.x) * std::size_t(size.y) * std::size_t(size.z);
+	const auto index = [&](const Cell &c) {
+		return std::size_t(c.x - low.x) + std::size_t(size.x) * (std::size_t(c.y - low.y) + std::size_t(size.y) * std::size_t(c.z - low.z));
+	};
+	// Air that is connected to the outside, going through cells that aren't filled up.
+	std::vector<bool> air(total, false);
+	std::vector<Cell> open{ low };
+	air[0] = true;
+	while (!open.empty()) {
+		const Cell c = open.back();
+		open.pop_back();
+		Cell from_at;
+		const Part *from = find(c, from_at) ? part(from_at) : nullptr;
+		for (int side = 0; side < kSides; ++side) {
+			const Cell n = c + side_step(side);
+			bool out_of_it = false;
+			for (int axis = 0; axis < 3; ++axis) {
+				out_of_it |= n[axis] < low[axis] || n[axis] >= low[axis] + size[axis];
+			}
+			if (out_of_it || air[index(n)] || (from && from->turned().covers_at(side, c - from_at))) {
+				continue;
+			}
+			Cell at;
+			if (find(n, at)) {
+				const Part &p = m_parts.at(at);
+				if (p.form().solid || p.turned().covers_at(side ^ 1, n - at)) {
+					continue;
+				}
+			}
+			air[index(n)] = true;
+			open.push_back(n);
+		}
+	}
+	for (const auto &[at, part] : m_parts) {
+		std::array<bool, kPaints> seen{};
+		for (const Face &face : part.turned().faces) {
+			if (seen[std::size_t(face.paint)]) {
+				continue;
+			}
+			bool free = false;
+			if (face.side >= 0) {
+				each_under(at, part.turned().size, face.side, face.points, [&](const Cell &c) { free |= air[index(c + side_step(face.side))]; });
+			} else {
+				each_cell(at, part.turned().size, [&](const Cell &c) { free |= air[index(c)]; });
+			}
+			if (free) {
+				seen[std::size_t(face.paint)] = true;
+				out.push_back({ at, face.paint });
+			}
+		}
+	}
+	return out;
+}
+
+// ------------------------------------------------------------------ bodies
+
+std::vector<BodyPlan> Build::bodies() const {
+	std::vector<BodyPlan> out(1);
+	std::unordered_map<Cell, int, CellHash> index;
+	std::vector<Cell> joints;
+	for (const auto &[at, part] : m_parts) {
+		if (part.on_joint && index.emplace(part.joint, 0).second) {
+			joints.push_back(part.joint);
+		}
+	}
+	std::sort(joints.begin(), joints.end(), [](const Cell &a, const Cell &b) { return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z); });
+	for (const Cell &joint : joints) { // one that was taken away leaves its parts to the main body
+		const Part *root = part(joint);
+		if (!root || root->form().joint == Joint::kNone) {
+			continue;
+		}
+		BodyPlan body;
+		body.main = false;
+		body.joint = joint;
+		body.kind = root->form().joint;
+		body.axis = turn_point(root->turn, { 0, 1, 0 });
+		body.hinge = (to_point(joint) + Point{ 0.5f, 0.5f, 0.5f }) * kCell;
+		index[joint] = int(out.size());
+		out.push_back(body);
+	}
+	for (std::size_t i = 1; i < out.size(); ++i) {
+		const Part &root = m_parts.at(out[i].joint);
+		const int parent = root.on_joint ? index[root.joint] : 0;
+		out[i].parent = parent == int(i) ? 0 : parent;
+	}
+	for (std::size_t i = 1; i < out.size(); ++i) { // going round in circles leads back to the main body
+		int at = int(i);
+		for (std::size_t n = 0; n <= out.size() && at != 0; ++n) {
+			at = out[std::size_t(at)].parent;
+		}
+		if (at != 0) {
+			out[i].parent = 0;
+		}
+	}
+	for (const auto &[at, part] : m_parts) {
+		BodyPlan &body = out[std::size_t(part.on_joint ? index[part.joint] : 0)];
+		body.volume += part.form().volume * kCell * kCell * kCell;
+		body.parts += 1;
+	}
+	return out;
+}
+
+// The body a half of a part belongs to, told apart by the joint it hangs on. The turning half of a
+// pivot that nothing is built on counts as part of the pivot.
+bool Build::same_body(const Cell &a_at, const Part &a, bool a_moving, const Cell &b_at, const Part &b, bool b_moving) const {
+	const bool a_joint = a_moving || a.on_joint, b_joint = b_moving || b.on_joint;
+	return a_joint == b_joint && (!a_joint || (a_moving ? a_at : a.joint) == (b_moving ? b_at : b.joint));
+}
+
+// ------------------------------------------------------------------ the picture
+
+bool Build::outline_behind(const Cell &at, const Part &part, int side, const std::vector<Point> &points, bool moving) const {
+	bool found = false;
+	each_under(at, part.turned().size, side, points, [&](const Cell &c) {
+		Cell other_at;
+		if (found || !find(c + side_step(side), other_at)) {
+			return;
+		}
+		const Part &other = m_parts.at(other_at);
+		const Point shift = to_point(at - other_at);
+		for (const Face &face : other.turned().faces) {
+			if (face.side != (side ^ 1) || face.points.size() != points.size() || !same_body(at, part, moving, other_at, other, face.moving)) {
+				continue;
+			}
+			found |= std::all_of(points.begin(), points.end(), [&](const Point &p) {
+				return std::any_of(face.points.begin(), face.points.end(), [&](const Point &q) { return (p + shift - q).length() < kClose; });
+			});
+		}
+	});
+	return found;
+}
+
+bool Build::hidden(const Cell &at, const Part &part, const Face &face) const {
+	if (face.side < 0) {
+		return false;
+	}
+	bool all = true;
+	each_under(at, part.turned().size, face.side, face.points, [&](const Cell &c) {
+		const Cell behind = c + side_step(face.side);
+		Cell other_at;
+		if (!all || !find(behind, other_at)) {
+			all = false;
+			return;
+		}
+		const Part &other = m_parts.at(other_at);
+		all = other.turned().covers_at(face.side ^ 1, behind - other_at) && same_body(at, part, face.moving, other_at, other, false);
+	});
+	return all || outline_behind(at, part, face.side, face.points, face.moving);
+}
+
+struct Build::Drawn {
+	// Whole squares by the plane they are on: (side, place along it, colour) -> (a, b).
+	std::map<std::tuple<int, int, std::uint32_t>, std::vector<std::pair<int, int>>> squares;
+	Mesh mesh;
+};
+
+// `moving`: 0 only what stands still, 1 only what turns, 2 both. With `low` and `high`, only what
+// starts in those cells.
+void Build::draw(const Cell &at, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out) const {
+	const Turned &turned = part.turned();
+	for (const Face &face : turned.faces) {
+		if (moving != 2 && face.moving != (moving == 1)) {
+			continue;
+		}
+		const std::uint32_t color = part.paint[std::size_t(face.paint)];
+		if (face.whole) {
+			const int axis = face.side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
+			each_under(at, turned.size, face.side, face.points, [&](const Cell &c) {
+				if (low && (c.x < low->x || c.y < low->y || c.z < low->z || c.x > high->x || c.y > high->y || c.z > high->z)) {
+					return;
+				}
+				const Cell behind = c + side_step(face.side);
+				Cell other_at;
+				if (find(behind, other_at)) {
+					const Part &other = m_parts.at(other_at);
+					if (other.turned().covers_at(face.side ^ 1, behind - other_at) && same_body(at, part, face.moving, other_at, other, false)) {
+						return;
+					}
+				}
+				out.squares[{ face.side, c[axis] + face.side % 2, color }].push_back({ c[a], c[b] });
+			});
+			continue;
+		}
+		if ((low && (at.x < low->x || at.y < low->y || at.z < low->z || at.x > high->x || at.y > high->y || at.z > high->z)) || hidden(at, part, face)) {
+			continue;
+		}
+		const std::int32_t first = std::int32_t(out.mesh.points.size());
+		for (const Point &p : face.points) {
+			out.mesh.points.push_back((p + to_point(at)) * kCell);
+			out.mesh.normals.push_back(face.normal);
+			out.mesh.colors.push_back(color);
+		}
+		for (std::int32_t i = 2; i < std::int32_t(face.points.size()); ++i) { // Godot: clockwise
+			out.mesh.indices.insert(out.mesh.indices.end(), { first, first + i, first + i - 1 });
+		}
+	}
+}
+
+// Squares side by side with the same colour become one rectangle.
+Mesh Build::finish(const Drawn &drawn) {
+	Mesh mesh = drawn.mesh;
+	for (const auto &[key, list] : drawn.squares) {
+		const auto [side, along, color] = key;
+		const int axis = side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
+		std::vector<std::pair<int, int>> squares = list;
+		std::sort(squares.begin(), squares.end(), [](const auto &p, const auto &q) { return std::tie(p.second, p.first) < std::tie(q.second, q.first); });
+		struct Strip {
+			int a0, a1, b0, b1;
+		};
+		std::vector<Strip> done, rows; // rows: those that end in the row before
+		std::size_t i = 0;
+		while (i < squares.size()) {
+			const int row = squares[i].second;
+			std::vector<Strip> now;
+			while (i < squares.size() && squares[i].second == row) {
+				Strip strip{ squares[i].first, squares[i].first + 1, row, row + 1 };
+				++i;
+				while (i < squares.size() && squares[i].second == row && squares[i].first == strip.a1) {
+					++strip.a1;
+					++i;
+				}
+				now.push_back(strip);
+			}
+			std::size_t k = 0;
+			for (Strip &strip : now) {
+				while (k < rows.size() && rows[k].a0 < strip.a0) {
+					done.push_back(rows[k++]);
+				}
+				if (k < rows.size() && rows[k].a0 == strip.a0 && rows[k].a1 == strip.a1 && rows[k].b1 == row) {
+					strip.b0 = rows[k++].b0;
+				}
+			}
+			done.insert(done.end(), rows.begin() + std::ptrdiff_t(k), rows.end());
+			rows = now;
+		}
+		done.insert(done.end(), rows.begin(), rows.end());
+		for (const Strip &strip : done) {
+			const std::int32_t first = std::int32_t(mesh.points.size());
+			Point normal;
+			normal[axis] = side % 2 ? 1.0f : -1.0f;
+			for (int corner = 0; corner < 4; ++corner) {
+				Point p;
+				p[axis] = float(along);
+				p[a] = float(corner == 1 || corner == 2 ? strip.a1 : strip.a0);
+				p[b] = float(corner >= 2 ? strip.b1 : strip.b0);
+				mesh.points.push_back(p * kCell);
+				mesh.normals.push_back(normal);
+				mesh.colors.push_back(color);
+			}
+			if (side % 2) {
+				mesh.indices.insert(mesh.indices.end(), { first, first + 2, first + 1, first, first + 3, first + 2 });
+			} else {
+				mesh.indices.insert(mesh.indices.end(), { first, first + 1, first + 2, first, first + 2, first + 3 });
+			}
+		}
+	}
+	return mesh;
+}
+
+Mesh Build::chunk_mesh(const Cell &chunk) const {
+	const Cell low{ chunk.x * kChunk, chunk.y * kChunk, chunk.z * kChunk };
+	const Cell high = low + Cell{ kChunk - 1, kChunk - 1, kChunk - 1 };
+	Drawn drawn;
+	for (const Cell &at : parts_in(low, high)) {
+		draw(at, m_parts.at(at), 2, &low, &high, drawn);
+	}
+	return finish(drawn);
+}
+
+Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body) const {
+	const BodyPlan &which = plan[std::size_t(body)];
+	std::unordered_map<Cell, int, CellHash> index;
+	for (std::size_t i = 1; i < plan.size(); ++i) {
+		index[plan[i].joint] = int(i);
+	}
+	Drawn drawn;
+	for (const auto &[at, part] : m_parts) {
+		const auto on = part.on_joint ? index.find(part.joint) : index.end();
+		const bool mine = (on == index.end() ? 0 : on->second) == body;
+		const bool root = !which.main && at == which.joint;
+		const bool has_body = part.form().joint != Joint::kNone && index.count(at);
+		if (mine) {
+			draw(at, part, has_body ? 0 : 2, nullptr, nullptr, drawn);
+		}
+		if (root) {
+			draw(at, part, 1, nullptr, nullptr, drawn);
+		}
+	}
+	return finish(drawn);
+}
+
+Mesh Build::part_mesh(int shape, int turn) {
+	Build one;
+	Part part;
+	part.shape = std::uint16_t(shape);
+	part.turn = std::uint8_t(turn);
+	one.put({}, part);
+	return one.body_mesh(one.bodies(), 0);
+}
+
+} // namespace unp::building

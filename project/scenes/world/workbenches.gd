@@ -14,7 +14,7 @@ const SOLID_UNTIL := 8.0
 const AHEAD := 0.5                 # seconds
 const CHECK_TICKS := 6
 
-signal opened
+signal opened(index: int)
 
 @export var physics_world: UnpPhysicsWorld
 @export var reach: Reach
@@ -80,7 +80,7 @@ func _make_solid() -> void:
 		var away := physics_world.get_distance_to_paths(at, AHEAD) - SIZE
 		if bench.body < 0 and away < SOLID_FROM:
 			bench.body = physics_world.add_static_box(at, Vector3.ONE * SIZE * 0.5)
-			reach.add(bench.body, "Open the vehicle workbench", func() -> void: opened.emit())
+			reach.add(bench.body, "Open the vehicle workbench", func() -> void: opened.emit(i))
 		elif bench.body >= 0 and away > SOLID_UNTIL:
 			_let_go(bench)
 
@@ -105,6 +105,14 @@ func count() -> int:
 func position_of(index: int) -> Vector3:
 	var place: Array = _benches[index].place
 	return physics_world.from_world(place[0], place[1], place[2])
+
+
+## Where things are built at one, in the scene: the middle of the area's near edge, -z away from it
+## (VehicleDesign). Level with the bottom of the workbench.
+func area_of(index: int) -> Transform3D:
+	var at := position_of(index)
+	var turn := Basis(physics_world.get_upright(at))
+	return Transform3D(turn, at - turn.y * SIZE * 0.5 - turn.z * (SIZE * 0.5 + VehicleDesign.FRONT))
 
 
 func clear() -> void:

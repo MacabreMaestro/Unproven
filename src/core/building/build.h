@@ -1,0 +1,153 @@
+#pragma once
+#include "core/building/parts.h"
+
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+// What somebody has built: parts in the cells of a grid, with every change undoable. The editor,
+// saved files, shared building and the vehicles in the world all use this one thing.
+//
+// Cells are whole numbers; metres = cell * kCell, the low corner of a cell. -z is ahead. A part is
+// known by the cell at the low corner of its box.
+//
+// A build is one body, however its parts are spread out. Only a pivot or a rotor begins another:
+// what is built on its turning half belongs to that body and moves with it.
+namespace unp::building {
+
+constexpr std::uint32_t kWhite = 0xFFFFFF;
+
+struct Part {
+	std::uint16_t shape = 0;
+	std::uint8_t turn = 0;
+	bool on_joint = false; // else it belongs to the main body
+	Cell joint;            // the pivot or rotor whose turning half it is on
+	std::array<std::uint32_t, kPaints> paint; // 0xRRGGBB
+	Part() { paint.fill(kWhite); }
+	bool operator==(const Part &o) const {
+		return shape == o.shape && turn == o.turn && on_joint == o.on_joint && (!on_joint || joint == o.joint) && paint == o.paint;
+	}
+	const Shape &form() const { return shapes()[shape]; }
+	const Turned &turned() const { return form().turned[turn]; }
+};
+
+struct Change {
+	Cell at;
+	bool had = false, has = false;
+	Part before, after;
+};
+using Step = std::vector<Change>;
+
+struct Hit {
+	Cell part;          // the part that is hit
+	Cell free;          // the free cell in front of it, where the next part goes
+	int side = 0;       // the way out of the part from there
+	int paint = 0;      // which of its colours
+	bool moving = false; // the turning half of a pivot or rotor
+	float distance = 0; // metres
+	Point point, normal;
+};
+
+struct Mesh {
+	std::vector<Point> points; // metres
+	std::vector<Point> normals;
+	std::vector<std::uint32_t> colors;
+	std::vector<std::int32_t> indices;
+};
+
+struct Solid { // a collision shape, in metres
+	bool box = true;
+	Point middle, half;        // a box
+	std::vector<Point> points; // or the corners of something convex
+};
+
+// One of the bodies a build is made of. The first is the main one.
+struct BodyPlan {
+	bool main = true;
+	Cell joint;            // the pivot or rotor it turns on
+	int parent = 0;        // the body that one is on
+	Joint kind = Joint::kNone;
+	Point hinge, axis;     // metres, and the way its +y points
+	float volume = 0;      // of its parts, m^3
+	int parts = 0;
+};
+
+class Build {
+public:
+	static constexpr int kReach = 250;         // cells from the middle: 100 m from side to side
+	static constexpr std::size_t kMostParts = 200000;
+	static constexpr int kChunk = 16;          // cells: what is drawn anew after a change
+	// What collisions leave out of every surface, inside and out: a tenth of a cell.
+	static constexpr float kGive = 0.1f;
+
+	enum class Refusal { kNone, kTaken, kTooFar, kTooMany, kNoSuchPart };
+	Refusal why_not(const Cell &at, int shape, int turn) const;
+
+	std::size_t count() const { return m_parts.size(); }
+	const Part *part(const Cell &at) const;
+	const std::unordered_map<Cell, Part, CellHash> &parts() const { return m_parts; }
+	// The part that has this cell, if any.
+	bool find(const Cell &cell, Cell &at) const;
+	void bounds(Cell &low, Cell &high) const; // high: the last cells
+
+	// Changes between begin() and end() are one step to undo.
+	void begin() { m_step.clear(); }
+	bool place(const Cell &at, const Part &part);
+	bool remove(const Cell &at);
+	bool set_paint(const Cell &at, int paint, std::uint32_t color);
+	const Step &end(int most_undo);
+	void move(const Cell &by); // everything; not undoable
+	void clear();
+
+	bool can_undo() const { return !m_done.empty(); }
+	bool can_redo() const { return !m_undone.empty(); }
+	// What was changed. Parts that somebody else has changed since stay as they are.
+	Step undo();
+	Step redo();
+	void forget_steps();
+
+	bool cast(const Point &from, const Point &way, Hit &out) const; // metres
+	// Parts with a cell in the box.
+	std::vector<Cell> parts_in(const Cell &low, const Cell &high) const;
+	// Faces (part, paint) that can be seen from outside, without looking through openings.
+	std::vector<std::pair<Cell, int>> outer_faces() const;
+
+	std::vector<BodyPlan> bodies() const;
+	// The part of the picture in one chunk, or of one body, in as few triangles as possible.
+	Mesh chunk_mesh(const Cell &chunk) const;
+	Mesh body_mesh(const std::vector<BodyPlan> &plan, int body) const;
+	// Collision shapes of one body: few, and kGive smaller all round, so that doors clear their frames.
+	std::vector<Solid> body_solids(const std::vector<BodyPlan> &plan, int body) const;
+	static Mesh part_mesh(int shape, int turn);
+
+	std::vector<std::uint8_t> to_bytes() const;
+	bool take_bytes(const std::uint8_t *data, std::size_t size); // false, with nothing changed, if it can't be read
+	// Changes made elsewhere, for shared building.
+	static std::vector<std::uint8_t> step_to_bytes(const Step &step);
+	bool take_step(const std::uint8_t *data, std::size_t size, Step &done);
+
+private:
+	struct Drawn;
+	void put(const Cell &at, const Part &part);
+	void drop(const Cell &at);
+	void apply(const Cell &at, const Part *now);
+	Step revert(const Step &step, bool back);
+	// Whether something of the same body hides this face.
+	bool hidden(const Cell &at, const Part &part, const Face &face) const;
+	bool covered(const Cell &behind, int side, const Part &like, bool moving) const;
+	bool same_body(const Cell &a_at, const Part &a, bool a_moving, const Cell &b_at, const Part &b, bool b_moving) const;
+	bool outline_behind(const Cell &at, const Part &part, int side, const std::vector<Point> &points, bool moving) const;
+	void draw(const Cell &at, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out) const;
+	static Mesh finish(const Drawn &drawn);
+
+	std::unordered_map<Cell, Part, CellHash> m_parts;
+	std::unordered_map<Cell, Cell, CellHash> m_cells; // cell -> its part
+	mutable Cell m_low, m_high;
+	mutable bool m_bounds_known = true;
+	Step m_step;
+	std::vector<Step> m_done, m_undone;
+};
+
+} // namespace unp::building

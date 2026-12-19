@@ -19,6 +19,9 @@
 namespace unp::gdext {
 
 namespace {
+
+// The render layer of grass, stones and the like: cameras that only want the land leave it out.
+constexpr std::uint32_t kSmallThings = 2;
 // Shadows and bounced light don't reach further than this many levels (about 1 km).
 constexpr int kShadowLevels = 2;
 constexpr double kHalfCell = unp::worldgen::ScatterCell::kSide * 0.7072;
@@ -491,6 +494,7 @@ void UnpTerrainView::update_shadows(Cell &cell, double distance, bool behind) {
 			cell.shadow[kind] = rs->instance_create2(cell.multimesh[kind]->get_rid(), get_world_3d()->get_scenario());
 			rs->instance_geometry_set_material_override(cell.shadow[kind], m_shadow_material[kind]->get_rid());
 			rs->instance_set_extra_visibility_margin(cell.shadow[kind], 6.0f);
+			rs->instance_set_layer_mask(cell.shadow[kind], kSmallThings);
 			rs->instance_geometry_set_cast_shadows_setting(cell.shadow[kind], RenderingServer::SHADOW_CASTING_SETTING_OFF);
 			rs->instance_geometry_set_flag(cell.shadow[kind], RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
 			rs->instance_set_transform(cell.shadow[kind], cell.at);
@@ -589,6 +593,7 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data, bool simple)
 		cell.multimesh[kind] = make_multimesh(kind, buffer, cell.simple);
 		cell.instance[kind] = rs->instance_create2(cell.multimesh[kind]->get_rid(), get_world_3d()->get_scenario());
 		rs->instance_set_extra_visibility_margin(cell.instance[kind], 4.0f); // swaying, and the planet's curve
+		rs->instance_set_layer_mask(cell.instance[kind], kSmallThings);
 		rs->instance_geometry_set_cast_shadows_setting(cell.instance[kind], RenderingServer::SHADOW_CASTING_SETTING_OFF);
 		rs->instance_geometry_set_flag(cell.instance[kind], RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
 		rs->instance_set_visible(cell.instance[kind], m_scatter_visible);
