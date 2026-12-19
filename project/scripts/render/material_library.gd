@@ -29,6 +29,8 @@ const WEEDS: Array[StringName] = [&"seagrass", &"weed"]   # under water
 const WEED_REACH := 110.0   # metres: water hides them further away
 
 static var _cache := {}
+static var _noise := {}               # [frequency, as normals, stretch] -> texture
+static var _noise_lock := Mutex.new()   # prepare() runs on a worker
 
 
 static func get_material(material_name: StringName) -> Material:
@@ -80,21 +82,30 @@ static func ghost(valid: bool) -> Material:
 	return get_material(&"ghost_valid" if valid else &"ghost_invalid")
 
 
-## Tiling noise, made in the background the first time it is drawn.
-static func noise_texture(frequency: float, seamless := true, as_normal := false,
-		stretch := Vector2.ONE) -> NoiseTexture2D:
-	var noise := FastNoiseLite.new()
-	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = frequency
-	noise.fractal_octaves = 4
-	var texture := NoiseTexture2D.new()
-	texture.width = int(512 * stretch.x)
-	texture.height = int(512 * stretch.y)
-	texture.seamless = seamless
-	texture.as_normal_map = as_normal
-	texture.bump_strength = 6.0
-	texture.generate_mipmaps = true
-	texture.noise = noise
+## Makes the noise everything uses, so it is ready when the materials are. Takes a while: meant for
+## a worker, behind the loading screen.
+static func prepare() -> void:
+	for kind: Array in [[0.012], [0.02, true]]:
+		noise_texture.callv(kind)
+
+
+## Tiling noise. Made the first time it is asked for; materials that want the same share it.
+static func noise_texture(frequency: float, as_normal := false, stretch := Vector2.ONE) -> Texture2D:
+	var key := [frequency, as_normal, stretch]
+	_noise_lock.lock()
+	if not _noise.has(key):
+		var noise := FastNoiseLite.new()
+		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		noise.frequency = frequency
+		noise.fractal_octaves = 4
+		var image := noise.get_seamless_image(int(512 * stretch.x), int(512 * stretch.y))
+		if as_normal:
+			image.convert(Image.FORMAT_RGBA8)
+			image.bump_map_to_normal_map(6.0)
+		image.generate_mipmaps(as_normal)
+		_noise[key] = ImageTexture.create_from_image(image)
+	var texture: Texture2D = _noise[key]
+	_noise_lock.unlock()
 	return texture
 
 
@@ -120,13 +131,13 @@ static func _create(material_name: StringName) -> Material:
 		&"water":
 			var m := ShaderMaterial.new()
 			m.shader = WATER_SHADER
-			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true, true))
+			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true))
 			_add_waves(m)
 			return m
 		&"inland_water", &"inland_water_turned":
 			var m := ShaderMaterial.new()
 			m.shader = INLAND_WATER_SHADER
-			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true, true))
+			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true))
 			m.set_shader_parameter(&"turn", Vector2.ONE if material_name == &"inland_water" else -Vector2.ONE)
 			return m
 		&"reef":
@@ -203,10 +214,10 @@ static func _create(material_name: StringName) -> Material:
 		&"timber":
 			var m := StandardMaterial3D.new()
 			m.albedo_color = Color(0.62, 0.45, 0.28)
-			m.albedo_texture = noise_texture(0.03, true, false, Vector2(0.25, 1.0))   # stretched = grain
+			m.albedo_texture = noise_texture(0.03, false, Vector2(0.25, 1.0))   # stretched = grain
 			m.roughness = 0.72
 			m.normal_enabled = true
-			m.normal_texture = noise_texture(0.05, true, true, Vector2(0.25, 1.0))
+			m.normal_texture = noise_texture(0.05, true, Vector2(0.25, 1.0))
 			m.normal_scale = 0.35
 			return m
 		&"stone":
@@ -215,7 +226,7 @@ static func _create(material_name: StringName) -> Material:
 			m.albedo_texture = noise_texture(0.04)
 			m.roughness = 0.9
 			m.normal_enabled = true
-			m.normal_texture = noise_texture(0.06, true, true)
+			m.normal_texture = noise_texture(0.06, true)
 			m.normal_scale = 0.8
 			return m
 		&"steel":
@@ -231,7 +242,7 @@ static func _create(material_name: StringName) -> Material:
 			# Real screen-space refraction (see glass.gdshader): what's behind is bent by the block.
 			var m := ShaderMaterial.new()
 			m.shader = GLASS_SHADER
-			m.set_shader_parameter(&"waviness", noise_texture(0.02, true, true))
+			m.set_shader_parameter(&"waviness", noise_texture(0.02, true))
 			return m
 		&"ghost_valid", &"ghost_invalid":
 			var m := StandardMaterial3D.new()

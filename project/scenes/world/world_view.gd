@@ -128,8 +128,14 @@ func _ready() -> void:
 				_show_surface())
 
 
-## Call once, when the physics world's origin is near where the camera will be.
-func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
+## The pictures of the planet, for setup(). Takes a while; made on a worker.
+static func make_pictures(map: UnpWorldMap) -> Dictionary:
+	return {"net": _with_mipmaps(map.to_ground_image()), "unrolled": _with_mipmaps(map.to_unrolled_ground_image(map.get_resolution() * 2))}
+
+
+## Call once, when the physics world's origin is near where the camera will be. `pictures`: those of
+## make_pictures() and CloudLayer.make_pictures(), empty if nothing is drawn.
+func setup(surface: UnpWorldSurface, map: UnpWorldMap, pictures: Dictionary) -> void:
 	_surface = surface
 	_map = map
 	_material = MaterialLibrary.terrain()
@@ -144,12 +150,12 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 		_terrain.set_scatter_mesh(kind, ScatterMeshes.stone(_STONES[kind]), ScatterMeshes.stone(_STONES[kind], true))
 	# The planet's picture takes over where its pixels are about as fine as the tiles.
 	_tiles_up_to = clampf(200.0 * map.get_side_m() / map.get_resolution(), 150000.0, 2500000.0)
-	if DisplayServer.get_name() != "headless":   # nothing is drawn there
-		_clouds = CloudLayer.new(map.get_seed(), map.get_side_m())
+	if not pictures.is_empty():
+		_clouds = CloudLayer.new(pictures, map.get_side_m())
 		_clouds.name = "Clouds"
 		add_child(_clouds)
-		_globe_material.set_shader_parameter(&"net_picture", _with_mipmaps(map.to_ground_image()))
-		_globe_material.set_shader_parameter(&"picture", _with_mipmaps(map.to_unrolled_ground_image(map.get_resolution() * 2)))
+		_globe_material.set_shader_parameter(&"net_picture", pictures.net)
+		_globe_material.set_shader_parameter(&"picture", pictures.unrolled)
 		_globe_material.set_shader_parameter(&"net_side", map.get_side_m())
 		_globe_material.set_shader_parameter(&"cloud_cover", _clouds.cover_texture)
 		_globe_material.set_shader_parameter(&"net_weather", _clouds.whole_texture)
@@ -191,6 +197,11 @@ func _read_settings() -> void:
 ## False while the surroundings are still being built (the loading fade waits for this).
 func is_loaded() -> bool:
 	return not _loading
+
+
+## How many pieces of the surroundings are still missing.
+func get_missing() -> int:
+	return _terrain.get_missing_count() + _terrain.get_missing_scatter_count()
 
 
 ## Distance (m) up to which the ground and the sea are drawn as tiles, if the planet isn't in the

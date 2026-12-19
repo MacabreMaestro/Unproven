@@ -76,6 +76,8 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 		for variant in TreeMeshes.VARIANTS[kind]:
 			models.append(TreeMeshes.create(kind, variant))
 			_forest.set_model(models.size() - 1, models[-1])
+			if models.size() % 4 == 0:
+				await get_tree().process_frame   # so the loading screen keeps moving
 	var quad := QuadMesh.new()
 	quad.material = MaterialLibrary.get_material(&"tree_far")
 	_forest.set_far_mesh(quad)
@@ -84,6 +86,11 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 	(quad.material as ShaderMaterial).set_shader_parameter(&"pictures", _pictures)
 	if is_inside_tree():
 		_forest.set_surface(surface)
+
+
+## How many squares of woods around the camera are still missing.
+func get_missing() -> int:
+	return _forest.get_missing_count(LOADED_WITHIN) if _pictures else 1
 
 
 ## False while the woods around the camera are still being planted.

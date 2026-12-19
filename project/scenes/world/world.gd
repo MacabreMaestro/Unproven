@@ -49,47 +49,40 @@ var day := 1
 var _autosave := AutosavePolicy.new()
 var _foreign := false     # it came from a host: if it is saved here, it gets a name of its own
 var _clock_error := 0.0   # days the host's clock is ahead of ours
+var _built := false
+var _most_missing := {}   # see report_loading()
 var _failed := false      # it couldn't be opened: on the way back to the menu
 var _closing := false     # the window was closed once; closing it again quits
 
 
 func _ready() -> void:
 	Game.set_state(Game.State.IN_GAME)
-	var session := Game.take_session()
-	var state := {}
-	var format := SaveSystem.FORMAT_VERSION
-	slot = str(session.get("slot", ""))
+	var made: WorldLoading = Game.take_prepared()
+	if made == null:   # started directly
+		made = WorldLoading.new(Game.take_session())
+		made.work()
 	shared.world = self
 	pause_menu.set_shared(shared)
-	if session.get("shared", false):
+	if not made.error.is_empty():
+		_back_to_menu(made.error)
+		return
+	slot = made.slot
+	config = made.config
+	world_map = made.map
+	surface = made.surface
+	if made.shared:
 		_foreign = true
-		if Net.welcome.is_empty():
-			_back_to_menu("The connection to the host was lost.")
-			return
-		config = WorldConfig.sanitize(Net.welcome.config)
-		world_map = Net.welcome.map
-		Net.welcome = {}
 		shared.is_ready = false
 		Net.lost_before_start.connect(_back_to_menu)
-	elif slot.is_empty():
-		_make_throwaway_world()
-	else:
-		var data := SaveSystem.load_world(slot, str(session.get("autosave", "")))
-		world_map = MapFile.load_from(SaveSystem.slot_dir(slot))
-		if data.is_empty() or world_map == null:
-			push_error("World save '%s' is missing or damaged." % slot)
-			Game.goto_main_menu.call_deferred()
-			return
-		config = WorldConfig.sanitize(data.config)
-		config.name = str(SaveSystem.read_meta(slot).get("name", config.name))   # an autosave may carry an old name
-		state = data.state
-		format = int(data.format)
-		if format < 5:   # the world was still a flat square then
-			config.size_km = world_map.get_size_km()
+	var state := made.state
 
-	_build_world()
-	if format < SaveSystem.FORMAT_VERSION and not state.is_empty():
-		upgrade_state(state, format)
+	process_mode = Node.PROCESS_MODE_DISABLED   # nothing runs on half a world
+	await _build_world(made.pictures)
+	if not is_inside_tree():
+		return
+	process_mode = Node.PROCESS_MODE_INHERIT
+	if made.format < SaveSystem.FORMAT_VERSION and not state.is_empty():
+		upgrade_state(state, made.format)
 	weather.setup(world_map)
 	hud.bind(build_tool)
 	game_settings.player = player
@@ -106,6 +99,7 @@ func _ready() -> void:
 	else:
 		restore(state)
 	_set_clock()
+	_built = true
 
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
@@ -137,34 +131,51 @@ func _on_became_host() -> void:
 		save_game("You are now the host. The world is saved on your computer from now on.")
 
 
-## Default world with a random seed.
-func _make_throwaway_world() -> void:
-	config = WorldConfig.create("default")
-	config.name = SaveSystem.unused_name()
-	world_map = UnpWorldMap.new()
-	world_map.generate(WorldConfig.map_settings(config))
-	var spawn := WorldConfig.default_start(world_map)
-	config.spawn_km = WorldConfig.start_to_array(spawn)
-
-
 func spawn_km() -> Vector2:
 	return Vector2(float(config.spawn_km[0]), float(config.spawn_km[1]))
 
 
 ## False while the surroundings are still being built; Game keeps the screen covered until then.
 func is_loaded() -> bool:
-	return surface == null or _failed or (shared.is_ready and view.is_loaded() and forests.is_loaded() and inland_waters.is_loaded())
+	return _failed or (_built and shared.is_ready and view.is_loaded() and forests.is_loaded() and inland_waters.is_loaded())
 
 
-func _build_world() -> void:
-	surface = UnpWorldSurface.new()
-	surface.create(world_map)
+## Tells the loading screen how far the surroundings are.
+func report_loading(screen: LoadingScreen) -> void:
+	if not _built:
+		return
+	var parts := {&"terrain": view, &"woods": forests, &"water": inland_waters}
+	if shared.is_ready:
+		screen.end(&"joining")
+	else:
+		screen.begin(&"joining")
+	for id: StringName in parts:
+		screen.begin(id)
+		var missing: int = parts[id].get_missing()
+		_most_missing[id] = maxi(_most_missing.get(id, 1), missing)
+		if parts[id].is_loaded():
+			screen.end(id)
+		else:
+			screen.set_part(id, 1.0 - float(missing) / _most_missing[id])
+
+
+## Step by step, so the loading screen keeps moving.
+func _build_world(pictures: Dictionary) -> void:
+	var drawn := not pictures.is_empty()
 	physics_world.set_ground(surface, true)
 	_place_origin(spawn_km() * 1000.0)
-	view.setup(surface, world_map)
+	if drawn:
+		await get_tree().process_frame
+	view.setup(surface, world_map, pictures)
+	if drawn:
+		await get_tree().process_frame
 	icebergs.setup(surface, world_map)
 	volcanoes.setup(surface)
-	forests.setup(surface, world_map)
+	if drawn:
+		Game.loading_step(&"plants")
+		await get_tree().process_frame
+	await forests.setup(surface, world_map)   # at once, if nothing is drawn
+	Game.loading_step(&"")
 	inland_waters.setup(surface, world_map)
 	waterfalls.setup(surface)
 	sea_caves.setup(surface)

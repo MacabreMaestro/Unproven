@@ -15,7 +15,7 @@ extends Node3D
 ## set_storm_level(0..1) darkens them. Distance haze itself is WorldView's job.
 ## flash() = lightning.
 
-enum Preset { MENU, LOADING, OUTDOOR }
+enum Preset { MENU, OUTDOOR }
 
 const SHADOW_DISTANCES: Array[float] = [1.0, 60.0, 160.0, 280.0]   # m, per Settings.SHADOW_LEVELS
 
@@ -134,11 +134,7 @@ func _build() -> void:
 	environment.ssil_intensity = 0.8
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-	if preset == Preset.LOADING:
-		environment.background_mode = Environment.BG_COLOR
-		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		environment.ambient_light_energy = 0.45
-	elif preset == Preset.OUTDOOR:
+	if preset == Preset.OUTDOOR:
 		_outdoor_sky = ShaderMaterial.new()
 		_outdoor_sky.shader = SKY_SHADER
 		_outdoor_sky.set_shader_parameter(&"moon_surface", MoonSurface.texture())
@@ -227,17 +223,13 @@ func _build() -> void:
 
 
 func _apply_palette(p: UiPalette) -> void:
-	var bg := p.background
 	fill.light_color = p.accent.lerp(Color.WHITE, 0.4)
-	if preset == Preset.LOADING:
-		environment.background_color = bg
-		environment.ambient_light_color = bg.lightened(0.45)
-		return
 	if preset == Preset.OUTDOOR:
 		fill.light_energy = 0.0   # the sky lights the shade
 		_apply_storm()
 		return
 	# Menu: moody sky derived from the palette background (darker zenith, hazy horizon).
+	var bg := p.background
 	_sky_material.sky_top_color = bg.darkened(0.45)
 	_sky_material.sky_horizon_color = bg.lightened(0.18)
 	_sky_material.ground_horizon_color = bg.lightened(0.1)
@@ -307,8 +299,6 @@ func set_storm_level(level: float) -> void:
 
 
 func _apply_storm() -> void:
-	if preset == Preset.LOADING:
-		return
 	if preset == Preset.OUTDOOR:
 		if not _base.has("toward_sun"):
 			_point_sun(_sun_from_rotation())
@@ -474,15 +464,14 @@ func light_color() -> Vector3:
 func apply_quality(quality: String) -> void:
 	var tier := maxi(0, Settings.QUALITY_TIERS.find(quality))
 	var outdoor := preset == Preset.OUTDOOR
-	var has_sky := preset != Preset.LOADING
 
 	environment.glow_enabled = tier >= 1
 	environment.ssao_enabled = tier >= 1
 	environment.ssil_enabled = tier >= 2
-	environment.ssr_enabled = tier >= 2 and has_sky
+	environment.ssr_enabled = tier >= 2
 	environment.ssr_max_steps = 96 if tier >= 3 else 56
-	environment.volumetric_fog_enabled = tier >= 2 and has_sky
-	_bounces = tier >= 3 and has_sky
+	environment.volumetric_fog_enabled = tier >= 2
+	_bounces = tier >= 3
 	environment.sdfgi_enabled = _bounces and not bounces_paused
 	if _bounces:
 		environment.sdfgi_use_occlusion = true

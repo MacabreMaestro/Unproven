@@ -58,6 +58,11 @@ func _exit_tree() -> void:
 	_jobs.clear()
 
 
+## How many squares of water are still to be made.
+func get_missing() -> int:
+	return _wanted.size() + _jobs.size()
+
+
 ## False while the water close by is still being made.
 func is_loaded() -> bool:
 	if _surface == null or DisplayServer.get_name() == "headless":

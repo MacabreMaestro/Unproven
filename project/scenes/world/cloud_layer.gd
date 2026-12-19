@@ -54,25 +54,29 @@ var _drift := Vector2.ZERO   # m/s
 var _shown: Weather.Conditions = null   # what the pictures show instead of the real weather
 
 
-func _init(world_seed: int, side_m: float) -> void:
+## The shapes of the clouds of a world. Takes a while; made on a worker.
+static func make_pictures(world_seed: int) -> Dictionary:
+	var cover := UnpWorldSurface.make_cloud_cover(world_seed, COVER_SIZE)
+	cover.generate_mipmaps()
+	var billows := ImageTexture3D.new()
+	billows.create(Image.FORMAT_L8, BILLOW_SIZE, BILLOW_SIZE, BILLOW_SIZE, false, UnpWorldSurface.make_cloud_billows(world_seed, BILLOW_SIZE))
+	return {"cover": ImageTexture.create_from_image(cover), "billows": billows}
+
+
+func _init(pictures: Dictionary, side_m: float) -> void:
 	_side = side_m
 	_broad = maxi(1, roundi(side_m / BROAD))
 	_group = maxi(1, roundi(_broad / 3.0))
 	_small = Vector2i(roundi(side_m / SMALL * cos(SMALL_TURN)), roundi(side_m / SMALL * sin(SMALL_TURN)))
 	if _small == Vector2i.ZERO:
 		_small.x = 1
-	var cover := UnpWorldSurface.make_cloud_cover(world_seed, COVER_SIZE)
-	cover.generate_mipmaps()
-	cover_texture = ImageTexture.create_from_image(cover)
-	var layers := UnpWorldSurface.make_cloud_billows(world_seed, BILLOW_SIZE)
-	var billows := ImageTexture3D.new()
-	billows.create(Image.FORMAT_L8, BILLOW_SIZE, BILLOW_SIZE, BILLOW_SIZE, false, layers)
+	cover_texture = pictures.cover
 	for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture, whole_unrolled_texture]:
 		texture.set_image(Image.create_empty(4, 4, true, Image.FORMAT_RGBA8))
 
 	_material = ShaderMaterial.new()
 	_material.shader = preload("res://assets/shaders/clouds.gdshader")
-	_material.set_shader_parameter(&"billows", billows)
+	_material.set_shader_parameter(&"billows", pictures.billows)
 	_viewport = SubViewport.new()
 	_viewport.disable_3d = true
 	_viewport.transparent_bg = true

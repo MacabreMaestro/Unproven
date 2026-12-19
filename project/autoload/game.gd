@@ -12,6 +12,8 @@ const _PerformanceOverlay := preload("res://scripts/ui/performance_overlay.gd")
 # These use class_name scripts themselves, so they are loaded on first use.
 const _SAVE_SYSTEM := "res://scripts/game/save_system.gd"
 const _WORLD_DRAFT := "res://scripts/game/world_draft.gd"
+const _WORLD_LOADING := "res://scripts/game/world_loading.gd"
+const _LOADING_SCREEN := "res://scenes/loading/loading_screen.gd"
 
 const SCENE_MAIN_MENU := "res://scenes/menus/main_menu.tscn"
 const SCENE_SETTINGS := "res://scenes/menus/settings_menu.tscn"
@@ -20,16 +22,14 @@ const SCENE_NEW_WORLD := "res://scenes/menus/new_world_page.tscn"
 const SCENE_MAP_EDITOR := "res://scenes/menus/map_editor_page.tscn"
 const SCENE_LOAD_GAME := "res://scenes/menus/load_game_page.tscn"
 const SCENE_JOIN := "res://scenes/menus/join_page.tscn"
-const SCENE_LOADING := "res://scenes/loading/loading_screen.tscn"
 const SCENE_BENCHMARK := "res://scenes/benchmark/performance_benchmark.tscn"
 const SCENE_WORLD := "res://scenes/world/world.tscn"
 const FADE_SECONDS := 0.25
-const MAX_LOADING_MS := 60000
+const MAX_LOADING_MS := 90000
+const MIN_LOADING_MS := 900     # so the loading screen never just flickers
+const SMOOTH_FRAMES := 8        # in a row, before a scene counts as ready to be seen
 
 var state: State = State.BOOT
-## Scene the loading screen is currently loading (read by loading_screen.gd).
-var loading_target := ""
-
 ## Shown once by the main menu.
 var menu_message := ""
 
@@ -41,12 +41,15 @@ var world_draft: RefCounted:
 			world_draft = load(_WORLD_DRAFT).new()
 		return world_draft
 
-var _state_after_loading: State = State.IN_GAME
 # What the world scene should open: { "slot": String, "autosave": String ("" = the save itself) }, or
 # { "shared": true } for the world of a host. Empty = a throwaway world (dev runs).
 var _session := {}
 var _fade: ColorRect
-var _fade_label: Label
+var _overlay: CanvasLayer
+var _loading: Control         # LoadingScreen, while something loads
+var _loading_step := &""      # what the main thread is doing for it
+var _work_step := &""         # ... and what the worker is doing
+var _prepared: RefCounted     # WorldLoading, for the world scene
 var _performance: Control   # PerformanceOverlay: F1 numbers, F2 graphs
 var _transitioning: bool = false
 
@@ -164,6 +167,13 @@ func take_session() -> Dictionary:
 	return session
 
 
+## The WorldLoading made behind the loading screen, or null if the world scene was started directly.
+func take_prepared() -> RefCounted:
+	var prepared := _prepared
+	_prepared = null
+	return prepared
+
+
 func _exit_tree() -> void:
 	MapDetails.clear()   # its worker and mesh must be gone before the engine is
 
@@ -173,19 +183,117 @@ func quit_game() -> void:
 	get_tree().quit()
 
 
-## Fade to the loading screen, which loads `path` on a background thread and calls finish_loading().
+## Opens a scene that takes a while behind the loading screen. It covers everything until the scene
+## is ready to be used: loaded, set up (is_loaded(), if it has that) and running smoothly. A scene
+## can tell the screen how far it is with loading_step() and report_loading(screen).
 func load_with_loading_screen(path: String, state_after: State = State.IN_GAME) -> void:
-	loading_target = path
-	_state_after_loading = state_after
+	if _transitioning:
+		return
+	_transitioning = true
 	set_state(State.LOADING)
-	change_scene(SCENE_LOADING)
+	var began := Time.get_ticks_msec()
+	_loading = load(_LOADING_SCREEN).new()
+	_overlay.add_child(_loading)
+	_overlay.move_child(_loading, 0)   # the performance numbers stay on top
+	var work: RefCounted = null
+	var task := -1
+	if path == SCENE_WORLD:
+		work = load(_WORLD_LOADING).new(take_session(), _begin_work)
+		_loading.plan("world %d" % (0 if work.slot.is_empty() and not work.shared else 1), work.STEPS)
+		task = WorkerThreadPool.add_task(work.work, true, "Prepare world")
+	else:
+		_loading.plan(path.get_file(), [[&"scene", "Loading models and materials", 1.0], [&"opening", "Setting up", 0.5]])
+	_loading.begin(&"scene")
+	ResourceLoader.load_threaded_request(path, "PackedScene", true)
+	await _loading.fade(1.0)
+	get_tree().unload_current_scene()
+
+	var progress := []
+	while ResourceLoader.load_threaded_get_status(path, progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		_loading.set_part(&"scene", progress[0])
+		await get_tree().process_frame
+	var scene := ResourceLoader.load_threaded_get(path) as PackedScene
+	_loading.end(&"scene")
+	while task >= 0 and not WorkerThreadPool.is_task_completed(task):
+		await get_tree().process_frame
+	if task >= 0:
+		WorkerThreadPool.wait_for_task_completion(task)
+	var problem := "" if scene else "%s could not be loaded." % path.get_file()
+	if work and problem.is_empty():
+		problem = work.error
+	if not problem.is_empty():
+		await _give_up_loading(problem)
+		return
+
+	_prepared = work
+	loading_step(&"opening")
+	await get_tree().process_frame
+	set_state(state_after)
+	get_tree().change_scene_to_packed(scene)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var opened := get_tree().current_scene
+	var give_up := began + MAX_LOADING_MS
+	while is_instance_valid(opened) and opened.has_method(&"is_loaded") and not opened.is_loaded() and Time.get_ticks_msec() < give_up:
+		if opened.has_method(&"report_loading"):
+			opened.report_loading(_loading)
+		await get_tree().process_frame
+	loading_step(&"character")
+	await _until_smooth()
+	while Time.get_ticks_msec() < began + MIN_LOADING_MS:
+		await get_tree().process_frame
+	loading_step(&"")
+	await _loading.complete()
+	await _close_loading()
 
 
-## Called by the loading screen once the target PackedScene is ready.
-func finish_loading(scene: PackedScene) -> void:
-	loading_target = ""
-	set_state(_state_after_loading)
-	change_scene(scene)
+## The scene that is opening has got to this step (see LoadingScreen.plan); "" = the last is over.
+func loading_step(id: StringName) -> void:
+	if _loading == null:
+		return
+	if not _loading_step.is_empty():
+		_loading.end(_loading_step)
+	_loading_step = id
+	if not id.is_empty():
+		_loading.begin(id)
+
+
+func _begin_work(id: StringName) -> void:
+	if not _work_step.is_empty():
+		_loading.end(_work_step)
+	_work_step = id
+	if not id.is_empty():
+		_loading.begin(id)
+
+
+## The first pictures of a new scene take longer, as the graphics card gets to know it.
+func _until_smooth() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var give_up := Time.get_ticks_msec() + 3000
+	var smooth := 0
+	var last := Time.get_ticks_msec()
+	while smooth < SMOOTH_FRAMES and Time.get_ticks_msec() < give_up:
+		await RenderingServer.frame_post_draw
+		smooth = smooth + 1 if Time.get_ticks_msec() - last < 50 else 0
+		last = Time.get_ticks_msec()
+
+
+func _give_up_loading(why: String) -> void:
+	push_error(why)
+	menu_message = why
+	get_tree().change_scene_to_file(SCENE_MAIN_MENU)
+	await get_tree().process_frame
+	await _close_loading()
+
+
+func _close_loading() -> void:
+	await _loading.fade(0.0)
+	_loading.queue_free()
+	_loading = null
+	_loading_step = &""
+	_work_step = &""
+	_transitioning = false
 
 
 ## Fade out → swap scene → fade in. `target` is a path or a PackedScene.
@@ -204,21 +312,8 @@ func change_scene(target: Variant) -> void:
 		push_error("change_scene failed for %s (error %d)" % [target, err])
 	await get_tree().process_frame
 	await get_tree().process_frame
-	await _wait_until_loaded(get_tree().current_scene)
 	await _fade_to(0.0)
 	_transitioning = false
-
-
-## A scene that goes on loading after it opened says so with is_loaded(). It stays covered until
-## then (or until something is clearly wrong).
-func _wait_until_loaded(scene: Node) -> void:
-	if scene == null or not scene.has_method(&"is_loaded"):
-		return
-	var give_up := Time.get_ticks_msec() + MAX_LOADING_MS
-	while is_instance_valid(scene) and not scene.is_loaded() and Time.get_ticks_msec() < give_up:
-		_fade_label.visible = true
-		await get_tree().process_frame
-	_fade_label.visible = false
 
 
 func _fade_to(alpha: float) -> void:
@@ -259,6 +354,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _build_overlay() -> void:
 	var layer := CanvasLayer.new()
+	_overlay = layer
 	layer.name = "GameOverlay"
 	layer.layer = 100
 	add_child(layer)
@@ -269,13 +365,6 @@ func _build_overlay() -> void:
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(_fade)
-	_fade_label = Label.new()
-	_fade_label.text = "Preparing the world"
-	_fade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_fade_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_fade_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_fade_label.visible = false
-	_fade.add_child(_fade_label)
 
 	_performance = _PerformanceOverlay.new()
 	layer.add_child(_performance)

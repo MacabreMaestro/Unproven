@@ -26,7 +26,7 @@
 
 ## Scene flow
 `boot.tscn` → `main_menu.tscn` → Settings / About (fade) · Performance Benchmark (fade → `loading_screen` → benchmark) · New Game / Continue (`Game.start_new_game()` / `continue_game()` store a session → `loading_screen` → `world.tscn`, which reads it with `Game.take_session()`). In game, Esc → pause menu; its Settings opens the normal settings page as an **overlay** (`UiPage.overlay`), so nothing is reloaded.
-All navigation goes through `Game` (`change_scene()` = fade + double-transition guard; `load_with_loading_screen()` = threaded load behind the spinner).
+All navigation goes through `Game` (`change_scene()` = fade + double-transition guard; `load_with_loading_screen()` = the loading screen covers everything until the new scene is really ready).
 
 ## UI system
 * **Palette** (`scripts/ui/ui_palette.gd`): every UI colour. Presets `storm` (default), `ember`, `high_contrast`. Switch with `UI.set_palette(...)` or the Accessibility tab.
@@ -79,7 +79,7 @@ The ground behaves as one mesh of 1 m triangles for the whole map, but a 400 km 
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.33)
+## What exists today (v0.1.34)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |
@@ -90,10 +90,10 @@ The ground behaves as one mesh of 1 m triangles for the whole map, but a 400 km 
 | `InputActions` | `project/scripts/core/input_actions.gd` | Every control: default bindings, rebinding, reading input |
 | UI template | `project/scripts/ui/` | Palette, theme builder, components (see UI system) |
 | `LightingRig` | `project/scripts/render/lighting_rig.gd` | Shared quality-aware lighting / environment |
-| `Spinner` | `project/scripts/components/spinner.gd` | Spin/bob component (menu cube, loading sphere) |
+| `Spinner` | `project/scripts/components/spinner.gd` | Spin/bob component (menu cube) |
 | Menus | `project/scenes/menus/` | Main menu, New World (presets, linked day/month/size, map preview, seed, start location), Map Editor (generate, paint, saved maps; all work on the map runs on a worker, and `MapDetails` finds the real rivers, lakes and volcanoes in the background for one mesh that `map_details.gdshader` lays over globe or flat map), Load World (saved worlds: play / rename / delete), Settings (General, Audio, Graphics, Controls, Gameplay, Accessibility), About |
 | World setup | `project/scripts/game/` | `WorldConfig` (rules for a world's settings), `WorldDraft` (the world being set up, kept in `Game` for the session), `MapGenerator` (generates its map on a worker thread), `SaveSystem` (worlds), `MapLibrary` (saved maps), `MapFile` (map.bin / map.png), `Storage` (safe file writes) |
-| Loading screen | `project/scenes/loading/` | Threaded load, spinning sphere, minimum display time |
+| Loading screen | `project/scenes/loading/` | `LoadingScreen`, made by `Game.load_with_loading_screen()`: spinning ring, a block per 5 %, percentage, what is being worked on. Each step counts for the time it took here last (`user://loading_times.json`). `WorldLoading` (`scripts/game/`) does on a worker whatever can be: save, map, ground, pictures, noise. The world scene then sets itself up over several frames, and tells how far it is (`report_loading()`); `is_loaded()` ends it |
 | Performance Benchmark | `project/scenes/benchmark/` | 1000 Jolt cubes, MultiMesh rendering synced by C++ (`sync_multimesh`), HUD, `--smoke-test` |
 | UI self test | `project/scenes/tests/ui_self_test.*` | Headless checks of focus order, Tab/Enter, mouse clicks, confirm buttons, palette swap, settings draft / Apply / Reset |
 | Game world | `project/scenes/world/` | See "Game world" above; world smoke test walks, builds, storms, saves/reloads, pauses |
