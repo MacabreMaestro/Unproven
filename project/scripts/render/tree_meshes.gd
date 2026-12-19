@@ -4,7 +4,7 @@ extends RefCounted
 ## faces, spruces are tiers of points, cacti have edges for ribs. Several of each kind
 ## (src/core/worldgen/forest.h: kTreeVariants). Each is one unit tall and stands on the origin; its
 ## wood and its leaves are separate surfaces. What the shader (tree.gdshader) reads: UV = place
-## around the branch; UV2 = how far out on its branch, height; COLOR = light inside the crown, a
+## around the branch, or for leaves on their face; UV2 = how far out on its branch, height; COLOR = light inside the crown, a
 ## number for each lump of leaves, a number for each face.
 
 enum Kind { SPRUCE, PINE, OAK, BIRCH, MAPLE, GNARLY, CACTUS, BUSH, DRY_BUSH, PALM }
@@ -67,9 +67,12 @@ func _face(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, away_from: Vec
 		normal = -normal
 	var tone := _rng.randf()
 	var corners: Array[Vector3] = [a, b, c]
+	var flat := tool == _leaves   # their texture lies on each face as it is
+	var across := normal.cross(Vector3.UP if absf(normal.y) < 0.95 else Vector3.RIGHT).normalized()
+	var along := across.cross(normal)
 	for i in 3:
 		tool.set_normal(normal)
-		tool.set_uv(Vector2(around[i], clampf(corners[i].y, 0.0, 1.0)))
+		tool.set_uv(Vector2(corners[i].dot(across), corners[i].dot(along)) if flat else Vector2(around[i], clampf(corners[i].y, 0.0, 1.0)))
 		tool.set_uv2(Vector2(out[i], clampf(corners[i].y, 0.0, 1.0)))
 		tool.set_color(Color(_light_at(corners[i]), number, tone))
 		tool.add_vertex(corners[i])

@@ -26,6 +26,7 @@ void spline_weights(float t, float w[4]) {
 }
 
 std::int64_t floor_even(std::int64_t v) { return v - (v & 1); }
+std::int64_t floor_div(std::int64_t v, std::int64_t by) { return v >= 0 ? v / by : -((by - 1 - v) / by); }
 
 } // namespace
 
@@ -690,9 +691,9 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	const float calm = 1.0f - 0.55f * l.desert;
 	uneven = inland * calm *
 			(2.2f * net_fbm(m_ground_seed, u, v, m_cells.swell, 2) + 0.9f * net_fbm(m_ground_seed + 11u, u, v, m_cells.dip, 2));
-	float bumps = 0.22f * net_noise(m_ground_seed + 21u, u, v, m_cells.bump) + 0.1f * net_noise(m_ground_seed + 22u, u, v, m_cells.pebble);
+	float bumps = 0.5f * net_noise(m_ground_seed + 21u, u, v, m_cells.bump) + 0.28f * net_noise(m_ground_seed + 22u, u, v, m_cells.pebble);
 	if (l.arctic > 0.0f) {
-		bumps += l.arctic * (0.36f * net_noise(m_ground_seed + 23u, u, v, m_cells.lump) + 0.16f * net_noise(m_ground_seed + 24u, u, v, m_cells.knob));
+		bumps += l.arctic * (0.6f * net_noise(m_ground_seed + 23u, u, v, m_cells.lump) + 0.34f * net_noise(m_ground_seed + 24u, u, v, m_cells.knob));
 	}
 	uneven += bumps * calm * (0.3f + 0.7f * inland);
 	if (l.desert > 0.3f && in.coast > 200.0f) {
@@ -719,7 +720,11 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 }
 
 void WorldSurface::lattice(std::int64_t x0, std::int64_t z0, std::int64_t step, int count_x, int count_z, SurfacePoint *out) const {
-	if (step != 1) {
+	if (step < kGroundCell) {
+		lattice_on_triangles(x0, z0, step, count_x, count_z, out);
+		return;
+	}
+	if (step > kGroundCell) {
 		for (int j = 0; j < count_z; ++j) {
 			for (int i = 0; i < count_x; ++i) {
 				out[std::size_t(j) * count_x + i] = sample(double(x0 + i * step), double(z0 + j * step), 0.5 * double(step));
@@ -727,32 +732,57 @@ void WorldSurface::lattice(std::int64_t x0, std::int64_t z0, std::int64_t step, 
 		}
 		return;
 	}
-	// Grow to even coordinates on every side: the corners of the 2 m triangles.
-	const std::int64_t ex = floor_even(x0);
-	const std::int64_t ez = floor_even(z0);
-	const int width = int(floor_even(x0 + count_x) - ex) + 1;
-	const int depth = int(floor_even(z0 + count_z) - ez) + 1;
+	// Grow to even squares on every side: the corners of the rock's triangles.
+	const std::int64_t cx = floor_div(x0, kGroundCell);
+	const std::int64_t cz = floor_div(z0, kGroundCell);
+	const std::int64_t ex = floor_even(cx);
+	const std::int64_t ez = floor_even(cz);
+	const int width = int(floor_even(cx + count_x) - ex) + 1;
+	const int depth = int(floor_even(cz + count_z) - ez) + 1;
 	static thread_local std::vector<SurfacePoint> grid;
 	grid.resize(std::size_t(width) * depth);
 	for (int j = 0; j < depth; ++j) {
 		for (int i = 0; i < width; ++i) {
-			grid[std::size_t(j) * width + i] = sample(double(ex + i), double(ez + j));
+			grid[std::size_t(j) * width + i] = sample(double((ex + i) * kGroundCell), double((ez + j) * kGroundCell), 0.5 * kGroundCell);
 		}
 	}
 	for (int j = 0; j < count_z; ++j) {
 		for (int i = 0; i < count_x; ++i) {
-			const int gx = i + int(x0 - ex);
-			const int gz = j + int(z0 - ez);
+			const int gx = i + int(cx - ex);
+			const int gz = j + int(cz - ez);
 			const std::size_t at = std::size_t(gz) * width + gx;
 			SurfacePoint p = grid[at];
 			const int ox = gx & 1;
 			const int oz = gz & 1;
 			if (p.rock > 0.0f && (ox | oz)) {
-				// The middle of a 2 m edge, or of the diagonal that splits the square.
+				// The middle of an edge, or of the diagonal that splits the square.
 				const std::size_t back = at - std::size_t(oz) * width - ox;
 				const std::size_t ahead = at + std::size_t(oz) * width + ox;
-				p.height += (0.5f * (grid[back].height + grid[ahead].height) - p.height) * 0.75f * p.rock * (1.0f - p.cliff);
+				p.height += (0.5f * (grid[back].height + grid[ahead].height) - p.height) * 0.85f * p.rock * (1.0f - p.cliff);
 			}
+			out[std::size_t(j) * count_x + i] = p;
+		}
+	}
+}
+
+void WorldSurface::lattice_on_triangles(std::int64_t x0, std::int64_t z0, std::int64_t step, int count_x, int count_z, SurfacePoint *out) const {
+	const std::int64_t cx = floor_div(x0, kGroundCell);
+	const std::int64_t cz = floor_div(z0, kGroundCell);
+	const int width = int(floor_div(x0 + (count_x - 1) * step, kGroundCell) - cx) + 2;
+	const int depth = int(floor_div(z0 + (count_z - 1) * step, kGroundCell) - cz) + 2;
+	static thread_local std::vector<SurfacePoint> corners;
+	corners.resize(std::size_t(width) * depth);
+	lattice(cx * kGroundCell, cz * kGroundCell, kGroundCell, width, depth, corners.data());
+	for (int j = 0; j < count_z; ++j) {
+		for (int i = 0; i < count_x; ++i) {
+			const int dx = int(x0 + i * step - cx * kGroundCell);
+			const int dz = int(z0 + j * step - cz * kGroundCell);
+			const std::size_t at = std::size_t(dz / kGroundCell) * width + std::size_t(dx / kGroundCell);
+			const float h[4] = { corners[at].height, corners[at + 1].height, corners[at + width].height, corners[at + width + 1].height };
+			const int half = kGroundCell / 2;
+			// What it is made of: as at the nearest corner.
+			SurfacePoint p = corners[std::size_t((dz + half) / kGroundCell) * width + std::size_t((dx + half) / kGroundCell)];
+			p.height = on_triangles(h, float(dx % kGroundCell) / kGroundCell, float(dz % kGroundCell) / kGroundCell);
 			out[std::size_t(j) * count_x + i] = p;
 		}
 	}
@@ -761,7 +791,7 @@ void WorldSurface::lattice(std::int64_t x0, std::int64_t z0, std::int64_t step, 
 void WorldSurface::heights(std::int64_t x0, std::int64_t z0, int count, float *out) const {
 	static thread_local std::vector<SurfacePoint> points;
 	points.resize(std::size_t(count) * count);
-	lattice(x0, z0, 1, count, count, points.data());
+	lattice(x0, z0, kGroundCell, count, count, points.data());
 	for (std::size_t i = 0; i < points.size(); ++i) {
 		out[i] = points[i].height;
 	}

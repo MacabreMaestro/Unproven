@@ -1,6 +1,7 @@
 #pragma once
 // One square tile of the ground mesh. Tiles form a quadtree: a tile of level L is 2^L times as
 // wide as a level 0 tile but has just as many triangles, so detail halves with every level.
+// The ground has no tiles below TerrainStreamer::kFinest; the waves of the sea do.
 //
 // Every vertex also carries the height it has in the next coarser level. Sliding toward it with
 // distance (in the vertex shader) turns one level into the next without a visible jump, and tiles
@@ -21,7 +22,7 @@ struct ChunkKey {
 
 	bool operator==(const ChunkKey &o) const { return level == o.level && x == o.x && z == o.z; }
 	ChunkKey child(int i) const { return { level - 1, x * 2 + (i & 1), z * 2 + (i >> 1) }; }
-	// `cells`: level 0 triangles are 1 m wide, so a level 0 tile is `cells` metres wide.
+	// Triangles of level 0 would be 1 m wide, so a level 0 tile is `cells` metres wide.
 	std::int64_t side(int cells) const { return std::int64_t(cells) << level; }
 };
 struct ChunkKeyHash {

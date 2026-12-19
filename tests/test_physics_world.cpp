@@ -58,7 +58,7 @@ public:
 	void heights(std::int64_t x0, std::int64_t z0, int count, float *out) const override {
 		for (int j = 0; j < count; ++j) {
 			for (int i = 0; i < count; ++i) {
-				const double x = double(x0 + i), z = double(z0 + j);
+				const double x = double(x0 + i * unp::kGroundCell), z = double(z0 + j * unp::kGroundCell);
 				*out++ = m_shore ? float(-0.1 * x) : float(2.0 + 0.5 * std::sin(x * 0.2) * std::cos(z * 0.15));
 			}
 		}

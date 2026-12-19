@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_back;
 // The ground. Tiles of several detail levels (src/core/worldgen/terrain_chunk.h) slide into each
-// other with distance; every triangle is shaded flat. What the ground is made of comes per vertex:
+// other with distance; every triangle is shaded flat and has one colour of its own. What the ground is made of comes per vertex:
 // CUSTOM0 = height in the next level, cell width, how wooded it is (below 0: mud by water); CUSTOM1 = rock, desert, arctic, cliff. Beaches and snow caps follow from the height.
 // Texture scales are multiples of 1/4096, so moving the scene's origin in 4096 m steps
 // (WorldView) never shows.
@@ -58,15 +58,19 @@ uniform float wetness : hint_range(0.0, 1.0) = 0.0;   // darker and glossier whi
 varying vec3 world_pos;     // bent around the planet
 varying vec2 flat_at;       // the same place on the flat plane
 varying float real_height;  // above the sea
-varying vec4 materials;
-varying float wooded;       // share of the ground under trees (forest.h: forest_cover)
+varying flat vec4 materials;
+varying flat float wooded;       // share of the ground under trees (forest.h: forest_cover)
+varying flat float cell;    // metres: width of the triangles here
+varying float coarser;       // 0..1: how far they have turned into the next level's, twice as wide
 varying float muddy;        // the bed and banks of rivers and lakes
 
 void vertex() {
 	vec3 corner = MODEL_MATRIX[3].xyz;   // tiles are only moved, never turned
 	flat_at = corner.xz + VERTEX.xz;
-	float range = lod_range * CUSTOM0.y;
+	cell = CUSTOM0.y;
+	float range = lod_range * cell;
 	float blend = clamp((detail_distance(flat_at) / range - 0.85) / 0.15, 0.0, 1.0);
+	coarser = blend;
 	real_height = mix(VERTEX.y, CUSTOM0.x, blend);
 	world_pos = bend(flat_at, real_height);
 	VERTEX = world_pos - corner;
@@ -78,6 +82,19 @@ void vertex() {
 
 float noise_at(vec2 at, vec2 along_x, vec2 along_y, float scale) {
 	return textureGrad(detail_noise, at * scale, along_x * scale, along_y * scale).r;
+}
+
+// The middle of the triangle that covers a place, of triangles `wide` metres wide.
+vec2 facet_middle(vec2 at, float wide) {
+	vec2 corner = floor(at / wide);
+	vec2 in_it = at / wide - corner;
+	return (corner + (in_it.x >= in_it.y ? vec2(0.667, 0.333) : vec2(0.333, 0.667))) * wide;
+}
+
+// 0..1, each triangle its own.
+float facet_tone(vec2 middle, float wide) {
+	float across = max(4096.0 / wide, 1.0) * 2.0;
+	return wrapped_hash(ivec2(mod(floor(middle * vec2(2.0, 1.0) / wide), across)));
 }
 
 // Metres the layers of the rock are lifted here.
@@ -165,7 +182,7 @@ void fragment() {
 	vec3 upright = up_at(world_pos);
 	float up = clamp(dot(world_facet, upright), 0.0, 1.0);
 	vec3 aside = world_facet - upright * up;
-	float exaggerate = mix(1.9, 1.0, smoothstep(0.02, 0.25, length(aside)));
+	float exaggerate = mix(2.6, 1.0, smoothstep(0.03, 0.3, length(aside)));
 	NORMAL = normalize((VIEW_MATRIX * vec4(upright * up + aside * exaggerate, 0.0)).xyz);
 
 	// Each pattern fades before it is seen to repeat. Far away the ground has one plain colour per
@@ -173,22 +190,31 @@ void fragment() {
 	float away = length(VERTEX);
 	vec2 along_x = dFdx(flat_at);
 	vec2 along_y = dFdy(flat_at);
+	// What colours the ground is looked up at the middle of its triangle.
+	vec2 middle = facet_middle(flat_at, cell);
+	vec2 middle_too = coarser > 0.0 ? facet_middle(flat_at, cell * 2.0) : middle;
+	float tone = mix(facet_tone(middle, cell), facet_tone(middle_too, cell * 2.0), coarser) - 0.5;
+	// Plainer where a triangle is hardly larger than a pixel, so nothing flickers.
+	tone *= 1.0 - smoothstep(0.1, 0.45, max(length(along_x), length(along_y)) / cell);
+	vec2 spot = mix(middle, middle_too, coarser);
+	float facet_height = real_height - dot(world_facet.xz, spot - flat_at) / max(world_facet.y, 0.3);
 	float region = 0.5;
 	float large = 0.5;
 	float fine = 0.5;
 	if (away < 60000.0) {
-		region = mix(noise_at(flat_at, along_x, along_y, 1.0 / 4096.0), 0.5, smoothstep(15000.0, 60000.0, away));
+		region = mix(noise_at(spot, along_x, along_y, 1.0 / 4096.0), 0.5, smoothstep(15000.0, 60000.0, away));
 	}
 	float field = region;
 	if (away < 9000.0) {
-		field = mix(noise_at(flat_at.yx, along_x.yx, along_y.yx, 5.0 / 4096.0), region, smoothstep(2000.0, 9000.0, away));
+		field = mix(noise_at(spot.yx, along_x.yx, along_y.yx, 5.0 / 4096.0), region, smoothstep(2000.0, 9000.0, away));
 	}
 	if (away < 900.0) {
-		large = mix(noise_at(flat_at, along_x, along_y, 1.0 / 64.0), 0.5, smoothstep(150.0, 900.0, away));
+		large = mix(noise_at(spot, along_x, along_y, 1.0 / 64.0), 0.5, smoothstep(150.0, 900.0, away));
 		fine = mix(noise_at(flat_at, along_x, along_y, 13.0 / 64.0), noise_at(flat_at, along_x, along_y, 88.0 / 64.0), 0.45);
 		fine = mix(fine, 0.5, smoothstep(400.0, 900.0, away));
 	}
-	float broad = mix(mix(region, field, 0.5), large, 0.3);
+	fine = 0.5 + (fine - 0.5) * 0.3 + tone * 0.4;
+	float broad = mix(mix(region, field, 0.5), large, 0.2);
 
 	float desert = materials.g;
 	float arctic = materials.b;
@@ -204,7 +230,7 @@ void fragment() {
 	color = mix(color, forest_color * (0.75 + 0.5 * broad), wooded * 0.9 * (1.0 - desert) * smoothstep(tree_reach.x, tree_reach.y, away));
 
 	// Beaches, then the sea floor.
-	float sand = (1.0 - smoothstep(2.2, 4.2, real_height + 2.5 * (large - 0.5))) * (1.0 - materials.a) * (1.0 - 0.8 * arctic) * (1.0 - smoothstep(0.3, 0.9, muddy));
+	float sand = (1.0 - smoothstep(2.2, 4.2, facet_height + 2.5 * (large - 0.5))) * (1.0 - materials.a) * (1.0 - 0.8 * arctic) * (1.0 - smoothstep(0.3, 0.9, muddy));
 	vec3 shore = mix(sand_color, seabed_color, smoothstep(-2.0, -25.0, real_height)) * (0.92 + 0.14 * fine);
 	shore *= mix(0.72, 1.0, smoothstep(-0.2, 0.7, real_height));   // wet where the waves reach
 	color = mix(color, shore, sand);
@@ -257,7 +283,7 @@ void fragment() {
 	float snow_line = 900.0 + 500.0 * (region - 0.5) + 4000.0 * desert;
 	// Seen from afar it thins out gradually instead of triangle by triangle.
 	float soft = 0.14 * smoothstep(300.0, 3000.0, away);
-	float snow = max(smoothstep(snow_line, snow_line + 250.0, real_height), arctic * rock * (1.0 - ice)) * smoothstep(0.62 - soft, 0.8 + soft * 0.8, up);
+	float snow = max(smoothstep(snow_line, snow_line + 250.0, facet_height), arctic * rock * (1.0 - ice)) * smoothstep(0.62 - soft, 0.8 + soft * 0.8, up);
 	snow *= 1.0 - 0.85 * materials.a * smoothstep(0.97, 0.9, up);
 	color = mix(color, snow_color, snow);
 

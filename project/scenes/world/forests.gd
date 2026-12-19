@@ -27,6 +27,7 @@ const MOST_MOVERS := 24
 const CHECK_TICKS := 8          # physics ticks between looks at what is near
 
 static var _pictures: Texture2D   # the same for every world
+static var _directions: Texture2D
 
 @export var physics_world: UnpPhysicsWorld
 @export var view: WorldView
@@ -82,8 +83,10 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 	quad.material = MaterialLibrary.get_material(&"tree_far")
 	_forest.set_far_mesh(quad)
 	if _pictures == null:
-		await _take_pictures(models)
+		_directions = await _take_pictures(models, true)
+		_pictures = await _take_pictures(models, false)
 	(quad.material as ShaderMaterial).set_shader_parameter(&"pictures", _pictures)
+	(quad.material as ShaderMaterial).set_shader_parameter(&"directions", _directions)
 	if is_inside_tree():
 		_forest.set_surface(surface)
 
@@ -146,8 +149,8 @@ func _season_at(position: Vector3) -> Vector4:
 # ------------------------------------------------------------------ pictures
 
 ## Draws every model once, from the side with and without its leaves and from above, into one
-## picture (tree_far.gdshader). So from afar a tree looks like what it turns into close up.
-func _take_pictures(models: Array[Mesh]) -> void:
+## picture (tree_far.gdshader): their colours, or the directions their faces look. So from afar a tree looks like what it turns into close up.
+func _take_pictures(models: Array[Mesh], directions: bool) -> Texture2D:
 	const COLUMNS := 12   # tree_far.gdshader: TILES
 	const ROWS_EACH := 3
 	const ROWS := ROWS_EACH * 3
@@ -166,6 +169,7 @@ func _take_pictures(models: Array[Mesh]) -> void:
 	stage.add_child(camera)
 	var wood := ShaderMaterial.new()
 	wood.shader = preload("res://assets/shaders/tree_bake.gdshader")
+	wood.set_shader_parameter(&"directions", directions)
 	var leaves := wood.duplicate() as ShaderMaterial
 	leaves.set_shader_parameter(&"leafy", true)
 	for model in models.size():
@@ -194,7 +198,7 @@ func _take_pictures(models: Array[Mesh]) -> void:
 	var image := stage.get_texture().get_image()
 	stage.queue_free()
 	image.generate_mipmaps()
-	_pictures = ImageTexture.create_from_image(image)
+	return ImageTexture.create_from_image(image)
 
 
 # ------------------------------------------------------------------ physics

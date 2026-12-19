@@ -13,7 +13,7 @@ constexpr double kAhead = 1.15;       // load a little further than is drawn
 constexpr int kKeepRounds = 240;      // updates a tile stays loaded after it was last needed
 constexpr float kDeepFloor = -30.0f;  // deeper ground can't be seen through the water
 constexpr double kDeepReach = 600.0;  // except from this close
-constexpr int kFlatFrom = 3;           // level from which flat ground stays coarse
+constexpr int kFlatFrom = 4;           // level from which flat ground stays coarse
 constexpr double kFlat = 0.0006;       // metres of detail per metre of distance nobody sees
 constexpr int kCoastCuts = 2;          // times a square of sea is cut to fit the coast
 } // namespace
@@ -75,8 +75,8 @@ bool TerrainStreamer::in_view(const ChunkKey &key, int cells, double margin) con
 	return angle < m_view.half_angle + margin + std::asin(radius / length);
 }
 
-bool TerrainStreamer::refine(const ChunkKey &key, int cells, double distance, double reach) const {
-	if (key.level == 0) {
+bool TerrainStreamer::refine(const ChunkKey &key, int cells, double distance, double reach, int finest) const {
+	if (key.level <= finest) {
 		return false;
 	}
 	const double range = reach * kRange * double(key.side(cells)) * 0.5; // of the level below
@@ -104,7 +104,7 @@ void TerrainStreamer::need(const ChunkKey &key) {
 		// What the camera looks at comes before what is behind it.
 		m_wanted.push_back({ key, distance / double(key.side(m_cells)) * (in_view(key, m_cells, 0.2) ? 1.0 : 2.5) });
 	}
-	if (!flat_enough(tile, key, distance) && refine(key, m_cells, distance, kAhead)) {
+	if (!flat_enough(tile, key, distance) && refine(key, m_cells, distance, kAhead, kFinest)) {
 		for (int i = 0; i < 4; ++i) {
 			need(key.child(i));
 		}
@@ -152,7 +152,7 @@ bool TerrainStreamer::draw(const ChunkKey &key) {
 	}
 	const auto found = m_tiles.find(key);
 	const bool loaded = found != m_tiles.end() && found->second.loaded;
-	if (!(loaded && flat_enough(found->second, key, distance)) && refine(key, m_cells, distance, 1.0)) {
+	if (!(loaded && flat_enough(found->second, key, distance)) && refine(key, m_cells, distance, 1.0, kFinest)) {
 		const std::size_t before = m_drawn.size();
 		bool complete = true;
 		for (int i = 0; i < 4 && (complete || !loaded); ++i) {
@@ -187,7 +187,7 @@ const std::vector<ChunkKey> &TerrainStreamer::sea(int sea_cells) {
 // How much of the square the sea covers, going by the ground that is loaded there.
 TerrainStreamer::Water TerrainStreamer::water_in(const ChunkKey &key, int cells) const {
 	const std::int64_t side = key.side(cells);
-	ChunkKey ground{ 0, 0, 0 };
+	ChunkKey ground{ kFinest, 0, 0 };
 	while (ground.side(m_cells) < side) {
 		++ground.level;
 	}
@@ -223,7 +223,7 @@ void TerrainStreamer::add_sea(const ChunkKey &key, int cells, int cuts) {
 	if (flat > m_view.view_distance || hidden_height(flat, m_view.eye) > double(kHighestWave) || !m_surface->has_sea(key.x * side, key.z * side, side)) {
 		return;
 	}
-	const bool finer = refine(key, cells, distance, 1.0);
+	const bool finer = refine(key, cells, distance, 1.0, 0);
 	const Water water = finer ? Water::All : water_in(key, cells);
 	if (water == Water::None) {
 		return;

@@ -30,12 +30,14 @@ class TerrainStreamer {
 public:
 	// Each level is drawn up to this many tile widths away. Under 4.1 levels couldn't blend.
 	static constexpr double kRange = 4.2;
+	static constexpr int kFinest = 2;    // the ground's finest level: triangles of kGroundCell metres
+	static_assert((1 << kFinest) == kGroundCell);
 	static constexpr int kTopLevel = 16; // tiles about 2,000 km wide
 
 	TerrainStreamer(std::shared_ptr<const WorldSurface> surface, int cells, int threads);
 
 	int cells() const { return m_cells; }
-	// Distance at which level 0 has blended into level 1; doubles with every level.
+	// Distance at which level 0 would have blended into level 1; doubles with every level.
 	double base_range(double zoom) const { return kRange * m_cells * zoom; }
 
 	// Works out what is needed for the view and queues what is missing, most visible first.
@@ -67,7 +69,7 @@ private:
 
 	double distance_to(const ChunkKey &key, int cells, double &flat) const;
 	bool relevant(const ChunkKey &key, double &distance) const;
-	bool refine(const ChunkKey &key, int cells, double distance, double reach) const;
+	bool refine(const ChunkKey &key, int cells, double distance, double reach, int finest) const;
 	// Finer tiles wouldn't look any different from here.
 	bool flat_enough(const Tile &tile, const ChunkKey &key, double distance) const;
 	enum class Water { None, Some, All };

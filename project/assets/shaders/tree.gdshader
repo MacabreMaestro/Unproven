@@ -3,7 +3,7 @@ render_mode cull_disabled, skip_vertex_transform;
 // A tree or bush close up (TreeMeshes): one surface is wood, the other leaves. Further away
 // tree_far.gdshader takes over. All trees share one wind: where the gusts are is the same for
 // grass, bushes and trees, so a whole wood sways in waves.
-// UV: around the branch. UV2: how far out on its branch 0..1, height 0..1.
+// UV: around the branch; leaves: the place on their face, in tree heights. UV2: how far out on its branch 0..1, height 0..1.
 // COLOR: light that reaches there inside the crown, a number for each lump of leaves, one for each face.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
@@ -11,12 +11,20 @@ render_mode cull_disabled, skip_vertex_transform;
 #include "res://assets/shaders/tree_common.gdshaderinc"
 
 uniform bool leafy = false;
+// Single leaves, to repeat every LEAF_TILE metres (MaterialLibrary.leaf_texture): red = how light
+// one is, green = whether there is one; blue and alpha the same for needles.
+uniform sampler2D leaves : filter_linear_mipmap_anisotropic, repeat_enable;
+const float LEAF_TILE = 1.9;
+const float LEAVES_FROM = 22.0;   // metres: single leaves merge into plain faces from here ...
+const float LEAVES_TO = 46.0;     // ... to here
 
 varying vec3 world_pos;
 varying flat vec4 traits;
 varying flat int kind;
 varying vec3 facing;
 varying float shown;
+varying flat float tallness;
+varying flat float blowing;
 
 void vertex() {
 	vec2 flat_at = MODEL_MATRIX[3].xz;
@@ -26,11 +34,18 @@ void vertex() {
 	vec3 point = (MODEL_MATRIX * vec4(VERTEX, 0.0)).xyz;
 	float tall = length(MODEL_MATRIX[1].xyz);
 	point = plant_bend(point, flat_at, base, UV2.y, tall, traits.z);
-	// Branches swing on their own, more the further out.
+	// Branches swing on their own, more the further out. Neighbouring places swing nearly alike, so
+	// a lump of leaves goes with its branch as a whole instead of crumpling.
 	float time = world_state.x;
 	float strength = 1.0 - exp(-length(wind) * 0.08);
-	float own = traits.z * 40.0 + dot(VERTEX, vec3(17.0, 9.0, 13.0));
-	point += vec3(sin(time * 1.9 + own), 0.6 * sin(time * 2.3 + own * 1.3), cos(time * 1.6 + own)) * (UV2.x * 0.012 * tall * strength);
+	float own = traits.z * 40.0 + dot(VERTEX, vec3(2.3, 1.1, 1.7));
+	point += vec3(sin(time * 1.3 + own), 0.5 * sin(time * 1.7 + own * 1.3), cos(time * 1.1 + own)) * (UV2.x * 0.009 * tall * strength);
+	if (leafy) {   // and the leaves quiver
+		float quiver = dot(VERTEX, vec3(91.0, 57.0, 73.0));
+		point += vec3(sin(time * 7.0 + quiver), sin(time * 8.3 + quiver * 1.7), sin(time * 6.1 + quiver * 2.3)) * (UV2.x * 0.0016 * tall * strength);
+	}
+	tallness = tall;
+	blowing = strength;
 	world_pos = base + point;
 	facing = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	float away = length(vec2(distance(flat_at, world_place.xz), world_place.y));
@@ -50,7 +65,21 @@ void fragment() {
 		if (fract(COLOR.g * 13.7 + traits.z) > leaves_left(kind, traits.z)) {
 			discard;
 		}
-		vec3 color = leaf_color(kind, traits.z) * (0.72 + 0.4 * COLOR.b) * (0.35 + 0.65 * COLOR.r);
+		// Single leaves up close, with gaps between them, each stirring a little in the wind.
+		float tone = 1.0;
+		float close_by = world_quality > 0.5 ? 1.0 - smoothstep(LEAVES_FROM, LEAVES_TO, length(VERTEX)) : 0.0;
+		if (close_by > 0.0) {
+			vec2 at = UV * tallness / LEAF_TILE + COLOR.b * 7.0;
+			float stir = world_state.x * 5.0 + dot(at, vec2(19.0, 23.0)) + COLOR.g * 40.0;
+			at += vec2(sin(stir), cos(stir * 1.3)) * 0.009 * blowing;
+			vec4 found = texture(leaves, at);
+			vec2 leaf = kind <= 1 ? found.ba : found.rg;
+			if (leaf.y < 0.42 * close_by) {
+				discard;
+			}
+			tone = mix(1.0, (0.45 + 1.1 * leaf.x) * (1.0 + 0.12 * blowing * sin(stir * 1.1 + leaf.x * 30.0)), close_by);
+		}
+		vec3 color = leaf_color(kind, traits.z) * tone * (0.72 + 0.4 * COLOR.b) * (0.35 + 0.65 * COLOR.r);
 		color = mix(color, vec3(0.72, 0.77, 0.83), snow * smoothstep(0.0, 0.5, facing.y + 0.25 * COLOR.b));
 		ALBEDO = color;
 		BACKLIGHT = color * 0.9;

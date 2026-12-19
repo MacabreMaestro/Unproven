@@ -20,7 +20,10 @@ constexpr float kLeastBasin = 22.0f;   // km2 that make a stream ...
 constexpr float kLeastPixels = 14.0f;  // ... but at least this many pixels of the map
 constexpr float kHollow = 3.5f;        // metres: shallower hollows are simply run through
 constexpr float kDeepestCut = 24.0f;   // metres a river may cut into a rise in its way
-constexpr float kSpring = 0.4f;        // metres: half the width of a river where it springs
+// Metres: half the width of a river where it springs, and of the smallest brook further down. Narrower
+// ones would slip between the corners of the ground's triangles (kGroundCell) and fall into puddles.
+constexpr float kSpring = 3.0f;
+constexpr float kNarrowest = 3.4f;
 constexpr float kNever = 1e6f;
 constexpr float kDrawnPull = 22.0f;    // metres: ground under a drawn river counts as this much lower
 constexpr float kDrawnSpring = 40.0f;  // km2 of land a drawn river's spring stands for ...
@@ -48,8 +51,8 @@ void in_parallel(std::size_t count, std::size_t each, const Fn &fn) {
 	}
 }
 
-float half_width(float km2) { return std::min(0.35f + 0.2f * std::sqrt(km2), 420.0f); }
-float bed_depth(float half) { return std::min(0.25f + 0.07f * half, 11.0f); }
+float half_width(float km2) { return std::clamp(0.35f + 0.2f * std::sqrt(km2), kNarrowest, 420.0f); }
+float bed_depth(float half) { return std::min(1.0f + 0.06f * half, 11.0f); }
 // How far a river's surface lies below the land beside it.
 float below_land(float half) { return std::min(0.15f + 0.03f * half, 1.6f); }
 // The sand of the bay where a river meets the sea, `r` bay radii from its middle: under water in

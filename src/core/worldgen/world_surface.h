@@ -1,7 +1,7 @@
 #pragma once
 // The ground of the whole world: one continuous surface from the sea floor to the mountain tops.
 //
-// A mesh of 1 m triangles for a 400 km world would take terabytes, so nothing stores it. Height
+// A mesh of triangles a few metres wide for a 400 km world would take terabytes, so nothing stores it. Height
 // is a pure function of the world map (layers and seed) and the position instead: any part can be
 // built at any moment, in any order, on any machine, and always comes out the same. Meshes,
 // collision and gameplay all read it, so they agree to the last bit.
@@ -67,9 +67,11 @@ public:
 	std::vector<SeaCave> reefs_near(double x, double z, double radius) const;
 	const Waters &waters() const { return *m_waters; }
 	bool inland_water(double x, double z, InlandWater &out) const override;
-	// count_x * count_z points, `step` metres apart. At 1 m steps rocky ground is pulled toward
-	// its 2 m triangles, which makes rock faces more jagged than soil.
+	// count_x * count_z points, `step` metres apart, from a multiple of `step`. At kGroundCell these
+	// are the corners of the ground's triangles; there rock is pulled toward triangles twice as
+	// wide, which makes it coarser and more jagged than soil. At smaller steps: points on them.
 	void lattice(std::int64_t x0, std::int64_t z0, std::int64_t step, int count_x, int count_z, SurfacePoint *out) const;
+	void lattice_on_triangles(std::int64_t x0, std::int64_t z0, std::int64_t step, int count_x, int count_z, SurfacePoint *out) const;
 	void heights(std::int64_t x0, std::int64_t z0, int count, float *out) const override;
 	bool sea_possible(double x, double z) const override { return has_sea(std::floor(x / 64.0) * 64.0, std::floor(z / 64.0) * 64.0, 64.0); }
 

@@ -5,11 +5,14 @@ render_mode cull_disabled, skip_vertex_transform;
 // They also throw the shadows, for the models close up too: turned to the sun.
 // Pictures: one for each model, in rows of twelve; first all from the side, then without leaves, then
 // from above. Red = light, green = leaves (else wood), blue = how much it faces up.
+// `directions` holds which way each place looks, so sun, shade, dusk and moonlight fall on them as on
+// the models.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/tree_common.gdshaderinc"
 
 uniform sampler2D pictures : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D directions : filter_linear_mipmap, repeat_disable;
 // The wave of wind rolling over everything (WeatherEffects): its direction, how far it has
 // rolled (radians), how strongly it blows 0..1.
 uniform vec4 wave = vec4(1.0, 0.0, 0.0, 0.2);
@@ -27,6 +30,7 @@ varying flat vec3 facing;
 varying flat vec3 sideways;
 varying float shown;
 varying flat float from_above;
+varying flat vec3 upward;        // of the picture
 
 void vertex() {
 	vec2 flat_at = MODEL_MATRIX[3].xz;
@@ -50,6 +54,7 @@ void vertex() {
 	}
 	vec3 level = normalize(to_eye - up * dot(to_eye, up) + vec3(1e-5, 0.0, 0.0));
 	sideways = normalize(cross(up, level));
+	upward = up;
 	from_above = step(0.72 + 0.12 * traits.z, above);
 	vec3 point;
 	if (from_above > 0.5) {
@@ -61,7 +66,8 @@ void vertex() {
 		point = sideways * VERTEX.x * TILE_SIZE * wide + rise * ((VERTEX.y + 0.5) * TILE_SIZE - 0.05) * tall;
 		// The same wave as everything else, but every part of it just shifts with the height.
 		float gust = 0.5 + 0.5 * sin(dot(flat_at - world_place.xz, wave.xy) * 6.2831853 / WAVE_LENGTH - wave.z);
-		point += vec3(wave.x, 0.0, wave.y) * gust * wave.w * 0.035 * tall * (VERTEX.y + 0.5) * (VERTEX.y + 0.5);
+		point += vec3(wave.x, 0.0, wave.y) * gust * wave.w * 0.022 * tall * (VERTEX.y + 0.5) * (VERTEX.y + 0.5)
+				* (1.0 - smoothstep(150.0, 400.0, away));   // far away woods stand still
 	}
 	tile = vec2(mod(model, TILES.x), floor(model / TILES.x) + (from_above > 0.5 ? ROWS_EACH * 2.0 : 0.0));
 	facing = normalize(mix(level, up, 0.45));
@@ -85,12 +91,14 @@ void fragment() {
 	vec2 along_y = dFdy(uv);
 	vec4 found = picture(uv, 0.0, along_x, along_y);
 	float left = leaves_left(kind, traits.z);
+	float row = 0.0;
 	if (left < 0.999) {
 		// Clumps of the crown go bare one after the other; behind them are the branches.
 		vec2 clump = floor(uv * 22.0);
 		float gone = fract(sin(dot(clump, vec2(12.9898, 78.233)) + traits.z * 40.0) * 43758.5453);
 		if (gone > left) {
 			found = from_above > 0.5 ? vec4(0.5, 0.0, 0.5, found.a * 0.45) : picture(uv, ROWS_EACH, along_x, along_y);
+			row = from_above > 0.5 ? 0.0 : ROWS_EACH;
 		}
 	}
 	// Small pictures lose their edges: make up for it, or woods would thin out with distance.
@@ -108,8 +116,14 @@ void fragment() {
 	EMISSION = color * sky_through_leaves();
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.1;
-	// Round, like the crown.
+	// The faces of the model, less and less of them further away, where the crown is just round.
+	vec2 at = (vec2(tile.x, tile.y + row) + clamp(uv, 0.02, 0.98)) / TILES;
+	vec4 way = textureGrad(directions, at, along_x / TILES, along_y / TILES);
+	vec3 look = (way.rgb / max(way.a, 0.2)) * 2.0 - 1.0;
+	vec3 toward = from_above > 0.5 ? upward : normalize(cross(sideways, upward));
+	vec3 rise = from_above > 0.5 ? -normalize(cross(sideways, upward)) : upward;
+	vec3 face = sideways * look.x + rise * look.y + toward * look.z;
 	vec3 round = facing + sideways * (uv.x - 0.5) * 1.6;
-	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(round), 0.0)).xyz);
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(round * 0.35 + face), 0.0)).xyz);
 	FOG = world_haze_at(world_pos);
 }

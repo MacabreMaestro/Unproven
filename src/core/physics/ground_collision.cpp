@@ -18,8 +18,8 @@ namespace {
 
 constexpr double kKeepSeconds = 1.0;
 constexpr double kFurthestAhead = 600.0; // metres
-// Jolt needs an even number of samples. 9 make 8 cells; the last row and column are left open.
-constexpr int kSamples = GroundCollision::kTileMeters + 2;
+// Jolt needs an even number of samples. 5 make 4 cells; the last row and column are left open.
+constexpr int kSamples = GroundCollision::kTileMeters / kGroundCell + 2;
 
 std::uint64_t tile_key(std::int64_t x, std::int64_t z) {
 	return (std::uint64_t(std::uint32_t(std::int32_t(x))) << 32) | std::uint32_t(std::int32_t(z));
@@ -54,8 +54,8 @@ JPH::BodyID GroundCollision::make_tile(std::int64_t x, std::int64_t z) {
 		m_heights[std::size_t(kSamples - 1) * kSamples + i] = JPH::HeightFieldShapeConstants::cNoCollisionValue;
 		m_heights[std::size_t(i) * kSamples + kSamples - 1] = JPH::HeightFieldShapeConstants::cNoCollisionValue;
 	}
-	JPH::HeightFieldShapeSettings settings(m_heights.data(), JPH::Vec3::sZero(), JPH::Vec3::sReplicate(1.0f), kSamples);
-	settings.mBitsPerSample = 12; // within millimetres of the mesh
+	JPH::HeightFieldShapeSettings settings(m_heights.data(), JPH::Vec3::sZero(), JPH::Vec3(float(kGroundCell), 1.0f, float(kGroundCell)), kSamples);
+	settings.mBitsPerSample = 16; // within millimetres of the mesh
 	const JPH::ShapeSettings::ShapeResult shape = settings.Create();
 	if (shape.HasError()) {
 		return JPH::BodyID();

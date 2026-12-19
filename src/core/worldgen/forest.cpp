@@ -139,8 +139,22 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 	const float stand_kind = noise_at(surface, 6u, mx, mz, 500.0);
 	const float thicket = smoothstep(0.0f, 0.4f, noise_at(surface, 7u, mx, mz, 130.0));
 
+	// They stand on the ground's triangles: their corners, once there is a tree.
+	constexpr int kCorners = kTreeBlock / kGroundCell + 1;
+	SurfacePoint corners[kCorners * kCorners];
+	bool known = false;
 	const auto add = [&](TreeItem item) {
-		const SurfacePoint here = surface.sample(double(x0) + item.x, double(z0) + item.z);
+		if (!known) {
+			known = true;
+			surface.lattice(x0, z0, kGroundCell, kCorners, kCorners, corners);
+		}
+		const float gx = item.x / kGroundCell;
+		const float gz = item.z / kGroundCell;
+		const int cx = std::min(int(gx), kCorners - 2);
+		const int cz = std::min(int(gz), kCorners - 2);
+		const SurfacePoint *c = &corners[cz * kCorners + cx];
+		SurfacePoint here = surface.sample(double(x0) + item.x, double(z0) + item.z);
+		here.height = GroundSource::on_triangles({ c[0].height, c[1].height, c[kCorners].height, c[kCorners + 1].height }, gx - float(cx), gz - float(cz));
 		item.y = here.height;
 		item.arctic = here.arctic;
 		item.desert = here.desert;

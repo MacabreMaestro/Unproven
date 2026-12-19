@@ -214,10 +214,12 @@ TEST_CASE("terrain chunks: neighbours and levels meet, triangles face up") {
 	const auto surface = test_surface();
 	const int cells = 16;
 	const Spot p = places(1, [](float s, float, float, float r) { return s > 0.05f && r > 0.6f; }).at(0); // mountains
-	const ChunkKey key{ 0, int(std::floor(p.x / cells)) & ~1, int(std::floor(p.z / cells)) & ~1 };
+	const int finest = TerrainStreamer::kFinest;
+	const double wide = double(cells * unp::kGroundCell);
+	const ChunkKey key{ finest, int(std::floor(p.x / wide)) & ~1, int(std::floor(p.z / wide)) & ~1 };
 	const ChunkMesh a = build_chunk(*surface, key, cells);
-	const ChunkMesh east = build_chunk(*surface, { 0, key.x + 1, key.z }, cells);
-	const ChunkMesh parent = build_chunk(*surface, { 1, key.x >> 1, key.z >> 1 }, cells);
+	const ChunkMesh east = build_chunk(*surface, { finest, key.x + 1, key.z }, cells);
+	const ChunkMesh parent = build_chunk(*surface, { finest + 1, key.x >> 1, key.z >> 1 }, cells);
 	const int n = cells + 1;
 	REQUIRE(a.positions.size() == std::size_t(n * n) * 3);
 	const auto height = [&](const ChunkMesh &m, int x, int z) { return m.positions[std::size_t(z * n + x) * 3 + 1]; };
@@ -234,12 +236,12 @@ TEST_CASE("terrain chunks: neighbours and levels meet, triangles face up") {
 		}
 	}
 	// The mesh is the ground that everything stands on.
-	const double corner_x = double(key.x) * cells;
-	const double corner_z = double(key.z) * cells;
-	CHECK(surface->height(corner_x + 5.0, corner_z + 9.0) == height(a, 5, 9));
-	CHECK(surface->height(corner_x + 5.5, corner_z + 9.5) == doctest::Approx(0.5f * (height(a, 5, 9) + height(a, 6, 10))));
+	const double corner_x = double(key.x) * wide;
+	const double corner_z = double(key.z) * wide;
+	CHECK(surface->height(corner_x + 5.0 * unp::kGroundCell, corner_z + 9.0 * unp::kGroundCell) == height(a, 5, 9));
+	CHECK(surface->height(corner_x + 5.5 * unp::kGroundCell, corner_z + 9.5 * unp::kGroundCell) == doctest::Approx(0.5f * (height(a, 5, 9) + height(a, 6, 10))));
 	float flat[9];
-	surface->heights(std::int64_t(corner_x) + 5, std::int64_t(corner_z) + 9, 3, flat);
+	surface->heights(std::int64_t(corner_x) + 5 * unp::kGroundCell, std::int64_t(corner_z) + 9 * unp::kGroundCell, 3, flat);
 	CHECK(flat[4] == height(a, 6, 10));
 
 	const std::vector<std::int32_t> indices = chunk_indices(cells);
@@ -314,7 +316,7 @@ TEST_CASE("terrain streamer: loads a complete, gapless view and keeps it while m
 		REQUIRE(covering >= (surface->height(x, z) < 0.0f && std::hypot(x - view.x, z - view.z) < 4000.0 ? 1 : 0));
 	}
 	CHECK(under_land < 20);
-	const bool finest = std::any_of(streamer.drawn().begin(), streamer.drawn().end(), [](const ChunkKey &k) { return k.level == 0; });
+	const bool finest = std::any_of(streamer.drawn().begin(), streamer.drawn().end(), [](const ChunkKey &k) { return k.level == TerrainStreamer::kFinest; });
 	CHECK(finest);
 	// A step further, before anything new has arrived: coarser tiles fill in, without holes.
 	view.x += 900.0;

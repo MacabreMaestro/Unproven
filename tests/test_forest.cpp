@@ -43,8 +43,8 @@ TEST_CASE("trees follow from the place: each in its climate, none in the sea, on
 			const double z = double(key.z) * ForestCell::kSide + t.z;
 			const SurfacePoint p = surface->sample(x, z);
 			++kinds[int(t.kind)];
-			CHECK(p.height >= 3.5f);
-			CHECK(std::fabs(p.height - t.y) < 0.6f);
+			CHECK(t.y >= 3.5f);
+			CHECK(std::fabs(surface->height(x, z) - t.y) < 0.02f);   // on the ground one sees
 			CHECK(is_bush(t.kind) == (int(n) >= cell.trees));
 			CHECK((trunk_radius(t) > 0.0f) == !is_bush(t.kind));
 			if (t.kind == TreeKind::Cactus) {

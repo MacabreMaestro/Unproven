@@ -26,7 +26,7 @@ namespace unp::physics {
 
 class GroundCollision {
 public:
-	static constexpr int kTileMeters = 8;
+	static constexpr int kTileMeters = 16;
 
 	GroundCollision(JPH::PhysicsSystem &system, std::shared_ptr<const GroundSource> ground);
 	~GroundCollision();

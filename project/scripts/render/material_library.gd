@@ -81,6 +81,7 @@ static func _add_waves(material: ShaderMaterial) -> void:
 static func prepare() -> void:
 	for kind: Array in [[0.012], [0.02, true]]:
 		noise_texture.callv(kind)
+	leaf_texture()
 
 
 ## Tiling noise. Made the first time it is asked for; materials that want the same share it.
@@ -99,6 +100,46 @@ static func noise_texture(frequency: float, as_normal := false, stretch := Vecto
 		image.generate_mipmaps(as_normal)
 		_noise[key] = ImageTexture.create_from_image(image)
 	var texture: Texture2D = _noise[key]
+	_noise_lock.unlock()
+	return texture
+
+
+## Leaves lying over each other, to repeat in every direction (tree.gdshader): red = how light each
+## is, with its rib, green = whether there is one; blue and alpha the same for needles.
+static func leaf_texture() -> Texture2D:
+	_noise_lock.lock()
+	if not _noise.has(&"leaves"):
+		const SIZE := 256
+		var bytes := PackedByteArray()
+		bytes.resize(SIZE * SIZE * 4)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 41
+		for needles: bool in [false, true]:
+			var channel := 2 if needles else 0
+			for i in 620 if needles else 190:
+				var at := Vector2(rng.randf(), rng.randf()) * SIZE
+				var way := Vector2.from_angle(rng.randf_range(0.9, 2.2) if needles else rng.randf() * TAU)
+				var half := rng.randf_range(13.0, 20.0)
+				var wide := half * (0.1 if needles else rng.randf_range(0.42, 0.56))
+				var tone := rng.randf_range(0.28, 0.82)
+				var reach := ceili(half)
+				for y in range(-reach, reach + 1):
+					for x in range(-reach, reach + 1):
+						var s := (x * way.x + y * way.y) / half      # -1..1 from stalk to tip
+						if absf(s) >= 1.0:
+							continue
+						var t := (y * way.x - x * way.y) / wide
+						var edge := (1.0 - s * s) * (1.0 - 0.35 * s)   # broadest below the middle
+						if absf(t) > edge:
+							continue
+						var light := tone + 0.1 * signf(t) - (0.16 if absf(t) * wide < 0.8 and not needles else 0.0) - 0.22 * smoothstep(0.6, 1.0, absf(t) / edge)
+						var p := (posmod(int(at.y) + y, SIZE) * SIZE + posmod(int(at.x) + x, SIZE)) * 4 + channel
+						bytes[p] = clampi(int(light * 255.0), 0, 255)
+						bytes[p + 1] = 255
+		var image := Image.create_from_data(SIZE, SIZE, false, Image.FORMAT_RGBA8, bytes)
+		image.generate_mipmaps()
+		_noise[&"leaves"] = ImageTexture.create_from_image(image)
+	var texture: Texture2D = _noise[&"leaves"]
 	_noise_lock.unlock()
 	return texture
 
@@ -194,7 +235,9 @@ static func _create(material_name: StringName) -> Material:
 			m.shader = TREE_SHADER
 			m.set_shader_parameter(&"noise", noise_texture(0.012))
 			m.set_shader_parameter(&"leafy", material_name in [&"tree_leaves", &"bush_leaves"])
-			m.set_shader_parameter(&"sway", 0.3 if material_name in PUSHED else 0.07)
+			m.set_shader_parameter(&"sway", 0.3 if material_name in PUSHED else 0.045)
+			if material_name in [&"tree_leaves", &"bush_leaves"]:
+				m.set_shader_parameter(&"leaves", leaf_texture())
 			return m
 		&"tree_far":
 			var m := ShaderMaterial.new()
