@@ -12,9 +12,14 @@ extends Node3D
 const LEVELS: Array[Array] = [
 	[2048.0, 8.0, 0.0, 3500.0],
 	[8192.0, 40.0, 2.5, 14000.0],
-	[32768.0, 160.0, 10.0, 50000.0],
-	[131072.0, 600.0, 50.0, 180000.0],
+	[32768.0, 160.0, 8.0, 50000.0],
+	[131072.0, 600.0, 30.0, 180000.0],
 ]
+## What lakes mirror of the land that isn't on the screen (_look_around): how high it stands above
+## the water in this many directions, and its colour; looked up at these distances (metres).
+const DIRECTIONS := 64
+const LOOKS: Array[float] = [25.0, 60.0, 130.0, 260.0, 520.0, 1050.0, 2100.0, 4200.0, 8500.0]
+const TREE_HEIGHT := 14.0
 const SPLIT := 4                 # squares of one level across one of the next
 const MOST_JOBS := 4
 const KEPT := 400                # squares remembered
@@ -39,6 +44,10 @@ var _wanted: Array = []          # [distance, key] of squares to make
 var _material: ShaderMaterial
 var _turned_material: ShaderMaterial
 var _runs := true
+var _around := Image.create_empty(DIRECTIONS, 1, false, Image.FORMAT_RGBAF)   # colour, rise (tangent)
+var _around_texture: ImageTexture
+var _around_next := 0
+var _around_from := Vector2.INF
 var _shown := {}                # where from and how the squares on show were chosen; empty: choose anew
 
 
@@ -90,12 +99,57 @@ func _process(_delta: float) -> void:
 		_choose(place)
 		_start_jobs()
 		_forget()
+	_look_around(place, camera.global_position)
 	var wind := weather.wind_at(camera.global_position).length()
 	for material: ShaderMaterial in [_material, _turned_material]:
 		material.set_shader_parameter(&"chop", smoothstep(2.5, 9.0, wind))
+		material.set_shader_parameter(&"clouds", clampf(maxf(weather.look.cloud, weather.look.gloom()), 0.0, 1.0))
+		material.set_shader_parameter(&"cloud_color", weather.lighting.cloud_color)
 		material.set_shader_parameter(&"far_from", view.object_distance() * 2.0)
 		material.set_shader_parameter(&"far_to", view.object_distance() * 5.0)
 	PerfStats.end(&"Rivers and lakes", started)
+
+
+## Keeps a ring of the land around the camera for lakes to mirror (inland_water.gdshader): two
+## directions a frame, all of them at once when the camera has gone far.
+func _look_around(place: PackedFloat64Array, at: Vector3) -> void:
+	if view.altitude_above_ground > 400.0 or get_child_count() == 0:
+		return
+	var here := Vector2(place[0], place[2])
+	var all := _around_from.distance_to(here) > 400.0
+	if all:
+		_around_from = here
+	var level := physics_world.get_water_level(at)
+	if level < 0.5:
+		level = place[1] - view.altitude_above_ground
+	for k in DIRECTIONS if all else 2:
+		_around_next = (_around_next + 1) % DIRECTIONS
+		var way := Vector2.from_angle((_around_next + 0.5) / DIRECTIONS * TAU - PI)
+		var most := 0.0
+		var color := Color(0.06, 0.1, 0.05)
+		for far in LOOKS:
+			var there := here + way * far
+			var on := _surface.get_height(there.x, there.y) if _on_map(there) else 0.0
+			var woods := _surface.get_forest_cover(there.x, there.y) if on > level and _on_map(there) and far < 3000.0 else 0.0
+			var rise := (on + TREE_HEIGHT * smoothstep(0.1, 0.5, woods) - level - far * far / (2.0 * WorldView.PLANET_RADIUS)) / far
+			if rise > most:
+				most = rise
+				var kind := _surface.get_materials(there.x, there.y)
+				color = Color(0.09, 0.12, 0.04).lerp(Color(0.5, 0.3, 0.12), kind.g).lerp(Color(0.6, 0.66, 0.74), kind.b)
+				color = color.lerp(Color(0.14, 0.13, 0.12), kind.r * (1.0 - kind.b)).lerp(Color(0.025, 0.055, 0.025), smoothstep(0.05, 0.5, woods))
+				if on > 1100.0:
+					color = color.lerp(Color(0.6, 0.66, 0.74), 0.6)
+		_around.set_pixel(_around_next, 0, Color(color.r, color.g, color.b, most))
+	if _around_texture == null:
+		_around_texture = ImageTexture.create_from_image(_around)
+		for material: ShaderMaterial in [_material, _turned_material]:
+			material.set_shader_parameter(&"around", _around_texture)
+	else:
+		_around_texture.update(_around)
+
+
+func _on_map(at: Vector2) -> bool:
+	return maxf(absf(at.x), absf(at.y)) < _map.get_side_m() * 0.5
 
 
 func _choose(place: PackedFloat64Array) -> void:
@@ -103,7 +157,7 @@ func _choose(place: PackedFloat64Array) -> void:
 	for key: Vector3i in _squares:
 		if _squares[key].node:
 			(_squares[key].node as Node3D).visible = false
-	if view.altitude < 400000.0:
+	if view.altitude < WorldView.TILES_UP_TO:
 		var top := LEVELS.size() - 1
 		var side: float = LEVELS[top][0]
 		var reach := minf(LEVELS[top][3], view.view_distance())

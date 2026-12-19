@@ -113,7 +113,9 @@ PackedFloat64Array UnpWorldSurface::get_river_course(int64_t river) const {
 	PackedFloat64Array out;
 	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
 	ERR_FAIL_INDEX_V(river, int64_t(m_surface->waters().rivers().size()), out);
-	for (const unp::worldgen::Course::Point &p : m_surface->waters().course(std::size_t(river)).points) {
+	const unp::worldgen::Course &course = m_surface->waters().course(std::size_t(river));
+	for (std::size_t i = 0; i < course.main; ++i) {
+		const unp::worldgen::Course::Point &p = course.points[i];
 		for (const double v : { p.x, p.z, double(p.level), double(p.half) }) {
 			out.push_back(v);
 		}

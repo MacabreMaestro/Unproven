@@ -15,6 +15,7 @@ extends Node3D
 const CELL := 1500.0              # metres
 const REACH := 16                 # cells out from the camera's cell: drawn up to ~24 km
 const CELLS_PER_FRAME := 24
+const HIGHEST := 12000.0          # m: from higher up none are drawn
 const REGION := 24000.0           # how far around to look for arctic land
 const COLLIDE_FROM := 30.0        # metres from where something moving is or is about to be: a collider
 const COLLIDE_UNTIL := 60.0
@@ -40,7 +41,7 @@ var _meshes: Array[MultiMeshInstance3D] = []
 var _corners: Array[PackedVector3Array] = []   # of each shape
 var _dirty := true
 var _season := -1.0               # the winter share the shown set was picked for
-var _origin := Vector2i.ZERO
+var _holder: Node3D
 var _colliders := {}              # "x,z" -> body id
 var _collider_sizes := {}         # the same keys -> _size_now() they were made for
 var _shown := 0
@@ -50,6 +51,8 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 	_surface = surface
 	_map = map
 	_seed = map.get_seed()
+	_holder = Node3D.new()
+	add_child(_holder)
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://assets/shaders/iceberg.gdshader")
 	for shape in SHAPES:
@@ -58,7 +61,7 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 		holder.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		holder.multimesh.mesh = _berg_mesh(shape)
 		holder.material_override = material
-		add_child(holder)
+		_holder.add_child(holder)
 		_meshes.append(holder)
 		var corners := {}   # each once: the hull around them is what is solid
 		for p: Vector3 in holder.multimesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
@@ -74,6 +77,9 @@ func _process(_delta: float) -> void:
 	if camera == null:
 		return
 	var place := physics_world.to_world(camera.global_position)
+	_holder.visible = place[1] < HIGHEST
+	if not _holder.visible:
+		return
 	var cell := Vector2i(floori(place[0] / CELL), floori(place[2] / CELL))
 	if cell != _centre:
 		_move_to(cell)
@@ -87,14 +93,18 @@ func _process(_delta: float) -> void:
 	if absf(winter - _season) > 0.01:
 		_season = winter
 		_dirty = true
-	var origin := Vector2i(physics_world.get_origin_x(), physics_world.get_origin_z())
-	if origin != _origin:
-		_origin = origin
-		_dirty = true
-	if _dirty and _todo.is_empty() or _dirty and Engine.get_process_frames() % 30 == 0:
+	if _dirty and (_todo.is_empty() or Engine.get_process_frames() % 15 == 0):
 		_dirty = false
 		_show()
 	_collide()
+
+
+## The scene's origin moved (WorldView.origin_shifted): they go along at once, and are placed exactly
+## with the next change.
+func shift(move: Transform3D) -> void:
+	if _holder:
+		_holder.transform = move * _holder.transform
+		_dirty = true
 
 
 ## How much of the year it is winter in the hemisphere `north` says (1 north, -1 south): 1 in
@@ -178,6 +188,7 @@ func _show() -> void:
 	for shape in SHAPES:
 		lists.append([])
 	_shown = 0
+	_holder.transform = Transform3D.IDENTITY
 	for c: Vector2i in _cells:
 		for berg: Array in _cells[c]:
 			var size := _size_now(berg)

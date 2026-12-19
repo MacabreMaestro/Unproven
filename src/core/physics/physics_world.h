@@ -98,10 +98,13 @@ public:
 	void set_sea_state(double time, float storm);
 	// Altitude of the surface of the sea at a place.
 	double sea_level(const Place &place) const;
-	// The water a place is in or over: the sea with its waves, a lake or a river.
+	// The water a place is in or over. All that floats, swims or wades goes by this alone, whatever
+	// kind of water it is: they differ in their surface (waves) and in how they flow.
 	struct Water {
+		enum Kind { kSea, kLake, kRiver };
 		double level;        // altitude of its surface there
 		JPH::Vec3 flow;      // m/s, level: x and z as on the map, y 0
+		Kind kind = kSea;
 	};
 	bool water_at(const Place &place, Water &out) const;
 	// Arctic rivers run in summer only.

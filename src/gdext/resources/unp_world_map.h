@@ -85,8 +85,6 @@ public:
 	Ref<Image> to_image(int width) const;
 	// The ground seen from high up, as the square map itself; alpha = land.
 	Ref<Image> to_ground_image() const;
-	// The same, unrolled like to_image().
-	Ref<Image> to_unrolled_ground_image(int width) const;
 
 	// The picture the map editor and the globe in the menus show: like to_image(), 2048 wide, with
 	// mipmaps. update_picture() draws what changed since the last call (the first time everything,

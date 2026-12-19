@@ -4,7 +4,7 @@ extends RefCounted
 ## stages of the camera in use (Godot itself tells only the whole). Only while the F2 panel is open.
 
 const SHADOWS := &"Shadows and depth"
-const SOLID := &"Ground, trees, things"
+const SOLID := &"Ground, trees, shading"
 const SKY := &"Sky"
 const THROUGH := &"Water, clouds, fog, rain"
 const FINISH := &"Finish and interface"

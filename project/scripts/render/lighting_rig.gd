@@ -22,6 +22,10 @@ enum Preset { MENU, OUTDOOR }
 const SHADOW_DISTANCES: Array[float] = [1.0, 60.0, 160.0, 280.0]   # m, per Settings.SHADOW_LEVELS
 
 const SKY_SHADER := preload("res://assets/shaders/sky.gdshader")
+const SPACE_FROM := 40000.0        # altitudes between which the camera leaves the air (world_common: in_space)
+const SPACE_TO := 200000.0
+const SPACE_DAY := 0.6             # from space the colours are those of the sun this high
+const SPACE_AMBIENT := 0.12        # share of the sky's light left there: the night side is dark
 const MOON_LIGHT := 0.3            # share of the sun's energy the full moon gives
 
 ## Outdoor colours by the sun's height (sine of its angle above the horizon): sky, light, ambient.
@@ -70,6 +74,8 @@ var _light_energy := 1.0                   # of the sun or moon before the storm
 var _ambient := 0.75
 var _exposure := 1.0
 var _shadow_height := 0.0         # see set_shadow_reach_above()
+var _space := 0.0             # 0..1: how far the camera is out of the air
+var _screen_effects := true
 var _simple := false              # see set_simple()
 var _sky_age := 0.0               # seconds since the sky was last updated, 0 = never
 # The stars (_update_stars)
@@ -229,8 +235,10 @@ func _apply_palette(p: UiPalette) -> void:
 # ------------------------------------------------------------------ time and weather
 
 ## Moves the sun and the moon: their directions in the scene, and how much of the moon is lit
-## (0 new .. 1 full). Cheap enough to call every frame.
-func set_sun(time: float, toward_sun: Vector3, toward_moon := Vector3.ZERO, moon_lit := 1.0) -> void:
+## (0 new .. 1 full). From space (`altitude`) the sun lights the planet whatever time it is below.
+## Cheap enough to call every frame.
+func set_sun(time: float, toward_sun: Vector3, toward_moon := Vector3.ZERO, moon_lit := 1.0, altitude := 0.0) -> void:
+	_space = smoothstep(SPACE_FROM, SPACE_TO, altitude)
 	time_of_day = fposmod(time, 1.0)
 	_base["toward_moon"] = toward_moon if toward_moon != Vector3.ZERO else -toward_sun
 	_base["moon_lit"] = moon_lit
@@ -245,21 +253,21 @@ func _sun_from_rotation() -> Vector3:
 ## One shadowed light does both: the sun by day, the moon by night (as bright as its phase, and
 ## only while it is up). It is dark for a moment in between, so the change doesn't show.
 func _point_sun(toward_sun: Vector3) -> void:
-	var day := toward_sun.y > -0.07
+	var day := toward_sun.y > -0.07 or _space > 0.5
 	var toward_moon: Vector3 = _base.get("toward_moon", -toward_sun)
 	var toward_light := toward_sun if day else toward_moon
 	var up := Vector3.UP if absf(toward_light.y) < 0.99 else Vector3.RIGHT
 	sun.basis = Basis.looking_at(-toward_light, up)
 	if day:
 		# Through more and more air the lower it is: dimmer, then yellow, orange and red.
-		var way := minf(1.0 / maxf(toward_sun.y + 0.05, 0.01), LONGEST_WAY)
+		var way := lerpf(minf(1.0 / maxf(toward_sun.y + 0.05, 0.01), LONGEST_WAY), 1.0, _space)
 		var left := Vector3(exp(-_AIR_TAKES.x * way), exp(-_AIR_TAKES.y * way), exp(-_AIR_TAKES.z * way))
 		var strongest := maxf(left.x, maxf(left.y, left.z))
-		_light_energy = sun_energy * strongest * smoothstep(-0.07, 0.08, toward_sun.y)
+		_light_energy = sun_energy * strongest * maxf(smoothstep(-0.07, 0.08, toward_sun.y), smoothstep(0.5, 1.0, _space))
 		_base["sun_color"] = Color(left.x / strongest, left.y / strongest, left.z / strongest).linear_to_srgb()
 	else:
 		var lit := float(_base.get("moon_lit", 1.0))
-		_light_energy = sun_energy * MOON_LIGHT * lit * smoothstep(0.07, 0.2, -toward_sun.y) * smoothstep(-0.02, 0.15, toward_moon.y)
+		_light_energy = sun_energy * MOON_LIGHT * lit * smoothstep(0.07, 0.2, -toward_sun.y) * smoothstep(-0.02, 0.15, toward_moon.y) * (1.0 - 2.0 * _space)
 		_base["sun_color"] = Color(0.66, 0.75, 1.0)
 	_base["toward_sun"] = toward_sun
 	_base["toward_light"] = toward_light
@@ -297,7 +305,7 @@ func _apply_storm() -> void:
 ## Light and sky colours for the sun's height and the storm. The sky's own material follows later
 ## (_process).
 func _apply_outdoor() -> void:
-	var height := (_base.toward_sun as Vector3).y
+	var height := lerpf((_base.toward_sun as Vector3).y, SPACE_DAY, _space)
 	var key := 0
 	while key < _SKY_KEYS.size() - 2 and height > float(_SKY_KEYS[key + 1].at):
 		key += 1
@@ -314,13 +322,14 @@ func _apply_outdoor() -> void:
 	zenith_color = _linear(zenith)
 	sun_glow = _linear((a.glow as Color).lerp(b.glow, t)) * (1.0 - s)
 	cloud_color = _linear((a.cloud as Color).lerp(b.cloud, t).lerp(slate.lightened(0.12 * (1.0 - daylight)), s)) * 0.62
-	_base["stars"] = smoothstep(0.02, -0.2, height) * (1.0 - s)
+	_base["stars"] = smoothstep(0.02, -0.2, (_base.toward_sun as Vector3).y) * (1.0 - s)
 	_ambient = lerpf(float(a.ambient), float(b.ambient), t)
 	# A moonless night is darker than a night with a full moon high up.
 	var moon: Vector3 = _base.get("toward_moon", Vector3.DOWN)
 	var moonlight := float(_base.get("moon_lit", 1.0)) * smoothstep(-0.05, 0.3, moon.y)
 	_ambient *= lerpf(1.0, 0.7 + 0.5 * moonlight, smoothstep(-0.05, -0.2, height))
 
+	_ambient *= lerpf(1.0, SPACE_AMBIENT, _space)
 	sun.light_energy = _light_energy * lerpf(1.0, 0.2, s)
 	sun.visible = sun.light_energy > 0.001
 	sun.light_color = (_base.sun_color as Color).lerp(Color(0.62, 0.68, 0.76), s)
@@ -431,15 +440,23 @@ func apply_quality(quality: String) -> void:
 	# The menu's one cube gets soft shadows and a glow; everything else would cost as much as a
 	# whole world and not be seen.
 	environment.glow_enabled = tier >= 1
-	environment.ssao_enabled = outdoor and tier >= 1
+	environment.ssao_enabled = outdoor and tier >= 1 and _screen_effects
 	environment.ssil_enabled = false   # a quarter of the graphics time in woods, for hardly any difference
-	environment.ssr_enabled = outdoor and tier >= 2
+	environment.ssr_enabled = outdoor and tier >= 2 and _screen_effects
 	environment.ssr_max_steps = 96 if tier >= 3 else 56
-	environment.volumetric_fog_enabled = outdoor and tier >= 2
+	environment.volumetric_fog_enabled = outdoor and tier >= 2 and _screen_effects
 
 	_apply_shadows()
 	if _simple:
 		set_simple(true)
+
+
+## Contact shadows, reflections and shafts of light in the air work on the whole screen, whatever is on
+## it. High above the ground they cost as much as ever and show nothing: off.
+func set_screen_effects(on: bool) -> void:
+	if on != _screen_effects:
+		_screen_effects = on
+		apply_quality(str(Settings.get_value("graphics", "quality")))
 
 
 func _apply_shadows() -> void:

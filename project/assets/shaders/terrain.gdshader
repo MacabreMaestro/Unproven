@@ -2,11 +2,12 @@ shader_type spatial;
 render_mode cull_back;
 // The ground. Tiles of several detail levels (src/core/worldgen/terrain_chunk.h) slide into each
 // other with distance; every triangle is shaded flat and has one colour of its own. What the ground is made of comes per vertex:
-// CUSTOM0 = height in the next level, cell width, how wooded it is (below 0: mud by water); CUSTOM1 = rock, desert, arctic, cliff. Beaches and snow caps follow from the height.
+// CUSTOM0 = height in the next level, cell width, how wooded it is (below 0: mud by water), where cliffs end at the top; CUSTOM1 = rock, desert, arctic, cliff. Beaches and snow caps follow from the height.
 // Texture scales are multiples of 1/4096, so moving the scene's origin in 4096 m steps
 // (WorldView) never shows.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
+#include "res://assets/shaders/net_picture.gdshaderinc"
 
 uniform float lod_range = 268.8;   // UnpTerrainView.get_base_range()
 uniform vec3 grass_color : source_color = vec3(0.2, 0.31, 0.12);
@@ -16,7 +17,7 @@ uniform vec3 forest_color : source_color = vec3(0.13, 0.21, 0.09);         // wo
 uniform vec2 tree_reach = vec2(2600.0, 3000.0);   // Forests: single trees are drawn up to here
 uniform vec3 sand_color : source_color = vec3(0.7, 0.62, 0.45);
 uniform vec3 seabed_color : source_color = vec3(0.36, 0.38, 0.32);
-uniform vec3 mud_color : source_color = vec3(0.33, 0.27, 0.19);
+uniform vec3 mud_color : source_color = vec3(0.4, 0.36, 0.28);
 uniform vec3 cold_mud_color : source_color = vec3(0.6, 0.68, 0.74);   // ice and ground rock
 uniform vec3 desert_color : source_color = vec3(0.76, 0.56, 0.34);
 uniform vec3 snow_color : source_color = vec3(0.79, 0.83, 0.88);
@@ -29,7 +30,9 @@ uniform vec3 desert_rock_color : source_color = vec3(0.55, 0.36, 0.24);
 // every `track_size` metres, kept around `track_centre` (flat place, wrapped every 4096 m).
 uniform sampler2D track_map : filter_linear, repeat_enable;
 uniform sampler2D track_map_near : filter_linear, repeat_enable;   // the same, finer, close around
+uniform sampler2D track_map_far : filter_linear, repeat_enable;    // and coarser, for the trail behind
 uniform float track_size = 64.0;
+uniform float track_size_far = 256.0;
 uniform float track_size_near = 16.0;
 uniform vec2 track_centre = vec2(1e9);
 const float TRACK_DEPTH = 0.1;        // metres a full print seems to go down, by its light and shadow
@@ -62,6 +65,7 @@ varying flat vec4 materials;
 varying flat float wooded;       // share of the ground under trees (forest.h: forest_cover)
 varying flat float cell;    // metres: width of the triangles here
 varying float coarser;       // 0..1: how far they have turned into the next level's, twice as wide
+varying float crest;        // metres above the sea: the edge of the land above a cliff here
 varying float muddy;        // the bed and banks of rivers and lakes
 
 void vertex() {
@@ -72,12 +76,13 @@ void vertex() {
 	float blend = clamp((detail_distance(flat_at) / range - 0.85) / 0.15, 0.0, 1.0);
 	coarser = blend;
 	real_height = mix(VERTEX.y, CUSTOM0.x, blend);
-	world_pos = bend(flat_at, real_height);
+	world_pos = bend(flat_at, seen_height(real_height));
 	VERTEX = world_pos - corner;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	materials = CUSTOM1;
 	wooded = max(CUSTOM0.z, 0.0);
 	muddy = max(-CUSTOM0.z, 0.0);
+	crest = max(CUSTOM0.w, 40.0);
 }
 
 float noise_at(vec2 at, vec2 along_x, vec2 along_y, float scale) {
@@ -97,40 +102,55 @@ float facet_tone(vec2 middle, float wide) {
 	return wrapped_hash(ivec2(mod(floor(middle * vec2(2.0, 1.0) / wide), across)));
 }
 
-// Metres the layers of the rock are lifted here.
-float rock_bending() {
-	return 130.0 * (textureLod(detail_noise, flat_at / 4096.0, 5.0).r - 0.5);
+// Which layer of rock this is, counted from the edge of the land above: about twenty from there down
+// to the sea. They rise and fall with that edge and grow thicker under higher ground, wander a little
+// on their own, and here and there a fault has shifted them.
+float rock_layer() {
+	float thick = 12.0 * clamp(crest / 240.0, 0.35, 1.0);
+	float wander = textureLod(detail_noise, flat_at / 2048.0, 2.0).r - 0.5;
+	float small = textureLod(detail_noise, flat_at.yx / 512.0, 1.0).r - 0.5;
+	float fault = smoothstep(0.55, 0.56, textureLod(detail_noise, flat_at * 3.0 / 4096.0 + 0.37, 2.0).r);
+	return (real_height - crest) / thick + 5.0 * wander + 1.6 * small + 1.5 * fault;
 }
 
-// Rock laid down in layers: thick beds of one colour, finer ones within them, thin dark seams, and
-// stains where water runs down. The beds tilt and bend gently over a long way.
-// `side` = metres along the face, `side_x` and `side_y` how much that changes per pixel.
-vec3 strata(float region, float fine, float desert, float side, float side_x, float side_y) {
-	float level = real_height + rock_bending();
-	vec2 by_x = vec2(0.0, dFdx(level));
-	vec2 by_y = vec2(0.0, dFdy(level));
-	float beds = noise_at(vec2(70.0, level), by_x, by_y, 1.0 / 190.0);
-	float layers = noise_at(vec2(5.0, level), by_x, by_y, 1.0 / 47.0);
-	float seams = noise_at(vec2(8.0, level), by_x, by_y, 1.0 / 11.0);
-	float tone = smoothstep(0.25, 0.75, beds * 0.75 + layers * 0.5 - 0.12);
-	// Grey stone and red-brown sandstone, darker than chalk; which one a bed is goes by the bed.
+// A layer's own tone 0..1 (x) and how near its lower edge this is (y), softened over `pixel` layers.
+vec2 layer_at(float layer, float pixel) {
+	// Some are thick, some thin.
+	layer += 0.3 * sin(layer * 2.1) + 0.2 * sin(layer * 0.77 + 1.0);
+	float number = floor(layer);
+	float in_it = layer - number;
+	ivec2 here = ivec2(int(number) + 4096, 5);
+	float tone = wrapped_hash(here);
+	float below = wrapped_hash(here - ivec2(1, 0));
+	float soft = clamp(pixel, 0.06, 0.5);
+	tone = mix(mix(below, tone, 0.5), tone, smoothstep(0.0, soft, in_it));
+	float seam = 1.0 - smoothstep(0.05, 0.05 + soft, min(in_it, 1.0 - in_it));
+	float plain = smoothstep(0.35, 1.2, pixel);
+	return vec2(mix(tone, 0.5, plain), seam * (1.0 - plain));
+}
+
+// Rock laid down in layers, each of its own colour with a dark seam under it, and stains where
+// water runs down. `side` = metres along the face, `side_x` and `side_y` how much that changes per pixel.
+vec3 strata(float layer, float region, float fine, float desert, float side, float side_x, float side_y) {
+	vec2 bed = layer_at(layer, fwidth(layer));
+	float tone = 0.15 + 0.7 * bed.x;
 	vec3 greystone = mix(vec3(0.13, 0.125, 0.12), vec3(0.3, 0.285, 0.265), tone);
 	vec3 sandstone = mix(vec3(0.14, 0.075, 0.05), vec3(0.33, 0.19, 0.125), tone);
-	vec3 color = mix(greystone, sandstone, clamp(smoothstep(0.46, 0.64, beds) * 0.7 + desert + 0.5 * smoothstep(0.5, 0.7, region), 0.0, 1.0));
-	color = mix(color, vec3(0.085, 0.08, 0.08), smoothstep(0.42, 0.34, beds) * 0.35);   // shale
-	color *= 1.0 - 0.3 * smoothstep(0.43, 0.3, layers) - 0.16 * smoothstep(0.42, 0.32, seams);
+	float reddish = smoothstep(0.6, 0.9, fract(bed.x * 7.3)) * (1.0 - smoothstep(0.35, 1.2, fwidth(layer)));
+	vec3 color = mix(greystone, sandstone, clamp(reddish * 0.6 + desert + 0.5 * smoothstep(0.5, 0.7, region), 0.0, 1.0));
+	color *= 1.0 - 0.3 * bed.y;
 	float stain = noise_at(vec2(side * 2.5, real_height * 0.35), vec2(side_x * 2.5, 0.0), vec2(side_y * 2.5, 0.0), 1.0 / 160.0);
 	color *= 1.0 - 0.26 * smoothstep(0.52, 0.72, stain) + 0.12 * smoothstep(0.45, 0.25, stain);
 	return color * (0.78 + 0.3 * fine);
 }
 
-// How far the rock of a face stands out, in metres: water has cut grooves down it, hard beds stay
-// behind as ribs, and all of it is rough. `at` = metres along the face and the level in the rock.
-float face_relief(vec2 at, float pixel) {
+// How far the rock of a face stands out, in metres: water has cut grooves down it, hard layers stay
+// behind as ribs, and all of it is rough. `at` = metres along the face and up it.
+float face_relief(vec2 at, float layer, float pixel) {
 	float grooves = textureLod(detail_noise, vec2(at.x, at.y * 0.3) / 340.0, log2(max(pixel * 512.0 / 340.0, 2.0))).r;
-	float ribs = textureLod(detail_noise, vec2(5.0 + at.x / 900.0, at.y / 47.0), log2(max(pixel * 512.0 / 47.0, 1.0))).r;
 	float rough = textureLod(detail_noise, vec2(at.x * 0.7, at.y) / 23.0, log2(max(pixel * 512.0 / 23.0, 1.0))).r;
-	return smoothstep(0.3, 0.48, grooves) * 5.0 + smoothstep(0.38, 0.56, ribs) * 1.6 + rough * 1.2;
+	vec2 bed = layer_at(layer, 0.12 * pixel);
+	return smoothstep(0.3, 0.48, grooves) * 5.0 + bed.x * 1.6 - bed.y * 0.8 + rough * 1.2;
 }
 
 // A net of bright lines where the cells of moving points meet (F2 - F1 of a Worley pattern):
@@ -243,19 +263,21 @@ void fragment() {
 	float rock = max(materials.r, 1.0 - smoothstep(0.55, 0.75, up));
 	rock *= 1.0 - 0.6 * smoothstep(0.86, 0.97, up) * (1.0 - materials.a);
 	vec3 stone = mix(rock_dark_color, mix(rock_color, desert_rock_color, desert), fine) * (0.85 + 0.3 * broad);
-	float face = max(materials.a, 0.55 * materials.r * (1.0 - smoothstep(2000.0, 8000.0, away))) * (1.0 - smoothstep(0.5, 0.8, up));
+	// Layers show where the rock is cut open: on cliffs, and where a mountain is nearly as sheer.
+	float face = max(materials.a * (1.0 - smoothstep(0.5, 0.75, up)), materials.r * (1.0 - smoothstep(0.36, 0.48, up)));
 	if (face > 0.01) {
 		bool by_z = abs(world_facet.x) > abs(world_facet.z);
 		float side = by_z ? flat_at.y : flat_at.x;
 		float side_x = by_z ? along_x.y : along_x.x;
 		float side_y = by_z ? along_y.y : along_y.x;
 		float pixel = max(fwidth(real_height), abs(side_x) + abs(side_y));
-		vec3 rock_face = strata(region, fine, desert, side, side_x, side_y);
+		float layer = rock_layer();
+		vec3 rock_face = strata(layer, region, fine, desert, side, side_x, side_y);
 		if (pixel < 12.0) {
 			float apart = max(pixel, 0.6);
-			float level = real_height + rock_bending();
-			float out_here = face_relief(vec2(side, level), pixel);
-			vec2 lean = out_here - vec2(face_relief(vec2(side + apart, level), pixel), face_relief(vec2(side, level + apart), pixel));
+			float more = apart / (12.0 * clamp(crest / 240.0, 0.35, 1.0));   // layers
+			float out_here = face_relief(vec2(side, real_height), layer, pixel);
+			vec2 lean = out_here - vec2(face_relief(vec2(side + apart, real_height), layer, pixel), face_relief(vec2(side, real_height + apart), layer + more, pixel));
 			lean = clamp(lean / apart * 0.6, -0.6, 0.6) * (1.0 - smoothstep(4.0, 12.0, pixel)) * face;
 			vec3 sideways = by_z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
 			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(sideways * lean.x + upright * lean.y, 0.0)).xyz);
@@ -310,14 +332,21 @@ void fragment() {
 	}
 	vec2 from_centre = mod(flat_at - track_centre + 2048.0, 4096.0) - 2048.0;
 	float track_reach = track_size * 0.46;
-	if (close_detail && max(marks, stony) > 0.05 && max(abs(from_centre.x), abs(from_centre.y)) < track_reach && away < track_reach * 1.4) {
+	float track_far = track_size_far * 0.46;
+	float track_out = max(abs(from_centre.x), abs(from_centre.y));
+	if (close_detail && track_out > track_reach * 0.8 && track_out < track_far && away < track_far * 1.4) {
+		// Far behind, a trail is only a darker line.
+		float trail = textureLod(track_map_far, flat_at / track_size_far, 0.0).r;
+		color *= 1.0 - 0.45 * min(trail * 1.5, 1.0) * max(marks, grassy * 0.8) * smoothstep(track_reach * 0.8, track_reach, track_out) * (1.0 - smoothstep(track_far * 0.8, track_far, track_out));
+	}
+	if (close_detail && max(marks, stony) > 0.05 && track_out < track_reach && away < track_reach * 1.4) {
 		// On the ground's own slope: how far along it one goes east and south, and its way out.
 		vec3 out_of = normalize(world_facet);
 		vec3 east = normalize(cross(upright, vec3(0.0, 0.0, 1.0)));
 		vec3 south = cross(east, upright);
 		vec3 along_east = normalize(east - upright * dot(east, out_of) / max(dot(upright, out_of), 0.2));
 		vec3 along_south = normalize(south - upright * dot(south, out_of) / max(dot(upright, out_of), 0.2));
-		float out_there = max(abs(from_centre.x), abs(from_centre.y));
+		float out_there = track_out;
 		float edge_fade = 1.0 - smoothstep(track_reach * 0.8, track_reach, out_there);
 		float close_by = 1.0 - smoothstep(track_size_near * 0.32, track_size_near * 0.42, out_there);
 		float fade = edge_fade * marks;
@@ -357,6 +386,14 @@ void fragment() {
 			color *= 1.0 - 0.45 * min(here.r, 1.0) * edge_fade * grassy;   // trodden grass is darker
 			color = mix(color, color * vec3(0.84, 0.91, 1.1), snow * deep * 0.6);   // blue in the snow's dents
 		}
+	}
+
+	// From high up the ground turns into the map's picture, which takes over altogether higher still.
+	float as_picture = smoothstep(50000.0, 130000.0, world_view.w);
+	if (as_picture > 0.0) {
+		color = mix(color, ground_picture(flat_at, max(length(along_x), length(along_y))).rgb, as_picture);
+		NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(upright, 0.0)).xyz, as_picture));
+		roughness = mix(roughness, 1.0, as_picture);
 	}
 
 	float wet = wetness * (1.0 - max(arctic, snow));

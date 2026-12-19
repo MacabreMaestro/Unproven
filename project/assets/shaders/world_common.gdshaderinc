@@ -23,6 +23,8 @@ global uniform float world_quality;
 
 const float PLANET_RADIUS = 6366197.72;
 const float AIR_HEIGHT = 8000.0;         // the sky thins out over this many metres
+const float AIR_TOP = 60000.0;           // above this there is next to none
+const float EARTH_HAZE = 2.0;            // how many times as hazy again it is, seen from space
 // The sea has no mirror in it: waves and depth make it one opaque blue, greyer in the cold, clearer
 // and bluer in warm parts (world_warmth, 0..1 where the camera is).
 global uniform float world_warmth;
@@ -64,12 +66,29 @@ float detail_distance(vec2 flat_at) {
 	return length(vec2(distance(flat_at, world_place.xz), world_place.y));
 }
 
+// 0..1: how far the camera is out of the air. LightingRig.SPACE_FROM, SPACE_TO.
+float in_space() {
+	return smoothstep(40000.0, 200000.0, world_view.w);
+}
+
+// From far out the planet is drawn this much nearer and smaller, which looks the same: the depth
+// buffer can't tell distances of many thousand kilometres apart. WorldView.SHRINK_FROM.
+float space_shrink() {
+	return min(1.0, 300000.0 / max(world_view.w, 1.0));
+}
+
+// From high up mountains sink to nubs and then to a flat map of colours.
+float seen_height(float height) {
+	return height * (1.0 - 0.94 * smoothstep(50000.0, 130000.0, world_view.w));
+}
+
 // How much brighter or darker it is where `up` is up than where the camera is. Only matters
-// for places hundreds of kilometres away: from space one side of the planet is dark.
+// for places hundreds of kilometres away: from space one side of the planet is dark, and the
+// colours are those of the day (LightingRig), whatever time it is below the camera.
 float light_at(vec3 up) {
 	float there = smoothstep(-0.12, 0.25, dot(up, world_sun_direction));
 	float here = smoothstep(-0.12, 0.25, dot(up_at(world_view.xyz), world_sun_direction));
-	return min((there + 0.01) / (here + 0.01), 2.0);
+	return mix(min((there + 0.01) / (here + 0.01), 2.0), there + 0.004, in_space());
 }
 
 // Share of the air's own light on the way between two altitudes, `distance_` metres.
@@ -188,12 +207,27 @@ vec4 world_haze_at(vec3 position) {
 		vec3 ray = to / max(far, 0.001);
 		return vec4(world_water_color * (1.0 + sun_shafts(ray) * (1.0 - exp(-far * 0.06))), 1.0 - exp(-far * world_haze.x));
 	}
-	// In two halves: a long way passes through higher or lower air in the middle.
-	float middle = altitude_at(world_view.xyz + to * 0.5);
-	float there = altitude_at(position);
-	float depth = air_between(world_view.w, middle, far * 0.5) + air_between(middle, there, far * 0.5);
-	float amount = 1.0 - exp(-depth);
 	vec3 direction = to / max(far, 0.001);
+	// From above the air: only the way through it counts.
+	vec3 start = world_view.xyz;
+	float seen_from = world_view.w;
+	if (seen_from > AIR_TOP) {
+		float sine = dot(direction, up_at(start)) * (PLANET_RADIUS + seen_from);
+		float square = sine * sine - (seen_from - AIR_TOP) * (2.0 * PLANET_RADIUS + seen_from + AIR_TOP);
+		if (sine < 0.0 && square > 0.0) {
+			float before = min(-sine - sqrt(square), far);
+			start += direction * before;
+			far -= before;
+			seen_from = AIR_TOP;
+		}
+	}
+	// In two halves: a long way passes through higher or lower air in the middle.
+	float middle = altitude_at(start + direction * far * 0.5);
+	float there = altitude_at(position);
+	float depth = air_between(seen_from, middle, far * 0.5) + air_between(middle, there, far * 0.5);
+	// The higher up, the more of the day's light the air below throws back: the land turns paler.
+	depth *= 1.0 + EARTH_HAZE * smoothstep(8000.0, 400000.0, world_view.w);
+	float amount = 1.0 - exp(-depth);
 	float toward_sun = max(dot(direction, world_sun_direction), 0.0);
 	vec3 color = mix(world_zenith_color, world_horizon_color, mix(0.45, 1.0, max(amount, 1.0 - world_haze.z)));
 	// The air is lit: warmer and brighter toward the sun, cooler and bluer away from it, so hills
@@ -211,6 +245,6 @@ vec3 sea_light(vec3 up, vec2 flat_at) {
 	p += 0.8 * vec2(sin(p.y * 2.0 + p.x), sin(p.x * 3.0 - p.y));
 	float patches = sin(p.x * 3.0 + p.y * 2.0) * sin(p.y * 4.0 - p.x);
 	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.02, 1.0);
-	vec3 color = sea_deep() * (1.0 + 0.12 * patches) * daylight;
+	vec3 color = sea_deep() * (1.0 + 0.12 * patches * (1.0 - in_space())) * daylight;
 	return color * light_at(up);
 }

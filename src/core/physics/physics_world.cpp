@@ -96,7 +96,7 @@ double PhysicsWorld::sea_level(const Place &place) const {
 bool PhysicsWorld::water_at(const Place &place, Water &out) const {
 	InlandWater inland;
 	if (m_ground && m_ground->ground().inland_water(place.x, place.z, inland) && (m_arctic_rivers || !inland.arctic_river)) {
-		out = { inland.level, JPH::Vec3(inland.flow_x, 0.0f, inland.flow_z) };
+		out = { inland.level, JPH::Vec3(inland.flow_x, 0.0f, inland.flow_z), inland.river ? Water::kRiver : Water::kLake };
 		return true;
 	}
 	if (m_sea && place.altitude < double(kHighestWave) && (!m_ground || m_ground->ground().sea_possible(place.x, place.z))) {

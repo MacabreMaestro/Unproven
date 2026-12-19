@@ -14,6 +14,7 @@ extends Node3D
 ## walks the player, uses the workbench, runs a storm, saves + reloads, pauses; prints "WORLD SMOKE TEST PASS".
 ## Dev flags: `--storm-now` starts the world mid-storm; `--pause-now` opens the pause menu.
 
+const SKY_STAYS_FROM := 30000.0   # m
 const STORMY := {"cloud": 1.0, "rain": 1.0, "wind": 0.8}   # Weather.choices
 const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 = noon)
 
@@ -52,6 +53,9 @@ var clock := 0.0          # seconds the world has run: weather, waves and traces
 
 var _autosave := AutosavePolicy.new()
 var _foreign := false     # it came from a host: if it is saved here, it gets a name of its own
+var _sky_km := Vector2.ZERO       # the place whose sky is shown ...
+var _sky_frame := Basis.IDENTITY  # ... and the way up there (_follow_sky)
+var _sky_out := -1.0
 var _clock_error := 0.0   # seconds the host's clock is ahead of ours
 var _built := false
 var _most_missing := {}   # see report_loading()
@@ -214,6 +218,8 @@ func _place_origin(near: Vector2) -> void:
 
 
 func _on_origin_shifted(move: Transform3D) -> void:
+	_sky_frame = move.basis * _sky_frame
+	icebergs.shift(move)
 	player.shift(move)
 	weather_effects.shift(move)
 	photo_mode.shift(move)   # after the player, which it may follow
@@ -307,16 +313,31 @@ func _set_clock() -> void:
 	var place := physics_world.to_world(at)
 	var km := Vector2(place[0], place[2]) / 1000.0
 	var year := SunPath.year_fraction(day, time_of_day, WorldConfig.days_per_year(config))
+	_follow_sky(km, physics_world.get_upright(at), place[1])
 	icebergs.year = year
 	forests.year = year
 	inland_waters.year = year
 	var phase := SunPath.moon_phase(day, time_of_day, int(config.days_per_month))
-	var up := world_map.direction_at(km)
-	var right := world_map.right_at(km)
-	var upright := physics_world.get_upright(at)
-	lighting.set_sun(time, upright * SunPath.direction(up, right, time, year),
-		upright * SunPath.moon_direction(up, right, time, year, phase), SunPath.moon_lit(phase))
-	lighting.set_star_turn(upright * SunPath.sky_turn(up, right, time, year))
+	var up := world_map.direction_at(_sky_km)
+	var right := world_map.right_at(_sky_km)
+	lighting.set_sun(time, _sky_frame * SunPath.direction(up, right, time, year),
+		_sky_frame * SunPath.moon_direction(up, right, time, year, phase), SunPath.moon_lit(phase), place[1])
+	lighting.set_star_turn(_sky_frame * SunPath.sky_turn(up, right, time, year))
+
+
+## On the ground the sky goes by where one is. Out in space it stands still while one flies around the
+## planet (only time turns it): it stays that of the place one rose from, and on the way down turns
+## into that of the place one comes to.
+func _follow_sky(km: Vector2, upright: Basis, altitude: float) -> void:
+	var out := smoothstep(SKY_STAYS_FROM, SKY_STAYS_FROM * 5.0, altitude)
+	if out <= 0.0 or _sky_out < 0.0:
+		_sky_km = km
+		_sky_frame = upright
+	elif out < _sky_out:
+		var share := 1.0 - out / _sky_out
+		_sky_km = _sky_km.lerp(km, share)
+		_sky_frame = Basis(_sky_frame.get_rotation_quaternion().slerp(upright.get_rotation_quaternion(), share))
+	_sky_out = out
 
 
 ## What the general tab of the game settings says.
@@ -511,6 +532,8 @@ func _check_teleports(failures: PackedStringArray) -> void:
 		var ground := surface.get_height(x, z)
 		if ground < -1.0 or (k % 2 == 0 and ground > 6.0):
 			continue   # under the sea: swimming is checked elsewhere. Half of them by the coast.
+		if physics_world.get_water_level(physics_world.from_world(x, ground, z)) > ground + 0.5:
+			continue   # the same in a river or lake
 		if k % 4 == 1:   # the way photo mode does it: fly the camera there, bring the character
 			photo_mode.enter()
 			await get_tree().process_frame

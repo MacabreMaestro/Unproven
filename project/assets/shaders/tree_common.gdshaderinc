@@ -6,10 +6,10 @@
 const int TREE_MODELS = 36;
 const int KIND_OF[36] = int[](0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 8, 8, 9, 9);
 //                                  spruce                     pine                       oak                        birch                      maple                      gnarly                     cactus                     bush                       dry bush                   palm
-const vec3 BARK[10] = vec3[](vec3(0.085, 0.06, 0.045), vec3(0.16, 0.085, 0.05), vec3(0.085, 0.07, 0.055), vec3(0.5, 0.48, 0.43), vec3(0.11, 0.095, 0.08), vec3(0.13, 0.105, 0.08), vec3(0.13, 0.25, 0.1), vec3(0.1, 0.075, 0.05), vec3(0.2, 0.155, 0.11), vec3(0.17, 0.125, 0.08));
-const vec3 LEAVES[10] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.075, 0.145, 0.055), vec3(0.1, 0.18, 0.035), vec3(0.16, 0.24, 0.05), vec3(0.1, 0.2, 0.04), vec3(0.14, 0.165, 0.075), vec3(0.075, 0.15, 0.055), vec3(0.1, 0.185, 0.045), vec3(0.1, 0.1, 0.05), vec3(0.11, 0.2, 0.05));
-const vec3 AUTUMN[10] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.075, 0.145, 0.055), vec3(0.3, 0.12, 0.025), vec3(0.55, 0.36, 0.03), vec3(0.5, 0.07, 0.015), vec3(0.11, 0.13, 0.06), vec3(0.075, 0.15, 0.055), vec3(0.33, 0.06, 0.03), vec3(0.1, 0.1, 0.05), vec3(0.11, 0.2, 0.05));
-const vec3 AUTUMN_TOO[10] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.075, 0.145, 0.055), vec3(0.38, 0.2, 0.03), vec3(0.6, 0.44, 0.06), vec3(0.62, 0.24, 0.02), vec3(0.11, 0.13, 0.06), vec3(0.075, 0.15, 0.055), vec3(0.42, 0.18, 0.03), vec3(0.1, 0.1, 0.05), vec3(0.11, 0.2, 0.05));
+const vec3 BARK[10] = vec3[](vec3(0.085, 0.06, 0.045), vec3(0.16, 0.085, 0.05), vec3(0.085, 0.07, 0.055), vec3(0.5, 0.48, 0.43), vec3(0.11, 0.095, 0.08), vec3(0.13, 0.105, 0.08), vec3(0.075, 0.135, 0.06), vec3(0.1, 0.075, 0.05), vec3(0.2, 0.155, 0.11), vec3(0.17, 0.125, 0.08));
+const vec3 LEAVES[10] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.065, 0.125, 0.05), vec3(0.055, 0.098, 0.03), vec3(0.085, 0.125, 0.042), vec3(0.055, 0.105, 0.032), vec3(0.085, 0.1, 0.052), vec3(0.045, 0.085, 0.042), vec3(0.056, 0.1, 0.034), vec3(0.085, 0.082, 0.045), vec3(0.062, 0.11, 0.04));
+const vec3 AUTUMN[10] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.065, 0.125, 0.05), vec3(0.2, 0.09, 0.024), vec3(0.36, 0.235, 0.03), vec3(0.32, 0.055, 0.016), vec3(0.085, 0.1, 0.052), vec3(0.045, 0.085, 0.042), vec3(0.22, 0.05, 0.026), vec3(0.085, 0.082, 0.045), vec3(0.062, 0.11, 0.04));
+const vec3 AUTUMN_TOO[10] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.065, 0.125, 0.05), vec3(0.25, 0.14, 0.026), vec3(0.4, 0.29, 0.045), vec3(0.4, 0.165, 0.02), vec3(0.085, 0.1, 0.052), vec3(0.045, 0.085, 0.042), vec3(0.28, 0.125, 0.026), vec3(0.085, 0.082, 0.045), vec3(0.062, 0.11, 0.04));
 const float SHEDS[10] = float[](0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);   // loses its leaves in winter
 
 // Seasons where the camera is (Forests): x fresh spring green, y autumn colour, z leaves fallen; 0..1 each.
@@ -29,7 +29,7 @@ float own_time(float amount, float chance) {
 vec3 leaf_color(int kind, float chance) {
 	vec3 color = LEAVES[kind] * (0.82 + 0.36 * fract(chance * 7.7));
 	if (SHEDS[kind] > 0.5) {
-		color = mix(color, color * vec3(1.45, 1.35, 0.9), season.x);
+		color = mix(color, color * vec3(1.3, 1.25, 0.95), season.x);
 		color = mix(color, mix(AUTUMN[kind], AUTUMN_TOO[kind], fract(chance * 5.3)), own_time(season.y, chance));
 	}
 	return color;

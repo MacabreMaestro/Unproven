@@ -27,7 +27,6 @@ void UnpWeather::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("picture", "x", "z", "extent", "resolution", "moment"), &UnpWeather::picture);
 	ClassDB::bind_method(D_METHOD("air_picture", "x", "z", "extent", "resolution", "moment"), &UnpWeather::air_picture);
 	ClassDB::bind_method(D_METHOD("whole_picture", "resolution", "moment"), &UnpWeather::whole_picture);
-	ClassDB::bind_static_method("UnpWeather", D_METHOD("unroll", "whole_picture", "width"), &UnpWeather::unroll);
 	ClassDB::bind_static_method("UnpWeather", D_METHOD("gust", "x", "z", "clock"), &UnpWeather::gust);
 	ClassDB::bind_method(D_METHOD("drift"), &UnpWeather::drift);
 }
@@ -88,13 +87,6 @@ Ref<Image> UnpWeather::air_picture(double x, double z, double extent, int resolu
 
 Ref<Image> UnpWeather::whole_picture(int resolution, const PackedFloat64Array &moment) const {
 	return picture(0.0, 0.0, m_side, resolution, moment);
-}
-
-Ref<Image> UnpWeather::unroll(const Ref<Image> &whole_picture, int width) {
-	ERR_FAIL_COND_V(whole_picture.is_null() || width < 2 || width % 2 != 0, Ref<Image>());
-	const PackedByteArray bytes = whole_picture->get_data();
-	const std::vector<std::uint8_t> square(bytes.ptr(), bytes.ptr() + bytes.size());
-	return to_image(unp::worldgen::WorldMap::unrolled(square, whole_picture->get_width(), width), width, width / 2);
 }
 
 } // namespace unp::gdext

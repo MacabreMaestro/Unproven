@@ -13,8 +13,8 @@ extends Node3D
 ## draws the same particles further along the view (streak.gdshader), so a magnified view is just
 ## as full and as calm as the normal one.
 ##
-## Under water the same boxes hold dark specks that hang there and drift with slow currents, so
-## swimming feels like moving.
+## Under water, in whatever kind, the same boxes hold dark specks that drift with the current and
+## sink slowly to the bottom, so swimming feels like moving.
 ##
 ## Quality: the number of particles (QUALITY_SHARE), and no spray or dust on the lowest setting.
 
@@ -26,7 +26,7 @@ const SNOW_COLOR := Color(0.95, 0.97, 1.0, 0.75)
 const DUST_COLOR := Color(0.62, 0.58, 0.5, 0.3)
 enum Grain { STREAK, ON_GROUND, FLOATING }
 const SPECK_COLOR := Color(0.035, 0.05, 0.045, 0.75)
-const SPECK_DRIFT := Vector3(0.12, -0.015, 0.07)   # m/s
+const SPECK_DRIFT := Vector3(0.1, -0.09, 0.06)   # m/s: they sink; the flow of a river comes on top
 ## name: amount, half size of the box, streak length, width, colour's alpha share, near fade, what
 ## they are, metres after which a particle seems twice as far away (0: never)
 const LAYERS := {
@@ -209,9 +209,10 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 		_drive(layer, camera, upright, blow, dust, color, sky, zoom, 0.9 + speed * 0.06, lerpf(0.08, 0.6, smoothstep(10.0, 28.0, speed)))
 	# What floats in the water, up to its surface.
 	var specks := 0.0 if shown or not _effects else lerpf(0.5, 1.0, _quality_scale)
+	var flow: Vector2 = physics_world.get_water(camera.global_position).get("flow", Vector2.ZERO) if specks > 0.0 else Vector2.ZERO
 	for layer: String in ["specks", "specks_fine"]:
 		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"ceiling_", view.under_by - 0.05)
-		_drive(layer, camera, upright, upright * SPECK_DRIFT, specks, SPECK_COLOR, sky, zoom, 0.1, 0.0)
+		_drive(layer, camera, upright, upright * (SPECK_DRIFT + Vector3(flow.x, 0.0, flow.y)), specks, SPECK_COLOR, sky, zoom, 0.1, 0.0)
 	_collider.visible = rain > 0.01 or dust > 0.01   # it costs a pass of its own
 
 	_spray.emitting = look.sea() > 0.35 and view.altitude < SPRAY_REACH and not view.underwater and not _lowest and _effects
@@ -319,7 +320,9 @@ func _update_ground_map(camera_at: Vector3, upright: Basis, zoom: float) -> void
 	for j in range(_ground_row, mini(_ground_row + rows, GROUND_SAMPLES)):
 		for i in GROUND_SAMPLES:
 			var at := place + basis * Vector3((i + 0.5) * step - _ground_making.span * 0.5, 0.0, (j + 0.5) * step - _ground_making.span * 0.5)
-			var above := minf(physics_world.get_height_above_ground(at), physics_world.to_world(at)[1])   # the sea counts as ground
+			# Any water counts as ground: it is blown over the surface, not along the bottom.
+			var altitude := physics_world.get_altitude(at)
+			var above := minf(physics_world.get_height_above_ground(at), altitude - maxf(physics_world.get_water_level(at), 0.0))
 			_ground_image.set_pixel(i, j, Color(-above, 0.0, 0.0))
 	_ground_row += rows
 	if _ground_row >= GROUND_SAMPLES:

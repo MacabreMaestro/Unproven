@@ -22,6 +22,43 @@ uniform float shade_here = 0.0;      // share of that already missing from the l
 uniform float foggy = 0.0;           // 1: there is fog somewhere around
 uniform float raining = 0.0;         // at the camera
 
+// From high up the clouds are flat: the same patterns in the same places, filled in from the weather
+// of the whole world (UnpWeather.whole_picture), which repeats with the land.
+uniform float flat_clouds = 0.0;     // 0..1
+uniform float pixel_angle = 0.001;
+uniform sampler2D net_weather : filter_linear_mipmap, repeat_disable;
+uniform vec2 net_at = vec2(0.5);     // the camera's place on it
+uniform float net_side = 225000.0;
+
+vec4 clouds_from_space(vec3 ray) {
+	vec3 local = to_local * ray;
+	float sine = local.y * (PLANET_RADIUS + eye);
+	float square = sine * sine - (eye - 2400.0) * (2.0 * PLANET_RADIUS + eye + 2400.0);
+	if (sine >= 0.0 || square <= 0.0) {
+		return vec4(0.0);
+	}
+	float away = -sine - sqrt(square);
+	vec3 there = vec3(0.0, PLANET_RADIUS + eye, 0.0) + local * away;
+	float around = length(there.xz);
+	vec2 flat_at = around > 0.01 ? there.xz / around * atan(around, there.y) * PLANET_RADIUS : vec2(0.0);
+	float metres = away * pixel_angle / max(sqrt(square) / (PLANET_RADIUS + 2400.0), 0.08);
+	vec2 uv = net_at + flat_at / net_side;
+	vec2 square_at = floor(uv);
+	uv -= square_at;
+	float level = log2(max(metres / net_side * float(textureSize(net_weather, 0).x), 1.0));
+	vec4 weather = textureLod(net_weather, mod(square_at.x + square_at.y, 2.0) > 0.5 ? 1.0 - uv : uv, level);
+	float blur = log2(max(metres * broad_turns * float(textureSize(cover_map, 0).x), 1.0));
+	float body = cloud_body(flat_at, weather.r, min(blur, 6.0));
+	body = mix(body, weather.r * 0.7, smoothstep(2.5, 5.0, blur));   // too fine to see: only how much of them there is
+	vec3 world_up = up_at(world_view.xyz + ray * away);
+	float sunlit = smoothstep(-0.06, 0.35, dot(world_up, world_sun_direction));
+	vec3 color = (sun_color * 0.5 + sky_color * 0.35) * (sunlit + 0.004) * (1.0 - 0.3 * weather.b);
+	vec4 air = world_haze_at(world_view.xyz + ray * away);
+	// The further out, the thinner: one should always make out the continents under them.
+	float thin = mix(1.0, 0.3, smoothstep(250000.0, 2500000.0, eye));
+	return vec4(mix(color * 1.25, air.rgb, air.a), body * 0.9 * thin * flat_clouds);
+}
+
 const float FURTHEST = 250000.0;     // beyond it is the sky or the planet's picture
 
 void vertex() {
@@ -104,7 +141,7 @@ void fragment() {
 		}
 	}
 	vec4 scene = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth_texture, SCREEN_UV).r, 1.0);
-	float behind = abs(scene.w) > 1e-12 ? length(scene.xyz / scene.w) : 1e12;
+	float behind = abs(scene.w) > 1e-12 ? length(scene.xyz / scene.w) / space_shrink() : 1e12;
 	vec4 view_ray = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, 0.5, 1.0);
 	vec3 ray = normalize((INV_VIEW_MATRIX * vec4(view_ray.xyz / view_ray.w, 0.0)).xyz);
 
@@ -176,6 +213,11 @@ void fragment() {
 		vec3 lit = sky_color * 0.85 + sun_color * (0.12 + 0.35 * pow(toward, 6.0));
 		color = mix(lit * light_at(up_at(world_view.xyz)), color, clear);
 		stay *= clear;
+	}
+	if (flat_clouds > 0.0 && behind > eye * 0.5) {
+		vec4 above = clouds_from_space(ray);
+		color = mix(color, above.rgb, above.a);
+		stay *= 1.0 - above.a;
 	}
 	float alpha = max(1.0 - stay, color.r + color.g + color.b > 0.0001 ? 0.02 : 0.0);
 	if (alpha < 0.002) {

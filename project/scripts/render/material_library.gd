@@ -172,6 +172,7 @@ static func _create(material_name: StringName) -> Material:
 		&"inland_water", &"inland_water_turned":
 			var m := ShaderMaterial.new()
 			m.shader = INLAND_WATER_SHADER
+			m.render_priority = 1   # over the sea, which it fades into where a river ends
 			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true))
 			m.set_shader_parameter(&"turn", Vector2.ONE if material_name == &"inland_water" else -Vector2.ONE)
 			return m
@@ -212,7 +213,7 @@ static func _create(material_name: StringName) -> Material:
 			m.set_shader_parameter(&"noise", noise_texture(0.012))
 			match material_name:
 				&"shrub":
-					m.set_shader_parameter(&"color_bottom", Color(0.2, 0.19, 0.1))
+					m.set_shader_parameter(&"color_bottom", Color(0.26, 0.25, 0.14))
 					m.set_shader_parameter(&"color_top", Color(0.42, 0.43, 0.24))
 					m.set_shader_parameter(&"sway", _SWAY[&"shrub"])
 				&"pebble":

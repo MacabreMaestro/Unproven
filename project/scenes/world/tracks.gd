@@ -10,7 +10,7 @@ extends Node
 ## sprinting, smoothly in between), feet are put down alternately beside the line of the walk and
 ## point the way the body faces (so walking backwards or sideways looks like it), turn by at most
 ## STEP_TURN per step, and a closing step brings the feet together when the walk stops. Prints
-## fill in again over time: minutes in still air, seconds in a strong wind (blown sand and snow).
+## fill in again over time: most of an hour in still air, minutes in a strong wind (blown sand and snow).
 ## Blocks that slide or tumble over the ground leave scrapes, and pale scratches on rock (blue),
 ## the harder the faster and steeper they hit. On a slope each step also slides a little downhill.
 ## A foot that lands on a stone leaves nothing (it stood on the stone), and one that pushes off in a
@@ -18,16 +18,22 @@ extends Node
 ## along and sprays what lies there. A print keeps its shape on a slope: it is drawn shorter on the
 ## map, by as much as the slope hides of it seen from above. Only near the player.
 ##
-## The map comes in two sizes around the same middle (Layer): a fine one for what is around the
-## feet and a coarse one for the trail behind. Cost: they are only drawn on frames when something
+## The map comes in three sizes around the same middle (Layer): a fine one for what is around the
+## feet, a coarser one, and one for the trail behind, which reaches as far as Settings' "Object
+## distance" shows things (read_reach()). Every print is also kept as a note (_kept) until it has
+## filled in, so one that leaves a map is drawn again when the player comes back to it. Cost: they are only drawn on frames when something
 ## changes (a print, a strip coming in, the wind filling everything in by one step), 8 bits a
 ## channel; their size follows the graphics quality.
 ##
 ## Multiplayer: purely local. Every machine stamps the prints of the players and blocks it sees.
 ## Later: the feet of the real character model, and other characters, call put_foot().
 
-const SIZES: Array[float] = [64.0, 16.0]        # metres each map covers; ORIGIN_STEP (4096) is a multiple of them
-const REACH := 64.0                              # the larger of them
+const FAR_SIZES: Array[float] = [256.0, 512.0, 1024.0]   # metres the widest map covers; ORIGIN_STEP (4096) is a multiple of all of them
+const MIDDLE_SIZE := 64.0
+const NEAR_SIZE := 16.0
+const KEPT_CELL := 16.0        # metres: kept prints are found by the square they lie in
+const MOST_KEPT := 20000       # prints and bits of groove; the oldest go first
+const EDGE := 0.3              # metres: nothing is drawn this close to a map's edge
 const PIXELS: Array[int] = [0, 1024, 2048, 2048]   # of each map, per Settings.QUALITY_TIERS (low: no prints)
 const FOOT_APART := 0.12       # metres from the line of the walk to each foot
 const FOOT_SIZE := Vector2(0.17, 0.37)          # a man's boot, with the sand it pushes aside
@@ -37,15 +43,15 @@ const BRUSH_WITHIN := 0.5      # metres above the bottom
 const SPRINTING := 6.0         # m/s: from here on a foot kicks up what it stands on
 const TOE_OUT := 0.1           # radians each foot points outward
 const STEP_TURN := 0.6         # radians a foot can point away from the one before
-const LONGEST := 300.0         # seconds a print lasts in still air
-const SHORTEST := 25.0         # and in a gale: long enough to see where one just walked
+const LONGEST := 3000.0        # seconds a print lasts in still air
+const SHORTEST := 250.0        # and in a gale: long enough to see where one just walked
 
 @export var physics_world: UnpPhysicsWorld
 @export var player: Player
 @export var weather: Weather
 @export var view: WorldView   # what the ground is, and where stones lie
 
-## One of the two maps: a picture of the ground that wraps around every `size` metres.
+## One of the maps: a picture of the ground that wraps around every `size` metres.
 class Layer extends RefCounted:
 	var size := 64.0
 	var viewport := SubViewport.new()
@@ -63,6 +69,10 @@ var _dab: ImageTexture
 var _fade_due := 0.0           # steps of 1/255 the wind has filled in and that haven't been taken off yet
 var _centre := Vector2.INF     # flat place the maps are around, metres
 var _pending: Array = []       # [texture, flat place, angle, size, depth, scratch, slope]
+var _kept := {}                # square -> Array of [stamp, real place, _filled when it was made]
+var _kept_order: Array[Vector2i] = []   # the square of every kept print, oldest first from _kept_from on
+var _kept_from := 0
+var _filled := 0.0             # how much depth the wind has taken off everything so far
 # The walk (see _footsteps)
 var _last_feet := Vector3.INF
 var _travelled := 0.0          # metres since the last step
@@ -91,7 +101,7 @@ func _ready() -> void:
 	var add := CanvasItemMaterial.new()
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	var terrain := MaterialLibrary.terrain()
-	for size in SIZES:
+	for size: float in [FAR_SIZES[0], MIDDLE_SIZE, NEAR_SIZE]:
 		var layer := Layer.new()
 		layer.size = size
 		layer.viewport.disable_3d = true
@@ -109,14 +119,29 @@ func _ready() -> void:
 		layer.stamps.material = add
 		layer.stamps.draw.connect(_draw_stamps.bind(layer))
 		layer.viewport.add_child(layer.stamps)
-		terrain.set_shader_parameter(&"track_map" if size == REACH else &"track_map_near", layer.viewport.get_texture())
+		terrain.set_shader_parameter([&"track_map_far", &"track_map", &"track_map_near"][_layers.size()], layer.viewport.get_texture())
 		_layers.append(layer)
-	terrain.set_shader_parameter(&"track_size", SIZES[0])
-	terrain.set_shader_parameter(&"track_size_near", SIZES[1])
+	terrain.set_shader_parameter(&"track_size", MIDDLE_SIZE)
+	terrain.set_shader_parameter(&"track_size_near", NEAR_SIZE)
+	_read_reach()
 	_read_quality()
 	Settings.changed.connect(func(section: String, key: String, _value: Variant) -> void:
 		if section == "graphics" and key == "quality":
-			_read_quality())
+			_read_quality()
+		elif section == "graphics" and key == "object_distance":
+			_read_reach())
+
+
+## The widest map reaches about as far as small things are drawn.
+func _read_reach() -> void:
+	var reach := float(Settings.get_value("graphics", "object_distance"))
+	var size: float = FAR_SIZES[0]
+	for choice in FAR_SIZES:
+		if choice * 0.4 <= reach:
+			size = choice
+	_layers[0].size = size
+	_centre = Vector2.INF   # drawn anew
+	MaterialLibrary.terrain().set_shader_parameter(&"track_size_far", size)
 
 
 func _read_quality() -> void:
@@ -149,19 +174,21 @@ func _update(delta: float) -> void:
 	var flat := Vector2(fposmod(place[0], 4096.0), fposmod(place[2], 4096.0))
 	_unwrap = Vector2(place[0], place[2]) - flat
 	_follow(flat)
+	_keep_pending()
 	_kick.light = weather.lighting.cloud_color / 0.62 if weather and weather.lighting else Vector3.ONE
 	_fill_in(delta)
 	_footsteps(feet, flat, delta)
 	# A canvas item draws what it drew last time again: so both are drawn anew, empty if nothing
 	# is new, and a map is only drawn when there is something to draw.
 	for layer in _layers:
-		if not _pending.is_empty() or not layer.strips.is_empty() or layer.fade.visible:
-			layer.new_stamps = _pending
+		for stamp: Array in _pending:
+			if _is_on(layer, stamp[1]):
+				layer.new_stamps.append(stamp)
+		if not layer.new_stamps.is_empty() or not layer.strips.is_empty() or layer.fade.visible:
 			layer.stamps.queue_redraw()
 			layer.clear.queue_redraw()
 			layer.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	if not _pending.is_empty():
-		_pending = []
+	_pending.clear()
 	MaterialLibrary.terrain().set_shader_parameter(&"track_centre", _centre)
 
 
@@ -174,7 +201,7 @@ func put_foot(flat: Vector2, angle: float, left: bool, depth := 0.9, length := 1
 ## A step of another player at a place in the world, heading `angle` on the map.
 func step_of_other(place: PackedFloat64Array, angle: float, left: bool, speed := 0.0) -> void:
 	var at := Vector2(place[0] - _unwrap.x, place[2] - _unwrap.y)
-	if _centre == Vector2.INF or at.distance_to(_centre) > REACH * 0.45 or (view != null and view.get_terrain().has_stone_at(place[0], place[2], 0.05)):
+	if _centre == Vector2.INF or at.distance_to(_centre) > _layers[0].size * 0.45 or (view != null and view.get_terrain().has_stone_at(place[0], place[2], 0.05)):
 		return
 	at += _beside(angle, left)
 	put_foot(at, angle + (-TOE_OUT if left else TOE_OUT), left)
@@ -200,10 +227,13 @@ func _scene_place(flat: Vector2) -> Vector3:
 ## Keeps the maps around the player: what comes in on one side is cleared first, so prints from
 ## the other side of the map don't show up again.
 func _follow(flat: Vector2) -> void:
-	if _centre == Vector2.INF or flat.distance_to(_centre) > SIZES[1] * 0.5:
+	if _centre == Vector2.INF or flat.distance_to(_centre) > NEAR_SIZE * 0.5:
 		_centre = flat
 		for layer in _layers:
 			layer.strips = [Rect2(0, 0, _pixels, _pixels)]
+			layer.new_stamps.clear()
+			var half := Vector2.ONE * (layer.size * 0.5 - EDGE)
+			_draw_kept(layer, Rect2(_centre - half, half * 2.0))
 		return
 	var move := flat - _centre
 	for axis in 2:
@@ -217,7 +247,70 @@ func _follow(flat: Vector2) -> void:
 			for part in [[start, minf(pixels, _pixels - start)], [0.0, maxf(0.0, start + pixels - _pixels)]]:
 				if part[1] > 0.0:
 					layer.strips.append(Rect2(part[0], 0, part[1], _pixels) if axis == 0 else Rect2(0, part[0], _pixels, part[1]))
+		for layer in _layers:
+			# What lies in the strip that has come in. Kept clear of the edge, so that no print is cut
+			# in two by the next strip.
+			var half := layer.size * 0.5 - EDGE
+			var strip := Rect2(_centre - Vector2.ONE * half, Vector2.ONE * half * 2.0)
+			strip.position[axis] = minf(_centre[axis] + signf(move[axis]) * half, _centre[axis] + signf(move[axis]) * half + move[axis])
+			strip.size[axis] = absf(move[axis])
+			_draw_kept(layer, strip)
 		_centre[axis] += move[axis]
+
+
+func _is_on(layer: Layer, flat: Vector2) -> bool:
+	var from := (flat - _centre).abs()
+	return maxf(from.x, from.y) < layer.size * 0.5 - EDGE
+
+
+## Takes note of the prints of this frame.
+func _keep_pending() -> void:
+	for stamp: Array in _pending:
+		var real: Vector2 = stamp[1] + _unwrap
+		var square := Vector2i((real / KEPT_CELL).floor())
+		if not _kept.has(square):
+			_kept[square] = []
+		_kept[square].append([stamp, real, _filled])
+		_kept_order.append(square)
+	while _kept_order.size() - _kept_from > MOST_KEPT:
+		_drop_oldest()
+	# One at a time is enough to keep up: nothing lasts longer than what came after it, by much.
+	if _kept_from < _kept_order.size() and _left_of(_kept[_kept_order[_kept_from]][0]) <= 0.0:
+		_drop_oldest()
+	if _kept_from > 4096:
+		_kept_order = _kept_order.slice(_kept_from)
+		_kept_from = 0
+
+
+func _drop_oldest() -> void:
+	var square := _kept_order[_kept_from]
+	_kept_from += 1
+	_kept[square].pop_front()
+	if _kept[square].is_empty():
+		_kept.erase(square)
+
+
+## Depth (or scratch) a kept print still has.
+func _left_of(note: Array) -> float:
+	return maxf(note[0][4], note[0][5]) - (_filled - float(note[2]))
+
+
+## Draws what is kept of a piece of ground (flat, around _centre) on a map again.
+func _draw_kept(layer: Layer, area: Rect2) -> void:
+	var real := Rect2(area.position + _unwrap, area.size)
+	var first := Vector2i((real.position / KEPT_CELL).floor())
+	var last := Vector2i((real.end / KEPT_CELL).floor())
+	for x in range(first.x, last.x + 1):
+		for y in range(first.y, last.y + 1):
+			for note: Array in _kept.get(Vector2i(x, y), []):
+				if not real.has_point(note[1]) or _left_of(note) <= 0.0:
+					continue
+				var stamp: Array = note[0].duplicate()
+				var gone := _filled - float(note[2])
+				stamp[1] = note[1] - _unwrap
+				stamp[4] = maxf(0.0, stamp[4] - gone)
+				stamp[5] = maxf(0.0, stamp[5] - gone)
+				layer.new_stamps.append(stamp)
 
 
 func _draw_clear(layer: Layer) -> void:
@@ -235,6 +328,7 @@ func _fill_in(delta: float) -> void:
 	var steps := floorf(_fade_due)
 	_fade_due -= steps
 	var amount := steps / 255.0
+	_filled += amount
 	for layer in _layers:
 		layer.fade.visible = steps >= 1.0
 		layer.fade.color = Color(amount, amount, amount, 1.0)   # the alpha says how much of it is taken off
@@ -258,10 +352,10 @@ func _footsteps(feet: Vector3, flat: Vector2, delta: float) -> void:
 	if player.is_sliding():
 		_slide_along(flat, moved, delta)
 		return
-	if player.is_swimming():
+	var wading := physics_world.get_water_level(feet) - physics_world.get_altitude(feet) > 0.25
+	if player.is_swimming() or wading:
 		_brush(feet, moved, delta)
-		return
-	if not player.is_on_ground():
+	if player.is_swimming() or not player.is_on_ground():
 		return
 	var upright := physics_world.get_upright(feet)
 	var along := Vector2(moved.dot(upright.x), moved.dot(upright.z))
@@ -348,7 +442,7 @@ func _slide_along(flat: Vector2, moved: Vector3, delta: float) -> void:
 			{"amount": 0.7 * _looseness(kind), "patch": Vector2(0.2, 0.1), "scatter": 0.6, "lasts": 0.7})
 
 
-## A swimmer close to the bottom stirs it up: a cloud of sand that hangs behind, sinks and is gone.
+## Whoever swims close to the bottom or wades through water, of whatever kind, stirs it up: a cloud of sand that hangs behind, sinks and is gone.
 func _brush(feet: Vector3, moved: Vector3, delta: float) -> void:
 	_brushed += moved.length()
 	if _brushed < BRUSH_EVERY or physics_world.get_height_above_ground(feet) > BRUSH_WITHIN or not _may_kick():
@@ -362,9 +456,10 @@ func _brush(feet: Vector3, moved: Vector3, delta: float) -> void:
 	var normal := (upright.y - upright.x * rise.x - upright.z * rise.y).normalized()
 	var deep := maxf(0.0, physics_world.get_water_level(feet) - place[1])
 	_kick.light *= Vector3(1.4, 1.6, 1.7) * exp(-deep * 0.02)   # less light gets down there
+	var flow: Vector2 = physics_world.get_water(feet).get("flow", Vector2.ZERO)
 	_kick.burst(_scene_place(flat) + normal * 0.03, normal, -moved.normalized() * minf(speed, 4.0) * 0.55 + normal * 1.7,
 		GroundKick.color_of(_kind_at(flat).lerp(Color(0.0, 1.0, 0.0), 0.6)),
-		{"width": 0.085, "lasts": 1.6, "weight": 0.9, "drag": 2.0, "scatter": 1.0, "patch": Vector2(0.35, 0.3)})
+		{"width": 0.085, "lasts": 1.6, "weight": 0.9, "drag": 2.0, "scatter": 1.0, "patch": Vector2(0.35, 0.3), "drift": upright.x * flow.x + upright.z * flow.y})
 
 
 ## A foot that pushes off in a sprint scuffs the ground: grains fly backward from its heel.
@@ -427,6 +522,11 @@ func _draw_stamps(layer: Layer) -> void:
 		var slope: Vector2 = stamp[6]
 		var at := Vector2(fposmod(flat.x, layer.size), fposmod(flat.y, layer.size)) * per_metre
 		var pixels: Vector2 = stamp[3] * per_metre
+		# On the wide map a print is smaller than a pixel: fainter instead, or it would fall between them.
+		var shown := pixels.max(Vector2.ONE * 1.3)
+		var faint := minf(1.0, pixels.x * pixels.y / (shown.x * shown.y) * 1.6)
+		pixels = shown
+		depth *= faint
 		var reach := pixels.length()
 		# On a slope: shorter on the map along the way up, so that it has its true size on the ground.
 		var turn := Transform2D(stamp[2], Vector2.ZERO)
@@ -442,7 +542,7 @@ func _draw_stamps(layer: Layer) -> void:
 					continue
 				turn.origin = p
 				layer.stamps.draw_set_transform_matrix(turn)
-				layer.stamps.draw_texture_rect(stamp[0], Rect2(-pixels * 0.5, pixels), false, Color(depth, depth, stamp[5], 1.0))
+				layer.stamps.draw_texture_rect(stamp[0], Rect2(-pixels * 0.5, pixels), false, Color(depth, depth, stamp[5] * faint, 1.0))
 	layer.stamps.draw_set_transform_matrix(Transform2D.IDENTITY)
 	layer.new_stamps = []
 

@@ -145,7 +145,7 @@ void UnpTerrainView::upload(const unp::worldgen::ChunkMesh &data) {
 	vertices.resize(count);
 	std::memcpy(vertices.ptrw(), data.positions.data(), data.positions.size() * sizeof(float));
 	PackedFloat32Array morph;
-	morph.resize(count * 3);
+	morph.resize(count * 4);
 	std::memcpy(morph.ptrw(), data.morph.data(), data.morph.size() * sizeof(float));
 	PackedByteArray materials;
 	materials.resize(count * 4);
@@ -163,7 +163,7 @@ void UnpTerrainView::upload(const unp::worldgen::ChunkMesh &data) {
 	tile.highest = data.highest;
 	tile.mesh.instantiate();
 	tile.mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, TypedArray<Array>(), Dictionary(),
-			BitField<Mesh::ArrayFormat>((int64_t(Mesh::ARRAY_CUSTOM_RGB_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT) |
+			BitField<Mesh::ArrayFormat>((int64_t(Mesh::ARRAY_CUSTOM_RGBA_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT) |
 					(int64_t(Mesh::ARRAY_CUSTOM_RGBA8_UNORM) << Mesh::ARRAY_FORMAT_CUSTOM1_SHIFT)));
 	tile.mesh->surface_set_material(0, m_material);
 

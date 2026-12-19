@@ -159,14 +159,14 @@ func _apply_render_quality(quality: String) -> void:
 	var ssao_quality: Array[RenderingServer.EnvironmentSSAOQuality] = [
 		RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, RenderingServer.ENV_SSAO_QUALITY_LOW,
 		RenderingServer.ENV_SSAO_QUALITY_MEDIUM, RenderingServer.ENV_SSAO_QUALITY_HIGH]
-	RenderingServer.environment_set_ssao_quality(ssao_quality[tier], tier < 2, 0.5, 2, 50.0, 300.0)
+	RenderingServer.environment_set_ssao_quality(ssao_quality[tier], true, 0.5, 2, 50.0, 300.0)
 
 	var ssil_quality: Array[RenderingServer.EnvironmentSSILQuality] = [
 		RenderingServer.ENV_SSIL_QUALITY_VERY_LOW, RenderingServer.ENV_SSIL_QUALITY_LOW,
 		RenderingServer.ENV_SSIL_QUALITY_MEDIUM, RenderingServer.ENV_SSIL_QUALITY_HIGH]
 	RenderingServer.environment_set_ssil_quality(ssil_quality[tier], tier < 2, 0.5, 4, 50.0, 300.0)
 	RenderingServer.environment_glow_set_use_bicubic_upscale(tier >= 2)
-	RenderingServer.environment_set_volumetric_fog_volume_size([64, 64, 96, 128][tier], [32, 64, 96, 128][tier])
+	RenderingServer.environment_set_volumetric_fog_volume_size([64, 64, 64, 96][tier], [32, 48, 64, 64][tier])
 	RenderingServer.environment_set_volumetric_fog_filter_active(tier >= 1)
 	RenderingServer.sub_surface_scattering_set_quality(
 		RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_HIGH if tier >= 3 else RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_LOW)

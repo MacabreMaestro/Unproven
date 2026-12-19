@@ -30,6 +30,7 @@ struct SurfacePoint {
 	float desert = 0.0f;
 	float arctic = 0.0f;
 	float cliff = 0.0f; // at a sheer coast: no beach sand here
+	float crest = 0.0f;  // metres: where cliffs end at the top here (the rock's layers follow it)
 	float rugged = 0.0f; // how mountainous the country around is
 	float ice = 0.0f;    // on an ice shelf
 	float wet = 0.0f;    // 0..1, the bed and banks of a river or lake: soft mud

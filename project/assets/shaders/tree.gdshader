@@ -82,7 +82,7 @@ void fragment() {
 		vec3 color = leaf_color(kind, traits.z) * tone * (0.72 + 0.4 * COLOR.b) * (0.35 + 0.65 * COLOR.r);
 		color = mix(color, vec3(0.72, 0.77, 0.83), snow * smoothstep(0.0, 0.5, facing.y + 0.25 * COLOR.b));
 		ALBEDO = color;
-		BACKLIGHT = color * 0.9;
+		BACKLIGHT = color * 0.6;
 		EMISSION = color * sky_through_leaves();
 		ROUGHNESS = 0.8;
 		SPECULAR = 0.15;

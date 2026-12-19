@@ -33,9 +33,8 @@ public:
 	// Half floats: fog 0..1, altitude up to which it lies, wind x and z.
 	Ref<Image> air_picture(double x, double z, double extent, int resolution, const PackedFloat64Array &moment) const;
 
-	// The first for the whole world: as a square like the map's, or unrolled (width x width / 2).
+	// The first for the whole world: as a square like the map's.
 	Ref<Image> whole_picture(int resolution, const PackedFloat64Array &moment) const;
-	static Ref<Image> unroll(const Ref<Image> &whole_picture, int width);
 
 	const std::shared_ptr<const unp::worldgen::Weather> &weather() const { return m_weather; }
 	static unp::worldgen::WeatherMoment to_moment(const PackedFloat64Array &moment);

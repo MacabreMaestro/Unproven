@@ -7,6 +7,9 @@ shader_type spatial;
 varying vec3 world_pos;
 
 void vertex() {
+	// They rise out of the sea with distance, so none appears all at once (IcebergField.REACH).
+	float there = 1.0 - smoothstep(17000.0, 21500.0, distance(MODEL_MATRIX[3].xyz, world_view.xyz));
+	VERTEX *= there;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 

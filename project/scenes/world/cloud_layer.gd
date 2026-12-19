@@ -5,8 +5,9 @@ extends Node3D
 ##
 ## Where they are comes from pictures of the weather (UnpWeather) around the camera, drawn on
 ## another thread for moments PICTURE_EVERY seconds apart. The shaders blend from one to the next as
-## the clock goes on, so storms grow, shrink and travel smoothly instead of in jumps. From high up
-## the globe uses a picture of the whole world. Everything moves along with the weather's drift.
+## the clock goes on, so storms grow, shrink and travel smoothly instead of in jumps. Everything moves along with the weather's drift.
+## From high up they are drawn flat, the same patterns in the same places, from a picture of the whole
+## world's weather.
 ##
 ## A second picture holds the fog near the ground and the wind (UnpWeather.air_picture):
 ## clouds_on_screen.gdshader draws the fog and the rain's haze into the view, and high thin clouds
@@ -16,11 +17,10 @@ extends Node3D
 
 const COVER_SIZE := 512          # pixels
 const BILLOW_SIZE := 64
-const DRIFT := 9.0               # m/s
 const BROAD := 65536.0           # metres after which the two cloud patterns repeat, about
 const SMALL := 37000.0
 const SMALL_TURN := 0.6          # radians between them
-const FADE_FROM := 60000.0       # altitudes between which the globe's own flat clouds take over
+const FADE_FROM := 60000.0       # altitudes between which flat clouds take over
 const FADE_TO := 200000.0
 const PICTURE_SIZE := 224        # pixels, of the weather around the camera
 const AIR_SIZE := 128            # pixels, of the fog and the wind
@@ -35,9 +35,8 @@ const SHADE := 0.62              # share of the daylight a cloud keeps off the g
 const _QUALITY: Array[Array] = [[6, 14], [5, 20], [4, 28], [3, 36]]
 
 var cover_texture: ImageTexture
-## The whole world's weather, like the map's square picture and unrolled.
+## The whole world's weather, like the map's square picture.
 var whole_texture := ImageTexture.new()
-var whole_unrolled_texture := ImageTexture.new()
 
 var _viewport: SubViewport
 var _material: ShaderMaterial
@@ -83,7 +82,7 @@ func _init(pictures: Dictionary, side_m: float) -> void:
 	if _small == Vector2i.ZERO:
 		_small.x = 1
 	cover_texture = pictures.cover
-	for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture, whole_unrolled_texture]:
+	for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture]:
 		texture.set_image(Image.create_empty(4, 4, true, Image.FORMAT_RGBA8))
 	for texture in _air_textures:
 		texture.set_image(Image.create_empty(4, 4, false, Image.FORMAT_RGBAH))
@@ -135,12 +134,6 @@ func set_quality(tier: int) -> void:
 	_material.set_shader_parameter(&"steps", _QUALITY[tier][1])
 
 
-## How far the broad pattern has moved after `seconds` of the world's clock, in repeats (0..1).
-## For the globe's flat clouds.
-func drift_at(seconds: float) -> float:
-	return fposmod(seconds * DRIFT * _broad / _side, 1.0)
-
-
 ## How far a pattern that repeats `turns` times along the map has moved with the weather, 0..1.
 func _moved(turns: Vector2, metres: Vector2) -> Vector2:
 	return Vector2(fposmod(metres.x * turns.x / _side, 1.0), fposmod(metres.y * turns.y / _side, 1.0))
@@ -151,11 +144,14 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	var altitude: float = place[1]
 	_update_pictures(place, altitude, weather, delta)
 	var strength := 1.0 - smoothstep(FADE_FROM, FADE_TO, altitude)
-	var shown := strength > 0.0 and not underwater
-	if _screen.visible != shown:
-		_screen.visible = shown
-		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if shown else SubViewport.UPDATE_DISABLED
-	if not shown:
+	_screen.visible = not underwater
+	var solid := strength > 0.0 and not underwater
+	var mode := SubViewport.UPDATE_ALWAYS if solid else SubViewport.UPDATE_DISABLED
+	if _viewport.render_target_update_mode != mode:
+		_viewport.render_target_update_mode = mode
+		if not solid:
+			_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+	if underwater:
 		return
 	var screen := get_viewport().get_visible_rect().size
 	var size := Vector2i(maxi(64, ceili(screen.x / _shrink)), maxi(36, ceili(screen.y / _shrink)))
@@ -198,6 +194,11 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	_screen_material.set_shader_parameter(&"sun_color", lighting.light_color())
 	_screen_material.set_shader_parameter(&"sky_color", lighting.cloud_color)
 	_screen_material.set_shader_parameter(&"strength", strength)
+	_screen_material.set_shader_parameter(&"flat_clouds", 1.0 - strength)
+	_screen_material.set_shader_parameter(&"pixel_angle", slope * 2.0 / maxf(screen.y, 1.0))
+	_screen_material.set_shader_parameter(&"net_weather", whole_texture)
+	_screen_material.set_shader_parameter(&"net_side", _side)
+	_screen_material.set_shader_parameter(&"net_at", Vector2(fposmod(place[0] / _side + 0.5, 2.0), fposmod(place[2] / _side + 0.5, 2.0)))
 	_screen_material.set_shader_parameter(&"foggy", 1.0 if _foggy[0] or _foggy[1] else 0.0)
 	_screen_material.set_shader_parameter(&"raining", weather.look.rain)
 	_screen_material.set_shader_parameter(&"shade", SHADE * lighting.shadow_strength() * strength)
@@ -233,7 +234,7 @@ func _update_pictures(place: PackedFloat64Array, altitude: float, weather: Weath
 		if replaced != _shown:
 			var image := Image.create_empty(4, 4, true, Image.FORMAT_RGBA8)
 			image.fill(Color(replaced.cloud, replaced.rain, replaced.storm, replaced.tower))
-			for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture, whole_unrolled_texture]:
+			for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture]:
 				texture.set_image(image)
 			var air := Image.create_empty(4, 4, false, Image.FORMAT_RGBAH)
 			air.fill(Color(replaced.fog, weather.ground_level() + 20.0 + 110.0 * replaced.fog, replaced.wind.x, replaced.wind.y))
@@ -270,7 +271,7 @@ func _draw_pictures(core: UnpWeather, place: PackedFloat64Array, extent: float, 
 	(out.near as Image).generate_mipmaps()
 	if whole:
 		out.whole = core.whole_picture(WHOLE_SIZE, moment)
-		out.unrolled = UnpWeather.unroll(out.whole, WHOLE_SIZE * 2)
+		(out.whole as Image).generate_mipmaps()
 	_result = out
 
 
@@ -308,7 +309,6 @@ func _take_pictures() -> void:
 	var air: Image = _result.air
 	if _result.has("whole"):
 		whole_texture.set_image(_result.whole)
-		whole_unrolled_texture.set_image(_result.unrolled)
 	_result = {}
 	if _restart:   # both the same, until the next
 		_restart = false

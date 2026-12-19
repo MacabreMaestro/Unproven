@@ -6,7 +6,7 @@ render_mode cull_disabled, skip_vertex_transform;
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/plant.gdshaderinc"
 
-uniform vec3 color_bottom : source_color = vec3(0.14, 0.2, 0.08);
+uniform vec3 color_bottom : source_color = vec3(0.2, 0.27, 0.11);
 uniform vec3 color_top : source_color = vec3(0.36, 0.42, 0.19);
 uniform vec3 color_dry : source_color = vec3(0.56, 0.5, 0.33);     // plants in a desert
 uniform vec3 color_desert : source_color = vec3(0.55, 0.36, 0.24); // stones there
@@ -71,8 +71,10 @@ void fragment() {
 		color = mix(color, vec3(dot(color, vec3(0.3, 0.6, 0.1))) * 1.15, traits.y * 0.4);   // bleached by the sun
 		color = mix(color, color_frost, traits.x * (0.25 + 0.4 * height));                   // frosted
 		color *= 0.88 + 0.24 * traits.z;
-		color *= mix(0.72, 1.0, height);   // less light reaches down between the leaves
+		color *= mix(0.8, 1.0, height);   // less light reaches down between the leaves
 	}
+	// At night, with no sun to outline them, plants catch as much of the sky as the ground around them.
+	EMISSION = stone ? vec3(0.0) : color * (world_zenith_color + world_horizon_color) * 0.16;
 	ALBEDO = color;
 	ROUGHNESS = roughness;
 	SPECULAR = 0.2;

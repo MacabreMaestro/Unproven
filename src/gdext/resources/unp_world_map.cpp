@@ -48,7 +48,6 @@ void UnpWorldMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_stats"), &UnpWorldMap::get_stats);
 	ClassDB::bind_method(D_METHOD("to_image", "width"), &UnpWorldMap::to_image);
 	ClassDB::bind_method(D_METHOD("to_ground_image"), &UnpWorldMap::to_ground_image);
-	ClassDB::bind_method(D_METHOD("to_unrolled_ground_image", "width"), &UnpWorldMap::to_unrolled_ground_image);
 	ClassDB::bind_method(D_METHOD("update_picture"), &UnpWorldMap::update_picture);
 	ClassDB::bind_method(D_METHOD("get_picture"), &UnpWorldMap::get_picture);
 	ClassDB::bind_method(D_METHOD("copy"), &UnpWorldMap::copy);
@@ -196,11 +195,6 @@ Ref<Image> UnpWorldMap::to_image(int width) const {
 Ref<Image> UnpWorldMap::to_ground_image() const {
 	ERR_FAIL_COND_V_MSG(m_map.empty(), Ref<Image>(), "UnpWorldMap.to_ground_image: no map.");
 	return to_picture(m_map.to_ground(), m_map.resolution(), m_map.resolution());
-}
-
-Ref<Image> UnpWorldMap::to_unrolled_ground_image(int width) const {
-	ERR_FAIL_COND_V_MSG(m_map.empty() || width < 2 || width % 2 != 0, Ref<Image>(), "UnpWorldMap.to_unrolled_ground_image: no map, or a bad width.");
-	return to_picture(unp::worldgen::WorldMap::unrolled(m_map.to_ground(), m_map.resolution(), width), width, width / 2);
 }
 
 void UnpWorldMap::update_picture() {

@@ -676,6 +676,7 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	sea_rock *= smoothstep(-3.0f, -12.0f, ground.height); // not on islands that stand there
 	SurfacePoint out;
 	out.height = ground.height;
+	out.crest = ground.crest;
 	out.desert = l.desert;
 	out.arctic = l.arctic;
 	out.rugged = l.rugged;

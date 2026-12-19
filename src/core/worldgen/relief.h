@@ -43,6 +43,7 @@ struct GroundInput {
 struct Ground {
 	float height = 0.0f; // metres above the sea
 	float massif = 0.0f; // 0..1, how much of a mountain this is
+	float crest = 0.0f;  // metres: where a cliff ends at the top here
 	float cliff = 0.0f;  // 0 = the coast here is a beach, 1 = a sheer cliff
 };
 Ground shape_ground(const GroundInput &in);

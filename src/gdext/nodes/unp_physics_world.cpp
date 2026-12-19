@@ -73,6 +73,7 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("apply_weather", "weather", "moment", "drag_scale"), &UnpPhysicsWorld::apply_weather);
 	ClassDB::bind_method(D_METHOD("set_sea_state", "time", "storm"), &UnpPhysicsWorld::set_sea_state);
 	ClassDB::bind_method(D_METHOD("get_water_level", "position"), &UnpPhysicsWorld::get_water_level);
+	ClassDB::bind_method(D_METHOD("get_water", "position"), &UnpPhysicsWorld::get_water);
 	ClassDB::bind_method(D_METHOD("set_arctic_rivers", "running"), &UnpPhysicsWorld::set_arctic_rivers);
 	ClassDB::bind_static_method("UnpPhysicsWorld", D_METHOD("get_waves"), &UnpPhysicsWorld::get_waves);
 	ClassDB::bind_method(D_METHOD("apply_impulse", "body_id", "impulse"), &UnpPhysicsWorld::apply_impulse);
@@ -564,6 +565,18 @@ void UnpPhysicsWorld::set_sea_state(double time, float storm) {
 double UnpPhysicsWorld::get_water_level(const Vector3 &position) const {
 	unp::physics::PhysicsWorld::Water water;
 	return m_world && m_world->water_at(m_scene.place(to_vec3d(position)), water) ? water.level : -1e6;
+}
+
+Dictionary UnpPhysicsWorld::get_water(const Vector3 &position) const {
+	using Water = unp::physics::PhysicsWorld::Water;
+	Dictionary out;
+	Water water;
+	if (m_world && m_world->water_at(m_scene.place(to_vec3d(position)), water)) {
+		out["level"] = water.level;
+		out["flow"] = Vector2(water.flow.GetX(), water.flow.GetZ());
+		out["kind"] = water.kind == Water::kSea ? StringName("sea") : water.kind == Water::kLake ? StringName("lake") : StringName("river");
+	}
+	return out;
 }
 
 void UnpPhysicsWorld::set_arctic_rivers(bool running) {

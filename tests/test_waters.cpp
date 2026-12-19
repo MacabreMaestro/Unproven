@@ -46,12 +46,12 @@ TEST_CASE("rivers and lakes: rivers run downhill, hold their water and leave the
 		const Course &c = w.course(r);
 		REQUIRE(c.points.size() >= 2);
 		falls += int(c.falls.size());
-		length += c.points.back().along;
+		length += c.points[c.main - 1].along;
 		if (river.mouth) {
 			++mouths;
 			dry_mouths += surface.sample(c.bay_x, c.bay_z).height > -0.3f ? 1 : 0;
 		}
-		for (std::size_t i = 0; i + 1 < c.points.size(); ++i) {
+		for (std::size_t i = 0; i + 1 < c.main; ++i) {
 			const Course::Point &p = c.points[i];
 			const Course::Point &q = c.points[i + 1];
 			uphill += q.level > p.level + 1e-4f ? 1 : 0;
@@ -109,7 +109,22 @@ TEST_CASE("rivers and lakes: sizes follow from the land") {
 	}
 	MESSAGE("Earth-sized world: " << seconds << " s, rivers " << large.waters().rivers().size() << ", lakes " << large.waters().lakes().size() << ", widest " << 2.0f * broad << " m");
 	CHECK(seconds < 30.0);
-	CHECK(broad > 3.0f * widest);
+	// However large the land: a few tens of metres at most, and most of them in between.
+	CHECK(broad > 12.0f);
+	CHECK(broad <= 20.0f);
+	std::size_t medium = 0, springs = 0, flat = 0;
+	for (const River &r : large.waters().rivers()) {
+		medium += r.to > 6.0f && r.to < 16.0f ? 1 : 0;
+		springs += r.spring ? 1 : 0;
+	}
+	for (std::size_t n = 0; n < large.waters().rivers().size(); n += 97) {
+		const River &r = large.waters().rivers()[n];
+		const RiverNode &a = large.waters().nodes(r)[0];
+		flat += r.spring && large.sample(a.x, a.z).rugged < 0.2f && a.level < 90.0f ? 1 : 0;
+	}
+	MESSAGE("medium: " << medium << ", springs: " << springs << ", of some springs on plains: " << flat);
+	CHECK(medium * 10 > large.waters().rivers().size() * 6);
+	CHECK(flat * 97 * 8 < springs);
 }
 
 TEST_CASE("rivers and lakes: lakes lie level in their hollows") {

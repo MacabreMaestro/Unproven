@@ -17,6 +17,7 @@ constexpr int kGroundCell = 4;
 struct InlandWater {
 	double level = 0.0;                  // altitude of its surface
 	float flow_x = 0.0f, flow_z = 0.0f;  // m/s
+	bool river = false;                  // else a lake
 	bool arctic_river = false;           // these only run in summer
 };
 

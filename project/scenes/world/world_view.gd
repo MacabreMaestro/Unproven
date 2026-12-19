@@ -4,9 +4,10 @@ extends Node3D
 ## the ground, the sea and the small things on it (C++ UnpTerrainView), the clouds, the air, and
 ## the planet as a whole. Runs after the cameras have moved each frame.
 ##
-## From far to near: a picture of the planet on a sphere (globe.gdshader), always there; tiles of
+## From far to near: the map's picture on a sphere (globe.gdshader), always there; tiles of
 ## ground and sea up to the view distance, finer the nearer they are; plants and stones up to the
-## object distance. All of it depends only on where the camera is.
+## object distance. From high up the mountains sink to nubs and the tiles turn into that same picture,
+## which is all there is in space. All of it depends only on where the camera is.
 ##
 ## Multiplayer: this is purely local. Every machine shows its own player's surroundings and builds
 ## nothing else. The world itself is the same everywhere because it follows from the map alone.
@@ -31,6 +32,12 @@ const LEAST_WORK_MS := 0.7           # time per frame for putting in what has be
 const MOST_WORK_MS := 4.0
 const FIRST_WORK_MS := 50.0          # behind the loading screen
 const LATE := 1.3                    # times the usual: a frame that took this long came late
+const TILES_UP_TO := 140000.0        # above this altitude the tiles look like the globe: only that is drawn (world_common: seen_height)
+const SHRINK_FROM := 300000.0       # from higher up the planet is drawn nearer and smaller (world_common: space_shrink)
+## What one looks into under water.
+const WATER_COLORS := {&"sea": Vector3(0.03, 0.17, 0.21), &"lake": Vector3(0.03, 0.15, 0.16), &"river": Vector3(0.06, 0.17, 0.15)}
+const EFFECTS_UP_TO := 2500.0        # m above the ground: from there no contact shadow or reflection can be seen
+const ABOVE_WEATHER := Vector2(4000.0, 12000.0)   # altitudes between which storms are left below
 const AIR_HEIGHT := 8000.0           # m, as in world_common.gdshaderinc
 const CLEAR_AIR := 1.0 / 150000.0    # share of the view lost per metre at sea level
 const WATER_HAZE := 3.0 / 70.0
@@ -59,6 +66,7 @@ var zoom := 1.0
 ## Whether the camera is under water.
 var underwater := false
 ## How far it is under the surface, of the sea or a lake (m).
+var _water_kind := &"sea"         # what the camera is in or over
 var under_by := 0.0
 ## Altitude of the camera above the sea (m).
 var altitude := 0.0
@@ -74,7 +82,6 @@ var _clouds: CloudLayer
 var _mist: ColorRect                 # over the view when it has just come somewhere new
 var _view_distance := 150000.0
 var _object_distance := 250.0
-var _tiles_up_to := 150000.0   # above this altitude only the globe is drawn
 var _loading := true
 var _haze_reach := INF         # m: beyond this the air hides everything (fog, storms)
 var _opened := false              # everything has been there once: no loading screen any more
@@ -101,6 +108,7 @@ var _depth_next := Vector2.ZERO
 
 func _ready() -> void:
 	process_priority = 100
+	get_tree().process_frame.connect(_keep_near_origin)
 	_terrain = UnpTerrainView.new()
 	_terrain.name = "Terrain"
 	add_child(_terrain)
@@ -121,9 +129,9 @@ func _ready() -> void:
 				_show_surface())
 
 
-## The pictures of the planet, for setup(). Takes a while; made on a worker.
+## The picture of the planet, for setup(). Takes a while; made on a worker.
 static func make_pictures(map: UnpWorldMap) -> Dictionary:
-	return {"net": _with_mipmaps(map.to_ground_image()), "unrolled": _with_mipmaps(map.to_unrolled_ground_image(map.get_resolution() * 2))}
+	return {"net": _with_mipmaps(map.to_ground_image())}
 
 
 ## Call once, when the physics world's origin is near where the camera will be. `pictures`: those of
@@ -141,18 +149,13 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap, pictures: Dictionary) -> 
 		_terrain.set_scatter_reach(kind, MaterialLibrary.WEED_REACH)
 	for kind: int in _STONES:
 		_terrain.set_scatter_mesh(kind, ScatterMeshes.stone(_STONES[kind]), ScatterMeshes.stone(_STONES[kind], true))
-	# The planet's picture takes over where its pixels are about as fine as the tiles.
-	_tiles_up_to = clampf(200.0 * map.get_side_m() / map.get_resolution(), 150000.0, 2500000.0)
 	if not pictures.is_empty():
 		_clouds = CloudLayer.new(pictures, map.get_side_m())
 		_clouds.name = "Clouds"
 		add_child(_clouds)
-		_globe_material.set_shader_parameter(&"net_picture", pictures.net)
-		_globe_material.set_shader_parameter(&"picture", pictures.unrolled)
-		_globe_material.set_shader_parameter(&"net_side", map.get_side_m())
-		_globe_material.set_shader_parameter(&"cloud_cover", _clouds.cover_texture)
-		_globe_material.set_shader_parameter(&"net_weather", _clouds.whole_texture)
-		_globe_material.set_shader_parameter(&"weather", _clouds.whole_unrolled_texture)
+		for material: ShaderMaterial in [_globe_material, _material]:
+			material.set_shader_parameter(&"net_picture", pictures.net)
+			material.set_shader_parameter(&"net_side", map.get_side_m())
 	_read_settings()
 	_show_surface()
 
@@ -223,14 +226,21 @@ static func horizon_distance(eye: float) -> float:
 	return sqrt(h * (2.0 * PLANET_RADIUS + h))
 
 
-func _process(delta: float) -> void:
-	var camera := get_viewport().get_camera_3d()
+## Before anything else in a frame, so everything in it goes by the same origin.
+func _keep_near_origin() -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if camera == null or _surface == null:
 		return
 	var at := camera.global_position
 	if Vector2(at.x, at.z).length() > maxf(SHIFT_BEYOND, physics_world.get_altitude(at) * 0.1):
 		_shift_origin(at)
-		at = camera.global_position
+
+
+func _process(delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or _surface == null:
+		return
+	var at := camera.global_position
 	if at.distance_to(_last_place) > maxf(2000.0, altitude * 0.5):   # somewhere else altogether
 		_loading = true
 		_arriving = 0.0
@@ -238,14 +248,16 @@ func _process(delta: float) -> void:
 	var place := physics_world.to_world(at)
 	altitude = place[1]
 	var ground_below := physics_world.get_height_above_ground(at)
-	under_by = maxf(0.0, physics_world.get_water_level(at) - altitude)
+	var water_here := physics_world.get_water(at)
+	under_by = maxf(0.0, float(water_here.get("level", -1e6)) - altitude)
+	_water_kind = water_here.get("kind", &"sea")
 	underwater = under_by > 0.0
 	underwater = underwater and ground_below > -0.5   # inside the ground (photo mode) isn't in the sea
 	var above_ground := maxf(0.0, ground_below)
 	_inside_ground = ground_below < -0.5
 	altitude_above_ground = above_ground
 	# As far as the tallest mountain can rise above the horizon.
-	camera.far = horizon_distance(altitude) + horizon_distance(TALLEST) + 1000.0
+	camera.far = (horizon_distance(altitude) + horizon_distance(TALLEST) + 1000.0) * minf(1.0, SHRINK_FROM / maxf(altitude, 1.0))
 	camera.near = maxf(0.05, camera.far / 8e6)
 
 	var half_height := tan(deg_to_rad(camera.fov) * 0.5)
@@ -253,7 +265,7 @@ func _process(delta: float) -> void:
 	var size := get_viewport().get_visible_rect().size
 	var half_angle := atan(half_height * Vector2(size.x / maxf(size.y, 1.0), 1.0).length())
 	var detail_zoom := minf(zoom, MAX_DETAIL_ZOOM)
-	var tiles := altitude < _tiles_up_to
+	var tiles := altitude < TILES_UP_TO
 	_plan_work(delta)
 	var started := PerfStats.begin()
 	if tiles:
@@ -294,7 +306,7 @@ func _process(delta: float) -> void:
 	var upright := physics_world.get_upright(at)
 	lighting.set_up_hint(upright.y)
 	_set_air(at, place, above_ground)
-	_show_planet(at, place, upright)
+	_show_planet(at, upright)
 	if _clouds:
 		started = PerfStats.begin()
 		_clouds.update(camera, place, upright, weather, lighting, underwater or _collider_view or _inside_ground, delta)
@@ -318,6 +330,9 @@ func _plan_work(delta: float) -> void:
 ## For the first moments somewhere else there is nothing but a coarse picture of the ground: they
 ## pass in mist, which then clears while everything else comes up.
 func _show_arrival(delta: float, tiles: bool) -> void:
+	if not tiles:   # nothing to build: nothing to hide
+		_arriving = -1.0
+		_mist.color.a = 0.0
 	if not _opened or _arriving < 0.0:
 		_mist.color.a = move_toward(_mist.color.a, 0.0, delta * MIST_CLEARS)
 		return
@@ -384,7 +399,8 @@ func _exit_tree() -> void:
 ## The air between the camera and everything: clear, or thick in fog and rain.
 func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> void:
 	var rs := RenderingServer
-	lighting.set_storm_level(weather.look.gloom())
+	lighting.set_storm_level(weather.look.gloom() * (1.0 - smoothstep(ABOVE_WEATHER.x, ABOVE_WEATHER.y, altitude)))
+	lighting.set_screen_effects(above_ground < EFFECTS_UP_TO)
 	rs.global_shader_parameter_set(&"world_state", Vector4(weather.sea_time(), weather.look.sea(), lighting.shadow_strength(), lighting.direct_light()))
 	var horizon := lighting.horizon_color
 	rs.global_shader_parameter_set(&"world_view", Vector4(at.x, at.y, at.z, altitude))
@@ -395,7 +411,7 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	rs.global_shader_parameter_set(&"world_sun_direction", lighting.light_direction())
 	rs.global_shader_parameter_set(&"world_sun_glow", lighting.sun_glow)
 	var brightness := clampf((horizon.x + horizon.y + horizon.z) * 0.6, 0.02, 1.0)
-	var water := Vector3(0.03, 0.17, 0.21) * brightness * exp(-under_by * 0.02)
+	var water: Vector3 = WATER_COLORS[_water_kind] * brightness * exp(-under_by * 0.02)
 	var north := _map.direction_at(Vector2(place[0], place[2]) / 1000.0).y
 	rs.global_shader_parameter_set(&"world_under", under_by)
 	rs.global_shader_parameter_set(&"world_warmth", 1.0 - smoothstep(0.3, 0.75, absf(north)))
@@ -406,7 +422,7 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	var density := CLEAR_AIR
 	var height := AIR_HEIGHT
 	if underwater:
-		density = WATER_HAZE
+		density = WATER_HAZE * (1.5 if _water_kind == &"river" else 1.0)
 		horizon = water
 	rs.global_shader_parameter_set(&"world_haze", Vector4(density, height, 1.0, 1.0 if underwater else 0.0))
 	# The same for objects without a shader of their own.
@@ -418,7 +434,11 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	environment.fog_light_color = Color(horizon.x, horizon.y, horizon.z).linear_to_srgb()
 
 
-func _show_planet(at: Vector3, place: PackedFloat64Array, upright: Basis) -> void:
+func _show_planet(at: Vector3, upright: Basis) -> void:
+	var side := _map.get_side_m()
+	var origin := Vector2(fposmod(physics_world.get_origin_x() / side + 0.5, 2.0), fposmod(physics_world.get_origin_z() / side + 0.5, 2.0))
+	for material: ShaderMaterial in [_globe_material, _material]:
+		material.set_shader_parameter(&"net_at", origin)
 	# From inside the ground it was a pale plane with cloud shadows on it.
 	_globe.visible = not underwater and not _inside_ground and not _collider_view
 	if not _globe.visible:
@@ -427,21 +447,6 @@ func _show_planet(at: Vector3, place: PackedFloat64Array, upright: Basis) -> voi
 	var horizon := atan2(horizon_distance(altitude), PLANET_RADIUS)
 	_globe_material.set_shader_parameter(&"reach", minf(horizon * 1.02 + 0.02, 1.6))
 	_globe_material.set_shader_parameter(&"even_rings", smoothstep(0.1, 0.9, horizon))
-	var side := _map.get_side_m()
-	_globe_material.set_shader_parameter(&"net_at", Vector2(fposmod(place[0] / side + 0.5, 2.0), fposmod(place[2] / side + 0.5, 2.0)))
-	_globe_material.set_shader_parameter(&"from_space", smoothstep(_tiles_up_to, _tiles_up_to * 1.8, altitude))
-	var clouds := smoothstep(CloudLayer.FADE_FROM, CloudLayer.FADE_TO, altitude)
-	_globe_material.set_shader_parameter(&"clouds", clouds)
-	if clouds <= 0.0:
-		return
-	var km := Vector2(place[0], place[2]) / 1000.0
-	var up := _map.direction_at(km)
-	var right := _map.right_at(km)
-	_globe_material.set_shader_parameter(&"turn", Basis(right, up, right.cross(up)))
-	_globe_material.set_shader_parameter(&"shrink", clampf(PI * 0.5 / horizon, 1.0, 40000.0 / _map.get_size_km()))
-	_globe_material.set_shader_parameter(&"cloud_color", lighting.cloud_color.lerp(Vector3.ONE * 0.8, 0.6))
-	if _clouds:
-		_globe_material.set_shader_parameter(&"cloud_drift", _clouds.drift_at(weather.clock))
 
 
 ## Tells the plants what is moving through them.

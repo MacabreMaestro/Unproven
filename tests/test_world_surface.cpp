@@ -223,7 +223,7 @@ TEST_CASE("terrain chunks: neighbours and levels meet, triangles face up") {
 	const int n = cells + 1;
 	REQUIRE(a.positions.size() == std::size_t(n * n) * 3);
 	const auto height = [&](const ChunkMesh &m, int x, int z) { return m.positions[std::size_t(z * n + x) * 3 + 1]; };
-	const auto coarse = [&](const ChunkMesh &m, int x, int z) { return m.morph[std::size_t(z * n + x) * 3]; };
+	const auto coarse = [&](const ChunkMesh &m, int x, int z) { return m.morph[std::size_t(z * n + x) * 4]; };
 	for (int z = 0; z < n; ++z) {
 		CHECK(height(a, cells, z) == height(east, 0, z));
 		CHECK(coarse(a, cells, z) == coarse(east, 0, z));

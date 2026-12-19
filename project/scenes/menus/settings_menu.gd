@@ -143,7 +143,7 @@ func _build_graphics(page: VBoxContainer) -> void:
 		"How fine the triangles of the ground and the sea are close to you, and how quickly they get coarser with distance. Lower is faster. It only changes how the ground looks, never where you can walk.",
 		0.0, Settings.GROUND_DETAILS.size() - 1.0, 1.0, func(v: float) -> String: return ["Lowest", "Low", "Normal", "High", "Highest"][roundi(v)])
 	_add_slider(page, "Object distance", "graphics", "object_distance",
-		"How far you see small things: Grass, stones and shrubs, and later doors and people. Zooming in shows them further away.",
+		"How far you see small things: Grass, stones, shrubs and the footprints you leave. Zooming in shows them further away.",
 		100.0, 2000.0, 50.0, func(v: float) -> String: return "%d m" % roundi(v))
 	_add_slider(page, "Tree distance", "graphics", "tree_distance",
 		"How far you see single trees. Beyond it, woods are only a darker green on the ground. Up close they are full models, further away flat pictures of them, so a long distance costs less than it seems.",

@@ -18,7 +18,7 @@ ChunkMesh build_chunk(const WorldSurface &surface, const ChunkKey &key, int cell
 	mesh.lowest = mesh.highest = points[0].height;
 	const std::size_t count = std::size_t(n) * n;
 	mesh.positions.reserve(count * 3);
-	mesh.morph.reserve(count * 3);
+	mesh.morph.reserve(count * 4);
 	mesh.materials.reserve(count * 4);
 	for (int z = 0; z < n; ++z) {
 		for (int x = 0; x < n; ++x) {
@@ -30,7 +30,7 @@ ChunkMesh build_chunk(const WorldSurface &surface, const ChunkKey &key, int cell
 			mesh.positions.insert(mesh.positions.end(), { float(x * step), p.height, float(z * step) });
 			// One number for two things that exclude each other: woods > 0, mud < 0.
 			const float woods = p.wet > 0.02f ? -p.wet : forest_cover(surface, double(key.x * key.side(cells) + x * step), double(key.z * key.side(cells) + z * step), p, 0.0f);
-			mesh.morph.insert(mesh.morph.end(), { coarse, float(step), woods });
+			mesh.morph.insert(mesh.morph.end(), { coarse, float(step), woods, p.crest });
 			for (float w : { p.rock, p.desert, p.arctic, p.cliff }) {
 				mesh.materials.push_back(std::uint8_t(std::clamp(w, 0.0f, 1.0f) * 255.0f + 0.5f));
 			}

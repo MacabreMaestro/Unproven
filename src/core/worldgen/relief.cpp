@@ -146,9 +146,10 @@ Ground shape_ground(const GroundInput &in) {
 
 	// Where tall mountains stand at the sea the coast is a cliff instead of a beach, up to 260 m
 	// high and standing on the sea floor. Lower ones slope down to a beach.
+	const float top = 0.6f * peak / (1.0f + 0.6f * peak / 260.0f);
+	out.crest = plains + top;
 	out.cliff = smoothstep(kCliffsFrom, kCliffsFrom + 0.08f, out.massif);
 	if (out.cliff > 0.0f) {
-		const float top = 0.6f * peak / (1.0f + 0.6f * peak / 260.0f);
 		const float above = std::max(plains + top + (peak - top) * approach, 0.0f);
 		const float foot = 95.0f * smoothstep(0.015f, 0.4f, out.massif);
 		const float below = std::min(-foot, sea_floor(sea));

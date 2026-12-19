@@ -1,8 +1,10 @@
 #pragma once
 // Rivers and lakes. Water is followed over the real ground (hills, ridges and all), from every
 // part of the land down to the sea, when a world is opened. Where enough of it comes together
-// there is a river, so its size follows from the land it drains: small islands have none, and only
-// the largest continents have broad ones. Hollows on the way hold lakes, whose shores are simply
+// there is a river, if it comes from a lake or from hills: small islands and flat ones have none.
+// Its size follows from the land it drains, but never beyond what a river boat needs (half_width()).
+// It gathers from a few rivulets, and spreads out into the sea: a widening mouth, and on low coasts
+// an arm to either side of it (Course: the main way first, then its arms). Hollows on the way hold lakes, whose shores are simply
 // where the ground comes out of the water.
 //
 // Between its nodes a river finds its own way along the lowest ground. That course is worked out
@@ -53,6 +55,7 @@ struct River {
 	std::uint32_t first; // of its nodes
 	std::uint16_t nodes;
 	bool arctic, mouth;  // mouth: ends in the sea
+	bool spring = false; // rises from the ground, not from a lake or another river
 	bool drawn = false;  // on the map, or goes on from there
 	float from, to;      // half its width there
 	float joins;         // half the width of the river it ends in
@@ -71,9 +74,12 @@ struct Course {
 		float half;
 		float along;         // metres from its start
 		bool falls;          // straight down from here to the next point
+		float depth;         // of the bed under the water, in the middle
+		bool last = false;   // of the main way or of an arm: nothing leads on to the next point
 	};
-	struct Part { // 8 stretches, to find what is near quickly
+	struct Part { // up to 8 stretches, to find what is near quickly
 		float x0, z0, x1, z1, reach;
+		std::uint32_t first, end; // of its points
 	};
 	struct Fall {
 		double x, z;
@@ -82,9 +88,11 @@ struct Course {
 	};
 	std::vector<Point> points;
 	std::vector<Part> parts;
+	std::size_t main = 0;       // points of the main way; behind them lie those of the arms
+	std::size_t main_parts = 0; // the same for parts
 	std::vector<Fall> falls;
 	double bay_x = 0.0, bay_z = 0.0;
-	float bay = 0.0f; // radius of the sandy bay at its mouth, 0 = none
+	float bay = 0.0f; // about how far it spreads out where it ends in the sea, metres; 0 = it falls in over a cliff, or ends elsewhere
 };
 
 // Triangles of water for one square, ready to be a mesh. Places from the square's corner.
@@ -163,6 +171,7 @@ private:
 	float outside(const Lake &lake, double x, double z) const;
 	bool fill_hollow(Lake &lake, double x0, double z0, double side, std::vector<std::uint8_t> &mask) const;
 	bool fill_hollow(Lake &lake, double x0, double z0, double side, int cells, std::vector<std::uint8_t> &mask, bool roughly = false) const;
+	void add_arms(const River &river, Course &course) const;
 	void route(const RiverNode &a, const RiverNode &b, float half, std::vector<Way> &out) const;
 	std::unique_ptr<Course> make_course(const River &river) const;
 	void list_near();
