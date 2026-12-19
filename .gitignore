@@ -7,6 +7,8 @@
 
 # Compiled extension (rebuilt from source); keep the .gdextension file
 /project/bin/*/
+# The copy of a library the editor works with
+~*.dll
 
 # MSVC by-products
 *.pdb

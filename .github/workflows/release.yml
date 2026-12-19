@@ -18,8 +18,8 @@ jobs:
         include:
           - { name: windows, os: windows-latest }
           - { name: linux, os: ubuntu-22.04 }        # old on purpose: runs on newer systems too
-          - { name: macos-arm64, os: macos-14, arch: arm64 }
-          - { name: macos-x86_64, os: macos-14, arch: x86_64 }
+          - { name: macos-arm64, os: macos-latest, arch: arm64 }
+          - { name: macos-x86_64, os: macos-latest, arch: x86_64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -57,7 +57,7 @@ jobs:
   mac-library:
     name: Library (macOS, both processors)
     needs: library
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
