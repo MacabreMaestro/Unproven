@@ -1,0 +1,132 @@
+# Builds the game for Windows, Linux and macOS. Start it by hand: Actions → Release builds → Run
+# workflow. The three games are kept as artifacts for two weeks; tools/steam_upload.ps1 takes them
+# from there to Steam. Nothing is published.
+name: Release builds
+
+on:
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: 4.8-stable
+
+jobs:
+  library:
+    name: Library (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest }
+          - { name: linux, os: ubuntu-22.04 }        # old on purpose: runs on newer systems too
+          - { name: macos-arm64, os: macos-14, arch: arm64 }
+          - { name: macos-x86_64, os: macos-14, arch: x86_64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: MSVC environment
+        if: matrix.name == 'windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Ninja
+        if: matrix.name != 'windows'
+        run: ${{ runner.os == 'Linux' && 'sudo apt-get update && sudo apt-get install -y ninja-build' || 'which ninja || brew install ninja' }}
+
+      - name: Build and test
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          cmake -S . -B build/r -G Ninja -DCMAKE_BUILD_TYPE=Release -DGODOTCPP_TARGET=template_release \
+            -DGODOTCPP_API_VERSION=4.6 ${{ matrix.arch && format('-DCMAKE_OSX_ARCHITECTURES={0}', matrix.arch) || '' }}
+          cmake --build build/r
+          ctest --test-dir build/r --output-on-failure
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lib-${{ matrix.name }}
+          path: |
+            project/bin/**/*.dll
+            project/bin/**/*.so
+            project/bin/**/*.dylib
+          if-no-files-found: error
+
+  mac-library:
+    name: Library (macOS, both processors)
+    needs: library
+    runs-on: macos-14
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lib-macos-*
+      - run: |
+          mkdir -p macos
+          lipo -create $(find lib-macos-arm64 lib-macos-x86_64 -name '*.dylib') -output macos/unproven.macos.template_release.universal.dylib
+          lipo -info macos/*.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: library-macos
+          path: macos
+
+  game:
+    name: Game (${{ matrix.preset }})
+    needs: [library, mac-library]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { preset: Windows, folder: windows, file: unproven.exe }
+          - { preset: Linux, folder: linux, file: unproven.x86_64 }
+          - { preset: macOS, folder: macos, file: unproven.zip }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: libs
+
+      - name: Put the libraries where the project wants them
+        run: |
+          mkdir -p project/bin/windows project/bin/linux project/bin/macos
+          find libs/lib-windows -name '*.dll' -exec cp {} project/bin/windows/ \;
+          find libs/lib-linux -name '*.so' -exec cp {} project/bin/linux/ \;
+          cp libs/library-macos/*.dylib project/bin/macos/
+          # The editor that exports loads the debug library; it does the same job here.
+          cp project/bin/linux/unproven.linux.template_release.x86_64.so project/bin/linux/unproven.linux.template_debug.x86_64.so
+          ls -R project/bin
+
+      - name: Godot and its export templates
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/$GODOT_VERSION
+          curl -sSLo godot.zip $base/Godot_v${GODOT_VERSION}_linux.x86_64.zip
+          curl -sSLo templates.zip $base/Godot_v${GODOT_VERSION}_export_templates.tpz
+          unzip -q godot.zip && mv Godot_v${GODOT_VERSION}_linux.x86_64 godot
+          unzip -q templates.zip
+          mkdir -p ~/.local/share/godot/export_templates
+          mv templates ~/.local/share/godot/export_templates/${GODOT_VERSION/-/.}
+
+      - name: Export
+        run: |
+          mkdir -p build/export/${{ matrix.folder }}
+          ./godot --headless --path project --import || true
+          ./godot --headless --path project --export-release ${{ matrix.preset }} ../build/export/${{ matrix.folder }}/${{ matrix.file }}
+          ls -la build/export/${{ matrix.folder }}
+          test -s build/export/${{ matrix.folder }}/${{ matrix.file }}
+
+      - name: Start it once
+        if: matrix.preset == 'Linux'
+        run: timeout 300 ./build/export/linux/unproven.x86_64 --headless -- --goto=play --smoke-test --default-settings
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unproven-${{ matrix.folder }}
+          path: build/export/${{ matrix.folder }}
+          retention-days: 14
+          if-no-files-found: error

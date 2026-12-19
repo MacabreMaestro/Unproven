@@ -74,7 +74,10 @@ func _ready() -> void:
 	if made.shared:
 		_foreign = true
 		shared.is_ready = false
-		Net.lost_before_start.connect(_back_to_menu)
+		if Net.role != Net.Role.GUEST:   # lost while this was loading
+			_back_to_menu("The connection to the host was lost.")
+			return
+	Net.put_out.connect(_back_to_menu)
 	var state := made.state
 
 	process_mode = Node.PROCESS_MODE_DISABLED   # nothing runs on half a world
@@ -98,6 +101,10 @@ func _ready() -> void:
 	_set_clock()
 	_built = true
 
+	game_settings.multiplayer_requested.connect(func() -> void:
+		Game.toggle_pause()
+		pause_menu.open_multiplayer())
+	Game.wanted_elsewhere.connect(_on_wanted_elsewhere)
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
 	weather.storm_passed.connect(func(_count: int) -> void: autosave("After a storm"))
@@ -105,6 +112,8 @@ func _ready() -> void:
 	Net.became_host.connect(_on_became_host)
 	if not shared.is_ready:
 		Net.enter()   # now the state of the world comes
+	if not made.host.is_empty():
+		_host(made.host)
 	get_tree().auto_accept_quit = false   # closing the window asks first (_notification)
 
 	if "--storm-now" in OS.get_cmdline_user_args():   # dev: skip straight to a storm
@@ -113,6 +122,23 @@ func _ready() -> void:
 		get_tree().create_timer(1.0).timeout.connect(Game.toggle_pause)
 	if "--smoke-test" in OS.get_cmdline_user_args():
 		_run_smoke_test.call_deferred()
+
+
+## Opens this world to others once it is on the screen.
+func _host(options: Dictionary) -> void:
+	while Game.is_transitioning():
+		await get_tree().process_frame
+	var problem: String = await Net.host(options)
+	var done := "Your friends can join now" if bool(options.get("friends", true)) else "Hosting. Invite friends from Esc → Multiplayer"
+	hud.show_toast(done if problem.is_empty() else "This world isn't shared. " + problem, 6.0)
+
+
+## An invitation was accepted: asks before leaving this world for it.
+func _on_wanted_elsewhere() -> void:
+	if Game.state == Game.State.IN_GAME:
+		Game.toggle_pause()
+	pause_menu.close_page()
+	pause_menu.ask_to_leave(PauseMenu.Destination.NEXT)
 
 
 func _back_to_menu(why: String) -> void:
@@ -314,13 +340,14 @@ func _on_window_close() -> void:
 	autosave("Window closed")
 	if Game.state == Game.State.IN_GAME:
 		Game.toggle_pause()
-	pause_menu.close_settings()
+	pause_menu.close_page()
 	pause_menu.ask_to_leave(PauseMenu.Destination.DESKTOP).closed.connect(func() -> void: _closing = false)
 
 
 ## Leaves the world. If it should be saved but can't be, stays: the HUD says why, nothing is lost.
 func leave(destination: PauseMenu.Destination, save: bool) -> void:
 	if save and not save_game():
+		Game.next = {}
 		Game.toggle_pause()
 		return
 	if Net.is_online():
@@ -330,6 +357,7 @@ func leave(destination: PauseMenu.Destination, save: bool) -> void:
 		PauseMenu.Destination.LOAD_PAGE: Game.open_load_game()
 		PauseMenu.Destination.MAIN_MENU: Game.goto_main_menu()
 		PauseMenu.Destination.DESKTOP: Game.quit_game()
+		PauseMenu.Destination.NEXT: Game.go_next()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -723,7 +751,15 @@ func _run_smoke_test() -> void:
 	await get_tree().process_frame
 	if is_instance_valid(page) or not pause_menu.is_showing_buttons() or Game.state != Game.State.PAUSED:
 		failures.append("closing the settings overlay didn't return to the pause menu")
-	var dialog := pause_menu.ask_to_leave(PauseMenu.Destination.MAIN_MENU)
+	var sharing := pause_menu.open_multiplayer() as MultiplayerPage
+	await get_tree().process_frame
+	if pause_menu.is_showing_buttons() or sharing.shared != shared or SteamService.is_on():
+		failures.append("the multiplayer page didn't open over the pause menu")
+	sharing.go_back()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	Game.next = {"lobby": 1}
+	var dialog := pause_menu.ask_to_leave(PauseMenu.Destination.NEXT)
 	await get_tree().process_frame
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE

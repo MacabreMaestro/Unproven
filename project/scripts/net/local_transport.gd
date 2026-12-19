@@ -1,0 +1,63 @@
+class_name LocalTransport
+extends RefCounted
+## Stands in for Steam (SteamService) in the multiplayer self test: copies of the game on one
+## computer, which Steam can't connect as they share an account. An address is a UDP port here, and
+## only this computer is listened to. Never used for playing.
+
+var address := 0
+var title := ""
+
+
+func _init(own: int, player: String) -> void:
+	address = own
+	title = player
+
+
+func attempt_time() -> float:
+	return 2.5
+
+
+func own_address() -> int:
+	return address
+
+
+func own_name() -> String:
+	return title
+
+
+func name_of(_address: int) -> String:
+	return ""   # their own word is taken for it
+
+
+func open_host() -> MultiplayerPeer:
+	var peer := ENetMultiplayerPeer.new()
+	peer.set_bind_ip("127.0.0.1")
+	return peer if peer.create_server(address) == OK else null
+
+
+func open_client(to: int) -> MultiplayerPeer:
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_client("127.0.0.1", to) != OK:
+		return null
+	peer.get_peer(1).set_timeout(32, 5000, 10000)
+	return peer
+
+
+func address_of(_peer: MultiplayerPeer, _id: int, claimed: int) -> int:
+	return claimed
+
+
+func create_lobby(_friends_can_join: bool, _most: int) -> String:
+	return ""
+
+
+func join_lobby(id: int) -> Dictionary:
+	return {"host": id}
+
+
+func leave_lobby() -> void:
+	pass
+
+
+func tend_lobby(_host: int, _details: Dictionary) -> void:
+	pass

@@ -122,10 +122,10 @@ text = "New World"
 alignment = 0
 script = ExtResource("5_button")
 
-[node name="JoinWorld" type="Button" parent="UI/Root/Margin/Columns/Left/ButtonArea/Buttons"]
+[node name="Multiplayer" type="Button" parent="UI/Root/Margin/Columns/Left/ButtonArea/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Join World"
+text = "Multiplayer"
 alignment = 0
 script = ExtResource("5_button")
 

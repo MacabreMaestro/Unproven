@@ -1,8 +1,8 @@
 extends Node
 ## Automated multiplayer check (run by tools/run_tests.ps1):
 ##   godot --headless --path project res://scenes/tests/net_self_test.tscn -- --default-settings
-## Hosts a world and starts two more copies of the game that join it on this computer. Together they
-## walk, change the weather, hand the world over, and lose their host without warning. Steps are kept in order
+## Hosts a world and starts two more copies of the game that join it on this computer, through
+## LocalTransport instead of Steam (steam_check.tscn tries that). Together they walk, change the weather, hand the world over, and lose their host without warning. Steps are kept in order
 ## with small files in user://test_net. Prints "NET SELF TEST PASS" and exits 0, or lists failures.
 
 const FOLDER := "user://test_net"
@@ -31,8 +31,7 @@ func _ready() -> void:
 			DirAccess.remove_absolute(FOLDER.path_join(file))
 		DirAccess.make_dir_recursive_absolute(FOLDER)
 		own_port = randi_range(20000, 45000)
-	Settings.set_value("multiplayer", "name", {"m": "Maker", "a": "Ada", "b": "Ben"}[_who], false)
-	Settings.set_value("multiplayer", "port", own_port, false)
+	Net.transport = LocalTransport.new(own_port, {"m": "Maker", "a": "Ada", "b": "Ben"}[_who])
 	match _who:
 		"m": await _run_maker(own_port)
 		"a": await _run_ada(port)
@@ -82,13 +81,16 @@ func _open_world() -> void:
 	await _until(func() -> bool: return _world.is_loaded(), "the world didn't load", 60.0)
 
 
-func _join(port: int) -> void:
-	Net.join("127.0.0.1", port)
+func _join(port: int, password := "storm") -> String:
+	Net.join.call_deferred(port, password)
 	var problem: String = await Net.join_ended
+	if password != "storm":
+		return problem
 	_check(problem.is_empty(), "joining failed: " + problem)
 	if problem.is_empty():
 		Game._session = {"shared": true}
 		await _open_world()
+	return problem
 
 
 ## The same world, with the same things standing in it.
@@ -105,7 +107,7 @@ func _sent_bytes() -> int:
 func _run_maker(port: int) -> void:
 	await _open_world()
 	_world.weather.start_calm()
-	var problem: String = _world.shared.open()
+	var problem: String = await Net.host({"most": 3, "password": "storm"})
 	if not problem.is_empty():
 		_check(false, problem)
 		return
@@ -114,13 +116,13 @@ func _run_maker(port: int) -> void:
 			"res://scenes/tests/net_self_test.tscn", "--", "--default-settings", "--role=" + who, "--port=%d" % port,
 			"--own-port=%d" % (port + (1 if who == "a" else 2))])
 	if await _until(func() -> bool: return Net.others().size() == 2, "the others didn't join", 90.0):
-		await _test_together()
+		await _test_together(port)
 	for who: String in _pids:
 		if OS.is_process_running(_pids[who]):
 			OS.kill(_pids[who])
 
 
-func _test_together() -> void:
+func _test_together(port: int) -> void:
 	_same_world(await _hear("a_there", 90.0), "Ada")
 	_same_world(await _hear("b_there", 90.0), "Ben")
 
@@ -171,6 +173,18 @@ func _test_together() -> void:
 	_check(Net.role == Net.Role.ALONE and _world.workbenches.count() == 1, "leaving didn't leave the world as it was")
 	_say("m_left")
 	await _hear("b_hosts")
+	_world.queue_free()
+	await get_tree().process_frame
+	await _join(port + 2)
+	_check(Net.role == Net.Role.GUEST and _world.player.feet_position().is_finite(), "Maker isn't Ben's guest")
+	var reason := [""]
+	Net.put_out.disconnect(_world._back_to_menu)
+	Net.put_out.connect(func(why: String) -> void: reason[0] = why)
+	_say("m_back")
+	await _until(func() -> bool: return Net.role == Net.Role.ALONE, "Maker wasn't removed")
+	_check(reason[0].begins_with("The host removed"), "Maker wasn't told why: '%s'" % reason[0])
+	_check((await _join(port + 2, "nope")).begins_with("The host removed"), "Maker could come back after being removed")
+	_say("m_out")
 	await _until(func() -> bool: return not OS.is_process_running(_pids["b"]), "Ben didn't come to an end")
 	_check(OS.get_process_exit_code(_pids["b"]) == 0, "Ben had failures")
 	for file in DirAccess.get_files_at(FOLDER):
@@ -182,7 +196,11 @@ func _test_together() -> void:
 
 
 func _run_ada(port: int) -> void:
+	_check(await _join(port, "wrong") == "The password is wrong.", "a wrong password was let in")
+	var how := [""]
+	Net.join_progress.connect(func(text: String, _part: float) -> void: how[0] = text)
 	await _join(port)
+	_check(how[0].begins_with("Creating"), "the map was sent instead of made from the seed")
 	_say("a_there", _world.workbenches.serialize())
 	await _hear("walk")
 	var physics: UnpPhysicsWorld = _world.physics_world
@@ -218,3 +236,9 @@ func _run_ben(port: int) -> void:
 	await _hear("m_left")
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Maker left and Ben isn't the host")
 	_say("b_hosts")
+	# Maker, who had hosted, comes back as a guest with a drawn map, and is removed.
+	await _until(func() -> bool: return Net.roster.size() == 2, "Maker didn't come back")
+	await _hear("m_back")
+	Net.remove_player(Net.others()[0])
+	await _until(func() -> bool: return Net.others().is_empty(), "Maker couldn't be removed")
+	await _hear("m_out")

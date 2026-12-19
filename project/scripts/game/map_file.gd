@@ -67,6 +67,28 @@ static func load_from(dir: String) -> UnpWorldMap:
 	return map if map.unpack(settings, painted, layers) else null
 
 
+## What another machine needs to make the same map: its settings, with the seed, and a checksum.
+static func recipe(map: UnpWorldMap) -> Dictionary:
+	return {"settings": map.get_settings(), "painted": map.is_painted(), "check": hash(map.pack())}
+
+
+## False if it was drawn by hand: then it has to be sent.
+static func can_be_made(from: Dictionary) -> bool:
+	var settings: Variant = from.get("settings")
+	if not settings is Dictionary or from.get("painted") != false or not from.get("check") is int:
+		return false
+	var size: Variant = settings.get("size_km")
+	var resolution: Variant = settings.get("resolution")
+	return size is float and is_finite(size) and size > 0.0 and resolution is int and resolution >= 64 and resolution <= 4096
+
+
+## The map of a recipe, or null if it didn't come out the same. Takes a moment: for a worker.
+static func make(from: Dictionary) -> UnpWorldMap:
+	var map := UnpWorldMap.new()
+	map.generate(from.settings)
+	return map if hash(map.pack()) == from.check else null
+
+
 ## The map as it is sent to a player who joins, and back (null if it makes no sense).
 static func to_bytes(map: UnpWorldMap) -> PackedByteArray:
 	var all := var_to_bytes([map.get_settings(), map.is_painted(), map.pack()])

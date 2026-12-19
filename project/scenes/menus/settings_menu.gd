@@ -99,9 +99,9 @@ func _build_general(page: VBoxContainer) -> void:
 		"Drops 1,000 physics cubes and shows frame rate and physics timing. " + (
 			"Only available from the main menu." if overlay else "Press twice to start; Esc returns.")))
 	_add_toggle(page, "Debug overlay", "interface", "show_debug_overlay",
-		"Shows frame rate and game state in the top-left corner. F3 toggles it anywhere.")
+		"Shows frame rate and game state in the top-left corner. F1 toggles it anywhere.")
 	_add_toggle(page, "Controls overlay", "interface", "show_controls_hint",
-		"Lists the controls in the top-left corner while you play. F1 toggles it in a world.")
+		"Lists the controls in the top-left corner while you play. F4 toggles it in a world.")
 	var minutes: Array = []
 	minutes.assign(Settings.AUTOSAVE_CHOICES)
 	_add_choice(page, "Autosave", "gameplay", "autosave_minutes", minutes,

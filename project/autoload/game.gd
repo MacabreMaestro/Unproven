@@ -3,6 +3,8 @@ extends Node
 ## pause, debug overlay. Never simulation: that lives in C++ (src/core).
 
 signal state_changed(old_state: State, new_state: State)
+## An invitation was accepted while a world is open: it should ask before it is left for Game.next.
+signal wanted_elsewhere
 
 enum State { BOOT, MAIN_MENU, LOADING, IN_GAME, PAUSED }
 
@@ -21,7 +23,7 @@ const SCENE_ABOUT := "res://scenes/menus/about_page.tscn"
 const SCENE_NEW_WORLD := "res://scenes/menus/new_world_page.tscn"
 const SCENE_MAP_EDITOR := "res://scenes/menus/map_editor_page.tscn"
 const SCENE_LOAD_GAME := "res://scenes/menus/load_game_page.tscn"
-const SCENE_JOIN := "res://scenes/menus/join_page.tscn"
+const SCENE_MULTIPLAYER := "res://scenes/menus/multiplayer_page.tscn"
 const SCENE_BENCHMARK := "res://scenes/benchmark/performance_benchmark.tscn"
 const SCENE_WORLD := "res://scenes/world/world.tscn"
 const FADE_SECONDS := 0.25
@@ -32,6 +34,9 @@ const SMOOTH_FRAMES := 8        # in a row, before a scene counts as ready to be
 var state: State = State.BOOT
 ## Shown once by the main menu.
 var menu_message := ""
+## Where to go once the running world is left: {"lobby": id} to join, or {"slot", "host": options} to
+## host a saved world. See go_next().
+var next := {}
 
 ## The New World page's settings and map. Kept for the whole session, so leaving the page (or
 ## opening the map editor) never loses them. A WorldDraft, made on first use.
@@ -41,7 +46,8 @@ var world_draft: RefCounted:
 			world_draft = load(_WORLD_DRAFT).new()
 		return world_draft
 
-# What the world scene should open: { "slot": String, "autosave": String ("" = the save itself) }, or
+# What the world scene should open: { "slot": String, "autosave": String ("" = the save itself),
+# "host": Net options, to open it to others at once }, or
 # { "shared": true } for the world of a host. Empty = a throwaway world (dev runs).
 var _session := {}
 var _fade: ColorRect
@@ -62,6 +68,7 @@ func _ready() -> void:
 	Net.changed.connect(func() -> void:
 		if state == State.PAUSED:
 			get_tree().paused = not Net.is_online())
+	SteamService.join_asked.connect(_on_join_asked)
 	_handle_screenshot_arg()
 
 
@@ -122,8 +129,33 @@ func open_map_editor() -> void:
 	change_scene(SCENE_MAP_EDITOR)
 
 
-func open_join() -> void:
-	change_scene(SCENE_JOIN)
+func open_multiplayer() -> void:
+	get_tree().paused = false
+	change_scene(SCENE_MULTIPLAYER)
+
+
+## Does what `next` says. The running world, if any, has been dealt with.
+func go_next() -> void:
+	if next.has("slot"):
+		var then := next
+		next = {}
+		get_tree().paused = false
+		play_slot(then.slot, "", then.host)
+	else:
+		open_multiplayer()   # the page joins
+
+
+## The player accepted an invitation, or chose "Join Game" on a friend.
+func _on_join_asked(lobby: int) -> void:
+	while _transitioning or state in [State.BOOT, State.LOADING]:
+		await get_tree().process_frame
+	if lobby == SteamService.lobby or Net.is_joining():
+		return
+	next = {"lobby": lobby}
+	if state in [State.IN_GAME, State.PAUSED]:
+		wanted_elsewhere.emit()
+	else:
+		open_multiplayer()
 
 
 func open_load_game() -> void:
@@ -132,13 +164,13 @@ func open_load_game() -> void:
 
 
 ## Plays a saved world (a new world is saved before it's played, so this is the only way in),
-## optionally from one of its autosaves.
-func play_slot(slot: String, autosave := "") -> void:
+## optionally from one of its autosaves. `host`: opens it to others as soon as it runs (Net options).
+func play_slot(slot: String, autosave := "", host := {}) -> void:
 	if slot.is_empty():
 		push_error("play_slot: no slot given.")
 		return
 	load(_SAVE_SYSTEM).touch(slot)
-	_session = {"slot": slot, "autosave": autosave}
+	_session = {"slot": slot, "autosave": autosave, "host": host}
 	load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
 
 
@@ -372,8 +404,9 @@ func _build_overlay() -> void:
 
 # --------------------------------------------------------------- dev tools
 
-## `godot --path project -- --screenshot=C:/path/shot.png [--goto=settings|about|benchmark|new_world|map_editor|load|join|play]`
-## saves a PNG after ~3 s (after navigating, if --goto is given), then quits.
+## `godot --path project -- --screenshot=C:/path/shot.png [--goto=settings|about|benchmark|new_world|map_editor|load|multiplayer|play]`
+## saves a PNG after ~3 s (after navigating, if --goto is given), then quits. --goto alone only navigates:
+## `unproven --headless -- --goto=play --smoke-test --default-settings` runs the world test in a built game.
 func _handle_screenshot_arg() -> void:
 	var shot_path := ""
 	var goto := ""
@@ -382,7 +415,7 @@ func _handle_screenshot_arg() -> void:
 			shot_path = arg.trim_prefix("--screenshot=")
 		elif arg.begins_with("--goto="):
 			goto = arg.trim_prefix("--goto=")
-	if shot_path.is_empty():
+	if shot_path.is_empty() and goto.is_empty():
 		return
 	if not goto.is_empty():
 		await get_tree().create_timer(1.5).timeout
@@ -393,8 +426,10 @@ func _handle_screenshot_arg() -> void:
 			"new_world": open_new_world()
 			"map_editor": open_map_editor()
 			"load": open_load_game()
-			"join": open_join()
+			"multiplayer": open_multiplayer()
 			"play": load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
+		if shot_path.is_empty():
+			return
 		await get_tree().create_timer(4.0 if goto in ["benchmark", "play"] else 1.0).timeout
 	await get_tree().create_timer(3.0).timeout
 	await RenderingServer.frame_post_draw

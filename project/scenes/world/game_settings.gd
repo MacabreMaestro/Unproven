@@ -15,6 +15,9 @@ const SLIDERS := {
 }
 const COMPASS: Array[String] = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
 
+## The player wants the multiplayer page.
+signal multiplayer_requested
+
 @export var weather: Weather
 var player: Player
 ## Returns the lines of the general tab as [title, text] pairs. Set by the world.
@@ -181,6 +184,13 @@ func _build() -> void:
 	column.add_child(tabs)
 	_build_weather(_add_tab(tabs, "Environment"))
 	_build_general(_add_tab(tabs, "General"))
+	var multiplayer_button := UiButton.new()
+	multiplayer_button.text = "Multiplayer"
+	multiplayer_button.tooltip_text = "Host this world or another one, or join a friend."
+	multiplayer_button.activated.connect(func() -> void:
+		close()
+		multiplayer_requested.emit())
+	column.add_child(multiplayer_button)
 	var button := UiButton.new()
 	button.text = "Close"
 	button.activated.connect(close)

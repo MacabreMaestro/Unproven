@@ -23,8 +23,7 @@ const DEFAULTS := {
 	# Read directly by gameplay code (player, world); live changes arrive through `changed`.
 	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0,
 		"autosave_minutes": 5, "autosave_keep": 10, "pause_on_focus_loss": true},
-	# id: random, made by Net; how worlds know a player who comes back.
-	"multiplayer": {"name": "", "port": 24870, "last_address": "", "id": ""},
+	"multiplayer": {"friends_can_join": true, "most_players": 8},   # last chosen when hosting
 }
 const SHADOW_LEVELS: Array[String] = ["off", "low", "high", "ultra"]
 const AUTOSAVE_CHOICES: Array[int] = [0, 2, 5, 10, 20]   # minutes; 0 = not by the clock

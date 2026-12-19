@@ -151,7 +151,24 @@ func _run() -> void:
 	await _test_map_editor()
 	await _test_load_page(slot)
 	await _test_vehicles()
+	await _test_multiplayer_page()
 	_clear_test_saves()
+
+
+## Steam is never started headless: the page must say so and offer nothing that can't work.
+func _test_multiplayer_page() -> void:
+	var page: MultiplayerPage = load("res://scenes/menus/multiplayer_page.tscn").instantiate()
+	get_tree().root.add_child(page)
+	for i in 3:
+		await get_tree().process_frame
+	_check(page._status.text == SteamService.problem and not SteamService.problem.is_empty(), "the multiplayer page doesn't say why Steam is off")
+	_check(page._host_current.disabled, "a world could be hosted from the main menu without one being open")
+	page._access.select(1)
+	page._password.text = "x"
+	_check(page.chosen_options().password == "" and page.chosen_options().friends == false, "invitation only with a password")
+	_check(not (await Net.host()).is_empty() and Net.role == Net.Role.ALONE, "hosting without Steam didn't fail cleanly")
+	page.queue_free()
+	await get_tree().process_frame
 
 
 func _test_settings_page(menu: Node) -> void:

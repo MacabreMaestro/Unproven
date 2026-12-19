@@ -27,13 +27,15 @@ const STRIKES_APART := 2000.0      # players closer together than this share the
 
 ## The world scene.
 var world: Node
-## Where players of this world were last: Net.player_key() -> {position, yaw, pitch}. Saved with it.
+## Where players of this world were last: Net._key_of() -> {position, yaw, pitch}. Saved with it.
 var places := {}
 ## False while a guest waits for the state of the world.
 var is_ready := true
 
 var _others := {}          # member -> OtherPlayer
 var _keys := {}            # member -> player key (host)
+var _recipe := {}          # see describe()
+var _map_bytes := PackedByteArray()
 var _player_in := 0.0
 var _clock_in := 0.0
 var _since_player := 0.0
@@ -64,11 +66,6 @@ func _exit_tree() -> void:
 
 func _on_notice(text: String) -> void:
 	hud.show_toast(text, 4.0)
-
-
-## Opens this world to others. Returns "" or what went wrong.
-func open(port := 0) -> String:
-	return Net.host(port)
 
 
 func _on_changed() -> void:
@@ -109,7 +106,21 @@ func get_other(who: int) -> OtherPlayer:
 
 ## Host: the world itself, for someone who hasn't got it.
 func describe() -> Dictionary:
-	return {"config": world.config, "map": MapFile.to_bytes(world.world_map)}
+	if _recipe.is_empty():
+		_recipe = MapFile.recipe(world.world_map)
+	return {"config": world.config, "map": _recipe}
+
+
+## The map itself, for someone who can't make it from its recipe.
+func map_bytes() -> PackedByteArray:
+	if _map_bytes.is_empty():
+		_map_bytes = MapFile.to_bytes(world.world_map)
+	return _map_bytes
+
+
+## What friends see it called.
+func title() -> String:
+	return str(world.config.get("name", "World"))
 
 
 func set_player_key(who: int, key: String) -> void:

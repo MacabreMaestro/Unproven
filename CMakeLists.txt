@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.25)
-project(Unproven VERSION 0.1.35 LANGUAGES CXX)
+project(Unproven VERSION 0.1.36 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)        # needed for Linux .so later
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)        # for the Linux and macOS libraries
 
 # ONE MSVC C runtime for every target (godot-cpp, Jolt, ours). Must be set
 # BEFORE add_subdirectory(godot-cpp): godot-cpp only sets it if it's unset.
@@ -41,6 +41,9 @@ function(unp_configure_target t)
     target_compile_options(${t} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus /wd4324)  # 4324: padding from Jolt types
   else()
     target_compile_options(${t} PRIVATE -Wall -Wextra)
+    # A world must come out the same on every machine. By default GCC and Clang merge a * b + c into
+    # one step where the processor has it, which rounds differently.
+    target_compile_options(${t} PRIVATE -ffp-contract=off)
   endif()
 endfunction()
 

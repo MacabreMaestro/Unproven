@@ -27,6 +27,7 @@ const _CloudLayer := preload("res://scenes/world/cloud_layer.gd")
 var error := ""
 var slot := ""
 var shared := false
+var host := {}                  # Net options: open it to others once it runs
 var config := {}
 var state := {}                 # {} = a new world
 var map: UnpWorldMap
@@ -43,6 +44,7 @@ func _init(session: Dictionary, begin := Callable()) -> void:
 	_begin = begin
 	slot = str(session.get("slot", ""))
 	shared = bool(session.get("shared", false))
+	host = session.get("host", {})
 	if shared and not Net.welcome.is_empty():   # the host sent these
 		config = Net.welcome.config
 		map = Net.welcome.map

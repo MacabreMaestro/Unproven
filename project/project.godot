@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Unproven"
 config/description="Build against the coming storm. A physics-based building game by Nitty Gritty."
-config/version="0.1.35"
+config/version="0.1.36"
 run/main_scene="res://scenes/main/boot.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 
@@ -20,6 +20,7 @@ config/features=PackedStringArray("4.8", "Forward Plus")
 
 UI="*res://autoload/ui.gd"
 Settings="*res://autoload/settings.gd"
+SteamService="*res://autoload/steam_service.gd"
 Net="*res://autoload/net.gd"
 Game="*res://autoload/game.gd"
 
@@ -51,6 +52,10 @@ lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
 lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3
 anti_aliasing/quality/msaa_3d=2
 anti_aliasing/quality/use_debanding=true
+
+[steam]
+
+initialization/app_data/app_id=480
 
 [shader_globals]
 

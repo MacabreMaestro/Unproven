@@ -8,3 +8,5 @@ windows.debug.x86_64   = "res://bin/windows/unproven.windows.template_debug.x86_
 windows.release.x86_64 = "res://bin/windows/unproven.windows.template_release.x86_64.dll"
 linux.debug.x86_64     = "res://bin/linux/unproven.linux.template_debug.x86_64.so"
 linux.release.x86_64   = "res://bin/linux/unproven.linux.template_release.x86_64.so"
+macos.debug            = "res://bin/macos/unproven.macos.template_debug.universal.dylib"
+macos.release          = "res://bin/macos/unproven.macos.template_release.universal.dylib"

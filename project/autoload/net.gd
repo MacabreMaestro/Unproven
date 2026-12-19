@@ -2,16 +2,17 @@ extends Node
 ## Playing together: who is in the session, how they are connected, and who hosts. What is actually
 ## shared about the world is SharedWorld's business; this only carries its messages.
 ##
-## One player hosts; everyone else is connected to the host and to nobody else (ENet over UDP; the
-## host needs a reachable address: the same network, or a forwarded port). Every player has the
-## whole world, so hosting can move to someone else while playing:
-##   hand_over()   the host chooses. The new host opens its port first; only then does anyone move.
+## One player hosts; everyone else is connected to the host and to nobody else, over Steam
+## (SteamService, SteamPeer). Every player has the whole world, so hosting can move to someone else
+## while playing:
+##   hand_over()   the host chooses. The new host is ready for the others before anyone moves.
 ##   _on_lost()    the host is gone. Everybody knows the same order: the first in it who is still
 ##                 there becomes the host, the others connect to them.
 ## Nobody loads anything again. If nobody can be reached, everyone plays on alone.
 ##
 ## A player is known by a number (1..MOST_MEMBERS) that stays theirs as long as the session lasts,
-## whoever hosts. Nothing received is trusted to have the right shape, and objects are never decoded.
+## whoever hosts. Their address is their Steam account. Nothing received is trusted to have the
+## right shape, and objects are never decoded.
 
 ## The session started, ended, or someone came or went.
 signal changed
@@ -19,46 +20,57 @@ signal changed
 signal notice(text: String)
 ## This machine hosts from now on, after being a guest.
 signal became_host
+## What join() is doing: text and how much of it is done (0..1).
+signal join_progress(text: String, part: float)
 ## join() came to an end: "" if the world can be opened, otherwise what went wrong.
 signal join_ended(problem: String)
-## The session ended before the world was open: there is nothing to play on with.
-signal lost_before_start(reason: String)
+## There is no world to go on with here: it wasn't open yet, or the host removed this player.
+signal put_out(reason: String)
 
 enum Role { ALONE, HOST, GUEST }
 
-const DEFAULT_PORT := 24870
 const MOST_PLAYERS := 8
 const MOST_MEMBERS := 250        # numbers given out in one session
-const ATTEMPT := 2.5             # seconds to reach one address
-const FOLLOW_FOR := 14.0         # seconds spent trying to reach a new host
-const JOIN_FOR := 6.0
+const FOLLOW_FOR := 24.0         # seconds spent trying to reach a new host
+const JOIN_FOR := 20.0
 const RESEND := 3.0              # seconds of own changes that are sent again to a new host
-const WAIT_FOR_REJOIN := 25.0    # seconds a new host keeps the places of the others
+const WAIT_FOR_REJOIN := 35.0    # seconds a new host keeps the places of the others
+const TEND_EVERY := 1.0
+const MAP_PART := 48000          # bytes; a map drawn by hand is sent in parts ...
+const PARTS_AHEAD := 8           # ... this many before the first has arrived, so play isn't held up
+const DEFAULT_OPTIONS := {"friends": true, "most": MOST_PLAYERS, "password": ""}
 
 var role := Role.ALONE
 var member := 0                  # this player's number, 0 while alone
-## Everyone: member -> {name, port, addresses (Array), playing (bool: in the world, not loading)}.
+## Everyone: member -> {name, address, playing (bool: in the world, not loading)}.
 var roster := {}
 ## The member who hosts.
 var host_member := 0
+## How the session was opened: {friends (bool: they can join without an invitation), most, password
+## (a hash, "" = none)}. Everybody has it, as anyone may become the host.
+var options := DEFAULT_OPTIONS.duplicate()
 ## For the world scene when it opens a shared world: {config, map (UnpWorldMap)}.
 var welcome := {}
 ## The running world (SharedWorld), or null.
 var world: Node = null
 ## False while a guest is between two hosts.
 var connected := true
+## How players reach each other. The self test puts a LocalTransport here.
+var transport: Object = SteamService
 
 var _members := {}               # host: peer id -> member
 var _used := 1                   # highest member number given out
-var _host_address := ""          # guest: where the host was reached
-var _host_port := DEFAULT_PORT
 var _recent: Array = []          # [ticks, kind, data] of the last changes sent
-var _next_server: ENetMultiplayerPeer   # opened for a handover that is being prepared
+var _next_server: MultiplayerPeer   # opened for a handover that is being prepared
 var _prepared := 0               # host: answer to a handover, 1 yes, -1 no
 var _expected_until := 0         # new host: ticks until the others must be back
 var _greeted := {}               # members whose arrival was announced (a new host makes everybody arrive again)
 var _busy := false               # an attempt to connect, or a change of host, is running
 var _refused := ""
+var _removed := {}               # host: addresses that may not come back this session
+var _tend_in := 0.0
+var _parts := {}                 # host: peer id -> {bytes, next}: maps being sent
+var _parcel := {}                # guest: {config, parts, got}: the map being received
 
 
 func _ready() -> void:
@@ -77,27 +89,25 @@ func is_authority() -> bool:
 	return role != Role.GUEST
 
 
-func player_name() -> String:
-	var chosen := clean_name(str(Settings.get_value("multiplayer", "name")))
-	return chosen if not chosen.is_empty() else "Player"
-
-
 static func clean_name(text: String) -> String:
 	var out := ""
-	for c in text.strip_edges().left(24):
+	for c in text.strip_edges().left(32):
 		if c.unicode_at(0) >= 32 and c.unicode_at(0) != 127:
 			out += c
 	return out.strip_edges()
 
 
-## Who this player is to a world they come back to: a random number made on this machine, sent only
-## as a hash.
-func player_key() -> String:
-	var id := str(Settings.get_value("multiplayer", "id"))
-	if id.length() < 32:
-		id = Crypto.new().generate_random_bytes(16).hex_encode()
-		Settings.set_value("multiplayer", "id", id)
-	return ("unproven " + id).sha256_text().left(32)
+static func version() -> String:
+	return str(ProjectSettings.get_setting("application/config/version"))
+
+
+static func _hash_of(password: String) -> String:
+	return "" if password.is_empty() else ("unproven session " + password).sha256_text()
+
+
+## Who a player is to a world they come back to.
+static func _key_of(address: int) -> String:
+	return ("unproven %d" % address).sha256_text().left(32)
 
 
 func member_name(who: int) -> String:
@@ -114,81 +124,93 @@ func others() -> Array[int]:
 	return out
 
 
-## Addresses of this machine in its own network, for others to type in.
-static func local_addresses() -> Array[String]:
-	var out: Array[String] = []
-	for address in IP.get_local_addresses():
-		var parts := address.split(".")
-		if parts.size() != 4:
-			continue
-		if parts[0] == "10" or (parts[0] == "192" and parts[1] == "168") \
-				or (parts[0] == "172" and int(parts[1]) >= 16 and int(parts[1]) <= 31):
-			out.append(address)
-	return out
-
-
 # ------------------------------------------------------------------ starting and ending
 
-## Opens the running world to others. Returns "" or what went wrong.
-func host(port := 0) -> String:
-	if role != Role.ALONE:
-		return "Already playing together."
-	port = port if port > 0 else int(Settings.get_value("multiplayer", "port"))
-	var peer := _open_server(port)
-	if peer == null:
-		return "Port %d could not be opened. Another program may be using it." % port
+## Opens the running world to others; `how` as DEFAULT_OPTIONS, with the password in plain text.
+## Returns "" or what went wrong. Await it.
+func host(how := {}) -> String:
+	if role != Role.ALONE or _busy:
+		return "You are already playing together."
+	_busy = true
+	var chosen := DEFAULT_OPTIONS.duplicate()
+	chosen.merge(how, true)
+	options = {"friends": bool(chosen.friends), "most": clampi(int(chosen.most), 2, MOST_PLAYERS), "password": _hash_of(str(chosen.password))}
+	var problem: String = await transport.create_lobby(options.friends, options.most)
+	_busy = false
+	if not problem.is_empty():
+		return problem
+	var peer: MultiplayerPeer = transport.open_host()
+	if peer == null or world == null:
+		transport.leave_lobby()
+		return "The session could not be opened."
 	multiplayer.multiplayer_peer = peer
 	role = Role.HOST
 	member = 1
 	host_member = 1
 	_used = 1
 	_members.clear()
-	roster = {1: {"name": player_name(), "port": port, "addresses": [], "playing": true}}
+	_removed.clear()
+	roster = {1: {"name": _own_name(), "address": transport.own_address(), "playing": true}}
 	connected = true
+	_tend()
 	changed.emit()
 	return ""
 
 
-func _open_server(port: int) -> ENetMultiplayerPeer:
-	var peer := ENetMultiplayerPeer.new()
-	if port < 1024 or port > 65535 or peer.create_server(port, MOST_PLAYERS - 1) != OK:
-		return null
-	peer.host.compress(ENetConnection.COMPRESS_RANGE_CODER)
-	return peer
+func _own_name() -> String:
+	var own := clean_name(transport.own_name())
+	return own if not own.is_empty() else "Player"
 
 
-## Connects to a host and fetches its world. Ends with join_ended; then open the world scene.
-func join(address: String, port: int) -> void:
+## Goes into a lobby, connects to its host and fetches their world. Ends with join_ended; then
+## open the world scene.
+func join(lobby: int, password := "") -> void:
 	if _busy or role != Role.ALONE:
 		return
 	_busy = true
 	_refused = ""
 	welcome = {}
-	if not await _reach(address, port, JOIN_FOR):
-		_busy = false
-		_stop()
-		join_ended.emit("No game answered at %s, port %d." % [address, port])
+	_parcel = {}
+	join_progress.emit("Asking Steam…", 0.0)
+	var found: Dictionary = await transport.join_lobby(lobby)
+	var problem := str(found.get("problem", ""))
+	if problem.is_empty() and _refused.is_empty():
+		join_progress.emit("Connecting to the host…", 0.0)
+		if not await _reach(found.host, JOIN_FOR) and _refused.is_empty():
+			problem = "The host could not be reached."
+	if not problem.is_empty() or not _refused.is_empty():
+		_end_join(_refused if not _refused.is_empty() else problem)
 		return
 	role = Role.GUEST
-	_hello.rpc_id(1, _introduction(0))
-	var give_up := Time.get_ticks_msec() + 60000
+	_hello.rpc_id(1, _introduction(0, _hash_of(password)))
+	var give_up := Time.get_ticks_msec() + 180000   # a big drawn map over a slow line
 	while welcome.is_empty() and _refused.is_empty() and _is_connected() and Time.get_ticks_msec() < give_up:
 		await get_tree().process_frame
-	_busy = false
-	if welcome.is_empty():
-		var why := _refused if not _refused.is_empty() else "The connection was lost while the world was being sent."
-		_stop()
-		join_ended.emit(why)
+	if not _refused.is_empty() or welcome.is_empty():
+		_end_join(_refused if not _refused.is_empty() else "The connection was lost while the world was being fetched.")
 		return
+	_busy = false
 	changed.emit()
 	join_ended.emit("")
+
+
+func _end_join(problem: String) -> void:
+	_busy = false
+	welcome = {}
+	_stop()
+	join_ended.emit(problem)
 
 
 ## Stops trying to join.
 func cancel_join() -> void:
 	if world == null and role != Role.HOST and (_busy or role == Role.GUEST):
 		_refused = "Cancelled."
-		_stop()
+		if not _busy:
+			_stop()
+
+
+func is_joining() -> bool:
+	return _busy and world == null
 
 
 ## Leaves the session. A host with others in the world hands it over first, if anyone can take it.
@@ -196,6 +218,7 @@ func leave() -> void:
 	if role == Role.HOST and connected:
 		for who in others():
 			if await _give_to(who, false):
+				transport.tend_lobby(roster[who].address, {})
 				break
 	_stop()
 
@@ -203,97 +226,100 @@ func leave() -> void:
 ## The session is over for this machine.
 func _stop() -> void:
 	role = Role.ALONE   # first: closing a connection reports that it is lost
-	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
-		multiplayer.multiplayer_peer.close()
-	multiplayer.multiplayer_peer = null
+	_hang_up()
 	if _next_server:
 		_next_server.close()
 		_next_server = null
+	transport.leave_lobby()
 	member = 0
 	host_member = 0
 	roster = {}
+	options = DEFAULT_OPTIONS.duplicate()
 	_members.clear()
 	_recent.clear()
 	_greeted.clear()
+	_parts.clear()
+	_parcel = {}
+	_expected_until = 0
 	connected = true
 	changed.emit()
 
 
-func _is_connected() -> bool:
-	var peer := multiplayer.multiplayer_peer
-	return peer is ENetMultiplayerPeer and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
-
-
-## Tries to get through to an address.
-func _reach(address: String, port: int, seconds: float) -> bool:
-	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+func _hang_up() -> void:
+	if _has_peer():
 		multiplayer.multiplayer_peer.close()
-	var peer := ENetMultiplayerPeer.new()
-	if address.is_empty() or port < 1 or port > 65535 or peer.create_client(address, port) != OK:
-		multiplayer.multiplayer_peer = null
+	multiplayer.multiplayer_peer = null
+
+
+## Without a session Godot has a stand-in (OfflineMultiplayerPeer).
+func _has_peer() -> bool:
+	return multiplayer.multiplayer_peer != null and not multiplayer.multiplayer_peer is OfflineMultiplayerPeer
+
+
+func _is_connected() -> bool:
+	return _has_peer() and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+
+
+## Tries to get through to another player's machine.
+func _reach(address: int, seconds: float) -> bool:
+	_hang_up()
+	var peer: MultiplayerPeer = transport.open_client(address)
+	if peer == null:
 		return false
-	peer.host.compress(ENetConnection.COMPRESS_RANGE_CODER)
 	multiplayer.multiplayer_peer = peer
 	var give_up := Time.get_ticks_msec() + int(seconds * 1000.0)
-	while peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTING and Time.get_ticks_msec() < give_up:
+	while peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTING and Time.get_ticks_msec() < give_up \
+			and _refused.is_empty():
 		await get_tree().process_frame
-	if peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
-		peer.close()
-		multiplayer.multiplayer_peer = null
-		return false
-	peer.get_peer(1).set_timeout(32, 5000, 10000)
-	_host_address = address
-	_host_port = port
-	return true
+	if peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		return true
+	_hang_up()
+	return false
 
 
-func _introduction(known_as: int) -> Dictionary:
-	return {"version": str(ProjectSettings.get_setting("application/config/version")), "name": player_name(), "key": player_key(),
-		"port": int(Settings.get_value("multiplayer", "port")), "addresses": local_addresses(), "member": known_as}
+func _introduction(known_as: int, password: String) -> Dictionary:
+	return {"version": version(), "name": _own_name(), "address": transport.own_address(), "member": known_as, "password": password}
 
 
 # ------------------------------------------------------------------ joining, seen from the host
 
 @rpc("any_peer", "call_remote", "reliable", 0)
 func _hello(info: Dictionary) -> void:
-	if role != Role.HOST:
+	if role != Role.HOST or world == null:
 		return
 	var peer := multiplayer.get_remote_sender_id()
 	if _members.has(peer):
 		return
-	var version := str(ProjectSettings.get_setting("application/config/version"))
-	if str(info.get("version", "")) != version:
-		_turn_away(peer, "The host plays version %s of the game." % version)
+	if str(info.get("version", "")) != version():
+		_turn_away(peer, "The host plays version %s of the game, you have %s." % [version(), str(info.get("version", "another one")).left(20)])
+		return
+	var claimed: Variant = info.get("address")
+	var address: int = transport.address_of(multiplayer.multiplayer_peer, peer, claimed if claimed is int else 0)
+	if address == 0 or _removed.has(address):
+		_turn_away(peer, "The host removed you from this session.")
 		return
 	var known: Variant = info.get("member", 0)
 	var who: int = known if known is int else 0
-	var back: bool = who > 0 and roster.has(who) and who != member and not _members.values().has(who)
+	var back: bool = who > 0 and who != member and roster.has(who) and roster[who].address == address and not _members.values().has(who)
 	if who > 0 and not back:
 		_turn_away(peer, "Your place in the game is gone. Join it again.")
 		return
 	if not back:
-		if roster.size() >= MOST_PLAYERS or _used >= MOST_MEMBERS:
+		if str(info.get("password", "")) != options.password:
+			_turn_away(peer, "The password is wrong.")
+			return
+		if roster.size() >= options.most or _used >= MOST_MEMBERS:
 			_turn_away(peer, "The game is full.")
 			return
 		_used += 1
 		who = _used
-	var connection := (multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(peer)
-	connection.set_timeout(32, 30000, 60000)   # loading the world keeps a machine busy
-	var addresses: Array = [connection.get_remote_address()]
-	var own: Variant = info.get("addresses")
-	if own is Array:
-		for address: Variant in own.slice(0, 4):
-			if address is String and (address as String).is_valid_ip_address() and not addresses.has(address):
-				addresses.append(address)
-	var port: Variant = info.get("port")
 	_members[peer] = who
-	roster[who] = {"name": clean_name(str(info.get("name", ""))), "playing": false, "addresses": addresses,
-		"port": clampi(port if port is int else DEFAULT_PORT, 1024, 65535)}
-	if roster[who].name.is_empty():
-		roster[who].name = "Player %d" % who
-	if world:
-		world.set_player_key(who, str(info.get("key", "")).left(64))
-	var answer := {"member": who, "host": member}
+	var title := clean_name(transport.name_of(address))
+	if title.is_empty():
+		title = clean_name(str(info.get("name", "")))
+	roster[who] = {"name": title if not title.is_empty() else "Player %d" % who, "address": address, "playing": false}
+	world.set_player_key(who, _key_of(address))
+	var answer := {"member": who, "host": member, "options": options}
 	if not back:
 		answer.merge(world.describe())
 	_welcome.rpc_id(peer, answer)
@@ -303,8 +329,16 @@ func _hello(info: Dictionary) -> void:
 func _turn_away(peer: int, reason: String) -> void:
 	_refuse.rpc_id(peer, reason)
 	await get_tree().create_timer(0.5).timeout
-	if multiplayer.multiplayer_peer is ENetMultiplayerPeer and peer in multiplayer.get_peers():
+	if role == Role.HOST and _is_connected() and peer in multiplayer.get_peers():
 		multiplayer.multiplayer_peer.disconnect_peer(peer)
+
+
+## The host removes someone for the rest of the session.
+func remove_player(who: int) -> void:
+	var peer: Variant = _members.find_key(who)
+	if role == Role.HOST and who != member and peer != null:
+		_removed[roster[who].address] = true
+		_turn_away(peer, "The host removed you from this session.")
 
 
 ## A guest's world is open: from this moment it hears of every change, after the state as it is now.
@@ -314,7 +348,6 @@ func _enter() -> void:
 	if role != Role.HOST or not _members.has(peer) or world == null:
 		return
 	var who: int = _members[peer]
-	(multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(peer).set_timeout(32, 5000, 10000)
 	_state.rpc_id(peer, world.state_for(who))
 	if not roster[who].playing:
 		roster[who].playing = true
@@ -325,6 +358,7 @@ func _enter() -> void:
 func _tell_roster() -> void:
 	for peer: int in _members:
 		_set_roster.rpc_id(peer, roster, _used)
+	_tend()
 	changed.emit()
 
 
@@ -333,6 +367,7 @@ func _on_peer_left(peer: int) -> void:
 		return
 	var who: int = _members[peer]
 	_members.erase(peer)
+	_parts.erase(peer)
 	if not connected:   # they are on their way to the new host
 		return
 	var was: Dictionary = roster.get(who, {})
@@ -349,26 +384,94 @@ func _on_peer_left(peer: int) -> void:
 
 @rpc("authority", "call_remote", "reliable", 0)
 func _refuse(reason: String) -> void:
-	_refused = reason.left(200)
+	if role == Role.GUEST:
+		_refused = reason.left(200)
 
 
 @rpc("authority", "call_remote", "reliable", 0)
 func _welcome(answer: Dictionary) -> void:
-	if role != Role.GUEST or not answer.get("member") is int or not answer.get("host") is int:
+	if role != Role.GUEST or not answer.get("member") is int or not answer.get("host") is int or not answer.get("options") is Dictionary:
 		return
 	member = answer.member
 	host_member = answer.host
+	var how: Dictionary = answer.options
+	options = {"friends": bool(how.get("friends", false)), "most": clampi(int(how.get("most", 2)), 2, MOST_PLAYERS), "password": str(how.get("password", ""))}
 	if world:   # back with a new host: the world is here already
 		_enter.rpc_id(1)
 		return
-	if not answer.get("config") is Dictionary or not answer.get("map") is PackedByteArray:
+	var recipe: Variant = answer.get("map")
+	if not answer.get("config") is Dictionary or not recipe is Dictionary:
 		_refused = "The host sent a world this game can't read."
 		return
-	var map := MapFile.from_bytes(answer.map)
+	_parcel = {"config": answer.config, "parts": [], "got": 0}
+	# The same seed makes the same map everywhere, so it is made here rather than sent.
+	if MapFile.can_be_made(recipe):
+		join_progress.emit("Creating the world from its seed…", 0.0)
+		var made: Array = [null]
+		var task := WorkerThreadPool.add_task(func() -> void: made[0] = MapFile.make(recipe), true, "Make the host's map")
+		while not WorkerThreadPool.is_task_completed(task):
+			await get_tree().process_frame
+		WorkerThreadPool.wait_for_task_completion(task)
+		if made[0] != null:
+			_take_map(made[0])
+			return
+	if role == Role.GUEST and _is_connected() and not _parcel.is_empty():
+		join_progress.emit("Receiving the map…", 0.0)
+		_ask_for_map.rpc_id(1)
+
+
+func _take_map(map: UnpWorldMap) -> void:
+	if role == Role.GUEST and world == null and not _parcel.is_empty():
+		welcome = {"config": _parcel.config, "map": map}
+		_parcel = {}
+
+
+@rpc("any_peer", "call_remote", "reliable", 0)
+func _ask_for_map() -> void:
+	var peer := multiplayer.get_remote_sender_id()
+	if role != Role.HOST or world == null or not _members.has(peer) or _parts.has(peer):
+		return
+	_parts[peer] = {"bytes": world.map_bytes(), "next": 0}
+	for i in PARTS_AHEAD:
+		_send_part(peer)
+
+
+func _send_part(peer: int) -> void:
+	var parcel: Dictionary = _parts[peer]
+	var count := ceili((parcel.bytes as PackedByteArray).size() / float(MAP_PART))
+	if parcel.next < count:
+		_map_part.rpc_id(peer, parcel.next, count, (parcel.bytes as PackedByteArray).slice(parcel.next * MAP_PART, (parcel.next + 1) * MAP_PART))
+		parcel.next += 1
+
+
+@rpc("any_peer", "call_remote", "reliable", 0)
+func _got_part() -> void:
+	var peer := multiplayer.get_remote_sender_id()
+	if role == Role.HOST and _parts.has(peer):
+		_send_part(peer)
+
+
+@rpc("authority", "call_remote", "reliable", 0)
+func _map_part(index: int, count: int, bytes: PackedByteArray) -> void:
+	if role != Role.GUEST or _parcel.is_empty():
+		return
+	var parts: Array = _parcel.parts
+	if index != parts.size() or count < 1 or count > 4000 or index >= count or bytes.size() > MAP_PART:
+		_refused = "The map arrived damaged. Try again."
+		return
+	parts.append(bytes)
+	_got_part.rpc_id(1)
+	join_progress.emit("Receiving the map…", float(parts.size()) / count)
+	if parts.size() < count:
+		return
+	var all := PackedByteArray()
+	for part: PackedByteArray in parts:
+		all.append_array(part)
+	var map := MapFile.from_bytes(all)
 	if map == null:
 		_refused = "The host sent a map this game can't read."
-		return
-	welcome = {"config": answer.config, "map": map}
+	else:
+		_take_map(map)
 
 
 @rpc("authority", "call_remote", "reliable", 0)
@@ -379,8 +482,7 @@ func _set_roster(all: Dictionary, used: int) -> void:
 	roster = {}
 	for who: Variant in all:
 		var info: Variant = all[who]
-		if who is int and info is Dictionary and info.get("name") is String and info.get("port") is int \
-				and info.get("addresses") is Array and info.get("playing") is bool:
+		if who is int and info is Dictionary and info.get("name") is String and info.get("address") is int and info.get("playing") is bool:
 			roster[who] = info
 	_used = used
 	for who: int in before:
@@ -404,7 +506,7 @@ func _greet(silently := false) -> void:
 
 ## The guest's world scene is ready for what is in it.
 func enter() -> void:
-	if role == Role.GUEST:
+	if role == Role.GUEST and _is_connected():
 		_enter.rpc_id(1)
 
 
@@ -491,12 +593,12 @@ func _down_fast(kind: int, from: int, data: PackedByteArray) -> void:
 
 # ------------------------------------------------------------------ another host, as planned
 
-## Makes another player the host and goes on as their guest. False if they can't (their port is
-## taken, or they don't answer): then nothing has changed.
+## Makes another player the host and goes on as their guest. False if they can't: then nothing has
+## changed.
 func hand_over(to: int) -> bool:
 	var done: bool = await _give_to(to, true)
 	if not done and role == Role.HOST:
-		notice.emit("%s can't host: their port could not be opened." % member_name(to))
+		notice.emit("%s can't take over right now." % member_name(to))
 	return done
 
 
@@ -520,6 +622,7 @@ func _give_to(to: int, stay: bool) -> bool:
 	if not stay:
 		_busy = false
 		return true
+	transport.tend_lobby(roster[to].address, {})
 	role = Role.GUEST
 	_members.clear()
 	await _follow(to)
@@ -531,7 +634,7 @@ func _prepare() -> void:
 	if role != Role.GUEST or world == null or _busy:
 		return
 	if _next_server == null:
-		_next_server = _open_server(roster[member].port)
+		_next_server = transport.open_host()
 	_answer_prepare.rpc_id(1, _next_server != null)
 	var opened := _next_server
 	await get_tree().create_timer(15.0).timeout
@@ -548,10 +651,12 @@ func _answer_prepare(can: bool) -> void:
 
 @rpc("authority", "call_remote", "reliable", 0)
 func _moved(to: int) -> void:
-	if role != Role.GUEST or _busy or not roster.has(to):
+	if role != Role.GUEST or not roster.has(to):
 		return
 	if world == null or not world.is_ready:
-		_give_up("The host changed while you were joining. Join again.")
+		_put_out("The host changed while you were joining. Join again.")
+		return
+	if _busy:
 		return
 	_busy = true
 	connected = false
@@ -565,38 +670,38 @@ func _moved(to: int) -> void:
 func _follow(to: int) -> void:
 	var there := await _find(to, FOLLOW_FOR)
 	_busy = false
-	if not there:
+	if not there and role != Role.ALONE:
 		_play_alone()
 
 
 func _find(who: int, seconds: float) -> bool:
-	var info: Dictionary = roster[who]
-	var same_machine := _host_address in ["127.0.0.1", "::1", "localhost"]
+	var address: int = roster[who].address
 	var give_up := Time.get_ticks_msec() + int(seconds * 1000.0)
-	while Time.get_ticks_msec() < give_up and not (info.addresses as Array).is_empty():
-		for address: Variant in info.addresses:
-			if address in ["127.0.0.1", "::1"] and not same_machine and host_member != member:
-				continue   # that was the old host's own machine, not this one
-			if not await _reach(str(address), info.port, ATTEMPT):
-				continue
-			_refused = ""
-			_hello.rpc_id(1, _introduction(member))
-			var answer_by := Time.get_ticks_msec() + 8000
-			while not connected and _refused.is_empty() and _is_connected() and Time.get_ticks_msec() < answer_by:
-				await get_tree().process_frame
-			if connected:
+	_refused = ""
+	while Time.get_ticks_msec() < give_up and role == Role.GUEST:
+		if await _reach(address, transport.attempt_time()):
+			if await _come_back():
 				notice.emit("%s is now the host" % member_name(who))
 				changed.emit()
 				return true
+			_refused = ""
 		await get_tree().create_timer(0.3).timeout
 	return false
 
 
+## Connected to a host who knows this player already: asks for the old place.
+func _come_back() -> bool:
+	_hello.rpc_id(1, _introduction(member, options.password))
+	var answer_by := Time.get_ticks_msec() + 8000
+	while not connected and _refused.is_empty() and _is_connected() and Time.get_ticks_msec() < answer_by:
+		await get_tree().process_frame
+	return connected
+
+
 ## This machine is the host now. The others are on their way here.
 func _take_over() -> void:
-	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
-		multiplayer.multiplayer_peer.close()
-	var server := _next_server if _next_server else _open_server(roster[member].port)
+	_hang_up()
+	var server: MultiplayerPeer = _next_server if _next_server else transport.open_host()
 	_next_server = null
 	_busy = false
 	if server == null:
@@ -608,15 +713,25 @@ func _take_over() -> void:
 	connected = true
 	_members.clear()
 	_recent.clear()
+	_removed.clear()
 	_expected_until = Time.get_ticks_msec() + int(WAIT_FOR_REJOIN * 1000.0)
 	for who: int in roster:
 		roster[who].playing = who == member
+	_tend()
 	notice.emit("You are now the host")
 	became_host.emit()
 	changed.emit()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if role == Role.ALONE:
+		return
+	_tend_in -= delta
+	if _tend_in <= 0.0:
+		_tend()
+	if not _refused.is_empty() and role == Role.GUEST and world and not _busy:
+		_put_out(_refused)
+		return
 	if _expected_until > 0 and Time.get_ticks_msec() > _expected_until:
 		_expected_until = 0
 		if role != Role.HOST:
@@ -629,33 +744,42 @@ func _process(_delta: float) -> void:
 		_tell_roster()
 
 
+## Keeps what friends see of the session up to date.
+func _tend() -> void:
+	_tend_in = TEND_EVERY
+	if role == Role.HOST and world:
+		transport.tend_lobby(transport.own_address(), {"world": world.title(), "version": version(), "players": roster.size(),
+			"most": options.most, "locked": 0 if options.password.is_empty() else 1})
+	elif role == Role.GUEST and connected and roster.has(host_member):
+		transport.tend_lobby(roster[host_member].address, {})
+
+
 # ------------------------------------------------------------------ another host, unplanned
 
 ## A guest's connection to the host broke. Everybody else notices too, within a few seconds.
 func _on_lost() -> void:
 	if role != Role.GUEST or _busy:
 		return
+	if not _refused.is_empty():
+		_put_out(_refused)
+		return
 	if world == null or not world.is_ready:
-		_give_up("The connection to the host was lost.")
+		_put_out("The connection to the host was lost.")
 		return
 	_busy = true
 	connected = false
 	notice.emit("The host is gone. Looking for a new one…")
 	changed.emit()
 	var gone := host_member
-	var old_address := _host_address
-	var old_port := _host_port
 	# Perhaps only this connection broke.
-	if await _reach(old_address, old_port, ATTEMPT):
-		_hello.rpc_id(1, _introduction(member))
-		var answer_by := Time.get_ticks_msec() + 5000
-		while not connected and _refused.is_empty() and _is_connected() and Time.get_ticks_msec() < answer_by:
-			await get_tree().process_frame
-		if connected:
-			_busy = false
-			changed.emit()
-			return
-		_refused = ""
+	if await _reach(roster[gone].address, transport.attempt_time()) and await _come_back():
+		_busy = false
+		changed.emit()
+		return
+	_refused = ""
+	if role != Role.GUEST:   # left meanwhile
+		_busy = false
+		return
 	var order := roster.keys().filter(func(who: int) -> bool: return who != gone and roster[who].playing)
 	order.sort()
 	roster.erase(gone)
@@ -666,6 +790,9 @@ func _on_lost() -> void:
 			_take_over()
 			return
 		if await _find(who, FOLLOW_FOR):
+			_busy = false
+			return
+		if role != Role.GUEST:
 			_busy = false
 			return
 		roster.erase(who)
@@ -681,6 +808,7 @@ func _play_alone() -> void:
 		notice.emit("Nobody could be reached. You are playing on in your own copy of this world.")
 
 
-func _give_up(reason: String) -> void:
+func _put_out(reason: String) -> void:
+	_refused = ""
 	_stop()
-	lost_before_start.emit(reason)
+	put_out.emit(reason)

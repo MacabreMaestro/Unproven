@@ -8,17 +8,17 @@ signal save_requested
 ## The player chose to leave. If `save` is on and saving fails, the world stays open.
 signal leave_requested(destination: Destination, save: bool)
 
-enum Destination { LOAD_PAGE, MAIN_MENU, DESKTOP }
+enum Destination { LOAD_PAGE, MAIN_MENU, DESKTOP, NEXT }   # NEXT: see Game.next
 
 const SettingsScene := preload("res://scenes/menus/settings_menu.tscn")
+const MultiplayerScene := preload("res://scenes/menus/multiplayer_page.tscn")
 
 var _root: Control
 var _dialog: UiDialog
-var _settings_page: UiPage
+var _page: UiPage            # Settings or Multiplayer, over the buttons
 var _title: Label
 var _save: UiButton
-var _buttons: PanelContainer
-var _players: PlayersPanel
+var _shared: SharedWorld
 
 
 func _ready() -> void:
@@ -45,12 +45,7 @@ func _build() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(center)
-	_players = PlayersPanel.new()
-	_players.visible = false
-	_players.back.connect(_show_players.bind(false))
-	center.add_child(_players)
 	var panel := PanelContainer.new()
-	_buttons = panel
 	panel.theme_type_variation = &"TitleBlock"
 	center.add_child(panel)
 	var column := VBoxContainer.new()
@@ -65,7 +60,7 @@ func _build() -> void:
 	_add_button(column, "Resume", Game.toggle_pause)
 	_save = _add_button(column, "Save World", func() -> void: save_requested.emit())
 	_add_button(column, "Load World", ask_to_leave.bind(Destination.LOAD_PAGE))
-	_add_button(column, "Multiplayer", _show_players.bind(true))
+	_add_button(column, "Multiplayer", open_multiplayer)
 	_add_button(column, "Settings", open_settings)
 	_add_button(column, "Quit to Main Menu", ask_to_leave.bind(Destination.MAIN_MENU))
 	_add_button(column, "Quit to Desktop", ask_to_leave.bind(Destination.DESKTOP))
@@ -77,15 +72,22 @@ func _build() -> void:
 
 ## Yes saves and leaves, No leaves without saving, Esc stays.
 func ask_to_leave(destination: Destination) -> UiDialog:
-	var where: String = ["open the Load World page", "quit to the main menu", "quit to the desktop"][destination]
+	var where: String = ["open the Load World page", "quit to the main menu", "quit to the desktop",
+		"join another session" if Game.next.has("lobby") else "host another world"][destination]
+	var over: Control = _page if _page else _root
+	var next := Game.next   # only counts if they do leave
+	Game.next = {}
+	var go := func(save: bool) -> void:
+		Game.next = next
+		leave_requested.emit(destination, save)
 	if not Net.is_authority():
-		_dialog = UiDialog.ask(_root, "Leave This World?", "You are about to %s. The host keeps the world; you can join again and carry on where you were." % where,
-			{"Leave": func() -> void: leave_requested.emit(destination, false)})
+		_dialog = UiDialog.ask(over, "Leave This World?", "You are about to %s. The host keeps the world; you can join again and carry on where you were." % where,
+			{"Leave": go.bind(false)})
 		return _dialog
-	_dialog = UiDialog.ask(_root, "Save Before Leaving?",
+	_dialog = UiDialog.ask(over, "Save Before Leaving?",
 		"You are about to %s. Any progress since the last save will be lost unless you save now.%s" % [where, " The other players go on in their own copy." if Net.is_online() else ""], {
-		"Save and Leave": func() -> void: leave_requested.emit(destination, true),
-		"Leave without Saving": func() -> void: leave_requested.emit(destination, false),
+		"Save and Leave": go.bind(true),
+		"Leave without Saving": go.bind(false),
 	})
 	return _dialog
 
@@ -101,13 +103,7 @@ func _add_button(parent: Control, text: String, action: Callable) -> UiButton:
 
 ## The world the "Multiplayer" page is about.
 func set_shared(shared: SharedWorld) -> void:
-	_players.shared = shared
-
-
-func _show_players(on: bool) -> void:
-	_players.visible = on
-	_buttons.visible = not on
-	UI.clear_focus()
+	_shared = shared
 
 
 ## A shared world goes on behind the menu, and only its host saves it.
@@ -123,14 +119,12 @@ func is_open() -> bool:
 
 func _set_open(open: bool) -> void:
 	visible = open
-	if not open:
-		_show_players(false)
-	if not open and _settings_page:
-		_settings_page.queue_free()
-		_settings_page = null
+	if not open and _page:
+		_page.queue_free()
+		_page = null
 	if not open and is_instance_valid(_dialog):
 		_dialog.close()
-	_root.visible = open and _settings_page == null
+	_root.visible = open and _page == null
 	if open:
 		UI.push_focus_scope(_root)
 	else:
@@ -140,21 +134,34 @@ func _set_open(open: bool) -> void:
 
 ## Opens Settings on top of the paused game. Returns the page (closes itself via go_back()).
 func open_settings() -> UiPage:
-	_settings_page = SettingsScene.instantiate() as UiPage
-	_settings_page.overlay = true
-	var page := _settings_page
+	return _open_page(SettingsScene.instantiate())
+
+
+func open_multiplayer() -> UiPage:
+	var page := MultiplayerScene.instantiate() as MultiplayerPage
+	page.shared = _shared
+	page.leave_first = ask_to_leave
+	return _open_page(page)
+
+
+func _open_page(page: UiPage) -> UiPage:
+	close_page()
+	_page = page
+	page.overlay = true
 	page.closed.connect(func() -> void:
-		_settings_page = null
+		if _page == page:
+			_page = null
 		_root.visible = visible)
 	_root.visible = false
-	add_child(_settings_page)
-	return _settings_page
+	add_child(page)
+	return page
 
 
-func close_settings() -> void:
-	if _settings_page:
-		_settings_page.closed.emit()
-		_settings_page.queue_free()
+func close_page() -> void:
+	if _page:
+		_page.queue_free()
+		_page = null
+		_root.visible = visible
 
 
 func is_showing_buttons() -> bool:
