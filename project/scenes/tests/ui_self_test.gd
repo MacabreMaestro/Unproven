@@ -150,6 +150,7 @@ func _run() -> void:
 	var slot: String = await _test_new_world_page()
 	await _test_map_editor()
 	await _test_load_page(slot)
+	_test_tidying()
 	await _test_vehicles()
 	await _test_multiplayer_page()
 	_clear_test_saves()
@@ -669,6 +670,33 @@ func _test_map_editor() -> void:
 	page.set_size_km(800.0)
 	page._update_map()
 	_check(draft.map.is_painted() and is_equal_approx(draft.map.get_size_km(), 800.0), "New World: painted map didn't take the new size")
+
+
+## Only what nobody can ever need is cleared up.
+func _test_tidying() -> void:
+	var config := {"name": "Tidy"}
+	var guest := WorldShare.create("Server", "someone", "Someone")
+	for key: String in WorldShare.LOCAL:
+		guest[key] = false
+	var kept := {"own world": {}, "persistent server": {"persistent": true}, "present world": {"ball": true}, "unsure copy": {"unsure": true}, "admin's copy": {"admin": true}}
+	for what: String in kept:
+		var slot := SaveSystem.create_slot(what)
+		SaveSystem.save_world(slot, config, {}, guest.merged(kept[what], true) if not kept[what].is_empty() else {})
+		SaveSystem.drop_spare(slot)
+		_check(not SaveSystem.read_meta(slot).is_empty(), "Tidying: deleted the %s" % what)
+		SaveSystem.delete_slot(slot)
+	var turned := SaveSystem.create_slot("Turned")
+	SaveSystem.save_world(turned, config, {}, guest)
+	SaveSystem.write_turn(turned, config, {}, guest)
+	SaveSystem.drop_spare(turned)
+	_check(not SaveSystem.read_meta(turned).is_empty(), "Tidying: deleted a copy that holds an earlier turn")
+	SaveSystem.delete_slot(turned)
+	var spare := SaveSystem.create_slot("Spare")
+	SaveSystem.save_world(spare, config, {}, guest)
+	SaveSystem.tidy()
+	_check(not SaveSystem.read_meta(spare).is_empty(), "Tidying: deleted a copy that was just in use")
+	SaveSystem.drop_spare(spare)
+	_check(not DirAccess.dir_exists_absolute(SaveSystem.slot_dir(spare)), "Tidying: a spare copy stayed")
 
 
 func _test_load_page(slot: String) -> void:

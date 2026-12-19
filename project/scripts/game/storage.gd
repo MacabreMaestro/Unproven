@@ -34,6 +34,24 @@ static func swap_in(path: String) -> Error:
 	return DirAccess.rename_absolute(path + ".tmp", path)
 
 
+## Clears up after a crash: half-written files (*.tmp) under `root` that nobody has touched for an
+## hour are deleted, or put in place if they are complete and the file they were to replace is gone.
+static func tidy(root: String) -> void:
+	if not DirAccess.dir_exists_absolute(root):
+		return
+	for folder in DirAccess.get_directories_at(root):
+		tidy(root.path_join(folder))
+	for file in DirAccess.get_files_at(root):
+		var path := root.path_join(file)
+		if file.get_extension() != "tmp" or now() - FileAccess.get_modified_time(path) < 3600.0:
+			continue
+		var target := path.get_basename()
+		if target.get_extension() == "json" and not FileAccess.file_exists(target) and not read_json(path).is_empty():
+			DirAccess.rename_absolute(path, target)
+		else:
+			DirAccess.remove_absolute(path)
+
+
 ## Makes a new folder in `root` named after `title` and returns its name, or "" on failure.
 static func create_folder(root: String, title: String, fallback: String) -> String:
 	var base := _folder_name(title, fallback)

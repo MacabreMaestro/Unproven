@@ -111,6 +111,32 @@ static func delete_slot(slot: String) -> Error:
 	return Storage.delete_folder(slot_dir(slot)) if not slot.is_empty() else ERR_DOES_NOT_EXIST
 
 
+## Whether a save is only a guest's copy that nobody will ever need: of a server that ends with its
+## host, which sends everything again to whoever joins. Copies of persistent servers stay (the world
+## may go on from here), and so does anything that holds an earlier state or autosaves.
+static func is_spare(meta: Dictionary) -> bool:
+	var share := share_of(meta)
+	return is_playable(meta) and not share.is_empty() and not (share.ball or share.unsure or share.admin or share.persistent) \
+			and list_turns(meta.slot).is_empty() and list_autosaves(meta.slot).is_empty()
+
+
+## Deletes the save if it is_spare().
+static func drop_spare(slot: String) -> void:
+	var meta := read_meta(slot) if not slot.is_empty() else {}
+	meta["slot"] = slot
+	if is_spare(meta) and DedicatedServer.running_slot() != slot:
+		Storage.delete_folder(slot_dir(slot), true)
+
+
+## When the game starts: what crashes and lost connections have left. A copy played within the last
+## day may be in use by another window of the game.
+static func tidy() -> void:
+	Storage.tidy(root)
+	for meta in list_slots():
+		if Storage.now() - float(meta.get("last_played", 0.0)) > 86400.0:
+			drop_spare(meta.slot)
+
+
 ## Fails if the name is empty or another world has it.
 static func rename_slot(slot: String, new_name: String) -> Error:
 	var title := Storage.clean_name(new_name)

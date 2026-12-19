@@ -176,13 +176,15 @@ func _burst(at: Vector3) -> void:
 	var upright := physics_world.get_upright(at)
 	var light := OmniLight3D.new()
 	light.light_color = Color(0.92, 0.95, 1.0)
-	light.light_energy = 40.0
-	light.omni_range = 140.0
+	# Only around the place it hits: brighter or wider, it turned players and the ground around them
+	# white for a moment, often with the bolt itself out of view.
+	light.light_energy = 14.0
+	light.omni_range = 55.0
 	light.shadow_enabled = false
 	add_child(light)
 	light.global_position = at + upright.y * 4.0
 	var tween := create_tween()
-	tween.tween_property(light, "light_energy", 0.0, 0.5).set_delay(GROW_SECONDS + 0.05)
+	tween.tween_property(light, "light_energy", 0.0, 0.3).set_delay(GROW_SECONDS + 0.05)
 	tween.tween_callback(light.queue_free)
 
 	var holder := Node3D.new()

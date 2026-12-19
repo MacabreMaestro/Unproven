@@ -18,7 +18,7 @@ signal settings_changed
 ## This player's patches are others than before: the other players have to be told.
 signal patches_changed
 ## A storm over the player has ended.
-signal storm_passed(count: int)
+signal storm_passed
 ## A strike to draw (Lightning): see strike() for what it holds.
 signal struck(strike: Dictionary)
 ## The same, only for those this machine made: the other players have to be told.
@@ -79,7 +79,6 @@ var clock := 0.0
 var time_of_day := 0.5
 ## What this player has set by hand: key -> 0..1. What isn't in it takes its own course.
 var choices := {}
-var storms_weathered := 0
 ## Off when the machine of a player nearby makes the lightning (SharedWorld).
 var makes_lightning := true
 ## Around the player: what counts for the game.
@@ -251,12 +250,11 @@ func sets_wind() -> bool:
 
 func serialize() -> Dictionary:
 	_forget_old_strikes()
-	return {"choices": choices.duplicate(), "weathered": storms_weathered, "strikes": strikes.duplicate(true)}
+	return {"choices": choices.duplicate(), "strikes": strikes.duplicate(true)}
 
 
 ## `mine`: the choices are this player's (a save of their own world), not the host's.
 func deserialize(data: Dictionary, mine := true) -> void:
-	storms_weathered = int(data.get("weathered", 0))
 	strikes.clear()
 	var saved_strikes: Variant = data.get("strikes")
 	if saved_strikes is Array:
@@ -359,8 +357,7 @@ func _physics_process(delta: float) -> void:
 		_stormy += delta
 	elif here.rain < 0.08:
 		if _stormy > 20.0:
-			storms_weathered += 1
-			storm_passed.emit(storms_weathered)
+			storm_passed.emit()
 		_stormy = 0.0
 	if makes_lightning and here.tower > 0.45 and here.rain > 0.3:
 		_strike_in -= delta * here.rain * here.tower
@@ -387,8 +384,9 @@ func strike() -> void:
 
 ## Takes a strike, ours or another player's, and has it drawn.
 func add_strike(record: Dictionary) -> void:
-	if physics_world.from_world(record.x, record.y, record.z).distance_to(player.feet_position()) < 3000.0:
-		lighting.flash(1.3)
+	var away := physics_world.from_world(record.x, record.y, record.z).distance_to(player.feet_position())
+	if away < 3000.0:
+		lighting.flash(lerpf(0.9, 0.4, away / 3000.0))
 	strikes.append(record)
 	_forget_old_strikes()
 	struck.emit(record)

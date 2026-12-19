@@ -99,6 +99,15 @@ static func _launch(engine: Array, user: String) -> int:
 	return OS.create_process(OS.get_executable_path(), args)
 
 
+## When the game starts: files of a server that is gone. One holds a password if it never started.
+static func tidy() -> void:
+	if is_one() or is_setup() or not status().is_empty() or not DirAccess.dir_exists_absolute(FOLDER):
+		return
+	for file in ["config.json", "stop", "config.json.tmp", "status.json.tmp"]:
+		if FileAccess.file_exists(_file(file)):
+			DirAccess.remove_absolute(_file(file))
+
+
 ## The server: what it is to do, once. The password doesn't stay on the disk.
 static func take_config() -> Dictionary:
 	var config := Storage.read_json(_file("config.json"))

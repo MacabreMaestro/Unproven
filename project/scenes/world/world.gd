@@ -121,7 +121,7 @@ func _ready() -> void:
 	Game.wanted_elsewhere.connect(_on_wanted_elsewhere)
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
-	weather.storm_passed.connect(func(_count: int) -> void: autosave("After a storm"))
+	weather.storm_passed.connect(func() -> void: autosave("After a storm"))
 	workbenches.opened.connect(func() -> void: vehicle_editor.open(player, hud))
 	if not shared.is_ready:
 		Net.enter()   # now the state of the world comes
@@ -158,6 +158,8 @@ func _back_to_menu(why: String) -> void:
 	_failed = true
 	while Game.is_transitioning():
 		await get_tree().process_frame
+	if not Net.is_online():
+		SaveSystem.drop_spare(slot)
 	Game.goto_main_menu(why)
 
 
@@ -345,6 +347,7 @@ func _facts() -> Array:
 	var place := physics_world.to_world(player.feet_position())
 	var up := world_map.direction_at(Vector2(place[0], place[2]) / 1000.0)
 	var latitude := rad_to_deg(asin(clampf(up.y, -1.0, 1.0)))
+	var longitude := rad_to_deg(atan2(-up.z, up.x))
 	var per_month := int(config.days_per_month)
 	var year := SunPath.year_fraction(day, time_of_day, WorldConfig.days_per_year(config))
 	return [
@@ -355,10 +358,10 @@ func _facts() -> Array:
 		["Time", "%02d:%02d" % [int(time_of_day * 24.0), int(fmod(time_of_day * 1440.0, 60.0))]],
 		["Season here", SunPath.season(up, year)],
 		["Moon", SunPath.phase_name(SunPath.moon_phase(day, time_of_day, per_month))],
-		["Latitude", "%d° %s" % [roundi(absf(latitude)), "north" if latitude >= 0.0 else "south"]],
+		["Latitude", "%.3f° %s" % [absf(latitude), "north" if latitude >= 0.0 else "south"]],
+		["Longitude", "%.3f° %s" % [absf(longitude), "east" if longitude >= 0.0 else "west"]],
 		["Altitude", "%d m" % roundi(place[1])],
 		["Time played", "%d h %02d min" % [int(play_time) / 3600, int(play_time) / 60 % 60]],
-		["Storms weathered", str(weather.storms_weathered)],
 	]
 
 
@@ -397,6 +400,7 @@ func leave(destination: PauseMenu.Destination, save: bool) -> void:
 	if Net.is_online():
 		hud.show_toast("Leaving…")
 		await Net.leave()
+		SaveSystem.drop_spare(slot)
 	match destination:
 		PauseMenu.Destination.LOAD_PAGE: Game.open_load_game()
 		PauseMenu.Destination.MAIN_MENU: Game.goto_main_menu()
@@ -706,6 +710,11 @@ func _run_smoke_test() -> void:
 	await _physics_frames(2)
 	if player.active or not game_settings.is_open() or weather.choices.is_empty():
 		failures.append("the game settings panel didn't open")
+	var chosen := weather.choices.duplicate()
+	game_settings.reset_environment()
+	if not weather.choices.is_empty() or time_held:
+		failures.append("resetting the environment left something set by hand")
+	weather.choose(chosen, true)
 	game_settings.close()
 	if not player.active:
 		failures.append("closing the game settings didn't give the controls back")

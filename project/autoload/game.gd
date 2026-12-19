@@ -70,6 +70,11 @@ func _ready() -> void:
 			get_tree().paused = not Net.has_company())
 	SteamService.join_asked.connect(_on_join_asked)
 	_handle_screenshot_arg()
+	if not "--default-settings" in OS.get_cmdline_user_args() and not DedicatedServer.is_one():   # not in tests
+		SaveSystem.tidy()
+		Storage.tidy(VehicleLibrary.root)
+		Storage.tidy(MapLibrary.root)
+		DedicatedServer.tidy()
 
 
 func _on_setting_changed(section: String, key: String, value: Variant) -> void:

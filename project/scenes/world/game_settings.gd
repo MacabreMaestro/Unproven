@@ -17,7 +17,7 @@ signal multiplayer_requested
 
 @export var weather: Weather
 var player: Player
-## Returns the lines of the general tab as [title, text] pairs. Set by the world.
+## Returns the lines of the about tab as [title, text] pairs. Set by the world.
 var world_facts := Callable()
 ## Time of day 0..1 (0 = midnight): read and set it. Set by the world.
 var get_time := Callable()
@@ -181,6 +181,7 @@ func _build() -> void:
 	column.add_child(tabs)
 	_build_weather(_add_tab(tabs, "Environment"))
 	_build_general(_add_tab(tabs, "General"))
+	_build_about(_add_tab(tabs, "About"))
 	var multiplayer_button := UiButton.new()
 	multiplayer_button.text = "Multiplayer"
 	multiplayer_button.tooltip_text = "Host this world or another one, or join a friend."
@@ -204,6 +205,11 @@ func _add_tab(tabs: TabContainer, title: String) -> VBoxContainer:
 
 
 func _build_weather(page: VBoxContainer) -> void:
+	var reset := UiButton.new()
+	reset.text = "Reset all to defaults"
+	reset.tooltip_text = "Everything here follows the world again, and the sun moves on."
+	reset.activated.connect(reset_environment)
+	page.add_child(reset)
 	_now = Label.new()
 	_now.theme_type_variation = &"Body"
 	page.add_child(_now)
@@ -274,7 +280,27 @@ func _apply_time() -> void:
 		set_time.call(fposmod(_time.value / 24.0, 1.0))
 
 
+## The weather follows the world again, and the time runs on (if it is this player's to change).
+func reset_environment() -> void:
+	var changes := {}
+	for key: String in SLIDERS:
+		changes[key] = null
+	weather.choose(changes)
+	if Net.is_authority() and hold_time.is_valid():
+		hold_time.call(false)
+	_refresh()
+
+
+## The rules of the world will be here: damage, electricity and the like, as they come.
 func _build_general(page: VBoxContainer) -> void:
+	var note := Label.new()
+	note.theme_type_variation = &"Caption"
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.text = "Nothing to set here yet."
+	page.add_child(note)
+
+
+func _build_about(page: VBoxContainer) -> void:
 	_facts = GridContainer.new()
 	_facts.columns = 2
 	_facts.add_theme_constant_override(&"h_separation", 28)
