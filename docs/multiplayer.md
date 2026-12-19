@@ -11,6 +11,7 @@ Up to 32 players in one world, over Steam. One hosts it; friends join from their
 | `scripts/net/world_share.gd` (`WorldShare`) | one world on many computers: who has "the ball", the turns so far, which copy may be opened |
 | `scenes/world/shared_world.gd` (`SharedWorld`) | what is said about the world, and checking what is received |
 | `scenes/world/other_player.gd` (`OtherPlayer`) | another player as they are shown here |
+| `scripts/net/dedicated_server.gd` (`DedicatedServer`), `scenes/server/` | a public server on this computer, and the window that sets it up |
 | `scenes/menus/multiplayer_page.gd` (`MultiplayerPage`) | the page |
 | `scripts/net/local_transport.gd` (`LocalTransport`) | stands in for Steam in the automatic test |
 
@@ -69,6 +70,15 @@ A shared world has an id of its own (names may be the same), a number of the pre
 * A host who loses the last guest without a goodbye goes on, but the copy is marked: opening it later asks first.
 * A host who finds the session running elsewhere with a higher turn gives up its ball.
 
+## Public servers
+`unproven.exe -- --server-setup` (or Multiplayer → Public Servers → *Set Up a Server*) opens a window in which a world, a name, who can join, the number of players and a password are chosen. It starts the server: the same game without a window (`ServerRunner`), which hosts a saved world, and which can be closed only there or by its admin. The programs talk through files in `user://server` (`DedicatedServer`).
+
+* **The list** is made of Steam's public lobbies. The ping shown is Steam's estimate.
+* **It needs Steam**, running and signed in on that computer, and plays under that account. Whoever sits there can play as well: their game connects to the server directly (port 27115, reachable from that computer only), as Steam can't connect an account with itself. They are the admin.
+* **The world stays there** unless "may move" is on. Then it goes to players' computers like any shared world, and comes back when the server is the fittest or the last one left. Whoever hosts decides what happens in the world, so this is for people who trust each other.
+* **The server is a member of the session** without a character (`roster[...].server`); players beside it on the same computer are marked `local`, and the world never goes to them.
+* Steam also has real game servers, which need no signed-in account and can run on rented Linux machines. They need a game id of our own and the server edition of GodotSteam.
+
 ## Rules
 * Send **places** (`to_world()`, `get_body_place()`), never scene positions: every machine has its own origin. A place may come from another copy of the map; `frame_at()` and `set_body_place()` take the nearest.
 * Game rules must not read the camera, view settings or photo mode.
@@ -77,7 +87,8 @@ A shared world has an id of its own (names may be the same), a number of the pre
 * All players need the same version of the game.
 
 ## Not there (yet)
-* Chat, a choice of looks, a list of public sessions.
+* Chat, a choice of looks.
+* Bans that outlast a session.
 * Players bumping into each other; vehicles in the world.
 
 ## Tests

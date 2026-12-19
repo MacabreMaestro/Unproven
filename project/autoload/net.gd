@@ -47,7 +47,8 @@ const SETTLED := 300.0           # seconds a world stays at least where it has g
 const TEND_EVERY := 1.0
 const MAP_PART := 48000          # bytes; a map drawn by hand is sent in parts ...
 const PARTS_AHEAD := 8           # ... this many before the first has arrived, so play isn't held up
-const DEFAULT_OPTIONS := {"friends": true, "most": MOST_PLAYERS, "password": ""}
+const WRONG_PASSWORD := "The password is wrong."
+const DEFAULT_OPTIONS := {"friends": true, "public": false, "dedicated": false, "most": MOST_PLAYERS, "password": ""}
 
 var role := Role.ALONE
 ## How everybody is doing: member -> {ping (ms to the host), fps, work (ms the processor needs for a frame)}.
@@ -55,11 +56,14 @@ var stats := {}
 ## Turns of the world that could be recovered (tokens), as somebody here has them.
 var recoverable: Array = []
 var member := 0                  # this player's number, 0 while alone
-## Everyone: member -> {name, address, playing (bool: in the world, not loading)}.
+## Everyone: member -> {name, address, playing (bool: in the world, not loading), server (bool: a
+## DedicatedServer, not a person), local (bool: plays beside the server on the same computer, under
+## the same account, so the world can't go there)}.
 var roster := {}
 ## The member who hosts.
 var host_member := 0
-## How the session was opened: {friends (bool: they can join without an invitation), most, password
+## How the session was opened: {friends (bool: they can join without an invitation), public (bool: so
+## can everyone), dedicated (bool: by a DedicatedServer), most, password
 ## (a hash, "" = none)}. Everybody has it, as anyone may become the host.
 var options := DEFAULT_OPTIONS.duplicate()   # its name and admins belong to the world: WorldShare
 ## For the world scene when it opens a shared world: {config, map (UnpWorldMap)}.
@@ -68,6 +72,8 @@ var welcome := {}
 var world: Node = null
 ## False while a guest is between two hosts.
 var connected := true
+## This player has joined the server that runs on this same computer, which keeps the world.
+var beside_server := false
 ## How players reach each other. The self test puts a LocalTransport here.
 var transport: Object = SteamService
 
@@ -91,6 +97,7 @@ var _hosting_since := 0          # ticks
 var _fitter := [0, 0]            # host: member who runs it better, ticks since when
 var _holds := {}                 # host: member -> tokens of the turns they keep
 var _fetched := {}               # host: token -> state, sent by someone who keeps it
+var _told_friends := ""
 var _unconfirmed: Array = []      # new host after a mishap: addresses of the others, until one has come along
 var _closed := false             # guest: the close() it asked for has been done
 
@@ -147,11 +154,34 @@ static func color_of(who: int) -> Color:
 	return Color.from_hsv(fposmod(who * 0.381966, 1.0), 0.55, 0.85)
 
 
+func is_server(who: int) -> bool:
+	return roster.has(who) and roster[who].get("server", false)
+
+
+func is_local(who: int) -> bool:
+	return roster.has(who) and roster[who].get("local", false)
+
+
+## Everyone who is a person, also those still loading.
+func players() -> Array[int]:
+	var out: Array[int] = []
+	for who: int in roster:
+		if not is_server(who):
+			out.append(who)
+	out.sort()
+	return out
+
+
+## Whether the world may go to another computer. A dedicated server keeps it unless told otherwise.
+func can_move() -> bool:
+	return world != null and (not options.dedicated or bool(world.share.get("moves", false)))
+
+
 ## The other players who are in the world.
 func others() -> Array[int]:
 	var out: Array[int] = []
 	for who: int in roster:
-		if who != member and roster[who].playing:
+		if who != member and roster[who].playing and not is_server(who):
 			out.append(who)
 	out.sort()
 	return out
@@ -181,8 +211,9 @@ func host(how := {}) -> String:
 	_busy = true
 	var chosen := DEFAULT_OPTIONS.duplicate()
 	chosen.merge(how, true)
-	options = {"friends": bool(chosen.friends), "most": clampi(int(chosen.most), 2, MOST_PLAYERS), "password": _hash_of(str(chosen.password))}
-	var problem: String = await transport.create_lobby(options.friends, options.most)
+	options = {"friends": bool(chosen.friends), "public": bool(chosen.public), "dedicated": bool(chosen.dedicated),
+		"most": clampi(int(chosen.most), 2, MOST_PLAYERS), "password": _hash_of(str(chosen.password))}
+	var problem: String = await transport.create_lobby({"friends": options.friends, "public": options.public, "most": options.most + int(options.dedicated)})
 	_busy = false
 	if not problem.is_empty():
 		return problem
@@ -199,7 +230,7 @@ func host(how := {}) -> String:
 	_used = 1
 	_members.clear()
 	_removed.clear()
-	roster = {1: {"name": own_name(), "address": transport.own_address(), "playing": true}}
+	roster = {1: {"name": own_name() if not options.dedicated else world.share.name, "address": transport.own_address(), "playing": true, "server": options.dedicated, "local": false}}
 	connected = true
 	_settle()
 	_tend()
@@ -225,16 +256,17 @@ func own_name() -> String:
 
 
 ## Goes into a lobby, connects to its host and fetches their world. Ends with join_ended; then
-## open the world scene.
-func join(lobby: int, password := "") -> void:
+## open the world scene. `beside`: not a lobby but the server on this computer (DedicatedServer).
+func join(lobby: int, password := "", beside := false) -> void:
 	if _busy or role != Role.ALONE:
 		return
 	_busy = true
+	beside_server = beside
 	_refused = ""
 	welcome = {}
 	_parcel = {}
 	join_progress.emit("Asking Steam…", 0.0)
-	var found: Dictionary = await transport.join_lobby(lobby)
+	var found: Dictionary = await transport.join_lobby(lobby) if not beside else {"host": transport.own_address()}
 	var problem := str(found.get("problem", ""))
 	if problem.is_empty() and _refused.is_empty():
 		join_progress.emit("Connecting to the host…", 0.0)
@@ -279,15 +311,15 @@ func is_joining() -> bool:
 ## when the player who opened it leaves.
 func leave() -> void:
 	if role != Role.ALONE and connected and world:
-		var mine: bool = world.share.get("owner") == own_key()
+		var mine: bool = world.share.get("owner") == own_key() and not beside_server
 		if mine and not world.share.persistent:
 			await close()
 		elif role == Role.HOST:
 			for who in _by_fitness():
-				if await _give_to(who, false):
+				if can_move() and await _give_to(who, false):
 					transport.tend_lobby(roster[who].address, {})
 					break
-			if role == Role.HOST and world and world.share.ball and not others().is_empty():
+			if role == Role.HOST and world and world.share.ball and not others().is_empty() and can_move():
 				world.set_unsure(true)   # they may go on all the same
 		elif _is_connected():
 			_bye.rpc_id(1)
@@ -364,10 +396,12 @@ func _stop() -> void:
 	_holds.clear()
 	_fetched.clear()
 	_unconfirmed = []
+	_told_friends = ""
 	stats = {}
 	recoverable = []
 	_expected_until = 0
 	connected = true
+	beside_server = false
 	changed.emit()
 
 
@@ -432,9 +466,9 @@ func _hello(info: Dictionary) -> void:
 		return
 	if not back:
 		if str(info.get("password", "")) != options.password:
-			_turn_away(peer, "The password is wrong.")
+			_turn_away(peer, WRONG_PASSWORD)
 			return
-		if roster.size() >= options.most or _used >= MOST_MEMBERS:
+		if players().size() >= options.most or _used >= MOST_MEMBERS:
 			_turn_away(peer, "The game is full.")
 			return
 		_used += 1
@@ -443,7 +477,8 @@ func _hello(info: Dictionary) -> void:
 	var title := clean_name(transport.name_of(address))
 	if title.is_empty():
 		title = clean_name(str(info.get("name", "")))
-	roster[who] = {"name": title if not title.is_empty() else "Player %d" % who, "address": address, "playing": false}
+	roster[who] = {"name": title if not title.is_empty() else "Player %d" % who, "address": address, "playing": false,
+		"server": back and is_server(who), "local": address == transport.own_address()}
 	_unconfirmed = []
 	var answer := {"member": who, "host": member, "options": options, "share": WorldShare.for_others(world.share)}
 	if not back:
@@ -496,7 +531,7 @@ func _do(what: String, about: String, by: int) -> void:
 		"remove":
 			var who := int(about)
 			var peer: Variant = _members.find_key(who)
-			if who == by or not roster.has(who):
+			if who == by or not roster.has(who) or is_server(who) or (who == member and is_local(by)):
 				return
 			if who == member:   # the host itself: the world has to go first
 				if await _give_to(by, false):
@@ -509,7 +544,7 @@ func _do(what: String, about: String, by: int) -> void:
 				notice.emit("%s can't take over right now." % member_name(int(about)))
 		"close":
 			if by != member:
-				await _close_for(by)
+				await _close_for(member if is_local(by) else by)   # beside a server: the world stays with that
 				_put_out("%s closed the server." % member_name(by))
 		"recover":
 			await _recover(about, by)
@@ -638,7 +673,7 @@ func _on_peer_left(peer: int) -> void:
 	_gather_recoverable()
 	if world:
 		world.player_left(who)
-		if was.get("playing", false) and not was.has("said_bye") and others().is_empty() and not _removed.has(was.address):
+		if was.get("playing", false) and not was.has("said_bye") and others().is_empty() and not _removed.has(was.address) and can_move() and not was.get("local", false):
 			world.set_unsure(true)   # it may be this machine that is cut off
 	_greeted.erase(who)
 	_tell_roster()
@@ -661,7 +696,8 @@ func _welcome(answer: Dictionary) -> void:
 	member = answer.member
 	host_member = answer.host
 	var how: Dictionary = answer.options
-	options = {"friends": bool(how.get("friends", false)), "most": clampi(int(how.get("most", 2)), 2, MOST_PLAYERS), "password": str(how.get("password", ""))}
+	options = {"friends": how.get("friends") == true, "public": how.get("public") == true, "dedicated": how.get("dedicated") == true,
+		"most": clampi(int(how.get("most", 2)), 2, MOST_PLAYERS), "password": str(how.get("password", ""))}
 	if world:   # back with a new host: the world is here already
 		world.take_share(answer.get("share"))
 		enter()
@@ -768,6 +804,7 @@ func _greet(silently := false) -> void:
 	for who in others():
 		if not _greeted.has(who):
 			_greeted[who] = true
+			transport.played_with(roster[who].address)
 			if not silently:
 				notice.emit("%s joined" % roster[who].name)
 
@@ -893,7 +930,7 @@ func _down_fast(packet: PackedByteArray) -> void:
 ## False if they can't: then nothing has changed.
 func _give_to(to: int, stay: bool) -> bool:
 	var peer: Variant = _members.find_key(to)
-	if role != Role.HOST or _busy or peer == null or not roster[to].playing:
+	if role != Role.HOST or _busy or peer == null or not roster[to].playing or is_local(to):
 		return false
 	_busy = true
 	_prepared = 0
@@ -973,11 +1010,13 @@ func _follow(to: int) -> void:
 
 ## The host is gone: the first in the order who is still there becomes the new one.
 func _find_any(gone: int) -> void:
-	var order := roster.keys().filter(func(who: int) -> bool: return who != gone and roster[who].playing)
+	var order := roster.keys().filter(func(who: int) -> bool: return who != gone and roster[who].playing and not is_local(who))
 	order.sort()
 	var those := roster.keys().filter(func(who: int) -> bool: return who != member).map(func(who: int) -> int: return roster[who].address)
 	roster.erase(gone)
 	world.player_left(gone)
+	if is_local(member):
+		order.clear()
 	for who: int in order:
 		if who == member:
 			_take_over(those)
@@ -1089,10 +1128,15 @@ func _tend() -> void:
 			world.drop_ball()
 			_put_out("While you were cut off, the others went on with another host. Join them again.")
 			return
-		transport.tend_lobby(transport.own_address(), {"name": world.share.name, "world": world.title(), "version": version(), "players": roster.size(),
-			"most": options.most, "locked": 0 if options.password.is_empty() else 1, "share": world.share.id, "turn": world.share.turn})
+		transport.tend_lobby(transport.own_address(), {"name": world.share.name, "world": world.title(), "version": version(), "players": players().size(),
+			"most": options.most, "locked": 0 if options.password.is_empty() else 1, "share": world.share.id, "turn": world.share.turn, "public": int(options.public)})
 	elif role == Role.GUEST and connected and roster.has(host_member):
 		transport.tend_lobby(roster[host_member].address, {})
+	if world and connected:
+		var about := "On %s (%d of %d players)" % [world.share.get("name", ""), players().size(), options.most]
+		if about != _told_friends:
+			_told_friends = about
+			transport.tell_friends(about, (options.friends or options.public) and players().size() < options.most, players().size())
 
 
 # ------------------------------------------------------------------ another host, unplanned
@@ -1129,13 +1173,17 @@ func _on_lost() -> void:
 			_put_out("Your connection broke for too long. Join again.")
 			return
 		if Time.get_ticks_msec() > give_up:
-			if transport.is_online():
+			if transport.is_online() and can_move():
 				break
+			if not can_move():
+				_busy = false
+				_put_out("The server is gone. Join again once it is back.")
+				return
 			_busy = false
 			_put_out("Your connection to Steam is gone. The world goes on with the others; your copy is kept.")
 			return
 		# With others around it is soon clear where the world goes on. Alone, better look twice.
-		if transport.is_online() and (not company.is_empty() or not transport.is_present(roster[gone].address)):
+		if can_move() and transport.is_online() and (not company.is_empty() or not transport.is_present(roster[gone].address)):
 			break
 		await get_tree().create_timer(1.0).timeout
 	await _find_any(gone)
@@ -1148,9 +1196,12 @@ static func fitness(of: Dictionary) -> float:
 	return minf(float(of.fps), 60.0) + clampf(1000.0 / maxf(float(of.work), 1.0), 0.0, 240.0) / 8.0 - clampf(float(of.ping) * 0.1, 0.0, 20.0)
 
 
-## The other players in the world, the fittest computer first.
+## The other computers the world could go to, the fittest first.
 func _by_fitness() -> Array[int]:
-	var out := others()
+	var out: Array[int] = []
+	for who: int in roster:
+		if who != member and roster[who].playing and not is_local(who):
+			out.append(who)
 	out.sort_custom(func(a: int, b: int) -> bool:
 		return (fitness(stats[a]) if stats.has(a) else 0.0) > (fitness(stats[b]) if stats.has(b) else 0.0))
 	return out

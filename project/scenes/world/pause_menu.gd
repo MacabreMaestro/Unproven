@@ -82,7 +82,7 @@ func ask_to_leave(destination: Destination) -> UiDialog:
 		leave_requested.emit(destination, save)
 	if Net.is_online():   # always saved as it is, on every computer
 		var then := "It goes on with the others; join again to carry on where you were."
-		if _shared.share.owner == Net.own_key() and not _shared.share.persistent:
+		if _shared.share.owner == Net.own_key() and not _shared.share.persistent and not Net.beside_server:
 			then = "Your server closes%s. The world is saved and stays with you." % (", and the others go back to their menu" if Net.has_company() else "")
 		elif not Net.has_company():
 			then = "The server closes. The world is saved and stays with you."

@@ -17,6 +17,8 @@ var admit := Callable()
 
 var _steam: Object
 var _listen := 0
+var _listen_here := 0           # host: for players on this same computer (a server they run beside the game)
+var _from_here := {}             # host: connections that came in there
 var _connections := {}           # peer id -> connection
 var _ids := {}                   # connection -> peer id; 0 = not connected yet
 var _knocking := {}              # host: connection -> ticks until they are turned away
@@ -31,10 +33,15 @@ var _channel := 0
 var _refusing := false
 
 
-func open_host(steam: Object) -> Error:
+## With a `local_port`, programs on this computer can connect without Steam in between, as Steam
+## can't connect an account with itself.
+func open_host(steam: Object, local_port := 0) -> Error:
 	_start(steam)
 	_listen = _steam.createListenSocketP2P(PORT, {})
-	if _listen == 0:
+	if _listen != 0 and local_port != 0:
+		_listen_here = _steam.createListenSocketIP("127.0.0.1:%d" % local_port, {})
+	if _listen == 0 or (local_port != 0 and _listen_here == 0):
+		_close_sockets()
 		_stop()
 		return ERR_CANT_CREATE
 	_own_id = 1
@@ -42,9 +49,11 @@ func open_host(steam: Object) -> Error:
 	return OK
 
 
-func open_client(steam: Object, host_steam_id: int) -> Error:
+## With a `local_port`: to the host on this computer.
+func open_client(steam: Object, host_steam_id: int, local_port := 0) -> Error:
 	_start(steam)
-	var connection: int = _steam.connectP2P(host_steam_id, PORT, {})
+	var connection: int = _steam.connectP2P(host_steam_id, PORT, {}) if local_port == 0 \
+			else _steam.connectByIPAddress("127.0.0.1:%d" % local_port, {})
 	if connection == 0:
 		_stop()
 		return ERR_CANT_CONNECT
@@ -66,18 +75,25 @@ func _stop() -> void:
 
 ## The Steam account behind a peer. Steam has checked it.
 func steam_id_of(peer: int) -> int:
-	return int(_steam.getConnectionInfo(_connections[peer]).get("identity", 0)) if _connections.has(peer) else 0
+	return _account_of(_connections[peer]) if _connections.has(peer) else 0
+
+
+func _account_of(connection: int) -> int:
+	return _steam.getSteamID() if _from_here.has(connection) else int(_steam.getConnectionInfo(connection).get("identity", 0))
 
 
 func _on_status(connection: int, info: Dictionary, _before: int) -> void:
 	var now := int(info.get("connection_state", 0))
 	if not _ids.has(connection):
-		if _listen == 0 or int(info.get("listen_socket", 0)) != _listen or now != _steam.CONNECTION_STATE_CONNECTING:
+		var door := int(info.get("listen_socket", 0))
+		if door == 0 or not door in [_listen, _listen_here] or now != _steam.CONNECTION_STATE_CONNECTING:
 			return   # another peer's
 		if _refusing:
 			_steam.closeConnection(connection, 0, "", false)
 			return
 		_ids[connection] = 0
+		if door == _listen_here:
+			_from_here[connection] = true
 		_knocking[connection] = Time.get_ticks_msec() + int(WAIT_FOR_ADMISSION * 1000.0)
 		_answer_door()
 	elif now == _steam.CONNECTION_STATE_CONNECTED:
@@ -89,7 +105,7 @@ func _on_status(connection: int, info: Dictionary, _before: int) -> void:
 
 func _answer_door() -> void:
 	for connection: int in _knocking.keys():
-		var who := int(_steam.getConnectionInfo(connection).get("identity", 0))
+		var who := _account_of(connection)
 		if not admit.is_valid() or admit.call(who):
 			_knocking.erase(connection)
 			_steam.acceptConnection(connection)
@@ -113,6 +129,7 @@ func _let_in(connection: int) -> void:
 func _drop(connection: int) -> void:
 	var id: int = _ids.get(connection, 0)
 	_ids.erase(connection)
+	_from_here.erase(connection)
 	_knocking.erase(connection)
 	_ending.erase(connection)
 	_steam.closeConnection(connection, 0, "", true)
@@ -254,11 +271,18 @@ func _close() -> void:
 	_stop()
 	for connection: int in _ids:
 		_steam.closeConnection(connection, 0, "", true)
-	if _listen != 0:
-		_steam.closeListenSocket(_listen)
-		_listen = 0
+	_close_sockets()
 	_ids.clear()
+	_from_here.clear()
 	_connections.clear()
 	_knocking.clear()
 	_ending.clear()
 	_waiting.clear()
+
+
+func _close_sockets() -> void:
+	for door: int in [_listen, _listen_here]:
+		if door != 0:
+			_steam.closeListenSocket(door)
+	_listen = 0
+	_listen_here = 0

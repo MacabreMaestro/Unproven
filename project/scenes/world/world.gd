@@ -80,7 +80,7 @@ func _ready() -> void:
 		_foreign = true
 		shared.is_ready = false
 		shared.take_share(made.share)   # whether the player here is an admin
-		slot = shared.find_copy()
+		slot = shared.find_copy() if not Net.beside_server else ""   # the server has it on this computer already
 		if Net.role != Net.Role.GUEST:   # lost while this was loading
 			_back_to_menu("The connection to the host was lost.")
 			return
@@ -433,6 +433,8 @@ func save_game(message := "Game saved") -> bool:
 ## Writes what this computer has of the world, the world itself or a guest's copy of it.
 func save_copy() -> bool:
 	_autosave.saved()
+	if Net.beside_server:
+		return true
 	var err := OK
 	if slot.is_empty():
 		if _foreign:

@@ -46,7 +46,7 @@ func _side(title: String, peer: MultiplayerPeer) -> SceneMultiplayer:
 func _run() -> void:
 	if not _check(SteamService.start(), SteamService.problem):
 		return
-	var problem: String = await SteamService.create_lobby(false, 4)
+	var problem: String = await SteamService.create_lobby({"friends": false, "public": false, "most": 4})
 	if not _check(problem.is_empty(), problem):
 		return
 	var me: int = SteamService.own_address()

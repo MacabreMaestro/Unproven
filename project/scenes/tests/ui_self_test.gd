@@ -171,6 +171,12 @@ func _test_multiplayer_page() -> void:
 	page._password.text = "x"
 	_check(page.chosen_options().password == "" and page.chosen_options().friends == false, "invitation only with a password")
 	_check(page._most.max_value == 32.0, "a server can't have 32 players")
+	_check(page._tabs.get_tab_count() == 4, "the multiplayer page should have four tabs")
+	var setup: Control = load("res://scenes/server/server_setup.tscn").instantiate()
+	get_tree().root.add_child(setup)
+	await get_tree().process_frame
+	_check(setup.chosen_options().public and not setup.chosen_options().moves and setup._slots[0] == "", "a public server doesn't start out as it should")
+	setup.queue_free()
 	_check(not (await Net.host()).is_empty() and Net.role == Net.Role.ALONE, "hosting without Steam didn't fail cleanly")
 	page.queue_free()
 	await get_tree().process_frame

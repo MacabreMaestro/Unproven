@@ -6,7 +6,7 @@ extends Node
 ## The app id is the project setting steam/initialization/app_data/app_id. 480 is Valve's test game: good
 ## for trying things out, shared by everyone who does. While it is used Steam is only started when
 ## it is needed, as your friends see you playing "Spacewar" from then on.
-## Never started headless or with --no-steam.
+## Never started headless (except for a server, DedicatedServer) or with --no-steam.
 
 ## Someone asked this player to join them, or they chose "Join Game" in their friends list.
 signal join_asked(lobby: int)
@@ -20,6 +20,11 @@ const PATIENCE := 12.0           # seconds for Steam to answer
 ## Why Steam can't be used ("" = it can, or wasn't started yet).
 var problem := ""
 var lobby := 0
+## For a server that this player runs on this computer: the port it listens at beside Steam, set by
+## the server, or by a game that joins it. 0: none.
+var local_port := 0
+## Public servers, as Steam knew them when last asked (look_for_servers).
+var public_servers: Array[Dictionary] = []
 
 var _steam: Object
 var _on := false
@@ -51,7 +56,7 @@ static func _lobby_on_command_line() -> int:
 func start() -> bool:
 	if _on:
 		return true
-	if DisplayServer.get_name() == "headless" or "--no-steam" in OS.get_cmdline_user_args():
+	if (DisplayServer.get_name() == "headless" and not DedicatedServer.is_one()) or "--no-steam" in OS.get_cmdline_user_args():
 		problem = "Steam is switched off for this run of the game."
 		return false
 	if not Engine.has_singleton("Steam"):
@@ -137,12 +142,12 @@ func name_of(address: int) -> String:
 func open_host() -> MultiplayerPeer:
 	var peer := SteamPeer.new()
 	peer.admit = is_in_lobby
-	return peer if _on and peer.open_host(_steam) == OK else null
+	return peer if _on and peer.open_host(_steam, local_port if DedicatedServer.is_one() else 0) == OK else null
 
 
 func open_client(address: int) -> MultiplayerPeer:
 	var peer := SteamPeer.new()
-	return peer if _on and peer.open_client(_steam, address) == OK else null
+	return peer if _on and peer.open_client(_steam, address, local_port if address == own_address() else 0) == OK else null
 
 
 ## The address of a guest. `_claimed` is what they say it is; Steam knows better.
@@ -152,17 +157,20 @@ func address_of(peer: MultiplayerPeer, id: int, _claimed: int) -> int:
 
 # ------------------------------------------------------------------ the lobby
 
-## Makes the lobby of a new session. Returns "" or what went wrong.
-func create_lobby(friends_can_join: bool, most: int) -> String:
+## Makes the lobby of a new session. `how`: friends, public (who finds it by themselves), most (people
+## in it). Returns "" or what went wrong.
+func create_lobby(how: Dictionary) -> String:
 	if not start():
 		return problem
+	if not _steam.loggedOn():
+		return "Steam has no connection right now. Try again in a moment."
 	leave_lobby()
 	var answer := []
 	var on_created := func(result: int, made: int) -> void: answer.assign([result, made])
 	_steam.lobby_created.connect(on_created)
 	for attempt in 2:   # right after signing in the first one may time out
 		answer.clear()
-		_steam.createLobby(_steam.LOBBY_TYPE_FRIENDS_ONLY if friends_can_join else _steam.LOBBY_TYPE_PRIVATE, most)
+		_steam.createLobby(_steam.LOBBY_TYPE_PUBLIC if how.public else (_steam.LOBBY_TYPE_FRIENDS_ONLY if how.friends else _steam.LOBBY_TYPE_PRIVATE), how.most)
 		await _wait_for(answer)
 		if answer.is_empty() or answer[0] != _steam.RESULT_TIMEOUT:
 			break
@@ -213,8 +221,26 @@ func _wait_for(answer: Array) -> void:
 func leave_lobby() -> void:
 	if lobby != 0 and _on:
 		_steam.leaveLobby(lobby)
+		_steam.clearRichPresence()
 	lobby = 0
 	_told = {}
+
+
+## What friends see of this player in Steam: that there is something to join, and who plays
+## together. `open`: without an invitation.
+func tell_friends(text: String, open: bool, people: int) -> void:
+	if not _on or lobby == 0:
+		return
+	_steam.setRichPresence("status", text.left(100))
+	_steam.setRichPresence("connect", "+connect_lobby %d" % lobby if open else "")
+	_steam.setRichPresence("steam_player_group", str(lobby))
+	_steam.setRichPresence("steam_player_group_size", str(people))
+
+
+## Puts someone on Steam's list of people recently played with.
+func played_with(address: int) -> void:
+	if _on and address != own_address():
+		_steam.setPlayedWith(address)
 
 
 func is_in_lobby(who: int) -> bool:
@@ -237,6 +263,8 @@ func tend_lobby(host: int, details: Dictionary) -> void:
 		return
 	var all := {"game": GAME, "host": str(host)}
 	all.merge(details)
+	if str(details.get("public", 0)) == "1":   # only for those: it says roughly where the host lives
+		all["where"] = _own_whereabouts()
 	for key: String in all:
 		if _told.get(key) != str(all[key]):
 			_told[key] = str(all[key])
@@ -249,9 +277,54 @@ func lobby_details(id: int) -> Dictionary:
 	if not _on or _steam.getLobbyData(id, "game") != GAME:
 		return {}
 	var out := {}
-	for key: String in ["host", "name", "world", "version", "players", "most", "locked", "share", "turn"]:
-		out[key] = str(_steam.getLobbyData(id, key)).left(80)
+	for key: String in ["host", "name", "world", "version", "players", "most", "locked", "share", "turn", "public", "where"]:
+		out[key] = str(_steam.getLobbyData(id, key)).left(80 if key != "where" else 1024)
 	return out if (out.host as String).is_valid_int() else {}
+
+
+# ------------------------------------------------------------------ public servers
+
+## Asks Steam for public servers; `public_servers` and `changed` follow. With `share`: for one world.
+## Returns them: [{lobby, details, ping (ms, about; -1: not known)}], the nearest first.
+func look_for_servers(share := "") -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not _on:
+		return out
+	var answer := []
+	var on_list := func(lobbies: Array) -> void: answer.assign([lobbies])
+	_steam.lobby_match_list.connect(on_list)
+	_steam.addRequestLobbyListStringFilter("game", GAME, _steam.LOBBY_COMPARISON_EQUAL)
+	_steam.addRequestLobbyListStringFilter("public", "1", _steam.LOBBY_COMPARISON_EQUAL)
+	if not share.is_empty():
+		_steam.addRequestLobbyListStringFilter("share", share, _steam.LOBBY_COMPARISON_EQUAL)
+	_steam.addRequestLobbyListDistanceFilter(_steam.LOBBY_DISTANCE_FILTER_WORLDWIDE)
+	_steam.requestLobbyList()
+	await _wait_for(answer)
+	_steam.lobby_match_list.disconnect(on_list)
+	if answer.is_empty():
+		return out
+	for found: int in answer[0]:
+		var details := lobby_details(found)
+		if not details.is_empty() and found != lobby and int(details.host) != own_address():
+			out.append({"lobby": found, "details": details, "ping": _distance_to(details.where)})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a.ping if a.ping >= 0 else 9999) < (b.ping if b.ping >= 0 else 9999))
+	if share.is_empty():
+		public_servers = out
+		changed.emit()
+	return out
+
+
+## Where this computer is in Steam's network, as text: others can tell the ping from it before they connect.
+func _own_whereabouts() -> String:
+	var place: Dictionary = _steam.getLocalPingLocation()
+	return _steam.convertPingLocationToString(place.location) if place.get("location") is PackedByteArray and int(place.get("age", -1)) >= 0 else ""
+
+
+func _distance_to(where: String) -> int:
+	if where.is_empty():
+		return -1
+	var place: Dictionary = _steam.parsePingLocationString(where)
+	return _steam.estimatePingTimeFromLocalHost(place.location) if place.get("location") is PackedByteArray else -1
 
 
 # ------------------------------------------------------------------ friends

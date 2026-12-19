@@ -104,7 +104,10 @@ static func create_slot(world_name: String) -> String:
 	return Storage.create_folder(root, world_name, "world")
 
 
+## Not while a server on this computer runs it.
 static func delete_slot(slot: String) -> Error:
+	if not slot.is_empty() and DedicatedServer.running_slot() == slot:
+		return ERR_BUSY
 	return Storage.delete_folder(slot_dir(slot)) if not slot.is_empty() else ERR_DOES_NOT_EXIST
 
 

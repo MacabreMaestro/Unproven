@@ -143,7 +143,7 @@ func _note_place(who: int) -> void:
 func all_places() -> Dictionary:
 	for who: int in _others:
 		_note_place(who)
-	if Net.is_online() and is_ready:
+	if Net.is_online() and is_ready and not Net.is_server(Net.member):
 		places[Net.own_key()] = {"position": Array(physics_world.to_world(player.feet_position())), "yaw": player.yaw, "pitch": player.pitch}
 	return places
 
@@ -453,7 +453,7 @@ func _makes_lightning() -> bool:
 # ------------------------------------------------------------------ giving out
 
 func _process(delta: float) -> void:
-	weather.makes_lightning = _makes_lightning()
+	weather.makes_lightning = _makes_lightning() and not Net.is_server(Net.member)
 	_follow_others(delta)
 
 
@@ -462,7 +462,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_player_in -= delta
 	_since_player += delta
-	if _player_in <= 0.0:
+	if _player_in <= 0.0 and not Net.is_server(Net.member):
 		_player_in = PLAYER_EVERY
 		var now := _write_player()
 		if now != _last_player or _since_player > PLAYER_AT_LEAST:

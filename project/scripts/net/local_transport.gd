@@ -31,6 +31,14 @@ func session_of(_share: String) -> Dictionary:
 	return {}
 
 
+func tell_friends(_text: String, _open: bool, _people: int) -> void:
+	pass
+
+
+func played_with(_address: int) -> void:
+	pass
+
+
 func attempt_time() -> float:
 	return 2.5
 
@@ -65,7 +73,7 @@ func address_of(_peer: MultiplayerPeer, _id: int, claimed: int) -> int:
 	return claimed
 
 
-func create_lobby(_friends_can_join: bool, _most: int) -> String:
+func create_lobby(_how: Dictionary) -> String:
 	return ""
 
 

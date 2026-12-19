@@ -3,13 +3,14 @@ extends UiPage
 ## Everything about playing together, from the main menu or over a running world:
 ##   Friends        who is online, who plays, whose server can be joined; in a session: inviting them
 ##   Host a Server  opens this world or a saved one to others
+##   Public Servers servers anyone can join, and one that runs on this computer (DedicatedServer)
 ##   Information    the server one is in: who is there and how they are doing, who hosts, the turns
 ##                  of the world so far (WorldShare) and what an admin can do. Without a server: the
 ##                  shared worlds this computer has a copy of
 ##
 ## Whatever leaves a running world goes through `leave_first`, which asks about saving.
 
-enum Tab { FRIENDS, HOST, INFO }
+enum Tab { FRIENDS, HOST, PUBLIC, INFO }
 
 const LOOK_EVERY := 2.0   # seconds between looks at what friends do
 
@@ -44,6 +45,13 @@ var _persistent: CheckBox
 var _moves: CheckBox
 var _create: UiButton
 
+# Public servers
+var _public: VBoxContainer
+var _public_status: Label
+var _public_shown := []
+var _looking := false
+var _beside := false      # joining the server on this computer
+
 # Information
 var _info_page: VBoxContainer
 var _measured := {}       # member -> label with their numbers
@@ -62,9 +70,12 @@ func _ready() -> void:
 	_rebuild()
 	_tabs.current_tab = Tab.INFO if Net.is_online() else Tab.FRIENDS
 	if not overlay and int(Game.next.get("lobby", 0)) != 0:
-		var lobby := int(Game.next.lobby)
+		var next := Game.next
 		Game.next = {}
-		join.call_deferred(lobby)
+		if next.get("beside", false):
+			join_beside.call_deferred()
+		else:
+			join.call_deferred(int(next.lobby))
 
 
 func go_back() -> void:
@@ -127,25 +138,36 @@ func _open_server(slot: String, how: Dictionary) -> void:
 # ------------------------------------------------------------------ joining
 
 ## Joins the session of a lobby. From a running world only after asking about saving that.
-func join(lobby: int, password := "") -> void:
+func join(lobby: int, password := "", beside := false) -> void:
 	if _busy:
 		return
 	if overlay:
-		Game.next = {"lobby": lobby}
+		Game.next = {"lobby": lobby, "beside": beside}
 		leave_first.call(PauseMenu.Destination.NEXT)
 		return
-	if password.is_empty() and str(SteamService.lobby_details(lobby).get("locked", "0")) == "1":
-		var dialog := UiDialog.ask_text(self, "Password", "This server has a password.", "", "Join", func(text: String) -> String:
-			if text.is_empty():
-				return "Enter the password."
-			join.call_deferred(lobby, text)
-			return "")
-		dialog.field.secret = true
+	if password.is_empty() and not beside and str(SteamService.lobby_details(lobby).get("locked", "0")) == "1":
+		_ask_password(func(text: String) -> void: join(lobby, text))
 		return
 	_problem = ""
 	_set_busy(true, "Joining…")
 	_cancel.visible = true
-	Net.join(lobby, password)
+	_beside = beside
+	Net.join(lobby, password, beside)
+
+
+## Joins the server that runs on this computer. Whoever sits here may know its password or not.
+func join_beside(password := "") -> void:
+	SteamService.local_port = DedicatedServer.LOCAL_PORT
+	join(1, password, true)
+
+
+func _ask_password(then: Callable) -> void:
+	var dialog := UiDialog.ask_text(self, "Password", "This server has a password.", "", "Join", func(text: String) -> String:
+		if text.is_empty():
+			return "Enter the password."
+		then.call_deferred(text)
+		return "")
+	dialog.field.secret = true
 
 
 func _on_join_progress(text: String, part: float) -> void:
@@ -161,6 +183,8 @@ func _on_join_ended(problem: String) -> void:
 	_set_busy(false)
 	if problem.is_empty():
 		Game.play_shared()
+	elif problem == Net.WRONG_PASSWORD and _beside:
+		_ask_password(join_beside)
 
 
 # ------------------------------------------------------------------ what is shown
@@ -188,7 +212,7 @@ func _show_status() -> void:
 		_status.text = "You are hosting. %s" % ("Friends can join from their Multiplayer page or their Steam friends list." if Net.options.friends
 			else "Only players you invite can join.")
 	elif Net.role == Net.Role.GUEST:
-		_status.text = "%s hosts this world. You have a copy of it." % Net.member_name(Net.host_member) if Net.connected \
+		_status.text = ("%s hosts this world. " % Net.member_name(Net.host_member) + ("It is on this computer." if Net.beside_server else "You have a copy of it.")) if Net.connected \
 			else "The host is gone. Looking for another one…"
 	else:
 		_status.text = "Signed in to Steam as %s." % SteamService.own_name()
@@ -203,6 +227,7 @@ func _refresh() -> void:
 	_look_in = LOOK_EVERY
 	_show_status()
 	_list_friends()
+	_list_public()
 	if _create:
 		_create.disabled = not SteamService.is_on() or _worlds.is_empty()
 
@@ -241,7 +266,11 @@ func _build() -> void:
 	column.add_child(_tabs)
 	_friends = _add_scroll(_add_tab("Friends"))
 	_host_page = _add_tab("Host a Server")
+	_build_public(_add_tab("Public Servers"))
 	_info_page = _add_tab("Information")
+	_tabs.tab_changed.connect(func(tab: int) -> void:
+		if tab == Tab.PUBLIC:
+			look_for_servers())
 	var back := _add_button(column, "Back", go_back)
 	back.custom_minimum_size = Vector2(280, 0)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -326,8 +355,9 @@ func _build_host() -> void:
 		_worlds.append({"slot": "", "share": shared.share})
 		_world.add_item("This world")
 	var locked := PackedStringArray()
+	var served := DedicatedServer.running_slot()
 	for meta: Dictionary in SaveSystem.list_slots():
-		if not SaveSystem.is_playable(meta) or (shared and str(meta.slot) == shared.world.slot):
+		if not SaveSystem.is_playable(meta) or str(meta.slot) == served or (shared and str(meta.slot) == shared.world.slot):
 			continue
 		var share := SaveSystem.share_of(meta)
 		if not WorldShare.why_not(share).is_empty():
@@ -383,6 +413,58 @@ func _build_host() -> void:
 	_create.custom_minimum_size = Vector2(320, 0)
 
 
+# ------------------------------------------------------------------ public servers
+
+func _build_public(page: VBoxContainer) -> void:
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override(&"separation", 16)
+	page.add_child(top)
+	_public_status = _add_label(top, "", &"Body")
+	_public_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_add_button(top, "Look Again", look_for_servers)
+	var setup := _add_button(top, "Set Up a Server", DedicatedServer.open_setup)
+	setup.tooltip_text = "Opens a window of its own, for a server that runs on this computer without the game."
+	_public = _add_scroll(page)
+
+
+func look_for_servers() -> void:
+	if _looking or not SteamService.is_on():
+		return
+	_looking = true
+	_list_public()
+	await SteamService.look_for_servers()
+	_looking = false
+	if is_inside_tree():
+		_list_public()
+
+
+func _list_public() -> void:
+	var servers := SteamService.public_servers
+	_public_status.text = "Public servers appear here once Steam is connected." if not SteamService.is_on() \
+			else ("Looking for servers…" if _looking else ("No public servers right now." if servers.is_empty() else "%d public servers" % servers.size() if servers.size() > 1 else "1 public server"))
+	var beside := DedicatedServer.status() if SteamService.is_on() else {}
+	var now := [servers, beside.get("state"), beside.get("players", []).size(), Net.is_online()]
+	if now.hash() == _public_shown.hash():
+		return
+	_public_shown = now
+	_clear(_public)
+	if not beside.is_empty():
+		var ready: bool = beside.state == "running"
+		var entry := _add_entry(_public, "On this computer: %s" % beside.name, "%d of %d players" % [beside.get("players", []).size(), int(beside.get("most", 0))] if ready else "Starting or closing…", "Join", join_beside)
+		entry.button.disabled = not ready or Net.is_online()
+	for server: Dictionary in servers:
+		var entry := _add_server(_public, str(server.details.name), server.details, int(server.lobby))
+		if server.ping >= 0:
+			var ping := Label.new()
+			ping.theme_type_variation = &"Caption"
+			ping.text = "about %d ms" % server.ping
+			ping.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			entry.button.add_sibling(ping)
+			entry.box.move_child(ping, entry.button.get_index())
+		if Net.is_online():
+			entry.button.disabled = true
+
+
 # ------------------------------------------------------------------ information
 
 func _build_info() -> void:
@@ -397,7 +479,7 @@ func _build_info() -> void:
 	columns.add_theme_constant_override(&"separation", 48)
 	_info_page.add_child(columns)
 	var left := _add_column(columns)
-	_add_label(left, "Players (%d of %d)" % [Net.roster.size(), Net.options.most], &"Tagline")
+	_add_label(left, "Players (%d of %d)" % [Net.players().size(), Net.options.most], &"Tagline")
 	var list := _add_scroll(left)
 	var members := Net.roster.keys()
 	members.sort()
@@ -416,8 +498,8 @@ func _build_info() -> void:
 	_add_fact(grid, "Connection", "")
 	_add_fact(grid, "Ping", "")
 	_add_fact(grid, "Your computer", "")
-	_add_fact(grid, "Who can join", "Friends and invited players" if Net.options.friends else "Invited players")
-	_add_fact(grid, "Persistent", "Yes, it goes on when its owner leaves" if share.get("persistent", false) else "No, it closes when its owner leaves")
+	_add_fact(grid, "Who can join", "Everyone" if Net.options.public else ("Friends and invited players" if Net.options.friends else "Invited players"))
+	_add_fact(grid, "Persistent", "A dedicated server: it runs until it is stopped" if Net.options.dedicated else "Yes, it goes on when its owner leaves" if share.get("persistent", false) else "No, it closes when its owner leaves")
 	_add_fact(grid, "Hosted by", Net.member_name(Net.host_member) + (" (you)" if Net.host_member == Net.member else ""))
 	var can := Net.can_manage()
 	_add_history(general, share, Net.recoverable, can, Net.recover)
@@ -429,7 +511,7 @@ func _build_info() -> void:
 				_set_busy(false)
 				_rebuild())
 		close.requires_confirmation = true
-		close.tooltip_text = "Everyone else goes back to their menu. The world stays with you, and you play on alone."
+		close.tooltip_text = "Everyone goes back to their menu, and the server stops." if Net.options.dedicated else "Everyone else goes back to their menu. The world stays with you, and you play on alone."
 	_show_measured()
 
 
@@ -443,6 +525,8 @@ func _add_column(parent: Control) -> VBoxContainer:
 
 func _add_player(list: Control, who: int) -> void:
 	var about := PackedStringArray()
+	if Net.is_server(who):
+		about.append("Server")
 	if who == Net.member:
 		about.append("You")
 	if who == Net.host_member:
@@ -459,11 +543,11 @@ func _add_player(list: Control, who: int) -> void:
 	_measured[who] = numbers
 	if not Net.can_manage():
 		return
-	if who != Net.host_member:
+	if who != Net.host_member and not Net.is_local(who):
 		var make_host := _add_row_button(entry.box, "Make Host", func() -> void: Net.hand_over(who))
 		make_host.disabled = not Net.roster[who].playing
 		make_host.tooltip_text = "The world goes on from their computer. Everyone stays in it."
-	if who != Net.member:
+	if who != Net.member and not Net.is_server(who):
 		_add_row_button(entry.box, "Remove", func() -> void: Net.remove_player(who)).tooltip_text = "They can't come back while this session lasts."
 
 

@@ -1,6 +1,7 @@
 extends Node
 ## First scene. Verifies the C++ extension loaded and matches the project version,
-## then hands off to the main menu.
+## then hands off to the main menu, to a server without a window (DedicatedServer), or to the window
+## that sets one up.
 
 
 func _ready() -> void:
@@ -15,4 +16,9 @@ func _ready() -> void:
 			% [GameInfo.version(), native.get("core_version", "?")])
 
 	print("[boot] %s %s" % [GameInfo.title(), GameInfo.version_string()])
-	Game.goto_main_menu()
+	if DedicatedServer.is_one():
+		get_tree().root.add_child.call_deferred(ServerRunner.new())
+	elif DedicatedServer.is_setup():
+		get_tree().change_scene_to_file.call_deferred("res://scenes/server/server_setup.tscn")
+	else:
+		Game.goto_main_menu()

@@ -17,6 +17,20 @@ The project uses app id **480** ("Spacewar"), which Valve offers for trying thin
    * **Publish** the changes. This makes the settings count; it doesn't release the game.
 4. In `project/project.godot` set `[steam] initialization/app_data/app_id` to your app id. From then on the game starts Steam at once, and invitations start the game.
 
+## An alpha test, step by step
+1. Steps 1–4 above. The fee is 100 US dollars per game, paid back once the game has earned 1,000 ([details](https://partner.steamgames.com/doc/gettingstarted/appfee)). Valve checks the details, and there is a wait of about 30 days from the payment before a game can be *released* ([onboarding](https://partner.steamgames.com/doc/gettingstarted/onboarding)); testing with keys isn't a release.
+2. Build and upload (below) to the branch `private`, then try it yourself from the Steam library: start, host, accept an invitation with the game closed.
+3. Choose how testers get in:
+   * **Keys** (*Request Steam keys → Release State Override/beta keys*): for a few dozen people you know. They enter the key in Steam and have the game. Works without a store page.
+   * **Steam Playtest**: a separate free app with its own button on the store page, where anyone can ask to join and you let in as many as you like. Needs a store page that Valve has approved (some days), and ends without touching the real game. Best for strangers, and for public servers.
+   * *Early Access* is a release: people pay. Later.
+4. Each new version: raise the version, build, upload, set the build live on the branch. Testers get it by themselves; players with different versions can't join each other and are told so.
+
+What an app id of our own also brings: Steam starts the game from an invitation, friends see "Unproven" instead of "Spacewar", achievements, Steam Cloud, real game servers, and the copy of the last state of a shared world in Steam (see multiplayer.md).
+
+## What friends see
+"Join Game" in the friends list and the chat, what server you are on (*View game info*), who plays together with you, and people you met under *Players → Recent Games*. The texts for the line under your name have to be set up on the app's page first (*Community → Rich Presence*); with the test app it says "Spacewar".
+
 ## Building
 * Windows, on this computer: `tools\export.ps1` → `build/export/windows`.
 * All three systems: on GitHub, Actions → *Release builds* → Run workflow. Download the three results and unpack them into `build/export/windows`, `linux` and `macos` (there, unpack `unproven.zip` too, best on a Mac so that the program stays executable).

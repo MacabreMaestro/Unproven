@@ -61,6 +61,9 @@ func work() -> void:
 			return
 	elif slot.is_empty():
 		_make_throwaway_world()
+	elif DedicatedServer.running_slot() == slot:
+		error = "This world is running as a server on this computer. Join it under Multiplayer → Public Servers."
+		return
 	else:
 		var data := SaveSystem.load_world(slot, str(_session.get("autosave", "")))
 		map = MapFile.load_from(SaveSystem.slot_dir(slot))

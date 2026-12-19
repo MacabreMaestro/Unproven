@@ -98,6 +98,8 @@ func _add_autosave_row(parent: Container, meta: Dictionary, autosave: Dictionary
 ## A copy of a shared world that is with somebody else can't be played (WorldShare).
 func _lock(play_button: UiButton, meta: Dictionary) -> bool:
 	var why := WorldShare.why_not(SaveSystem.share_of(meta))
+	if DedicatedServer.running_slot() == str(meta.slot):
+		why = "A server on this computer runs this world. Join it under Multiplayer → Public Servers."
 	if not why.is_empty():
 		play_button.disabled = true
 		play_button.tooltip_text = why
@@ -177,7 +179,7 @@ func _add_row(meta: Dictionary) -> void:
 	play_button.text = "Play"
 	play_button.disabled = not playable
 	if playable and _lock(play_button, meta):
-		details.text += "  ·  Shared, goes on from %s's computer" % SaveSystem.share_of(meta).holder
+		details.text += "  ·  Open as a server" if DedicatedServer.running_slot() == slot else "  ·  Shared, goes on from %s's computer" % SaveSystem.share_of(meta).holder
 	play_button.custom_minimum_size = Vector2(140, 0)
 	play_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	play_button.activated.connect(play.bind(slot))
