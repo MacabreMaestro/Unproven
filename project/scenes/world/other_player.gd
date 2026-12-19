@@ -31,7 +31,7 @@ var _squat := 1.0
 func setup(physics_world: UnpPhysicsWorld, who: int) -> void:
 	_physics = physics_world
 	member = who
-	var color := Color.from_hsv(fposmod(who * 0.381966, 1.0), 0.55, 0.85)
+	var color := Net.color_of(who)
 	var look := StandardMaterial3D.new()
 	look.albedo_color = color
 	look.roughness = 0.8

@@ -30,6 +30,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var weather: Weather = $Weather
 @onready var weather_effects: WeatherEffects = $WeatherEffects
 @onready var game_settings: GameSettings = $GameSettings
+@onready var map_screen: WorldMapScreen = $WorldMap
 @onready var hud: Hud = $HUD/Hud
 @onready var pause_menu: PauseMenu = $PauseMenu
 @onready var photo_mode: PhotoMode = $PhotoMode
@@ -72,6 +73,7 @@ func _ready() -> void:
 	slot = made.slot
 	config = made.config
 	world_map = made.map
+	map_screen.map = world_map
 	surface = made.surface
 	if made.shared:
 		_foreign = true
@@ -89,6 +91,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_INHERIT
 	weather.setup(world_map, bool(WorldConfig.preset_flag(config, "storms")))
 	game_settings.player = player
+	map_screen.player = player
+	map_screen.shared = shared
 	game_settings.world_facts = _facts
 	game_settings.get_time = func() -> float: return time_of_day
 	game_settings.set_time = set_time_of_day
@@ -663,6 +667,13 @@ func _run_smoke_test() -> void:
 	game_settings.close()
 	if not player.active:
 		failures.append("closing the game settings didn't give the controls back")
+	map_screen.open()
+	await _physics_frames(2)
+	if player.active or not map_screen.is_open():
+		failures.append("the map didn't open")
+	map_screen.close()
+	if not player.active:
+		failures.append("closing the map didn't give the controls back")
 
 	# 4. Save (creates a slot for this throwaway world), wipe, reload: same world comes back.
 	var benches_before := workbenches.serialize()

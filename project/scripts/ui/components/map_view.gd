@@ -13,7 +13,6 @@ signal unhovered
 ## The rivers, lakes and volcanoes on show are now those of the map as it is.
 signal details_shown
 
-const MAX_ZOOM := 16.0
 const DETAILS_AT_ONCE := 90.0     # about as many rivers, and as many lakes, show at zoom 1
 const DETAILS_WAIT := 0.35        # seconds without a change before looking for them
 const GLOBE_RADIUS := 0.43        # of the shorter side, at zoom 1
@@ -46,6 +45,8 @@ var brush_radius := 0.0:
 	set(value):
 		brush_radius = value
 		_refresh()
+## How far one can zoom in.
+var max_zoom := 16.0
 ## Hold back while the map is being worked on.
 var busy := false
 ## Where the start marker is (Vector3); null hides it.
@@ -224,6 +225,16 @@ func to_place(local: Vector2, clamped := false) -> Variant:
 	return _turn() * Vector3(p.x, -p.y, sqrt(maxf(0.0, 1.0 - p.length_squared())))
 
 
+## The other way round: where a place is in this control, or null if it is behind the globe
+## (unless `even_behind`).
+func to_local(place: Vector3, even_behind := false) -> Variant:
+	if flat:
+		var longitude := wrapf(atan2(-place.z, place.x) - _centre.x, -PI, PI)
+		return size * 0.5 + Vector2(longitude, _centre.y - asin(clampf(place.y, -1.0, 1.0))) * _scale()
+	var seen := _turn().inverse() * place
+	return size * 0.5 + Vector2(seen.x, -seen.y) * _scale() if seen.z > 0.0 or even_behind else null
+
+
 func _gui_input(event: InputEvent) -> void:
 	if not interactive or _texture == null:
 		return
@@ -283,7 +294,7 @@ func _use_controls(event: InputEvent, at: Vector2) -> bool:
 func _zoom_at(local: Vector2, factor: float) -> void:
 	var p := local - size * 0.5
 	var before := _scale()
-	_zoom = clampf(_zoom * factor, 1.0, MAX_ZOOM)
+	_zoom = clampf(_zoom * factor, 1.0, max_zoom)
 	if flat or p.length() < before:
 		var moved := p / before - p / _scale()
 		_centre.x = wrapf(_centre.x + moved.x / (1.0 if flat else maxf(cos(_centre.y), 0.25)), -PI, PI)

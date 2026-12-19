@@ -114,6 +114,14 @@ func clear() -> void:
 	_benches.clear()
 
 
+## Where they are: [x, altitude, z] each.
+func get_places() -> Array[PackedFloat64Array]:
+	var out: Array[PackedFloat64Array] = []
+	for bench in _benches:
+		out.append(PackedFloat64Array(bench.place))
+	return out
+
+
 func serialize() -> Array:
 	return _benches.map(func(bench: Dictionary) -> Array: return bench.place)
 

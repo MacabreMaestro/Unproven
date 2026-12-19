@@ -49,6 +49,7 @@ In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to la
 | **F2** | performance in full: what each frame's time goes into, stages of the graphics card, triangles, parts of the game, physics, memory |
 | **F3** | collider view: only what the physics sees (the light squares of ground that are solid right now, trees, workbenches, the character as a cylinder) in plain colours; no plants, sea, clouds, particles or effects. Also a quick way to a higher frame rate |
 | **F4** | show / hide the controls help |
+| **M** | map of the world, as a globe or flat: right mouse turns or moves it, the wheel zooms; shows you (golden rim), the other players and workbenches, and coordinates |
 
 Everything except Esc and the menu keys can be changed in Settings → Controls, up to three bindings each, modifiers included.
 

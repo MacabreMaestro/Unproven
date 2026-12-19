@@ -27,6 +27,7 @@ const GROUPS := {
 		&"quick_save": ["Quick save", "key:F5"],
 		&"photo_mode": ["Photo mode", "key:P"],
 		&"game_settings": ["Game settings", "key:N"],
+		&"world_map": ["Map", "key:M"],
 		&"toggle_performance": ["Performance numbers", "key:F1"],
 		&"toggle_performance_graphs": ["Performance graphs and breakdown", "key:F2"],
 		&"toggle_collider_view": ["Collider view (physics shapes only)", "key:F3"],

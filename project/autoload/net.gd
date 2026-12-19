@@ -120,6 +120,11 @@ func member_name(who: int) -> String:
 	return str((roster.get(who, {}) as Dictionary).get("name", "Somebody"))
 
 
+## A player's colour, the same on every machine.
+static func color_of(who: int) -> Color:
+	return Color.from_hsv(fposmod(who * 0.381966, 1.0), 0.55, 0.85)
+
+
 ## The other players who are in the world.
 func others() -> Array[int]:
 	var out: Array[int] = []

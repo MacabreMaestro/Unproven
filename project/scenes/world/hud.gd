@@ -92,7 +92,7 @@ func _refresh_hint() -> void:
 		func(a: StringName) -> String: return InputActions.text(a))
 	_hint_label.text = "\n".join([
 		"%s: Move  ·  %s: Jump  ·  %s: Sprint  ·  %s: Crouch  ·  %s: Zoom  ·  %s: Camera view" % [" ".join(move), key.call(&"jump"), key.call(&"sprint"), key.call(&"crouch"), InputActions.text(&"zoom", true), key.call(&"camera_view")],
-		"%s: Use workbench  ·  %s: Photo mode  ·  %s: Game settings  ·  %s: Save  ·  Esc: Pause" % [key.call(&"use"), key.call(&"photo_mode"), key.call(&"game_settings"), key.call(&"quick_save")],
+		"%s: Use workbench  ·  %s: Photo mode  ·  %s: Map  ·  %s: Game settings  ·  %s: Save  ·  Esc: Pause" % [key.call(&"use"), key.call(&"photo_mode"), key.call(&"world_map"), key.call(&"game_settings"), key.call(&"quick_save")],
 		"%s: Performance  ·  %s: Graphs  ·  %s: Collider view  ·  %s: Toggle this overlay" % [key.call(&"toggle_performance"),
 			key.call(&"toggle_performance_graphs"), key.call(&"toggle_collider_view"), key.call(&"toggle_controls_hint")],
 	])
