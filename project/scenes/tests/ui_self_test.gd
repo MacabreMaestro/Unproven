@@ -162,10 +162,15 @@ func _test_multiplayer_page() -> void:
 	for i in 3:
 		await get_tree().process_frame
 	_check(page._status.text == SteamService.problem and not SteamService.problem.is_empty(), "the multiplayer page doesn't say why Steam is off")
-	_check(page._host_current.disabled, "a world could be hosted from the main menu without one being open")
+	_check(page._create.disabled, "a server could be created without Steam")
+	page.create_server()
+	_check(Net.role == Net.Role.ALONE, "a server was created without asking")
+	if page.has_node("CreateDialog"):
+		(page.get_node("CreateDialog") as UiDialog).close()
 	page._access.select(1)
 	page._password.text = "x"
 	_check(page.chosen_options().password == "" and page.chosen_options().friends == false, "invitation only with a password")
+	_check(page._most.max_value == 32.0, "a server can't have 32 players")
 	_check(not (await Net.host()).is_empty() and Net.role == Net.Role.ALONE, "hosting without Steam didn't fail cleanly")
 	page.queue_free()
 	await get_tree().process_frame

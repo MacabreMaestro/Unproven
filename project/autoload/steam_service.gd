@@ -98,6 +98,29 @@ func attempt_time() -> float:
 	return 8.0
 
 
+## Whether Steam itself is connected.
+func is_online() -> bool:
+	return _on and _steam.loggedOn()
+
+
+## Whether another player still is in the session, as far as Steam knows.
+func is_present(address: int) -> bool:
+	return is_in_lobby(address)
+
+
+## What is said about a shared world that is running: {host, turn, lobby, ...}, or {}. Looks at the own
+## lobby and at those of friends.
+func session_of(share: String) -> Dictionary:
+	var own := lobby_details(lobby)
+	if own.get("share") == share and int(own.host) != own_address():
+		return own
+	for friend in friends_playing():
+		if friend.details.share == share:
+			friend.details["lobby"] = friend.lobby
+			return friend.details
+	return {}
+
+
 func own_address() -> int:
 	return _steam.getSteamID() if _on else 0
 
@@ -220,20 +243,20 @@ func tend_lobby(host: int, details: Dictionary) -> void:
 			_steam.setLobbyData(lobby, key, _told[key])
 
 
-## What a lobby says about its session: {host, world, version, players, most, locked}, all text.
+## What a lobby says about its session: {host, name, world, version, players, most, locked, share, turn}, all text.
 ## {} if it isn't one of this game, or nothing is known about it yet.
 func lobby_details(id: int) -> Dictionary:
 	if not _on or _steam.getLobbyData(id, "game") != GAME:
 		return {}
 	var out := {}
-	for key: String in ["host", "world", "version", "players", "most", "locked"]:
+	for key: String in ["host", "name", "world", "version", "players", "most", "locked", "share", "turn"]:
 		out[key] = str(_steam.getLobbyData(id, key)).left(80)
 	return out if (out.host as String).is_valid_int() else {}
 
 
 # ------------------------------------------------------------------ friends
 
-## Friends in a session this player could join: [{name, lobby, details}], by name.
+## Friends in a session this player could join: [{name, id, lobby, details}], by name.
 func friends_playing() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for friend in _friends():
@@ -246,20 +269,27 @@ func friends_playing() -> Array[Dictionary]:
 			_steam.requestLobbyData(theirs)   # `changed` when it comes
 		var details := lobby_details(theirs)
 		if not details.is_empty():
-			out.append({"name": name_of(friend), "lobby": theirs, "details": details})
+			out.append({"name": name_of(friend), "id": friend, "lobby": theirs, "details": details})
 	out.sort_custom(_by_name)
 	return out
 
 
-## Friends who are online and not in the lobby yet: [{name, id, playing}], those in this game first.
-func friends_to_invite() -> Array[Dictionary]:
+## Friends who are online and not in the own lobby: [{name, id, playing (bool: this game), lobby,
+## details ({}: not in a session one could join)}]. Those who can be joined come first, then those
+## who play. While the test app is used, "playing" means any game that uses it.
+func friends_online() -> Array[Dictionary]:
+	var sessions := {}
+	for friend in friends_playing():
+		sessions[friend.id] = friend
 	var out: Array[Dictionary] = []
 	for friend in _friends():
 		if _steam.getFriendPersonaState(friend) != _steam.PERSONA_STATE_OFFLINE and not is_in_lobby(friend):
-			out.append({"name": name_of(friend), "id": friend,
-				"playing": int(_steam.getFriendGamePlayed(friend).get("id", 0)) == app_id()})
+			var session: Dictionary = sessions.get(friend, {})
+			out.append({"name": name_of(friend), "id": friend, "playing": int(_steam.getFriendGamePlayed(friend).get("id", 0)) == app_id(),
+				"lobby": session.get("lobby", 0), "details": session.get("details", {})})
+	var rank := func(of: Dictionary) -> int: return 0 if not of.details.is_empty() else (1 if of.playing else 2)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return _by_name(a, b) if a.playing == b.playing else a.playing)
+		return _by_name(a, b) if rank.call(a) == rank.call(b) else rank.call(a) < rank.call(b))
 	return out
 
 

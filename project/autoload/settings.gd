@@ -25,7 +25,7 @@ const DEFAULTS := {
 		"autosave_minutes": 5, "autosave_keep": 10, "pause_on_focus_loss": true},
 	# Controls that switch on and off instead of being held (InputActions.CAN_TOGGLE).
 	"toggles": {"move_forward": false, "sprint": false, "crouch": false, "zoom": false, "fly_forward": false, "fly_fast": false, "fly_faster": false, "photo_look": false},
-	"multiplayer": {"friends_can_join": true, "most_players": 8},   # last chosen when hosting
+	"multiplayer": {"friends_can_join": true, "most_players": 8, "persistent": false, "moves": true},   # last chosen when hosting
 }
 const MENU_FPS := 60
 const SHADOW_LEVELS: Array[String] = ["off", "low", "high", "ultra"]

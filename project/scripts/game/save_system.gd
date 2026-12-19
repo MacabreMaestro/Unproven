@@ -2,8 +2,10 @@ class_name SaveSystem
 extends RefCounted
 ## World saves: one folder per world under `root` (user://saves/<slot>/):
 ##   meta.json   name, mode, size, seed, created / last played, play time (Load page reads only this)
-##   world.json  { format, config (WorldConfig), state (player, workbenches, weather, time, ...; positions in world metres) }
+##   world.json  { format, config (WorldConfig), state (player, workbenches, weather, time, ...; positions in world metres),
+##               share (WorldShare: {} unless it was opened to others) }
 ##   map.bin/png the world map the 3D world is built from (MapFile)
+##   turns/<turn>-<token>/  world.json as that turn of a shared world ended (WorldShare)
 ##   autosaves/<id>/  meta.json { saved, reason, play_time } + world.json, newest few only
 ## Autosaves never touch the world's own save; loading one continues the same world from there.
 ## World names are unique: saving a new world under a taken name replaces that world, so the
@@ -19,6 +21,20 @@ static func slot_dir(slot: String) -> String:
 	return root.path_join(slot)
 
 
+## What a world knows about being shared; {} if it never was.
+static func share_of(meta: Dictionary) -> Dictionary:
+	var share: Variant = meta.get("share")
+	return WorldShare.read(share, share) if share is Dictionary else {}
+
+
+## The slot with this computer's copy of a shared world, or "".
+static func find_share(id: String) -> String:
+	for meta in list_slots():
+		if is_playable(meta) and share_of(meta).get("id") == id:
+			return meta.slot
+	return ""
+
+
 ## Every save, most recently played first. Each entry is its meta plus "slot".
 static func list_slots() -> Array[Dictionary]:
 	return Storage.list_folders(root, "slot", "last_played")
@@ -29,10 +45,11 @@ static func is_playable(meta: Dictionary) -> bool:
 	return int(meta.get("format", 0)) == FORMAT_VERSION
 
 
-## Slot of the most recently played world that can be played, or "".
+## Slot of the most recently played world that can simply be played on, or "".
 static func latest_slot() -> String:
 	for meta in list_slots():
-		if is_playable(meta):
+		var share := share_of(meta)
+		if is_playable(meta) and (share.is_empty() or (share.ball and not share.unsure)):
 			return meta.slot
 	return ""
 
@@ -118,12 +135,12 @@ static func read_meta(slot: String) -> Dictionary:
 	return Storage.read_json(slot_dir(slot).path_join("meta.json"))
 
 
-## Writes world.json ({config, state}) and refreshes meta.json from it.
-static func save_world(slot: String, config: Dictionary, state: Dictionary) -> Error:
+## Writes world.json ({config, state, share}) and refreshes meta.json from it.
+static func save_world(slot: String, config: Dictionary, state: Dictionary, share := {}) -> Error:
 	if slot.is_empty() or not DirAccess.dir_exists_absolute(slot_dir(slot)):
 		return ERR_FILE_NOT_FOUND
 	var err := Storage.write_json(slot_dir(slot).path_join("world.json"),
-		{"format": FORMAT_VERSION, "config": config, "state": state})
+		{"format": FORMAT_VERSION, "config": config, "state": state, "share": share})
 	if err != OK:
 		return err
 	var meta := read_meta(slot)
@@ -136,13 +153,14 @@ static func save_world(slot: String, config: Dictionary, state: Dictionary) -> E
 		"cycle_minutes": float(config.get("cycle_minutes", 0.0)),
 		"play_time": float(state.get("play_time", 0.0)),
 		"last_played": Storage.now(),
+		"share": share,
 	}, true)
 	if not meta.has("created"):
 		meta["created"] = meta.last_played
 	return Storage.write_json(slot_dir(slot).path_join("meta.json"), meta)
 
 
-## { format, config, state }, or {} if the slot is missing, unreadable or from an incompatible version.
+## { format, config, state, share }, or {} if the slot is missing, unreadable or from an incompatible version.
 ## With `autosave`, the state comes from that autosave instead of the save itself.
 static func load_world(slot: String, autosave := "") -> Dictionary:
 	var folder := slot_dir(slot) if autosave.is_empty() else autosave_dir(slot).path_join(autosave)
@@ -151,7 +169,64 @@ static func load_world(slot: String, autosave := "") -> Dictionary:
 		return {}
 	if not data.get("state") is Dictionary:
 		data["state"] = {}
+	data["share"] = share_of(read_meta(slot))   # an autosave may carry an old one
 	return data
+
+
+# ------------------------------------------------------------------ shared worlds
+
+static func turns_dir(slot: String) -> String:
+	return slot_dir(slot).path_join("turns")
+
+
+## Keeps the state a turn of a shared world ended in, the newest few. One that is there stays.
+static func write_turn(slot: String, config: Dictionary, state: Dictionary, share: Dictionary) -> Error:
+	if slot.is_empty() or not DirAccess.dir_exists_absolute(slot_dir(slot)):
+		return ERR_FILE_NOT_FOUND
+	var folder := turns_dir(slot).path_join("%d-%s" % [share.turn, share.token])
+	if FileAccess.file_exists(folder.path_join("world.json")):
+		return OK
+	var err := DirAccess.make_dir_recursive_absolute(folder)
+	if err == OK:
+		err = Storage.write_json(folder.path_join("world.json"), {"format": FORMAT_VERSION, "config": config, "state": state})
+	if err != OK:
+		return err
+	var names := Array(DirAccess.get_directories_at(turns_dir(slot)))
+	names.sort_custom(func(a: String, b: String) -> bool: return int(a.get_slice("-", 0)) > int(b.get_slice("-", 0)))
+	for old: String in names.slice(WorldShare.REMEMBERED + 2):
+		Storage.delete_folder(turns_dir(slot).path_join(old), true)
+	return OK
+
+
+## Tokens of the turns kept here.
+static func list_turns(slot: String) -> Array[String]:
+	var out: Array[String] = []
+	if not slot.is_empty() and DirAccess.dir_exists_absolute(turns_dir(slot)):
+		for folder in DirAccess.get_directories_at(turns_dir(slot)):
+			out.append(folder.get_slice("-", 1))
+	return out
+
+
+## The state of a turn, or {}.
+static func load_turn(slot: String, token: String) -> Dictionary:
+	if not slot.is_empty() and DirAccess.dir_exists_absolute(turns_dir(slot)):
+		for folder in DirAccess.get_directories_at(turns_dir(slot)):
+			if folder.get_slice("-", 1) == token:
+				var data := Storage.read_json(turns_dir(slot).path_join(folder).path_join("world.json"))
+				if int(data.get("format", 0)) == FORMAT_VERSION and data.get("state") is Dictionary:
+					return data.state
+	return {}
+
+
+## An admin goes on with the copy that is here: the ball is here from now on.
+static func recover(slot: String, player: String) -> Error:
+	var data := load_world(slot)
+	if data.is_empty() or data.share.is_empty() or not data.share.admin:
+		return ERR_UNAUTHORIZED
+	var err := write_turn(slot, data.config, data.state, data.share)
+	if err != OK:
+		return err
+	return save_world(slot, data.config, data.state, WorldShare.take(data.share, player, float(data.state.get("play_time", 0.0))))
 
 
 # ------------------------------------------------------------------ autosaves

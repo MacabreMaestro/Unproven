@@ -1,10 +1,15 @@
 class_name MultiplayerPage
 extends UiPage
-## Everything about playing together. From the main menu: host a saved world or join a friend. Over
-## a running world (pause menu, game settings): also host that world, and see who is in the session,
-## invite friends, make someone else the host, remove a player, stop.
+## Everything about playing together, from the main menu or over a running world:
+##   Friends        who is online, who plays, whose server can be joined; in a session: inviting them
+##   Host a Server  opens this world or a saved one to others
+##   Information    the server one is in: who is there and how they are doing, who hosts, the turns
+##                  of the world so far (WorldShare) and what an admin can do. Without a server: the
+##                  shared worlds this computer has a copy of
 ##
 ## Whatever leaves a running world goes through `leave_first`, which asks about saving.
+
+enum Tab { FRIENDS, HOST, INFO }
 
 const LOOK_EVERY := 2.0   # seconds between looks at what friends do
 
@@ -15,23 +20,34 @@ var leave_first := Callable()
 
 var _status: Label
 var _retry: UiButton
-var _columns: HBoxContainer
-var _left: VBoxContainer
-var _right: VBoxContainer
-var _friends_title: Label
+var _progress: ProgressBar
+var _cancel: UiButton
+var _tabs: TabContainer
+var _problem := ""
+var _busy := false
+var _look_in := 0.0
+
+# Friends
 var _friends: VBoxContainer
+var _shown := []          # what the list was built from
+var _invited := {}        # friend -> true
+
+# Host a server
+var _host_page: VBoxContainer
+var _world: OptionButton
+var _worlds: Array[Dictionary] = []   # as in the list: {slot ("": the running one), share}
+var _name: LineEdit
 var _access: OptionButton
 var _most: SpinBox
 var _password: LineEdit
-var _host_current: UiButton
-var _progress: ProgressBar
-var _cancel: UiButton
-var _problem := ""
-var _busy := false
-var _in_session := false
-var _shown := []          # what the list of friends was built from
-var _look_in := 0.0
-var _invited := {}        # friend -> true
+var _persistent: CheckBox
+var _moves: CheckBox
+var _create: UiButton
+
+# Information
+var _info_page: VBoxContainer
+var _measured := {}       # member -> label with their numbers
+var _facts := {}          # title -> label
 
 
 func _ready() -> void:
@@ -40,9 +56,11 @@ func _ready() -> void:
 	SteamService.start()
 	SteamService.changed.connect(_refresh)
 	Net.changed.connect(_on_net_changed)
+	Net.measured.connect(_show_measured)
 	Net.join_progress.connect(_on_join_progress)
 	Net.join_ended.connect(_on_join_ended)
 	_rebuild()
+	_tabs.current_tab = Tab.INFO if Net.is_online() else Tab.FRIENDS
 	if not overlay and int(Game.next.get("lobby", 0)) != 0:
 		var lobby := int(Game.next.lobby)
 		Game.next = {}
@@ -65,38 +83,45 @@ func _process(delta: float) -> void:
 # ------------------------------------------------------------------ hosting
 
 func chosen_options() -> Dictionary:
-	return {"friends": _access.selected == 0, "most": int(_most.value), "password": _password.text if _access.selected == 0 else ""}
+	var open := _access.selected == 0
+	return {"friends": open, "most": int(_most.value), "password": _password.text if open else "",
+		"name": Net.clean_name(_name.text), "persistent": _persistent.button_pressed, "moves": _moves.button_pressed}
 
 
-## Opens the running world to others.
-func host_current() -> void:
-	if shared == null or _busy:
+## Asks once more, then opens the chosen world to others.
+func create_server() -> void:
+	if _busy or _worlds.is_empty():
 		return
-	_set_busy(true, "Opening the session…")
-	var problem: String = await Net.host(_remember_options())
+	var chosen := _worlds[_world.selected]
+	var how := chosen_options()
+	var text := "%s can join “%s”, up to %d players%s. %s" % ["Your friends, and players you invite," if how.friends else "Only players you invite",
+		how.name if not how.name.is_empty() else _name.placeholder_text, how.most, ", with the password" if not how.password.is_empty() else "",
+		"When you leave, it goes on with another player." if how.persistent else "When you leave, it closes."]
+	if chosen.share.get("unsure", false):
+		text += "\n\nYou lost contact with the others while this world was last open. If they went on with it, join them instead: otherwise there are two versions of it, and only the later one counts."
+	var dialog := UiDialog.ask(self, "Create This Server?", text, {"Create Server": _open_server.bind(str(chosen.slot), how)})
+	dialog.name = "CreateDialog"
+
+
+func _open_server(slot: String, how: Dictionary) -> void:
+	for pair: Array in [["friends_can_join", how.friends], ["most_players", how.most], ["persistent", how.persistent], ["moves", how.moves]]:
+		Settings.set_value("multiplayer", pair[0], pair[1])
+	if not slot.is_empty():   # a saved world: opened first, then shared. A running one asks about saving
+		Game.next = {"slot": slot, "host": how}
+		if overlay:
+			leave_first.call(PauseMenu.Destination.NEXT)
+		else:
+			Game.go_next()
+		return
+	_set_busy(true, "Opening the server…")
+	var problem: String = await Net.host(how)
 	if not is_inside_tree():
 		return
 	_problem = problem
 	_set_busy(false)
 	_rebuild()
-
-
-## Hosts a saved world: from a running one only after asking about saving that.
-func host_save(slot: String) -> void:
-	if _busy:
-		return
-	Game.next = {"slot": slot, "host": _remember_options()}
-	if overlay:
-		leave_first.call(PauseMenu.Destination.NEXT)
-	else:
-		Game.go_next()
-
-
-func _remember_options() -> Dictionary:
-	var how := chosen_options()
-	Settings.set_value("multiplayer", "friends_can_join", how.friends)
-	Settings.set_value("multiplayer", "most_players", how.most)
-	return how
+	if problem.is_empty():
+		_tabs.current_tab = Tab.INFO
 
 
 # ------------------------------------------------------------------ joining
@@ -110,7 +135,7 @@ func join(lobby: int, password := "") -> void:
 		leave_first.call(PauseMenu.Destination.NEXT)
 		return
 	if password.is_empty() and str(SteamService.lobby_details(lobby).get("locked", "0")) == "1":
-		var dialog := UiDialog.ask_text(self, "Password", "The host has set a password for this session.", "", "Join", func(text: String) -> String:
+		var dialog := UiDialog.ask_text(self, "Password", "This server has a password.", "", "Join", func(text: String) -> String:
 			if text.is_empty():
 				return "Enter the password."
 			join.call_deferred(lobby, text)
@@ -142,9 +167,9 @@ func _on_join_ended(problem: String) -> void:
 
 func _set_busy(on: bool, text := "") -> void:
 	_busy = on
-	_columns.modulate.a = 0.4 if on else 1.0
-	_columns.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED if on else Control.MOUSE_BEHAVIOR_INHERITED
-	_columns.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if on else Control.FOCUS_BEHAVIOR_INHERITED
+	_tabs.modulate.a = 0.4 if on else 1.0
+	_tabs.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED if on else Control.MOUSE_BEHAVIOR_INHERITED
+	_tabs.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if on else Control.FOCUS_BEHAVIOR_INHERITED
 	if on:
 		_status.text = text
 	else:
@@ -163,7 +188,7 @@ func _show_status() -> void:
 		_status.text = "You are hosting. %s" % ("Friends can join from their Multiplayer page or their Steam friends list." if Net.options.friends
 			else "Only players you invite can join.")
 	elif Net.role == Net.Role.GUEST:
-		_status.text = "%s hosts this world. It is saved on the host's computer." % Net.member_name(Net.host_member) if Net.connected \
+		_status.text = "%s hosts this world. You have a copy of it." % Net.member_name(Net.host_member) if Net.connected \
 			else "The host is gone. Looking for another one…"
 	else:
 		_status.text = "Signed in to Steam as %s." % SteamService.own_name()
@@ -178,8 +203,15 @@ func _refresh() -> void:
 	_look_in = LOOK_EVERY
 	_show_status()
 	_list_friends()
-	if _host_current:
-		_host_current.disabled = shared == null or not SteamService.is_on()
+	if _create:
+		_create.disabled = not SteamService.is_on() or _worlds.is_empty()
+
+
+func _rebuild() -> void:
+	_shown = [null]   # anew, even if there is nobody
+	_build_host()
+	_build_info()
+	_refresh()
 
 
 func _build() -> void:
@@ -204,126 +236,51 @@ func _build() -> void:
 		_problem = ""
 		SteamService.start()
 		_rebuild())
-	_columns = HBoxContainer.new()
-	_columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_columns.add_theme_constant_override(&"separation", 64)
-	column.add_child(_columns)
-	_left = _add_column(1.0)
-	_right = _add_column(1.0)
-	_friends_title = _add_label(_right, "", &"Tagline")
-	_friends = _add_scroll(_right)
+	_tabs = TabContainer.new()
+	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(_tabs)
+	_friends = _add_scroll(_add_tab("Friends"))
+	_host_page = _add_tab("Host a Server")
+	_info_page = _add_tab("Information")
 	var back := _add_button(column, "Back", go_back)
 	back.custom_minimum_size = Vector2(280, 0)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 
 
-## Anew for what there is to do now: a session, or none.
-func _rebuild() -> void:
-	for child in _left.get_children():
-		_left.remove_child(child)
+func _add_tab(title: String) -> VBoxContainer:
+	var page := VBoxContainer.new()
+	page.name = title
+	page.add_theme_constant_override(&"separation", 14)
+	_tabs.add_child(page)
+	return page
+
+
+static func _clear(page: Control) -> void:
+	for child in page.get_children():
+		page.remove_child(child)
 		child.queue_free()
-	_host_current = null
-	_shown = [null]   # anew, even if there is nobody
-	_in_session = Net.is_online()
-	if _in_session:
-		_build_session()
-	else:
-		_build_hosting()
-	_refresh()
 
 
-func _build_hosting() -> void:
-	_add_label(_left, "Host a World", &"Tagline")
-	_access = OptionButton.new()
-	_access.add_item("Friends, and players you invite")
-	_access.add_item("Only players you invite")
-	_access.selected = 0 if bool(Settings.get_value("multiplayer", "friends_can_join")) else 1
-	_add_row(_left, "Who can join", _access)
-	_most = SpinBox.new()
-	_most.min_value = 2
-	_most.max_value = Net.MOST_PLAYERS
-	_most.value = int(Settings.get_value("multiplayer", "most_players"))
-	_add_row(_left, "Most players", _most)
-	_password = LineEdit.new()
-	_password.max_length = 32
-	_password.secret = true
-	_password.placeholder_text = "None"
-	_add_row(_left, "Password", _password)
-	_password.editable = _access.selected == 0
-	_access.item_selected.connect(func(index: int) -> void: _password.editable = index == 0)
-	_host_current = _add_button(_left, "Host This World", host_current)
-	_host_current.tooltip_text = "Opens the world you are in. It goes on as it is." if shared else "You are not in a world. Choose a saved one below."
-	_add_label(_left, "Or host a saved world:", &"Caption")
-	var list := _add_scroll(_left)
-	var any := false
-	for meta: Dictionary in SaveSystem.list_slots():
-		if not SaveSystem.is_playable(meta) or (shared and str(meta.slot) == shared.world.slot):
-			continue
-		any = true
-		var button := _add_entry(list, str(meta.get("name", "World")), "Played %s" % Storage.format_date(float(meta.get("last_played", 0))), "Host", host_save.bind(str(meta.slot)))
-		button.disabled = not SteamService.is_on()
-	if not any:
-		_add_label(list, "No other saved worlds." if shared else "No saved worlds yet. Create one with New Game.", &"Body")
+# ------------------------------------------------------------------ friends
 
-
-func _build_session() -> void:
-	var hosting := Net.role == Net.Role.HOST
-	_add_label(_left, "Players (%d of %d)" % [Net.roster.size(), Net.options.most], &"Tagline")
-	var list := _add_scroll(_left)
-	var members := Net.roster.keys()
-	members.sort()
-	for who: int in members:
-		var about := PackedStringArray()
-		if who == Net.member:
-			about.append("You")
-		if who == Net.host_member:
-			about.append("Host")
-		if not Net.roster[who].playing:
-			about.append("Joining…")
-		if not hosting or who == Net.member:
-			_add_entry(list, Net.member_name(who), "  ·  ".join(about), "", Callable())
-			continue
-		var make_host := _add_entry(list, Net.member_name(who), "  ·  ".join(about), "Make Host", func() -> void: Net.hand_over(who))
-		make_host.requires_confirmation = true
-		make_host.disabled = not Net.roster[who].playing
-		make_host.tooltip_text = "Their computer takes over and saves the world from then on. You stay in the game."
-		var remove := UiButton.new()
-		remove.text = "Remove"
-		remove.requires_confirmation = true
-		remove.custom_minimum_size = Vector2(200, 0)
-		remove.tooltip_text = "They can't come back while this session lasts."
-		remove.activated.connect(func() -> void: Net.remove_player(who))
-		make_host.get_parent().add_child(remove)
-	if hosting:
-		var stop := _add_button(_left, "Stop Hosting", func() -> void:
-			_set_busy(true, "Closing the session…")
-			await Net.leave()
-			if is_inside_tree():
-				_set_busy(false)
-				_rebuild())
-		stop.requires_confirmation = true
-		stop.tooltip_text = "You play on alone in this world. The others go on in a copy of their own."
-
-
-## Friends to join, or, in a session, to invite.
 func _list_friends() -> void:
-	var now: Array = []
-	if SteamService.is_on():
-		now = SteamService.friends_to_invite() if _in_session else SteamService.friends_playing()
-	_friends_title.text = "Invite Friends" if _in_session else "Join a Friend"
+	var now: Array = SteamService.friends_online()
 	if _friends.get_child_count() > 0 and now.hash() == _shown.hash():
 		return
 	_shown = now
-	for child in _friends.get_children():
-		_friends.remove_child(child)
-		child.queue_free()
+	_clear(_friends)
 	if not SteamService.is_on():
 		_add_label(_friends, "Friends appear here once Steam is connected.", &"Body")
 	elif now.is_empty():
-		_add_label(_friends, "No friends are online." if _in_session else "No friends are in a session you can join right now. When one is, it appears here. Invitations you accept in Steam work too.", &"Body")
+		_add_label(_friends, "No friends are online right now.", &"Body")
 	for friend: Dictionary in now:
-		if _in_session:
-			var button := _add_entry(_friends, friend.name, "In this game" if friend.playing else "Online", "Invited" if _invited.has(friend.id) else "Invite", Callable())
+		var about: Dictionary = friend.details
+		var entry: Dictionary
+		if not about.is_empty():
+			entry = _add_server(_friends, friend.name, about, int(friend.lobby))
+		elif Net.is_online():
+			entry = _add_entry(_friends, friend.name, "" if friend.playing else "Online", "Invited" if _invited.has(friend.id) else "Invite", Callable())
+			var button: UiButton = entry.button
 			button.disabled = _invited.has(friend.id)
 			button.activated.connect(func() -> void:
 				if SteamService.invite(friend.id):
@@ -331,27 +288,292 @@ func _list_friends() -> void:
 					button.text = "Invited"
 					button.disabled = true)
 		else:
-			var about: Dictionary = friend.details
-			var same: bool = about.version == Net.version()
-			var full: bool = int(about.players) >= int(about.most)
-			var text := "%s  ·  %s of %s players%s" % [about.world, about.players, about.most, "  ·  Password" if about.locked == "1" else ""]
-			if not same:
-				text += "  ·  Plays version %s" % about.version
-			var button := _add_entry(_friends, friend.name, text, "Full" if full else "Join", join.bind(int(friend.lobby)))
-			button.disabled = full or not same
-			button.tooltip_text = "" if same else "You both need the same version of the game."
+			entry = _add_entry(_friends, friend.name, "" if friend.playing else "Online", "", Callable())
+		if friend.playing:
+			var mark := Label.new()
+			mark.text = "In game"
+			mark.add_theme_color_override(&"font_color", UI.palette.success)
+			entry.title.add_sibling(mark)
+
+
+## A line for a server one could join, from what its lobby says.
+func _add_server(list: Control, title: String, about: Dictionary, lobby: int) -> Dictionary:
+	var same: bool = about.version == Net.version()
+	var full: bool = int(about.players) >= int(about.most)
+	var text := "%s  ·  %s of %s players%s" % [about.name if not str(about.name).is_empty() else about.world, about.players, about.most,
+		"  ·  Password" if about.locked == "1" else ""]
+	if not same:
+		text += "  ·  Plays version %s" % about.version
+	var entry := _add_entry(list, title, text, "Full" if full else "Join", join.bind(lobby))
+	entry.button.disabled = full or not same
+	entry.button.tooltip_text = "" if same else "You both need the same version of the game."
+	return entry
+
+
+# ------------------------------------------------------------------ hosting a server
+
+func _build_host() -> void:
+	var typed := [_name.text, _password.text, _world.selected] if is_instance_valid(_name) else ["", "", 0]
+	_clear(_host_page)
+	_create = null
+	if Net.is_online():
+		_add_label(_host_page, "You are in a server already.", &"Body")
+		return
+	var page := _add_scroll(_host_page)
+	_world = OptionButton.new()
+	_worlds.clear()
+	if shared:
+		_worlds.append({"slot": "", "share": shared.share})
+		_world.add_item("This world")
+	var locked := PackedStringArray()
+	for meta: Dictionary in SaveSystem.list_slots():
+		if not SaveSystem.is_playable(meta) or (shared and str(meta.slot) == shared.world.slot):
+			continue
+		var share := SaveSystem.share_of(meta)
+		if not WorldShare.why_not(share).is_empty():
+			locked.append("%s (with %s)" % [meta.get("name", "World"), share.holder])
+			continue
+		_worlds.append({"slot": str(meta.slot), "share": share})
+		_world.add_item(str(meta.get("name", "World")))
+	if _worlds.is_empty():
+		_world.add_item("No saved worlds. Create one with New Game.")
+		_world.disabled = true
+	_world.selected = clampi(typed[2], 0, _world.item_count - 1)
+	_add_row(page, "World", _world, "Not listed, as others hosted them last: " + ", ".join(locked) if not locked.is_empty() else "")
+	_name = LineEdit.new()
+	_name.max_length = 32
+	_name.placeholder_text = "%s's server" % (SteamService.own_name() if SteamService.is_on() else "Player")
+	_add_row(page, "Server name", _name)
+	_access = OptionButton.new()
+	_access.add_item("Friends, and players you invite")
+	_access.add_item("Only players you invite")
+	_access.selected = 0 if bool(Settings.get_value("multiplayer", "friends_can_join")) else 1
+	_add_row(page, "Who can join", _access)
+	_most = SpinBox.new()
+	_most.min_value = 2
+	_most.max_value = Net.MOST_PLAYERS
+	_most.value = int(Settings.get_value("multiplayer", "most_players"))
+	_add_row(page, "Most players", _most)
+	_password = LineEdit.new()
+	_password.max_length = 32
+	_password.secret = true
+	_password.placeholder_text = "None"
+	_password.text = typed[1]
+	_password.editable = _access.selected == 0
+	_access.item_selected.connect(func(index: int) -> void: _password.editable = index == 0)
+	_add_row(page, "Password", _password)
+	_persistent = CheckBox.new()
+	_persistent.text = "Goes on without you"
+	_add_row(page, "Persistent", _persistent, "When you leave, the server carries on on another player's computer. Off: it closes when you leave. Either way, if the host's game crashes, somebody else takes over without anyone having to load.")
+	_moves = CheckBox.new()
+	_moves.text = "Move to the fastest computer"
+	_add_row(page, "Performance", _moves, "If another player's computer runs the world clearly better for a minute, it becomes the host, at most every five minutes.")
+	var choose := func(index: int) -> void:
+		var share: Dictionary = _worlds[index].share if index < _worlds.size() else {}
+		_name.text = str(share.get("name", ""))
+		_persistent.button_pressed = bool(share.get("persistent", Settings.get_value("multiplayer", "persistent")))
+		_moves.button_pressed = bool(share.get("moves", Settings.get_value("multiplayer", "moves")))
+	_world.item_selected.connect(choose)
+	choose.call(_world.selected)
+	if not str(typed[0]).is_empty():
+		_name.text = typed[0]
+	_add_label(page, "There is only one of each shared world. Everyone who plays in it keeps a copy, but only the player who hosted it last can open it again; the other copies are brought up to date when their players join. If that player doesn't come back, whoever opened the world first can go on from their own copy (Information).", &"Caption")
+	_create = _add_button(page, "Create Server", create_server)
+	_create.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_create.custom_minimum_size = Vector2(320, 0)
+
+
+# ------------------------------------------------------------------ information
+
+func _build_info() -> void:
+	_clear(_info_page)
+	_measured.clear()
+	_facts.clear()
+	if not Net.is_online() or Net.world == null:
+		_list_shared_worlds()
+		return
+	var columns := HBoxContainer.new()
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	columns.add_theme_constant_override(&"separation", 48)
+	_info_page.add_child(columns)
+	var left := _add_column(columns)
+	_add_label(left, "Players (%d of %d)" % [Net.roster.size(), Net.options.most], &"Tagline")
+	var list := _add_scroll(left)
+	var members := Net.roster.keys()
+	members.sort()
+	for who: int in members:
+		_add_player(list, who)
+	var right := _add_column(columns)
+	var share: Dictionary = Net.world.share
+	_add_label(right, str(share.get("name", "Server")), &"Tagline")
+	var general := _add_scroll(right)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override(&"h_separation", 28)
+	grid.add_theme_constant_override(&"v_separation", 8)
+	general.add_child(grid)
+	_add_fact(grid, "World", Net.world.title())
+	_add_fact(grid, "Connection", "")
+	_add_fact(grid, "Ping", "")
+	_add_fact(grid, "Your computer", "")
+	_add_fact(grid, "Who can join", "Friends and invited players" if Net.options.friends else "Invited players")
+	_add_fact(grid, "Persistent", "Yes, it goes on when its owner leaves" if share.get("persistent", false) else "No, it closes when its owner leaves")
+	_add_fact(grid, "Hosted by", Net.member_name(Net.host_member) + (" (you)" if Net.host_member == Net.member else ""))
+	var can := Net.can_manage()
+	_add_history(general, share, Net.recoverable, can, Net.recover)
+	if can:
+		var close := _add_button(right, "Close Server", func() -> void:
+			_set_busy(true, "Closing the server…")
+			await Net.close()
+			if is_inside_tree():
+				_set_busy(false)
+				_rebuild())
+		close.requires_confirmation = true
+		close.tooltip_text = "Everyone else goes back to their menu. The world stays with you, and you play on alone."
+	_show_measured()
+
+
+func _add_column(parent: Control) -> VBoxContainer:
+	var out := VBoxContainer.new()
+	out.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	out.add_theme_constant_override(&"separation", 14)
+	parent.add_child(out)
+	return out
+
+
+func _add_player(list: Control, who: int) -> void:
+	var about := PackedStringArray()
+	if who == Net.member:
+		about.append("You")
+	if who == Net.host_member:
+		about.append("Host")
+	if Net.is_admin(who):
+		about.append("Admin")
+	if not Net.roster[who].playing:
+		about.append("Joining…")
+	var entry := _add_entry(list, Net.member_name(who), "  ·  ".join(about), "", Callable())
+	(entry.title as Label).add_theme_color_override(&"font_color", Net.color_of(who))
+	var numbers := Label.new()
+	numbers.theme_type_variation = &"Caption"
+	entry.text.add_child(numbers)
+	_measured[who] = numbers
+	if not Net.can_manage():
+		return
+	if who != Net.host_member:
+		var make_host := _add_row_button(entry.box, "Make Host", func() -> void: Net.hand_over(who))
+		make_host.disabled = not Net.roster[who].playing
+		make_host.tooltip_text = "The world goes on from their computer. Everyone stays in it."
+	if who != Net.member:
+		_add_row_button(entry.box, "Remove", func() -> void: Net.remove_player(who)).tooltip_text = "They can't come back while this session lasts."
+
+
+func _add_row_button(box: Control, text: String, action: Callable) -> UiButton:
+	var button := UiButton.new()
+	button.text = text
+	button.requires_confirmation = true
+	button.custom_minimum_size = Vector2(190, 0)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.activated.connect(action)
+	box.add_child(button)
+	return button
+
+
+func _add_fact(grid: Control, title: String, text: String) -> void:
+	var label := Label.new()
+	label.theme_type_variation = &"Caption"
+	label.text = title
+	grid.add_child(label)
+	var value := Label.new()
+	value.theme_type_variation = &"Body"
+	value.text = text
+	grid.add_child(value)
+	_facts[title] = value
+
+
+## Who hosted before, with the state each of them left the world in. `kept` are the turns somebody
+## has the state of; `go_back` gets the token of one.
+func _add_history(parent: Control, share: Dictionary, kept: Array, can: bool, go_back_to: Callable) -> void:
+	var history: Array = share.get("history", [])
+	var section := UiCollapsible.create("Hosted before (%d)" % history.size())
+	parent.add_child(section)
+	if history.is_empty():
+		_add_label(section.body, "Nobody else so far. Each time the world moves to another computer, its state is kept here.", &"Caption")
+	for entry: Dictionary in history:
+		var there := kept.has(entry.token)
+		var row := _add_entry(section.body, entry.name, "Until %s  ·  %s played%s" % [Storage.format_date(entry.until), _hours(entry.play_time),
+			"" if there else "  ·  Nobody here has it"], "Recover" if can and there else "", go_back_to.bind(entry.token))
+		if row.button:
+			row.button.requires_confirmation = true
+			row.button.tooltip_text = "The world goes on from how it was then. How it is now is kept in this list."
+
+
+static func _hours(seconds: float) -> String:
+	return "%d h %02d min" % [int(seconds) / 3600, int(seconds) / 60 % 60]
+
+
+## The numbers, without building everything anew.
+func _show_measured() -> void:
+	for who: int in _measured:
+		var of: Dictionary = Net.stats.get(who, {})
+		(_measured[who] as Label).text = "" if of.is_empty() else "%d fps  ·  %.1f ms of work per frame%s" % [of.fps, of.work,
+			"" if who == Net.host_member else "  ·  %d ms ping" % of.ping]
+	if _facts.is_empty():
+		return
+	var own: Dictionary = Net.stats.get(Net.member, {})
+	_facts["Connection"].text = "Connected" if Net.connected else "Looking for a new host…"
+	_facts["Connection"].add_theme_color_override(&"font_color", UI.palette.success if Net.connected else UI.palette.highlight)
+	_facts["Ping"].text = "You are the host" if Net.role == Net.Role.HOST else ("…" if own.is_empty() else "%d ms" % own.ping)
+	_facts["Your computer"].text = "…" if own.is_empty() else "%d fps, %.1f ms of work per frame" % [own.fps, own.work]
+
+
+## Without a server: what this computer has copies of.
+func _list_shared_worlds() -> void:
+	_add_label(_info_page, "You are not in a server.", &"Body")
+	_add_label(_info_page, "Shared worlds on this computer", &"Tagline")
+	var list := _add_scroll(_info_page)
+	var any := false
+	for meta: Dictionary in SaveSystem.list_slots():
+		var share := SaveSystem.share_of(meta)
+		if share.is_empty() or not SaveSystem.is_playable(meta):
+			continue
+		any = true
+		var about := "%s  ·  as of %s  ·  " % [share.name, Storage.format_date(float(meta.get("last_played", 0)))]
+		if share.ball:
+			about += "The world is on this computer" + (", but others may have gone on with it" if share.unsure else "")
+		else:
+			about += "Goes on from %s's computer" % share.holder
+		if shared and shared.world.slot == str(meta.slot):
+			_add_entry(list, str(meta.name), about + "  ·  Open now", "", Callable())
+			_add_history(list, shared.share, shared.kept_turns(), shared.share.ball and shared.share.admin, _go_back_alone)
+			continue
+		var can: bool = share.admin and not share.ball
+		_add_entry(list, str(meta.name), about, "Go On from Here" if can else "", ask_to_recover.bind(str(meta.slot), share))
+	if not any:
+		_add_label(list, "None yet. A world counts as shared once you have hosted it or joined it.", &"Body")
+
+
+func _go_back_alone(token: String) -> void:
+	var state := shared.load_turn(token)
+	if not state.is_empty():
+		shared.begin_turn_from(state)
+		_rebuild()
+
+
+## An admin whose world is with somebody else who may not come back.
+func ask_to_recover(slot: String, share: Dictionary) -> void:
+	var running := SteamService.session_of(share.id)
+	if not running.is_empty():
+		UiDialog.ask(self, "It Is Running Now", "“%s” is open right now, with %s players. Join it, and your copy is brought up to date." % [share.name, running.players],
+			{"Join": join.bind(int(running.get("lobby", 0)))})
+		return
+	UiDialog.ask(self, "Go On from Your Copy?", "%s was the last to host this world. If you go on from your copy, whatever happened after it was saved here is no longer part of the world. It isn't lost: should %s join you later, their version appears under Information and can be brought back." % [share.holder, share.holder],
+		{"Go On from Here": func() -> void:
+			if SaveSystem.recover(slot, Net.own_name()) != OK:
+				_problem = "That copy could not be read."
+			_rebuild()})
 
 
 # ------------------------------------------------------------------ pieces
-
-func _add_column(share: float) -> VBoxContainer:
-	var out := VBoxContainer.new()
-	out.add_theme_constant_override(&"separation", 14)
-	out.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	out.size_flags_stretch_ratio = share
-	_columns.add_child(out)
-	return out
-
 
 func _add_scroll(parent: Control) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
@@ -374,15 +596,20 @@ func _add_label(parent: Control, text: String, variation: StringName) -> Label:
 	return label
 
 
-func _add_row(parent: Control, title: String, field: Control) -> void:
+func _add_row(parent: Control, title: String, field: Control, note := "") -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 16)
 	var label := Label.new()
 	label.text = title
 	label.custom_minimum_size = Vector2(220, 0)
+	label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(label)
-	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(field)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_child(field)
+	if not note.is_empty():
+		_add_label(right, note, &"Caption")
+	row.add_child(right)
 	parent.add_child(row)
 
 
@@ -395,8 +622,9 @@ func _add_button(parent: Control, text: String, action: Callable) -> UiButton:
 	return button
 
 
-## A line in a list, with a button if `action_text` says something. Returns the button, or null.
-func _add_entry(list: Control, title: String, about: String, action_text: String, action: Callable) -> UiButton:
+## A line in a list, with a button if `action_text` says something.
+## Returns {box, text, title, button (or null)}.
+func _add_entry(list: Control, title: String, about: String, action_text: String, action: Callable) -> Dictionary:
 	var row := PanelContainer.new()
 	row.theme_type_variation = &"SettingRow"
 	var box := HBoxContainer.new()
@@ -416,13 +644,13 @@ func _add_entry(list: Control, title: String, about: String, action_text: String
 		details.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		text.add_child(details)
 	list.add_child(row)
-	if action_text.is_empty():
-		return null
-	var button := UiButton.new()
-	button.text = action_text
-	button.custom_minimum_size = Vector2(200, 0)
-	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	if action.is_valid():
-		button.activated.connect(action)
-	box.add_child(button)
-	return button
+	var button: UiButton = null
+	if not action_text.is_empty():
+		button = UiButton.new()
+		button.text = action_text
+		button.custom_minimum_size = Vector2(200, 0)
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if action.is_valid():
+			button.activated.connect(action)
+		box.add_child(button)
+	return {"box": box, "text": text, "title": name_label, "button": button}

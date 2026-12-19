@@ -13,6 +13,24 @@ func _init(own: int, player: String) -> void:
 	title = player
 
 
+## What the test says about the others: who still seems to be there, and whether the line works.
+var present: Array[int] = []
+var online := true
+var cut := false                 # nobody can be reached from here
+
+
+func is_online() -> bool:
+	return online
+
+
+func is_present(who: int) -> bool:
+	return present.has(who)
+
+
+func session_of(_share: String) -> Dictionary:
+	return {}
+
+
 func attempt_time() -> float:
 	return 2.5
 
@@ -37,7 +55,7 @@ func open_host() -> MultiplayerPeer:
 
 func open_client(to: int) -> MultiplayerPeer:
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client("127.0.0.1", to) != OK:
+	if peer.create_client("127.0.0.1", 9 if cut else to) != OK:
 		return null
 	peer.get_peer(1).set_timeout(32, 5000, 10000)
 	return peer

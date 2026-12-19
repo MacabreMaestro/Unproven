@@ -75,9 +75,12 @@ func _ready() -> void:
 	world_map = made.map
 	map_screen.map = world_map
 	surface = made.surface
+	shared.share = made.share
 	if made.shared:
 		_foreign = true
 		shared.is_ready = false
+		shared.take_share(made.share)   # whether the player here is an admin
+		slot = shared.find_copy()
 		if Net.role != Net.Role.GUEST:   # lost while this was loading
 			_back_to_menu("The connection to the host was lost.")
 			return
@@ -116,7 +119,6 @@ func _ready() -> void:
 	pause_menu.leave_requested.connect(leave)
 	weather.storm_passed.connect(func(_count: int) -> void: autosave("After a storm"))
 	workbenches.opened.connect(func() -> void: vehicle_editor.open(player, hud))
-	Net.became_host.connect(_on_became_host)
 	if not shared.is_ready:
 		Net.enter()   # now the state of the world comes
 	if not made.host.is_empty():
@@ -136,8 +138,8 @@ func _host(options: Dictionary) -> void:
 	while Game.is_transitioning():
 		await get_tree().process_frame
 	var problem: String = await Net.host(options)
-	var done := "Your friends can join now" if bool(options.get("friends", true)) else "Hosting. Invite friends from Esc → Multiplayer"
-	hud.show_toast(done if problem.is_empty() else "This world isn't shared. " + problem, 6.0)
+	var done := "“%s” is open. Your friends can join now" if bool(options.get("friends", true)) else "“%s” is open. Invite friends from Esc → Multiplayer"
+	hud.show_toast(done % shared.share.name if problem.is_empty() else "This world isn't shared. " + problem, 6.0)
 
 
 ## An invitation was accepted: asks before leaving this world for it.
@@ -153,12 +155,6 @@ func _back_to_menu(why: String) -> void:
 	while Game.is_transitioning():
 		await get_tree().process_frame
 	Game.goto_main_menu(why)
-
-
-## This machine took over from the host: from now on the world is saved here.
-func _on_became_host() -> void:
-	if slot.is_empty():
-		save_game("You are now the host. The world is saved on your computer from now on.")
 
 
 func spawn_km() -> Vector2:
@@ -254,6 +250,8 @@ func _process(delta: float) -> void:
 		PerfStats.count(&"Physics", &"solid trees", forests.get_solid_count())
 		if Net.is_online():
 			PerfStats.count(&"Network", &"players", Net.roster.size())
+			var pings := Net.stats.values().map(func(of: Dictionary) -> int: return of.ping) if Net.is_authority() else [Net.stats.get(Net.member, {}).get("ping", 0)]
+			PerfStats.count(&"Network", &"ping ms", 0 if pings.is_empty() else pings.max())   # the host: of the slowest guest
 	if not photo_mode.frozen:
 		var put_right := clampf(_clock_error, -0.5 * delta, 0.5 * delta)   # unseen, over a few seconds
 		_clock_error -= put_right
@@ -424,8 +422,17 @@ func collect_state() -> Dictionary:
 func save_game(message := "Game saved") -> bool:
 	_autosave.saved()
 	if not Net.is_authority():
-		hud.show_toast("The host saves this world.")
+		hud.show_toast("%s hosts this world and saves it. You have a copy." % Net.member_name(Net.host_member))
 		return false
+	if not save_copy():
+		return false
+	hud.show_toast(message)
+	return true
+
+
+## Writes what this computer has of the world, the world itself or a guest's copy of it.
+func save_copy() -> bool:
+	_autosave.saved()
 	var err := OK
 	if slot.is_empty():
 		if _foreign:
@@ -433,19 +440,19 @@ func save_game(message := "Game saved") -> bool:
 		slot = SaveSystem.create_slot(str(config.name))
 		err = ERR_CANT_CREATE if slot.is_empty() else MapFile.save(SaveSystem.slot_dir(slot), world_map)
 	if err == OK:
-		err = SaveSystem.save_world(slot, config, collect_state())
+		err = SaveSystem.save_world(slot, config, collect_state(), shared.share)
 	if err != OK:
 		hud.show_toast("Save failed (%s)" % error_string(err))
 		push_error("Saving world '%s' failed: %s" % [slot, error_string(err)])
-		return false
-	hud.show_toast(message)
-	return true
+	return err == OK
 
 
 ## Keeps the world as it is now next to its save, without touching the save itself. A world that
 ## was never saved (started from the editor) has nowhere to keep it.
 func autosave(reason: String) -> void:
 	_autosave.saved()
+	if Net.is_online() and shared.is_ready:   # a shared world is always saved as it is, on every computer
+		save_copy()
 	if slot.is_empty() or not Net.is_authority():
 		return
 	var err := SaveSystem.write_autosave(slot, config, collect_state(), reason, int(Settings.get_value("gameplay", "autosave_keep")))
@@ -471,6 +478,16 @@ func restore(state: Dictionary) -> void:
 	weather.time_of_day = time_of_day
 	if state.get("weather") is Dictionary:
 		weather.deserialize(state.weather, Net.role != Net.Role.GUEST)
+	workbenches.deserialize(state.get("workbenches"))
+	if state.get("players") is Dictionary:
+		shared.places = state.players
+
+
+## The world as it was in `state`, with everyone staying where they are.
+func go_back_to(state: Dictionary) -> void:
+	play_time = float(state.get("play_time", play_time))
+	follow_clock(int(state.get("day", day)), clampf(float(state.get("time_of_day", time_of_day)), 0.0, 1.0),
+		state.get("time_held") == true, float(state.get("clock", clock)), true)
 	workbenches.deserialize(state.get("workbenches"))
 	if state.get("players") is Dictionary:
 		shared.places = state.players

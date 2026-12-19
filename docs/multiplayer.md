@@ -1,6 +1,6 @@
 # Multiplayer
 
-Up to 8 players in one world, over Steam. One hosts it; friends join from their Multiplayer page, from their Steam friends list, or by invitation. The page is in the main menu, the pause menu and the game settings (N). The host can make someone else the host while playing, and if the host disappears another player's computer takes over. What Steam needs: [steam.md](steam.md).
+Up to 32 players in one world, over Steam. One hosts it; friends join from their Multiplayer page, from their Steam friends list, or by invitation. The page is in the main menu, the pause menu and the game settings (N). The world can go to another computer while everyone plays: because an admin says so, because the host leaves, because another computer runs it better, or because the host is gone. What Steam needs: [steam.md](steam.md).
 
 ## Who does what
 | Code | Job |
@@ -8,6 +8,7 @@ Up to 8 players in one world, over Steam. One hosts it; friends join from their 
 | `autoload/steam_service.gd` (`SteamService`) | Steam: signing in, the lobby, friends, invitations |
 | `scripts/net/steam_peer.gd` (`SteamPeer`) | carries Godot's multiplayer over Steam's sockets |
 | `autoload/net.gd` (`Net`) | the session: who is there, versions, password, removing players, changing the host. Carries messages, knows nothing about the world |
+| `scripts/net/world_share.gd` (`WorldShare`) | one world on many computers: who has "the ball", the turns so far, which copy may be opened |
 | `scenes/world/shared_world.gd` (`SharedWorld`) | what is said about the world, and checking what is received |
 | `scenes/world/other_player.gd` (`OtherPlayer`) | another player as they are shown here |
 | `scenes/menus/multiplayer_page.gd` (`MultiplayerPage`) | the page |
@@ -23,7 +24,7 @@ Everyone is connected to the host only. Steam carries it, encrypted, through Val
 
 **Joining:** a map that was never drawn on is made anew from its seed, and a checksum shows whether it came out the same. Only drawn maps are sent, in parts.
 
-**Saves** are the same for playing alone and together. The host's computer keeps the world; where each guest was is saved with it, under a code made from their Steam account. Time can't be stopped while others are there.
+**Saves:** everyone keeps a copy of the world, written when they come in, with every autosave, whenever the host changes and when they leave. Only one copy can be opened, see below. Where each player was is saved with it, under a code made from their Steam account. Time can't be stopped while others are there.
 
 ## What follows from the world alone (nothing is sent)
 * **Map, ground, small things, islets, ice shelves, fjords, crevasses:** from the map and its seed.
@@ -41,15 +42,32 @@ Everyone is connected to the host only. Steam carries it, encrypted, through Val
 | The clock | every 5 s | about 30 bytes |
 | Lightning (made near each player, once for players close together) | per strike | 28 bytes |
 
-Players more than 3 km apart hear of each other's movements once a second. Measured: a host sends 0.7 kB/s to two guests while one of them walks.
+| How everyone is doing (ping, frames, work) | every 2 s | about 60 bytes per player |
+
+The host gathers quick messages and sends each player the newest ones together, 30 times a second at most. Players more than 3 km apart hear of each other's movements once a second. Measured: a host sends about 1 kB/s to two guests while one of them walks. Calculated for the worst case, 32 players running around in one place: about 400 kB/s up for the host, 13 kB/s for a guest.
+
+## One world, many copies
+A shared world has an id of its own (names may be the same), a number of the present **turn**, and the last ten turns with who hosted and when. Whoever hosts has **the ball**: their copy *is* the world. When the world moves to another computer, the old host first gives the ball away (on disk too), then the new one takes it and the next turn begins. So there may for a moment be nobody with the ball, but never two.
+
+* After everyone has left, only the player who hosted last can open the world. The other copies say whose computer it is on; they are brought up to date when their player joins.
+* **Admins** (for now: who opened the world to others first) can remove players, make someone else the host, close the server, and bring back the state an earlier turn ended in, if anyone present has it. They can also go on from their own copy when whoever has the ball doesn't come back. That begins a turn too. Should the other version turn up after all, the higher turn counts, and the other one appears among the turns that can be brought back.
+* **Persistent:** when its owner leaves, the world goes on with another player. Otherwise it closes, and the ball comes back to the owner.
+
+**Not possible without a server of our own:** getting the newest state while everyone who has it is offline. Steam offers two ways once the game has its own app id (neither works properly with the test app): a file attached to a Steam leaderboard entry, or a hidden Workshop item. Both would let the last host leave a copy that others can fetch, encrypted with a key only the players of that world have. Until then, going on from a copy is the way out.
 
 ## Changing the host
-* **Planned** (`Net.hand_over()`): the new host opens its side first. Only if that works is everyone told to go there. The game goes on meanwhile; changes made in those moments are sent again to the new host.
-* **The host quits:** the same, to the first player who can.
+* **Planned** (`Net._give_to()`): the new host opens its side first. Only if that works does the ball go and is everyone told. The game goes on meanwhile; changes made in those moments are sent again to the new host. If the new host disappears before it has begun, the next player takes over.
+* **The host leaves:** the same, to the computer that runs the world best.
+* **Another computer runs it clearly better** for a minute (`Net.fitness()`: frames per second, then spare time, then ping): the same, at most every five minutes, never while someone is joining, and only if the server allows it.
 * **The host crashes or loses its connection:** everyone notices within about 10 seconds and knows the same order (who joined first). The first one still there takes over and the others connect to them.
-* Nobody loads anything again: every machine already has the whole world. The new host saves it as a world of its own.
+* Nobody loads anything again: every machine already has the whole world.
 
-If nobody can be reached, everyone plays on alone in their own copy and is told so. The lobby goes along: Steam makes a member its owner, who passes it to whoever hosts.
+**When a connection breaks, who is cut off?** Nobody can know at once, so:
+* A guest first tries the old host again. The only guest does so for up to 40 s while Steam says the host is still there.
+* Someone without a connection to Steam never takes over.
+* A new host to whom nobody comes within 35 s, though Steam says the others are still there, gives the ball back and leaves.
+* A host who loses the last guest without a goodbye goes on, but the copy is marked: opening it later asks first.
+* A host who finds the session running elsewhere with a higher turn gives up its ball.
 
 ## Rules
 * Send **places** (`to_world()`, `get_body_place()`), never scene positions: every machine has its own origin. A place may come from another copy of the map; `frame_at()` and `set_body_place()` take the nearest.
@@ -63,6 +81,6 @@ If nobody can be reached, everyone plays on alone in their own copy and is told 
 * Players bumping into each other; vehicles in the world.
 
 ## Tests
-* `res://scenes/tests/net_self_test.tscn` starts three copies of the game on this computer that join (one with a wrong password), walk, hand over, lose their host, come back and are removed (part of `tools/run_tests.ps1`). It uses `LocalTransport`, as one Steam account can't join itself.
+* `res://scenes/tests/net_self_test.tscn` starts three copies of the game on this computer that join (one with a wrong password), walk, are cut off, hand over, lose their host, bring back an earlier turn, remove each other and close the server, checking after every step that only one has the ball (part of `tools/run_tests.ps1`). It uses `LocalTransport`, as one Steam account can't join itself.
 * `res://scenes/tests/steam_check.tscn` tries the real Steam with one account: the lobby, and a host and a guest in one process. Needs Steam running.
 * **By hand, with two accounts:** joining from the page, by invitation and from the friends list; changing the host; pulling the host's network cable.

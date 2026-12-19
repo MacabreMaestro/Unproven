@@ -29,13 +29,18 @@ const STRIKES_APART := 2000.0      # players closer together than this share the
 
 ## The world scene.
 var world: Node
-## Where players of this world were last: Net._key_of() -> {position, yaw, pitch}. Saved with it.
+## Where players of this world were last: Net.key_of() -> {position, yaw, pitch}. Saved with it.
 var places := {}
+## What makes it one world on many computers (WorldShare); {} until it is opened to others.
+var share := {}
+## The line of this computer's own copy when it joined, if it had something the world doesn't come from.
+var brings := {}
 ## False while a guest waits for the state of the world.
 var is_ready := true
 
 var _others := {}          # member -> OtherPlayer
-var _keys := {}            # member -> player key (host)
+var _keys := {}            # member -> Net.key_of()
+var _share_before := {}    # as it was before take_ball()
 var _recipe := {}          # see describe()
 var _map_bytes := PackedByteArray()
 var _player_in := 0.0
@@ -70,6 +75,8 @@ func _on_notice(text: String) -> void:
 
 
 func _on_changed() -> void:
+	for who: int in Net.roster:
+		_keys[who] = Net.key_of(Net.roster[who].address)
 	for who in Net.others():
 		if not _others.has(who):
 			var other := OtherPlayer.new()
@@ -87,6 +94,7 @@ func player_left(who: int) -> void:
 		weather.end_patches(who)
 		_others[who].queue_free()
 		_others.erase(who)
+	_keys.erase(who)
 	_strides.erase(who)
 
 
@@ -110,7 +118,7 @@ func get_other(who: int) -> OtherPlayer:
 func describe() -> Dictionary:
 	if _recipe.is_empty():
 		_recipe = MapFile.recipe(world.world_map)
-	return {"config": world.config, "map": _recipe}
+	return {"config": world.config, "map": _recipe, "share": WorldShare.for_others(share)}
 
 
 ## The map itself, for someone who can't make it from its recipe.
@@ -125,13 +133,9 @@ func title() -> String:
 	return str(world.config.get("name", "World"))
 
 
-func set_player_key(who: int, key: String) -> void:
-	_keys[who] = key
-
-
 func _note_place(who: int) -> void:
 	var other: OtherPlayer = _others.get(who)
-	if other and other.is_known() and _keys.has(who) and not str(_keys[who]).is_empty():
+	if other and other.is_known() and _keys.has(who):
 		places[_keys[who]] = {"position": Array(other.place), "yaw": other.yaw, "pitch": other.pitch}
 
 
@@ -139,7 +143,118 @@ func _note_place(who: int) -> void:
 func all_places() -> Dictionary:
 	for who: int in _others:
 		_note_place(who)
+	if Net.is_online() and is_ready:
+		places[Net.own_key()] = {"position": Array(physics_world.to_world(player.feet_position())), "yaw": player.yaw, "pitch": player.pitch}
 	return places
+
+
+# ------------------------------------------------------------------ one world on many computers
+
+## Host: the world is opened to others. `how`: name, persistent, moves.
+func open_share(how: Dictionary) -> bool:
+	var title := Net.clean_name(str(how.get("name", "")))
+	if title.is_empty():
+		title = str(share.get("name", "")) if not share.is_empty() else "%s's server" % Net.own_name()
+	if share.is_empty():
+		share = WorldShare.create(title, Net.own_key(), Net.own_name())
+	elif not share.ball:
+		return false
+	share.name = title
+	share.holder = Net.own_name()
+	share.unsure = false
+	share.persistent = bool(how.get("persistent", share.persistent))
+	share.moves = bool(how.get("moves", share.moves))
+	return world.save_copy()
+
+
+## Guest: what the host says about it.
+func take_share(said: Variant) -> void:
+	var now := WorldShare.read(said)
+	if now.is_empty() or (not share.is_empty() and share.id != now.id):
+		return
+	now.admin = (now.admins as Array).has(Net.own_key())
+	share = now
+
+
+## Guest, before the world opens: this computer may have a copy already. Returns its slot.
+func find_copy() -> String:
+	var slot := SaveSystem.find_share(share.id)
+	var old := SaveSystem.load_world(slot) if not slot.is_empty() else {}
+	if not old.is_empty():
+		var was: Dictionary = old.share
+		var got_to := float(old.state.get("play_time", 0.0))
+		var last: Array = (share.history as Array).filter(func(entry: Dictionary) -> bool: return entry.token == was.token)
+		# Kept as a turn of its own if the world doesn't come from it, or if this was the world.
+		if was.ball or (was.token != share.token and last.is_empty()):
+			SaveSystem.write_turn(slot, old.config, old.state, was)
+			if was.token != share.token and last.is_empty():
+				brings = WorldShare.entry_of(was, got_to)
+	return slot
+
+
+func remember_turn(said: Dictionary) -> void:
+	var entry := WorldShare.read_entry(said)
+	if not entry.is_empty() and entry.token != share.token:
+		WorldShare.remember(share, entry)
+
+
+## Tokens of the turns this computer has the state of.
+func kept_turns() -> Array[String]:
+	return SaveSystem.list_turns(world.slot)
+
+
+func load_turn(token: String) -> Dictionary:
+	return SaveSystem.load_turn(world.slot, token)
+
+
+## The world is about to go to another computer, or back: keeps how it is now.
+func end_turn() -> void:
+	if is_ready and not share.is_empty():
+		SaveSystem.write_turn(world.slot, world.config, world.collect_state(), share)
+
+
+## From now on the world is the one here.
+func take_ball() -> void:
+	_share_before = share
+	share = WorldShare.take(share, Net.own_name(), world.play_time)
+	world.save_copy()
+
+
+## It wasn't so: the others still have it.
+func give_back_ball() -> void:
+	share = _share_before
+	drop_ball()
+
+
+func drop_ball() -> void:
+	share.ball = false
+	share.unsure = false
+	world.save_copy()
+
+
+func set_unsure(on: bool) -> void:
+	if share.unsure != on:
+		share.unsure = on
+		world.save_copy()
+
+
+## Guest: writes this computer's copy.
+func keep_copy() -> void:
+	if is_ready and not share.is_empty():
+		world.save_copy()
+
+
+## Host: everybody goes on from the state of an earlier turn.
+func begin_turn_from(state: Dictionary) -> void:
+	end_turn()
+	share = WorldShare.take(share, Net.own_name(), world.play_time)
+	go_back_to(state)
+	world.save_copy()
+
+
+## The world as in `state`; whoever is in it stays where they are.
+func go_back_to(state: Dictionary) -> void:
+	world.go_back_to(state)
 
 
 ## Host: everything in the world as it is now, for one player.

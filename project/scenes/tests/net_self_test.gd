@@ -2,8 +2,10 @@ extends Node
 ## Automated multiplayer check (run by tools/run_tests.ps1):
 ##   godot --headless --path project res://scenes/tests/net_self_test.tscn -- --default-settings
 ## Hosts a world and starts two more copies of the game that join it on this computer, through
-## LocalTransport instead of Steam (steam_check.tscn tries that). Together they walk, change the weather, hand the world over, and lose their host without warning. Steps are kept in order
-## with small files in user://test_net. Prints "NET SELF TEST PASS" and exits 0, or lists failures.
+## LocalTransport instead of Steam (steam_check.tscn tries that). Together they walk, change the
+## weather, hand the world over, lose their host without warning, go back to an earlier state, remove
+## one another and close the server; and no two of them may ever have the ball (WorldShare). Steps are
+## kept in order with small files in user://test_net. Prints "NET SELF TEST PASS" and exits 0, or lists failures.
 
 const FOLDER := "user://test_net"
 const PATIENCE := 45.0
@@ -102,12 +104,36 @@ func _sent_bytes() -> int:
 	return int((multiplayer.multiplayer_peer as ENetMultiplayerPeer).host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA))
 
 
+## Whether this copy is the world, on disk as well as here, in this turn.
+func _has_ball(turn: int) -> bool:
+	var saved: Dictionary = SaveSystem.load_world(_world.slot).share
+	_check(saved.ball == _world.shared.share.ball and saved.turn == _world.shared.share.turn, "what is saved about the ball isn't true: %s, %s" % [saved, _world.shared.share])
+	return _world.shared.share.ball and _world.shared.share.turn == turn
+
+
+## Closes the world here, as if going back to the menu.
+func _leave_scene() -> void:
+	_world.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+## Reason why this player was put out of the world.
+func _until_put_out() -> String:
+	var reason := [""]
+	Net.put_out.disconnect(_world._back_to_menu)
+	Net.put_out.connect(func(why: String) -> void: reason[0] = why, CONNECT_ONE_SHOT)
+	await _until(func() -> bool: return not reason[0].is_empty(), "wasn't put out")
+	await _leave_scene()
+	return reason[0]
+
+
 # ------------------------------------------------------------------ the three
 
 func _run_maker(port: int) -> void:
 	await _open_world()
 	_world.weather.start_calm()
-	var problem: String = await Net.host({"most": 3, "password": "storm"})
+	var problem: String = await Net.host({"most": 3, "password": "storm", "persistent": true, "moves": true})
 	if not problem.is_empty():
 		_check(false, problem)
 		return
@@ -153,9 +179,18 @@ func _test_together(port: int) -> void:
 	_check(not get_tree().paused, "a menu stopped the shared world")
 	Game.toggle_pause()
 
+	_say("cut")
+	# Ben alone is cut off. He takes himself for the new host at first, but nobody comes to him.
+	await _hear("b_back", 90.0)
+	_check(Net.role == Net.Role.HOST and _has_ball(1), "Maker lost the world when only Ben was cut off")
+	await _until(func() -> bool: return Net.others().size() == 2, "Ben didn't come back")
+
 	# Handing over, as planned.
-	_check(await Net.hand_over(there.member), "handing over to Ada failed")
-	_check(Net.role == Net.Role.GUEST and Net.host_member == there.member, "Ada isn't the host")
+	_check(_world.shared.share.name == "Maker's server" and _has_ball(1), "the server isn't as it should be: %s" % _world.shared.share)
+	Net.hand_over(there.member)
+	await _until(func() -> bool: return Net.role == Net.Role.GUEST and Net.host_member == there.member and Net.connected, "Ada isn't the host")
+	_check(_world.shared.share.turn == 2 and not _has_ball(2), "Maker still has the ball")
+	_check(Net.can_manage(), "Maker isn't an admin any more")
 	await _until(func() -> bool: return Net.others().size() == 2, "not everyone followed to Ada")
 	_say("m_handed_over")
 	_check(not _world.save_game(), "a guest could save the world")
@@ -169,23 +204,45 @@ func _test_together(port: int) -> void:
 	_say("ada_gone")
 	_same_world(await _hear("b_still_there"), "Ben without Ada")
 
-	# Leaving: the world goes to Ben.
+	_check(_has_ball(3), "Maker has taken over without the ball")
+	var after_ada: float = _world.time_of_day
+	await _until(func() -> bool: return Net.stats.size() == 2 and Net.stats.values().all(func(of: Dictionary) -> bool: return of.fps > 0), "nobody measures")
+
+	# Leaving: a persistent world goes to Ben.
 	await Net.leave()
 	_check(Net.role == Net.Role.ALONE and _world.workbenches.count() == 1, "leaving didn't leave the world as it was")
+	_check(not _has_ball(3), "Maker left with the ball")
+	var copy := SaveSystem.load_world(_world.slot)
+	_check(not WorldShare.why_not(copy.share).is_empty() and copy.share.admin, "Maker's copy could be opened: %s" % copy.share)
 	_say("m_left")
 	await _hear("b_hosts")
-	_world.queue_free()
-	await get_tree().process_frame
+	await _leave_scene()
 	await _join(port + 2)
 	_check(Net.role == Net.Role.GUEST and _world.player.feet_position().is_finite(), "Maker isn't Ben's guest")
-	var reason := [""]
-	Net.put_out.disconnect(_world._back_to_menu)
-	Net.put_out.connect(func(why: String) -> void: reason[0] = why)
+	_check(SaveSystem.list_slots().size() == 1, "Maker has several copies of one world")
+
+	# Back to how it was when Maker handed it to Ben, who has changed the time since.
+	var old: Array = _world.shared.share.history.filter(func(entry: Dictionary) -> bool: return entry.turn == 3)
+	_check(old.size() == 1 and Net.recoverable.has(old[0].token), "Maker's turn isn't in the history: %s" % [_world.shared.share.history])
+	_check(absf(_world.time_of_day - 0.3) < 0.05, "Maker doesn't see Ben's time")
+	if old.size() == 1:
+		Net.recover(old[0].token)
+		await _until(func() -> bool: return _world.shared.share.turn == 5, "nothing was recovered")
+		_check(absf(_world.time_of_day - after_ada) < 0.05, "the recovered world isn't the old one (%.2f)" % _world.time_of_day)
 	_say("m_back")
-	await _until(func() -> bool: return Net.role == Net.Role.ALONE, "Maker wasn't removed")
-	_check(reason[0].begins_with("The host removed"), "Maker wasn't told why: '%s'" % reason[0])
-	_check((await _join(port + 2, "nope")).begins_with("The host removed"), "Maker could come back after being removed")
-	_say("m_out")
+	await _hear("b_tried")
+	_check(Net.role == Net.Role.GUEST, "Ben removed Maker without being an admin")
+
+	# An admin removes the host: the world comes here.
+	Net.remove_player(Net.host_member)
+	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Maker didn't get the world from Ben")
+	_check(_has_ball(6), "Maker got the world without the ball")
+	await _hear("b_again", 90.0)
+	Net.remove_player(Net.others()[0])
+	await _until(func() -> bool: return Net.others().is_empty(), "Ben couldn't be removed")
+	await _hear("b_out")
+	await Net.close()
+	_check(Net.role == Net.Role.ALONE and _has_ball(6), "closing the server lost the world")
 	await _until(func() -> bool: return not OS.is_process_running(_pids["b"]), "Ben didn't come to an end")
 	_check(OS.get_process_exit_code(_pids["b"]) == 0, "Ben had failures")
 	for file in DirAccess.get_files_at(FOLDER):
@@ -214,7 +271,7 @@ func _run_ada(port: int) -> void:
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Ada was never made host", 90.0)
 	await _until(func() -> bool: return Net.others().size() == 2, "not everyone came to Ada")
 	await _hear("m_handed_over")
-	_check(not _world.slot.is_empty(), "the new host didn't save the world")
+	_check(_has_ball(2), "Ada hosts without the ball")
 	for slot in SaveSystem.list_slots():   # she won't get to do it later
 		SaveSystem.delete_slot(slot.slot)
 	DirAccess.remove_absolute(SaveSystem.root)
@@ -228,6 +285,22 @@ func _run_ben(port: int) -> void:
 	await _hear("weather", 90.0)
 	await get_tree().create_timer(1.0).timeout
 	_say("b_weather", {"time": _world.time_of_day, "cloud": _world.weather.here.cloud, "fog": _world.weather.here.fog, "own": _world.weather.choices.size()})
+	await _hear("cut")
+	var usual := [Net.follow_for, Net.wait_for_rejoin]
+	Net.follow_for = 3.0
+	Net.wait_for_rejoin = 4.0
+	Net.transport.cut = true
+	Net.transport.present = [port, port + 1] as Array[int]
+	multiplayer.multiplayer_peer.close()
+	Net._on_lost()
+	_check((await _until_put_out()).begins_with("Your connection to the others broke"), "Ben wasn't told that he is cut off")
+	_check(not SaveSystem.share_of(SaveSystem.list_slots()[0]).ball, "Ben kept a ball of his own")
+	Net.transport.cut = false
+	Net.transport.present = [] as Array[int]
+	Net.follow_for = usual[0]
+	Net.wait_for_rejoin = usual[1]
+	await _join(port)
+	_say("b_back")
 	await _hear("m_handed_over")
 	await _until(func() -> bool: return Net.others().size() == 2, "not everyone followed to Ada")
 	_check(Net.role == Net.Role.GUEST, "Ben isn't a guest of Ada's")
@@ -236,10 +309,20 @@ func _run_ben(port: int) -> void:
 	_say("b_still_there", _world.workbenches.serialize())
 	await _hear("m_left")
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Maker left and Ben isn't the host")
+	_check(_has_ball(4), "Ben hosts without the ball")
+	_world.set_time_of_day(0.3)
 	_say("b_hosts")
-	# Maker, who had hosted, comes back as a guest with a drawn map, and is removed.
-	await _until(func() -> bool: return Net.roster.size() == 2, "Maker didn't come back")
-	await _hear("m_back")
-	Net.remove_player(Net.others()[0])
-	await _until(func() -> bool: return Net.others().is_empty(), "Maker couldn't be removed")
-	await _hear("m_out")
+	await _hear("m_back", 90.0)
+	_check(_has_ball(5), "Ben doesn't host the recovered world")
+	Net.remove_player(Net.others()[0])   # not an admin: nothing happens
+	await get_tree().create_timer(1.0).timeout
+	_say("b_tried")
+	_check((await _until_put_out()).begins_with("Maker removed"), "Ben wasn't told who removed him")
+	var slot := SaveSystem.list_slots()[0]
+	_check(not SaveSystem.share_of(slot).ball and SaveSystem.recover(slot.slot, "Ben") != OK and SaveSystem.latest_slot().is_empty(), "Ben could go on with his copy")
+	await get_tree().create_timer(1.0).timeout
+	await _join(port)
+	_say("b_again")
+	_check((await _until_put_out()).begins_with("The host removed"), "Ben wasn't told why")
+	_check((await _join(port, "nope")).begins_with("The host removed"), "Ben could come back after being removed")
+	_say("b_out")

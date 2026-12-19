@@ -80,12 +80,16 @@ func ask_to_leave(destination: Destination) -> UiDialog:
 	var go := func(save: bool) -> void:
 		Game.next = next
 		leave_requested.emit(destination, save)
-	if not Net.is_authority():
-		_dialog = UiDialog.ask(over, "Leave This World?", "You are about to %s. The host keeps the world; you can join again and carry on where you were." % where,
-			{"Leave": go.bind(false)})
+	if Net.is_online():   # always saved as it is, on every computer
+		var then := "It goes on with the others; join again to carry on where you were."
+		if _shared.share.owner == Net.own_key() and not _shared.share.persistent:
+			then = "Your server closes%s. The world is saved and stays with you." % (", and the others go back to their menu" if Net.has_company() else "")
+		elif not Net.has_company():
+			then = "The server closes. The world is saved and stays with you."
+		_dialog = UiDialog.ask(over, "Leave This World?", "You are about to %s. %s" % [where, then], {"Leave": go.bind(Net.is_authority())})
 		return _dialog
 	_dialog = UiDialog.ask(over, "Save Before Leaving?",
-		"You are about to %s. Any progress since the last save will be lost unless you save now.%s" % [where, " The other players go on in their own copy." if Net.is_online() else ""], {
+		"You are about to %s. Any progress since the last save will be lost unless you save now." % where, {
 		"Save and Leave": go.bind(true),
 		"Leave without Saving": go.bind(false),
 	})
@@ -110,7 +114,7 @@ func set_shared(shared: SharedWorld) -> void:
 func _refresh() -> void:
 	_title.text = "Menu" if Net.has_company() else "Paused"
 	_save.disabled = not Net.is_authority()
-	_save.tooltip_text = "The host saves this world." if _save.disabled else ""
+	_save.tooltip_text = "The host saves this world. You have a copy." if _save.disabled else ""
 
 
 func is_open() -> bool:

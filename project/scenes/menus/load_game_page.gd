@@ -80,7 +80,8 @@ func _add_autosave_row(parent: Container, meta: Dictionary, autosave: Dictionary
 	play_button.text = "Play"
 	play_button.tooltip_text = "Resume from this point. Your main save is only replaced when you save."
 	play_button.custom_minimum_size = Vector2(140, 0)
-	play_button.activated.connect(func() -> void: Game.play_slot(meta.slot, autosave.id))
+	play_button.activated.connect(play.bind(str(meta.slot), str(autosave.id)))
+	_lock(play_button, meta)
 	box.add_child(play_button)
 	var delete_button := UiButton.new()
 	delete_button.text = "Delete"
@@ -94,6 +95,15 @@ func _add_autosave_row(parent: Container, meta: Dictionary, autosave: Dictionary
 	parent.add_child(row)
 
 
+## A copy of a shared world that is with somebody else can't be played (WorldShare).
+func _lock(play_button: UiButton, meta: Dictionary) -> bool:
+	var why := WorldShare.why_not(SaveSystem.share_of(meta))
+	if not why.is_empty():
+		play_button.disabled = true
+		play_button.tooltip_text = why
+	return not why.is_empty()
+
+
 ## Autosaves listed, over all worlds (tests).
 func autosave_count() -> int:
 	return %AutosaveList.find_children("*", "PanelContainer", true, false).size()
@@ -103,8 +113,13 @@ func row_count() -> int:
 	return _rows.size()
 
 
-func play(slot: String) -> void:
-	Game.play_slot(slot)
+## A shared world whose others were lost sight of may have gone on elsewhere: says so first.
+func play(slot: String, autosave := "") -> void:
+	if SaveSystem.share_of(SaveSystem.read_meta(slot)).get("unsure", false):
+		UiDialog.ask(self, "Others May Have Gone On", "You lost contact with the other players while this world was last open. If they went on with it, join them under Multiplayer: there should be only one of it.",
+			{"Open It Anyway": Game.play_slot.bind(slot, autosave)})
+	else:
+		Game.play_slot(slot, autosave)
 
 
 ## Returns "" or why the name wasn't accepted.
@@ -161,6 +176,8 @@ func _add_row(meta: Dictionary) -> void:
 	var play_button := UiButton.new()
 	play_button.text = "Play"
 	play_button.disabled = not playable
+	if playable and _lock(play_button, meta):
+		details.text += "  ·  Shared, goes on from %s's computer" % SaveSystem.share_of(meta).holder
 	play_button.custom_minimum_size = Vector2(140, 0)
 	play_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	play_button.activated.connect(play.bind(slot))

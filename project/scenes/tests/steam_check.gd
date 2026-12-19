@@ -54,7 +54,7 @@ func _run() -> void:
 	var details: Dictionary = SteamService.lobby_details(SteamService.lobby)
 	_check(details.get("host") == str(me) and details.get("world") == "Check", "the lobby doesn't say what it was told: %s" % details)
 	_check(SteamService.is_in_lobby(me), "not in the own lobby")
-	print("friends in a session: %d, to invite: %d" % [SteamService.friends_playing().size(), SteamService.friends_to_invite().size()])
+	print("friends in a session: %d, online: %d" % [SteamService.friends_playing().size(), SteamService.friends_online().size()])
 
 	var server: MultiplayerPeer = SteamService.open_host()
 	var client: MultiplayerPeer = SteamService.open_client(me)

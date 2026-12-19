@@ -29,6 +29,7 @@ var slot := ""
 var shared := false
 var host := {}                  # Net options: open it to others once it runs
 var config := {}
+var share := {}                 # WorldShare: what is known about it as a shared world
 var state := {}                 # {} = a new world
 var map: UnpWorldMap
 var surface: UnpWorldSurface
@@ -48,6 +49,7 @@ func _init(session: Dictionary, begin := Callable()) -> void:
 	if shared and not Net.welcome.is_empty():   # the host sent these
 		config = Net.welcome.config
 		map = Net.welcome.map
+		share = WorldShare.read(Net.welcome.share)
 		Net.welcome = {}
 
 
@@ -64,6 +66,10 @@ func work() -> void:
 		map = MapFile.load_from(SaveSystem.slot_dir(slot))
 		if data.is_empty() or map == null:
 			error = "This world can't be opened: its save is missing or damaged."
+			return
+		share = data.share
+		error = WorldShare.why_not(share)
+		if not error.is_empty():
 			return
 		config = data.config
 		config.name = str(SaveSystem.read_meta(slot).get("name", config.get("name", "")))   # an autosave may carry an old name

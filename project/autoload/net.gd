@@ -5,10 +5,12 @@ extends Node
 ## One player hosts; everyone else is connected to the host and to nobody else, over Steam
 ## (SteamService, SteamPeer). Every player has the whole world, so hosting can move to someone else
 ## while playing:
-##   hand_over()   the host chooses. The new host is ready for the others before anyone moves.
+##   _give_to()    as planned: an admin chose, the host leaves, or another computer runs it better.
+##                 The new host is ready for the others before anyone moves.
 ##   _on_lost()    the host is gone. Everybody knows the same order: the first in it who is still
 ##                 there becomes the host, the others connect to them.
-## Nobody loads anything again. If nobody can be reached, everyone plays on alone.
+## Nobody loads anything again. There is only one such world (WorldShare, "the ball"): whoever can't
+## be sure to be where it goes on leaves it, and keeps a copy that waits.
 ##
 ## A player is known by a number (1..MOST_MEMBERS) that stays theirs as long as the session lasts,
 ## whoever hosts. Their address is their Steam account. Nothing received is trusted to have the
@@ -18,29 +20,40 @@ extends Node
 signal changed
 ## Something to tell the player.
 signal notice(text: String)
-## This machine hosts from now on, after being a guest.
-signal became_host
 ## What join() is doing: text and how much of it is done (0..1).
 signal join_progress(text: String, part: float)
 ## join() came to an end: "" if the world can be opened, otherwise what went wrong.
 signal join_ended(problem: String)
-## There is no world to go on with here: it wasn't open yet, or the host removed this player.
+## There are new measurements in `stats`.
+signal measured
+## There is no world to go on with here: it was closed, goes on without this player, or wasn't open yet.
 signal put_out(reason: String)
 
 enum Role { ALONE, HOST, GUEST }
 
-const MOST_PLAYERS := 8
+const MOST_PLAYERS := 32
 const MOST_MEMBERS := 250        # numbers given out in one session
-const FOLLOW_FOR := 24.0         # seconds spent trying to reach a new host
+var follow_for := 24.0         # seconds spent trying to reach a new host
 const JOIN_FOR := 20.0
 const RESEND := 3.0              # seconds of own changes that are sent again to a new host
-const WAIT_FOR_REJOIN := 35.0    # seconds a new host keeps the places of the others
+var wait_for_rejoin := 35.0    # seconds a new host keeps the places of the others
+const STUBBORN := 40.0           # seconds the only guest looks for a host who seems to be there
+const MEASURE_EVERY := 2.0
+const FLUSH_EVERY := 1.0 / 30.0  # quick messages go out together, only the newest of each kind
+const PACKET := 1100             # bytes that travel in one piece
+const BETTER := 15.0             # how much fitter (fitness()) another computer must be ...
+const BETTER_FOR := 60.0         # ... and for how many seconds, to get the world by itself
+const SETTLED := 300.0           # seconds a world stays at least where it has gone
 const TEND_EVERY := 1.0
 const MAP_PART := 48000          # bytes; a map drawn by hand is sent in parts ...
 const PARTS_AHEAD := 8           # ... this many before the first has arrived, so play isn't held up
 const DEFAULT_OPTIONS := {"friends": true, "most": MOST_PLAYERS, "password": ""}
 
 var role := Role.ALONE
+## How everybody is doing: member -> {ping (ms to the host), fps, work (ms the processor needs for a frame)}.
+var stats := {}
+## Turns of the world that could be recovered (tokens), as somebody here has them.
+var recoverable: Array = []
 var member := 0                  # this player's number, 0 while alone
 ## Everyone: member -> {name, address, playing (bool: in the world, not loading)}.
 var roster := {}
@@ -48,7 +61,7 @@ var roster := {}
 var host_member := 0
 ## How the session was opened: {friends (bool: they can join without an invitation), most, password
 ## (a hash, "" = none)}. Everybody has it, as anyone may become the host.
-var options := DEFAULT_OPTIONS.duplicate()
+var options := DEFAULT_OPTIONS.duplicate()   # its name and admins belong to the world: WorldShare
 ## For the world scene when it opens a shared world: {config, map (UnpWorldMap)}.
 var welcome := {}
 ## The running world (SharedWorld), or null.
@@ -70,7 +83,16 @@ var _refused := ""
 var _removed := {}               # host: addresses that may not come back this session
 var _tend_in := 0.0
 var _parts := {}                 # host: peer id -> {bytes, next}: maps being sent
-var _parcel := {}                # guest: {config, parts, got}: the map being received
+var _parcel := {}                # guest: {config, share, parts, got}: the map being received
+var _outbox := {}                # host: peer id -> {kind * 1000 + member -> data}
+var _flush_in := 0.0
+var _measure_in := 0.0
+var _hosting_since := 0          # ticks
+var _fitter := [0, 0]            # host: member who runs it better, ticks since when
+var _holds := {}                 # host: member -> tokens of the turns they keep
+var _fetched := {}               # host: token -> state, sent by someone who keeps it
+var _unconfirmed: Array = []      # new host after a mishap: addresses of the others, until one has come along
+var _closed := false             # guest: the close() it asked for has been done
 
 
 func _ready() -> void:
@@ -111,8 +133,8 @@ static func _hash_of(password: String) -> String:
 	return "" if password.is_empty() else ("unproven session " + password).sha256_text()
 
 
-## Who a player is to a world they come back to.
-static func _key_of(address: int) -> String:
+## Who a player is to a world: the admins and the places of those who come back go by it.
+static func key_of(address: int) -> String:
 	return ("unproven %d" % address).sha256_text().left(32)
 
 
@@ -135,9 +157,23 @@ func others() -> Array[int]:
 	return out
 
 
+func own_key() -> String:
+	return key_of(transport.own_address())
+
+
+func is_admin(who: int) -> bool:
+	return world != null and roster.has(who) and (world.share.get("admins", []) as Array).has(key_of(roster[who].address))
+
+
+## Whether this player may remove others, move the world, go back to an earlier turn and close it.
+func can_manage() -> bool:
+	return role != Role.ALONE and connected and is_admin(member)
+
+
 # ------------------------------------------------------------------ starting and ending
 
-## Opens the running world to others; `how` as DEFAULT_OPTIONS, with the password in plain text.
+## Opens the running world to others; `how` as DEFAULT_OPTIONS, with the password in plain text, and
+## the server's name, persistent and moves (see WorldShare).
 ## Returns "" or what went wrong. Await it.
 func host(how := {}) -> String:
 	if role != Role.ALONE or _busy:
@@ -151,9 +187,11 @@ func host(how := {}) -> String:
 	if not problem.is_empty():
 		return problem
 	var peer: MultiplayerPeer = transport.open_host()
-	if peer == null or world == null:
+	if peer == null or world == null or not world.open_share(how):
+		if peer:
+			peer.close()
 		transport.leave_lobby()
-		return "The session could not be opened."
+		return "The server could not be opened."
 	multiplayer.multiplayer_peer = peer
 	role = Role.HOST
 	member = 1
@@ -161,14 +199,27 @@ func host(how := {}) -> String:
 	_used = 1
 	_members.clear()
 	_removed.clear()
-	roster = {1: {"name": _own_name(), "address": transport.own_address(), "playing": true}}
+	roster = {1: {"name": own_name(), "address": transport.own_address(), "playing": true}}
 	connected = true
+	_settle()
 	_tend()
 	changed.emit()
 	return ""
 
 
-func _own_name() -> String:
+## The world has come to this machine: forget what was going on at the last one.
+func _settle() -> void:
+	_hosting_since = Time.get_ticks_msec()
+	_fitter = [0, 0]
+	_outbox.clear()
+	stats = {}
+	_holds = {member: world.kept_turns()}
+	_fetched.clear()
+	_measure_in = 0.0
+	_gather_recoverable()
+
+
+func own_name() -> String:
 	var own := clean_name(transport.own_name())
 	return own if not own.is_empty() else "Player"
 
@@ -224,14 +275,72 @@ func is_joining() -> bool:
 	return _busy and world == null
 
 
-## Leaves the session. A host with others in the world hands it over first, if anyone can take it.
+## Leaves the session. A persistent world goes on with whoever runs it best; another one is closed
+## when the player who opened it leaves.
 func leave() -> void:
-	if role == Role.HOST and connected:
-		for who in others():
-			if await _give_to(who, false):
-				transport.tend_lobby(roster[who].address, {})
-				break
+	if role != Role.ALONE and connected and world:
+		var mine: bool = world.share.get("owner") == own_key()
+		if mine and not world.share.persistent:
+			await close()
+		elif role == Role.HOST:
+			for who in _by_fitness():
+				if await _give_to(who, false):
+					transport.tend_lobby(roster[who].address, {})
+					break
+			if role == Role.HOST and world and world.share.ball and not others().is_empty():
+				world.set_unsure(true)   # they may go on all the same
+		elif _is_connected():
+			_bye.rpc_id(1)
+			await get_tree().create_timer(0.2).timeout
+	if role == Role.GUEST and world:
+		world.keep_copy()
 	_stop()
+
+
+## Ends the session for everybody. The world stays with this player, who plays on alone.
+func close() -> void:
+	if not can_manage():
+		return
+	if role == Role.HOST:
+		await _close_for(member)
+		_stop()
+		return
+	_closed = false
+	_ask.rpc_id(1, "close", "")
+	var give_up := Time.get_ticks_msec() + 5000
+	while not _closed and role == Role.GUEST and Time.get_ticks_msec() < give_up:
+		await get_tree().process_frame
+
+
+## Host: sends everybody home; `to` gets the world.
+func _close_for(to: int) -> void:
+	var by := member_name(to)
+	if to != member:
+		world.drop_ball()   # before anyone else can have it
+	for peer: int in _members:
+		_session_closed.rpc_id(peer, to, "%s closed the server." % by)
+	connected = false
+	await get_tree().create_timer(0.4).timeout
+
+
+@rpc("authority", "call_remote", "reliable", 0)
+func _session_closed(to: int, reason: String) -> void:
+	if role != Role.GUEST:
+		return
+	if world and to == member:
+		world.take_ball()
+		_closed = true
+		_stop()
+	else:
+		_put_out(reason.left(200))
+
+
+## A guest goes on purpose, so nobody has to wonder whether the line broke.
+@rpc("any_peer", "call_remote", "reliable", 0)
+func _bye() -> void:
+	var peer := multiplayer.get_remote_sender_id()
+	if role == Role.HOST and _members.has(peer):
+		roster[_members[peer]]["said_bye"] = true
 
 
 ## The session is over for this machine.
@@ -251,6 +360,12 @@ func _stop() -> void:
 	_greeted.clear()
 	_parts.clear()
 	_parcel = {}
+	_outbox.clear()
+	_holds.clear()
+	_fetched.clear()
+	_unconfirmed = []
+	stats = {}
+	recoverable = []
 	_expected_until = 0
 	connected = true
 	changed.emit()
@@ -289,7 +404,7 @@ func _reach(address: int, seconds: float) -> bool:
 
 
 func _introduction(known_as: int, password: String) -> Dictionary:
-	return {"version": version(), "name": _own_name(), "address": transport.own_address(), "member": known_as, "password": password}
+	return {"version": version(), "name": own_name(), "address": transport.own_address(), "member": known_as, "password": password}
 
 
 # ------------------------------------------------------------------ joining, seen from the host
@@ -329,8 +444,8 @@ func _hello(info: Dictionary) -> void:
 	if title.is_empty():
 		title = clean_name(str(info.get("name", "")))
 	roster[who] = {"name": title if not title.is_empty() else "Player %d" % who, "address": address, "playing": false}
-	world.set_player_key(who, _key_of(address))
-	var answer := {"member": who, "host": member, "options": options}
+	_unconfirmed = []
+	var answer := {"member": who, "host": member, "options": options, "share": WorldShare.for_others(world.share)}
 	if not back:
 		answer.merge(world.describe())
 	_welcome.rpc_id(peer, answer)
@@ -344,21 +459,155 @@ func _turn_away(peer: int, reason: String) -> void:
 		multiplayer.multiplayer_peer.disconnect_peer(peer)
 
 
-## The host removes someone for the rest of the session.
-func remove_player(who: int) -> void:
-	var peer: Variant = _members.find_key(who)
-	if role == Role.HOST and who != member and peer != null:
-		_removed[roster[who].address] = true
-		_turn_away(peer, "The host removed you from this session.")
+# ------------------------------------------------------------------ what admins can do
 
+## An admin removes someone for the rest of the session.
+func remove_player(who: int) -> void:
+	_manage("remove", str(who))
+
+
+## Makes another player the host; this one stays. Nothing changes if they can't.
+func hand_over(to: int) -> void:
+	_manage("host", str(to))
+
+
+## Everybody goes on from the state an earlier turn ended in (its token).
+func recover(token: String) -> void:
+	_manage("recover", token)
+
+
+func _manage(what: String, about: String) -> void:
+	if can_manage():
+		if role == Role.HOST:
+			_do(what, about, member)
+		else:
+			_ask.rpc_id(1, what, about)
+
+
+@rpc("any_peer", "call_remote", "reliable", 0)
+func _ask(what: String, about: String) -> void:
+	var peer := multiplayer.get_remote_sender_id()
+	if role == Role.HOST and world and connected and _members.has(peer) and is_admin(_members[peer]):
+		_do(what, about.left(32), _members[peer])
+
+
+func _do(what: String, about: String, by: int) -> void:
+	match what:
+		"remove":
+			var who := int(about)
+			var peer: Variant = _members.find_key(who)
+			if who == by or not roster.has(who):
+				return
+			if who == member:   # the host itself: the world has to go first
+				if await _give_to(by, false):
+					_put_out("%s removed you from this session." % member_name(by))
+			elif peer != null:
+				_removed[roster[who].address] = true
+				_turn_away(peer, "The host removed you from this session.")
+		"host":
+			if not await _give_to(int(about), true) and role == Role.HOST:
+				notice.emit("%s can't take over right now." % member_name(int(about)))
+		"close":
+			if by != member:
+				await _close_for(by)
+				_put_out("%s closed the server." % member_name(by))
+		"recover":
+			await _recover(about, by)
+
+
+## Host: the state of an earlier turn, from here or from whoever keeps it, for everybody.
+func _recover(token: String, by: int) -> void:
+	var state: Dictionary = world.load_turn(token)
+	if state.is_empty():
+		for who: int in _holds:
+			var peer: Variant = _members.find_key(who)
+			if peer == null or not (_holds[who] as Array).has(token):
+				continue
+			_send_turn.rpc_id(peer, token)
+			var give_up := Time.get_ticks_msec() + 6000
+			while not _fetched.has(token) and _members.has(peer) and Time.get_ticks_msec() < give_up:
+				await get_tree().process_frame
+			if role != Role.HOST or world == null:
+				return
+			state = _fetched.get(token, {})
+			_fetched.erase(token)
+			if not state.is_empty():
+				break
+	if state.is_empty() or not connected:
+		notice.emit("Nobody here has that state of the world.")
+		return
+	world.begin_turn_from(state)
+	for peer: int in _members:
+		if roster[_members[peer]].playing:
+			_recovered.rpc_id(peer, state)
+	_holds[member] = world.kept_turns()
+	_gather_recoverable()
+	tell_share()
+	notice.emit("%s took the world back to an earlier state" % member_name(by))
+
+
+@rpc("authority", "call_remote", "reliable", 0)
+func _recovered(state: Dictionary) -> void:
+	if role == Role.GUEST and world and world.is_ready:
+		world.end_turn()
+		world.go_back_to(state)
+		notice.emit("The world was taken back to an earlier state")
+
+
+@rpc("authority", "call_remote", "reliable", 0)
+func _send_turn(token: String) -> void:
+	if role == Role.GUEST and world:
+		var state: Dictionary = world.load_turn(token.left(8))
+		if not state.is_empty() and var_to_bytes(state).size() < 400000:
+			_turn_sent.rpc_id(1, token, state)
+
+
+@rpc("any_peer", "call_remote", "reliable", 0)
+func _turn_sent(token: String, state: Dictionary) -> void:
+	var who: int = _members.get(multiplayer.get_remote_sender_id(), 0)
+	if role == Role.HOST and who != 0 and (_holds.get(who, []) as Array).has(token):
+		_fetched[token] = state
+
+
+## Host: what is known about the world as something shared, for everyone.
+func tell_share() -> void:
+	if role == Role.HOST and world:
+		for peer: int in _members:
+			_share_told.rpc_id(peer, WorldShare.for_others(world.share), recoverable)
+		changed.emit()
+
+
+@rpc("authority", "call_remote", "reliable", 0)
+func _share_told(share: Dictionary, tokens: Array) -> void:
+	if role == Role.GUEST and world:
+		recoverable = tokens.slice(0, 64).map(func(token: Variant) -> String: return str(token).left(8))
+		world.take_share(share)
+		changed.emit()
+
+
+func _gather_recoverable() -> void:
+	recoverable = []
+	for who: int in _holds:
+		for token: String in _holds[who]:
+			if not recoverable.has(token):
+				recoverable.append(token)
+
+
+# ------------------------------------------------------------------ joining, seen from the host
 
 ## A guest's world is open: from this moment it hears of every change, after the state as it is now.
+## `keeps` are the turns it has the state of; `brings` is the line of its own copy, if that has
+## something this world doesn't come from.
 @rpc("any_peer", "call_remote", "reliable", 0)
-func _enter() -> void:
+func _enter(keeps: Array, brings: Dictionary) -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	if role != Role.HOST or not _members.has(peer) or world == null:
 		return
 	var who: int = _members[peer]
+	_holds[who] = keeps.slice(0, 32).map(func(token: Variant) -> String: return str(token).left(8))
+	world.remember_turn(brings)
+	_gather_recoverable()
+	tell_share()
 	_state.rpc_id(peer, world.state_for(who))
 	if not roster[who].playing:
 		roster[who].playing = true
@@ -379,12 +628,18 @@ func _on_peer_left(peer: int) -> void:
 	var who: int = _members[peer]
 	_members.erase(peer)
 	_parts.erase(peer)
+	_outbox.erase(peer)
 	if not connected:   # they are on their way to the new host
 		return
 	var was: Dictionary = roster.get(who, {})
 	roster.erase(who)
+	stats.erase(who)
+	_holds.erase(who)
+	_gather_recoverable()
 	if world:
 		world.player_left(who)
+		if was.get("playing", false) and not was.has("said_bye") and others().is_empty() and not _removed.has(was.address):
+			world.set_unsure(true)   # it may be this machine that is cut off
 	_greeted.erase(who)
 	_tell_roster()
 	if was.get("playing", false):
@@ -408,13 +663,14 @@ func _welcome(answer: Dictionary) -> void:
 	var how: Dictionary = answer.options
 	options = {"friends": bool(how.get("friends", false)), "most": clampi(int(how.get("most", 2)), 2, MOST_PLAYERS), "password": str(how.get("password", ""))}
 	if world:   # back with a new host: the world is here already
-		_enter.rpc_id(1)
+		world.take_share(answer.get("share"))
+		enter()
 		return
 	var recipe: Variant = answer.get("map")
 	if not answer.get("config") is Dictionary or not recipe is Dictionary:
 		_refused = "The host sent a world this game can't read."
 		return
-	_parcel = {"config": answer.config, "parts": [], "got": 0}
+	_parcel = {"config": answer.config, "share": answer.get("share"), "parts": [], "got": 0}
 	# The same seed makes the same map everywhere, so it is made here rather than sent.
 	if MapFile.can_be_made(recipe):
 		join_progress.emit("Creating the world from its seed…", 0.0)
@@ -433,7 +689,7 @@ func _welcome(answer: Dictionary) -> void:
 
 func _take_map(map: UnpWorldMap) -> void:
 	if role == Role.GUEST and world == null and not _parcel.is_empty():
-		welcome = {"config": _parcel.config, "map": map}
+		welcome = {"config": _parcel.config, "share": _parcel.share, "map": map}
 		_parcel = {}
 
 
@@ -501,6 +757,7 @@ func _set_roster(all: Dictionary, used: int) -> void:
 			if world:
 				world.player_left(who)
 			_greeted.erase(who)
+			stats.erase(who)
 			if before[who].playing:
 				notice.emit("%s left" % before[who].name)
 	_greet(before.is_empty())
@@ -518,7 +775,7 @@ func _greet(silently := false) -> void:
 ## The guest's world scene is ready for what is in it.
 func enter() -> void:
 	if role == Role.GUEST and _is_connected():
-		_enter.rpc_id(1)
+		_enter.rpc_id(1, world.kept_turns(), world.brings)
 
 
 @rpc("authority", "call_remote", "reliable", 0)
@@ -529,6 +786,7 @@ func _state(state: Dictionary) -> void:
 	_recent.clear()
 	connected = true
 	world.apply_state(state)
+	world.keep_copy()
 	for change: Array in mine:
 		send(change[0], change[1])
 
@@ -573,7 +831,27 @@ func _spread(kind: int, from: int, data: PackedByteArray, except: int) -> void:
 func _spread_fast(kind: int, from: int, data: PackedByteArray, except: int) -> void:
 	for peer: int in _members:
 		if peer != except and roster[_members[peer]].playing and world.concerns(_members[peer], kind, from):
-			_down_fast.rpc_id(peer, kind, from, data)
+			(_outbox.get_or_add(peer, {}) as Dictionary)[kind * 1000 + from] = data
+
+
+## Host: sends each player what has gathered for them, in as few packets as possible.
+func _flush() -> void:
+	for peer: int in _outbox:
+		var waiting: Dictionary = _outbox[peer]
+		if waiting.is_empty() or not _members.has(peer):
+			continue
+		var packet := StreamPeerBuffer.new()
+		for key: int in waiting:
+			var data: PackedByteArray = waiting[key]
+			if packet.get_size() > 0 and packet.get_size() + data.size() + 4 > PACKET:
+				_down_fast.rpc_id(peer, packet.data_array)
+				packet = StreamPeerBuffer.new()
+			packet.put_u8(key / 1000)
+			packet.put_u8(key % 1000)
+			packet.put_u16(data.size())
+			packet.put_data(data)
+		_down_fast.rpc_id(peer, packet.data_array)
+		waiting.clear()
 
 
 @rpc("any_peer", "call_remote", "reliable", 1)
@@ -597,22 +875,22 @@ func _down(kind: int, from: int, data: PackedByteArray) -> void:
 
 
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
-func _down_fast(kind: int, from: int, data: PackedByteArray) -> void:
-	if role == Role.GUEST and world:
-		world.receive(kind, from, data)
+func _down_fast(packet: PackedByteArray) -> void:
+	if role != Role.GUEST or world == null:
+		return
+	var at := 0
+	while at + 4 <= packet.size():
+		var size := packet.decode_u16(at + 2)
+		if at + 4 + size > packet.size():
+			return
+		world.receive(packet[at], packet[at + 1], packet.slice(at + 4, at + 4 + size))
+		at += 4 + size
 
 
 # ------------------------------------------------------------------ another host, as planned
 
-## Makes another player the host and goes on as their guest. False if they can't: then nothing has
-## changed.
-func hand_over(to: int) -> bool:
-	var done: bool = await _give_to(to, true)
-	if not done and role == Role.HOST:
-		notice.emit("%s can't take over right now." % member_name(to))
-	return done
-
-
+## Makes another player the host. This one goes on as their guest, or leaves unless it is to `stay`.
+## False if they can't: then nothing has changed.
 func _give_to(to: int, stay: bool) -> bool:
 	var peer: Variant = _members.find_key(to)
 	if role != Role.HOST or _busy or peer == null or not roster[to].playing:
@@ -623,11 +901,14 @@ func _give_to(to: int, stay: bool) -> bool:
 	var give_up := Time.get_ticks_msec() + 4000
 	while _prepared == 0 and Time.get_ticks_msec() < give_up and _members.has(peer):
 		await get_tree().process_frame
-	if _prepared != 1:
+	if _prepared != 1 or not _members.has(peer) or world == null:
 		_busy = false
 		return false
+	world.end_turn()
+	world.drop_ball()   # before the other one takes it: there are never two
+	_flush()
 	for other: int in _members:
-		_moved.rpc_id(other, to)
+		_moved.rpc_id(other, to, 0 if stay else member)
 	connected = false
 	await get_tree().create_timer(0.4).timeout   # let it go out, and take in what is still coming
 	if not stay:
@@ -660,8 +941,9 @@ func _answer_prepare(can: bool) -> void:
 		_prepared = 1 if can else -1
 
 
+## The world goes on with player `to`; `gone` leaves (0: nobody does).
 @rpc("authority", "call_remote", "reliable", 0)
-func _moved(to: int) -> void:
+func _moved(to: int, gone: int) -> void:
 	if role != Role.GUEST or not roster.has(to):
 		return
 	if world == null or not world.is_ready:
@@ -671,18 +953,42 @@ func _moved(to: int) -> void:
 		return
 	_busy = true
 	connected = false
+	world.end_turn()
+	if gone != 0:
+		roster.erase(gone)
+		world.player_left(gone)
 	if to == member:
-		_take_over()
+		_take_over([])
 	else:
 		await _follow(to)
 
 
-## Goes over to another player's machine.
+## Goes over to another player's machine. If that one is gone before it has begun, to whoever is next.
 func _follow(to: int) -> void:
-	var there := await _find(to, FOLLOW_FOR)
+	if await _find(to, follow_for) or role != Role.GUEST:
+		_busy = false
+		return
+	await _find_any(to)
+
+
+## The host is gone: the first in the order who is still there becomes the new one.
+func _find_any(gone: int) -> void:
+	var order := roster.keys().filter(func(who: int) -> bool: return who != gone and roster[who].playing)
+	order.sort()
+	var those := roster.keys().filter(func(who: int) -> bool: return who != member).map(func(who: int) -> int: return roster[who].address)
+	roster.erase(gone)
+	world.player_left(gone)
+	for who: int in order:
+		if who == member:
+			_take_over(those)
+			return
+		if await _find(who, follow_for) or role != Role.GUEST:
+			_busy = false
+			return
+		roster.erase(who)
+		world.player_left(who)
 	_busy = false
-	if not there and role != Role.ALONE:
-		_play_alone()
+	_put_out("Nobody could be reached. Your copy of the world is kept.")
 
 
 func _find(who: int, seconds: float) -> bool:
@@ -709,14 +1015,16 @@ func _come_back() -> bool:
 	return connected
 
 
-## This machine is the host now. The others are on their way here.
-func _take_over() -> void:
+## This machine is the host now. The others are on their way here. After a mishap they may have
+## stayed where they were, and only this machine is cut off: then none of `doubtful` (everyone
+## there was) comes, though they are still in the session.
+func _take_over(doubtful: Array) -> void:
 	_hang_up()
 	var server: MultiplayerPeer = _next_server if _next_server else transport.open_host()
 	_next_server = null
 	_busy = false
 	if server == null:
-		_play_alone()
+		_put_out("The host is gone, and your computer could not take over. Your copy of the world is kept.")
 		return
 	multiplayer.multiplayer_peer = server
 	role = Role.HOST
@@ -725,12 +1033,14 @@ func _take_over() -> void:
 	_members.clear()
 	_recent.clear()
 	_removed.clear()
-	_expected_until = Time.get_ticks_msec() + int(WAIT_FOR_REJOIN * 1000.0)
+	_expected_until = Time.get_ticks_msec() + int(wait_for_rejoin * 1000.0)
+	_unconfirmed = doubtful
 	for who: int in roster:
 		roster[who].playing = who == member
+	world.take_ball()
+	_settle()
 	_tend()
 	notice.emit("You are now the host")
-	became_host.emit()
 	changed.emit()
 
 
@@ -740,12 +1050,25 @@ func _process(delta: float) -> void:
 	_tend_in -= delta
 	if _tend_in <= 0.0:
 		_tend()
+		if role == Role.ALONE:
+			return
+	_flush_in -= delta
+	if _flush_in <= 0.0 and role == Role.HOST and connected:
+		_flush_in = FLUSH_EVERY
+		_flush()
+	_measure_in -= delta
+	if _measure_in <= 0.0:
+		_measure()
 	if not _refused.is_empty() and role == Role.GUEST and world and not _busy:
 		_put_out(_refused)
 		return
 	if _expected_until > 0 and Time.get_ticks_msec() > _expected_until:
 		_expected_until = 0
 		if role != Role.HOST:
+			return
+		if not _unconfirmed.is_empty() and (not transport.is_online() or _unconfirmed.any(transport.is_present)):
+			world.give_back_ball()
+			_put_out("Your connection to the others broke, and they went on without you. Join them again.")
 			return
 		for who: int in roster.keys():
 			if who != member and not _members.values().has(who):
@@ -759,8 +1082,15 @@ func _process(delta: float) -> void:
 func _tend() -> void:
 	_tend_in = TEND_EVERY
 	if role == Role.HOST and world:
-		transport.tend_lobby(transport.own_address(), {"world": world.title(), "version": version(), "players": roster.size(),
-			"most": options.most, "locked": 0 if options.password.is_empty() else 1})
+		# Others may have gone on while this machine was cut off. The later turn is the world.
+		var there: Dictionary = transport.session_of(world.share.id)
+		if not there.is_empty() and int(there.host) != transport.own_address() and int(there.turn) > int(world.share.turn):
+			world.end_turn()
+			world.drop_ball()
+			_put_out("While you were cut off, the others went on with another host. Join them again.")
+			return
+		transport.tend_lobby(transport.own_address(), {"name": world.share.name, "world": world.title(), "version": version(), "players": roster.size(),
+			"most": options.most, "locked": 0 if options.password.is_empty() else 1, "share": world.share.id, "turn": world.share.turn})
 	elif role == Role.GUEST and connected and roster.has(host_member):
 		transport.tend_lobby(roster[host_member].address, {})
 
@@ -781,45 +1111,115 @@ func _on_lost() -> void:
 	connected = false
 	notice.emit("The host is gone. Looking for a new one…")
 	changed.emit()
+	world.end_turn()
 	var gone := host_member
-	# Perhaps only this connection broke.
-	if await _reach(roster[gone].address, transport.attempt_time()) and await _come_back():
-		_busy = false
-		changed.emit()
-		return
-	_refused = ""
-	if role != Role.GUEST:   # left meanwhile
-		_busy = false
-		return
-	var order := roster.keys().filter(func(who: int) -> bool: return who != gone and roster[who].playing)
-	order.sort()
-	roster.erase(gone)
-	if world:
-		world.player_left(gone)
-	for who: int in order:
-		if who == member:
-			_take_over()
+	var company := others().filter(func(who: int) -> bool: return who != gone)
+	var give_up := Time.get_ticks_msec() + int(STUBBORN * 1000.0)
+	while true:
+		# Perhaps only this connection broke.
+		if await _reach(roster[gone].address, transport.attempt_time()) and await _come_back():
+			_busy = false
+			changed.emit()
 			return
-		if await _find(who, FOLLOW_FOR):
+		if role != Role.GUEST:   # left meanwhile
 			_busy = false
 			return
-		if role != Role.GUEST:
+		if not _refused.is_empty():   # the host is there, but has given the place away
 			_busy = false
+			_put_out("Your connection broke for too long. Join again.")
 			return
-		roster.erase(who)
-		world.player_left(who)
-	_busy = false
-	_play_alone()
+		if Time.get_ticks_msec() > give_up:
+			if transport.is_online():
+				break
+			_busy = false
+			_put_out("Your connection to Steam is gone. The world goes on with the others; your copy is kept.")
+			return
+		# With others around it is soon clear where the world goes on. Alone, better look twice.
+		if transport.is_online() and (not company.is_empty() or not transport.is_present(roster[gone].address)):
+			break
+		await get_tree().create_timer(1.0).timeout
+	await _find_any(gone)
 
 
-func _play_alone() -> void:
-	_stop()
-	if world:
-		world.session_ended()
-		notice.emit("Nobody could be reached. You are playing on in your own copy of this world.")
+# ------------------------------------------------------------------ how everyone is doing
+
+## How well a computer runs the world: smooth pictures count most, then spare time and a short way.
+static func fitness(of: Dictionary) -> float:
+	return minf(float(of.fps), 60.0) + clampf(1000.0 / maxf(float(of.work), 1.0), 0.0, 240.0) / 8.0 - clampf(float(of.ping) * 0.1, 0.0, 20.0)
 
 
+## The other players in the world, the fittest computer first.
+func _by_fitness() -> Array[int]:
+	var out := others()
+	out.sort_custom(func(a: int, b: int) -> bool:
+		return (fitness(stats[a]) if stats.has(a) else 0.0) > (fitness(stats[b]) if stats.has(b) else 0.0))
+	return out
+
+
+## What this computer does: replaced in the self test.
+var measure := func() -> Dictionary:
+	return {"fps": Engine.get_frames_per_second(),
+		"work": (Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0}
+
+
+func _measure() -> void:
+	_measure_in = MEASURE_EVERY
+	if role != Role.HOST or not connected:
+		return
+	var own: Dictionary = measure.call()
+	stats[member] = {"ping": 0, "fps": int(own.fps), "work": float(own.work)}
+	for peer: int in _members:
+		_ping.rpc_id(peer, Time.get_ticks_msec(), stats)
+	measured.emit()
+	_consider_moving()
+
+
+@rpc("authority", "call_remote", "unreliable", 2)
+func _ping(sent: int, all: Dictionary) -> void:
+	if role != Role.GUEST or not connected:
+		return
+	var own: Dictionary = measure.call()
+	_pong.rpc_id(1, sent, int(own.fps), float(own.work))
+	stats = {}
+	for who: Variant in all:
+		if who is int and roster.has(who) and all[who] is Dictionary:
+			stats[who] = _read_stats(all[who].get("ping"), all[who].get("fps"), all[who].get("work"))
+	measured.emit()
+
+
+@rpc("any_peer", "call_remote", "unreliable", 2)
+func _pong(sent: int, fps: int, work: float) -> void:
+	var who: int = _members.get(multiplayer.get_remote_sender_id(), 0)
+	if role == Role.HOST and who != 0:
+		stats[who] = _read_stats(Time.get_ticks_msec() - sent, fps, work)
+
+
+static func _read_stats(ping: Variant, fps: Variant, work: Variant) -> Dictionary:
+	return {"ping": clampi(ping if ping is int else 0, 0, 9999), "fps": clampi(fps if fps is int else 0, 0, 9999),
+		"work": clampf(work if work is float and is_finite(work) else 1000.0, 0.0, 1000.0)}
+
+
+## Host: the world goes to the computer that runs it clearly better, if it does so for a while.
+func _consider_moving() -> void:
+	var now := Time.get_ticks_msec()
+	var best := _by_fitness()
+	if not world.share.moves or _busy or best.is_empty() or not stats.has(best[0]) or fitness(stats[best[0]]) < fitness(stats[member]) + BETTER \
+			or roster.values().any(func(info: Dictionary) -> bool: return not info.playing):
+		_fitter = [0, 0]
+		return
+	if _fitter[0] != best[0]:
+		_fitter = [best[0], now]
+	elif now - _fitter[1] > BETTER_FOR * 1000.0 and now - _hosting_since > SETTLED * 1000.0:
+		_fitter = [0, 0]
+		_give_to(best[0], true)
+
+
+# ------------------------------------------------------------------ the end
+
+## The world is left; a copy of it stays (WorldShare).
 func _put_out(reason: String) -> void:
 	_refused = ""
+	if world and world.is_ready:
+		world.keep_copy()
 	_stop()
 	put_out.emit(reason)
