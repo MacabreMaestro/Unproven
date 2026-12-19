@@ -1,11 +1,12 @@
 class_name SharedWorld
 extends Node3D
 ## What players in the same world tell each other (Net carries it). As little as possible: the
-## ground, plants, weather, waves, icebergs and volcanoes follow from the map, the seed, the clock
-## and the weather settings on every machine by itself.
+## ground, plants, weather, waves, icebergs and volcanoes follow from the map, the seed and the
+## clock on every machine by itself.
 ##
 ##   PLAYER   where someone is and looks, 15 times a second while that changes
-##   WEATHER, CLOCK  the host's settings and time
+##   CLOCK    the host's time
+##   WEATHER  the weather someone has set around them (Weather.own_patches)
 ##   STRIKE   lightning
 ##
 ## The host checks and passes on what guests send (receive() returning true).
@@ -15,6 +16,7 @@ enum Kind { WEATHER, CLOCK, STRIKE, PLAYER }
 const PLAYER_EVERY := 1.0 / 15.0
 const PLAYER_AT_LEAST := 1.0       # seconds: said again even if nothing changed
 const CLOCK_EVERY := 5.0
+const WEATHER_EVERY := 10.0        # seconds: said again, in case someone came in between
 const CONCERNS := 3000.0           # metres: further away, others are told of movement once a second
 const STRIKES_APART := 2000.0      # players closer together than this share their lightning
 
@@ -38,6 +40,7 @@ var _recipe := {}          # see describe()
 var _map_bytes := PackedByteArray()
 var _player_in := 0.0
 var _clock_in := 0.0
+var _weather_in := 0.0
 var _since_player := 0.0
 var _last_player := PackedByteArray()
 var _concerned := {}       # host: [member, from, kind] -> ticks it was last passed on
@@ -51,9 +54,7 @@ func _ready() -> void:
 	Net.changed.connect(_on_changed)
 	if Net.is_online():
 		_on_changed()
-	weather.settings_changed.connect(func() -> void:
-		if Net.role == Net.Role.HOST:
-			Net.send(Kind.WEATHER, var_to_bytes(_weather_settings())))
+	weather.patches_changed.connect(_tell_weather)
 	weather.struck_here.connect(func(record: Dictionary) -> void:
 		if Net.is_online():
 			Net.send(Kind.STRIKE, _write_strike(record)))
@@ -83,6 +84,7 @@ func _on_changed() -> void:
 func player_left(who: int) -> void:
 	if _others.has(who):
 		_note_place(who)
+		weather.end_patches(who)
 		_others[who].queue_free()
 		_others.erase(who)
 	_strides.erase(who)
@@ -143,6 +145,10 @@ func all_places() -> Dictionary:
 ## Host: everything in the world as it is now, for one player.
 func state_for(who: int) -> Dictionary:
 	var state: Dictionary = world.collect_state()
+	var patches := weather.others.duplicate()
+	patches.erase(who)
+	patches[Net.member] = weather.own_patches()
+	state["patches"] = patches
 	var mine: Variant = places.get(_keys.get(who, ""))
 	state["player"] = mine if mine is Dictionary else {"position": Array(physics_world.to_world(_free_place_near_me())), "yaw": player.yaw, "pitch": 0.0}
 	return state
@@ -157,11 +163,16 @@ func _free_place_near_me() -> Vector3:
 ## Guest: the world as the host has it. After a change of host only the clock can differ.
 func apply_state(state: Dictionary) -> void:
 	if is_ready:
-		_take_clock([state.get("day"), state.get("time_of_day")], true)
+		_take_clock([state.get("day"), state.get("time_of_day"), state.get("time_held"), state.get("clock")], true)
 	else:
 		var saved: Variant = state.get("players")
 		places = saved if saved is Dictionary else {}
 		world.restore(state)
+		var patches: Variant = state.get("patches")
+		if patches is Dictionary:
+			for who: Variant in patches:
+				if who is int and patches[who] is PackedFloat64Array:
+					weather.take_patches(who, patches[who])
 	_last_player = PackedByteArray()
 	is_ready = true
 
@@ -175,13 +186,12 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 	match kind:
 		Kind.PLAYER: return _receive_player(from, data)
 		Kind.STRIKE: return _receive_strike(data)
-		Kind.WEATHER, Kind.CLOCK:
+		Kind.WEATHER: return data.size() % 8 == 0 and weather.take_patches(from, data.to_float64_array())
+		Kind.CLOCK:
 			if from == Net.host_member and Net.role == Net.Role.GUEST:
 				var said: Variant = bytes_to_var(data) if data.size() >= 4 else null
-				if kind == Kind.CLOCK and said is Array and said.size() == 2:
+				if said is Array:
 					_take_clock(said, false)
-				elif kind == Kind.WEATHER and said is Dictionary:
-					weather.take_settings(said)
 	return false
 
 
@@ -275,23 +285,22 @@ func _follow_others(delta: float) -> void:
 
 # ------------------------------------------------------------------ clock and weather
 
-func _weather_settings() -> Dictionary:
-	var out := weather.serialize()
-	out.erase("strikes")
-	out.erase("weathered")
-	return out
+func _tell_weather() -> void:
+	if Net.is_online() and is_ready:
+		_weather_in = WEATHER_EVERY
+		Net.send(Kind.WEATHER, weather.own_patches().to_byte_array())
 
 
 ## The host set another time, or says what time it is.
 func tell_clock() -> void:
 	if Net.role == Net.Role.HOST:
 		_clock_in = CLOCK_EVERY
-		Net.send(Kind.CLOCK, var_to_bytes([world.day, world.time_of_day]))
+		Net.send(Kind.CLOCK, var_to_bytes([world.day, world.time_of_day, world.time_held, world.clock]))
 
 
 func _take_clock(said: Array, at_once: bool) -> void:
-	if said[0] is int and said[1] is float and is_finite(said[1]):
-		world.follow_clock(maxi(said[0], 1), clampf(said[1], 0.0, 1.0), at_once)
+	if said.size() == 4 and said[0] is int and said[1] is float and is_finite(said[1]) and said[2] is bool and said[3] is float and is_finite(said[3]):
+		world.follow_clock(maxi(said[0], 1), clampf(said[1], 0.0, 1.0), said[2], maxf(said[3], 0.0), at_once)
 
 
 func _write_strike(record: Dictionary) -> PackedByteArray:
@@ -348,3 +357,8 @@ func _physics_process(delta: float) -> void:
 	_clock_in -= delta
 	if _clock_in <= 0.0:
 		tell_clock()
+	_weather_in -= delta
+	if _weather_in <= 0.0:
+		_weather_in = WEATHER_EVERY
+		if not weather.own_patches().is_empty():
+			_tell_weather()

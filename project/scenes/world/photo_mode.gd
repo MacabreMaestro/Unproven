@@ -22,10 +22,11 @@ const HIGHEST := 80.0e6           # far enough to see the whole planet
 const CALM_SPEED_UP_TO := 2000.0  # above this altitude it flies faster the higher it is
 const PICTURES := "user://pictures"
 const RENDER_FRAMES := 24        # frames a larger picture is drawn for: light and shadows settle
-## Weather: [label, fog 0..1, cloud, rain, storm, height of its clouds (Weather.Conditions), wind in m/s].
+## Weather: [label, cloud, rain, storm, height of its clouds, wind in m/s, fog] (Weather.Conditions).
 ## The first leaves it as it is.
-const WEATHER: Array[Array] = [["World weather", 0.0], ["Clear", 0.0, 0.08, 0.0, 0.0, 0.0, 2.0], ["Cloudy", 0.0, 0.65, 0.0, 0.0, 0.0, 4.0],
-	["Fog", 1.0, 0.8, 0.0, 0.0, 0.0, 1.0], ["Rain", 0.0, 1.0, 0.5, 0.35, 0.3, 7.0], ["Storm", 0.0, 1.0, 1.0, 0.9, 1.0, 20.0]]
+const WEATHER: Array[Array] = [["World weather"], ["Clear", 0.08, 0.0, 0.0, 0.0, 2.0, 0.0], ["Cloudy", 0.65, 0.0, 0.0, 0.0, 4.0, 0.0],
+	["Morning mist", 0.3, 0.0, 0.0, 0.0, 1.0, 0.35], ["Fog", 0.8, 0.0, 0.0, 0.0, 1.0, 0.8],
+	["Rain", 1.0, 0.5, 0.35, 0.3, 7.0, 0.0], ["Storm", 1.0, 1.0, 0.9, 1.0, 20.0, 0.0]]
 ## Filters: name -> shader parameters (photo_filter.gdshader). Anything left out is neutral.
 const FILTERS := {
 	"None": {},
@@ -352,11 +353,10 @@ func _update_interface() -> void:
 
 func set_weather(index: int) -> void:
 	var entry: Array = WEATHER[index]
-	view.fog = entry[1]
-	if entry.size() == 2:
+	if entry.size() == 1:
 		weather.look_override = null
 		return
-	weather.look_override = Weather.Conditions.from(PackedFloat32Array([entry[2], entry[3], entry[4], entry[5], entry[6] * 0.8, entry[6] * 0.6]))
+	weather.look_override = Weather.Conditions.from(PackedFloat32Array([entry[1], entry[2], entry[3], entry[4], entry[5] * 0.8, entry[5] * 0.6, entry[6]]))
 
 
 func set_filter(filter_name: String) -> void:

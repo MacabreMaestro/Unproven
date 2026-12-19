@@ -33,8 +33,6 @@ const FIRST_WORK_MS := 50.0          # behind the loading screen
 const LATE := 1.3                    # times the usual: a frame that took this long came late
 const AIR_HEIGHT := 8000.0           # m, as in world_common.gdshaderinc
 const CLEAR_AIR := 1.0 / 150000.0    # share of the view lost per metre at sea level
-const STORM_AIR := 1.0 / 9000.0
-const FOG_AIR := 1.0 / 45.0
 const WATER_HAZE := 3.0 / 70.0
 const MAX_PUSHERS := 16              # as in plant.gdshaderinc
 const PUSH_DISTANCE := 60.0
@@ -56,8 +54,6 @@ const STONE_SHADOWS: Array[float] = [0.0, 60.0, 140.0, 280.0]
 @export var lighting: LightingRig
 @export var weather: Weather
 
-## Set by photo mode: 0 = normal, 1 = thick fog.
-var fog := 0.0
 ## How much larger than normal things look (1 = not zoomed).
 var zoom := 1.0
 ## Whether the camera is under water.
@@ -405,21 +401,20 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	rs.global_shader_parameter_set(&"world_warmth", 1.0 - smoothstep(0.3, 0.75, absf(north)))
 	rs.global_shader_parameter_set(&"world_water_color", water)
 
-	var bad := maxf(weather.look.rain * 0.8, fog)
-	var density := exp(lerpf(log(CLEAR_AIR), log(FOG_AIR if fog > 0.0 else STORM_AIR), bad))
-	var height := lerpf(AIR_HEIGHT, 400.0 if fog > 0.0 else 1800.0, bad)
-	density *= exp(bad * maxf(0.0, altitude - above_ground) / height)   # bad weather lies on the ground
+	# The air of fine weather, all round the planet. Rain and fog are only where they are: they are
+	# drawn with the clouds (clouds_on_screen.gdshader).
+	var density := CLEAR_AIR
+	var height := AIR_HEIGHT
 	if underwater:
 		density = WATER_HAZE
 		horizon = water
-	rs.global_shader_parameter_set(&"world_haze", Vector4(density, height, 1.0 - bad, 1.0 if underwater else 0.0))
+	rs.global_shader_parameter_set(&"world_haze", Vector4(density, height, 1.0, 1.0 if underwater else 0.0))
 	# The same for objects without a shader of their own.
 	var environment := lighting.environment
 	environment.fog_density = density if underwater else density * exp(-maxf(altitude, 0.0) / height)
-	# In thick weather near the ground nothing far can be seen: don't build it. (Clear air never
-	# hides the horizon, so then it is the view distance that counts.)
-	var at_eye := density * exp(-maxf(altitude, 0.0) / height)
-	_haze_reach = INF if bad < 0.4 or underwater else maxf(5.3 / maxf(at_eye, 1e-9), maxf(4000.0, _object_distance * 4.0))
+	# In the middle of heavy rain nothing far can be seen: don't build it.
+	var rain := weather.look.rain if altitude < CloudLayer.RAIN_FROM else 0.0
+	_haze_reach = INF if rain < 0.6 or underwater else maxf(lerpf(30000.0, 9000.0, (rain - 0.6) / 0.4), _object_distance * 4.0)
 	environment.fog_light_color = Color(horizon.x, horizon.y, horizon.z).linear_to_srgb()
 
 

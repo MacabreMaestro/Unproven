@@ -1,8 +1,8 @@
 shader_type spatial;
 render_mode unshaded, depth_test_disabled, depth_draw_never, shadows_disabled, cull_disabled, fog_disabled;
 // Adds the clouds (clouds.gdshader) to the picture: in front of what is behind them, hidden by what
-// is nearer, and fading into the air with distance. Also their shadows on everything below, and
-// the sun's rays between them.
+// is nearer, and fading into the air with distance. Also their shadows on everything below, the
+// sun's rays between them, the fog on the ground and the haze of the rain around the camera.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/cloud_cover.gdshaderinc"
@@ -18,6 +18,9 @@ uniform vec2 sun_at = vec2(0.5);     // where the sun is on the screen
 uniform float rays = 0.0;            // 0 = it isn't in front of the camera
 uniform float shade = 0.5;           // how much of the light a cloud takes away
 uniform float shade_here = 0.0;      // share of that already missing from the light (bad weather)
+
+uniform float foggy = 0.0;           // 1: there is fog somewhere around
+uniform float raining = 0.0;         // at the camera
 
 const float FURTHEST = 250000.0;     // beyond it is the sky or the planet's picture
 
@@ -37,6 +40,54 @@ float cloud_shadow(vec3 ray, float away) {
 	vec4 weather = weather_near(at, 0.0);
 	float body = cloud_body(at, weather.r, 1.5);
 	return max(body, 0.9 * smoothstep(0.1, 0.4, weather.b)) * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_TOP, altitude));
+}
+
+// How much of the view gets through the rain near the camera. Further away the rain is drawn as
+// curtains, by clouds.gdshader.
+float through_rain(vec3 local, float behind, float start) {
+	float far = min(behind, 4000.0);
+	float depth = 0.0;
+	for (int i = 0; i < 4; i++) {
+		float t = far * (float(i) + start) * 0.25;
+		float rain = weather_near(local.xz * t, 1.0).g;
+		depth += rain * rain * (1.0 - smoothstep(CLOUD_BOTTOM - 200.0, CLOUD_BOTTOM + 200.0, eye + local.y * t));
+	}
+	return exp(-depth * 0.25 * far / 900.0);
+}
+
+// The same for the fog. It fills the low places up to an altitude that follows the land (air_map),
+// in patches; hills and mountains stand out of it.
+float through_fog(vec3 local, float behind, float start) {
+	float curve = (1.0 - local.y * local.y) / (2.0 * (PLANET_RADIUS + eye));
+	float end = min(behind, 40000.0);
+	float end_altitude = eye + end * local.y + end * end * curve;
+	float top = max(air_near(vec2(0.0)).g, air_near(local.xz * end).g) + 20.0;
+	if (eye > top && end_altitude > top) {
+		return 1.0;
+	}
+	float from = eye > top ? end * (eye - top) / (eye - end_altitude) : 0.0;
+	float to = end_altitude > top ? end * (top - eye) / (end_altitude - eye) : end;
+	to = min(to, from + 15000.0);
+	int count = world_quality > 0.5 ? 10 : 5;
+	float depth = 0.0;
+	float last = 0.0;
+	for (int i = 0; i < count; i++) {
+		// Closer together near the camera if it is in the fog.
+		float s = float(i + 1) / float(count);
+		s = eye > top ? s : s * s;
+		float t = from + (to - from) * mix(last, s, start);
+		vec2 flat_at = local.xz * t;
+		vec4 air = air_near(flat_at);
+		if (air.r > 0.005) {
+			float lumps = textureLod(cover_map, (broad_at + flat_at * broad_turns) * 5.0, clamp(log2(t / 4000.0), 0.0, 5.0)).r;
+			float thick = air.r * smoothstep(0.62 - 0.9 * air.r, 0.78 - 0.5 * air.r, lumps);
+			float lid = air.g + (lumps - 0.5) * 50.0;
+			float altitude = eye + t * local.y + t * t * curve;
+			depth += thick * thick * (1.0 - smoothstep(lid - 45.0, lid, altitude)) * (s - last);
+		}
+		last = s;
+	}
+	return exp(-depth * (to - from) * 0.05);
 }
 
 void fragment() {
@@ -111,6 +162,20 @@ void fragment() {
 		// like a low orange fog.
 		float air = smoothstep(400.0, 9000.0, behind);
 		color += sun_color * toward * shaft * partly * mix(1.0, 1.8, twilight) * smoothstep(0.02, 0.3, hazy * 3.0 + twilight) * air;
+	}
+	float grain = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	vec3 local = to_local * ray;
+	if (raining > 0.01) {
+		float clear = mix(1.0, through_rain(local, behind, grain), strength);
+		color = mix(sky_color * 0.55 * light_at(up_at(world_view.xyz)), color, clear);
+		stay *= clear;
+	}
+	if (foggy > 0.5) {
+		float clear = mix(1.0, through_fog(local, behind, grain), strength);
+		float toward = max(dot(ray, world_sun_direction), 0.0);
+		vec3 lit = sky_color * 0.85 + sun_color * (0.12 + 0.35 * pow(toward, 6.0));
+		color = mix(lit * light_at(up_at(world_view.xyz)), color, clear);
+		stay *= clear;
 	}
 	float alpha = max(1.0 - stay, color.r + color.g + color.b > 0.0001 ? 0.02 : 0.0);
 	if (alpha < 0.002) {

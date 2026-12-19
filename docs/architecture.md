@@ -57,7 +57,7 @@ The price of any flat map of a globe: scale changes across it (the game measures
 | `workbenches.gd` | Where vehicles are built: green cubes, saved with the world; a new one gets one in front of the character |
 | `reach.gd` | What the character can use: solid things within 1.6 m of their chest that were registered with `Reach.add()` |
 | `scenes/vehicle_editor/vehicle_editor.gd` | `VehicleEditor`: covers the world (which isn't drawn meanwhile) with a small 3D scene of its own; purely local |
-| `weather.gd` | The world's weather around player and camera, its settings, wind and waves (C++ forces on all bodies), lightning strikes, storms weathered |
+| `weather.gd` | The world's weather around player and camera, what the player has set by hand (it forms around them only), wind and waves (C++ forces on all bodies), lightning strikes, storms weathered |
 | `game_settings.gd` | The panel with this world's settings (N): environment (weather, time of day), facts |
 | `weather_effects.gd` | Near the camera: rain and blowing dust or snow in a box that moves with the camera (world-space motion, fine layer close by for density), spray, wet terrain, plants in the wind |
 | `lightning.gd` | Draws strikes from `Weather.strikes`: the bolt, flash, smoke, sparks and a scorch mark that fades in 5 minutes |
@@ -81,7 +81,7 @@ The ground behaves as one mesh of 1 m triangles for the whole map, but a 400 km 
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.38)
+## What exists today (v0.1.39)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |
@@ -102,7 +102,7 @@ The ground behaves as one mesh of 1 m triangles for the whole map, but a 400 km 
 | Game world | `project/scenes/world/` | See "Game world" above; world smoke test walks, uses the workbench, storms, saves/reloads, pauses |
 | `UnpWorldMap` (C++ resource) | `src/gdext/resources/unp_world_map.*` | World-map generation from a settings dictionary (thread-safe), painting with undo, elevation / biome / land queries, start-point search, map image, `pack()` / `unpack()` for saves |
 | `UnpWorldSurface` (C++ resource) | `src/gdext/resources/unp_world_surface.*` | The ground of a world map: height and materials anywhere |
-| `UnpWeather` (C++ resource) | `src/gdext/resources/unp_weather.*` | The weather anywhere at any time: a pure function of seed, clock and five settings |
+| `UnpWeather` (C++ resource) | `src/gdext/resources/unp_weather.*` | The weather anywhere at any time: a pure function of map, seed and moment (clock, time of day, the weather players have set around them) |
 | `UnpTerrainView` (C++ node) | `src/gdext/nodes/unp_terrain_view.*` | Draws ground and scatter around a camera |
 | `UnpInfo` (C++ singleton) | `src/gdext/singletons/unp_info.*` | Core/Jolt version, build type, precision |
 | `UnpPhysicsWorld` (C++ node) | `src/gdext/nodes/unp_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, blocks with materials, ground and sea, raycasts, wind, impulses, characters |

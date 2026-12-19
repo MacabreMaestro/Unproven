@@ -29,15 +29,15 @@ Everyone is connected to the host only. Steam carries it, encrypted, through Val
 * **Map, ground, small things, islets, ice shelves, fjords, crevasses:** from the map and its seed.
 * **Forests and bushes:** every tree from the seed and the place (`forest.h`). Each machine makes a box only for the trees near what moves on it. Season and colours follow from the date; how leaves sway and bushes bend is each machine's own.
 * **Rivers and lakes:** from the map and the seed; the flow from the place, arctic ones from the date.
-* **Volcanoes, smoke, icebergs, moon, stars, clouds:** from the seed, the place, the clock and the weather settings.
-* **Weather, wind and waves:** a function of the seed, the clock and the weather settings.
+* **Volcanoes, smoke, icebergs, moon, stars, clouds:** from the seed, the place, the clock and the weather.
+* **Weather, fog, wind and waves:** a function of the map, the seed, the clock and the weather players have set around themselves. Raindrops are each machine's own.
 * **Footprints:** each machine draws them for the players it shows.
 
 ## What is sent
 | What | How often | Size |
 |---|---|---|
 | Where a player is and looks | 15 times a second while it changes, else once a second | 25 bytes |
-| Weather settings | when the host changes them | about 200 bytes |
+| Weather someone set around them | when it changes or they have gone 3 km, and every 10 s | 80 bytes for each patch |
 | The clock | every 5 s | about 30 bytes |
 | Lightning (made near each player, once for players close together) | per strike | 28 bytes |
 

@@ -308,14 +308,14 @@ func _apply_outdoor() -> void:
 	var t := smoothstep(float(a.at), float(b.at), height)
 	# Storm clouds: grey, and as bright as the daylight they let through.
 	var daylight := smoothstep(-0.2, 0.2, height)
-	var slate := Color(0.03, 0.035, 0.045).lerp(Color(0.43, 0.47, 0.52), daylight)
+	var slate := Color(0.13, 0.145, 0.175).lerp(Color(0.55, 0.59, 0.63), daylight)
 	var s := storm_level
 	var horizon := (a.horizon as Color).lerp(b.horizon, t).lerp(slate, s)
-	var zenith := (a.zenith as Color).lerp(b.zenith, t).lerp(slate.darkened(0.45), s)
+	var zenith := (a.zenith as Color).lerp(b.zenith, t).lerp(slate.darkened(0.35), s)
 	horizon_color = _linear(horizon)
 	zenith_color = _linear(zenith)
 	sun_glow = _linear((a.glow as Color).lerp(b.glow, t)) * (1.0 - s)
-	cloud_color = _linear((a.cloud as Color).lerp(b.cloud, t).lerp(slate, s)) * 0.62
+	cloud_color = _linear((a.cloud as Color).lerp(b.cloud, t).lerp(slate.lightened(0.12 * (1.0 - daylight)), s)) * 0.62
 	_base["stars"] = smoothstep(0.02, -0.2, height) * (1.0 - s)
 	_ambient = lerpf(float(a.ambient), float(b.ambient), t)
 	# A moonless night is darker than a night with a full moon high up.
@@ -327,7 +327,7 @@ func _apply_outdoor() -> void:
 	sun.visible = sun.light_energy > 0.001
 	sun.light_color = (_base.sun_color as Color).lerp(Color(0.62, 0.68, 0.76), s)
 	environment.ambient_light_color = zenith.lerp(horizon, 0.4)
-	environment.ambient_light_energy = _ambient * lerpf(1.0, 1.9, s)   # the grey sky is all the light there is
+	environment.ambient_light_energy = _ambient * lerpf(1.0, lerpf(1.2, 2.4, daylight), s)   # the grey sky is all the light there is
 	environment.fog_light_color = horizon
 	environment.volumetric_fog_albedo = horizon.lerp(Color.WHITE, 0.4)
 	environment.volumetric_fog_density = 0.0015 * lerpf(1.0, 1.6, s)

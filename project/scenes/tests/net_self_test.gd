@@ -140,12 +140,13 @@ func _test_together(port: int) -> void:
 	_check(there.moved > 1.5, "Ada didn't get anywhere (%.1f m)" % there.moved)
 
 	# Time and weather.
-	_world.weather.choose(false, {"storms": 0.0, "intensity": 0.2, "clouds": 0.7, "wind": 0.1}, true)
+	_world.weather.choose({"cloud": 0.7, "rain": 0.0, "fog": 0.6}, true)
 	_world.set_time_of_day(0.8)
 	_say("weather")
 	var ben: Variant = await _hear("b_weather")
 	_check(absf(ben.time - _world.time_of_day) * _world.config.cycle_minutes * 60.0 < 6.0, "Ben's clock is off (%.3f, %.3f)" % [ben.time, _world.time_of_day])
-	_check(absf(ben.clouds - 0.7) < 0.01, "Ben has other weather settings")
+	_check(absf(ben.cloud - 0.7) < 0.02 and absf(ben.fog - 0.6) < 0.02, "Ben doesn't see the weather Maker set (%s)" % ben)
+	_check(ben.own == 0, "Ben took Maker's weather for his own")
 
 	# Two menus open don't stop the world.
 	Game.toggle_pause()
@@ -226,7 +227,7 @@ func _run_ben(port: int) -> void:
 	_say("b_there", _world.workbenches.serialize())
 	await _hear("weather", 90.0)
 	await get_tree().create_timer(1.0).timeout
-	_say("b_weather", {"time": _world.time_of_day, "clouds": _world.weather.choices.clouds})
+	_say("b_weather", {"time": _world.time_of_day, "cloud": _world.weather.here.cloud, "fog": _world.weather.here.fog, "own": _world.weather.choices.size()})
 	await _hear("m_handed_over")
 	await _until(func() -> bool: return Net.others().size() == 2, "not everyone followed to Ada")
 	_check(Net.role == Net.Role.GUEST, "Ben isn't a guest of Ada's")

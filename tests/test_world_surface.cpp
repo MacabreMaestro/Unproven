@@ -419,60 +419,122 @@ TEST_CASE("clouds: the same for everyone, the same turned half way round, and th
 	}
 }
 
-TEST_CASE("weather: the same for everyone, smooth in time, and goes by its settings") {
-	const double side = 225000.0;
-	const Weather weather(7, side);
-	const Weather again(7, side);
-	const WeatherSettings natural;
-	WeatherSettings calm{ 0.0f, 0.0f, 0.5f, 0.0f, 0.0f };
-	WeatherSettings wild{ 0.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate and by what is set around a place") {
+	WorldMapSettings settings;
+	settings.seed = 7;
+	settings.resolution = 512;
+	settings.size_km = 700.0f;
+	const WorldMap map = generate_world_map(settings);
+	const double side = map.side();
+	const Weather weather(7, side, &map);
+	const Weather again(7, side, &map);
+	const Weather fair(7, side, &map, false);
 	Rng rng(3);
 	int wet = 0;
 	int dry = 0;
+	int foggy_mornings = 0;
+	int foggy_noons = 0;
 	float windiest = 0.0f;
+	double rain_desert = 0.0, rain_sea = 0.0, wind_land = 0.0, wind_sea = 0.0;
+	int deserts = 0, seas = 0, lands = 0;
 	for (int i = 0; i < 3000; ++i) {
 		const double x = (double(rng.uniform()) - 0.5) * side;
 		const double z = (double(rng.uniform()) - 0.5) * side;
-		const double t = double(rng.uniform()) * 200000.0;
-		const WeatherSample a = weather.sample(x, z, t, natural);
-		const WeatherSample b = again.sample(x, z, t, natural);
+		const WeatherMoment now{ double(rng.uniform()) * 200000.0, 0.27, {} };
+		const WeatherSample a = weather.sample(x, z, now);
+		const WeatherSample b = again.sample(x, z, now);
 		REQUIRE(a.rain == b.rain);
 		REQUIRE(a.wind_x == b.wind_x);
+		REQUIRE(a.fog == b.fog);
+		const float speed = std::hypot(a.wind_x, a.wind_z);
 		wet += a.rain > 0.2f ? 1 : 0;
 		dry += a.rain < 0.01f && a.cloud < 0.5f ? 1 : 0;
-		windiest = std::max(windiest, std::hypot(a.wind_x, a.wind_z));
+		foggy_mornings += a.fog > 0.15f ? 1 : 0;
+		foggy_noons += weather.sample(x, z, { now.clock, 0.5, {} }).fog > 0.15f ? 1 : 0;
+		windiest = std::max(windiest, speed);
+		const std::size_t pixel = std::size_t((z / side + 0.5) * 512) * 512 + std::size_t((x / side + 0.5) * 512);
+		if (map.shape()[pixel] < 0.0f) {
+			rain_sea += a.rain;
+			wind_sea += speed;
+			++seas;
+		} else {
+			wind_land += speed;
+			++lands;
+			if (map.desert()[pixel] > 0.8f) {
+				rain_desert += a.rain;
+				++deserts;
+			}
+		}
 		// A second later and ten metres on it has hardly changed.
-		const WeatherSample c = weather.sample(x + 10.0, z, t + 1.0, natural);
+		const WeatherSample c = weather.sample(x + 10.0, z, { now.clock + 1.0, now.time_of_day, {} });
 		REQUIRE(std::fabs(c.rain - a.rain) < 0.06f);
 		REQUIRE(std::fabs(c.cloud - a.cloud) < 0.06f);
+		REQUIRE(std::fabs(c.fog - a.fog) < 0.06f);
 		REQUIRE(std::hypot(c.wind_x - a.wind_x, c.wind_z - a.wind_z) < 1.5f);
-		const WeatherSample none = weather.sample(x, z, t, calm);
-		CHECK(none.rain == 0.0f);
-		CHECK(none.cloud < 0.01f);
-		CHECK(std::hypot(none.wind_x, none.wind_z) < 0.01f);
-		const WeatherSample all = weather.sample(x, z, t, wild);
-		CHECK(all.rain > 0.3f);
-		CHECK(all.cloud > 0.9f);
+		CHECK(fair.sample(x, z, now).rain == 0.0f);
+		// Weather set around a place: all of it there, nothing of it elsewhere, and a moment later
+		// it is gone again.
+		WeatherMoment wild = now;
+		wild.local.push_back({ x, z, now.clock - 100.0, 1e18, 50.0f, 1.0f, 1.0f, 0.7f, 1.0f, 1.0f });
+		const WeatherSample all = weather.sample(x + 500.0, z, wild);
+		CHECK(all.rain == doctest::Approx(1.0f));
+		CHECK(all.tower > 0.95f);
+		CHECK(all.fog == doctest::Approx(0.7f));
+		CHECK(all.fog_top > 130.0f);
+		CHECK(std::hypot(all.wind_x, all.wind_z) == doctest::Approx(kFullWind));
+		CHECK(std::atan2(all.wind_z, all.wind_x) == doctest::Approx(1.0f));
+		const WeatherSample away = weather.sample(x + 13000.0, z, wild);
+		if (std::max(std::fabs(x), std::fabs(z)) < 0.5 * side - 30000.0) { // at the edges the place may meet itself
+			CHECK(away.rain == weather.sample(x + 13000.0, z, now).rain);
+		}
+		wild.local[0].until = now.clock - 50.0;
+		CHECK(weather.sample(x, z, wild).rain == a.rain);
+		// Only what is set changes; and seen from the other side of the map's edge it is the same.
+		WeatherMoment windy = now;
+		windy.local.push_back({ x, z, now.clock - 100.0, 1e18, 50.0f, -1.0f, -1.0f, -1.0f, -1.0f, 2.0f });
+		const WeatherSample turned = weather.sample(x, z, windy);
+		CHECK(turned.rain == a.rain);
+		CHECK(turned.cloud == a.cloud);
+		CHECK(std::hypot(turned.wind_x, turned.wind_z) == doctest::Approx(speed));
+		const WeatherSample copy = weather.sample(side - x, -z, windy);
+		CHECK(std::hypot(copy.wind_x + turned.wind_x, copy.wind_z + turned.wind_z) < 0.2f);
 	}
-	MESSAGE("raining in " << wet / 30.0 << "% of places, clear in " << dry / 30.0 << "%, strongest wind " << windiest << " m/s");
+	MESSAGE("raining in " << wet / 30.0 << "% of places, clear in " << dry / 30.0 << "%, fog in " << foggy_mornings / 30.0 << "% in the morning, "
+						  << foggy_noons / 30.0 << "% at noon, strongest wind " << windiest << " m/s");
+	MESSAGE("rain in deserts " << rain_desert / deserts << ", at sea " << rain_sea / seas << "; wind on land " << wind_land / lands << ", at sea " << wind_sea / seas);
 	CHECK(wet > 120);
 	CHECK(wet < 900);
 	CHECK(dry > 600);
 	CHECK(windiest > 15.0f);
+	CHECK(foggy_mornings > 120);
+	CHECK(foggy_mornings < 900);
+	CHECK(foggy_noons < foggy_mornings);
+	CHECK(rain_desert / deserts < 0.5 * rain_sea / seas);
+	CHECK(wind_sea / seas > wind_land / lands);
 	// Across the edge of the map, where the world comes round turned half way, it is the same.
 	for (int i = 0; i < 300; ++i) {
 		const double x = (double(rng.uniform()) - 0.5) * side;
 		const double z = (double(rng.uniform()) - 0.5) * side;
-		const double t = double(rng.uniform()) * 50000.0;
-		const WeatherSample a = weather.sample(x, z, t, natural);
-		const WeatherSample b = weather.sample(side - x, -z, t, natural);
+		const WeatherMoment now{ double(rng.uniform()) * 50000.0, 0.3, {} };
+		const WeatherSample a = weather.sample(x, z, now);
+		const WeatherSample b = weather.sample(side - x, -z, now);
 		CHECK(b.rain == doctest::Approx(a.rain).epsilon(0.02));
 		CHECK(std::hypot(b.wind_x + a.wind_x, b.wind_z + a.wind_z) < 0.2f);
+		// And nothing jumps at the edge itself.
+		const WeatherSample in = weather.sample(0.5 * side - 1.0, z, now);
+		const WeatherSample out = weather.sample(0.5 * side + 1.0, z, now);
+		CHECK(std::hypot(in.wind_x - out.wind_x, in.wind_z - out.wind_z) < 0.3f);
+		CHECK(std::fabs(in.fog - out.fog) < 0.02f);
 	}
-	const auto start = std::chrono::steady_clock::now();
-	const std::vector<std::uint8_t> picture = weather.picture(0.0, 0.0, 192000.0, 160, 5000.0, natural);
+	auto start = std::chrono::steady_clock::now();
+	WeatherMoment moment{ 5000.0, 0.3, { { 0.0, 0.0, 0.0 }, { 9000.0, 0.0, 0.0 } } };
+	const std::vector<std::uint8_t> picture = weather.picture(0.0, 0.0, 192000.0, 160, moment);
 	MESSAGE("weather picture: " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms");
 	CHECK(picture.size() == 160u * 160u * 4u);
+	start = std::chrono::steady_clock::now();
+	const std::vector<float> air = weather.air_picture(0.0, 0.0, 192000.0, 112, moment);
+	MESSAGE("air picture: " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms");
+	CHECK(air.size() == 112u * 112u * 4u);
 }
 
 TEST_CASE("waves: none on the beach, as high as the water is deep by the shore, about two metres far out, higher in storms") {

@@ -1,16 +1,22 @@
 class_name Weather
 extends Node
 ## The world's weather (C++ UnpWeather): storms that form, wander and die away, regions of cloud and
-## clear sky, wind that differs from place to place. This node knows what it is like around the
-## player, lets it act on the world (wind on what can move, lightning), and holds its settings, which the
-## game settings panel changes.
+## clear sky, low fog, and wind that differ from place to place and with the climate. This node knows
+## what it is like around the player and lets it act on the world (wind on what can move, lightning).
 ##
-## Multiplayer: the weather at any place follows from the world's seed, its clock and the settings
-## (see serialize()). Only those, the host's, and the lightning strikes are sent (SharedWorld). A
-## strike is a small dictionary (see strike()) that is all anybody needs to draw the same bolt and
-## the same mark on the ground; the recent ones are kept in `strikes` and saved with the world.
+## The player can set any part of it by hand (game settings panel): `choices`. That weather forms
+## around the player only (a "patch", LocalWeather in weather.h). Further away everything stays as it
+## is by itself; go somewhere else, and it forms there and dissolves here.
+##
+## Multiplayer: the world's own weather follows from its seed and clock on every machine. Only each
+## player's patches and the lightning strikes are sent (SharedWorld), so everybody near a player
+## sees the same weather there. A strike is a small dictionary (see strike()) that is all anybody
+## needs to draw the same bolt and the same mark on the ground; the recent ones are kept in
+## `strikes` and saved with the world.
 
 signal settings_changed
+## This player's patches are others than before: the other players have to be told.
+signal patches_changed
 ## A storm over the player has ended.
 signal storm_passed(count: int)
 ## A strike to draw (Lightning): see strike() for what it holds.
@@ -18,14 +24,19 @@ signal struck(strike: Dictionary)
 ## The same, only for those this machine made: the other players have to be told.
 signal struck_here(strike: Dictionary)
 
-const BLEND := 60.0            # seconds in which new settings take over, so nothing jumps
+const BLEND := 12.0            # seconds in which a patch forms or dissolves (kLocalBlend)
+const MOVE_ON := 3000.0        # metres the player gets from the middle of a patch before a new one forms
+const MOST_PATCHES := 8        # of one player
+const FOREVER := 1e18
+const PATCH_NUMBERS := 10      # per patch, see UnpWeather
+const FULL_WIND_SPEED := 30.0  # m/s: 100 % (kFullWind)
 const DRAG := 8.0              # gameplay multiplier on what the wind does to loose things
 const HARMLESS_WIND := 9.0     # m/s: they feel nothing below it
 const FULL_WIND := 14.0        # m/s: and everything from here on
-const CALM: Array[float] = [0.0, 0.5, 0.3, 0.25]   # settings of worlds without storms
-## The settings, each 0..1, in the order UnpWeather expects them.
-const KEYS: Array[String] = ["storms", "intensity", "clouds", "wind"]
-const DEFAULTS := {"storms": 0.4, "intensity": 0.5, "clouds": 0.4, "wind": 0.4}
+## What can be set, each 0..1. `heading`: where the wind comes from, as a share of the compass
+## (0 north, 0.25 east).
+const KEYS: Array[String] = ["cloud", "rain", "fog", "wind", "heading"]
+const CALM := {"cloud": 0.3, "rain": 0.0, "fog": 0.0, "wind": 0.0}
 const STRIKES_KEPT := 300.0    # seconds of the clock a strike's mark lasts
 const BOLT_HEIGHT := 1200.0    # m above the ground a bolt comes from
 
@@ -36,6 +47,7 @@ class Conditions:
 	var storm := 0.0   # 0..1, from the edge of a storm cloud to its middle
 	var tower := 0.0   # 0..1, how high that cloud is
 	var wind := Vector2.ZERO   # m/s, x and z, without gusts
+	var fog := 0.0     # 0..1, how thick it is near the ground
 
 	static func from(values: PackedFloat32Array) -> Conditions:
 		var out := Conditions.new()
@@ -44,10 +56,11 @@ class Conditions:
 		out.storm = values[2]
 		out.tower = values[3]
 		out.wind = Vector2(values[4], values[5])
+		out.fog = values[6]
 		return out
 
 	func values() -> PackedFloat32Array:
-		return PackedFloat32Array([cloud, rain, storm, tower, wind.x, wind.y])
+		return PackedFloat32Array([cloud, rain, storm, tower, wind.x, wind.y, fog])
 
 	## How rough the sea is, 0..1.
 	func sea() -> float:
@@ -61,11 +74,11 @@ class Conditions:
 @export var lighting: LightingRig
 @export var player: Player
 
-## The world's clock in seconds. Set by the world, every frame.
+## The world's clock in seconds, and the time of day (0..1). Set by the world, every frame.
 var clock := 0.0
-## On: the weather takes its own course. Off: it follows `choices`.
-var automatic := true
-var choices := DEFAULTS.duplicate()
+var time_of_day := 0.5
+## What this player has set by hand: key -> 0..1. What isn't in it takes its own course.
+var choices := {}
 var storms_weathered := 0
 ## Off when the machine of a player nearby makes the lightning (SharedWorld).
 var makes_lightning := true
@@ -80,10 +93,15 @@ var look_override: Conditions = null
 ## Recent lightning strikes, oldest first (see strike()).
 var strikes: Array[Dictionary] = []
 
-# The settings go from one set to the other, starting at a moment of the clock.
-var _from := PackedFloat32Array()
-var _to := PackedFloat32Array()
-var _since := -BLEND
+## The patches of the other players: member -> PackedFloat64Array as UnpWeather takes them.
+var others := {}
+
+## Counts the times the weather changed at once, not bit by bit: its pictures are out of date then.
+var jumps := 0
+
+# This player's patches, oldest first; `until` FOREVER for the one that goes with them.
+var _patches: Array[Dictionary] = []
+var _moment := PackedFloat64Array()   # for UnpWeather, made once a frame
 var _map: UnpWorldMap
 var _stormy := 0.0      # seconds the player has been in a storm
 var _strike_in := 5.0
@@ -92,55 +110,152 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.randomize()
-	_to = _wanted()
-	_from = _to
 
 
-func setup(map: UnpWorldMap) -> void:
+## `storms`: off for worlds that have only fair weather by themselves.
+func setup(map: UnpWorldMap, storms: bool) -> void:
 	_map = map
-	core.create(map.get_seed(), map.get_side_m())
+	core.create(map, storms)
 
 
-# ------------------------------------------------------------------ settings
+# ------------------------------------------------------------------ weather set by hand
 
-func _wanted() -> PackedFloat32Array:
-	var out := PackedFloat32Array([1.0 if automatic else 0.0])
-	for key in KEYS:
-		out.append(float(choices[key]))
-	return out
-
-
-## The settings in effect right now, as UnpWeather takes them.
-func settings() -> PackedFloat32Array:
-	var t := smoothstep(0.0, 1.0, (clock - _since) / BLEND)
-	var out := PackedFloat32Array()
-	for i in _to.size():
-		out.append(lerpf(_from[i], _to[i], t))
-	return out
-
-
-## Changes the weather: it grows into the new settings within a minute, or at once.
-func choose(new_automatic: bool, new_choices := {}, at_once := false) -> void:
-	_from = settings()
-	automatic = new_automatic
-	for key in KEYS:
-		choices[key] = clampf(float(new_choices.get(key, choices[key])), 0.0, 1.0)
-	_to = _wanted()
-	_since = clock
-	if at_once:
-		_from = _to
+## Sets parts of the weather around the player: key (KEYS) -> 0..1, or null to let it take its own
+## course again. It forms within BLEND seconds, or at once.
+func choose(changes: Dictionary, at_once := false) -> void:
+	for key: String in changes:
+		if not key in KEYS:
+			continue
+		if changes[key] == null:
+			choices.erase(key)
+		else:
+			choices[key] = clampf(float(changes[key]), 0.0, 1.0)
+	if core.is_created():
+		_keep_patches(at_once)
+	if at_once and core.is_created():
+		jumps += 1
 		look = conditions_at(_camera_place())
-		here = look
+		here = conditions_at(player.feet_position())
 	settings_changed.emit()
+
+
+## The weather at the player as `choices` would say it: what the sliders show for what isn't set.
+func readings() -> Dictionary:
+	return {"cloud": here.cloud, "rain": here.rain, "fog": here.fog, "wind": here.wind.length() / FULL_WIND_SPEED,
+		"heading": fposmod(north().angle_to(-here.wind) / TAU, 1.0) if here.wind.length() > 0.1 else 0.0}
+
+
+## Nothing but light clouds around the player. For tests and pictures.
+func start_calm() -> void:
+	choices.clear()
+	choose(CALM, true)
+
+
+## Sees to it that the weather this player wants is around them.
+func _keep_patches(at_once := false) -> void:
+	while not _patches.is_empty() and (clock > float(_patches[0].until) + BLEND or _patches.size() > MOST_PATCHES):
+		_patches.pop_front()
+		_moment.clear()
+	var current: Dictionary = {} if _patches.is_empty() or _patches.back().until < FOREVER else _patches.back()
+	var place := physics_world.to_world(player.feet_position())
+	if choices.is_empty():
+		if not current.is_empty():
+			current.until = clock - (BLEND if at_once else 0.0)
+			_tell_patches()
+		return
+	var wanted := {"choices": choices.duplicate(), "x": place[0], "z": place[2], "from": clock - (BLEND if at_once else 0.0), "until": FOREVER, "ground": ground_level(),
+		"heading": fposmod(north().angle() + float(choices.heading) * TAU + PI, TAU) if choices.has("heading") else -1.0}
+	if not current.is_empty():
+		var same: bool = current.choices == choices
+		if same and Vector2(place[0] - current.x, place[2] - current.z).length() < MOVE_ON:
+			return
+		if not same and not at_once and clock - float(current.from) < 2.0:   # a slider is being moved
+			current.choices = wanted.choices
+			current.heading = wanted.heading
+			_tell_patches()
+			return
+		current.until = wanted.from
+	_patches.append(wanted)
+	_tell_patches()
+
+
+func _tell_patches() -> void:
+	_moment.clear()
+	patches_changed.emit()
+
+
+## This player's patches as UnpWeather takes them.
+func own_patches() -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	for patch in _patches:
+		out.append_array([patch.x, patch.z, patch.from, patch.until, patch.ground])
+		for key: String in ["cloud", "rain", "fog", "wind"]:
+			out.append(float(patch.choices.get(key, -1.0)))
+		out.append(patch.heading)
+	return out
+
+
+## Another player's patches, from the network. An empty list: they have none any more.
+func take_patches(who: int, patches: PackedFloat64Array) -> bool:
+	if patches.size() % PATCH_NUMBERS != 0 or patches.size() > PATCH_NUMBERS * (MOST_PATCHES + 1):
+		return false
+	for i in patches.size():
+		if not is_finite(patches[i]) or (i % PATCH_NUMBERS >= 5 and absf(patches[i]) > TAU):
+			return false
+	if patches.is_empty():
+		others.erase(who)
+	else:
+		others[who] = patches
+	_moment.clear()
+	return true
+
+
+## A player has gone: their weather dissolves.
+func end_patches(who: int) -> void:
+	var patches: PackedFloat64Array = others.get(who, PackedFloat64Array())
+	for i in range(3, patches.size(), PATCH_NUMBERS):
+		patches[i] = minf(patches[i], clock)
+	if not patches.is_empty():
+		take_patches(who, patches)
+
+
+func _drop_old_patches() -> void:
+	for who: int in others.keys():
+		var patches: PackedFloat64Array = others[who]
+		var last := 0.0
+		for i in range(3, patches.size(), PATCH_NUMBERS):
+			last = maxf(last, patches[i])
+		if clock > last + BLEND * 2.0:
+			take_patches(who, PackedFloat64Array())
+
+
+## The weather at a moment of the clock, as UnpWeather takes it: now, if none is given.
+func moment(at_clock := -1.0) -> PackedFloat64Array:
+	if _moment.is_empty():
+		_moment = PackedFloat64Array([0.0, 0.0])
+		_moment.append_array(own_patches())
+		for who: int in others:
+			_moment.append_array(others[who])
+	_moment[0] = clock if at_clock < 0.0 else at_clock
+	_moment[1] = time_of_day
+	return _moment.duplicate() if at_clock >= 0.0 else _moment
+
+
+## Whether any player has set the wind somewhere.
+func sets_wind() -> bool:
+	for i in range(2, moment().size(), PATCH_NUMBERS):
+		if _moment[i + 8] >= 0.0 or _moment[i + 9] >= 0.0:
+			return true
+	return false
 
 
 func serialize() -> Dictionary:
 	_forget_old_strikes()
-	return {"automatic": automatic, "choices": choices.duplicate(), "from": Array(_from), "since": _since, "weathered": storms_weathered,
-		"strikes": strikes.duplicate(true)}
+	return {"choices": choices.duplicate(), "weathered": storms_weathered, "strikes": strikes.duplicate(true)}
 
 
-func deserialize(data: Dictionary) -> void:
+## `mine`: the choices are this player's (a save of their own world), not the host's.
+func deserialize(data: Dictionary, mine := true) -> void:
 	storms_weathered = int(data.get("weathered", 0))
 	strikes.clear()
 	var saved_strikes: Variant = data.get("strikes")
@@ -148,41 +263,16 @@ func deserialize(data: Dictionary) -> void:
 		for s: Variant in saved_strikes:
 			if s is Dictionary and (s as Dictionary).has_all(["x", "y", "z", "clock", "seed"]):
 				strikes.append(s)
-	take_settings(data)
-
-
-## Only the settings out of serialize(): from a save, or the host's.
-func take_settings(data: Dictionary) -> void:
-	automatic = bool(data.get("automatic", true))
 	var saved: Variant = data.get("choices")
-	for key in KEYS:
-		choices[key] = clampf(float(saved.get(key, DEFAULTS[key])) if saved is Dictionary else float(DEFAULTS[key]), 0.0, 1.0)
-	_to = _wanted()
-	var old: Variant = data.get("from")
-	_from = PackedFloat32Array(old) if old is Array and old.size() == _to.size() else _to
-	_since = float(data.get("since", clock - BLEND))
-	settings_changed.emit()
-
-
-## What the natural weather is like around the player now, as settings (Weather.KEYS): what the
-## sliders show while the weather is natural, and where they start when it is set by hand.
-func natural_choices() -> Dictionary:
-	var place := physics_world.to_world(player.feet_position())
-	var values := core.natural_choices(place[0], place[2], clock)
-	var out := {}
-	for i in KEYS.size():
-		out[KEYS[i]] = snappedf(values[i], 0.05) if values.size() == KEYS.size() else float(DEFAULTS[KEYS[i]])
-	return out
-
-
-## For worlds that start without storms.
-func start_calm() -> void:
-	automatic = false
-	for i in KEYS.size():
-		choices[KEYS[i]] = CALM[i]
-	_to = _wanted()
-	_from = _to
-	settings_changed.emit()
+	choices.clear()
+	_patches.clear()
+	var taken := {}
+	# Saves from before 0.1.39 had other settings, for the whole world: those are the natural weather now.
+	if mine and saved is Dictionary and not data.has("automatic"):
+		for key in KEYS:
+			if saved.get(key) is float:
+				taken[key] = saved[key]
+	choose(taken, true)
 
 
 # ------------------------------------------------------------------ what it is like
@@ -201,9 +291,14 @@ func north() -> Vector2:
 	return out.normalized() if out.length_squared() > 1e-8 else Vector2.UP
 
 
+## Altitude of the ground or the sea under the player.
+func ground_level() -> float:
+	return maxf(0.0, physics_world.get_ground_height(player.feet_position()))
+
+
 func conditions_at(position: Vector3) -> Conditions:
 	var place := physics_world.to_world(position)
-	return Conditions.from(core.sample(place[0], place[2], clock, settings()))
+	return Conditions.from(core.sample(place[0], place[2], moment()))
 
 
 ## Wind at a position, gusts included (m/s, level with the ground at the origin).
@@ -220,6 +315,10 @@ static func describe(conditions: Conditions) -> String:
 		return "Rain"
 	if conditions.rain > 0.05:
 		return "Light rain"
+	if conditions.fog > 0.35:
+		return "Fog"
+	if conditions.fog > 0.12:
+		return "Mist"
 	for step: Array in [[0.85, "Overcast"], [0.55, "Mostly cloudy"], [0.25, "Partly cloudy"]]:
 		if conditions.cloud > step[0]:
 			return step[1]
@@ -246,11 +345,13 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if not core.is_created():
 		return
+	_keep_patches()
+	_drop_old_patches()
 	here = conditions_at(player.feet_position())
 	var speed := here.wind.length()
 	var drag := DRAG * smoothstep(HARMLESS_WIND, FULL_WIND, speed)
 	if drag > 0.0:
-		physics_world.apply_weather(core, clock, settings(), drag)
+		physics_world.apply_weather(core, moment(), drag)
 	player.wind = here.wind
 	physics_world.set_sea_state(sea_time(), here.sea())
 	# A storm counts once it has really been there.

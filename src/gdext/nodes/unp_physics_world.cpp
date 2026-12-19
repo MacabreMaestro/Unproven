@@ -70,7 +70,7 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_static_hull", "position", "points"), &UnpPhysicsWorld::add_static_hull);
 	ClassDB::bind_method(D_METHOD("raycast", "from", "to", "ignore_body_id"), &UnpPhysicsWorld::raycast, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("apply_wind", "wind_velocity", "drag_scale"), &UnpPhysicsWorld::apply_wind, DEFVAL(1.0f));
-	ClassDB::bind_method(D_METHOD("apply_weather", "weather", "clock", "settings", "drag_scale"), &UnpPhysicsWorld::apply_weather);
+	ClassDB::bind_method(D_METHOD("apply_weather", "weather", "moment", "drag_scale"), &UnpPhysicsWorld::apply_weather);
 	ClassDB::bind_method(D_METHOD("set_sea_state", "time", "storm"), &UnpPhysicsWorld::set_sea_state);
 	ClassDB::bind_method(D_METHOD("get_water_level", "position"), &UnpPhysicsWorld::get_water_level);
 	ClassDB::bind_method(D_METHOD("set_arctic_rivers", "running"), &UnpPhysicsWorld::set_arctic_rivers);
@@ -536,7 +536,7 @@ void UnpPhysicsWorld::apply_wind(const Vector3 &wind_velocity, float drag_scale)
 	}
 }
 
-void UnpPhysicsWorld::apply_weather(const Ref<UnpWeather> &weather, double clock, const PackedFloat32Array &settings, float drag_scale) {
+void UnpPhysicsWorld::apply_weather(const Ref<UnpWeather> &weather, const PackedFloat64Array &moment, float drag_scale) {
 	ERR_FAIL_COND_MSG(weather.is_null() || !weather->is_created(), "apply_weather: the weather isn't created.");
 	if (!m_world) {
 		return;
@@ -544,13 +544,13 @@ void UnpPhysicsWorld::apply_weather(const Ref<UnpWeather> &weather, double clock
 	// It hardly changes within a hundred metres.
 	constexpr double kSame = 128.0;
 	std::map<std::pair<std::int64_t, std::int64_t>, unp::worldgen::WeatherSample> known;
-	const unp::worldgen::WeatherSettings wanted = UnpWeather::to_settings(settings);
+	const unp::worldgen::WeatherMoment now = UnpWeather::to_moment(moment);
 	m_world->apply_wind([&](const unp::Place &place) {
 		const auto [found, fresh] = known.try_emplace({ std::int64_t(std::floor(place.x / kSame)), std::int64_t(std::floor(place.z / kSame)) });
 		if (fresh) {
-			found->second = weather->weather()->sample(place.x, place.z, clock, wanted);
+			found->second = weather->weather()->sample(place.x, place.z, now);
 		}
-		const float gust = unp::worldgen::Weather::gust(place.x, place.z, clock);
+		const float gust = unp::worldgen::Weather::gust(place.x, place.z, now.clock);
 		return JPH::Vec3(found->second.wind_x * gust, 0.0f, found->second.wind_z * gust);
 	},
 			drag_scale);

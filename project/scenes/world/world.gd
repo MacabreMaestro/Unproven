@@ -14,7 +14,7 @@ extends Node3D
 ## walks the player, uses the workbench, runs a storm, saves + reloads, pauses; prints "WORLD SMOKE TEST PASS".
 ## Dev flags: `--storm-now` starts the world mid-storm; `--pause-now` opens the pause menu.
 
-const STORMY := {"storms": 1.0, "intensity": 1.0, "clouds": 1.0, "wind": 0.8}   # weather settings
+const STORMY := {"cloud": 1.0, "rain": 1.0, "wind": 0.8}   # Weather.choices
 const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 = noon)
 
 @onready var physics_world: UnpPhysicsWorld = $UnpPhysicsWorld
@@ -46,10 +46,12 @@ var slot := ""            # save slot; "" = not saved yet
 var play_time := 0.0
 var time_of_day := MORNING
 var day := 1
+var time_held := false     # the sun stands still (set in the game settings)
+var clock := 0.0          # seconds the world has run: weather, waves and traces go by it, whatever the time of day
 
 var _autosave := AutosavePolicy.new()
 var _foreign := false     # it came from a host: if it is saved here, it gets a name of its own
-var _clock_error := 0.0   # days the host's clock is ahead of ours
+var _clock_error := 0.0   # seconds the host's clock is ahead of ours
 var _built := false
 var _most_missing := {}   # see report_loading()
 var _failed := false      # it couldn't be opened: on the way back to the menu
@@ -85,17 +87,18 @@ func _ready() -> void:
 	if not is_inside_tree():
 		return
 	process_mode = Node.PROCESS_MODE_INHERIT
-	weather.setup(world_map)
+	weather.setup(world_map, bool(WorldConfig.preset_flag(config, "storms")))
 	game_settings.player = player
 	game_settings.world_facts = _facts
 	game_settings.get_time = func() -> float: return time_of_day
 	game_settings.set_time = set_time_of_day
+	game_settings.is_time_held = func() -> bool: return time_held
+	game_settings.hold_time = hold_time
 	view.origin_shifted.connect(_on_origin_shifted)
 
 	if state.is_empty():
+		clock = (day + time_of_day) * _day_seconds()
 		_spawn_new()
-		if not bool(WorldConfig.preset_flag(config, "storms")):
-			weather.start_calm()
 	else:
 		restore(state)
 	_set_clock()
@@ -117,7 +120,7 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false   # closing the window asks first (_notification)
 
 	if "--storm-now" in OS.get_cmdline_user_args():   # dev: skip straight to a storm
-		weather.choose(false, STORMY, true)
+		weather.choose(STORMY, true)
 	if "--pause-now" in OS.get_cmdline_user_args():   # dev: open the pause menu (screenshots)
 		get_tree().create_timer(1.0).timeout.connect(Game.toggle_pause)
 	if "--smoke-test" in OS.get_cmdline_user_args():
@@ -240,10 +243,11 @@ func _process(delta: float) -> void:
 		return
 	play_time += delta
 	if not photo_mode.frozen:
-		var step := delta / (float(config.cycle_minutes) * 60.0)
-		var put_right := clampf(_clock_error, -0.5 * step, 0.5 * step)   # unseen, over a few seconds
+		var put_right := clampf(_clock_error, -0.5 * delta, 0.5 * delta)   # unseen, over a few seconds
 		_clock_error -= put_right
-		time_of_day += step + put_right
+		clock += delta + put_right
+		if not time_held:
+			time_of_day += delta / _day_seconds()
 		if time_of_day >= 1.0:
 			time_of_day -= 1.0
 			day += 1
@@ -253,31 +257,40 @@ func _process(delta: float) -> void:
 		autosave(reason)
 
 
-## Moves the clock on to the next time it is `time` (0..1, 0 = midnight): later today or tomorrow.
+func _day_seconds() -> float:
+	return float(config.cycle_minutes) * 60.0
+
+
+## Another time of the same day (0..1, 0 = midnight). The world's clock (weather, waves, traces)
+## isn't touched by it and goes on.
 func set_time_of_day(time: float) -> void:
-	time = fposmod(time, 1.0)
-	if absf(time - time_of_day) < 0.0005:
-		return
-	if time < time_of_day:
-		day += 1
-	time_of_day = time
+	time_of_day = fposmod(time, 1.0)
 	_set_clock()
 	shared.tell_clock()
 
 
+## Keeps the sun where it is, or lets the day go on.
+func hold_time(on: bool) -> void:
+	time_held = on
+	shared.tell_clock()
+
+
 ## Keeps to the host's clock.
-func follow_clock(host_day: int, host_time: float, at_once: bool) -> void:
-	_clock_error = (host_day - day) + (host_time - time_of_day)
-	if at_once or absf(_clock_error) * float(config.cycle_minutes) * 60.0 > 2.0:
+func follow_clock(host_day: int, host_time: float, held: bool, host_clock: float, at_once: bool) -> void:
+	day = host_day
+	time_of_day = host_time
+	time_held = held
+	_clock_error = host_clock - clock
+	if at_once or absf(_clock_error) > 2.0:
 		_clock_error = 0.0
-		day = host_day
-		time_of_day = host_time
-		_set_clock()
+		clock = host_clock
+	_set_clock()
 
 
 ## Tells the weather, the sea and the sun what time it is. The sun goes by where the camera is.
 func _set_clock() -> void:
-	weather.clock = (day + time_of_day) * float(config.cycle_minutes) * 60.0
+	weather.clock = clock
+	weather.time_of_day = time_of_day
 	var time := photo_mode.time_override if photo_mode.time_override >= 0.0 else time_of_day
 	var camera := get_viewport().get_camera_3d()
 	var at := camera.global_position if camera else player.global_position
@@ -382,6 +395,8 @@ func collect_state() -> Dictionary:
 		"play_time": play_time,
 		"day": day,
 		"time_of_day": time_of_day,
+		"time_held": time_held,
+		"clock": clock,
 		"player": {
 			"position": Array(physics_world.to_world(player.feet_position())),
 			"yaw": player.yaw,
@@ -438,11 +453,12 @@ func restore(state: Dictionary) -> void:
 		_place_origin(Vector2(position[0], position[2]))
 		feet = physics_world.from_world(position[0], position[1] + 0.05, position[2])
 	player.spawn(feet, float(p.get("yaw", 0.0)), float(p.get("pitch", 0.0)))
-	weather.clock = (day + time_of_day) * float(config.cycle_minutes) * 60.0
-	if state.has("weather"):
-		weather.deserialize(state.weather)
-	elif not bool(WorldConfig.preset_flag(config, "storms")):
-		weather.start_calm()
+	time_held = bool(state.get("time_held", false))
+	clock = float(state.get("clock", (day + time_of_day) * _day_seconds()))
+	weather.clock = clock
+	weather.time_of_day = time_of_day
+	if state.get("weather") is Dictionary:
+		weather.deserialize(state.weather, Net.role != Net.Role.GUEST)
 	workbenches.deserialize(state.get("workbenches"))
 	if state.get("players") is Dictionary:
 		shared.places = state.players
@@ -625,7 +641,7 @@ func _run_smoke_test() -> void:
 	_check_workbench(failures)
 
 	# 3. A storm.
-	weather.choose(false, STORMY, true)
+	weather.choose(STORMY, true)
 	await _physics_frames(180)
 	if player.wind.length() < 1.0 or weather.here.rain < 0.3:
 		failures.append("the storm brought no wind or rain (%s)" % weather.here.values())
@@ -634,7 +650,7 @@ func _run_smoke_test() -> void:
 	weather.strike()
 	game_settings.open()
 	await _physics_frames(2)
-	if player.active or not game_settings.is_open() or weather.automatic:
+	if player.active or not game_settings.is_open() or weather.choices.is_empty():
 		failures.append("the game settings panel didn't open")
 	game_settings.close()
 	if not player.active:
@@ -658,7 +674,7 @@ func _run_smoke_test() -> void:
 		restore(data.state)
 		if workbenches.count() != 1 or absf(workbenches.serialize()[0][0] - benches_before[0][0]) + absf(workbenches.serialize()[0][1] - benches_before[0][1]) > 0.001:
 			failures.append("reload restored workbenches at %s, not %s" % [workbenches.serialize(), benches_before])
-		if weather.automatic or weather.choices != storm_before.choices:
+		if weather.choices != storm_before.choices or weather.here.rain < 0.3:
 			failures.append("reload changed the weather settings")
 	# Autosaves sit beside the save, and only the newest are kept.
 	for i in 4:

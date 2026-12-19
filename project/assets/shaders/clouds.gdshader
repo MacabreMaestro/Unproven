@@ -1,10 +1,11 @@
 shader_type canvas_item;
 render_mode blend_disabled, unshaded;
 // Clouds as real shapes around the planet (cloud_layer.gd), drawn at a fraction of the screen's
-// size; clouds_on_screen.gdshader adds them to the picture. Three parts:
+// size; clouds_on_screen.gdshader adds them to the picture. Four parts:
 //   the low layer, which the view passes through in small steps; far away it is a flat picture;
 //   storm clouds, towers up to ten kilometres high that spread out at the top;
 //   the rain below them, as grey sheets you can see from far away.
+//   thin clouds high up, drawn out along the wind where it is strong.
 // Writes: light from the sun, light from the sky, distance (km), cover.
 //
 // Where everything is follows from the world's seed, clock and weather settings alone, so
@@ -23,6 +24,7 @@ uniform int steps = 28;
 uniform float pixel_angle = 0.004;
 
 const float THICKNESS = 0.011;           // light lost per metre of full cloud
+const float HIGH = 8500.0;
 const float STORM_TOP = 10500.0;         // of the highest towers
 const float FLAT_FROM = 40000.0;         // distance from which the low layer is flat
 const float FLAT_TO = 60000.0;
@@ -220,7 +222,7 @@ vec4 storms(vec3 ray, float from, float to, float start, float halo) {
 				float across = dot(flat_at, vec2(-ray.z, ray.x)) + t * 0.15;
 				float curtain = textureLod(cover_map, vec2(across / 11000.0, altitude / 26000.0 + time / 400.0), 1.0).r * 0.6
 						+ textureLod(cover_map, vec2(across / 3700.0 - altitude / 9000.0, altitude / 15000.0 + time / 240.0), 1.5).r * 0.4;
-				float sheet = weather.g * smoothstep(0.3, 0.62, curtain + 0.25 * weather.g - 0.05) * smoothstep(500.0, 2500.0, t);
+				float sheet = weather.g * smoothstep(0.3, 0.62, curtain + 0.25 * weather.g - 0.05) * smoothstep(500.0, 2500.0, t) * (1.0 - smoothstep(0.35, 0.7, ray.y));
 				float stay = exp(-sheet * stride / 1500.0);
 				float part = through * (1.0 - stay);
 				sum += part * vec3(0.02 * halo, 0.4, t);
@@ -267,6 +269,28 @@ vec4 storms(vec3 ray, float from, float to, float start, float halo) {
 	return vec4(sum / max(seen, 0.001), seen);
 }
 
+// Thin clouds at HIGH metres: long streaks that show how the wind blows there.
+vec4 streaks(vec3 ray, float t, float reach, float halo) {
+	vec2 flat_at = ray.xz * t * PLANET_RADIUS / (PLANET_RADIUS + eye);
+	vec2 wind = air_near(flat_at).ba;
+	float speed = length(wind);
+	float there = smoothstep(9.0, 19.0, speed) * (1.0 - smoothstep(0.5 * reach, reach, t));
+	if (there <= 0.0) {
+		return vec4(0.0);
+	}
+	vec2 along = wind / speed * broad_turns;
+	vec2 at = broad_at + flat_at * broad_turns;
+	float blur = log2(max(t * pixel_angle / max(abs(ray.y), 0.05) * broad_turns * 512.0 * 9.0, 1.0));
+	float sum = 0.0;
+	for (int k = -7; k <= 7; k++) {
+		float share = 1.0 - float(k * k) / 64.0;   // they thin out toward their ends
+		sum += textureLod(cover_map, (at + along * float(k) * 900.0) * 9.0, blur).r * share;
+	}
+	float where = textureLod(cover_map, at.yx + vec2(0.31, 0.83), 4.0).r;   // in some parts of the sky
+	float cover = smoothstep(-0.02, 0.16, sum / 10.625 - 0.5 + 0.3 * (where - 0.5)) * there * 0.6;
+	return vec4(0.75 * halo, 0.85, t, cover);
+}
+
 void fragment() {
 	vec3 ray = view_to_local * normalize(vec3((UV.x * 2.0 - 1.0) * view_slope.x, (1.0 - UV.y * 2.0) * view_slope.y, -1.0));
 	vec2 low = crossings(ray.y, CLOUD_BOTTOM);
@@ -297,8 +321,16 @@ void fragment() {
 		float near = max(top.x, 0.0);
 		float far = min(hits_ground ? ground.x : top.y, weather_extent * 0.5 + eye);
 		if (far > near) {
-			vec4 storm = storms(ray, near, far, start, halo);
+			vec4 storm = storms(ray, near, far, start * 0.4, halo);
 			result = storm.b < result.b || result.a <= 0.0 ? combine(storm, result) : combine(result, storm);
+		}
+	}
+	if (!(eye < HIGH && hits_ground)) {
+		vec2 high_at = crossings(ray.y, HIGH);
+		float t = eye < HIGH ? high_at.y : high_at.x;
+		if (high_at.x < high_at.y && t > 0.0) {
+			vec4 thin = streaks(ray, t, reach, halo);
+			result = eye < HIGH ? combine(result, thin) : combine(thin, result);
 		}
 	}
 	COLOR = vec4(result.rg, result.b * 0.001, result.a);

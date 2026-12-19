@@ -121,7 +121,7 @@ public:
 	// --- Forces ---
 	void apply_wind(const Vector3 &wind_velocity, float drag_scale);
 	// Wind as the weather has it around every body, gusts included.
-	void apply_weather(const Ref<UnpWeather> &weather, double clock, const PackedFloat32Array &settings, float drag_scale);
+	void apply_weather(const Ref<UnpWeather> &weather, const PackedFloat64Array &moment, float drag_scale);
 	void apply_impulse(int64_t body_id, const Vector3 &impulse);
 
 	// --- Characters (player movement; stepped with the world) ---

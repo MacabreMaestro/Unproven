@@ -19,7 +19,8 @@ extends Node3D
 ## Quality: the number of particles (QUALITY_SHARE), and no spray or dust on the lowest setting.
 
 const RAIN_SPEED := 9.0             # m/s, falling
-const RAIN_COLOR := Color(0.7, 0.76, 0.84, 0.3)
+const RAIN_COLOR := Color(0.7, 0.76, 0.84, 0.34)
+const RAIN_SHINE := 2.6             # times as bright as the sky: drops gather its light. As bright as the clouds they couldn't be seen
 const SAND_COLOR := Color(0.8, 0.68, 0.5, 0.75)
 const SNOW_COLOR := Color(0.95, 0.97, 1.0, 0.75)
 const DUST_COLOR := Color(0.62, 0.58, 0.5, 0.3)
@@ -29,8 +30,8 @@ const SPECK_DRIFT := Vector3(0.12, -0.015, 0.07)   # m/s
 ## name: amount, half size of the box, streak length, width, colour's alpha share, near fade, what
 ## they are, metres after which a particle seems twice as far away (0: never)
 const LAYERS := {
-	"rain": [6000, Vector3(20, 14, 20), 0.55, 0.012, 1.0, 0.6, Grain.STREAK, 0.0],
-	"rain_fine": [12000, Vector3(14, 10, 14), 0.22, 0.004, 0.6, 0.3, Grain.STREAK, 7.0],
+	"rain": [9000, Vector3(20, 14, 20), 0.6, 0.014, 1.0, 0.6, Grain.STREAK, 0.0],
+	"rain_fine": [16000, Vector3(14, 10, 14), 0.24, 0.005, 0.6, 0.3, Grain.STREAK, 7.0],
 	"dust": [3000, Vector3(26, 4, 26), 0.3, 0.06, 1.0, 0.6, Grain.ON_GROUND, 0.0],
 	"dust_fine": [5000, Vector3(16, 4, 16), 0.1, 0.022, 0.8, 0.3, Grain.ON_GROUND, 7.0],
 	"specks": [3200, Vector3(11, 8, 11), 0.02, 0.03, 1.0, 0.25, Grain.FLOATING, 0.0],
@@ -105,6 +106,7 @@ func _build_layers() -> void:
 		draw.set_shader_parameter(&"near_fade", spec[5])
 		draw.set_shader_parameter(&"round_", 0.0 if spec[6] == Grain.STREAK else 1.0)
 		draw.set_shader_parameter(&"hugs_ground", 1.0 if spec[6] == Grain.ON_GROUND else 0.0)
+		draw.render_priority = 101   # after the clouds (CloudLayer), which would be drawn over them
 		var quad := QuadMesh.new()
 		quad.size = Vector2.ONE
 		quad.material = draw
@@ -184,8 +186,9 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	# the camera looks.
 	var fall := upright * Vector3(wind.x * 0.45, -RAIN_SPEED, wind.y * 0.45)
 	var rain := smoothstep(0.02, 0.9, look.rain) * _quality_scale if shown and view.altitude < CLOUD_BASE else 0.0
+	var wet_light := (sky * lerpf(1.0, RAIN_SHINE, smoothstep(0.1, 0.6, look.rain))).max(Vector3.ONE * 0.09)   # at night a glint
 	for layer: String in ["rain", "rain_fine"]:
-		_drive(layer, camera, upright, fall, rain, RAIN_COLOR, sky, zoom, 0.0, 0.0)
+		_drive(layer, camera, upright, fall, rain, RAIN_COLOR, wet_light, zoom, 0.0, 0.0)
 
 	# Dust or snow along the ground in the wind: none in a breeze, plenty in a gale, and the
 	# stronger the wind the higher it is blown.

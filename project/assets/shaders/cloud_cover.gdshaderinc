@@ -4,9 +4,11 @@
 
 uniform sampler2D cover_map : filter_linear_mipmap, repeat_enable;
 // Two pictures of the weather, of moments a little apart, blended by `weather_blend`:
-// cloud, rain, storm, tower.
+// cloud, rain, storm, tower. And of the air: fog, the altitude it lies up to, wind x and z.
 uniform sampler2D weather_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D weather_next : filter_linear_mipmap, repeat_disable;
+uniform sampler2D air_map : filter_linear, repeat_disable;
+uniform sampler2D air_next : filter_linear, repeat_disable;
 uniform vec2 weather_at = vec2(0.5);     // the camera's place in them
 uniform float weather_extent = 192000.0; // metres
 uniform vec2 next_at = vec2(0.5);
@@ -22,6 +24,13 @@ uniform vec2 group_at = vec2(0.0);       // the broad pattern again, about three
 uniform float group_turns = 0.000005;
 uniform vec2 small_turns = vec2(0.00002, 0.000013);
 
+// The patterns go along with the weather as a whole (`drift`, m/s). Where the wind is another one,
+// because a player has set it, `blown` 0..1 makes them go with that.
+uniform vec2 drift = vec2(0.0);
+uniform float blown = 0.0;
+uniform float blow_time = 0.0;           // seconds, starts over after 240
+const float BLOW_SECONDS = 120.0;
+
 const float CLOUD_BOTTOM = 1500.0;       // as in cloud_layer.gd
 const float CLOUD_TOP = 3300.0;
 
@@ -30,13 +39,33 @@ vec4 weather_near(vec2 flat_at, float blur) {
 			textureLod(weather_next, next_at + flat_at / next_extent, blur), weather_blend);
 }
 
-// 0..1; the sky is covered where it is above the edge. `blur`: mip level.
-float cloud_pattern(vec2 flat_at, float blur) {
+vec4 air_near(vec2 flat_at) {
+	return mix(textureLod(air_map, weather_at + flat_at / weather_extent, 0.0),
+			textureLod(air_next, next_at + flat_at / next_extent, 0.0), weather_blend);
+}
+
+float pattern_at(vec2 flat_at, float blur) {
 	vec2 broad = broad_at + flat_at * broad_turns;
 	vec2 small = small_at + vec2(flat_at.x * small_turns.x - flat_at.y * small_turns.y, flat_at.x * small_turns.y + flat_at.y * small_turns.x);
 	vec2 lag = lag_at + flat_at * broad_turns;
 	return (textureLod(cover_map, broad, blur).r + textureLod(cover_map, lag + vec2(0.37, 0.61), blur).r
 			+ textureLod(cover_map, small, blur + 0.8).r) / 3.0;
+}
+
+// 0..1; the sky is covered where it is above the edge. `blur`: mip level.
+float cloud_pattern(vec2 flat_at, float blur) {
+	if (blown <= 0.0) {
+		return pattern_at(flat_at, blur);
+	}
+	// Carried along by the wind for a while, then again from the start, twice at once and half a
+	// turn apart: what starts over is never seen doing so.
+	vec2 way = (air_near(flat_at).ba - drift) * blown * BLOW_SECONDS;
+	float turn = fract(blow_time / BLOW_SECONDS);
+	float other = fract(turn + 0.5);
+	float share = abs(2.0 * turn - 1.0);   // of the other
+	float a = pattern_at(flat_at - way * (turn - 0.5), blur) - 0.5;
+	float b = pattern_at(flat_at - way * (other - 0.5), blur) - 0.5;
+	return 0.5 + mix(a, b, share) / sqrt(share * share + (1.0 - share) * (1.0 - share));
 }
 
 // The pattern is above this over `share` of the sky.
