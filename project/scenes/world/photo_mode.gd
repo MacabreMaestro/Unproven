@@ -12,6 +12,7 @@ extends Node
 
 signal toggled(on: bool)
 
+const HELD: Array[StringName] = [&"fly_forward", &"fly_fast", &"fly_faster", &"photo_look"]
 const SPEED := 12.0              # m/s; the two speed controls multiply it
 const FAST := 6.0
 const FASTER := 80.0
@@ -92,7 +93,7 @@ func _ready() -> void:
 	set_options(_remembered)
 	Game.state_changed.connect(func(_old: int, _new: int) -> void: _update_interface())
 	Net.changed.connect(func() -> void:
-		if frozen and Net.is_online():
+		if frozen and Net.has_company():
 			set_frozen(false))
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "controls":
@@ -127,6 +128,7 @@ func leave() -> void:
 	if not active:
 		return
 	active = false
+	InputActions.let_go(HELD)
 	_stop_looking()
 	_remembered = get_options()
 	_stop_effects()
@@ -147,15 +149,19 @@ func shift(move: Transform3D) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if Game.state != Game.State.IN_GAME or Game.is_transitioning():
 		return
+	if active:
+		InputActions.feed(event, HELD)
 	if InputActions.triggered(event, &"photo_mode"):
 		toggle()
 	elif not active:
 		return
 	elif InputActions.triggered(event, &"photo_freeze"):
 		set_frozen(not frozen)
-		_say("World paused" if frozen else "World running")
+		if not Net.has_company():   # a shared world goes on: nothing to say
+			_say("Paused" if frozen else "Unpaused")
 	elif InputActions.triggered(event, &"photo_look") and _panel.visible:
-		_start_looking()
+		if not _looking:   # as a switch, the second press ends it (_process)
+			_start_looking()
 	elif InputActions.triggered(event, &"photo_panel"):
 		_stop_looking()
 		_panel.visible = not _panel.visible
@@ -180,7 +186,7 @@ func _process(delta: float) -> void:
 		_finish_saving()
 	if not active:
 		return
-	if _looking and not Input.is_action_pressed(&"photo_look"):
+	if _looking and not InputActions.held(&"photo_look"):
 		_stop_looking()
 	if not detached:
 		fly(player.global_basis.inverse() * (player.global_position - _followed))
@@ -188,7 +194,9 @@ func _process(delta: float) -> void:
 	_turn()
 	if Game.state != Game.State.IN_GAME:
 		return
-	var flat := Input.get_vector(&"fly_left", &"fly_right", &"fly_forward", &"fly_back")
+	if Input.is_action_pressed(&"fly_back"):
+		InputActions.let_go([&"fly_forward"])
+	var flat := Vector2(Input.get_axis(&"fly_left", &"fly_right"), Input.get_action_strength(&"fly_back") - float(InputActions.held(&"fly_forward"))).limit_length()
 	var direction := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)) * Vector3(flat.x, 0.0, flat.y) + Vector3.UP * Input.get_axis(&"fly_down", &"fly_up")
 	if direction != Vector3.ZERO:
 		fly(direction.limit_length(1.0) * speed() * delta)
@@ -206,6 +214,7 @@ func _stop_looking() -> void:
 	if not _looking:
 		return
 	_looking = false
+	InputActions.let_go([&"photo_look"])
 	_update_interface()
 	if active and _panel.visible and DisplayServer.get_name() != "headless":
 		get_viewport().warp_mouse(_mouse_before)
@@ -216,8 +225,8 @@ func _turn() -> void:
 
 
 func speed() -> float:
-	var fast := Input.is_action_pressed(&"fly_fast")
-	var faster := Input.is_action_pressed(&"fly_faster")
+	var fast := InputActions.held(&"fly_fast")
+	var faster := InputActions.held(&"fly_faster")
 	return SPEED * maxf(1.0, physics_world.get_altitude(camera.global_position) / CALM_SPEED_UP_TO) * (FASTEST if fast and faster else (FASTER if faster else (FAST if fast else 1.0)))
 
 
@@ -359,7 +368,7 @@ func set_filter(filter_name: String) -> void:
 
 ## Stops everything that moves, the weather, the sea and the clock where they are.
 func set_frozen(on: bool) -> void:
-	on = on and not Net.is_online()   # a shared world goes on
+	on = on and not Net.has_company()   # a shared world goes on
 	frozen = on
 	physics_world.simulating = not on
 	weather.set_physics_process(not on)
@@ -367,7 +376,7 @@ func set_frozen(on: bool) -> void:
 
 
 func _show_character(on: bool) -> void:
-	player.show_body(active and on, on)
+	player.in_picture = on if active else null
 
 
 ## Everything in the panel.

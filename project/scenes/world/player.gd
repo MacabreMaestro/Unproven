@@ -7,6 +7,8 @@ extends Node3D
 ## Multiplayer: each player's own machine moves them; the others are told where they are
 ## (SharedWorld) and show them as an OtherPlayer.
 ##
+## Keys that are held down can be made to switch on and off instead (InputActions.held).
+##
 ## First or third person ("camera_view"): in third person the camera hangs behind and above,
 ## doesn't bob with the steps and follows jumps and falls a little late, so they look smooth.
 
@@ -27,6 +29,7 @@ const WIND_EFFECT := 0.022        # share of the speed lost or won per m/s of wi
 const MOST_SLOWED := 0.5
 const MOST_PUSHED := 0.25
 const MOUSE_DEGREES_PER_PIXEL := 0.1
+const HELD: Array[StringName] = [&"move_forward", &"sprint", &"crouch", &"zoom"]
 
 @export var physics_world: UnpPhysicsWorld
 
@@ -37,6 +40,8 @@ var pitch := 0.0   # radians, clamped to ±89°
 ## False while something else has the controls (photo mode): the character just stands there.
 var active := true
 var third_person := false
+## While photo mode is on it says whether the character is in the picture; null: the view decides.
+var in_picture: Variant = null
 
 @onready var camera: Camera3D = $Camera
 
@@ -69,7 +74,6 @@ func _ready() -> void:
 	_body.material_override = MaterialLibrary.get_material(&"player")
 	_body.gi_mode = GeometryInstance3D.GI_MODE_DISABLED   # or its color would light the ground, even unseen
 	add_child(_body)
-	show_body(false)
 	_read_settings()
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "gameplay":
@@ -125,10 +129,16 @@ func look_direction() -> Vector3:
 	return -camera.global_basis.z
 
 
-## In first person only the body's shadow is visible. Photo mode shows or hides all of it.
-func show_body(visible_to_camera: bool, shadow := true) -> void:
-	_body.visible = visible_to_camera or shadow
-	_body.cast_shadow = (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if visible_to_camera
+## Whether the camera sees the body itself, not only its shadow.
+func is_body_shown() -> bool:
+	return _body.visible and _body.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+
+## In first person only the body's shadow is visible; photo mode shows or hides all of it. Worked
+## out every frame, so no change of view can leave it wrong.
+func _show_body() -> void:
+	_body.visible = in_picture != false
+	_body.cast_shadow = (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if third_person or in_picture == true
 		else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
 
 
@@ -164,11 +174,17 @@ func mouse_turn(motion: InputEventMouseMotion, fov: float) -> Vector2:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _is_controlled():
+		InputActions.feed(event, HELD)
 	var motion := event as InputEventMouseMotion
 	if motion and active and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var turn := mouse_turn(motion, camera.fov)
 		yaw = wrapf(yaw + turn.x, -PI, PI)
 		pitch = clampf(pitch + turn.y, deg_to_rad(-89.0), deg_to_rad(89.0))
+
+
+func _is_controlled() -> bool:
+	return active and Game.state == Game.State.IN_GAME   # a menu doesn't stop a shared world
 
 
 func _physics_process(delta: float) -> void:
@@ -182,20 +198,25 @@ func _physics_process(delta: float) -> void:
 		push_warning("The ground under the character didn't match the world and was rebuilt (%d times so far)." % repairs)
 		_ground_repairs = repairs
 
-	var controlled := active and Game.state == Game.State.IN_GAME   # a menu doesn't stop a shared world
-	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back") if controlled else Vector2.ZERO
-	var speed := SPRINT_SPEED if Input.is_action_pressed(&"sprint") else WALK_SPEED
+	var controlled := _is_controlled()
+	if not controlled:
+		InputActions.let_go(HELD)
+	elif Input.is_action_pressed(&"move_back"):
+		InputActions.let_go([&"move_forward"])
+	var input := Vector2.ZERO
+	if controlled:
+		input = Vector2(Input.get_axis(&"move_left", &"move_right"), Input.get_action_strength(&"move_back") - float(InputActions.held(&"move_forward"))).limit_length()
+	var speed := SPRINT_SPEED if InputActions.held(&"sprint") else WALK_SPEED
 	var upright := physics_world.get_upright(_curr_feet)
 	var way := Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)
-	var crouch := controlled and Input.is_action_pressed(&"crouch")
+	var crouch := controlled and InputActions.held(&"crouch")
 	if is_crouched():
 		speed *= CROUCHED_SPEED
 	if not is_swimming():   # wind holds them back or helps, but never moves them by itself
 		speed *= 1.0 + clampf(wind.dot(Vector2(way.x, way.z).normalized()) * WIND_EFFECT, -MOST_SLOWED, MOST_PUSHED)
-	var jump := controlled and Input.is_action_just_pressed(&"jump")
-	var rise := controlled and Input.is_action_pressed(&"jump")
+	var jump := controlled and (Input.is_action_pressed(&"jump") or Input.is_action_just_pressed(&"jump"))   # however short
 	# Along the ground where they stand: the physics turns it to the way up there itself.
-	physics_world.set_character_input(_handle, way * speed, jump, rise, crouch, crouch and pitch < DIVE_PITCH)
+	physics_world.set_character_input(_handle, way * speed, jump, jump, crouch, crouch and pitch < DIVE_PITCH)
 
 	var horizontal_speed := velocity().slide(upright.y).length()
 	if is_on_ground() and horizontal_speed > 0.5:
@@ -207,9 +228,10 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	if _handle < 0:
 		return
-	if active and Game.state == Game.State.IN_GAME and Input.is_action_just_pressed(&"camera_view"):
+	if _is_controlled() and Input.is_action_just_pressed(&"camera_view"):
 		set_third_person(not third_person)
-	_zoom.update(camera, active and Game.state == Game.State.IN_GAME and Input.is_action_pressed(&"zoom"), delta)
+	_zoom.update(camera, _is_controlled() and InputActions.held(&"zoom"), delta)
+	_show_body()
 	var crouched := is_crouched()
 	_eye = move_toward(_eye, CROUCHED_EYE if crouched else EYE_HEIGHT, delta * 4.0)
 	_body.scale.y = _eye / EYE_HEIGHT
@@ -235,7 +257,6 @@ func eye_position() -> Vector3:
 func set_third_person(on: bool) -> void:
 	third_person = on
 	_camera_rise = 0.0
-	show_body(on)
 
 
 ## The collider view (F3): the body is drawn as its collision cylinder in a flat colour.

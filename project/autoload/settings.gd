@@ -23,8 +23,11 @@ const DEFAULTS := {
 	# Read directly by gameplay code (player, world); live changes arrive through `changed`.
 	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0,
 		"autosave_minutes": 5, "autosave_keep": 10, "pause_on_focus_loss": true},
+	# Controls that switch on and off instead of being held (InputActions.CAN_TOGGLE).
+	"toggles": {"move_forward": false, "sprint": false, "crouch": false, "zoom": false, "fly_forward": false, "fly_fast": false, "fly_faster": false, "photo_look": false},
 	"multiplayer": {"friends_can_join": true, "most_players": 8},   # last chosen when hosting
 }
+const MENU_FPS := 60
 const SHADOW_LEVELS: Array[String] = ["off", "low", "high", "ultra"]
 const AUTOSAVE_CHOICES: Array[int] = [0, 2, 5, 10, 20]   # minutes; 0 = not by the clock
 const MAX_AUTOSAVES := 50   # most autosaves kept per world
@@ -35,6 +38,7 @@ const MAX_FPS_CHOICES: Array[int] = [0, 30, 60, 120, 144, 240]
 var _cfg := ConfigFile.new()
 ## `-- --default-settings`: ignore user://settings.cfg and never write it (screenshots, tests).
 var _ephemeral := false
+var _in_menu := false
 
 
 func _ready() -> void:
@@ -102,7 +106,7 @@ func _apply(section: String, key: String) -> void:
 					DisplayServer.window_set_vsync_mode(
 						DisplayServer.VSYNC_ENABLED if value else DisplayServer.VSYNC_DISABLED)
 				"max_fps":
-					Engine.max_fps = int(value)
+					_apply_frame_limit()
 		"graphics":
 			if key == "quality":
 				_apply_render_quality(str(value))
@@ -115,12 +119,26 @@ func _apply(section: String, key: String) -> void:
 		"controls":
 			if value is Array:
 				_InputActions.apply(key, value)
+		"toggles":
+			_InputActions.toggles[StringName(key)] = bool(value)
+			_InputActions.let_go([StringName(key)])
 		"interface":
 			match key:
 				"palette":
 					UI.set_palette_by_name(str(value))
 				"ui_scale":
 					get_tree().root.content_scale_factor = clampf(float(value), 0.5, 2.0)
+
+
+## Menus have nothing that moves fast: they are drawn at most MENU_FPS times a second.
+func set_in_menu(on: bool) -> void:
+	_in_menu = on
+	_apply_frame_limit()
+
+
+func _apply_frame_limit() -> void:
+	var limit := int(get_value("display", "max_fps"))
+	Engine.max_fps = mini(limit if limit > 0 else MENU_FPS, MENU_FPS) if _in_menu else limit
 
 
 ## Sharpness and softness of shadows. How far they reach: LightingRig and WorldView.
@@ -150,8 +168,6 @@ func _apply_render_quality(quality: String) -> void:
 	RenderingServer.environment_glow_set_use_bicubic_upscale(tier >= 2)
 	RenderingServer.environment_set_volumetric_fog_volume_size([64, 64, 96, 128][tier], [32, 64, 96, 128][tier])
 	RenderingServer.environment_set_volumetric_fog_filter_active(tier >= 1)
-	RenderingServer.environment_set_sdfgi_ray_count(
-		RenderingServer.ENV_SDFGI_RAY_COUNT_64 if tier >= 3 else RenderingServer.ENV_SDFGI_RAY_COUNT_32)
 	RenderingServer.sub_surface_scattering_set_quality(
 		RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_HIGH if tier >= 3 else RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_LOW)
 	RenderingServer.screen_space_roughness_limiter_set_active(true, 0.25, 0.18)

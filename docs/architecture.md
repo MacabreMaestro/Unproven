@@ -37,7 +37,7 @@ All navigation goes through `Game` (`change_scene()` = fade + double-transition 
 * **Components** (`scripts/ui/components/`): `UiButton` (connect `activated`; `requires_confirmation` → red "Are you sure?"; `trigger()` = click from code), `UiTitleBlock` (auto-fitting two-tone title), `UiTextBlock`, `UiBackground`, `UiPage` (Esc → back; `overlay` mode for pages opened over the game).
 
 ## Rendering
-`LightingRig` (`scripts/render/lighting_rig.gd`) is dropped into every 3D scene with a preset (MENU / OUTDOOR): AgX tonemapping, procedural sky (palette-derived in the menu, outdoors a day and night cycle with sun, moon and stars: `set_sun()`, with the direction from `SunPath`, which knows the seasons), depth + volumetric fog with sun shafts, soft PCSS sun shadows (reach and quality: `graphics.shadows`), cool fill light, glare (soft-light glow), screen-space reflections, lightning (`flash()`), and weather (`set_storm_level(0..1)` darkens sun and sky). Graphics quality (Low / Medium / High / Ultra, default Ultra) scales SSAO / SSIL / SSR, volumetric fog, SDFGI (Ultra, outdoor), MSAA + FXAA/SMAA and mesh LOD (`Settings._apply_render_quality()` + `LightingRig.apply_quality()`).
+`LightingRig` (`scripts/render/lighting_rig.gd`) is dropped into every 3D scene with a preset (MENU / OUTDOOR): AgX tonemapping, procedural sky (palette-derived in the menu, outdoors a day and night cycle with sun, moon and stars: `set_sun()`, with the direction from `SunPath`, which knows the seasons), depth + volumetric fog with sun shafts, soft PCSS sun shadows (reach and quality: `graphics.shadows`), cool fill light, glare (soft-light glow), screen-space reflections, lightning (`flash()`), and weather (`set_storm_level(0..1)` darkens sun and sky). Graphics quality (Low / Medium / High / Ultra, default Ultra) scales SSAO / SSIL / SSR, volumetric fog, MSAA + FXAA/SMAA and mesh LOD (`Settings._apply_render_quality()` + `LightingRig.apply_quality()`).
 Materials live in `MaterialLibrary` (`scripts/render/material_library.gd`): the terrain shader (biomes, beaches, rock and snow, flat-shaded triangles) and the water shader (real waves near the camera, depth absorption, whitecaps; a flat plane further out) in `assets/shaders/`. Plants throw their shadows with an instance of their own: the same MultiMesh pressed flat onto the ground away from the sun (`plant_shadow.gdshader`, each pixel darkened once by way of the stencil). That costs far less than the shadow map and never falls on other leaves; stones use the shadow map. Far away plants and stones are simpler meshes of a few triangles, which are as cheap as flat pictures.
 
 ## The round world
@@ -80,7 +80,7 @@ The ground behaves as one mesh of 1 m triangles for the whole map, but a 400 km 
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.36)
+## What exists today (v0.1.37)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

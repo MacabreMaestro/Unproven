@@ -5,13 +5,20 @@ extends RefCounted
 ## ("controls" section) and Settings → Controls lists them, so no key is ever hidden.
 ##
 ## Add a control: one line in GROUPS. It can then be rebound and is saved automatically. Read it
-## with InputActions.triggered() for one-off presses, Input.is_action_pressed() for held keys.
+## with InputActions.triggered() for one-off presses, Input.is_action_pressed() for held keys
+## (held() for those in CAN_TOGGLE).
 ##
 ## A binding is text, so it can be saved: "ctrl+shift+key:90", "mouse:2", or "" for an empty box.
 ## Keys are physical positions: the WASD cluster stays in place on every keyboard layout.
 ## Esc is fixed: it always goes back or opens the pause menu, and can't be bound.
 
 const SLOTS := 3   # bindings per control
+## Controls that are held down, which the player can make switch on with one press and off with the
+## next (Settings "toggles"). Whoever reads them with held() hands feed() the events.
+const CAN_TOGGLE: Array[StringName] = [&"move_forward", &"sprint", &"crouch", &"zoom", &"fly_forward", &"fly_fast", &"fly_faster", &"photo_look"]
+
+static var toggles := {}      # action -> true: pressed on and off (Settings)
+static var _on := {}          # of those: which are on
 
 ## Group id -> title, note (optional, shown under it) and controls: id -> [label, bindings...]
 const GROUPS := {
@@ -39,7 +46,7 @@ const GROUPS := {
 		&"crouch": ["Crouch / swim down (look down)", "key:Ctrl"],
 	}},
 	"camera": {"title": "Camera", "actions": {
-		&"zoom": ["Zoom (hold)", "mouse:2", "key:Z"],
+		&"zoom": ["Zoom", "mouse:2", "key:Z"],
 		&"camera_view": ["First / third person", "key:Tab"],
 	}},
 	"interaction": {"title": "Interaction", "note": "Works on things within arm's reach.", "actions": {
@@ -67,9 +74,9 @@ const GROUPS := {
 		&"fly_right": ["Fly right", "key:D"],
 		&"fly_up": ["Fly up", "key:E"],
 		&"fly_down": ["Fly down", "key:Q"],
-		&"fly_fast": ["Fly faster (hold)", "key:Shift"],
-		&"fly_faster": ["Fly much faster (hold)", "key:Ctrl"],
-		&"photo_look": ["Look around with panel open (hold)", "mouse:2"],
+		&"fly_fast": ["Fly faster", "key:Shift"],
+		&"fly_faster": ["Fly much faster", "key:Ctrl"],
+		&"photo_look": ["Look around with panel open", "mouse:2"],
 		&"photo_panel": ["Toggle photo panel", "key:H"],
 		&"photo_capture": ["Take picture", "key:F12"],
 		&"photo_freeze": ["Pause / resume world", "key:Space"],
@@ -149,6 +156,23 @@ static func triggered(event: InputEvent, action: StringName, allow_echo := false
 		if other != action and _overlap(group_of(action), group_of(other)) and _modifiers_matched(event, other) > own:
 			return false
 	return true
+
+
+## Takes a key press for those of `actions` that the player pressed on and off.
+static func feed(event: InputEvent, actions: Array[StringName]) -> void:
+	for action in actions:
+		if toggles.get(action, false) and event.is_action_pressed(action):
+			_on[action] = not _on.get(action, false)
+
+
+## Whether a control that is held down counts as held.
+static func held(action: StringName) -> bool:
+	return _on.get(action, false) if toggles.get(action, false) else Input.is_action_pressed(action)
+
+
+static func let_go(actions: Array[StringName]) -> void:
+	for action in actions:
+		_on.erase(action)
 
 
 static func is_escape(event: InputEvent) -> bool:

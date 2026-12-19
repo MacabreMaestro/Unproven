@@ -21,6 +21,7 @@ var _step := Step.IDLE
 var _slot := -1
 var _pending := ""          # waiting for CONFIRM_SHARED
 var _lone_modifier := ""    # a modifier held down, bound by itself if nothing else is pressed
+var _row: HBoxContainer
 var _message_row: HBoxContainer
 var _message: Label
 var _clear: Button
@@ -32,7 +33,8 @@ func _init(for_action: StringName, get_bindings: Callable) -> void:
 	action = for_action
 	bindings_of = get_bindings
 	add_theme_constant_override(&"separation", 4)
-	var row := HBoxContainer.new()
+	_row = HBoxContainer.new()
+	var row := _row
 	row.add_theme_constant_override(&"separation", 8)
 	add_child(row)
 	for slot in InputActions.SLOTS:
@@ -62,6 +64,11 @@ func _init(for_action: StringName, get_bindings: Callable) -> void:
 	visibility_changed.connect(func() -> void:
 		if not is_visible_in_tree():
 			cancel())
+
+
+## Puts something at the end of the row of boxes.
+func add_beside(control: Control) -> void:
+	_row.add_child(control)
 
 
 func _exit_tree() -> void:

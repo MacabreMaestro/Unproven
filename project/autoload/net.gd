@@ -84,6 +84,12 @@ func is_online() -> bool:
 	return role != Role.ALONE
 
 
+## Whether somebody else is in this world too: then it goes on whatever one player does. A host who
+## is alone can still pause it.
+func has_company() -> bool:
+	return role == Role.GUEST or (role == Role.HOST and not others().is_empty())
+
+
 ## True where the world is decided: the host, or anyone playing alone.
 func is_authority() -> bool:
 	return role != Role.GUEST

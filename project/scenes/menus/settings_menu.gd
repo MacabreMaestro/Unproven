@@ -9,6 +9,7 @@ extends UiPage
 ## _add_toggle / _add_slider / _add_choice line in the matching _build_*() below.
 
 const CONTROL_WIDTH := 420.0
+const TOGGLE_WIDTH := 149.0
 
 const TAB_INFO := {
 	"General": "General options and diagnostics.",
@@ -111,7 +112,7 @@ func _build_general(page: VBoxContainer) -> void:
 		"How many autosaves each world keeps. The oldest is deleted when there are more.", 1.0, float(Settings.MAX_AUTOSAVES), 1.0,
 		func(v: float) -> String: return "%d" % roundi(v))
 	_add_toggle(page, "Pause in background", "gameplay", "pause_on_focus_loss",
-		"Pauses the game when you switch to another window.")
+		"Pauses the game when you switch to another window. Never while other players are in your world.")
 
 
 func _build_audio(page: VBoxContainer) -> void:
@@ -185,6 +186,26 @@ func _build_controls(page: VBoxContainer) -> void:
 			boxes.changed.connect(func(bindings: Array) -> void: _stage("controls", action, bindings))
 			_displays[_key("controls", action)] = boxes.show_bindings
 			boxes.show_bindings(_value("controls", action))
+			if InputActions.GROUPS[group].actions.keys().any(func(a: StringName) -> bool: return a in InputActions.CAN_TOGGLE):
+				_add_switch(boxes, action)
+
+
+## Beside the boxes of a control that is held down: press once for on, again for off. (An empty
+## place beside the others, so the boxes stay in line.)
+func _add_switch(boxes: UiKeyBindings, action: StringName) -> void:
+	if not action in InputActions.CAN_TOGGLE:
+		var empty := Control.new()
+		empty.custom_minimum_size = Vector2(TOGGLE_WIDTH, 0)
+		boxes.add_beside(empty)
+		return
+	var check := CheckButton.new()
+	check.custom_minimum_size = Vector2(TOGGLE_WIDTH, 0)
+	check.text = "Toggle"
+	check.tooltip_text = "On: press once to start and again to stop. Off: hold it down."
+	check.set_pressed_no_signal(bool(_value("toggles", action)))
+	check.toggled.connect(func(on: bool) -> void: _stage("toggles", action, on))
+	_displays[_key("toggles", action)] = func(value: Variant) -> void: check.set_pressed_no_signal(bool(value))
+	boxes.add_beside(check)
 
 
 func _build_gameplay(page: VBoxContainer) -> void:

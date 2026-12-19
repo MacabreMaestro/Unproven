@@ -49,6 +49,7 @@ var _extents: Array[float] = [PICTURE_EXTENT, PICTURE_EXTENT]
 var _times: Array[float] = [-INF, -INF]
 var _job := -1               # WorkerThreadPool task
 var _result := {}            # written by that task
+var _restart := false        # it replaces both pictures instead of following them
 var _whole_age := INF
 var _drift := Vector2.ZERO   # m/s
 var _shown: Weather.Conditions = null   # what the pictures show instead of the real weather
@@ -191,8 +192,17 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 func _update_pictures(place: PackedFloat64Array, altitude: float, weather: Weather, delta: float) -> void:
 	# A new picture takes over exactly when the clock reaches the one it follows, so the blend
 	# never jumps: it is drawn from the moment the one before took over, two seconds ahead.
-	if _job >= 0 and WorkerThreadPool.is_task_completed(_job) and weather.clock >= _times[1]:
+	var extent := PICTURE_EXTENT
+	while extent < altitude * 6.0 and extent < PICTURE_EXTENT * 32.0:
+		extent *= 2.0
+	var here := Vector2(place[0], place[2])
+	var clock := weather.clock
+	# Far from both pictures (a jump, a teleport, another height, the clock set): starts again from now.
+	var lost := _times[1] == -INF or here.distance_to(_centres[1]) > _extents[1] * 0.3 \
+			or extent != _extents[1] or clock < _times[0] - 1.0 or clock > _times[1] + PICTURE_EVERY * 2.0
+	if _job >= 0 and WorkerThreadPool.is_task_completed(_job) and (_restart or lost or clock >= _times[1]):
 		_take_pictures()
+		return
 	_whole_age += delta
 	var replaced := weather.look_override
 	if replaced:
@@ -207,35 +217,18 @@ func _update_pictures(place: PackedFloat64Array, altitude: float, weather: Weath
 		_shown = null
 		_times = [-INF, -INF]
 		_whole_age = INF
-	var extent := PICTURE_EXTENT
-	while extent < altitude * 6.0 and extent < PICTURE_EXTENT * 32.0:
-		extent *= 2.0
-	var here := Vector2(place[0], place[2])
-	var clock := weather.clock
-	# Far from both pictures (a jump, a teleport, another height, the clock set): start again now.
-	var lost := _times[1] == -INF or here.distance_to(_centres[1]) > _extents[1] * 0.3 \
-			or extent != _extents[1] or clock < _times[0] - 1.0 or clock > _times[1] + PICTURE_EVERY * 4.0
-	if lost:
-		if _job >= 0:
-			WorkerThreadPool.wait_for_task_completion(_job)
-			_job = -1
-		var whole := altitude > FADE_FROM
-		for k in 2:
-			_draw_pictures(weather.core, place, extent, clock + k * PICTURE_EVERY, weather.settings(), whole and k == 0)
-			_take_pictures()
-		_whole_age = 0.0
-		return
-	# The next moment is drawn while the shaders blend towards the one before it.
-	if _job >= 0 or not _result.is_empty():
-		return
+	if _job >= 0:
+		return   # never wait for it: a frame that comes late is worse than clouds that do
+	_restart = lost
+	# If not, the next moment is drawn while the shaders blend towards the one before it.
 	var whole := altitude > FADE_FROM and _whole_age > WHOLE_EVERY
-	_job = WorkerThreadPool.add_task(_draw_pictures.bind(weather.core, place, extent, _times[1] + PICTURE_EVERY, weather.settings(), whole),
+	_job = WorkerThreadPool.add_task(_draw_pictures.bind(weather.core, place, extent, clock if _restart else _times[1] + PICTURE_EVERY, weather.settings(), whole),
 			false, "Draw the weather")
 	if whole:
 		_whole_age = 0.0
 
 
-## Runs on another thread (or this one when it has to be at once).
+## Runs on another thread.
 func _draw_pictures(core: UnpWeather, place: PackedFloat64Array, extent: float, clock: float, settings: PackedFloat32Array, whole: bool) -> void:
 	# On whole pixels, or the weather would shimmer while the camera moves.
 	var pixel := extent / PICTURE_SIZE
@@ -257,7 +250,8 @@ func _take_pictures() -> void:
 	if _shown or _result.is_empty():
 		return
 	var older: ImageTexture = _weather_textures[0]
-	older.set_image(_result.near)
+	var near: Image = _result.near
+	older.set_image(near)
 	_weather_textures = [_weather_textures[1], older]
 	_centres = [_centres[1], _result.centre]
 	_extents = [_extents[1], _result.extent]
@@ -269,3 +263,9 @@ func _take_pictures() -> void:
 		whole_texture.set_image(_result.whole)
 		whole_unrolled_texture.set_image(_result.unrolled)
 	_result = {}
+	if _restart:   # both the same, until the next
+		_restart = false
+		_weather_textures[0].set_image(near)
+		_centres[0] = _centres[1]
+		_extents[0] = _extents[1]
+		_times[0] = _times[1]

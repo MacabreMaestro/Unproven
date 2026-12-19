@@ -108,7 +108,7 @@ func set_shared(shared: SharedWorld) -> void:
 
 ## A shared world goes on behind the menu, and only its host saves it.
 func _refresh() -> void:
-	_title.text = "Menu" if Net.is_online() else "Paused"
+	_title.text = "Menu" if Net.has_company() else "Paused"
 	_save.disabled = not Net.is_authority()
 	_save.tooltip_text = "The host saves this world." if _save.disabled else ""
 

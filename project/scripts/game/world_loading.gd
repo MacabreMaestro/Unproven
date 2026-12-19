@@ -88,10 +88,13 @@ func _step(id: StringName) -> void:
 		_begin.call(id)
 
 
-## Default world with a random seed.
+## Default world with a random seed, or the one given with `-- --seed=N` (to see a test again).
 func _make_throwaway_world() -> void:
 	config = WorldConfig.create("default")
 	config.name = SaveSystem.unused_name()
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--seed="):
+			config.seed = arg.trim_prefix("--seed=").to_int()
 	map = UnpWorldMap.new()
 	map.generate(WorldConfig.map_settings(config))
 	config.spawn_km = WorldConfig.start_to_array(WorldConfig.default_start(map))

@@ -8,7 +8,9 @@ extends Node3D
 ##   low     no SSAO/SSIL/SSR/volumetrics
 ##   medium  soft shadows, SSAO, glow (glare)
 ##   high    + SSIL, screen-space reflections, volumetric fog + light shafts
-##   ultra   + SDFGI global illumination, menu auto exposure (default)
+##   ultra   the same, finer (default)
+## No global illumination outdoors: it can't see ground and trees that are bent by shaders, and left
+## them black in the shade. The menu has only shadows and a glow.
 ## Shadows have a setting of their own (Settings.SHADOW_LEVELS).
 ## Refraction lives in materials: see MaterialLibrary (glass).
 ## Outdoors, set_sun() moves the sun and moon (SunPath) and colours the sky, the haze and the light;
@@ -24,12 +26,12 @@ const MOON_LIGHT := 0.3            # share of the sun's energy the full moon giv
 
 ## Outdoor colours by the sun's height (sine of its angle above the horizon): sky, light, ambient.
 const _SKY_KEYS: Array[Dictionary] = [
-	{"at": -0.22, "zenith": Color(0.07, 0.1, 0.2), "horizon": Color(0.11, 0.145, 0.24), "glow": Color(0, 0, 0), "cloud": Color(0.17, 0.21, 0.31), "ambient": 2.0},   # only a little lighter low down: no glow
-	{"at": -0.08, "zenith": Color(0.1, 0.14, 0.31), "horizon": Color(0.4, 0.31, 0.39), "glow": Color(0.55, 0.2, 0.1), "cloud": Color(0.3, 0.24, 0.32), "ambient": 3.4},
-	{"at": 0.02, "zenith": Color(0.17, 0.25, 0.46), "horizon": Color(0.82, 0.5, 0.34), "glow": Color(0.98, 0.42, 0.13), "cloud": Color(0.72, 0.45, 0.4), "ambient": 2.3},
-	{"at": 0.14, "zenith": Color(0.2, 0.33, 0.58), "horizon": Color(0.84, 0.66, 0.5), "glow": Color(0.85, 0.46, 0.2), "cloud": Color(0.85, 0.7, 0.62), "ambient": 1.2},
-	{"at": 0.35, "zenith": Color(0.19, 0.37, 0.68), "horizon": Color(0.7, 0.76, 0.81), "glow": Color(0.4, 0.32, 0.2), "cloud": Color(0.92, 0.92, 0.92), "ambient": 0.72},
-	{"at": 1.0, "zenith": Color(0.14, 0.33, 0.7), "horizon": Color(0.62, 0.75, 0.87), "glow": Color(0.25, 0.24, 0.2), "cloud": Color(0.97, 0.98, 1.0), "ambient": 0.75},
+	{"at": -0.22, "zenith": Color(0.07, 0.1, 0.2), "horizon": Color(0.11, 0.145, 0.24), "glow": Color(0, 0, 0), "cloud": Color(0.17, 0.21, 0.31), "ambient": 26.0},   # only a little lighter low down: no glow
+	{"at": -0.08, "zenith": Color(0.1, 0.14, 0.31), "horizon": Color(0.4, 0.31, 0.39), "glow": Color(0.55, 0.2, 0.1), "cloud": Color(0.3, 0.24, 0.32), "ambient": 7.0},
+	{"at": 0.02, "zenith": Color(0.17, 0.25, 0.46), "horizon": Color(0.82, 0.5, 0.34), "glow": Color(0.98, 0.42, 0.13), "cloud": Color(0.72, 0.45, 0.4), "ambient": 2.6},
+	{"at": 0.14, "zenith": Color(0.2, 0.33, 0.58), "horizon": Color(0.84, 0.66, 0.5), "glow": Color(0.85, 0.46, 0.2), "cloud": Color(0.85, 0.7, 0.62), "ambient": 2.0},
+	{"at": 0.35, "zenith": Color(0.19, 0.37, 0.68), "horizon": Color(0.7, 0.76, 0.81), "glow": Color(0.4, 0.32, 0.2), "cloud": Color(0.92, 0.92, 0.92), "ambient": 1.75},
+	{"at": 1.0, "zenith": Color(0.14, 0.33, 0.7), "horizon": Color(0.62, 0.75, 0.87), "glow": Color(0.25, 0.24, 0.2), "cloud": Color(0.97, 0.98, 1.0), "ambient": 1.5},
 ]
 ## Share of red, green and blue the air takes out of sunlight that comes from straight above. Near
 ## the horizon the way through the air is up to LONGEST_WAY times longer.
@@ -46,7 +48,6 @@ const LONGEST_WAY := 11.0
 @export var lightning_interval := Vector2(5.0, 13.0)
 
 var environment: Environment
-var camera_attributes: CameraAttributesPractical
 var world_environment: WorldEnvironment
 var sun: DirectionalLight3D
 var fill: DirectionalLight3D
@@ -68,8 +69,6 @@ var _outdoor_sky: ShaderMaterial           # outdoors
 var _light_energy := 1.0                   # of the sun or moon before the storm dims it
 var _ambient := 0.75
 var _exposure := 1.0
-var bounces_paused := false
-var _bounces := false             # wanted by the graphics quality
 var _shadow_height := 0.0         # see set_shadow_reach_above()
 var _simple := false              # see set_simple()
 var _sky_age := 0.0               # seconds since the sky was last updated, 0 = never
@@ -161,7 +160,6 @@ func _build() -> void:
 		environment.volumetric_fog_density = 0.0015
 		environment.volumetric_fog_anisotropy = 0.45
 		environment.volumetric_fog_length = 80.0
-		environment.volumetric_fog_gi_inject = 0.6
 		environment.volumetric_fog_sky_affect = 0.0
 	else:
 		_sky_material = ProceduralSkyMaterial.new()
@@ -177,27 +175,10 @@ func _build() -> void:
 		environment.fog_aerial_perspective = 0.2
 		environment.fog_sky_affect = 0.55
 		environment.fog_density = 0.014
-		environment.volumetric_fog_density = 0.012
-		environment.volumetric_fog_anisotropy = 0.45
-		environment.volumetric_fog_length = 80.0
-		environment.volumetric_fog_gi_inject = 0.6
-
-	# Physically-based camera: auto exposure in the menu backdrop (ultra);
-	# the menu gets a gentle far depth-of-field so the 3D backdrop stays behind the UI.
-	camera_attributes = CameraAttributesPractical.new()
-	camera_attributes.auto_exposure_min_sensitivity = 60.0
-	camera_attributes.auto_exposure_max_sensitivity = 400.0
-	camera_attributes.auto_exposure_speed = 0.6
-	camera_attributes.auto_exposure_scale = 0.45
-	if preset == Preset.MENU:
-		camera_attributes.dof_blur_far_distance = 16.0
-		camera_attributes.dof_blur_far_transition = 12.0
-		camera_attributes.dof_blur_amount = 0.06
 
 	world_environment = WorldEnvironment.new()
 	world_environment.name = "WorldEnvironment"
 	world_environment.environment = environment
-	world_environment.camera_attributes = camera_attributes
 	add_child(world_environment)
 
 	sun = DirectionalLight3D.new()
@@ -235,15 +216,12 @@ func _apply_palette(p: UiPalette) -> void:
 	_sky_material.ground_horizon_color = bg.lightened(0.1)
 	_sky_material.ground_bottom_color = bg.darkened(0.7)
 	environment.fog_light_color = bg.lightened(0.12)
-	environment.volumetric_fog_albedo = bg.lightened(0.55)
 	_base = {
 		"sky_top": _sky_material.sky_top_color,
 		"sky_horizon": _sky_material.sky_horizon_color,
 		"ground_horizon": _sky_material.ground_horizon_color,
 		"fog_color": environment.fog_light_color,
-		"fog_albedo": environment.volumetric_fog_albedo,
 		"fog_density": environment.fog_density,
-		"volumetric_density": environment.volumetric_fog_density,
 		"ambient": environment.ambient_light_energy,
 		"sun_color": sun.light_color,
 	}
@@ -314,9 +292,7 @@ func _apply_storm() -> void:
 	_sky_material.sky_horizon_color = (_base.sky_horizon as Color).lerp(slate, t)
 	_sky_material.ground_horizon_color = (_base.ground_horizon as Color).lerp(slate.darkened(0.2), t)
 	environment.fog_light_color = (_base.fog_color as Color).lerp(slate.lightened(0.05), t)
-	environment.volumetric_fog_albedo = (_base.fog_albedo as Color).lerp(Color(0.32, 0.35, 0.39), t)
 	environment.fog_density = float(_base.fog_density) * lerpf(1.0, 6.0, t)
-	environment.volumetric_fog_density = float(_base.volumetric_density) * lerpf(1.0, 4.0, t)
 	environment.ambient_light_energy = float(_base.ambient) * lerpf(1.0, 0.5, t)
 
 
@@ -345,15 +321,13 @@ func _apply_outdoor() -> void:
 	# A moonless night is darker than a night with a full moon high up.
 	var moon: Vector3 = _base.get("toward_moon", Vector3.DOWN)
 	var moonlight := float(_base.get("moon_lit", 1.0)) * smoothstep(-0.05, 0.3, moon.y)
-	_ambient *= lerpf(1.0, 0.55 + 0.6 * moonlight, smoothstep(-0.05, -0.2, height))
+	_ambient *= lerpf(1.0, 0.7 + 0.5 * moonlight, smoothstep(-0.05, -0.2, height))
 
 	sun.light_energy = _light_energy * lerpf(1.0, 0.2, s)
 	sun.visible = sun.light_energy > 0.001
 	sun.light_color = (_base.sun_color as Color).lerp(Color(0.62, 0.68, 0.76), s)
-	environment.ambient_light_color = zenith.lerp(horizon, 0.5)
+	environment.ambient_light_color = zenith.lerp(horizon, 0.4)
 	environment.ambient_light_energy = _ambient * lerpf(1.0, 1.9, s)   # the grey sky is all the light there is
-	if environment.sdfgi_enabled:   # it takes the place of the ambient light near the camera
-		environment.sdfgi_energy = 0.85 * environment.ambient_light_energy
 	environment.fog_light_color = horizon
 	environment.volumetric_fog_albedo = horizon.lerp(Color.WHITE, 0.4)
 	environment.volumetric_fog_density = 0.0015 * lerpf(1.0, 1.6, s)
@@ -435,15 +409,6 @@ func light_direction() -> Vector3:
 	return _base.get("toward_light", Vector3.UP)
 
 
-## Pauses the light that bounces off things (ultra). The plain ambient light takes its place, so
-## this hardly shows outdoors.
-func pause_bounces(on: bool) -> void:
-	if on != bounces_paused:
-		bounces_paused = on
-		environment.sdfgi_enabled = _bounces and not on
-		_apply_outdoor()
-
-
 ## How strongly it casts shadows: 1 in full sunlight, 0 in the dark or under thick clouds.
 func shadow_strength() -> float:
 	return clampf(sun.light_energy / sun_energy, 0.0, 1.0) * (1.0 - 0.7 * storm_level) if sun.visible else 0.0
@@ -465,24 +430,14 @@ func apply_quality(quality: String) -> void:
 	var tier := maxi(0, Settings.QUALITY_TIERS.find(quality))
 	var outdoor := preset == Preset.OUTDOOR
 
+	# The menu's one cube gets soft shadows and a glow; everything else would cost as much as a
+	# whole world and not be seen.
 	environment.glow_enabled = tier >= 1
-	environment.ssao_enabled = tier >= 1
-	environment.ssil_enabled = tier >= 2
-	environment.ssr_enabled = tier >= 2
+	environment.ssao_enabled = outdoor and tier >= 1
+	environment.ssil_enabled = outdoor and tier >= 2
+	environment.ssr_enabled = outdoor and tier >= 2
 	environment.ssr_max_steps = 96 if tier >= 3 else 56
-	environment.volumetric_fog_enabled = tier >= 2
-	_bounces = tier >= 3
-	environment.sdfgi_enabled = _bounces and not bounces_paused
-	if _bounces:
-		environment.sdfgi_use_occlusion = true
-		RenderingServer.gi_set_use_half_resolution(true)   # soft light: the difference does not show, and it costs a third less
-		environment.sdfgi_read_sky_light = true
-		environment.sdfgi_cascades = 6 if outdoor else 4
-		environment.sdfgi_min_cell_size = 0.2
-		environment.sdfgi_energy = 0.9
-	# Outdoors the storm's darkness is the point, so exposure stays fixed there.
-	camera_attributes.auto_exposure_enabled = tier >= 3 and preset == Preset.MENU
-	camera_attributes.dof_blur_far_enabled = tier >= 2 and preset == Preset.MENU
+	environment.volumetric_fog_enabled = outdoor and tier >= 2
 
 	_apply_shadows()
 	if _simple:
@@ -495,7 +450,7 @@ func _apply_shadows() -> void:
 	sun.shadow_bias = 0.08 if level <= 1 else 0.03   # coarser shadows need more to stay off flat ground
 	sun.shadow_normal_bias = [4.0, 3.0, 1.4, 1.2][level]
 	sun.light_angular_distance = 0.0 if level <= 1 else sun_angular_size
-	sun.directional_shadow_mode = (DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if level <= 1
+	sun.directional_shadow_mode = (DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if level <= 1 or preset == Preset.MENU
 		else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
 	sun.directional_shadow_max_distance = SHADOW_DISTANCES[level] + _shadow_height * 1.3 if preset == Preset.OUTDOOR else 40.0
 
@@ -511,7 +466,7 @@ func set_shadow_reach_above(height: float) -> void:
 func set_simple(on: bool) -> void:
 	_simple = on
 	if on:
-		for flag in [&"glow_enabled", &"ssao_enabled", &"ssil_enabled", &"ssr_enabled", &"volumetric_fog_enabled", &"sdfgi_enabled", &"fog_enabled"]:
+		for flag in [&"glow_enabled", &"ssao_enabled", &"ssil_enabled", &"ssr_enabled", &"volumetric_fog_enabled", &"fog_enabled"]:
 			environment.set(flag, false)
 		sun.shadow_enabled = false
 	else:

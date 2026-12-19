@@ -67,7 +67,7 @@ func _ready() -> void:
 	Settings.changed.connect(_on_setting_changed)
 	Net.changed.connect(func() -> void:
 		if state == State.PAUSED:
-			get_tree().paused = not Net.is_online())
+			get_tree().paused = not Net.has_company())
 	SteamService.join_asked.connect(_on_join_asked)
 	_handle_screenshot_arg()
 
@@ -89,6 +89,7 @@ func set_state(new_state: State) -> void:
 		return
 	var old_state := state
 	state = new_state
+	Settings.set_in_menu(state == State.MAIN_MENU)
 	state_changed.emit(old_state, new_state)
 
 
@@ -361,7 +362,7 @@ func toggle_pause() -> void:
 	match state:
 		State.IN_GAME:
 			set_state(State.PAUSED)
-			get_tree().paused = not Net.is_online()   # a shared world goes on
+			get_tree().paused = not Net.has_company()   # a shared world goes on
 		State.PAUSED:
 			set_state(State.IN_GAME)
 			get_tree().paused = false

@@ -320,7 +320,7 @@ func _facts() -> Array:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		if Game.state == Game.State.IN_GAME and not Game.is_transitioning() \
+		if Game.state == Game.State.IN_GAME and not Game.is_transitioning() and not Net.has_company() \
 				and bool(Settings.get_value("gameplay", "pause_on_focus_loss")):
 			Game.toggle_pause()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -524,7 +524,9 @@ func _check_waters(failures: PackedStringArray) -> void:
 		var before := physics_world.to_world(player.feet_position())
 		await _physics_frames(180)
 		var after := physics_world.to_world(player.feet_position())
-		if Vector2(after[0] - before[0], after[2] - before[2]).length() < 0.15:
+		# One that is too shallow to swim in only tugs at the legs.
+		var deep := float(course[middle + 2]) - surface.get_height(course[middle], course[middle + 1]) > 1.4
+		if deep and Vector2(after[0] - before[0], after[2] - before[2]).length() < 0.15:
 			failures.append("a river %.0f m wide didn't carry the character along" % (rivers[widest + 3] * 2.0))
 
 
@@ -605,9 +607,9 @@ func _check_workbench(failures: PackedStringArray) -> void:
 
 func _run_smoke_test() -> void:
 	var failures: PackedStringArray = []
-	SaveSystem.root = "user://test_saves"   # never touch real saves
+	SaveSystem.root = "user://test_saves_%d" % OS.get_process_id()   # never touch real saves
 	Storage.use_trash = false
-	VehicleLibrary.root = "user://test_world_vehicles"
+	VehicleLibrary.root = "user://test_world_vehicles_%d" % OS.get_process_id()
 	if not world_map.is_land(spawn_km()):
 		failures.append("start point %s is not on land" % spawn_km())
 
@@ -719,8 +721,19 @@ func _run_smoke_test() -> void:
 	if get_viewport().get_camera_3d() != photo_mode.camera or hud.visible \
 			or photo_mode.camera.global_position.distance_to(player.feet_position()) < 400.0 or lighting.time_of_day > 0.01:
 		failures.append("photo mode: the camera didn't fly, the HUD stayed, or the time didn't change")
+	if not player.is_body_shown():
+		failures.append("the character isn't in the picture")
 	photo_mode.leave()
 	await _physics_frames(3)
+	if player.is_body_shown():
+		failures.append("the body shows in first person")
+	player.third_person = true
+	photo_mode.enter()
+	photo_mode.leave()
+	await _physics_frames(2)
+	if not player.is_body_shown():
+		failures.append("after photo mode the body is gone in third person")
+	player.third_person = false
 	if get_viewport().get_camera_3d() != player.camera or not hud.visible or not player.active \
 			or absf(lighting.time_of_day - clock) > 0.05 or weather.look_override:
 		failures.append("leaving photo mode didn't restore everything")

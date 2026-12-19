@@ -342,3 +342,50 @@ TEST_CASE("taking away a block wakes what stands on it, and a body can be put so
 	CHECK(double(world.get_position(high).GetX()) > 5.8);
 	CHECK(double(world.get_position(high).GetY()) < 7.5);
 }
+
+TEST_CASE("character: falls at a person's terminal speed, keeps its momentum, steers the more the faster it falls") {
+	using unp::physics::CharacterInput;
+	constexpr float kTick = 1.0f / 60.0f;
+	unp::physics::PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50));
+	unp::physics::CharacterController player(world, JPH::RVec3(0, 2500, 0));
+	for (int i = 0; i < 60 * 25; ++i) {
+		player.set_input({});
+		player.update(kTick);
+	}
+	const float falling = -player.get_velocity().GetY();
+	CHECK(falling > 52.0f);
+	CHECK(falling < 62.0f); // the air is thinner up there
+	// Falling that fast, they can go sideways; having jumped, hardly.
+	for (int i = 0; i < 60; ++i) {
+		player.set_input({ JPH::Vec3(5, 0, 0) });
+		player.update(kTick);
+	}
+	CHECK(player.get_velocity().GetX() > 8.0f);
+
+	unp::physics::CharacterController jumper(world, JPH::RVec3(0, 0.05f, 0));
+	int jumps = 0;
+	bool up = false;
+	for (int i = 0; i < 60 * 6; ++i) { // the key held for six seconds
+		jumper.set_input({ JPH::Vec3::sZero(), true });
+		jumper.update(kTick);
+		const bool rising = jumper.get_velocity().GetY() > 3.0f;
+		jumps += rising && !up ? 1 : 0;
+		up = rising;
+	}
+	CHECK(jumps >= 4);
+	CHECK(jumps <= 6);
+
+	unp::physics::CharacterController runner(world, JPH::RVec3(0, 0.05f, 0));
+	for (int i = 0; i < 30; ++i) {
+		runner.set_input({ JPH::Vec3(7, 0, 0) });
+		runner.update(kTick);
+	}
+	runner.set_input({ JPH::Vec3(7, 0, 0), true });
+	runner.update(kTick);
+	for (int i = 0; i < 40; ++i) { // lets go of the keys, then pushes back
+		runner.set_input(i < 20 ? CharacterInput{} : CharacterInput{ JPH::Vec3(-7, 0, 0) });
+		runner.update(kTick);
+	}
+	CHECK(runner.get_velocity().GetX() > 6.0f);
+}

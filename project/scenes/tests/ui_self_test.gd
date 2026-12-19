@@ -270,6 +270,16 @@ func _test_controls() -> void:
 	var alt := InputActions.to_event("key:%d" % KEY_ALT)
 	alt.pressed = true
 	_check(alt.is_action_pressed(&"redo"), "Controls: Apply didn't change the binding")
+	# A control that is held, as a switch: on with one press, off with the next.
+	var press := InputActions.to_event("key:%d" % KEY_SHIFT)
+	press.pressed = true
+	var sprint: Array[StringName] = [&"sprint"]
+	Settings.set_value("toggles", "sprint", true)
+	InputActions.feed(press, sprint)
+	_check(InputActions.held(&"sprint"), "Controls: a toggled key isn't on after one press")
+	InputActions.feed(press, sprint)
+	_check(not InputActions.held(&"sprint"), "Controls: a toggled key isn't off after two presses")
+	Settings.set_value("toggles", "sprint", false)
 	page._load_defaults()
 	_check(redo.boxes[2].text == "-", "Controls: Reset didn't restore the default bindings")
 	await _click(page.get_node("%Apply"))

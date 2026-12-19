@@ -8,7 +8,6 @@ All in Settings → Graphics. Each step down is faster; the lowest settings trad
 |---|---|---|---|---|
 | Glow, ambient occlusion (SSAO) | off | on | on | on |
 | Bounce light (SSIL), screen-space reflections, volumetric fog | off | off | on | on |
-| Global illumination (SDFGI) | off | off | off | on |
 | Anti-aliasing | FXAA | MSAA 2× | MSAA 4× + SMAA | MSAA 4× + SMAA |
 | Clouds (resolution, steps) | 1/6, 14 | 1/5, 20 | 1/4, 28 | 1/3, 36 |
 | Rain, snow and dust particles | 30 % | 55 % | 80 % | 100 % |

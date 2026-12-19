@@ -20,7 +20,14 @@ struct CharacterSettings {
 	float max_push_force = 400.0f; // N
 	float max_slope_degrees = 50.0f;
 	float jump_speed = 5.2f;       // m/s
-	float air_control = 0.25f;     // 0 = no steering in the air, 1 = full
+	// In the air they keep the speed they have. The air holds them back with the square of it, until
+	// at terminal_speed it carries their weight; how well they can steer grows with the same force,
+	// from next to nothing to a skydiver's, and no further however fast they are thrown.
+	float terminal_speed = 54.0f;  // m/s, belly down near the sea
+	float least_steering = 1.5f;   // m/s^2
+	float most_steering = 14.0f;
+	float glide_speed = 18.0f;     // m/s, the most a falling person can make along the ground
+	float jump_pause = 0.1f;       // s on the ground between jumps while the key is held
 	float step_height = 0.45f;     // stairs / small ledges climbed automatically
 	float crouched_height = 0.9f;  // total while crouching
 };
@@ -28,7 +35,7 @@ struct CharacterSettings {
 // What the player asks for this tick.
 struct CharacterInput {
 	JPH::Vec3 horizontal = JPH::Vec3::sZero(); // velocity along the ground: x and z where the character is
-	bool jump = false;   // one-shot, kept until the next update
+	bool jump = false;   // held: jumps again and again, whenever there is ground to jump from
 	bool rise = false;   // in the water: swim up
 	bool crouch = false; // lower and slower; stands up again only where there is room
 	bool dive = false;   // in the water: swim down (otherwise it floats at the surface)
@@ -62,6 +69,7 @@ public:
 private:
 	JPH::RefConst<JPH::Shape> make_shape(float height) const;
 	void crouch(bool wanted);
+	JPH::Vec3 fly(JPH::Vec3Arg velocity, JPH::Vec3Arg wanted, JPH::Vec3Arg up, float gravity, double altitude, float dt) const;
 	void check_ground(const Place &place);
 
 	PhysicsWorld &m_world;
@@ -73,6 +81,8 @@ private:
 	bool m_swimming = false;
 	bool m_sliding = false;
 	bool m_crouched = false;
+	bool m_jump_held = false;
+	float m_landed_for = 0.0f; // seconds since they last came down
 	int m_repairs = 0;
 };
 

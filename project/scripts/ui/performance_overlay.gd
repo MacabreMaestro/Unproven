@@ -30,8 +30,7 @@ func _ready() -> void:
 	# The numbers along the top in the middle, the panel on the right: the controls hint is on the
 	# left, the hotbar at the bottom.
 	_numbers = Label.new()
-	_numbers.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 6)
-	_numbers.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_numbers.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE, 6)
 	_numbers.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_numbers.add_theme_font_size_override(&"font_size", 14)
 	_numbers.add_theme_color_override(&"font_outline_color", Color.BLACK)

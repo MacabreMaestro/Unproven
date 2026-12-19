@@ -248,9 +248,38 @@ std::vector<std::uint8_t> Weather::picture(double x, double z, double extent, in
 	const std::vector<Storm> storms = storms_near(x, z, extent * 0.7072, clock, settings, pixel > kSmallStorm ? pixel : 0.0);
 	std::vector<std::uint8_t> out(std::size_t(resolution) * resolution * 4);
 	const auto byte = [](float value) { return std::uint8_t(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f); };
-	for (int j = 0; j < resolution; ++j) {
-		for (int i = 0; i < resolution; ++i) {
-			const WeatherSample s = at(storms, x + (double(i) + 0.5) * pixel - 0.5 * extent, z + (double(j) + 0.5) * pixel - 0.5 * extent, clock, settings, pixel, false);
+	// In blocks of pixels, each with only the storms that reach into it: from high up there are
+	// thousands of them.
+	constexpr int kBlock = 16;
+	std::vector<std::vector<Storm>> rows((resolution + kBlock - 1) / kBlock);
+	const double size = pixel * kBlock;
+	for (const Storm &s : storms) {
+		const double far = double(s.radius * kOutline);
+		const double top = (s.z - z + 0.5 * extent) / size;
+		const int last = int(std::floor(std::min(top + far / size, double(rows.size()) - 1.0)));
+		for (int row = int(std::floor(std::max(top - far / size, 0.0))); row <= last; ++row) {
+			rows[std::size_t(row)].push_back(s);
+		}
+	}
+	std::vector<Storm> here;
+	for (int block = 0; block < int(rows.size()) * int(rows.size()); ++block) {
+		const int from_i = block % int(rows.size()) * kBlock;
+		const int from_j = block / int(rows.size()) * kBlock;
+		const double left = x - 0.5 * extent + from_i * pixel;
+		here.clear();
+		for (const Storm &s : rows[std::size_t(from_j / kBlock)]) {
+			const double far = double(s.radius * kOutline);
+			if (s.x + far > left && s.x - far < left + size) {
+				here.push_back(s);
+			}
+		}
+		for (int k = 0; k < kBlock * kBlock; ++k) {
+			const int i = from_i + k % kBlock;
+			const int j = from_j + k / kBlock;
+			if (i >= resolution || j >= resolution) {
+				continue;
+			}
+			const WeatherSample s = at(here, x + (double(i) + 0.5) * pixel - 0.5 * extent, z + (double(j) + 0.5) * pixel - 0.5 * extent, clock, settings, pixel, false);
 			std::uint8_t *p = out.data() + (std::size_t(j) * resolution + i) * 4;
 			p[0] = byte(s.cloud);
 			p[1] = byte(s.rain);

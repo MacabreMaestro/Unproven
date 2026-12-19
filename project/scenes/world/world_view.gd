@@ -43,8 +43,6 @@ const PUSH_DISTANCE := 60.0
 const PUSH_RISE := 5.0               # how quickly plants give way (per second)
 const PUSH_SETTLE := 2.2             # how quickly they come to rest after
 const PUSH_SPRING := 7.0             # radians per second of their swing back
-const BOUNCES_SPEED := 45.0          # m/s
-const BOUNCES_HEIGHT := 300.0        # m above the ground
 const CLEAR_WATER := 2.5             # times the object distance up to which you see into the sea
 const DEPTH_SIZE := 128              # pixels of the picture of the sea's depth
 const DEPTH_STEP := 16.0             # metres between them
@@ -95,7 +93,6 @@ var _last_zoom := 1.0
 var other_movers := PackedVector4Array()
 var _push_marks: Array[Dictionary] = []
 var _inside_ground := false       # the camera (photo mode) is under the ground's surface   # see _push_plants()
-var _steady_for := 1.0            # seconds since the camera last was fast or high
 var _last_place := Vector3.ZERO   # of the camera, in the scene
 # The sea's depth around the camera, drawn on another thread.
 var _depth_texture: ImageTexture
@@ -223,13 +220,6 @@ func get_terrain() -> UnpTerrainView:
 	return _terrain
 
 
-## Bounced light is worked out from everything around the camera, again and again while that moves
-## on. At flying speed and from high up that costs the most and shows the least.
-func _pause_bounces(speed: float, delta: float) -> void:
-	_steady_for = 0.0 if speed > BOUNCES_SPEED or altitude_above_ground > BOUNCES_HEIGHT else _steady_for + delta
-	lighting.pause_bounces(_steady_for < 0.7)
-
-
 ## Distance to the horizon, over the sea, from this altitude.
 static func horizon_distance(eye: float) -> float:
 	var h := maxf(eye, 0.0)
@@ -247,7 +237,6 @@ func _process(delta: float) -> void:
 	if at.distance_to(_last_place) > maxf(2000.0, altitude * 0.5):   # somewhere else altogether
 		_loading = true
 		_dim.color.a = 1.0
-	_pause_bounces(at.distance_to(_last_place) / maxf(delta, 0.001), delta)
 	_last_place = at
 	var place := physics_world.to_world(at)
 	altitude = place[1]

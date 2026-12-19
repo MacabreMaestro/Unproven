@@ -107,7 +107,10 @@ void fragment() {
 		}
 		open /= 12.0;
 		float shaft = mix(open * (1.0 - open) * 0.55, open * 0.35, twilight * min(hidden * 4.0, 1.0));
-		color += sun_color * toward * shaft * partly * mix(1.0, 1.8, twilight) * smoothstep(0.02, 0.3, hazy * 3.0 + twilight);
+		// Only as much as there is air in front of what is seen: on the ground close by it would look
+		// like a low orange fog.
+		float air = smoothstep(400.0, 9000.0, behind);
+		color += sun_color * toward * shaft * partly * mix(1.0, 1.8, twilight) * smoothstep(0.02, 0.3, hazy * 3.0 + twilight) * air;
 	}
 	float alpha = max(1.0 - stay, color.r + color.g + color.b > 0.0001 ? 0.02 : 0.0);
 	if (alpha < 0.002) {

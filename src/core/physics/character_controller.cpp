@@ -8,12 +8,14 @@
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace unp::physics {
 
 namespace {
 constexpr float kSlipFromDegrees = 41.0f; // feet begin to slip on ground this steep
 constexpr float kSlipSpeed = 2.4f;        // m/s, just before it is too steep to stand on
+constexpr double kAirHeight = 8000.0;     // metres over which the air gets 2.7 times thinner
 } // namespace
 
 CharacterController::CharacterController(PhysicsWorld &world, JPH::RVec3Arg feet_position,
@@ -79,6 +81,30 @@ void CharacterController::check_ground(const Place &place) {
 	}
 }
 
+// Through the air: `velocity` after the air's drag and their own steering toward `wanted`.
+JPH::Vec3 CharacterController::fly(JPH::Vec3Arg velocity, JPH::Vec3Arg wanted, JPH::Vec3Arg up, float gravity, double altitude, float dt) const {
+	const float air = float(std::exp(-std::max(altitude, 0.0) / kAirHeight));
+	const float speed = velocity.Length();
+	const float share = air * speed * speed / (m_settings.terminal_speed * m_settings.terminal_speed); // of their weight
+	JPH::Vec3 out = velocity / (1.0f + gravity * share / std::max(speed, 0.01f) * dt); // never turns it round
+	const float pace = wanted.Length();
+	if (pace > 0.01f) {
+		const float grip = std::min(share, 1.0f);
+		const float most = (m_settings.least_steering * air + (m_settings.most_steering - m_settings.least_steering) * grip) * dt;
+		const JPH::Vec3 way = wanted / pace;
+		const JPH::Vec3 level = out - up * out.Dot(up);
+		const float along = level.Dot(way);
+		const float target = pace + std::max(m_settings.glide_speed - pace, 0.0f) * grip;
+		out += way * std::clamp(target - along, 0.0f, most);
+		const JPH::Vec3 aside = level - way * along;
+		const float sideways = aside.Length();
+		if (sideways > 0.01f) {
+			out -= aside / sideways * std::min(sideways, most * grip);
+		}
+	}
+	return out;
+}
+
 void CharacterController::update(float dt) {
 	if (dt <= 0.0f) {
 		return;
@@ -140,16 +166,14 @@ void CharacterController::update(float dt) {
 			velocity += (normal - up * cosine).NormalizedOr(JPH::Vec3::sZero()) * (kSlipSpeed * share);
 			m_sliding = share > 0.35f;
 		}
-		if (m_input.jump) {
+		if (m_input.jump && (!m_jump_held || m_landed_for >= m_settings.jump_pause)) {
 			velocity += up * m_settings.jump_speed;
 		}
 	} else {
-		// Air: keep momentum, steer a little toward the input.
-		const JPH::Vec3 vertical = up * current.Dot(up);
-		const JPH::Vec3 horizontal = current - vertical;
-		const float blend = std::clamp(m_settings.air_control * dt * 10.0f, 0.0f, 1.0f);
-		velocity = horizontal + (desired - horizontal) * blend + vertical;
+		velocity = fly(current, desired, up, gravity.Length(), place.altitude, dt);
 	}
+	m_landed_for = grounded && !moving_away ? m_landed_for + dt : 0.0f;
+	m_jump_held = m_input.jump;
 	m_input.jump = false;
 	if (grounded && !moving_away && !m_swimming) {
 		const JPH::Vec3 normal = m_character->GetGroundNormal();
