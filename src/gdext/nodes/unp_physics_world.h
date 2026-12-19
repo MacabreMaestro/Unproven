@@ -26,6 +26,7 @@ class CharacterController;
 namespace unp::gdext {
 using namespace godot;
 
+class UnpBakedVehicle;
 class UnpWeather;
 class UnpWorldSurface;
 
@@ -63,6 +64,18 @@ public:
 	// Dynamic box with a physical material (density kg/m^3, friction, restitution).
 	int64_t spawn_block(const Vector3 &position, const Vector3 &half_extents, const Quaternion &rotation,
 			float density, float friction, float restitution);
+	// A vehicle, its cell 0 at `frame`. {bodies: PackedInt64Array, hinges: PackedInt32Array}, one for each
+	// of its bodies, -1 for what it has none (what is only seen, and the main body's hinge).
+	Dictionary spawn_vehicle(const Ref<UnpBakedVehicle> &vehicle, const Transform3D &frame);
+	// Turns what is on a hinge to an angle (radians), strongly but not at any cost.
+	void set_hinge(int hinge, double angle);
+	double get_hinge_angle(int hinge) const;
+	// Whether no moving body is in a box around the middle of `frame`, and no character either.
+	bool is_box_free(const Transform3D &frame, const Vector3 &half_extents) const;
+	// Puts the bodies of a vehicle (the main one first) where another computer has it, moving as it
+	// says there: like set_body_place(), with everything on hinges moved along. `share`: 1 = there,
+	// less = part of the way.
+	void set_vehicle_place(const PackedInt64Array &bodies, const PackedFloat64Array &place, const Vector3 &velocity, const Vector3 &angular_velocity, bool awake, double share);
 	void remove_body(int64_t body_id);
 	bool is_body_valid(int64_t body_id) const;
 	// Where a body is in the world: x, altitude, z and its rotation relative to the ground there (x, y,
@@ -137,6 +150,8 @@ public:
 	void set_character_position(int64_t handle, const Vector3 &feet_position);
 	Vector3 get_character_velocity(int64_t handle) const;
 	bool is_character_on_ground(int64_t handle) const;
+	// How fast what they stand on turns, seen from above (radians per second, to the left), 0 in the air.
+	double get_character_ground_turn(int64_t handle) const;
 	bool is_character_swimming(int64_t handle) const;
 
 	// --- Rendering sync: writes every body's transform into a MultiMesh buffer in one call.

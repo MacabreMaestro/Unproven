@@ -128,6 +128,40 @@ func _until_put_out() -> String:
 	return reason[0]
 
 
+## Makes a van in front of the workbench, `right` metres beside its middle. Returns its id, 0 if it couldn't be made.
+func _make_van(title: String, right: float) -> int:
+	var build := UnpBuild.new()
+	build.begin()
+	TestVan.build_in(build)
+	build.end(1)
+	var area: Transform3D = _world.workbenches.area_of(0) * Transform3D(Basis(), Vector3(right - 1.0, 0.3, -4.0))
+	var problem: String = await _world.vehicles.spawn(title, build.to_bytes(), func() -> Transform3D: return area, func() -> Vector3: return area * Vector3(0.0, 0.0, 5.0))
+	_check(problem.is_empty(), "%s wasn't made: %s" % [title, problem])
+	for vehicle: Vehicle in _world.vehicles.all():
+		if vehicle.title == title:
+			return vehicle.id
+	return 0
+
+
+## What this copy knows about the vehicles: id -> [place, used].
+func _vehicles() -> Dictionary:
+	var out := {}
+	for vehicle: Vehicle in _world.vehicles.all():
+		out[vehicle.id] = [Array(vehicle.get_place()), Array(vehicle.used)]
+	return out
+
+
+func _same_vehicles(theirs: Dictionary, when: String) -> void:
+	var mine := _vehicles()
+	_check(theirs.keys() == mine.keys(), "%s: other vehicles, %s, not %s" % [when, theirs.keys(), mine.keys()])
+	for id: int in theirs:
+		if mine.has(id):
+			var a: Array = theirs[id][0]
+			var b: Array = mine[id][0]
+			var off := Vector3(a[0] - b[0], a[1] - b[1], a[2] - b[2]).length()
+			_check(off < 0.15 and theirs[id][1] == mine[id][1], "%s: a vehicle is %.2f m off, %s is open, not %s" % [when, off, theirs[id][1], mine[id][1]])
+
+
 # ------------------------------------------------------------------ the three
 
 func _run_maker(port: int) -> void:
@@ -165,6 +199,29 @@ func _test_together(port: int) -> void:
 		"Ada is seen somewhere else than she is")
 	_check(there.moved > 1.5, "Ada didn't get anywhere (%.1f m)" % there.moved)
 
+	# Vehicles: one made, pushed and opened here, one made and taken away by Ada.
+	var van: int = await _make_van("Maker's van", 0.0)
+	if van != 0:
+		var made: Vehicle = _world.vehicles.get_vehicle(van)
+		var home: Vector3 = _world.player.feet_position()
+		_world.player.spawn(made.frame() * Vector3(1.0, 0.25, 2.0))   # in it: then Maker is the nearest
+		await get_tree().create_timer(2.5).timeout
+		_check(made.holder == Net.member, "the one in the van doesn't hold it")
+		_world.vehicles._set_used(made, 1 if made.is_pivot(1) else 2, 1)
+		_world.physics_world.apply_impulse(made.bodies[0], _world.physics_world.get_upright(_world.player.feet_position()) * Vector3(9000.0, 3000.0, 0.0))
+		var at_first: PackedFloat64Array = made.get_place()
+		await get_tree().create_timer(3.5).timeout
+		var then := made.get_place()
+		_world.player.spawn(home)
+		_check(Vector2(then[0] - at_first[0], then[2] - at_first[2]).length() > 0.3, "the van didn't move when pushed")
+	_say("van", van)
+	_same_vehicles(await _hear("a_van"), "Ada")
+	var hers: int = await _hear("a_made")
+	await _until(func() -> bool: return _world.vehicles.get_vehicle(hers) != null, "Maker doesn't see Ada's van")
+	_say("m_sees")
+	await _hear("a_removed")
+	await _until(func() -> bool: return _world.vehicles.count() == 1, "Ada's van is still here")
+
 	# Time and weather.
 	_world.weather.choose({"cloud": 0.7, "rain": 0.0, "fog": 0.6}, true)
 	_world.set_time_of_day(0.8)
@@ -172,6 +229,7 @@ func _test_together(port: int) -> void:
 	var ben: Variant = await _hear("b_weather")
 	_check(absf(ben.time - _world.time_of_day) * _world.config.cycle_minutes * 60.0 < 6.0, "Ben's clock is off (%.3f, %.3f)" % [ben.time, _world.time_of_day])
 	_check(absf(ben.cloud - 0.7) < 0.02 and absf(ben.fog - 0.6) < 0.02, "Ben doesn't see the weather Maker set (%s)" % ben)
+	_same_vehicles(ben.vehicles, "Ben")
 	_check(ben.own == 0, "Ben took Maker's weather for his own")
 
 	# Two menus open don't stop the world.
@@ -203,6 +261,7 @@ func _test_together(port: int) -> void:
 	await _until(func() -> bool: return Net.others().size() == 1, "Ben didn't come along")
 	_say("ada_gone")
 	_same_world(await _hear("b_still_there"), "Ben without Ada")
+	_same_vehicles(await _hear("b_vehicles"), "Ben without Ada")
 
 	_check(_has_ball(3), "Maker has taken over without the ball")
 	var after_ada: float = _world.time_of_day
@@ -268,6 +327,16 @@ func _run_ada(port: int) -> void:
 	Input.action_release(&"move_back")
 	await get_tree().create_timer(0.7).timeout
 	_say("a_walked", {"member": Net.member, "place": Array(physics.to_world(_world.player.feet_position())), "moved": before.distance_to(_world.player.feet_position())})
+	var van: int = await _hear("van")
+	await _until(func() -> bool: return _world.vehicles.get_vehicle(van) != null and _world.vehicles.is_loaded(), "Ada doesn't get the van")
+	_check(not _world.vehicles.may_remove(_world.vehicles.get_vehicle(van)), "Ada could remove Maker's van")
+	await get_tree().create_timer(2.5).timeout
+	_say("a_van", _vehicles())
+	var own: int = await _make_van("Ada's van", 4.0)
+	_say("a_made", own)
+	await _hear("m_sees")
+	_world.vehicles.remove(own)
+	_say("a_removed")
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Ada was never made host", 90.0)
 	await _until(func() -> bool: return Net.others().size() == 2, "not everyone came to Ada")
 	await _hear("m_handed_over")
@@ -284,7 +353,7 @@ func _run_ben(port: int) -> void:
 	_say("b_there", _world.workbenches.serialize())
 	await _hear("weather", 90.0)
 	await get_tree().create_timer(1.0).timeout
-	_say("b_weather", {"time": _world.time_of_day, "cloud": _world.weather.here.cloud, "fog": _world.weather.here.fog, "own": _world.weather.choices.size()})
+	_say("b_weather", {"time": _world.time_of_day, "cloud": _world.weather.here.cloud, "fog": _world.weather.here.fog, "own": _world.weather.choices.size(), "vehicles": _vehicles()})
 	await _hear("cut")
 	var usual := [Net.follow_for, Net.wait_for_rejoin]
 	Net.follow_for = 3.0
@@ -307,6 +376,7 @@ func _run_ben(port: int) -> void:
 	_say("b_followed")
 	await _hear("ada_gone")
 	_say("b_still_there", _world.workbenches.serialize())
+	_say("b_vehicles", _vehicles())
 	await _hear("m_left")
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Maker left and Ben isn't the host")
 	_check(_has_ball(4), "Ben hosts without the ball")

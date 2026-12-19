@@ -12,7 +12,7 @@ void vertex() {
 
 void fragment() {
 	ALBEDO = pow(COLOR.rgb, vec3(2.2)) * 0.68;
-	ROUGHNESS = 0.55;
-	SPECULAR = 0.4;
+	ROUGHNESS = 0.8;
+	SPECULAR = 0.15;
 	FOG = world_haze_at(world_pos);
 }

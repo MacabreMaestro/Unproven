@@ -24,6 +24,7 @@
 [ext_resource type="Script" path="res://scenes/world/reach.gd" id="18_reach"]
 [ext_resource type="Script" path="res://scenes/world/workbenches.gd" id="19_benches"]
 [ext_resource type="Script" path="res://scenes/vehicle_editor/vehicle_editor.gd" id="20_vehicles"]
+[ext_resource type="Script" path="res://scenes/world/vehicles.gd" id="21_vehicles"]
 
 [node name="World" type="Node3D"]
 script = ExtResource("1_world")
@@ -123,17 +124,28 @@ script = ExtResource("19_benches")
 physics_world = NodePath("../UnpPhysicsWorld")
 reach = NodePath("../Reach")
 
-[node name="ColliderView" type="Node" parent="." node_paths=PackedStringArray("view", "workbenches", "player", "forests", "lighting", "decorations")]
+[node name="Vehicles" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "reach", "player", "forests", "hud", "shared")]
+script = ExtResource("21_vehicles")
+physics_world = NodePath("../UnpPhysicsWorld")
+reach = NodePath("../Reach")
+player = NodePath("../Player")
+forests = NodePath("../Forests")
+hud = NodePath("../HUD/Hud")
+shared = NodePath("../Shared")
+
+[node name="ColliderView" type="Node" parent="." node_paths=PackedStringArray("vehicles", "view", "workbenches", "player", "forests", "lighting", "decorations")]
 script = ExtResource("13_colliders")
 workbenches = NodePath("../Workbenches")
+vehicles = NodePath("../Vehicles")
 view = NodePath("../View")
 player = NodePath("../Player")
 forests = NodePath("../Forests")
 lighting = NodePath("../LightingRig")
 decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes"), NodePath("../InlandWaters")]
 
-[node name="Shared" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player", "weather", "tracks", "view", "hud")]
+[node name="Shared" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player", "weather", "tracks", "view", "hud", "vehicles")]
 script = ExtResource("14_shared")
+vehicles = NodePath("../Vehicles")
 physics_world = NodePath("../UnpPhysicsWorld")
 player = NodePath("../Player")
 weather = NodePath("../Weather")

@@ -76,6 +76,7 @@ const GROUPS := {
 		&"editor_move_tool": ["Move tool", "key:V"],
 		&"editor_mirror": ["Mirror on / off", "key:B"],
 		&"editor_inventory": ["Parts inventory", "key:Tab"],
+		&"editor_spawn": ["Spawn vehicle", "key:Enter"],
 		&"editor_slot_1": ["Hotbar slot 1", "key:1"],
 		&"editor_slot_2": ["Hotbar slot 2", "key:2"],
 		&"editor_slot_3": ["Hotbar slot 3", "key:3"],
@@ -111,12 +112,14 @@ const GROUPS := {
 		&"brush_smaller": ["Smaller brush", "key:BracketLeft"],
 		&"brush_larger": ["Larger brush", "key:BracketRight"],
 	}},
-	"vehicles": {"title": "Vehicles", "note": "Vehicles will arrive in a future update.", "actions": {}},
+	"vehicles": {"title": "Vehicles", "note": "Doors, ramps and rotors are used like anything else within reach.", "actions": {
+		&"remove_vehicle": ["Remove the vehicle you look at (press twice)", "key:Delete"],
+	}},
 }
 
 ## Groups that are in use at the same time. "general" and "editing" apply everywhere.
 const _EVERYWHERE: Array[String] = ["general", "editing"]
-const _TOGETHER: Array[Array] = [["movement", "camera", "interaction"]]
+const _TOGETHER: Array[Array] = [["movement", "camera", "interaction", "vehicles"]]
 
 const _MODIFIERS: Array[String] = ["ctrl", "shift", "alt", "meta"]
 const _MODIFIER_KEYS: Array[int] = [KEY_CTRL, KEY_SHIFT, KEY_ALT, KEY_META]

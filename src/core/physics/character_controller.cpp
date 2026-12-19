@@ -209,6 +209,11 @@ void CharacterController::change_chart(const Chart &from, const Chart &to) {
 
 JPH::Vec3 CharacterController::get_velocity() const { return m_character->GetLinearVelocity(); }
 
+float CharacterController::get_ground_turn() const {
+	const JPH::BodyID ground = m_character->GetGroundBodyID();
+	return is_on_ground() && m_world.is_dynamic(ground) ? m_world.system().GetBodyInterface().GetAngularVelocity(ground).Dot(up_at(m_character->GetPosition())) : 0.0f;
+}
+
 bool CharacterController::is_on_ground() const {
 	return m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
 }

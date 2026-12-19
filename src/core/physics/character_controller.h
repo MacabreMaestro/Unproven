@@ -57,6 +57,8 @@ public:
 	// After PhysicsWorld::set_chart(): the same place seen from the new chart.
 	void change_chart(const Chart &from, const Chart &to);
 	bool is_on_ground() const;
+	// Radians per second that what they stand on turns around the way up; 0 in the air.
+	float get_ground_turn() const;
 	bool is_swimming() const { return m_swimming; }
 	// Slipping down a slope too steep to hold on to.
 	bool is_sliding() const { return m_sliding; }

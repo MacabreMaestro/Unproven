@@ -1,6 +1,9 @@
+#include <Jolt/Jolt.h> // must be first
+
 #include <doctest/doctest.h>
 
 #include "core/building/build.h"
+#include "core/physics/physics_world.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -291,4 +294,44 @@ TEST_CASE("building: only what can be seen from outside is painted from outside"
 	CHECK(box.outer_faces().size() == 6 * 25);
 	box.remove({ 2, 2, 0 });
 	CHECK(box.outer_faces().size() > 6 * 25);
+}
+
+TEST_CASE("building: the shapes of a large ship have no holes") {
+	Build build;
+	for (int x = 0; x < 20; ++x) {
+		for (int z = -50; z < 50; ++z) {
+			REQUIRE(build.place({ x * 4, 0, z * 4 }, make("plate_4x4")));
+		}
+	}
+	for (int z = -200; z < 200; ++z) { // sides with windows
+		for (int y = 1; y < 12; ++y) {
+			if ((z + 200) % 10 < 6 || y < 5 || y > 8) {
+				REQUIRE(build.place({ 0, y, z }, make("block")));
+				REQUIRE(build.place({ 79, y, z }, make("block")));
+			}
+		}
+	}
+	std::vector<unp::physics::HullPart> parts;
+	int holes = 0;
+	const std::vector<Solid> solids = build.body_solids(build.bodies(), 0);
+	for (const Solid &solid : solids) {
+		parts.push_back({ true, JPH::Vec3(solid.middle.x, solid.middle.y, solid.middle.z), JPH::Vec3(solid.half.x, solid.half.y, solid.half.z), {} });
+	}
+	unp::physics::PhysicsWorld world;
+	world.create_hull(unp::physics::make_hull(parts), JPH::RVec3::sZero(), JPH::Quat::sIdentity(), 1000.0f, 0.5f);
+	int missing = 0;
+	for (int x = 0; x < 80; ++x) {
+		for (int z = -200; z < 200; ++z) {
+			const Point at{ (float(x) + 0.5f) * kCell, 0.1f, (float(z) + 0.5f) * kCell };
+			holes += std::none_of(solids.begin(), solids.end(), [&](const Solid &solid) {
+				const Point d = at - solid.middle;
+				return std::fabs(d.x) < solid.half.x && std::fabs(d.y) < solid.half.y && std::fabs(d.z) < solid.half.z;
+			});
+			if (x > 0 && x < 79) {
+				missing += !world.cast_ray(JPH::RVec3(at.x, 1.5f, at.z), JPH::Vec3(0, -1, 0), 2.0f).hit;
+			}
+		}
+	}
+	CHECK(holes == 0);
+	CHECK(missing == 0);
 }

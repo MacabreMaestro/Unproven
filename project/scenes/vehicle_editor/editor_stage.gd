@@ -30,7 +30,7 @@ var _planes: Array[MeshInstance3D] = []
 var _arrows := Node3D.new()
 var _area := Node3D.new()          # the area one can build in, with the workbench: moves against the vehicle
 var _plain_material := ShaderMaterial.new()
-var _world_material := ShaderMaterial.new()
+var _world_material: Material = MaterialLibrary.get_material(&"vehicle")
 var _own_world := World3D.new()    # held on to, also while the world is shown
 var _in_world := false
 
@@ -41,7 +41,6 @@ func _init() -> void:
 	handle_input_locally = false
 	_environment.background_mode = Environment.BG_COLOR
 	_plain_material.shader = preload("res://assets/shaders/vehicle_block.gdshader")
-	_world_material.shader = preload("res://assets/shaders/vehicle.gdshader")
 	block_material = _plain_material
 	add_child(frame)
 	camera.fov = EditorCamera.FOV

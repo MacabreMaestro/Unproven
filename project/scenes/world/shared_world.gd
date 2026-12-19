@@ -8,10 +8,14 @@ extends Node3D
 ##   CLOCK    the host's time
 ##   WEATHER  the weather someone has set around them (Weather.own_patches)
 ##   STRIKE   lightning
+##   VEHICLE  a vehicle somebody made: its parts, place and what is open on it (Vehicles)
+##   VEHICLE_GONE, VEHICLE_USED   removed; opened, closed, started or stopped
+##   VEHICLE_HOLDERS   the host: whose word counts for where each vehicle is
+##   VEHICLE_MOVES     where the vehicles someone holds are, 15 times a second while they move
 ##
 ## The host checks and passes on what guests send (receive() returning true).
 
-enum Kind { WEATHER, CLOCK, STRIKE, PLAYER }
+enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES }
 
 const PLAYER_EVERY := 1.0 / 15.0
 const PLAYER_AT_LEAST := 1.0       # seconds: said again even if nothing changed
@@ -26,6 +30,7 @@ const STRIKES_APART := 2000.0      # players closer together than this share the
 @export var tracks: Tracks
 @export var view: WorldView
 @export var hud: Hud
+@export var vehicles: Vehicles
 
 ## The world scene.
 var world: Node
@@ -307,6 +312,15 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 				var said: Variant = bytes_to_var(data) if data.size() >= 4 else null
 				if said is Array:
 					_take_clock(said, false)
+		Kind.VEHICLE: return _receive_vehicle(from, data)
+		Kind.VEHICLE_GONE: return _receive_vehicle_gone(from, data)
+		Kind.VEHICLE_USED:
+			if data.size() == 7:
+				return vehicles.take_used(data.decode_s32(0), data.decode_u16(4), data.decode_s8(6))
+		Kind.VEHICLE_MOVES: return vehicles.take_moves(from, data)
+		Kind.VEHICLE_HOLDERS:
+			if from == Net.host_member and Net.role == Net.Role.GUEST and data.size() % 8 == 0:
+				vehicles.take_holders(data.to_int32_array())
 	return false
 
 
@@ -396,6 +410,81 @@ func _follow_others(delta: float) -> void:
 			last[2] = not last[2]
 			tracks.step_of_other(place, moved.angle(), last[2], moved.length() / maxf(delta, 0.001))
 	view.other_movers = pushing
+
+
+# ------------------------------------------------------------------ vehicles
+
+## Everyone in this world with a body.
+func players() -> Array[int]:
+	var out: Array[int] = []
+	if not Net.is_server(Net.member):
+		out.append(Net.member)
+	for who: int in _others:
+		if (_others[who] as OtherPlayer).is_known():
+			out.append(who)
+	return out
+
+
+## Metres from a player to a place in the scene, INF if they aren't there.
+func distance_to(who: int, at: Vector3) -> float:
+	var place := _place_of(who) if players().has(who) else Vector3.INF
+	return INF if place == Vector3.INF else place.distance_to(at)
+
+
+func _tell(kind: Kind, data: PackedByteArray) -> void:
+	if Net.is_online() and is_ready:
+		Net.send(kind, data)
+
+
+func tell_vehicle(said: Dictionary) -> void:
+	_tell(Kind.VEHICLE, var_to_bytes(said))
+
+
+func tell_vehicle_gone(id: int) -> void:
+	_tell(Kind.VEHICLE_GONE, PackedInt32Array([id]).to_byte_array())
+
+
+func tell_vehicle_used(id: int, body: int, state: int) -> void:
+	var data := PackedByteArray()
+	data.resize(7)
+	data.encode_s32(0, id)
+	data.encode_u16(4, body)
+	data.encode_s8(6, state)
+	_tell(Kind.VEHICLE_USED, data)
+
+
+func tell_vehicle_holders(said: PackedInt32Array) -> void:
+	_tell(Kind.VEHICLE_HOLDERS, said.to_byte_array())
+
+
+func tell_vehicle_moves(data: PackedByteArray) -> void:
+	Net.send_fast(Kind.VEHICLE_MOVES, data)
+
+
+func _receive_vehicle(from: int, data: PackedByteArray) -> bool:
+	var said: Variant = bytes_to_var(data) if data.size() >= 4 else null
+	if not said is Dictionary:
+		return false
+	if Net.role == Net.Role.HOST and str(said.get("owner", "")) != _keys.get(from, ""):
+		return false
+	if vehicles.take(said):
+		return true
+	if Net.role == Net.Role.HOST and said.get("id") is int and vehicles.get_vehicle(said.id) == null:
+		Net.send_to(from, Kind.VEHICLE_GONE, PackedInt32Array([said.id]).to_byte_array())   # no room for it
+	return false
+
+
+func _receive_vehicle_gone(from: int, data: PackedByteArray) -> bool:
+	if data.size() != 4:
+		return false
+	var vehicle := vehicles.get_vehicle(data.decode_s32(0))
+	if vehicle == null:
+		return false
+	var key: String = _keys.get(from, "")
+	if Net.role == Net.Role.HOST and vehicle.owner_key != key and not (share.get("admins", []) as Array).has(key):
+		return false
+	vehicles.remove(vehicle.id, false)
+	return true
 
 
 # ------------------------------------------------------------------ clock and weather

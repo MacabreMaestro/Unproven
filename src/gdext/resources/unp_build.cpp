@@ -1,5 +1,7 @@
 #include "gdext/resources/unp_build.h"
 
+#include "gdext/resources/unp_baked_vehicle.h"
+
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
@@ -23,6 +25,15 @@ int floor_div(int a, int b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }
 
 bool is_shape(int shape) { return shape >= 0 && shape < int(unp::building::shapes().size()); }
 bool is_turn(int turn) { return turn >= 0 && turn < unp::building::kTurns; }
+
+PackedByteArray to_packed(const std::vector<std::uint8_t> &bytes) {
+	PackedByteArray out;
+	out.resize(int64_t(bytes.size()));
+	std::copy(bytes.begin(), bytes.end(), out.ptrw());
+	return out;
+}
+
+} // namespace
 
 Array to_arrays(const unp::building::Mesh &mesh) {
 	Array out;
@@ -51,15 +62,6 @@ Array to_arrays(const unp::building::Mesh &mesh) {
 	out[Mesh::ARRAY_INDEX] = indices;
 	return out;
 }
-
-PackedByteArray to_packed(const std::vector<std::uint8_t> &bytes) {
-	PackedByteArray out;
-	out.resize(int64_t(bytes.size()));
-	std::copy(bytes.begin(), bytes.end(), out.ptrw());
-	return out;
-}
-
-} // namespace
 
 void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shapes"), &UnpBuild::get_shapes);
@@ -102,6 +104,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_chunk_mesh", "chunk"), &UnpBuild::get_chunk_mesh);
 	ClassDB::bind_method(D_METHOD("get_bodies"), &UnpBuild::get_bodies);
 	ClassDB::bind_method(D_METHOD("get_body_mesh", "body"), &UnpBuild::get_body_mesh);
+	ClassDB::bind_method(D_METHOD("bake", "density"), &UnpBuild::bake);
 	ClassDB::bind_method(D_METHOD("to_bytes"), &UnpBuild::to_bytes);
 	ClassDB::bind_method(D_METHOD("take_bytes", "bytes"), &UnpBuild::take_bytes);
 }
@@ -362,6 +365,13 @@ Array UnpBuild::get_body_mesh(int body) const {
 	const std::vector<unp::building::BodyPlan> plan = m_build.bodies();
 	ERR_FAIL_COND_V(body < 0 || body >= int(plan.size()), Array());
 	return to_arrays(m_build.body_mesh(plan, body));
+}
+
+Ref<UnpBakedVehicle> UnpBuild::bake(double density) const {
+	Ref<UnpBakedVehicle> out;
+	out.instantiate();
+	out->bake(m_build, density);
+	return out;
 }
 
 PackedByteArray UnpBuild::to_bytes() const { return to_packed(m_build.to_bytes()); }

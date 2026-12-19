@@ -51,6 +51,15 @@ constexpr int kTreeBlock = 32; // metres
 // Appends the trees of one block, places from its corner plus (offset_x, offset_z).
 void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t block_z, float offset_x, float offset_z, std::vector<TreeItem> &out);
 
+// A rectangle where trees and bushes were taken away. `yaw` turns it like a thing seen from above.
+struct Clearing {
+	double x = 0.0, z = 0.0;           // its middle
+	double half_x = 0.0, half_z = 0.0; // metres
+	double yaw = 0.0;
+	bool holds(double px, double pz) const;
+	double radius() const;
+};
+
 struct ForestCell {
 	static constexpr int kSide = 256; // metres
 	ScatterKey key;
@@ -59,6 +68,8 @@ struct ForestCell {
 	int trees = 0; // how many of them aren't bushes
 	float lowest = 0.0f;
 	float highest = 0.0f; // tops of trees
+	// Takes away what stands in it. False if nothing did.
+	bool clear(const Clearing &area);
 };
 ForestCell build_forest(const WorldSurface &surface, const ScatterKey &key);
 

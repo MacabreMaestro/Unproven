@@ -31,6 +31,7 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_wetness", "x", "z"), &UnpWorldSurface::get_wetness);
 	ClassDB::bind_method(D_METHOD("make_water", "x", "z", "side", "step", "narrowest"), &UnpWorldSurface::make_water);
 	ClassDB::bind_method(D_METHOD("get_volcanoes"), &UnpWorldSurface::get_volcanoes);
+	ClassDB::bind_method(D_METHOD("set_clearings", "areas"), &UnpWorldSurface::set_clearings);
 	ClassDB::bind_method(D_METHOD("get_trees", "x", "z", "radius"), &UnpWorldSurface::get_trees);
 	ClassDB::bind_method(D_METHOD("get_forest_cover", "x", "z"), &UnpWorldSurface::get_forest_cover);
 	ClassDB::bind_method(D_METHOD("make_depths", "x", "z", "step", "resolution"), &UnpWorldSurface::make_depths);
@@ -207,6 +208,13 @@ Dictionary UnpWorldSurface::make_water(double x, double z, double side, double s
 	return out;
 }
 
+void UnpWorldSurface::set_clearings(const PackedFloat64Array &areas) {
+	m_clearings.clear();
+	for (int64_t i = 0; i + 4 < areas.size(); i += 5) {
+		m_clearings.push_back({ areas[i], areas[i + 1], areas[i + 2], areas[i + 3], areas[i + 4] });
+	}
+}
+
 PackedFloat64Array UnpWorldSurface::get_trees(double x, double z, double radius) const {
 	PackedFloat64Array out;
 	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
@@ -229,7 +237,8 @@ PackedFloat64Array UnpWorldSurface::get_trees(double x, double z, double radius)
 				const double tx = bx * kBlock + tree.x;
 				const double tz = bz * kBlock + tree.z;
 				const double r = unp::worldgen::trunk_radius(tree);
-				if (r > 0.0 && (tx - x) * (tx - x) + (tz - z) * (tz - z) < radius * radius) {
+				if (r > 0.0 && (tx - x) * (tx - x) + (tz - z) * (tz - z) < radius * radius &&
+						std::none_of(m_clearings.begin(), m_clearings.end(), [&](const unp::worldgen::Clearing &area) { return area.holds(tx, tz); })) {
 					for (const double v : { tx, double(tree.y), tz, r, double(tree.height) }) {
 						out.push_back(v);
 					}

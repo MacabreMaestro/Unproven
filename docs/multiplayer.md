@@ -21,7 +21,7 @@ Everyone is connected to the host only. Steam carries it, encrypted, through Val
 
 **Each machine moves its own player.** So there is no delay on your own controls. The others are shown 0.14 s late, which is what makes them move smoothly. Players don't bump into each other.
 
-**The host does little more than the others.** Every machine works out the whole world for itself and draws only what is around its own player. Vehicles will need the same: simulated on the machine of whoever drives or is nearest, the others following.
+**The host does little more than the others.** Every machine works out the whole world for itself and draws only what is around its own player. Vehicles are the same: every machine makes them from the same parts and simulates them. The word of the nearest player counts for where one is (its *holder*, whom the host names once a second); the others are drawn toward that, 15 times a second while it moves and every 2 s at rest.
 
 **Joining:** a map that was never drawn on is made anew from its seed, and a checksum shows whether it came out the same. Only drawn maps are sent, in parts.
 
@@ -89,7 +89,8 @@ A shared world has an id of its own (names may be the same), a number of the pre
 ## Not there (yet)
 * Chat, a choice of looks.
 * Bans that outlast a session.
-* Players bumping into each other; vehicles in the world.
+* Players bumping into each other. Another player on a moving vehicle is shown 0.14 s behind it.
+* Pushing a vehicle that another player holds: their computer decides.
 
 ## Tests
 * `res://scenes/tests/net_self_test.tscn` starts three copies of the game on this computer that join (one with a wrong password), walk, are cut off, hand over, lose their host, bring back an earlier turn, remove each other and close the server, checking after every step that only one has the ball (part of `tools/run_tests.ps1`). It uses `LocalTransport`, as one Steam account can't join itself.

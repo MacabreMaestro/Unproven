@@ -249,6 +249,10 @@ static func _create(material_name: StringName) -> Material:
 			m.albedo_color = Workbenches.COLOR
 			m.roughness = 0.75
 			return m
+		&"vehicle":   # its colours are in the corners of its mesh
+			var m := ShaderMaterial.new()
+			m.shader = preload("res://assets/shaders/vehicle.gdshader")
+			return m
 		&"player":
 			var m := StandardMaterial3D.new()
 			m.albedo_color = Color(0.78, 0.42, 0.2)

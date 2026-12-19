@@ -231,6 +231,8 @@ func _process(delta: float) -> void:
 	if _is_controlled() and Input.is_action_just_pressed(&"camera_view"):
 		set_third_person(not third_person)
 	_zoom.update(camera, _is_controlled() and InputActions.held(&"zoom"), delta)
+	# What they stand on turns them with it.
+	yaw = wrapf(yaw + physics_world.get_character_ground_turn(_handle) * delta, -PI, PI)
 	_show_body()
 	var crouched := is_crouched()
 	_eye = move_toward(_eye, CROUCHED_EYE if crouched else EYE_HEIGHT, delta * 4.0)

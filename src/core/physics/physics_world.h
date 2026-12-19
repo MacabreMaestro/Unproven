@@ -3,6 +3,7 @@
 
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
 #include "core/physics/frame.h"
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace unp::physics {
@@ -22,6 +24,15 @@ struct BodyMaterial {
 	float friction = 0.6f;
 	float restitution = 0.05f;
 };
+
+// One convex piece of something bigger, in metres.
+struct HullPart {
+	bool box = true;
+	JPH::Vec3 middle = JPH::Vec3::sZero(), half = JPH::Vec3::sZero(); // a box
+	std::vector<JPH::Vec3> points;                                    // or corners
+};
+// All of them as one shape, null if nothing is left of them. Can be made on any thread.
+JPH::RefConst<JPH::Shape> make_hull(const std::vector<HullPart> &parts);
 
 struct RayHit {
 	bool hit = false;
@@ -60,6 +71,17 @@ public:
 			JPH::QuatArg rotation = JPH::Quat::sIdentity());
 	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
 			JPH::QuatArg rotation, const BodyMaterial &material);
+	// Something big made of many parts, like a vehicle. Walked on, driven into the ground it rises out
+	// of it wherever it is too deep, not only at its middle.
+	JPH::BodyID create_hull(const JPH::RefConst<JPH::Shape> &shape, JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, float friction);
+	// Holds `moving` to `base` so that it can only turn around `axis` through `point`, driven to an
+	// angle (set_hinge(), radians, at most kHingeMost either way). Goes with either of the bodies. -1 if it can't be made.
+	int create_hinge(const JPH::BodyID &base, const JPH::BodyID &moving, JPH::RVec3Arg point, JPH::Vec3Arg axis);
+	void set_hinge(int hinge, float angle);
+	float hinge_angle(int hinge) const;
+	static constexpr float kHingeMost = 1.92f;
+	// Whether no body is in a box.
+	bool is_free(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec3Arg half_extents) const;
 	// The world's ground and, optionally, a sea around height 0 that things float and swim in.
 	// Collision with the ground only exists around moving things (see GroundCollision).
 	void set_ground(std::shared_ptr<const GroundSource> ground, bool sea);
@@ -148,9 +170,11 @@ private:
 	static constexpr float kAhead = 0.3f;       // seconds
 	static constexpr double kGroundMargin = 2.5; // metres of solid ground around a body
 	static constexpr float kFeltWind = 7.0f; // m/s
+	static constexpr float kSinksIn = 0.35f; // metres: what a big body is in the ground by itself, on rough ground
 	// Around each step: the planet's pull, solid ground under every moving body, buoyancy, and nothing below ground.
 	void prepare_bodies(float dt);
 	void raise_buried();
+	float depth_of(const JPH::BodyID &id, JPH::RVec3Arg at) const; // how far something is in the ground
 	bool watched(JPH::RVec3Arg at, double reach) const;
 	void rest_far_bodies();
 	void wake_near_bodies();
@@ -178,6 +202,13 @@ private:
 		JPH::Vec3 angular;
 	};
 	std::vector<Resting> m_resting;
+	struct Hinge {
+		JPH::BodyID base, moving;
+		JPH::Ref<JPH::HingeConstraint> joint; // null: gone
+	};
+	std::vector<Hinge> m_hinges;
+	// Points all around a hull, from its centre of mass: where its depth in the ground is taken.
+	std::unordered_map<JPH::uint32, std::vector<JPH::Vec3>> m_hulls;
 };
 
 } // namespace unp::physics

@@ -98,7 +98,7 @@ func show_settings() -> void:
 		"%s: Look  ·  %s: Orbit  ·  %s: Pan  ·  %s: Show all" % [key.call(&"editor_look"), key.call(&"editor_orbit"), key.call(&"editor_pan"), key.call(&"editor_centre")],
 		"%s%s%s%s, %s / %s: Fly (%s: slowly)" % [key.call(&"editor_forward"), key.call(&"editor_left"),
 			key.call(&"editor_back"), key.call(&"editor_right"), key.call(&"editor_up"), key.call(&"editor_down"), key.call(&"editor_slow")],
-		"%s / %s: Undo / redo  ·  Esc: Exit" % [key.call(&"undo"), key.call(&"redo")],
+		"%s: Spawn  ·  %s / %s: Undo / redo  ·  Esc: Exit" % [key.call(&"editor_spawn"), key.call(&"undo"), key.call(&"redo")],
 	])
 
 
@@ -151,6 +151,7 @@ func _build_top() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 10)
 	bar.add_child(row)
+	_add_button(row, "Spawn", _editor.spawn).tooltip_text = "Puts the vehicle into the world"
 	_title.theme_type_variation = &"Heading"
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

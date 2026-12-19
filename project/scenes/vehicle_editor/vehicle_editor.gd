@@ -7,7 +7,7 @@ extends CanvasLayer
 ##
 ## This is the tools and the files. The parts are in UnpBuild (C++, VehicleDesign.build), what is
 ## drawn in EditorStage, the camera in EditorCamera, buttons and panels in VehicleEditorUi.
-## Nothing here uses the physics.
+## Nothing here uses the physics; spawn() hands the parts to Vehicles.
 
 signal closed
 
@@ -30,6 +30,8 @@ var part := &"block"
 var _player: Player
 var _hud: Control
 var _area_frame: Callable          # () -> Transform3D: the area of this workbench in the scene
+var _vehicles: Vehicles            # of the world around the workbench, or null
+var _spawning := false
 var _dialog: Control               # a question or the list of vehicles over the editor
 
 var _tool_before := Tool.BUILD
@@ -70,7 +72,7 @@ func is_open() -> bool:
 	return visible
 
 
-func open(player: Player, hud: Control, area_frame := Callable()) -> void:
+func open(player: Player, hud: Control, area_frame := Callable(), vehicles: Vehicles = null) -> void:
 	if visible:
 		return
 	if ui == null:
@@ -84,6 +86,7 @@ func open(player: Player, hud: Control, area_frame := Callable()) -> void:
 	_player = player
 	_hud = hud
 	_area_frame = area_frame
+	_vehicles = vehicles
 	_player.active = false
 	_hud.visible = false
 	visible = true
@@ -129,7 +132,7 @@ func _update_mouse() -> void:
 
 
 func _is_busy() -> bool:
-	return is_instance_valid(_dialog) and not _dialog.is_queued_for_deletion()
+	return _spawning or is_instance_valid(_dialog) and not _dialog.is_queued_for_deletion()
 
 
 func is_centred() -> bool:
@@ -334,6 +337,39 @@ func toggle_mirror() -> void:
 	refresh_tools()
 
 
+# ------------------------------------------------------------------ into the world
+
+## Makes the vehicle in the world where it stands at the workbench, and leaves the editor.
+func spawn() -> void:
+	if _is_busy() or _vehicles == null or not _area_frame.is_valid():
+		return
+	_spawning = true
+	_stop_moving()
+	ui.close_panels()
+	var over := CanvasLayer.new()   # not in the editor, which closes before the screen goes
+	over.layer = layer + 1
+	get_parent().add_child(over)
+	var screen := LoadingScreen.new()
+	screen.plan("vehicle", [[&"vehicle", "Building the vehicle", 0.3]])
+	over.add_child(screen)
+	await screen.fade(1.0)
+	screen.begin(&"vehicle")
+	var area := _area_frame
+	var cell := Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID
+	var problem: String = await _vehicles.spawn(design.name, design.build.to_bytes(),
+		func() -> Transform3D: return area.call() * Transform3D(Basis(), cell),
+		func() -> Vector3: return area.call() * Vector3(0.0, 0.5, VehicleDesign.FRONT * 0.5))
+	screen.end(&"vehicle")
+	_spawning = false
+	if problem.is_empty():
+		await screen.complete()
+		close()
+	else:
+		ui.say(problem)
+	await screen.fade(0.0)
+	over.queue_free()
+
+
 # ------------------------------------------------------------------ new, save, load
 
 func ask_new() -> void:
@@ -476,6 +512,8 @@ func _take(event: InputEvent) -> void:
 		design.redo()
 	elif InputActions.triggered(event, &"quick_save"):
 		save()
+	elif InputActions.triggered(event, &"editor_spawn"):
+		spawn()
 
 
 func _take_camera(event: InputEvent) -> bool:

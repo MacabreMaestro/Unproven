@@ -1,0 +1,115 @@
+#include "gdext/resources/unp_baked_vehicle.h"
+
+#include "core/physics/physics_world.h"
+#include "gdext/resources/unp_build.h"
+
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
+
+#include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/core/class_db.hpp>
+
+namespace unp::gdext {
+
+namespace {
+JPH::Vec3 to_vec3(const unp::building::Point &p) { return JPH::Vec3(p.x, p.y, p.z); }
+Vector3 from_point(const unp::building::Point &p) { return Vector3(p.x, p.y, p.z); }
+} // namespace
+
+void UnpBakedVehicle::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_body_count"), &UnpBakedVehicle::get_body_count);
+	ClassDB::bind_method(D_METHOD("get_body", "body"), &UnpBakedVehicle::get_body);
+	ClassDB::bind_method(D_METHOD("get_mesh", "body"), &UnpBakedVehicle::get_mesh);
+	ClassDB::bind_method(D_METHOD("get_collider_mesh", "body"), &UnpBakedVehicle::get_collider_mesh);
+	ClassDB::bind_method(D_METHOD("get_bounds"), &UnpBakedVehicle::get_bounds);
+}
+
+void UnpBakedVehicle::bake(const unp::building::Build &build, double density) {
+	const std::vector<unp::building::BodyPlan> plan = build.bodies();
+	m_bodies.assign(plan.size(), {});
+	std::vector<int> carrier(plan.size()); // the solid body each one's weight is on
+	for (std::size_t i = 0; i < plan.size(); ++i) {
+		Body &body = m_bodies[i];
+		body.plan = plan[i];
+		body.mesh = build.body_mesh(plan, int(i));
+		// Parents come first (Build::bodies()).
+		const int parent = plan[i].parent;
+		const bool solid = plan[i].main || (plan[i].kind == unp::building::Joint::kPivot && carrier[std::size_t(parent)] == parent);
+		carrier[i] = solid ? int(i) : carrier[std::size_t(parent)];
+		if (solid) {
+			std::vector<unp::physics::HullPart> parts;
+			for (const unp::building::Solid &from : build.body_solids(plan, int(i))) {
+				unp::physics::HullPart part;
+				part.box = from.box;
+				part.middle = to_vec3(from.middle);
+				part.half = to_vec3(from.half);
+				for (const unp::building::Point &p : from.points) {
+					part.points.push_back(to_vec3(p));
+				}
+				parts.push_back(std::move(part));
+			}
+			body.shape = unp::physics::make_hull(parts);
+			body.solids = int(parts.size());
+			if (body.shape == nullptr && i > 0) {
+				carrier[i] = carrier[std::size_t(parent)];
+			}
+		}
+		m_bodies[std::size_t(carrier[i])].mass += float(density) * plan[i].volume;
+	}
+	unp::building::Cell low, high;
+	build.bounds(low, high);
+	const float cell = unp::building::kCell;
+	m_bounds = AABB(Vector3(float(low.x), float(low.y), float(low.z)) * cell,
+			Vector3(float(high.x - low.x + 1), float(high.y - low.y + 1), float(high.z - low.z + 1)) * cell);
+}
+
+Dictionary UnpBakedVehicle::get_body(int index) const {
+	Dictionary out;
+	ERR_FAIL_INDEX_V(index, int(m_bodies.size()), out);
+	const Body &body = m_bodies[std::size_t(index)];
+	out["kind"] = body.plan.main ? StringName("main") : body.plan.kind == unp::building::Joint::kPivot ? StringName("pivot") : StringName("rotor");
+	out["parent"] = body.plan.parent;
+	out["hinge"] = from_point(body.plan.hinge);
+	out["axis"] = from_point(body.plan.axis);
+	out["mass"] = body.mass;
+	out["solids"] = body.shape != nullptr ? body.solids : 0;
+	out["parts"] = body.plan.parts;
+	return out;
+}
+
+Array UnpBakedVehicle::get_mesh(int body) const {
+	ERR_FAIL_INDEX_V(body, int(m_bodies.size()), Array());
+	return to_arrays(m_bodies[std::size_t(body)].mesh);
+}
+
+Array UnpBakedVehicle::get_collider_mesh(int body) const {
+	Array out;
+	ERR_FAIL_INDEX_V(body, int(m_bodies.size()), out);
+	const JPH::Shape *shape = m_bodies[std::size_t(body)].shape.GetPtr();
+	if (shape == nullptr) {
+		return out;
+	}
+	PackedVector3Array points;
+	JPH::AllHitCollisionCollector<JPH::TransformedShapeCollector> leaves;
+	const JPH::AABox everywhere = JPH::AABox::sBiggest();
+	shape->CollectTransformedShapes(everywhere, shape->GetCenterOfMass(), JPH::Quat::sIdentity(), JPH::Vec3::sReplicate(1.0f), JPH::SubShapeIDCreator(), leaves, {});
+	constexpr int kMost = 64;
+	JPH::Float3 corners[kMost * 3];
+	for (const JPH::TransformedShape &leaf : leaves.mHits) {
+		JPH::TransformedShape::GetTrianglesContext context;
+		leaf.GetTrianglesStart(context, everywhere, JPH::RVec3::sZero());
+		for (int count = leaf.GetTrianglesNext(context, kMost, corners); count > 0; count = leaf.GetTrianglesNext(context, kMost, corners)) {
+			for (int i = 0; i < count; ++i) { // the other way round: Godot's front faces are clockwise
+				for (const int c : { 0, 2, 1 }) {
+					const JPH::Float3 &p = corners[i * 3 + c];
+					points.push_back(Vector3(p.x, p.y, p.z));
+				}
+			}
+		}
+	}
+	out.resize(Mesh::ARRAY_MAX);
+	out[Mesh::ARRAY_VERTEX] = points;
+	return out;
+}
+
+} // namespace unp::gdext

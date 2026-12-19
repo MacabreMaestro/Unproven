@@ -491,7 +491,24 @@ std::vector<BodyPlan> Build::bodies() const {
 		body.volume += part.form().volume * kCell * kCell * kCell;
 		body.parts += 1;
 	}
-	return out;
+	// Parents before what hangs on them.
+	std::vector<int> depth(out.size(), 0), order(out.size()), place(out.size());
+	for (std::size_t i = 0; i < out.size(); ++i) {
+		order[i] = int(i);
+		for (int at = int(i); at != 0; at = out[std::size_t(at)].parent) {
+			++depth[i];
+		}
+	}
+	std::stable_sort(order.begin(), order.end(), [&depth](int a, int b) { return depth[std::size_t(a)] < depth[std::size_t(b)]; });
+	for (std::size_t i = 0; i < order.size(); ++i) {
+		place[std::size_t(order[i])] = int(i);
+	}
+	std::vector<BodyPlan> sorted;
+	for (const int from : order) {
+		sorted.push_back(out[std::size_t(from)]);
+		sorted.back().parent = place[std::size_t(sorted.back().parent)];
+	}
+	return sorted;
 }
 
 // The body a half of a part belongs to, told apart by the joint it hangs on. The turning half of a

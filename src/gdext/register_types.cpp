@@ -5,6 +5,7 @@
 #include "gdext/nodes/unp_forest_view.h"
 #include "gdext/nodes/unp_physics_world.h"
 #include "gdext/nodes/unp_terrain_view.h"
+#include "gdext/resources/unp_baked_vehicle.h"
 #include "gdext/resources/unp_build.h"
 #include "gdext/resources/unp_weather.h"
 #include "gdext/resources/unp_world_map.h"
@@ -44,6 +45,7 @@ void initialize_unproven(ModuleInitializationLevel level) {
 	GDREGISTER_CLASS(unp::gdext::UnpWorldSurface);
 	GDREGISTER_CLASS(unp::gdext::UnpTerrainView);
 	GDREGISTER_CLASS(unp::gdext::UnpForestView);
+	GDREGISTER_CLASS(unp::gdext::UnpBakedVehicle);
 	GDREGISTER_CLASS(unp::gdext::UnpBuild);
 
 	// --- Engine singletons ---

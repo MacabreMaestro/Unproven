@@ -37,6 +37,7 @@ void write(const TreeItem &tree, double x, double z, float *out) {
 
 void UnpForestView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_surface", "surface"), &UnpForestView::set_surface);
+	ClassDB::bind_method(D_METHOD("refresh_clearings"), &UnpForestView::refresh_clearings);
 	ClassDB::bind_method(D_METHOD("set_model", "model", "mesh"), &UnpForestView::set_model);
 	ClassDB::bind_method(D_METHOD("set_far_mesh", "mesh"), &UnpForestView::set_far_mesh);
 	ClassDB::bind_method(D_METHOD("update_view", "camera", "origin_x", "origin_z", "above_ground", "reach", "near_reach", "bushes", "budget_ms"), &UnpForestView::update_view);
@@ -96,6 +97,7 @@ void UnpForestView::set_surface(const Ref<UnpWorldSurface> &surface) {
 	ERR_FAIL_COND_MSG(surface.is_null() || !surface->is_created(), "set_surface: the surface isn't created.");
 	ERR_FAIL_COND_MSG(!is_inside_tree(), "set_surface: add the node to the scene first.");
 	clear();
+	m_surface = surface;
 	m_streamer = std::make_unique<unp::worldgen::ForestStreamer>(surface->surface(), 2);
 	RenderingServer *rs = RenderingServer::get_singleton();
 	for (int i = 0; i < kTreeModels; ++i) {
@@ -114,6 +116,28 @@ void UnpForestView::set_model(int model, const Ref<Mesh> &mesh) {
 	m_near[model]->set_transform_format(MultiMesh::TRANSFORM_3D);
 	m_near[model]->set_use_custom_data(true);
 	m_near[model]->set_mesh(mesh);
+}
+
+void UnpForestView::refresh_clearings() {
+	if (m_surface.is_null()) {
+		return;
+	}
+	std::vector<ForestCell> changed;
+	for (auto &entry : m_cells) {
+		bool less = false;
+		for (const unp::worldgen::Clearing &area : m_surface->clearings()) {
+			less = entry.second.data.clear(area) || less;
+		}
+		if (less) {
+			changed.push_back(entry.second.data);
+		}
+	}
+	for (ForestCell &data : changed) {
+		const ScatterKey key = data.key;
+		upload(std::move(data));
+		m_cells[key].since = {}; // it stands already
+		m_stale = true;
+	}
 }
 
 void UnpForestView::upload(ForestCell &&data) {
@@ -243,6 +267,9 @@ void UnpForestView::update_view(const Vector3 &camera, int64_t origin_x, int64_t
 	ForestCell data;
 	const auto in_time = [&] { return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count() < budget_ms; };
 	while (m_streamer->take(data)) {
+		for (const unp::worldgen::Clearing &area : m_surface->clearings()) {
+			data.clear(area);
+		}
 		upload(std::move(data));
 		if (!in_time()) {
 			break;

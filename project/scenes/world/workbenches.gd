@@ -80,7 +80,7 @@ func _make_solid() -> void:
 		var away := physics_world.get_distance_to_paths(at, AHEAD) - SIZE
 		if bench.body < 0 and away < SOLID_FROM:
 			bench.body = physics_world.add_static_box(at, Vector3.ONE * SIZE * 0.5)
-			reach.add(bench.body, "Open the vehicle workbench", func() -> void: opened.emit(i))
+			reach.add(bench.body, func() -> void: opened.emit(i), "Open the vehicle workbench")
 		elif bench.body >= 0 and away > SOLID_UNTIL:
 			_let_go(bench)
 

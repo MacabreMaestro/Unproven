@@ -440,3 +440,145 @@ TEST_CASE("character: falls at a person's terminal speed, keeps its momentum, st
 	}
 	CHECK(runner.get_velocity().GetX() > 6.0f);
 }
+
+namespace {
+unp::physics::HullPart plank(JPH::Vec3Arg low, JPH::Vec3Arg high) {
+	return { true, (low + high) * 0.5f, (high - low) * 0.5f, {} };
+}
+// A box 3 x 2.4 x 6 m to walk in, with an opening 1 m wide at one end.
+std::vector<unp::physics::HullPart> cabin() {
+	using JPH::Vec3;
+	return { plank(Vec3(0, 0, 0), Vec3(3, 0.2f, 6)), plank(Vec3(0, 2.2f, 0), Vec3(3, 2.4f, 6)), plank(Vec3(0, 0.2f, 0), Vec3(0.2f, 2.2f, 6)),
+		plank(Vec3(2.8f, 0.2f, 0), Vec3(3, 2.2f, 6)), plank(Vec3(0.2f, 0.2f, 0), Vec3(2.8f, 2.2f, 0.2f)),
+		plank(Vec3(0.2f, 0.2f, 5.8f), Vec3(1, 2.2f, 6)), plank(Vec3(2, 0.2f, 5.8f), Vec3(2.8f, 2.2f, 6)) };
+}
+} // namespace
+
+TEST_CASE("hull: one walks about in it while it drives and turns, and steps off with its speed") {
+	using namespace unp::physics;
+	PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(400, 1, 400));
+	const JPH::BodyID car = world.create_hull(make_hull(cabin()), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 4000.0f, 0.0f);
+	REQUIRE(world.is_valid(car));
+	CharacterController walker(world, JPH::RVec3(1.5, 0.25, 3.0));
+	JPH::BodyInterface &bodies = world.system().GetBodyInterface();
+	const auto in_car = [&]() { return JPH::Vec3(world.get_world_transform(car).InversedRotationTranslation() * walker.get_feet_position()); };
+	for (int i = 0; i < 60; ++i) {
+		walker.update(1.0f / 60.0f);
+		world.step(1.0f / 60.0f);
+	}
+	const JPH::Vec3 before = in_car();
+	float jolt = 0.0f; // the hardest jerk
+	JPH::Vec3 speed = walker.get_velocity();
+	for (int i = 0; i < 300; ++i) { // speeds up to 12 m/s, turning
+		const float t = std::min(1.0f, float(i) / 120.0f);
+		bodies.SetLinearAndAngularVelocity(car, JPH::Quat(world.get_rotation(car)) * JPH::Vec3(0, 0, 12.0f * t), JPH::Vec3(0, 0.3f * t, 0));
+		walker.update(1.0f / 60.0f);
+		world.step(1.0f / 60.0f);
+		jolt = std::max(jolt, (walker.get_velocity() - speed).Length());
+		speed = walker.get_velocity();
+	}
+	CHECK((in_car() - before).Length() < 0.25f); // stands where they stood
+	CHECK(jolt < 0.6f);
+	CHECK(walker.get_velocity().Length() == doctest::Approx(12.0f).epsilon(0.1));
+	// Walking in it goes by the car, not by the ground below.
+	const JPH::Vec3 from = in_car();
+	for (int i = 0; i < 60; ++i) {
+		bodies.SetLinearAndAngularVelocity(car, JPH::Quat(world.get_rotation(car)) * JPH::Vec3(0, 0, 12), JPH::Vec3::sZero());
+		CharacterInput input;
+		input.horizontal = JPH::Quat(world.get_rotation(car)) * JPH::Vec3(0, 0, -1.5f);
+		walker.set_input(input);
+		walker.update(1.0f / 60.0f);
+		world.step(1.0f / 60.0f);
+	}
+	CHECK(in_car().GetZ() - from.GetZ() == doctest::Approx(-1.5f).epsilon(0.1));
+	// Out of the back door in a jump: in the air they keep nearly all its speed.
+	walker.set_feet_position(world.get_world_transform(car) * JPH::Vec3(1.5f, 0.3f, 5.0f));
+	for (int i = 0; i < 10; ++i) {
+		walker.set_input({});
+		walker.update(1.0f / 60.0f);
+		world.step(1.0f / 60.0f);
+	}
+	CharacterInput jump;
+	jump.jump = true;
+	walker.set_input(jump);
+	walker.update(1.0f / 60.0f);
+	CHECK(JPH::Vec3(walker.get_velocity().GetX(), 0, walker.get_velocity().GetZ()).Length() > 11.0f);
+}
+
+TEST_CASE("hull: a door on a hinge opens, holds and closes; taking the car away takes the hinge") {
+	using namespace unp::physics;
+	PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50));
+	const JPH::BodyID car = world.create_hull(make_hull(cabin()), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 4000.0f, 0.6f);
+	const JPH::BodyID door = world.create_hull(make_hull({ plank(JPH::Vec3(1.04f, 0.24f, 5.8f), JPH::Vec3(1.96f, 2.16f, 5.96f)) }), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 60.0f, 0.6f);
+	const int hinge = world.create_hinge(car, door, JPH::RVec3(1.1, 0.02, 5.9), JPH::Vec3(0, 1, 0));
+	REQUIRE(hinge >= 0);
+	const auto run = [&](int steps) {
+		for (int i = 0; i < steps; ++i) {
+			world.step(1.0f / 60.0f);
+		}
+	};
+	run(120);
+	CHECK(std::fabs(world.hinge_angle(hinge)) < 0.03f);
+	world.set_hinge(hinge, -1.5f);
+	run(150);
+	CHECK(world.hinge_angle(hinge) == doctest::Approx(-1.5f).epsilon(0.05));
+	run(120);
+	CHECK(world.get_active_body_count() == 0); // an open door lets everything sleep
+	world.set_hinge(hinge, 0.0f);
+	run(150);
+	CHECK(std::fabs(world.hinge_angle(hinge)) < 0.05f);
+	CHECK(world.is_free(JPH::RVec3(1.5, 1.2, 3), JPH::Quat::sIdentity(), JPH::Vec3(0.5f, 0.5f, 0.5f)));
+	CHECK_FALSE(world.is_free(JPH::RVec3(1.5, 1.2, 5.9), JPH::Quat::sIdentity(), JPH::Vec3(0.2f, 0.2f, 0.2f)));
+	world.remove_body(car);
+	run(10);
+	CHECK(world.hinge_angle(hinge) == 0.0f);
+	CHECK(world.is_valid(door));
+}
+
+TEST_CASE("hull: made in a hillside, it rises to the surface and stays there") {
+	using namespace unp::physics;
+	PhysicsWorld world;
+	const auto ground = make_ground(world);
+	for (const double deep : { 0.5, 3.0, 12.0 }) {
+		const JPH::BodyID car = world.create_hull(make_hull(cabin()), JPH::RVec3(20, 2.0 - deep, 20), JPH::Quat::sIdentity(), 4000.0f, 0.6f);
+		float fastest = 0.0f;
+		for (int i = 0; i < 360; ++i) {
+			world.step(1.0f / 60.0f);
+			fastest = std::max(fastest, i > 60 ? world.system().GetBodyInterface().GetLinearVelocity(car).Length() : 0.0f);
+		}
+		const JPH::RVec3 floor = world.get_world_transform(car) * JPH::Vec3(1.5f, 0.0f, 3.0f);
+		CHECK(double(floor.GetY()) == doctest::Approx(ground->height(double(floor.GetX()), double(floor.GetZ()))).epsilon(0.15));
+		CHECK(world.get_rotation(car).RotateAxisY().GetY() > 0.9f);
+		CHECK(world.system().GetBodyInterface().GetLinearVelocity(car).Length() < 0.2f);
+		CHECK(fastest < 20.0f);
+		world.remove_body(car);
+	}
+}
+
+TEST_CASE("hull: one stands on the deck of a long ship") {
+	using namespace unp::physics;
+	for (const float side : { 4.0f, 16.0f }) {
+		for (const float length : { 10.0f, 40.0f, 80.0f }) {
+			PhysicsWorld world;
+			world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(400, 1, 400));
+			std::vector<HullPart> parts;
+			for (int deck = 0; deck < 4; ++deck) {
+				const float y = 2.4f * float(deck);
+				parts.push_back(plank(JPH::Vec3(0.02f, y + 0.02f, 0.02f), JPH::Vec3(side, y + 0.18f, length)));
+			}
+			const JPH::BodyID ship = world.create_hull(make_hull(parts), JPH::RVec3(0, 0.5, 0), JPH::Quat::sIdentity(), 200000.0f, 0.6f);
+			CharacterController walker(world, JPH::RVec3(side * 0.5, 0.9, length * 0.75));
+			for (int i = 0; i < 120; ++i) {
+				walker.update(1.0f / 60.0f);
+				world.step(1.0f / 60.0f);
+			}
+			CAPTURE(side);
+			CAPTURE(length);
+			const JPH::Vec3 at(world.get_world_transform(ship).InversedRotationTranslation() * walker.get_feet_position());
+			CHECK(at.GetY() == doctest::Approx(0.18f).epsilon(0.15));
+			CHECK(walker.is_on_ground());
+		}
+	}
+}

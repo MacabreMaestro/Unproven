@@ -31,6 +31,8 @@ public:
 	void _notification(int what);
 
 	void set_surface(const Ref<UnpWorldSurface> &surface);
+	// The surface has more clearings. (If it has fewer, set_surface() brings the trees back.)
+	void refresh_clearings();
 	// The model of a kind and variant (kind * 2 + variant).
 	void set_model(int model, const Ref<Mesh> &mesh);
 	// A flat square 1 x 1 around its middle, with the material that shows the pictures.
@@ -67,6 +69,7 @@ private:
 	void gather(double x, double z, double reach);
 
 	std::unique_ptr<unp::worldgen::ForestStreamer> m_streamer;
+	Ref<UnpWorldSurface> m_surface;
 	std::unordered_map<unp::worldgen::ScatterKey, Cell, unp::worldgen::ScatterKeyHash> m_cells;
 	Ref<Mesh> m_far_mesh;
 	Ref<MultiMesh> m_near[unp::worldgen::kTreeModels];

@@ -13,6 +13,9 @@
 namespace unp::gdext {
 using namespace godot;
 
+class UnpBakedVehicle;
+Array to_arrays(const unp::building::Mesh &mesh); // for ArrayMesh, [] if it is empty
+
 // Something built from parts on a grid (core/building/build.h), for the vehicle editor and for what
 // it spawns. Cells are whole numbers, positions metres. Parts are known by the cell of their low corner.
 // Colours are 0xRRGGBB. The kinds of part are numbers: see get_shapes().
@@ -75,6 +78,10 @@ public:
 	// The bodies it is made of: {joint: Vector3i, parent, kind: &"main", &"pivot" or &"rotor", hinge, axis, volume, parts}.
 	TypedArray<Dictionary> get_bodies() const;
 	Array get_body_mesh(int body) const;
+
+	// Makes it ready for the world (density in kg/m^3). Takes a while if it is large; on any thread, as
+	// long as nothing changes the build meanwhile.
+	Ref<UnpBakedVehicle> bake(double density) const;
 
 	PackedByteArray to_bytes() const;
 	bool take_bytes(const PackedByteArray &bytes);

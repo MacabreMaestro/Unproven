@@ -3,6 +3,9 @@ extends Node
 ## What the character can use with their hands: things within an unseen sphere around their chest, a
 ## little wider than a human's reach. Look at one and press "use". Anything solid can be made usable
 ## with add(); the HUD names what is in reach.
+##
+## `does` is either the name of what "use" does, or a Callable that says it for a point on the body
+## ("" = nothing there); `action` then is called with that point too.
 
 const RADIUS := 1.6      # metres around the chest
 const CHEST := 0.8       # share of the height of the eyes
@@ -11,12 +14,18 @@ const CHEST := 0.8       # share of the height of the eyes
 @export var player: Player
 @export var hud: Hud
 
-var _usable := {}        # body id -> [what "use" does, Callable]
+var _usable := {}        # body id -> [does, use]
 var _aimed := -1         # body id, -1 = nothing
+var _aimed_at := Vector3.ZERO
 
 
-func add(body: int, does: String, use: Callable) -> void:
-	_usable[body] = [does, use]
+func add(body: int, action: Callable, does: Variant) -> void:
+	_usable[body] = [does, action]
+
+
+func _does(body: int) -> String:
+	var does: Variant = _usable[body][0] if _usable.has(body) else ""
+	return does.call(_aimed_at) if does is Callable else does
 
 
 func forget(body: int) -> void:
@@ -33,18 +42,23 @@ func find(eye: Vector3, direction: Vector3) -> int:
 	var hit := physics_world.raycast(eye, eye + direction.normalized() * RADIUS * 2.0)
 	if not hit.hit or not _usable.has(hit.body_id) or chest.distance_to(hit.position) > RADIUS:
 		return -1
-	return hit.body_id
+	_aimed_at = hit.position
+	return hit.body_id if not _does(hit.body_id).is_empty() else -1
 
 
 func use(body: int) -> void:
 	if _usable.has(body):
-		(_usable[body][1] as Callable).call()
+		var action: Callable = _usable[body][1]
+		if _usable[body][0] is Callable:
+			action.call(_aimed_at)
+		else:
+			action.call()
 
 
 func _physics_process(_delta: float) -> void:
 	var free := player.active and Game.state == Game.State.IN_GAME
 	_aimed = find(player.eye_position(), player.look_direction()) if free else -1
-	hud.show_usable(_usable[_aimed][0] if _aimed >= 0 else "")
+	hud.show_usable(_does(_aimed) if _aimed >= 0 else "")
 
 
 func _unhandled_input(event: InputEvent) -> void:

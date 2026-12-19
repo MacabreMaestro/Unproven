@@ -27,6 +27,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var player: Player = $Player
 @onready var reach: Reach = $Reach
 @onready var workbenches: Workbenches = $Workbenches
+@onready var vehicles: Vehicles = $Vehicles
 @onready var vehicle_editor: VehicleEditor = $VehicleEditor
 @onready var weather: Weather = $Weather
 @onready var weather_effects: WeatherEffects = $WeatherEffects
@@ -122,7 +123,7 @@ func _ready() -> void:
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
 	weather.storm_passed.connect(func() -> void: autosave("After a storm"))
-	workbenches.opened.connect(func(i: int) -> void: vehicle_editor.open(player, hud, workbenches.area_of.bind(i)))
+	workbenches.opened.connect(func(i: int) -> void: vehicle_editor.open(player, hud, workbenches.area_of.bind(i), vehicles))
 	if not shared.is_ready:
 		Net.enter()   # now the state of the world comes
 	if not made.host.is_empty():
@@ -169,7 +170,7 @@ func spawn_km() -> Vector2:
 
 ## False while the surroundings are still being built; Game keeps the screen covered until then.
 func is_loaded() -> bool:
-	return _failed or (_built and shared.is_ready and view.is_loaded() and forests.is_loaded() and inland_waters.is_loaded())
+	return _failed or (_built and shared.is_ready and vehicles.is_loaded() and view.is_loaded() and forests.is_loaded() and inland_waters.is_loaded())
 
 
 ## Tells the loading screen how far the surroundings are.
@@ -222,6 +223,7 @@ func _place_origin(near: Vector2) -> void:
 func _on_origin_shifted(move: Transform3D) -> void:
 	_sky_frame = move.basis * _sky_frame
 	icebergs.shift(move)
+	vehicles.shift(move)
 	player.shift(move)
 	weather_effects.shift(move)
 	photo_mode.shift(move)   # after the player, which it may follow
@@ -439,6 +441,8 @@ func collect_state() -> Dictionary:
 		},
 		"weather": weather.serialize(),
 		"workbenches": workbenches.serialize(),
+		"vehicles": vehicles.serialize(),
+		"cleared": forests.serialize(),
 		"players": shared.all_places(),
 	}
 
@@ -506,6 +510,8 @@ func restore(state: Dictionary) -> void:
 	if state.get("weather") is Dictionary:
 		weather.deserialize(state.weather, Net.role != Net.Role.GUEST)
 	workbenches.deserialize(state.get("workbenches"))
+	forests.deserialize(state.get("cleared"))
+	vehicles.deserialize(state.get("vehicles"))
 	if state.get("players") is Dictionary:
 		shared.places = state.players
 
@@ -516,6 +522,8 @@ func go_back_to(state: Dictionary) -> void:
 	follow_clock(int(state.get("day", day)), clampf(float(state.get("time_of_day", time_of_day)), 0.0, 1.0),
 		state.get("time_held") == true, float(state.get("clock", clock)), true)
 	workbenches.deserialize(state.get("workbenches"))
+	forests.deserialize(state.get("cleared"))
+	vehicles.deserialize(state.get("vehicles"))
 	if state.get("players") is Dictionary:
 		shared.places = state.players
 
@@ -679,6 +687,62 @@ func _check_workbench(failures: PackedStringArray) -> void:
 	player.spawn(start)
 
 
+## A vehicle made at the workbench: it stands, one walks in, its door opens, it is saved and removed.
+func _check_vehicles(failures: PackedStringArray) -> void:
+	var start := player.feet_position()
+	var build := UnpBuild.new()
+	build.begin()
+	TestVan.build_in(build)
+	build.end(1)
+	var area := workbenches.area_of(0)
+	var problem: String = await vehicles.spawn("Van", build.to_bytes(), func() -> Transform3D: return area * Transform3D(Basis(), Vector3(-1.0, 0.2, -4.0)),
+		func() -> Vector3: return area * Vector3(0.0, 0.5, 0.5))
+	if not problem.is_empty() or vehicles.count() != 1:
+		failures.append("the van wasn't made: %s" % problem)
+		return
+	await _physics_frames(150)
+	var van: Vehicle = vehicles.all()[0]
+	var low := INF
+	for corner in 8:
+		low = minf(low, physics_world.get_height_above_ground(van.frame() * van.bounds().get_endpoint(corner)))
+	if low < -1.0 or low > 0.3 or physics_world.get_body_motion(van.bodies[0])[0].length() > 0.05:
+		failures.append("the van isn't at rest on the ground (%.2f m, %s)" % [low, physics_world.get_body_motion(van.bodies[0])[0]])
+	if van.bodies.size() != 3 or van.bodies.count(-1) != 1:
+		failures.append("the van has the bodies %s" % van.bodies)
+	var door := 1 if van.is_pivot(1) else 2
+	player.spawn(van.frame() * Vector3(1.0, 0.25, 2.5))
+	await _physics_frames(30)
+	var inside := van.frame().affine_inverse() * player.feet_position()
+	if not player.is_on_ground() or inside.distance_to(Vector3(1.0, 0.2, 2.5)) > 0.4:
+		failures.append("standing in the van: they are at %s of it" % inside)
+	var seen := reach.find(player.eye_position(), van.frame().basis.z)
+	if seen != van.bodies[door]:
+		failures.append("the door can't be used from inside")
+	else:
+		reach.use(seen)
+	await _physics_frames(260)   # it may first try the blocked way
+	if absf(van.angle_of(door)) < 1.2:
+		failures.append("the door only opened by %.2f radians" % van.angle_of(door))
+	var place := van.get_place()
+	var used := van.used
+	var again: Variant = JSON.parse_string(JSON.stringify(vehicles.serialize()))
+	vehicles.deserialize(again)
+	while not vehicles.is_loaded():
+		await get_tree().process_frame
+	if vehicles.count() != 1 or not (vehicles.all()[0] as Vehicle).is_made():
+		failures.append("the saved van didn't come back")
+	else:
+		var back: Vehicle = vehicles.all()[0]
+		var there := back.get_place()
+		if Vector3(there[0] - place[0], there[1] - place[1], there[2] - place[2]).length() > 0.05 or back.used != used:
+			failures.append("the saved van came back at %s with %s" % [there, back.used])
+		vehicles.remove(back.id)
+	await _physics_frames(2)
+	if vehicles.count() != 0:
+		failures.append("the van wasn't removed")
+	player.spawn(start)
+
+
 func _run_smoke_test() -> void:
 	var failures: PackedStringArray = []
 	SaveSystem.root = "user://test_saves_%d" % OS.get_process_id()   # never touch real saves
@@ -697,6 +761,8 @@ func _run_smoke_test() -> void:
 
 	# 2. The workbench stands in front of them, can only be used from close by, and opens the editor.
 	_check_workbench(failures)
+
+	await _check_vehicles(failures)
 
 	# 3. A storm.
 	weather.choose(STORMY, true)
@@ -761,6 +827,7 @@ func _run_smoke_test() -> void:
 		SaveSystem.delete_slot(entry.slot)
 	DirAccess.remove_absolute(SaveSystem.root)
 	VehicleLibrary.forget_current()
+	Storage.delete_folder(VehicleLibrary.root, true)
 
 	# 5. Nothing stays under the ground. (No wind from here on: it would move the box.)
 	weather.start_calm()

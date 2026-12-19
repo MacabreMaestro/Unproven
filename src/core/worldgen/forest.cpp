@@ -265,6 +265,26 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 	}
 }
 
+bool Clearing::holds(double px, double pz) const {
+	const double dx = px - x, dz = pz - z;
+	const double c = std::cos(yaw), s = std::sin(yaw);
+	return std::fabs(dx * c - dz * s) <= half_x && std::fabs(dx * s + dz * c) <= half_z;
+}
+
+double Clearing::radius() const { return std::hypot(half_x, half_z); }
+
+bool ForestCell::clear(const Clearing &area) {
+	const double x0 = double(key.x) * kSide, z0 = double(key.z) * kSide;
+	if (area.x + area.radius() < x0 || area.x - area.radius() > x0 + kSide || area.z + area.radius() < z0 || area.z - area.radius() > z0 + kSide) {
+		return false;
+	}
+	const auto stands_in = [&](const TreeItem &tree) { return area.holds(x0 + double(tree.x), z0 + double(tree.z)); };
+	const std::size_t before = items.size();
+	trees -= int(std::count_if(items.begin(), items.begin() + trees, stands_in));
+	items.erase(std::remove_if(items.begin(), items.end(), stands_in), items.end());
+	return items.size() != before;
+}
+
 ForestCell build_forest(const WorldSurface &surface, const ScatterKey &key) {
 	constexpr int kBlocks = ForestCell::kSide / kTreeBlock;
 	ForestCell cell;

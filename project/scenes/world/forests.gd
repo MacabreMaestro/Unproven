@@ -44,6 +44,7 @@ var _solid := {}                # Vector2i (decimetres) -> body id, or -1: somet
 var _boxes: MultiMeshInstance3D # the solid ones, shown in the collider view
 var _box_list := {}             # the same keys -> [world x, altitude, z, radius, height]
 var _tick := 0
+var _cleared := PackedFloat64Array()   # UnpWorldSurface.set_clearings(): saved with the world
 
 
 func _ready() -> void:
@@ -89,6 +90,45 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 	(quad.material as ShaderMaterial).set_shader_parameter(&"directions", _directions)
 	if is_inside_tree():
 		_forest.set_surface(surface)
+
+
+## Takes the trees and bushes out of a rectangle: x, z, half its sides, yaw (world metres).
+func clear_area(area: PackedFloat64Array) -> void:
+	if _cleared.size() >= Vehicles.MOST_CLEARINGS * 5:
+		return
+	for i in range(0, _cleared.size(), 5):   # a vehicle made again and again in one place
+		if _is_same(_cleared.slice(i, i + 5), area):
+			return
+	_cleared.append_array(area)
+	_surface.set_clearings(_cleared)
+	_forest.refresh_clearings()
+
+
+static func _is_same(a: PackedFloat64Array, b: PackedFloat64Array) -> bool:
+	for i in a.size():
+		if absf(a[i] - b[i]) > 0.05:
+			return false
+	return true
+
+
+func serialize() -> Array:
+	return Array(_cleared)
+
+
+func deserialize(saved: Variant) -> void:
+	var areas := PackedFloat64Array()
+	if saved is Array and saved.size() % 5 == 0 and saved.size() <= Vehicles.MOST_CLEARINGS * 5 \
+			and saved.all(func(v: Variant) -> bool: return (v is float or v is int) and is_finite(v)):
+		areas = PackedFloat64Array(saved)
+	if areas == _cleared:
+		return
+	var fewer := not _cleared.is_empty()
+	_cleared = areas
+	_surface.set_clearings(areas)
+	if fewer and _pictures:
+		_forest.set_surface(_surface)   # some trees may be back
+	else:
+		_forest.refresh_clearings()
 
 
 ## How many squares of woods around the camera are still missing.
@@ -212,18 +252,18 @@ func _physics_process(_delta: float) -> void:
 	_tick += 1
 	if _surface == null or _tick % CHECK_TICKS != 0:
 		return
-	var movers := physics_world.get_moving(player.feet_position(), 1e7, MOST_MOVERS)
 	var paths := physics_world.get_paths(AHEAD, MOST_MOVERS)
 	var wanted := {}
 	for path in range(0, paths.size(), 2):
 		var from := Vector3(paths[path].x, paths[path].y, paths[path].z)
 		var way := Vector3(paths[path + 1].x, paths[path + 1].y, paths[path + 1].z)
+		var radius := paths[path].w
 		var steps := ceili(way.length() / SOLID_UNTIL)
 		for step in steps + 1:   # along where it is about to be
 			var at := from + way * (float(step) / maxi(steps, 1))
-			if physics_world.get_height_above_ground(at) > 25.0:
+			if physics_world.get_height_above_ground(at) > 25.0 + radius:
 				continue
-			_look_at_trees(at, movers, wanted)
+			_look_at_trees(at, radius, wanted)
 	for key: Vector2i in _solid.keys():
 		if not wanted.has(key):
 			if _solid[key] >= 0:
@@ -234,31 +274,28 @@ func _physics_process(_delta: float) -> void:
 		_show_boxes()
 
 
-func _look_at_trees(at: Vector3, movers: PackedVector4Array, wanted: Dictionary) -> void:
+func _look_at_trees(at: Vector3, radius: float, wanted: Dictionary) -> void:
 	var place := physics_world.to_world(at)
-	var found := _surface.get_trees(place[0], place[2], SOLID_UNTIL)
+	var found := _surface.get_trees(place[0], place[2], SOLID_UNTIL + radius)
 	for i in range(0, found.size(), 5):
 		var key := Vector2i(roundi(found[i] * 10.0), roundi(found[i + 2] * 10.0))
 		if wanted.has(key):
 			continue
 		if not _solid.has(key):
-			if Vector2(found[i] - place[0], found[i + 2] - place[2]).length() > SOLID_FROM:
+			if Vector2(found[i] - place[0], found[i + 2] - place[2]).length() > SOLID_FROM + radius:
 				continue
-			_make_solid(key, found.slice(i, i + 5), movers)
+			_make_solid(key, found.slice(i, i + 5))
 		wanted[key] = true
 
 
 ## Not where something already is: a tree never throws out what stands in its place (a character
 ## put down inside it). It is looked at again once nothing is near any more.
-func _make_solid(key: Vector2i, tree: PackedFloat64Array, movers: PackedVector4Array) -> void:
+func _make_solid(key: Vector2i, tree: PackedFloat64Array) -> void:
 	var half := Vector3(tree[3], tree[4] * BOX_TOP * 0.5, tree[3])
 	var centre := physics_world.from_world(tree[0], tree[1] + half.y - 0.2, tree[2])
-	var level := physics_world.get_upright(centre).inverse()
 	_solid[key] = -1
-	for mover in movers:
-		var from := level * (Vector3(mover.x, mover.y, mover.z) - centre)
-		if Vector2(from.x, from.z).length() < mover.w + half.x * 1.5 and absf(from.y) < half.y + mover.w:
-			return
+	if not physics_world.is_box_free(Transform3D(physics_world.get_upright(centre), centre), half * Vector3(1.5, 1.0, 1.5)):
+		return
 	_solid[key] = physics_world.add_static_box(centre, half)
 	_box_list[key] = tree
 

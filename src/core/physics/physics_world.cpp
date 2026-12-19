@@ -8,11 +8,15 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -31,6 +35,12 @@ PhysicsWorld::PhysicsWorld(const WorldSettings &settings) :
 
 PhysicsWorld::~PhysicsWorld() {
 	m_ground.reset();
+	for (Hinge &hinge : m_hinges) {
+		if (hinge.joint) {
+			m_system->RemoveConstraint(hinge.joint);
+		}
+	}
+	m_hinges.clear();
 	JPH::BodyIDVector ids;
 	m_system->GetBodies(ids);
 	JPH::BodyInterface &bi = m_system->GetBodyInterface();
@@ -74,6 +84,129 @@ JPH::BodyID PhysicsWorld::create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Ar
 	bcs.mFriction = material.friction;
 	bcs.mRestitution = material.restitution;
 	return m_system->GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
+}
+
+JPH::RefConst<JPH::Shape> make_hull(const std::vector<HullPart> &parts) {
+	JPH::StaticCompoundShapeSettings all;
+	for (const HullPart &part : parts) {
+		if (part.box) {
+			const float rounding = std::min(0.02f, 0.4f * part.half.ReduceMin());
+			if (rounding > 0.0005f) {
+				all.AddShape(part.middle, JPH::Quat::sIdentity(), new JPH::BoxShape(part.half, rounding));
+			}
+			continue;
+		}
+		JPH::ConvexHullShapeSettings hull(part.points.data(), int(part.points.size()), 0.01f);
+		const JPH::ShapeSettings::ShapeResult shape = hull.Create();
+		if (!shape.HasError()) { // else a sliver
+			all.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), shape.Get());
+		}
+	}
+	if (all.mSubShapes.empty()) {
+		return nullptr;
+	}
+	const JPH::ShapeSettings::ShapeResult out = all.Create();
+	return out.HasError() ? nullptr : out.Get();
+}
+
+JPH::BodyID PhysicsWorld::create_hull(const JPH::RefConst<JPH::Shape> &shape, JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, float friction) {
+	if (shape == nullptr) {
+		return JPH::BodyID();
+	}
+	JPH::BodyCreationSettings bcs(shape, position, rotation, JPH::EMotionType::Dynamic, Layers::MOVING);
+	bcs.mFriction = friction;
+	bcs.mRestitution = 0.0f;
+	bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+	bcs.mMassPropertiesOverride.mMass = std::max(mass, 1.0f);
+	const JPH::BodyID id = m_system->GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
+	if (id.IsInvalid()) {
+		return id;
+	}
+	// What sticks out furthest on each of its six sides, in 5 x 5 places of each.
+	const JPH::AABox bounds = shape->GetLocalBounds();
+	std::vector<JPH::Vec3> &points = m_hulls[id.GetIndexAndSequenceNumber()];
+	std::array<std::pair<float, JPH::Vec3>, 150> furthest;
+	furthest.fill({ -1.0e9f, JPH::Vec3::sZero() });
+	std::vector<JPH::AABox> boxes;
+	if (shape->GetType() == JPH::EShapeType::Compound) {
+		for (const JPH::CompoundShape::SubShape &sub : static_cast<const JPH::CompoundShape *>(shape.GetPtr())->GetSubShapes()) {
+			boxes.push_back(sub.mShape->GetLocalBounds().Transformed(JPH::Mat44::sRotationTranslation(sub.GetRotation(), sub.GetPositionCOM())));
+		}
+	} else { // Jolt makes no compound of a single part
+		boxes.push_back(bounds);
+	}
+	for (const JPH::AABox &box : boxes) {
+		for (int corner = 0; corner < 8; ++corner) {
+			const JPH::Vec3 point(corner & 1 ? box.mMax.GetX() : box.mMin.GetX(), corner & 2 ? box.mMax.GetY() : box.mMin.GetY(), corner & 4 ? box.mMax.GetZ() : box.mMin.GetZ());
+			const JPH::Vec3 share = (point - bounds.mMin) / JPH::Vec3::sMax(bounds.GetSize(), JPH::Vec3::sReplicate(0.01f));
+			for (int axis = 0; axis < 3; ++axis) {
+				const int u = std::clamp(int(share[JPH::uint((axis + 1) % 3)] * 5.0f), 0, 4), v = std::clamp(int(share[JPH::uint((axis + 2) % 3)] * 5.0f), 0, 4);
+				for (int side = 0; side < 2; ++side) {
+					const float out = side ? point[JPH::uint(axis)] : -point[JPH::uint(axis)];
+					auto &best = furthest[std::size_t((axis * 2 + side) * 25 + u * 5 + v)];
+					if (out > best.first) {
+						best = { out, point };
+					}
+				}
+			}
+		}
+	}
+	for (const auto &[out, point] : furthest) {
+		if (out > -1.0e8f && std::find(points.begin(), points.end(), point) == points.end()) {
+			points.push_back(point);
+		}
+	}
+	return id;
+}
+
+int PhysicsWorld::create_hinge(const JPH::BodyID &base, const JPH::BodyID &moving, JPH::RVec3Arg point, JPH::Vec3Arg axis) {
+	if (!is_dynamic(base) || !is_dynamic(moving) || base == moving) {
+		return -1;
+	}
+	JPH::HingeConstraintSettings settings;
+	settings.mPoint1 = settings.mPoint2 = point;
+	settings.mHingeAxis1 = settings.mHingeAxis2 = axis.Normalized();
+	settings.mNormalAxis1 = settings.mNormalAxis2 = settings.mHingeAxis1.GetNormalizedPerpendicular();
+	settings.mLimitsMin = -kHingeMost;
+	settings.mLimitsMax = kHingeMost;
+	{
+		// Strong enough to lift what hangs on it, and something on top, not to throw it about.
+		JPH::BodyLockRead lock(m_system->GetBodyLockInterface(), moving);
+		const float reach = (JPH::Vec3(lock.GetBody().GetCenterOfMassPosition() - point)).Length() + 0.5f;
+		const float mass = 1.0f / lock.GetBody().GetMotionProperties()->GetInverseMass();
+		settings.mMotorSettings = JPH::MotorSettings(1.2f, 1.0f, 0.0f, 40.0f * mass * reach + 500.0f);
+	}
+	JPH::Ref<JPH::TwoBodyConstraint> made = m_system->GetBodyInterface().CreateConstraint(&settings, base, moving);
+	if (made == nullptr) {
+		return -1;
+	}
+	JPH::Ref<JPH::HingeConstraint> joint = static_cast<JPH::HingeConstraint *>(made.GetPtr());
+	joint->SetMotorState(JPH::EMotorState::Position);
+	m_system->AddConstraint(joint);
+	m_hinges.push_back({ base, moving, joint });
+	return int(m_hinges.size()) - 1;
+}
+
+void PhysicsWorld::set_hinge(int hinge, float angle) {
+	if (hinge >= 0 && hinge < int(m_hinges.size()) && m_hinges[std::size_t(hinge)].joint) {
+		const Hinge &of = m_hinges[std::size_t(hinge)];
+		of.joint->SetTargetAngle(std::clamp(angle, -kHingeMost, kHingeMost));
+		m_system->GetBodyInterface().ActivateBody(of.moving);
+		m_system->GetBodyInterface().ActivateBody(of.base);
+	}
+}
+
+float PhysicsWorld::hinge_angle(int hinge) const {
+	return hinge >= 0 && hinge < int(m_hinges.size()) && m_hinges[std::size_t(hinge)].joint ? m_hinges[std::size_t(hinge)].joint->GetCurrentAngle() : 0.0f;
+}
+
+bool PhysicsWorld::is_free(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec3Arg half_extents) const {
+	const JPH::BoxShape box(half_extents, 0.0f);
+	box.SetEmbedded();
+	JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> found;
+	const JPH::SpecifiedBroadPhaseLayerFilter moving(BroadPhaseLayers::MOVING);
+	m_system->GetNarrowPhaseQuery().CollideShape(&box, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sRotationTranslation(rotation, middle), {}, middle, found, moving);
+	return !found.HadHit();
 }
 
 void PhysicsWorld::set_ground(std::shared_ptr<const GroundSource> ground, bool sea) {
@@ -237,15 +370,51 @@ void PhysicsWorld::raise_buried() {
 			continue;
 		}
 		const JPH::RVec3 at = bodies.GetCenterOfMassPosition(id);
-		const Place place = m_chart.place(to_planet(at));
-		const float depth = float(double(m_ground->ground().height(place.x, place.z)) - place.altitude);
-		if (depth > 0.05f) {
-			const JPH::Vec3 up = up_at(at);
-			const JPH::Vec3 velocity = bodies.GetLinearVelocity(id);
-			// Set, not added: it must not shoot out.
-			bodies.SetLinearVelocity(id, velocity + up * (std::min(1.5f + 6.0f * depth, 60.0f) - velocity.Dot(up)));
+		const float depth = depth_of(id, at);
+		if (depth <= 0.05f) {
+			continue;
+		}
+		const JPH::Vec3 up = up_at(at);
+		// Set, not added: it must not shoot out.
+		const bool hull = m_hulls.count(id.GetIndexAndSequenceNumber()) > 0;
+		const float speed = hull ? std::min(0.6f + 4.0f * depth, 30.0f) : std::min(1.5f + 6.0f * depth, 60.0f);
+		const auto rise = [&bodies, up, speed](const JPH::BodyID &body, bool still) {
+			const JPH::Vec3 velocity = bodies.GetLinearVelocity(body);
+			bodies.SetLinearVelocity(body, velocity + up * (speed - velocity.Dot(up)));
+			if (still) { // the ground must not turn it over on the way
+				bodies.SetAngularVelocity(body, bodies.GetAngularVelocity(body) * 0.5f);
+			}
+		};
+		rise(id, hull);
+		if (hull) { // with all that hangs on it
+			for (const Hinge &hinge : m_hinges) {
+				if (hinge.joint && (hinge.base == id || hinge.moving == id)) {
+					rise(hinge.base == id ? hinge.moving : hinge.base, true);
+				}
+			}
 		}
 	}
+}
+
+// Metres under the surface: of the centre of mass, or for something big of the deepest place on it.
+float PhysicsWorld::depth_of(const JPH::BodyID &id, JPH::RVec3Arg at) const {
+	const GroundSource &ground = m_ground->ground();
+	const Place place = m_chart.place(to_planet(at));
+	const auto found = m_hulls.find(id.GetIndexAndSequenceNumber());
+	if (found == m_hulls.end()) {
+		return float(double(ground.height(place.x, place.z)) - place.altitude);
+	}
+	const double reach = double(m_system->GetBodyInterface().GetShape(id)->GetLocalBounds().GetExtent().Length());
+	if (place.altitude > double(ground.height(place.x, place.z)) + reach * 3.0 + 5.0) {
+		return 0.0f;
+	}
+	const JPH::Quat turn = m_system->GetBodyInterface().GetRotation(id);
+	double deepest = 0.0;
+	for (const JPH::Vec3 &point : found->second) {
+		const Place there = m_chart.place(to_planet(at + turn * point));
+		deepest = std::max(deepest, double(ground.height(there.x, there.z)) - there.altitude);
+	}
+	return float(deepest) - kSinksIn;
 }
 
 bool PhysicsWorld::is_valid(const JPH::BodyID &id) const {
@@ -331,18 +500,23 @@ void PhysicsWorld::apply_wind(const std::function<JPH::Vec3(const Place &)> &win
 				height -= m_ground->ground().height(place.x, place.z);
 			}
 		}
-		const float speed = wind.Length();
-		if (speed < kFeltWind) {
+		if (wind.Length() < kFeltWind) {
 			continue; // no block notices, and what lies still can stay asleep
+		}
+		// Wind speed grows with height (power-law boundary layer), calm right at the ground. What it
+		// has blown along already feels less of it.
+		wind = wind * std::pow(std::clamp(height, 0.25f, 60.0f) / 10.0f, 0.2f) - bi.GetLinearVelocity(id);
+		const float speed = wind.Length();
+		if (speed < 0.01f) {
+			continue;
 		}
 		const JPH::Vec3 wind_dir = wind / speed;
 		const float area = std::fabs(wind_dir.GetX()) * extent.GetY() * extent.GetZ() +
 				std::fabs(wind_dir.GetZ()) * extent.GetY() * extent.GetX() +
 				std::fabs(wind_dir.GetY()) * extent.GetX() * extent.GetZ();
-		// Wind speed grows with height (power-law boundary layer), calm right at the ground.
-		const float profile = std::pow(std::clamp(height, 0.25f, 60.0f) / 10.0f, 0.2f);
-		const float v = speed * profile;
-		const float force = 0.5f * air_density * drag_coefficient * area * v * v * drag_scale;
+		// Blocks are blown about more than they really would be; vehicles stand as firmly as real ones.
+		const float scale = m_hulls.count(id.GetIndexAndSequenceNumber()) ? std::min(drag_scale, 1.0f) : drag_scale;
+		const float force = 0.5f * air_density * drag_coefficient * area * speed * speed * scale;
 		bi.AddForce(id, wind_dir * force, JPH::EActivation::Activate);
 	}
 }
@@ -359,6 +533,13 @@ void PhysicsWorld::remove_body(const JPH::BodyID &id) {
 		return;
 	}
 	JPH::BodyInterface &bi = m_system->GetBodyInterface();
+	for (Hinge &hinge : m_hinges) {
+		if (hinge.joint && (hinge.base == id || hinge.moving == id)) {
+			m_system->RemoveConstraint(hinge.joint);
+			hinge.joint = nullptr;
+		}
+	}
+	m_hulls.erase(id.GetIndexAndSequenceNumber());
 	const bool held = is_dynamic(id); // what lies on it or leans against it must notice
 	JPH::AABox around = bi.GetTransformedShape(id).GetWorldSpaceBounds();
 	bi.RemoveBody(id);

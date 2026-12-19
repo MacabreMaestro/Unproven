@@ -21,8 +21,8 @@
 |---|---|---|
 | Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, biomes by climate, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo), `map_picture` (the map on screen, redrawn only where it changed) → `UnpWorldMap`; `worldgen/world_surface` (the ground of the whole world as one function) → `UnpWorldSurface`; `terrain_chunk`, `terrain_streamer`, `scatter` → `UnpTerrainView`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); `physics/ground_collision` (solid ground around moving things) | lakes / rivers, tunnels, tracks and footprints |
 | Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `UnpPhysicsWorld`; `scenes/world/player.gd` | crouch, a real body |
-| Vehicle editor | `scripts/vehicles/` (`VehicleDesign`: blocks on a 0.2 m grid, undo, picking, files; `VehicleLibrary`: saved vehicles and the one on the workbench), `scenes/vehicle_editor/`; opened at `workbenches.gd` | more parts, an inventory, vehicles as bodies in the world (`src/core/building/`) |
-| Basic physics | Jolt dynamic boxes with density/friction/restitution, wind drag (`apply_wind`), impulses | `building/` structure graph, joints between parts, stress/breakage |
+| Vehicles ([vehicles.md](vehicles.md)) | Parts, builds, undo, meshes and collision shapes in `src/core/building/` (`UnpBuild`, `UnpBakedVehicle`); files and catalog in `scripts/vehicles/`; `scenes/vehicle_editor/`; in the world `vehicles.gd`, `vehicle.gd` | more parts in `parts.cpp` and `part_catalog.gd`, engines, wheels, seats |
+| Basic physics | Jolt bodies: boxes with density/friction/restitution, hulls made of many parts, hinges; wind drag (`apply_wind`), impulses | stress and breakage |
 
 ## Scene flow
 `boot.tscn` → `main_menu.tscn` → Settings / About (fade) · Performance Benchmark (fade → `loading_screen` → benchmark) · New Game / Continue (`Game.start_new_game()` / `continue_game()` store a session → `loading_screen` → `world.tscn`, which reads it with `Game.take_session()`). In game, Esc → pause menu; its Settings opens the normal settings page as an **overlay** (`UiPage.overlay`), so nothing is reloaded.
@@ -56,7 +56,8 @@ The price of any flat map of a globe: scale changes across it (the game measures
 | `player.gd` | First-person controller over the C++ character; camera interpolated between physics ticks |
 | `workbenches.gd` | Where vehicles are built: green cubes, saved with the world; a new one gets one in front of the character |
 | `reach.gd` | What the character can use: solid things within 1.6 m of their chest that were registered with `Reach.add()` |
-| `scenes/vehicle_editor/vehicle_editor.gd` | `VehicleEditor`: covers the world (which isn't drawn meanwhile) with a small 3D scene of its own; purely local |
+| `scenes/vehicle_editor/vehicle_editor.gd` | `VehicleEditor`: tools and files; covers the world (which isn't drawn meanwhile). `EditorStage` draws, `EditorCamera` moves, `VehicleEditorUi` has the buttons. Purely local until `spawn()` |
+| `vehicles.gd`, `vehicle.gd` | The vehicles in this world: making, using, removing, saving, keeping them the same for everyone |
 | `weather.gd` | The world's weather around player and camera, what the player has set by hand (it forms around them only), wind and waves (C++ forces on all bodies), lightning strikes |
 | `world_map.gd` | The map (M): globe or flat (MapView), an arrow per player in their colour (`Net.color_of`), pins for workbenches, coordinates |
 | `game_settings.gd` | The panel with this world's settings (N): environment (weather, time of day), facts |
@@ -83,7 +84,7 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.47)
+## What exists today (v0.1.48)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

@@ -7,6 +7,7 @@
 #include "gdext/convert.h"
 #include "core/common/waves.h"
 #include "core/worldgen/net.h"
+#include "gdext/resources/unp_baked_vehicle.h"
 #include "gdext/resources/unp_weather.h"
 #include "gdext/resources/unp_world_surface.h"
 
@@ -38,6 +39,12 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_last_step_ms"), &UnpPhysicsWorld::get_last_step_ms);
 	ClassDB::bind_method(D_METHOD("spawn_block", "position", "half_extents", "rotation", "density", "friction", "restitution"),
 			&UnpPhysicsWorld::spawn_block);
+	ClassDB::bind_method(D_METHOD("spawn_vehicle", "vehicle", "frame"), &UnpPhysicsWorld::spawn_vehicle);
+	ClassDB::bind_method(D_METHOD("set_hinge", "hinge", "angle"), &UnpPhysicsWorld::set_hinge);
+	ClassDB::bind_method(D_METHOD("get_hinge_angle", "hinge"), &UnpPhysicsWorld::get_hinge_angle);
+	ClassDB::bind_method(D_METHOD("is_box_free", "frame", "half_extents"), &UnpPhysicsWorld::is_box_free);
+	ClassDB::bind_method(D_METHOD("set_vehicle_place", "bodies", "place", "velocity", "angular_velocity", "awake", "share"), &UnpPhysicsWorld::set_vehicle_place, DEFVAL(1.0));
+	ClassDB::bind_method(D_METHOD("get_character_ground_turn", "handle"), &UnpPhysicsWorld::get_character_ground_turn);
 	ClassDB::bind_method(D_METHOD("remove_body", "body_id"), &UnpPhysicsWorld::remove_body);
 	ClassDB::bind_method(D_METHOD("is_body_valid", "body_id"), &UnpPhysicsWorld::is_body_valid);
 	ClassDB::bind_method(D_METHOD("get_body_place", "body_id"), &UnpPhysicsWorld::get_body_place);
@@ -253,6 +260,54 @@ int64_t UnpPhysicsWorld::spawn_block(const Vector3 &position, const Vector3 &hal
 			(in.turn * to_jolt_quat(rotation)).Normalized(), material));
 }
 
+Dictionary UnpPhysicsWorld::spawn_vehicle(const Ref<UnpBakedVehicle> &vehicle, const Transform3D &frame) {
+	Dictionary out;
+	ERR_FAIL_COND_V(vehicle.is_null(), out);
+	ensure_world();
+	const unp::physics::Move in = UNP_IN(frame.origin);
+	const JPH::Quat turn = (in.turn * to_jolt_quat(frame.basis.get_rotation_quaternion())).Normalized();
+	PackedInt64Array bodies;
+	PackedInt32Array hinges;
+	for (const UnpBakedVehicle::Body &part : vehicle->bodies()) {
+		const JPH::BodyID id = m_world->create_hull(part.shape, in.position, turn, part.mass, 0.6f);
+		int hinge = -1;
+		if (!part.plan.main && !id.IsInvalid()) {
+			const unp::building::Point &at = part.plan.hinge, &axis = part.plan.axis;
+			hinge = m_world->create_hinge(to_body_id(bodies[part.plan.parent]), id, in.position + turn * JPH::Vec3(at.x, at.y, at.z), turn * JPH::Vec3(axis.x, axis.y, axis.z));
+		}
+		bodies.push_back(from_body_id(id));
+		hinges.push_back(hinge);
+	}
+	out["bodies"] = bodies;
+	out["hinges"] = hinges;
+	return out;
+}
+
+void UnpPhysicsWorld::set_hinge(int hinge, double angle) {
+	if (m_world) {
+		m_world->set_hinge(hinge, float(angle));
+	}
+}
+
+double UnpPhysicsWorld::get_hinge_angle(int hinge) const { return m_world ? double(m_world->hinge_angle(hinge)) : 0.0; }
+
+bool UnpPhysicsWorld::is_box_free(const Transform3D &frame, const Vector3 &half_extents) const {
+	if (!m_world) {
+		return true;
+	}
+	const unp::physics::Move in = UNP_IN(frame.origin);
+	const JPH::RVec3 at = in.position;
+	const JPH::Quat level = (in.turn * to_jolt_quat(frame.basis.get_rotation_quaternion())).Normalized();
+	const JPH::Vec3 half = to_jolt_vec3(half_extents);
+	for (const auto &c : m_characters) {
+		const JPH::Vec3 from = level.Conjugated() * JPH::Vec3(c->get_feet_position() - at);
+		if (std::fabs(from.GetX()) < half.GetX() + 0.4f && std::fabs(from.GetZ()) < half.GetZ() + 0.4f && from.GetY() < half.GetY() && from.GetY() > -half.GetY() - 1.8f) {
+			return false;
+		}
+	}
+	return m_world->is_free(at, level, half);
+}
+
 void UnpPhysicsWorld::remove_body(int64_t body_id) {
 	if (m_world && body_id >= 0) {
 		m_world->remove_body(to_body_id(body_id));
@@ -282,23 +337,55 @@ PackedFloat64Array UnpPhysicsWorld::get_body_place(int64_t body_id) const {
 	return out;
 }
 
-void UnpPhysicsWorld::set_body_place(int64_t body_id, const PackedFloat64Array &place, const Vector3 &velocity,
-		const Vector3 &angular_velocity, bool awake) {
-	ERR_FAIL_COND_MSG(place.size() != 7, "set_body_place: expected x, altitude, z and a rotation.");
-	if (!is_body_valid(body_id)) {
-		return;
-	}
+namespace {
+// Position and rotation in the simulation, and what turns directions there. False if it is no place.
+bool read_place(const unp::Chart &chart, double map_side, const PackedFloat64Array &place, JPH::RVec3 &at, JPH::Quat &turn, JPH::Quat &frame) {
+	ERR_FAIL_COND_V_MSG(place.size() != 7, false, "Expected x, altitude, z and a rotation.");
 	double x = place[0];
 	double z = place[2];
-	const bool turned = m_map_side > 0.0 && unp::worldgen::nearest_copy(x, z, m_world->chart().x, m_world->chart().z, m_map_side);
-	const JPH::RVec3 at = to_jolt(m_world->chart().position({ x, place[1], z }));
-	JPH::Quat frame = unp::physics::upright_at(at);
+	const bool turned = map_side > 0.0 && unp::worldgen::nearest_copy(x, z, chart.x, chart.z, map_side);
+	at = to_jolt(chart.position({ x, place[1], z }));
+	frame = unp::physics::upright_at(at);
 	if (turned) {
 		frame = frame * JPH::Quat(0, 1, 0, 0); // half way round
 	}
-	const JPH::Quat turn = JPH::Quat(float(place[3]), float(place[4]), float(place[5]), float(place[6]));
-	ERR_FAIL_COND_MSG(!(turn.LengthSq() > 0.25f), "set_body_place: not a rotation.");
-	m_world->set_body_state(to_body_id(body_id), at, frame * turn.Normalized(), frame * to_jolt_vec3(velocity), frame * to_jolt_vec3(angular_velocity), awake);
+	const JPH::Quat there = JPH::Quat(float(place[3]), float(place[4]), float(place[5]), float(place[6]));
+	ERR_FAIL_COND_V_MSG(!(there.LengthSq() > 0.25f), false, "Not a rotation.");
+	turn = (frame * there.Normalized()).Normalized();
+	return true;
+}
+} // namespace
+
+void UnpPhysicsWorld::set_body_place(int64_t body_id, const PackedFloat64Array &place, const Vector3 &velocity,
+		const Vector3 &angular_velocity, bool awake) {
+	JPH::RVec3 at;
+	JPH::Quat turn, frame;
+	if (is_body_valid(body_id) && read_place(m_world->chart(), m_map_side, place, at, turn, frame)) {
+		m_world->set_body_state(to_body_id(body_id), at, turn, frame * to_jolt_vec3(velocity), frame * to_jolt_vec3(angular_velocity), awake);
+	}
+}
+
+void UnpPhysicsWorld::set_vehicle_place(const PackedInt64Array &bodies, const PackedFloat64Array &place, const Vector3 &velocity,
+		const Vector3 &angular_velocity, bool awake, double share) {
+	JPH::RVec3 at;
+	JPH::Quat turn, frame;
+	if (bodies.is_empty() || !is_body_valid(bodies[0]) || !read_place(m_world->chart(), m_map_side, place, at, turn, frame)) {
+		return;
+	}
+	const JPH::RVec3 from = m_world->get_position(to_body_id(bodies[0]));
+	const JPH::Quat before = m_world->get_rotation(to_body_id(bodies[0]));
+	if (share < 1.0) {
+		at = from + (at - from) * share;
+		turn = before.SLERP(turn, float(share)).Normalized();
+	}
+	const JPH::Quat moved = (turn * before.Conjugated()).Normalized();
+	const JPH::Vec3 speed = frame * to_jolt_vec3(velocity), spin = frame * to_jolt_vec3(angular_velocity);
+	for (const int64_t body : bodies) {
+		if (is_body_valid(body)) {
+			const JPH::Vec3 arm = moved * JPH::Vec3(m_world->get_position(to_body_id(body)) - from);
+			m_world->set_body_state(to_body_id(body), at + arm, (moved * m_world->get_rotation(to_body_id(body))).Normalized(), speed + spin.Cross(arm), spin, awake);
+		}
+	}
 }
 
 PackedVector3Array UnpPhysicsWorld::get_body_motion(int64_t body_id) const {
@@ -656,6 +743,11 @@ Vector3 UnpPhysicsWorld::get_character_velocity(int64_t handle) const {
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_V_MSG(c, Vector3(), "get_character_velocity: invalid character handle.");
 	return to_godot(UNP_OUT(c->get_feet_position()).turn * c->get_velocity());
+}
+
+double UnpPhysicsWorld::get_character_ground_turn(int64_t handle) const {
+	const auto *c = character(handle);
+	return c ? double(c->get_ground_turn()) : 0.0;
 }
 
 bool UnpPhysicsWorld::is_character_on_ground(int64_t handle) const {

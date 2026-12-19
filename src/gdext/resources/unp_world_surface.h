@@ -36,6 +36,10 @@ public:
 	// ground, z, the trunk's radius, the tree's height (all metres). For physics; the same trees
 	// UnpForestView draws.
 	PackedFloat64Array get_trees(double x, double z, double radius) const;
+	// Where trees and bushes are gone: x, z, half the sides, yaw, five numbers for each rectangle.
+	// Not for get_forest_cover(), and not for a UnpForestView until it is told (refresh_clearings()).
+	void set_clearings(const PackedFloat64Array &areas);
+	const std::vector<unp::worldgen::Clearing> &clearings() const { return m_clearings; }
 	// Woods there, 0..1 (how much of the ground trees cover).
 	double get_forest_cover(double x, double z) const;
 
@@ -81,6 +85,7 @@ private:
 	// Blocks of trees asked for lately, newest last (get_trees).
 	mutable std::vector<std::pair<unp::worldgen::ScatterKey, std::vector<unp::worldgen::TreeItem>>> m_tree_blocks;
 	std::shared_ptr<const unp::worldgen::WorldSurface> m_surface;
+	std::vector<unp::worldgen::Clearing> m_clearings;
 };
 
 } // namespace unp::gdext
