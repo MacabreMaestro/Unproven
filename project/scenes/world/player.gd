@@ -36,8 +36,6 @@ var yaw := 0.0     # radians, around the way up where they are
 var pitch := 0.0   # radians, clamped to ±89°
 ## False while something else has the controls (photo mode): the character just stands there.
 var active := true
-## True while build mode is on: a zoom binding that also removes blocks doesn't zoom then.
-var building := false
 var third_person := false
 
 @onready var camera: Camera3D = $Camera
@@ -211,7 +209,7 @@ func _process(delta: float) -> void:
 		return
 	if active and Game.state == Game.State.IN_GAME and Input.is_action_just_pressed(&"camera_view"):
 		set_third_person(not third_person)
-	_zoom.update(camera, active and Game.state == Game.State.IN_GAME and _zoom_held(), delta)
+	_zoom.update(camera, active and Game.state == Game.State.IN_GAME and Input.is_action_pressed(&"zoom"), delta)
 	var crouched := is_crouched()
 	_eye = move_toward(_eye, CROUCHED_EYE if crouched else EYE_HEIGHT, delta * 4.0)
 	_body.scale.y = _eye / EYE_HEIGHT
@@ -251,18 +249,13 @@ func set_collider_view(on: bool) -> void:
 		_body.material_override = MaterialLibrary.get_material(&"player")
 
 
-## In build mode, the button that removes blocks doesn't zoom as well.
-func _zoom_held() -> bool:
-	return Input.is_action_pressed(&"zoom") and not (building and Input.is_action_pressed(&"build_remove"))
-
-
 func _place_camera(feet: Vector3) -> void:
 	global_transform = Transform3D(physics_world.get_upright(feet), feet)
 	camera.rotation = Vector3(pitch, yaw, 0.0)
 	if not third_person:
 		camera.position = Vector3(0.0, _eye + sin(_bob_time) * 0.035, 0.0)
 		return
-	# Behind and above the head, pulled in where the ground or a block is in the way.
+	# Behind and above the head, pulled in where the ground or something solid is in the way.
 	var eye := Vector3(0.0, _eye + THIRD_PERSON_RISE + _camera_rise, 0.0)
 	var back := camera.basis.z * THIRD_PERSON_DISTANCE
 	var from := global_transform * eye

@@ -31,7 +31,6 @@ const VEIL_AFTER := 0.2              # seconds it must last before the view fade
 const VEIL_IN := 5.0                 # per second
 const VEIL_OUT := 2.5
 const TALLEST := 3600.0              # nothing on the planet stands higher (m)
-const BUILDINGS_UP_TO := 4000.0      # m; further away a block is smaller than a pixel
 const UPLOAD_MS := 2.0               # time per frame for new ground and objects
 const UPLOAD_ZOOMED_MS := 3.0
 const AIR_HEIGHT := 8000.0           # m, as in world_common.gdshaderinc
@@ -208,11 +207,6 @@ func get_missing() -> int:
 ## way. From high up it is at least enough to see what is below.
 func view_distance() -> float:
 	return minf(maxf(_view_distance, altitude * 3.0), _haze_reach)
-
-
-## The same for buildings, vehicles and players.
-func building_distance() -> float:
-	return minf(view_distance(), BUILDINGS_UP_TO * zoom)
 
 
 ## The same for small things: plants, stones, later doors and people.

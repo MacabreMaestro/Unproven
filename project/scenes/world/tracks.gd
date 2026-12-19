@@ -39,11 +39,9 @@ const TOE_OUT := 0.1           # radians each foot points outward
 const STEP_TURN := 0.6         # radians a foot can point away from the one before
 const LONGEST := 300.0         # seconds a print lasts in still air
 const SHORTEST := 25.0         # and in a gale: long enough to see where one just walked
-const BLOCKS_EVERY := 0.05     # seconds between looks at the blocks
 
 @export var physics_world: UnpPhysicsWorld
 @export var player: Player
-@export var blocks: BlockStore
 @export var weather: Weather
 @export var view: WorldView   # what the ground is, and where stones lie
 
@@ -65,8 +63,6 @@ var _dab: ImageTexture
 var _fade_due := 0.0           # steps of 1/255 the wind has filled in and that haven't been taken off yet
 var _centre := Vector2.INF     # flat place the maps are around, metres
 var _pending: Array = []       # [texture, flat place, angle, size, depth, scratch, slope]
-var _block_last := {}          # body id -> its last place
-var _blocks_in := 0.0
 # The walk (see _footsteps)
 var _last_feet := Vector3.INF
 var _travelled := 0.0          # metres since the last step
@@ -156,10 +152,6 @@ func _update(delta: float) -> void:
 	_kick.light = weather.lighting.cloud_color / 0.62 if weather and weather.lighting else Vector3.ONE
 	_fill_in(delta)
 	_footsteps(feet, flat, delta)
-	_blocks_in -= delta
-	if _blocks_in <= 0.0:
-		_blocks_in = BLOCKS_EVERY
-		_scrapes()
 	# A canvas item draws what it drew last time again: so both are drawn anew, empty if nothing
 	# is new, and a map is only drawn when there is something to draw.
 	for layer in _layers:
@@ -425,37 +417,6 @@ func _facing(feet: Vector3) -> float:
 	var upright := physics_world.get_upright(feet)
 	var forward := player.global_basis * (Basis(Vector3.UP, player.yaw) * Vector3.FORWARD)
 	return Vector2(forward.dot(upright.x), forward.dot(upright.z)).angle()
-
-
-## Blocks that move along the ground leave scrapes: dabs as wide as the block, close together.
-func _scrapes() -> void:
-	if blocks == null:
-		return
-	var feet := player.feet_position()
-	var seen := {}
-	for id: int in blocks.ids_near(feet, REACH * 0.45):
-		var at := blocks.get_transform_of(id).origin
-		seen[id] = true
-		var last: Variant = _block_last.get(id)
-		_block_last[id] = at
-		if last == null or at.distance_to(last) < 0.02 or at.distance_to(last) > 2.0:
-			continue
-		if physics_world.get_height_above_ground(at) > BlockCatalog.SIZE * 0.8:
-			continue
-		var place := physics_world.to_world(at)
-		var flat := Vector2(fposmod(place[0], 4096.0), fposmod(place[2], 4096.0))
-		var upright := physics_world.get_upright(at)
-		var way := at - (last as Vector3)
-		var angle := Vector2(way.dot(upright.x), way.dot(upright.z)).angle()
-		var length := maxf(BlockCatalog.SIZE, Vector2(way.dot(upright.x), way.dot(upright.z)).length() + BlockCatalog.SIZE * 0.6)
-		# On rock: pale scratches, harder the faster it goes and the steeper it comes down.
-		var speed := way.length() / BLOCKS_EVERY
-		var down := maxf(-way.dot(upright.y), 0.0) / BLOCKS_EVERY
-		var scratch := clampf(smoothstep(0.5, 6.0, speed) * 0.6 + smoothstep(1.0, 8.0, down) * 0.5, 0.0, 1.0)
-		_pending.append([_dab, flat, angle + PI * 0.5, Vector2(BlockCatalog.SIZE * 1.05, length), 0.55, scratch, _slope_at(flat)])
-	for id: int in _block_last.keys():
-		if not seen.has(id):
-			_block_last.erase(id)
 
 
 func _draw_stamps(layer: Layer) -> void:

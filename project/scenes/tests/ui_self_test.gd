@@ -150,6 +150,7 @@ func _run() -> void:
 	var slot: String = await _test_new_world_page()
 	await _test_map_editor()
 	await _test_load_page(slot)
+	await _test_vehicles()
 	_clear_test_saves()
 
 
@@ -239,10 +240,10 @@ func _test_controls() -> void:
 	# A binding that is taken warns and needs another click.
 	await _click(redo.boxes[2])
 	await _click(redo.boxes[2])
-	await _key(KEY_B)
-	_check(redo.is_busy() and redo._message.text.containsn("build mode"), "Controls: no warning for a key in use (%s)" % redo._message.text)
+	await _key(KEY_P)
+	_check(redo.is_busy() and redo._message.text.containsn("photo mode"), "Controls: no warning for a key in use (%s)" % redo._message.text)
 	await _click(redo.boxes[2])
-	_check(redo.boxes[2].text == "B", "Controls: confirming a shared key didn't keep it")
+	_check(redo.boxes[2].text == "P", "Controls: confirming a shared key didn't keep it")
 	# A modifier by itself.
 	await _click(redo.boxes[2])
 	await _click(redo.boxes[2])
@@ -260,15 +261,150 @@ func _test_controls() -> void:
 	var combo := InputActions.to_event("ctrl+shift+key:%d" % KEY_Z)
 	combo.pressed = true
 	_check(InputActions.triggered(combo, &"redo") and not InputActions.triggered(combo, &"undo"), "Controls: Ctrl+Shift+Z isn't just redo")
-	var sprinting := InputActions.to_event("shift+key:%d" % KEY_1)
+	var sprinting := InputActions.to_event("shift+key:%d" % KEY_P)
 	sprinting.pressed = true
-	_check(InputActions.triggered(sprinting, &"hotbar_1"), "Controls: Shift blocks the number keys")
+	_check(InputActions.triggered(sprinting, &"photo_mode"), "Controls: Shift blocks other keys")
 	# The defaults never clash.
 	for action in InputActions.action_ids():
 		for binding: String in InputActions.defaults_for(action):
 			if not binding.is_empty():
 				var others := InputActions.conflicts(action, binding, InputActions.defaults_for)
 				_check(others.is_empty(), "Controls: default %s of %s is shared with %s" % [InputActions.binding_text(binding), action, others])
+
+
+## Building a vehicle: the grid by itself, then the editor with its keys, questions and files.
+func _test_vehicles() -> void:
+	VehicleLibrary.root = "user://test_vehicles"
+	_clear_vehicles()
+	var design := VehicleDesign.new()
+	_check(design.is_new() and design.bounds().size.is_equal_approx(Vector3.ONE * VehicleDesign.GRID), "Vehicles: a new one isn't one block")
+	_check(not design.remove(Vector3i.ZERO) and not design.place(Vector3i.ZERO), "Vehicles: the last block went, or two are in one place")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in 400:
+		var cell: Vector3i = design.blocks.keys()[rng.randi() % design.blocks.size()]
+		cell[rng.randi() % 3] += 1 if rng.randf() < 0.5 else -1
+		design.place(cell)
+	# What a ray meets, against looking at every block.
+	var wrong := 0
+	for i in 300:
+		var from := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized() * 6.0
+		var way := (Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 0.5 - from).normalized()
+		var nearest := INF
+		for cell: Vector3i in design.blocks:
+			var met: Variant = AABB((Vector3(cell) - Vector3.ONE * 0.5) * VehicleDesign.GRID, Vector3.ONE * VehicleDesign.GRID).intersects_ray(from, way)
+			if met != null:
+				nearest = minf(nearest, from.distance_to(met))
+		var found := design.find_along(from, way)
+		var at := INF
+		if not found.is_empty():
+			at = from.distance_to(AABB((Vector3(found.cell) - Vector3.ONE * 0.5) * VehicleDesign.GRID, Vector3.ONE * VehicleDesign.GRID).intersects_ray(from, way))
+			if design.blocks.has(found.cell + found.face):
+				wrong += 1
+		if (at == INF) != (nearest == INF) or (at != INF and absf(at - nearest) > 0.001):
+			wrong += 1
+	_check(wrong == 0, "Vehicles: %d of 300 rays met the wrong block" % wrong)
+	var before := design.blocks.duplicate()
+	var steps := 0
+	while design.can_undo():
+		design.undo()
+		steps += 1
+	_check(design.blocks.size() == 1 and steps == before.size() - 1, "Vehicles: undo left %d blocks" % design.blocks.size())
+	while design.can_redo():
+		design.redo()
+	_check(design.blocks == before, "Vehicles: redo gave something else")
+	design.name = "Test Car"
+	_check(VehicleLibrary.save(design) == OK and not design.unsaved, "Vehicles: saving failed")
+	var loaded := VehicleDesign.new()
+	_check(VehicleLibrary.load_into(loaded, VehicleLibrary.find("test car")) and loaded.blocks == before and loaded.name == "Test Car", "Vehicles: another one came back")
+	_check(not loaded.take_data({"format": 1, "parts": {"engine": [0, 0, 0]}}) and loaded.blocks == before, "Vehicles: something unreadable was taken")
+
+	var editor := VehicleEditor.new()
+	add_child(editor)
+	var player := Player.new()
+	var hud := Control.new()
+	add_child(hud)
+	var state := Game.state
+	Game.set_state(Game.State.IN_GAME)
+	editor.open(player, hud)
+	await get_tree().process_frame
+	_check(editor.is_open() and not player.active and not hud.visible and get_tree().root.disable_3d, "Vehicle editor: opening it didn't take over")
+	_check(editor.design.is_new() and editor._new.disabled, "Vehicle editor: 'New vehicle' isn't greyed out at first")
+	var top := {"cell": Vector3i.ZERO, "face": Vector3i.UP}
+	editor.place_on(top)
+	_check(editor.design.blocks.size() == 2 and editor.drawn_count() == 2 and not editor._new.disabled, "Vehicle editor: a block wasn't placed")
+	# Tapping the delete key deletes what is under the mouse; holding it without a click doesn't.
+	for held: float in [0.0, 1.0]:
+		editor._aim = {"cell": Vector3i.UP, "face": Vector3i.UP}
+		_delete_key(true)
+		Input.flush_buffered_events()
+		editor._aim = {"cell": Vector3i.UP, "face": Vector3i.UP}
+		editor._delete_held = held
+		_delete_key(false)
+		Input.flush_buffered_events()
+		_check(editor.design.blocks.size() == (1 if held == 0.0 else 2) and not editor._deleting, "Vehicle editor: delete key held for %.0f s left %d blocks" % [held, editor.design.blocks.size()])
+		if held == 0.0:
+			editor.design.undo()
+	# A solid cube: the block inside isn't drawn until one beside it goes.
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			for z in range(-1, 2):
+				editor.design.place(Vector3i(x, y, z))
+	_check(editor.drawn_count() == 26, "Vehicle editor: %d of 27 blocks drawn, not 26" % editor.drawn_count())
+	editor.design.remove(Vector3i.UP)
+	_check(editor.drawn_count() == 26, "Vehicle editor: %d blocks drawn after opening the cube, not 26" % editor.drawn_count())
+	# Saving asks for a name once; a name that is taken isn't accepted.
+	editor.save()
+	await get_tree().process_frame
+	var ask := editor._dialog as UiDialog
+	ask.field.text_submitted.emit("Test Car")
+	_check(editor._is_busy() and editor.design.unsaved, "Vehicle editor: took a name that is in use")
+	ask.field.text = "Cube"
+	ask.field.text_submitted.emit("Cube")
+	await get_tree().process_frame
+	_check(not editor._is_busy() and not editor.design.unsaved and VehicleLibrary.list().size() == 2, "Vehicle editor: saving with a name failed")
+	# New asks while something isn't saved. Loading brings the other one.
+	editor.place_on({"cell": Vector3i(1, 1, 1), "face": Vector3i.RIGHT})
+	editor.ask_new()
+	await get_tree().process_frame
+	_check(editor._is_busy() and editor.design.blocks.size() == 27, "Vehicle editor: 'New vehicle' didn't ask")
+	await _key(KEY_ESCAPE)
+	_check(not editor._is_busy() and editor.is_open(), "Vehicle editor: Esc in a question didn't just close the question")
+	editor.save()
+	editor.ask_load()
+	await get_tree().process_frame
+	var picker := editor._dialog as VehiclePicker
+	_check(picker.row_count() == 2, "Vehicle editor: %d vehicles listed, not 2" % picker.row_count())
+	picker.choose(VehicleLibrary.find("Test Car"))
+	await get_tree().process_frame
+	_check(editor.design.blocks == before and editor.design.name == "Test Car", "Vehicle editor: loading brought something else")
+	editor.ask_new()
+	_check(editor.design.is_new() and editor.drawn_count() == 1, "Vehicle editor: 'New vehicle' isn't new")
+	# What is on the workbench is still there next time, also after a restart.
+	editor.place_on(top)
+	await _key(KEY_ESCAPE)
+	_check(not editor.is_open() and player.active and hud.visible and not get_tree().root.disable_3d, "Vehicle editor: Esc didn't give everything back")
+	VehicleLibrary._current = null
+	_check(VehicleLibrary.current().blocks.size() == 2 and VehicleLibrary.current().unsaved, "Vehicle editor: the workbench forgot its vehicle")
+	Game.set_state(state)
+	editor.queue_free()
+	hud.queue_free()
+	player.free()
+	_clear_vehicles()
+
+
+func _delete_key(pressed: bool) -> void:
+	var event := InputActions.to_event("key:%d" % KEY_X) as InputEventKey
+	event.pressed = pressed
+	Input.parse_input_event(event)
+
+
+func _clear_vehicles() -> void:
+	VehicleLibrary.forget_current()
+	if DirAccess.dir_exists_absolute(VehicleLibrary.root):
+		for folder in DirAccess.get_directories_at(VehicleLibrary.root):
+			Storage.delete_folder(VehicleLibrary.root.path_join(folder), true)
+		DirAccess.remove_absolute(VehicleLibrary.root)
 
 
 func _clear_test_saves() -> void:

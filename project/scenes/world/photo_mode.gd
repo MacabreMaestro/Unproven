@@ -44,7 +44,6 @@ static var _remembered := {}     # get_options() when photo mode was last left
 @export var lighting: LightingRig
 @export var view: WorldView
 @export var hud: Hud
-@export var build_tool: BuildTool
 @export var physics_world: UnpPhysicsWorld
 
 var active := false
@@ -116,7 +115,6 @@ func enter() -> void:
 	_yaw = player.yaw
 	_pitch = player.pitch
 	player.active = false
-	build_tool.active = false
 	hud.visible = false
 	camera.make_current()
 	_apply_options()
@@ -134,7 +132,6 @@ func leave() -> void:
 	_stop_effects()
 	player.active = true
 	player.camera.make_current()
-	build_tool.active = true
 	hud.visible = true
 	_update_interface()
 	player.update_mouse_mode()
@@ -360,7 +357,7 @@ func set_filter(filter_name: String) -> void:
 	_filter.visible = active and filter_name != "None"
 
 
-## Stops blocks, the weather, the sea and the clock where they are.
+## Stops everything that moves, the weather, the sea and the clock where they are.
 func set_frozen(on: bool) -> void:
 	on = on and not Net.is_online()   # a shared world goes on
 	frozen = on

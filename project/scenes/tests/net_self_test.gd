@@ -2,7 +2,7 @@ extends Node
 ## Automated multiplayer check (run by tools/run_tests.ps1):
 ##   godot --headless --path project res://scenes/tests/net_self_test.tscn -- --default-settings
 ## Hosts a world and starts two more copies of the game that join it on this computer. Together they
-## build, walk, hand the world over, and lose their host without warning. Steps are kept in order
+## walk, change the weather, hand the world over, and lose their host without warning. Steps are kept in order
 ## with small files in user://test_net. Prints "NET SELF TEST PASS" and exits 0, or lists failures.
 
 const FOLDER := "user://test_net"
@@ -91,35 +91,9 @@ func _join(port: int) -> void:
 		await _open_world()
 
 
-func _count(blocks: int, when: String) -> void:
-	await _until(func() -> bool: return _world.blocks.count() == blocks, "%s: not %d blocks" % [when, blocks])
-
-
-## Every block's number and place.
-func _blocks() -> Dictionary:
-	var out := {}
-	for number: int in _world.blocks.numbers():
-		out[number] = _world.physics_world.get_body_place(_world.blocks.body_of(number))
-	return out
-
-
-func _compare_blocks(theirs: Variant, when: String) -> void:
-	var ours := _blocks()
-	if not theirs is Dictionary or theirs.size() != ours.size():
-		_check(false, "%s: the others have other blocks" % when)
-		return
-	for number: int in ours:
-		if not theirs.has(number):
-			_check(false, "%s: a block has another number elsewhere" % when)
-		elif SharedWorld._distance(ours[number], theirs[number]) > 0.05:
-			_check(false, "%s: a block is %.2f m away from where it is elsewhere" % [when, SharedWorld._distance(ours[number], theirs[number])])
-
-
-func _place(kind: int, away: Vector3) -> int:
-	var physics: UnpPhysicsWorld = _world.physics_world
-	var at := physics.move_over_ground(physics.put_on_ground(physics.move_over_ground(_world.player.feet_position(), Vector3(away.x, 0, away.z)), 0.0), Vector3.UP * away.y)
-	var body: int = _world.blocks.place(kind, at, Quaternion(physics.get_upright(at)))
-	return _world.blocks.number_of(body)
+## The same world, with the same things standing in it.
+func _same_world(theirs: Variant, when: String) -> void:
+	_check(theirs == _world.workbenches.serialize() and _world.workbenches.count() == 1, "%s: the workbench is at %s for them, not %s" % [when, theirs, _world.workbenches.serialize()])
 
 
 func _sent_bytes() -> int:
@@ -147,15 +121,8 @@ func _run_maker(port: int) -> void:
 
 
 func _test_together() -> void:
-	# Building: what one places is there for all, in the same spot, once it has come to rest.
-	_place(1, Vector3(3, 0.6, 0))
-	_say("m_built")
-	await _hear("a_built")
-	await _count(2, "after Ada built")
-	await get_tree().create_timer(4.0).timeout
-	_say("settled")
-	_compare_blocks(await _hear("a_blocks"), "after Ada built")
-	_compare_blocks(await _hear("b_blocks"), "after Ada built")
+	_same_world(await _hear("a_there", 90.0), "Ada")
+	_same_world(await _hear("b_there", 90.0), "Ben")
 
 	# Walking.
 	_sent_bytes()
@@ -170,12 +137,11 @@ func _test_together() -> void:
 		"Ada is seen somewhere else than she is")
 	_check(there.moved > 1.5, "Ada didn't get anywhere (%.1f m)" % there.moved)
 
-	# Removing, time and weather.
+	# Time and weather.
 	_world.weather.choose(false, {"storms": 0.0, "intensity": 0.2, "clouds": 0.7, "wind": 0.1}, true)
 	_world.set_time_of_day(0.8)
-	_say("remove")
-	await _count(1, "after Ben removed one")
-	var ben: Variant = await _hear("b_removed")
+	_say("weather")
+	var ben: Variant = await _hear("b_weather")
 	_check(absf(ben.time - _world.time_of_day) * _world.config.cycle_minutes * 60.0 < 6.0, "Ben's clock is off (%.3f, %.3f)" % [ben.time, _world.time_of_day])
 	_check(absf(ben.clouds - 0.7) < 0.01, "Ben has other weather settings")
 
@@ -188,8 +154,7 @@ func _test_together() -> void:
 	_check(await Net.hand_over(there.member), "handing over to Ada failed")
 	_check(Net.role == Net.Role.GUEST and Net.host_member == there.member, "Ada isn't the host")
 	await _until(func() -> bool: return Net.others().size() == 2, "not everyone followed to Ada")
-	_place(0, Vector3(0, 0.6, 3))
-	_say("m_built_again")
+	_say("m_handed_over")
 	_check(not _world.save_game(), "a guest could save the world")
 	_check(await _hear("a_hosts") == true, "Ada didn't take over")
 	await _hear("b_followed")
@@ -199,12 +164,11 @@ func _test_together() -> void:
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "nobody took over from Ada")
 	await _until(func() -> bool: return Net.others().size() == 1, "Ben didn't come along")
 	_say("ada_gone")
-	await _count(3, "after Ben built with the new host")
-	_compare_blocks(await _hear("b_built"), "after Ada was gone")
+	_same_world(await _hear("b_still_there"), "Ben without Ada")
 
 	# Leaving: the world goes to Ben.
 	await Net.leave()
-	_check(Net.role == Net.Role.ALONE and _world.blocks.count() == 3, "leaving didn't leave the world as it was")
+	_check(Net.role == Net.Role.ALONE and _world.workbenches.count() == 1, "leaving didn't leave the world as it was")
 	_say("m_left")
 	await _hear("b_hosts")
 	await _until(func() -> bool: return not OS.is_process_running(_pids["b"]), "Ben didn't come to an end")
@@ -219,12 +183,7 @@ func _test_together() -> void:
 
 func _run_ada(port: int) -> void:
 	await _join(port)
-	await _hear("m_built", 90.0)
-	await _count(1, "after Maker built")
-	_place(0, Vector3(-3, 2.5, 0))   # it falls
-	_say("a_built")
-	await _hear("settled")
-	_say("a_blocks", _blocks())
+	_say("a_there", _world.workbenches.serialize())
 	await _hear("walk")
 	var physics: UnpPhysicsWorld = _world.physics_world
 	var before: Vector3 = _world.player.feet_position()
@@ -235,8 +194,7 @@ func _run_ada(port: int) -> void:
 	_say("a_walked", {"member": Net.member, "place": Array(physics.to_world(_world.player.feet_position())), "moved": before.distance_to(_world.player.feet_position())})
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Ada was never made host", 90.0)
 	await _until(func() -> bool: return Net.others().size() == 2, "not everyone came to Ada")
-	await _hear("m_built_again")
-	await _count(2, "with Ada as the host")
+	await _hear("m_handed_over")
 	_check(not _world.slot.is_empty(), "the new host didn't save the world")
 	for slot in SaveSystem.list_slots():   # she won't get to do it later
 		SaveSystem.delete_slot(slot.slot)
@@ -247,28 +205,16 @@ func _run_ada(port: int) -> void:
 
 func _run_ben(port: int) -> void:
 	await _join(port)
-	await _hear("a_built", 90.0)
-	await _count(2, "after Ada built")
-	await _hear("settled")
-	_say("b_blocks", _blocks())
-	await _hear("remove")
-	await _count(2, "before Ben removes one")
-	var stone := -1
-	for number: int in _world.blocks.numbers():
-		if _world.blocks.type_index_of(_world.blocks.body_of(number)) == 1:
-			stone = number
-	_world.blocks.remove(_world.blocks.body_of(stone))
+	_say("b_there", _world.workbenches.serialize())
+	await _hear("weather", 90.0)
 	await get_tree().create_timer(1.0).timeout
-	_say("b_removed", {"time": _world.time_of_day, "clouds": _world.weather.choices.clouds})
-	await _hear("m_built_again")
-	await _count(2, "after the change of host")
+	_say("b_weather", {"time": _world.time_of_day, "clouds": _world.weather.choices.clouds})
+	await _hear("m_handed_over")
+	await _until(func() -> bool: return Net.others().size() == 2, "not everyone followed to Ada")
 	_check(Net.role == Net.Role.GUEST, "Ben isn't a guest of Ada's")
 	_say("b_followed")
 	await _hear("ada_gone")
-	_place(2, Vector3(0, 0.6, -3))
-	await get_tree().create_timer(2.0).timeout
-	_say("b_built", _blocks())
+	_say("b_still_there", _world.workbenches.serialize())
 	await _hear("m_left")
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Maker left and Ben isn't the host")
-	_check(_world.blocks.count() == 3, "Ben has %d blocks in the end" % _world.blocks.count())
 	_say("b_hosts")

@@ -286,7 +286,7 @@ static func _smoke() -> GPUParticles3D:
 
 func _add_mark(record: Dictionary) -> void:
 	var at := physics_world.from_world(record.x, record.y, record.z)
-	if record.get("block", -1) == -1 and physics_world.get_ground_height(at) < -0.2:
+	if physics_world.get_ground_height(at) < -0.2:
 		_marks.append({"record": record, "decal": null})   # on the sea: the flash and sparks only
 		return
 	var decal := Decal.new()

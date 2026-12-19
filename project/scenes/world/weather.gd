@@ -2,7 +2,7 @@ class_name Weather
 extends Node
 ## The world's weather (C++ UnpWeather): storms that form, wander and die away, regions of cloud and
 ## clear sky, wind that differs from place to place. This node knows what it is like around the
-## player, lets it act on the world (wind on blocks, lightning), and holds its settings, which the
+## player, lets it act on the world (wind on what can move, lightning), and holds its settings, which the
 ## game settings panel changes.
 ##
 ## Multiplayer: the weather at any place follows from the world's seed, its clock and the settings
@@ -19,8 +19,8 @@ signal struck(strike: Dictionary)
 signal struck_here(strike: Dictionary)
 
 const BLEND := 60.0            # seconds in which new settings take over, so nothing jumps
-const DRAG := 8.0              # gameplay multiplier on what the wind does to blocks
-const HARMLESS_WIND := 9.0     # m/s: blocks feel nothing below it
+const DRAG := 8.0              # gameplay multiplier on what the wind does to loose things
+const HARMLESS_WIND := 9.0     # m/s: they feel nothing below it
 const FULL_WIND := 14.0        # m/s: and everything from here on
 const CALM: Array[float] = [0.0, 0.5, 0.3, 0.25]   # settings of worlds without storms
 ## The settings, each 0..1, in the order UnpWeather expects them.
@@ -59,7 +59,6 @@ class Conditions:
 
 @export var physics_world: UnpPhysicsWorld
 @export var lighting: LightingRig
-@export var blocks: BlockStore
 @export var player: Player
 
 ## The world's clock in seconds. Set by the world, every frame.
@@ -270,31 +269,23 @@ func _physics_process(delta: float) -> void:
 
 
 ## A lightning strike near the player. The bolt comes down towards a random place; halfway down
-## it looks for the highest thing within 45 degrees of straight below (a hill, a tree of blocks, a
-## mast) and goes there. A block it hits gets a kick.
+## it looks for the highest thing within 45 degrees of straight below (a hill) and goes
+## there.
 ##
 ## The strike, as kept in `strikes` and sent to other players: x, y (altitude), z of where it hits,
-## in world metres; the clock; the seed its shape is drawn from; the block it hit or -1.
+## in world metres; the clock; the seed its shape is drawn from.
 func strike() -> void:
 	var feet := player.feet_position()
 	var angle := _rng.randf() * TAU
 	var aim := physics_world.move_over_ground(feet, Vector3(cos(angle), 0, sin(angle)) * _rng.randf_range(60.0, 900.0))
-	var target := _highest_below(aim, BOLT_HEIGHT * 0.5)
-	var block: int = target[1]
-	var hit: Vector3 = target[0]
-	var world := physics_world.to_world(hit)
-	var record := {"x": world[0], "y": world[1], "z": world[2], "clock": clock, "seed": _rng.randi(), "block": block}
+	var world := physics_world.to_world(_highest_below(aim, BOLT_HEIGHT * 0.5))
+	var record := {"x": world[0], "y": world[1], "z": world[2], "clock": clock, "seed": _rng.randi()}
 	add_strike(record)
 	struck_here.emit(record)
 
 
 ## Takes a strike, ours or another player's, and has it drawn.
 func add_strike(record: Dictionary) -> void:
-	var block := int(record.get("block", -1))
-	if blocks.has_block(block):
-		var mass := float(BlockCatalog.get_type(blocks.type_index_of(block)).density) * pow(BlockCatalog.SIZE, 3.0)
-		var angle := float(int(record.seed) % 628) / 100.0   # the same on every machine
-		physics_world.apply_impulse(block, Vector3(cos(angle), 1.5, sin(angle)).normalized() * mass * 5.0)
 	if physics_world.from_world(record.x, record.y, record.z).distance_to(player.feet_position()) < 3000.0:
 		lighting.flash(1.3)
 	strikes.append(record)
@@ -307,15 +298,14 @@ func _forget_old_strikes() -> void:
 		strikes.pop_front()
 
 
-## The highest place within a cone below a point `drop` metres above `aim`: [position, block or -1].
-## Ground and sea in a grid, and the blocks.
-func _highest_below(aim: Vector3, drop: float) -> Array:
+## The highest place within a cone below a point `drop` metres above `aim`: ground and sea
+## in a grid.
+func _highest_below(aim: Vector3, drop: float) -> Vector3:
 	var aim_world := physics_world.to_world(aim)
 	var ground := maxf(0.0, physics_world.get_ground_height(aim))
 	var tip := ground + drop                 # altitude of the point the bolt branches from
 	var best := physics_world.from_world(aim_world[0], ground, aim_world[2])
 	var best_height := ground
-	var best_block := -1
 	const STEPS := 8
 	for j in range(-STEPS, STEPS + 1):
 		for i in range(-STEPS, STEPS + 1):
@@ -325,14 +315,4 @@ func _highest_below(aim: Vector3, drop: float) -> Array:
 			if tip - h >= offset.length() and h > best_height + 0.5:
 				best_height = h
 				best = physics_world.from_world(aim_world[0] + offset.x, h, aim_world[2] + offset.y)
-	if blocks:
-		var id := blocks.highest_block()
-		if id >= 0:
-			var at := blocks.get_transform_of(id).origin
-			var w := physics_world.to_world(at)
-			var away := Vector2(w[0] - aim_world[0], w[2] - aim_world[2]).length()
-			var top := float(w[1]) + BlockCatalog.SIZE * 0.5
-			if tip - top >= away and top > best_height - 1.0 and physics_world.get_height_above_ground(at) > 1.0:
-				best = physics_world.from_world(w[0], top, w[2])
-				best_block = id
-	return [best, best_block]
+	return best

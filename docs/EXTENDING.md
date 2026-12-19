@@ -43,8 +43,8 @@ Add a default to `Settings.DEFAULTS[section][key]` and handle it in `Settings._a
 ## Change the colour scheme
 Edit the defaults in `scripts/ui/ui_palette.gd` (that is the `storm` scheme), or add a preset: a `static func my_scheme() -> UiPalette`, plus an entry in `PRESETS`, `from_name()` and `settings_menu.gd` → `PALETTE_LABELS`. At runtime: `UI.set_palette(UiPalette.ember())`. Widget styling (borders, margins, sizes) lives in `scripts/ui/ui_theme_builder.gd`. Afterwards run `tools\regenerate_theme.ps1` so the editor preview matches.
 
-## Add a block material
-Add an entry to `BlockCatalog.TYPES` (`scripts/game/block_catalog.gd`: density kg/m³, friction, restitution, colour, description) and a material of the same id in `MaterialLibrary`. The hotbar, saves and physics pick it up; add a `hotbar_N` action in `input_actions.gd` for a number key.
+## Make something in the world usable
+Give it a body in `UnpPhysicsWorld` and call `reach.add(body, "What it does", callable)`; `reach.forget(body)` when it goes. The HUD names it when the character looks at it from close by.
 
 ## Add a world system
 Add a node to `scenes/world/world.tscn` with exported references to what it needs (`physics_world`, `blocks`, `player`...). If it has state worth keeping, add a `serialize()` / `deserialize()` pair and call them from `world.gd` `collect_state()` / `restore()`. Save positions with `UnpPhysicsWorld.to_world()`. Heights and "up" also come from there, never from `position.y`. If it remembers scene positions, give it a `shift(move: Transform3D)` and call it from `world.gd` `_on_origin_shifted()`. For a format change, bump `SaveSystem.FORMAT_VERSION` and upgrade old data in `world.gd` `upgrade_state()`. Extend the `--smoke-test` in `world.gd` with a check.
@@ -65,7 +65,7 @@ Shaders read `world_quality` (0 low .. 3 ultra, from `world_common.gdshaderinc`)
 `ColliderView` (`scenes/world/collider_view.gd`) calls `set_collider_view(on)` on the systems that draw something with a collider, and hides its `decorations`. A new body type: give it a plain `collider.gdshader` material in its colour while it is on. Something purely visual: add it to `decorations`.
 
 ## Light a 3D scene
-Add a `Node3D` with `scripts/render/lighting_rig.gd`, pick a preset (MENU / LOADING / OUTDOOR), set the sun angle. Don't add your own WorldEnvironment or sun: the rig follows the quality setting and palette.
+Add a `Node3D` with `scripts/render/lighting_rig.gd`, pick a preset (MENU / OUTDOOR), set the sun angle. Don't add your own WorldEnvironment or sun: the rig follows the quality setting and palette.
 
 ## Bump the version
 Change **both** `project(Unproven VERSION x.y.z)` in `CMakeLists.txt` and Project Settings → Application → Config → **Version**. `boot.gd` warns if they differ.

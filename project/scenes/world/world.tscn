@@ -3,8 +3,6 @@
 [ext_resource type="Script" path="res://scenes/world/world.gd" id="1_world"]
 [ext_resource type="Script" path="res://scripts/render/lighting_rig.gd" id="2_rig"]
 [ext_resource type="Script" path="res://scenes/world/player.gd" id="3_player"]
-[ext_resource type="Script" path="res://scenes/world/block_store.gd" id="4_blocks"]
-[ext_resource type="Script" path="res://scenes/world/build_tool.gd" id="5_build"]
 [ext_resource type="Script" path="res://scenes/world/weather.gd" id="6_weather"]
 [ext_resource type="Script" path="res://scenes/world/weather_effects.gd" id="7_effects"]
 [ext_resource type="Script" path="res://scenes/world/lightning.gd" id="7_lightning"]
@@ -22,6 +20,9 @@
 [ext_resource type="Script" path="res://scenes/world/inland_waters.gd" id="15_waters"]
 [ext_resource type="Script" path="res://scenes/world/waterfalls.gd" id="16_falls"]
 [ext_resource type="Script" path="res://scenes/world/sea_caves.gd" id="17_caves"]
+[ext_resource type="Script" path="res://scenes/world/reach.gd" id="18_reach"]
+[ext_resource type="Script" path="res://scenes/world/workbenches.gd" id="19_benches"]
+[ext_resource type="Script" path="res://scenes/vehicle_editor/vehicle_editor.gd" id="20_vehicles"]
 
 [node name="World" type="Node3D"]
 script = ExtResource("1_world")
@@ -51,22 +52,10 @@ fov = 75.0
 near = 0.05
 far = 250000.0
 
-[node name="Blocks" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "view")]
-script = ExtResource("4_blocks")
-physics_world = NodePath("../UnpPhysicsWorld")
-view = NodePath("../View")
-
-[node name="BuildTool" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "blocks", "player")]
-script = ExtResource("5_build")
-physics_world = NodePath("../UnpPhysicsWorld")
-blocks = NodePath("../Blocks")
-player = NodePath("../Player")
-
-[node name="Weather" type="Node" parent="." node_paths=PackedStringArray("physics_world", "lighting", "blocks", "player")]
+[node name="Weather" type="Node" parent="." node_paths=PackedStringArray("physics_world", "lighting", "player")]
 script = ExtResource("6_weather")
 physics_world = NodePath("../UnpPhysicsWorld")
 lighting = NodePath("../LightingRig")
-blocks = NodePath("../Blocks")
 player = NodePath("../Player")
 
 [node name="WeatherEffects" type="Node3D" parent="." node_paths=PackedStringArray("weather", "view", "physics_world", "lighting")]
@@ -82,12 +71,11 @@ weather = NodePath("../Weather")
 physics_world = NodePath("../UnpPhysicsWorld")
 view = NodePath("../View")
 
-[node name="Tracks" type="Node" parent="." node_paths=PackedStringArray("physics_world", "player", "blocks", "weather", "view")]
+[node name="Tracks" type="Node" parent="." node_paths=PackedStringArray("physics_world", "player", "weather", "view")]
 script = ExtResource("7_tracks")
 view = NodePath("../View")
 physics_world = NodePath("../UnpPhysicsWorld")
 player = NodePath("../Player")
-blocks = NodePath("../Blocks")
 weather = NodePath("../Weather")
 
 [node name="Icebergs" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player")]
@@ -100,12 +88,11 @@ script = ExtResource("7_volcanoes")
 physics_world = NodePath("../UnpPhysicsWorld")
 weather = NodePath("../Weather")
 
-[node name="Forests" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "view", "player", "blocks")]
+[node name="Forests" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "view", "player")]
 script = ExtResource("7_forests")
 physics_world = NodePath("../UnpPhysicsWorld")
 view = NodePath("../View")
 player = NodePath("../Player")
-blocks = NodePath("../Blocks")
 
 [node name="InlandWaters" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "view", "weather")]
 script = ExtResource("15_waters")
@@ -124,21 +111,30 @@ script = ExtResource("17_caves")
 physics_world = NodePath("../UnpPhysicsWorld")
 player = NodePath("../Player")
 
-[node name="ColliderView" type="Node" parent="." node_paths=PackedStringArray("view", "blocks", "player", "forests", "lighting", "decorations")]
+[node name="Reach" type="Node" parent="." node_paths=PackedStringArray("physics_world", "player", "hud")]
+script = ExtResource("18_reach")
+physics_world = NodePath("../UnpPhysicsWorld")
+player = NodePath("../Player")
+hud = NodePath("../HUD/Hud")
+
+[node name="Workbenches" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "reach")]
+script = ExtResource("19_benches")
+physics_world = NodePath("../UnpPhysicsWorld")
+reach = NodePath("../Reach")
+
+[node name="ColliderView" type="Node" parent="." node_paths=PackedStringArray("view", "workbenches", "player", "forests", "lighting", "decorations")]
 script = ExtResource("13_colliders")
+workbenches = NodePath("../Workbenches")
 view = NodePath("../View")
-blocks = NodePath("../Blocks")
 player = NodePath("../Player")
 forests = NodePath("../Forests")
 lighting = NodePath("../LightingRig")
 decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes"), NodePath("../InlandWaters")]
 
-[node name="Shared" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player", "blocks", "build_tool", "weather", "tracks", "view", "hud")]
+[node name="Shared" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player", "weather", "tracks", "view", "hud")]
 script = ExtResource("14_shared")
 physics_world = NodePath("../UnpPhysicsWorld")
 player = NodePath("../Player")
-blocks = NodePath("../Blocks")
-build_tool = NodePath("../BuildTool")
 weather = NodePath("../Weather")
 tracks = NodePath("../Tracks")
 view = NodePath("../View")
@@ -164,7 +160,7 @@ script = ExtResource("9_pause")
 script = ExtResource("12_game")
 weather = NodePath("../Weather")
 
-[node name="PhotoMode" type="Node" parent="." node_paths=PackedStringArray("player", "weather", "weather_effects", "lighting", "view", "hud", "build_tool", "physics_world")]
+[node name="PhotoMode" type="Node" parent="." node_paths=PackedStringArray("player", "weather", "weather_effects", "lighting", "view", "hud", "physics_world")]
 script = ExtResource("11_photo")
 player = NodePath("../Player")
 weather = NodePath("../Weather")
@@ -172,5 +168,7 @@ weather_effects = NodePath("../WeatherEffects")
 lighting = NodePath("../LightingRig")
 view = NodePath("../View")
 hud = NodePath("../HUD/Hud")
-build_tool = NodePath("../BuildTool")
 physics_world = NodePath("../UnpPhysicsWorld")
+
+[node name="VehicleEditor" type="CanvasLayer" parent="."]
+script = ExtResource("20_vehicles")

@@ -19,7 +19,7 @@ const DEFAULTS := {
 		"effects": true},   # particle effects: blowing dust and snow, spray, puffs, smoke   # km, m, km: read by WorldView and Forests
 	"audio": {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 1.0},   # keys = audio bus names
 	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false,
-		"show_controls_hint": true},
+		"show_controls_hint": true, "editor_background": "light"},   # light or dark (VehicleEditor)
 	# Read directly by gameplay code (player, world); live changes arrive through `changed`.
 	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0,
 		"autosave_minutes": 5, "autosave_keep": 10, "pause_on_focus_loss": true},

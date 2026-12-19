@@ -3,17 +3,15 @@ extends RefCounted
 ## Shared materials, created once and cached (same Material = fewer GPU state changes).
 ## Everything is procedural (noise textures), so the game needs no texture assets yet.
 ## PLANTS are in pairs: each one and its shadow on the ground.
-##   MaterialLibrary.get_material(&"timber")   blocks: timber, stone, steel, glass
-##   get_material(&"grass") / (&"shrub") / (&"pebble") small things on the ground, (&"player")
+##   MaterialLibrary.get_material(&"grass") / (&"shrub") / (&"pebble") small things on the ground, (&"player")
 ##   TREES / trees(): the models of trees and bushes, and the pictures of them far away
-##   MaterialLibrary.terrain() / water() / get_material(&"water_far") / (&"inland_water") / ghost(valid); get_material(&"rain") / (&"lightning")
+##   MaterialLibrary.terrain() / water() / get_material(&"water_far") / (&"inland_water"); get_material(&"rain") / (&"lightning")
 
 const TERRAIN_SHADER := preload("res://assets/shaders/terrain.gdshader")
 const WATER_SHADER := preload("res://assets/shaders/water.gdshader")
 const WATER_FAR_SHADER := preload("res://assets/shaders/water_far.gdshader")
 const INLAND_WATER_SHADER := preload("res://assets/shaders/inland_water.gdshader")
 const SCATTER_SHADER := preload("res://assets/shaders/scatter.gdshader")
-const GLASS_SHADER := preload("res://assets/shaders/glass.gdshader")
 
 const PLANT_SHADOW_SHADER := preload("res://assets/shaders/plant_shadow.gdshader")
 const SPRAY_SHADER := preload("res://assets/shaders/spray.gdshader")
@@ -76,10 +74,6 @@ static func pushed() -> Array[ShaderMaterial]:
 ## The waves as the physics has them, for everything that draws them.
 static func _add_waves(material: ShaderMaterial) -> void:
 	material.set_shader_parameter(&"waves", UnpPhysicsWorld.get_waves())
-
-
-static func ghost(valid: bool) -> Material:
-	return get_material(&"ghost_valid" if valid else &"ghost_invalid")
 
 
 ## Makes the noise everything uses, so it is ready when the materials are. Takes a while: meant for
@@ -206,52 +200,15 @@ static func _create(material_name: StringName) -> Material:
 			var m := ShaderMaterial.new()
 			m.shader = TREE_FAR_SHADER
 			return m
+		&"workbench":
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Workbenches.COLOR
+			m.roughness = 0.75
+			return m
 		&"player":
 			var m := StandardMaterial3D.new()
 			m.albedo_color = Color(0.78, 0.42, 0.2)
 			m.roughness = 0.7
-			return m
-		&"timber":
-			var m := StandardMaterial3D.new()
-			m.albedo_color = Color(0.62, 0.45, 0.28)
-			m.albedo_texture = noise_texture(0.03, false, Vector2(0.25, 1.0))   # stretched = grain
-			m.roughness = 0.72
-			m.normal_enabled = true
-			m.normal_texture = noise_texture(0.05, true, Vector2(0.25, 1.0))
-			m.normal_scale = 0.35
-			return m
-		&"stone":
-			var m := StandardMaterial3D.new()
-			m.albedo_color = Color(0.58, 0.57, 0.55)
-			m.albedo_texture = noise_texture(0.04)
-			m.roughness = 0.9
-			m.normal_enabled = true
-			m.normal_texture = noise_texture(0.06, true)
-			m.normal_scale = 0.8
-			return m
-		&"steel":
-			var m := StandardMaterial3D.new()
-			m.albedo_color = Color(0.56, 0.6, 0.66)
-			m.metallic = 1.0
-			m.roughness = 0.32
-			m.roughness_texture = noise_texture(0.08)
-			m.anisotropy_enabled = true
-			m.anisotropy = 0.4
-			return m
-		&"glass":
-			# Real screen-space refraction (see glass.gdshader): what's behind is bent by the block.
-			var m := ShaderMaterial.new()
-			m.shader = GLASS_SHADER
-			m.set_shader_parameter(&"waviness", noise_texture(0.02, true))
-			return m
-		&"ghost_valid", &"ghost_invalid":
-			var m := StandardMaterial3D.new()
-			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			var color := Color(0.45, 0.95, 0.6, 0.32) if material_name == &"ghost_valid" else Color(1.0, 0.3, 0.3, 0.32)
-			m.albedo_color = color
-			m.cull_mode = BaseMaterial3D.CULL_DISABLED
-			m.no_depth_test = false
 			return m
 		&"rain":
 			var m := StandardMaterial3D.new()

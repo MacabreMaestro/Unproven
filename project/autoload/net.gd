@@ -415,7 +415,7 @@ func _state(state: Dictionary) -> void:
 	var mine: Array = _recent.map(func(entry: Array) -> Array: return [entry[1], entry[2]])
 	_recent.clear()
 	connected = true
-	world.apply_state(state, mine)
+	world.apply_state(state)
 	for change: Array in mine:
 		send(change[0], change[1])
 

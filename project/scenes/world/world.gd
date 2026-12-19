@@ -1,6 +1,6 @@
 extends Node3D
-## The playable world, built from a save slot's world map: the player, building, the weather,
-## day and night, photo mode, HUD, pause menu and saving. Opened through Game.play_slot(); run
+## The playable world, built from a save slot's world map: the player, workbenches, the
+## weather, day and night, photo mode, HUD, pause menu and saving. Opened through Game.play_slot(); run
 ## directly (F6, --goto=play) it makes a throwaway default world that is only kept if you save it.
 ##
 ## The world lies around a planet the size of the Earth. The ground is one endless surface that
@@ -11,7 +11,7 @@ extends Node3D
 ##
 ## Automated check:
 ##   godot --headless --path project res://scenes/world/world.tscn -- --smoke-test --default-settings
-## walks the player, builds, runs a storm, saves + reloads, pauses; prints "WORLD SMOKE TEST PASS".
+## walks the player, uses the workbench, runs a storm, saves + reloads, pauses; prints "WORLD SMOKE TEST PASS".
 ## Dev flags: `--storm-now` starts the world mid-storm; `--pause-now` opens the pause menu.
 
 const STORMY := {"storms": 1.0, "intensity": 1.0, "clouds": 1.0, "wind": 0.8}   # weather settings
@@ -24,8 +24,9 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var volcanoes: Volcanoes = $Volcanoes
 @onready var forests: Forests = $Forests
 @onready var player: Player = $Player
-@onready var blocks: BlockStore = $Blocks
-@onready var build_tool: BuildTool = $BuildTool
+@onready var reach: Reach = $Reach
+@onready var workbenches: Workbenches = $Workbenches
+@onready var vehicle_editor: VehicleEditor = $VehicleEditor
 @onready var weather: Weather = $Weather
 @onready var weather_effects: WeatherEffects = $WeatherEffects
 @onready var game_settings: GameSettings = $GameSettings
@@ -81,12 +82,8 @@ func _ready() -> void:
 	if not is_inside_tree():
 		return
 	process_mode = Node.PROCESS_MODE_INHERIT
-	if made.format < SaveSystem.FORMAT_VERSION and not state.is_empty():
-		upgrade_state(state, made.format)
 	weather.setup(world_map)
-	hud.bind(build_tool)
 	game_settings.player = player
-	game_settings.build_tool = build_tool
 	game_settings.world_facts = _facts
 	game_settings.get_time = func() -> float: return time_of_day
 	game_settings.set_time = set_time_of_day
@@ -104,7 +101,7 @@ func _ready() -> void:
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
 	weather.storm_passed.connect(func(_count: int) -> void: autosave("After a storm"))
-	blocks.blocks_changed.connect(func(_count: int) -> void: _autosave.block_changed())
+	workbenches.opened.connect(func() -> void: vehicle_editor.open(player, hud))
 	Net.became_host.connect(_on_became_host)
 	if not shared.is_ready:
 		Net.enter()   # now the state of the world comes
@@ -189,7 +186,6 @@ func _place_origin(near: Vector2) -> void:
 
 func _on_origin_shifted(move: Transform3D) -> void:
 	player.shift(move)
-	build_tool.shift(move)
 	weather_effects.shift(move)
 	photo_mode.shift(move)   # after the player, which it may follow
 
@@ -210,6 +206,7 @@ func start_position() -> Vector3:
 
 func _spawn_new() -> void:
 	player.spawn(start_position(), 0.0, deg_to_rad(-8.0))
+	workbenches.add_before(player.feet_position(), Vector3.FORWARD * 3.0)
 
 
 func _process(delta: float) -> void:
@@ -291,7 +288,6 @@ func _facts() -> Array:
 		["Latitude", "%d° %s" % [roundi(absf(latitude)), "north" if latitude >= 0.0 else "south"]],
 		["Altitude", "%d m" % roundi(place[1])],
 		["Time played", "%d h %02d min" % [int(play_time) / 3600, int(play_time) / 60 % 60]],
-		["Blocks placed", str(blocks.count())],
 		["Storms weathered", str(weather.storms_weathered)],
 	]
 
@@ -363,9 +359,8 @@ func collect_state() -> Dictionary:
 			"yaw": player.yaw,
 			"pitch": player.pitch,
 		},
-		"selected_block": build_tool.selected,
 		"weather": weather.serialize(),
-		"blocks": blocks.serialize(),
+		"workbenches": workbenches.serialize(),
 		"players": shared.all_places(),
 	}
 
@@ -415,48 +410,14 @@ func restore(state: Dictionary) -> void:
 		_place_origin(Vector2(position[0], position[2]))
 		feet = physics_world.from_world(position[0], position[1] + 0.05, position[2])
 	player.spawn(feet, float(p.get("yaw", 0.0)), float(p.get("pitch", 0.0)))
-	build_tool.select(int(state.get("selected_block", 0)))
 	weather.clock = (day + time_of_day) * float(config.cycle_minutes) * 60.0
 	if state.has("weather"):
 		weather.deserialize(state.weather)
 	elif not bool(WorldConfig.preset_flag(config, "storms")):
 		weather.start_calm()
-	blocks.deserialize(state.get("blocks", []))
+	workbenches.deserialize(state.get("workbenches"))
 	if state.get("players") is Dictionary:
 		shared.places = state.players
-	build_tool.clear_history()
-
-
-## Saves from before 0.1.20 (format 5) were made on ground with other cliffs, those from before 0.1.19
-## (format 4) on ground that was shaped a little differently everywhere; those from before 0.1.17 (format 3) also count from the start point. Moves everything to its
-## place in the world, lifted together so that builds stay in one piece and nothing is buried.
-func upgrade_state(state: Dictionary, format: int) -> void:
-	var start := spawn_km() * 1000.0
-	var from := start if format < 4 else Vector2.ZERO
-	var ground := func(position: Array) -> float: return surface.get_height(position[0], position[2])
-	var move := func(position: Variant) -> Array:
-		if not (position is Array and position.size() == 3):
-			return [start.x, surface.get_height(start.x, start.y), start.y]
-		return [float(position[0]) + from.x, float(position[1]), float(position[2]) + from.y]
-	var blocks_state: Array = state.get("blocks", []).filter(func(b: Variant) -> bool: return b is Dictionary)
-	var lift := -INF
-	for block: Dictionary in blocks_state:
-		block["position"] = move.call(block.get("position"))
-		lift = maxf(lift, ground.call(block.position) + BlockCatalog.SIZE * 0.5 - float(block.position[1]))
-	if format == 5 and absf(lift) < 0.3:   # away from cliffs nothing has changed
-		lift = 0.0
-	for block: Dictionary in blocks_state:
-		block.position[1] += lift
-	if format < 6:   # there was one storm for the whole world
-		state["weather"] = {"weathered": int((state.get("storm", {}) as Dictionary).get("survived", 0))}
-		state.erase("storm")
-		if not bool(WorldConfig.preset_flag(config, "storms")):
-			state.erase("weather")
-	state["blocks"] = blocks_state
-	var player_state: Dictionary = state.get_or_add("player", {})
-	var feet: Array = move.call(player_state.get("position"))
-	feet[1] = maxf(ground.call(feet), float(feet[1]) + maxf(lift, 0.0))
-	player_state["position"] = feet
 
 
 # ------------------------------------------------------------------ automated smoke test
@@ -589,10 +550,36 @@ func _physics_frames(count: int) -> void:
 		await get_tree().process_frame
 
 
+func _check_workbench(failures: PackedStringArray) -> void:
+	if workbenches.count() != 1:
+		failures.append("a new world has %d workbenches" % workbenches.count())
+		return
+	var bench := workbenches.position_of(0)
+	var far := player.feet_position().distance_to(bench)
+	if far < 1.0 or far > 5.0 or absf(physics_world.get_height_above_ground(bench) - Workbenches.SIZE * 0.5) > 0.6:
+		failures.append("the workbench is %.1f m away, %.2f m over the ground" % [far, physics_world.get_height_above_ground(bench)])
+	if reach.find(player.eye_position(), bench - player.eye_position()) >= 0:
+		failures.append("the workbench can be used from %.1f m away" % far)
+	var start := player.feet_position()
+	player.spawn(physics_world.put_on_ground(bench + (start - bench).normalized() * 1.1, 0.05))
+	var found := reach.find(player.eye_position(), bench - player.eye_position())
+	if found < 0:
+		failures.append("the workbench can't be used from right beside it")
+	else:
+		reach.use(found)
+		if not vehicle_editor.is_open() or player.active:
+			failures.append("using the workbench didn't open the vehicle editor")
+		vehicle_editor.close()
+		if vehicle_editor.is_open() or not player.active or not hud.visible:
+			failures.append("closing the vehicle editor didn't give the controls back")
+	player.spawn(start)
+
+
 func _run_smoke_test() -> void:
 	var failures: PackedStringArray = []
 	SaveSystem.root = "user://test_saves"   # never touch real saves
 	Storage.use_trash = false
+	VehicleLibrary.root = "user://test_world_vehicles"
 	if not world_map.is_land(spawn_km()):
 		failures.append("start point %s is not on land" % spawn_km())
 
@@ -604,61 +591,10 @@ func _run_smoke_test() -> void:
 	if absf(physics_world.get_height_above_ground(feet)) > 0.15:
 		failures.append("player feet %.2f m off the terrain" % physics_world.get_height_above_ground(feet))
 
-	# 2. Building: aim at the ground in front and place; then stack on top of it.
-	var eye := feet + Vector3(0, Player.EYE_HEIGHT, 0)
-	build_tool.update_target(eye, Vector3(0, -0.45, -1))
-	var first := build_tool.place_at_target()
-	if first < 0:
-		failures.append("couldn't place a block on the ground (target %s)" % build_tool.target)
-	await _physics_frames(60)
-	if first >= 0:
-		var top := blocks.get_transform_of(first).origin
-		build_tool.select(1)
-		build_tool.update_target(top + Vector3(0, 3, 0), Vector3.DOWN)
-		if build_tool.place_at_target() < 0:
-			failures.append("couldn't stack a block on another block")
-	await _physics_frames(90)
-	if blocks.count() != 2:
-		failures.append("expected 2 blocks, have %d" % blocks.count())
+	# 2. The workbench stands in front of them, can only be used from close by, and opens the editor.
+	_check_workbench(failures)
 
-	# 3. Removing what you look at (aim at the bottom block's centre).
-	if first >= 0:
-		build_tool.update_target(eye, blocks.get_transform_of(first).origin - eye)
-	var hovered: int = build_tool.target.get("hovered_block", -1)
-	if hovered < 0 or build_tool.remove_at_target() != hovered or blocks.count() != 1:
-		failures.append("removing the aimed-at block failed (target %s)" % build_tool.target)
-
-	# Undo brings the removed block back, then takes back both placements.
-	if not build_tool.undo() or blocks.count() != 2:
-		failures.append("undo didn't restore the removed block")
-	if not build_tool.undo() or not build_tool.undo() or blocks.count() != 0 or build_tool.undo():
-		failures.append("undo didn't take back the placed blocks (%d left)" % blocks.count())
-	if not build_tool.redo() or not build_tool.redo() or blocks.count() != 2 or not build_tool.undo() or not build_tool.undo():
-		failures.append("redo didn't put the blocks back (%d blocks)" % blocks.count())
-	# Holding the button repeats; picking selects the block type you look at.
-	build_tool.select(2)
-	build_tool.update_target(eye, Vector3(0, -0.45, -1))
-	var stone := build_tool.place_at_target()
-	await _physics_frames(30)
-	build_tool.select(0)
-	if stone >= 0:
-		build_tool.update_target(eye, blocks.get_transform_of(stone).origin - eye)
-	build_tool.pick_at_target()
-	if build_tool.selected != 2:
-		failures.append("picking the aimed-at block chose type %d, not 2" % build_tool.selected)
-	var held_before := blocks.count()
-	Input.action_press(&"build_place")
-	build_tool._hold(&"build_place")
-	player.pitch = deg_to_rad(-35.0)
-	await _physics_frames(90)
-	Input.action_release(&"build_place")
-	if blocks.count() <= held_before:
-		failures.append("holding the place button didn't place blocks")
-
-	# 4. A tower of timber, then a storm.
-	for i in 4:
-		var at := physics_world.put_on_ground(feet + Vector3(4, 0, -4), 0.6 + i)
-		blocks.place(0, at, Quaternion.IDENTITY)
+	# 3. A storm.
 	weather.choose(false, STORMY, true)
 	await _physics_frames(180)
 	if player.wind.length() < 1.0 or weather.here.rain < 0.3:
@@ -674,8 +610,8 @@ func _run_smoke_test() -> void:
 	if not player.active:
 		failures.append("closing the game settings didn't give the controls back")
 
-	# 5. Save (creates a slot for this throwaway world), wipe, reload: same world comes back.
-	var count_before := blocks.count()
+	# 4. Save (creates a slot for this throwaway world), wipe, reload: same world comes back.
+	var benches_before := workbenches.serialize()
 	var storm_before := weather.serialize()
 	if not save_game():
 		failures.append("save failed")
@@ -688,10 +624,10 @@ func _run_smoke_test() -> void:
 			failures.append("reloaded map differs from the saved one")
 		if WorldConfig.sanitize(data.config) != WorldConfig.sanitize(config):
 			failures.append("reloaded config differs")
-		blocks.clear()
+		workbenches.clear()
 		restore(data.state)
-		if blocks.count() != count_before:
-			failures.append("reload restored %d blocks, expected %d" % [blocks.count(), count_before])
+		if workbenches.count() != 1 or absf(workbenches.serialize()[0][0] - benches_before[0][0]) + absf(workbenches.serialize()[0][1] - benches_before[0][1]) > 0.001:
+			failures.append("reload restored workbenches at %s, not %s" % [workbenches.serialize(), benches_before])
 		if weather.automatic or weather.choices != storm_before.choices:
 			failures.append("reload changed the weather settings")
 	# Autosaves sit beside the save, and only the newest are kept.
@@ -708,24 +644,15 @@ func _run_smoke_test() -> void:
 	for entry in SaveSystem.list_slots():
 		SaveSystem.delete_slot(entry.slot)
 	DirAccess.remove_absolute(SaveSystem.root)
+	VehicleLibrary.forget_current()
 
-	# 6. Old saves: positions from the start point become world positions, above the ground.
-	var old := {"player": {"position": [1.0, 5.0, 2.0]}, "blocks": [{"type": "timber", "position": [3.0, -50.0, 0.0]}, {"type": "stone", "position": [3.0, -49.0, 0.0]}]}
-	upgrade_state(old, 3)
-	var low: Array = old.blocks[0].position
-	var high: Array = old.blocks[1].position
-	if absf(low[0] - spawn_km().x * 1000.0 - 3.0) > 0.01 or absf(high[1] - low[1] - 1.0) > 0.01 \
-			or absf(low[1] - surface.get_height(low[0], low[2]) - 0.5) > 0.01:
-		failures.append("upgrading an old save misplaced its blocks (%s)" % [old.blocks])
-
-	# Nothing stays under the ground. (No wind from here on: it would move the block.)
+	# 5. Nothing stays under the ground. (No wind from here on: it would move the box.)
 	weather.start_calm()
-	blocks.clear()
-	var stray := blocks.place(0, feet + Vector3(6, -8, 0), Quaternion.IDENTITY)
+	var stray := physics_world.spawn_box(feet + Vector3(6, -8, 0), Vector3.ONE * 0.5, Quaternion.IDENTITY)
 	await _physics_frames(150)
-	var up := blocks.get_transform_of(stray).origin
+	var up := physics_world.get_body_transform(stray).origin
 	if physics_world.get_height_above_ground(up) < 0.2:
-		failures.append("a buried block didn't come back up")
+		failures.append("a buried box didn't come back up")
 
 	# Far away the scene's origin follows; nothing moves in the world.
 	var stray_world := physics_world.to_world(up)
@@ -736,18 +663,18 @@ func _run_smoke_test() -> void:
 	player.spawn(away)
 	await _physics_frames(3)
 	var here := physics_world.to_world(player.feet_position())
-	var stray_now := physics_world.to_world(blocks.get_transform_of(stray).origin)
+	var stray_now := physics_world.to_world(physics_world.get_body_transform(stray).origin)
 	if player.feet_position().length() > WorldView.SHIFT_BEYOND * 1.5 or Vector2(here[0] - away_world[0], here[2] - away_world[2]).length() > 0.5:
 		failures.append("moving far away: player at %s, expected %s" % [here, away_world])
 	if Vector3(stray_now[0] - stray_world[0], stray_now[1] - stray_world[1], stray_now[2] - stray_world[2]).length() > 0.05:
-		failures.append("moving the origin moved a block")
-	# Once around the world: the same ground, with the same block on it.
+		failures.append("moving the origin moved a box")
+	# Once around the world: the same ground, with the same box on it.
 	var side := world_map.get_side_m()
 	player.spawn(physics_world.from_world(stray_world[0] + side, stray_world[1] + 2.0, stray_world[2] + side))
 	await _physics_frames(5)
-	var met := physics_world.to_world(blocks.get_transform_of(stray).origin)
+	var met := physics_world.to_world(physics_world.get_body_transform(stray).origin)
 	if Vector3(met[0] - stray_world[0] - side, met[1] - stray_world[1], met[2] - stray_world[2] - side).length() > 0.1:
-		failures.append("once around the world the block is at %s, not %s" % [met, stray_world])
+		failures.append("once around the world the box is at %s, not %s" % [met, stray_world])
 	player.spawn(start_position())
 	await _physics_frames(3)
 
@@ -819,7 +746,7 @@ func _run_smoke_test() -> void:
 	# lands on the ground and stays there after a jump, never on something unseen above it.
 	await _check_teleports(failures)
 
-	print("WORLD SMOKE TEST %s (seed %d, start %s km, ground %.0f m, blocks %d, bodies %d)" % [
+	print("WORLD SMOKE TEST %s (seed %d, start %s km, ground %.0f m, bodies %d)" % [
 		"PASS" if failures.is_empty() else "FAIL\n  - " + "\n  - ".join(failures),
-		int(config.seed), spawn_km().round(), surface.get_height(spawn_km().x * 1000.0, spawn_km().y * 1000.0), blocks.count(), physics_world.get_body_count()])
+		int(config.seed), spawn_km().round(), surface.get_height(spawn_km().x * 1000.0, spawn_km().y * 1000.0), physics_world.get_body_count()])
 	get_tree().quit(0 if failures.is_empty() else 1)

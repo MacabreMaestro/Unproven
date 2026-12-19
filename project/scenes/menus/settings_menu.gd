@@ -106,7 +106,7 @@ func _build_general(page: VBoxContainer) -> void:
 	minutes.assign(Settings.AUTOSAVE_CHOICES)
 	_add_choice(page, "Autosave", "gameplay", "autosave_minutes", minutes,
 		minutes.map(func(m: int) -> String: return "Off" if m == 0 else "Every %d minutes" % m),
-		"How often the game saves automatically while you play. It also does so after a storm and after every %d blocks placed or removed. Autosaves never replace your main save and are listed on the Load World page." % AutosavePolicy.BLOCK_CHANGES)
+		"How often the game saves automatically while you play. It also does so after a storm. Autosaves never replace your main save and are listed on the Load World page.")
 	_add_slider(page, "Autosaves to keep", "gameplay", "autosave_keep",
 		"How many autosaves each world keeps. The oldest is deleted when there are more.", 1.0, float(Settings.MAX_AUTOSAVES), 1.0,
 		func(v: float) -> String: return "%d" % roundi(v))
@@ -209,6 +209,8 @@ func _build_accessibility(page: VBoxContainer) -> void:
 	_add_choice(page, "Interface scale", "interface", "ui_scale", scales,
 		scales.map(func(s: float) -> String: return "%d%%" % roundi(s * 100.0)),
 		"Scales all menus and text.")
+	_add_choice(page, "Vehicle editor background", "interface", "editor_background", ["light", "dark"], ["Light blue", "Dark"],
+		"What is behind the vehicle you are building. The editor has a button for it too.")
 
 
 # ------------------------------------------------------------------ draft / footer

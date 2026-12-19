@@ -29,7 +29,6 @@ var slot := ""
 var shared := false
 var config := {}
 var state := {}                 # {} = a new world
-var format := SaveSystem.FORMAT_VERSION
 var map: UnpWorldMap
 var surface: UnpWorldSurface
 var pictures := {}              # WorldView.make_pictures(); {} when nothing is drawn
@@ -67,10 +66,7 @@ func work() -> void:
 		config = data.config
 		config.name = str(SaveSystem.read_meta(slot).get("name", config.get("name", "")))   # an autosave may carry an old name
 		state = data.state
-		format = int(data.format)
 	config = WorldConfig.sanitize(config)
-	if format < 5:   # the world was still a flat square then
-		config.size_km = map.get_size_km()
 	_step(&"ground")
 	surface = UnpWorldSurface.new()
 	surface.create(map)

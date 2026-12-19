@@ -4,7 +4,7 @@ extends Node3D
 ## UnpForestView draws them; this node gives it the models, makes the pictures of them that are shown
 ## from afar, tells the shaders the season, and lets physics know about the few trees that matter.
 ##
-## Physics: a tree is an upright box, made only while a character or a moving block is within a few
+## Physics: a tree is an upright box, made only while a character or a moving thing is within a few
 ## metres of it, so trees never cost anything in empty woods and never look for each other. Bushes
 ## have none: they bend aside like grass.
 ##
@@ -30,7 +30,6 @@ static var _pictures: Texture2D   # the same for every world
 @export var physics_world: UnpPhysicsWorld
 @export var view: WorldView
 @export var player: Player
-@export var blocks: BlockStore
 
 var year := 0.0                 # SunPath.year_fraction, set by the world
 
@@ -230,8 +229,8 @@ func _physics_process(_delta: float) -> void:
 		_show_boxes()
 
 
-## Not where something already is: a tree never throws out what stands in its place (a block built
-## there, a character put down inside it). It is looked at again once nothing is near any more.
+## Not where something already is: a tree never throws out what stands in its place (a character
+## put down inside it). It is looked at again once nothing is near any more.
 func _make_solid(key: Vector2i, tree: PackedFloat64Array, movers: PackedVector4Array) -> void:
 	var half := Vector3(tree[3], tree[4] * BOX_TOP * 0.5, tree[3])
 	var centre := physics_world.from_world(tree[0], tree[1] + half.y - 0.2, tree[2])
@@ -240,10 +239,6 @@ func _make_solid(key: Vector2i, tree: PackedFloat64Array, movers: PackedVector4A
 	for mover in movers:
 		var from := level * (Vector3(mover.x, mover.y, mover.z) - centre)
 		if Vector2(from.x, from.z).length() < mover.w + half.x * 1.5 and absf(from.y) < half.y + mover.w:
-			return
-	for id in blocks.ids_near(centre, half.y + 2.0):
-		var from := level * (blocks.get_transform_of(id).origin - centre)
-		if Vector2(from.x, from.z).length() < half.x * 1.42 + BlockCatalog.SIZE * 0.75:
 			return
 	_solid[key] = physics_world.add_static_box(centre, half)
 	_box_list[key] = tree

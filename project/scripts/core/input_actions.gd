@@ -25,7 +25,7 @@ const GROUPS := {
 		&"toggle_collider_view": ["Collider view (physics shapes only)", "key:F3"],
 		&"toggle_controls_hint": ["Toggle controls overlay", "key:F4"],
 	}},
-	"editing": {"title": "Undo and redo", "note": "Available while building and in the map editor.", "actions": {
+	"editing": {"title": "Undo and redo", "note": "Available in the vehicle and map editors.", "actions": {
 		&"undo": ["Undo", "ctrl+key:Z"],
 		&"redo": ["Redo", "ctrl+key:Y", "ctrl+shift+key:Z"],
 	}},
@@ -38,22 +38,27 @@ const GROUPS := {
 		&"sprint": ["Sprint", "key:Shift"],
 		&"crouch": ["Crouch / swim down (look down)", "key:Ctrl"],
 	}},
-	"camera": {"title": "Camera", "note": "In build mode the right mouse button removes blocks. Use the second binding to zoom.", "actions": {
+	"camera": {"title": "Camera", "actions": {
 		&"zoom": ["Zoom (hold)", "mouse:2", "key:Z"],
 		&"camera_view": ["First / third person", "key:Tab"],
 	}},
-	"building": {"title": "Building", "actions": {
-		&"build_toggle_mode": ["Toggle build mode", "key:B"],
-		&"build_place": ["Place block (hold to repeat)", "mouse:1"],
-		&"build_remove": ["Remove block (hold to repeat)", "mouse:2"],
-		&"build_pick": ["Pick targeted block", "mouse:3"],
-		&"build_rotate": ["Rotate", "key:R"],
-		&"hotbar_next": ["Next block type", "mouse:5"],
-		&"hotbar_previous": ["Previous block type", "mouse:4"],
-		&"hotbar_1": ["Block type 1", "key:1"],
-		&"hotbar_2": ["Block type 2", "key:2"],
-		&"hotbar_3": ["Block type 3", "key:3"],
-		&"hotbar_4": ["Block type 4", "key:4"],
+	"interaction": {"title": "Interaction", "note": "Works on things within arm's reach.", "actions": {
+		&"use": ["Use what you look at", "mouse:1"],
+	}},
+	"vehicle_editor": {"title": "Vehicle editor", "note": "Open it at a workbench. Quick save (F5) saves the vehicle there.", "actions": {
+		&"editor_place": ["Place block", "mouse:1"],
+		&"editor_delete": ["Delete: tap, or hold and click", "key:X"],
+		&"editor_turn": ["Turn the view (hold)", "mouse:2"],
+		&"editor_pan": ["Move the view (hold)", "mouse:3"],
+		&"editor_zoom_in": ["Zoom in", "mouse:4"],
+		&"editor_zoom_out": ["Zoom out", "mouse:5"],
+		&"editor_forward": ["Move forward", "key:W"],
+		&"editor_back": ["Move back", "key:S"],
+		&"editor_left": ["Move left", "key:A"],
+		&"editor_right": ["Move right", "key:D"],
+		&"editor_up": ["Move up", "key:E"],
+		&"editor_down": ["Move down", "key:Q"],
+		&"editor_centre": ["Show the whole vehicle", "key:F"],
 	}},
 	"photo": {"title": "Photo mode", "note": "Hold both speed controls for maximum speed.", "actions": {
 		&"fly_forward": ["Fly forward", "key:W"],
@@ -84,9 +89,7 @@ const GROUPS := {
 
 ## Groups that are in use at the same time. "general" and "editing" apply everywhere.
 const _EVERYWHERE: Array[String] = ["general", "editing"]
-const _TOGETHER: Array[Array] = [["movement", "camera", "building"]]
-## Pairs that may share a binding: one of them always gives way to the other.
-const _SHARED: Array[Array] = [[&"zoom", &"build_remove"]]
+const _TOGETHER: Array[Array] = [["movement", "camera", "interaction"]]
 
 const _MODIFIERS: Array[String] = ["ctrl", "shift", "alt", "meta"]
 const _MODIFIER_KEYS: Array[int] = [KEY_CTRL, KEY_SHIFT, KEY_ALT, KEY_META]
@@ -137,7 +140,7 @@ static func apply(action: StringName, bindings: Array) -> void:
 
 ## True if `event` presses this action. When several bindings fit, only the one with the most
 ## modifiers counts: Ctrl+Shift+Z redoes without also undoing, yet holding Shift to sprint
-## doesn't block the number keys.
+## doesn't block other keys.
 static func triggered(event: InputEvent, action: StringName, allow_echo := false) -> bool:
 	if not event.is_action_pressed(action, allow_echo):
 		return false
@@ -262,8 +265,6 @@ static func conflicts(action: StringName, binding: String, bindings_of: Callable
 	var out: Array[StringName] = []
 	for other in action_ids():
 		if other == action or not _overlap(group_of(action), group_of(other)):
-			continue
-		if [action, other] in _SHARED or [other, action] in _SHARED:
 			continue
 		if binding in bindings_of.call(other):
 			out.append(other)

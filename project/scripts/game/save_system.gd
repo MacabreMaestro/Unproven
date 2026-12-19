@@ -2,16 +2,14 @@ class_name SaveSystem
 extends RefCounted
 ## World saves: one folder per world under `root` (user://saves/<slot>/):
 ##   meta.json   name, mode, size, seed, created / last played, play time (Load page reads only this)
-##   world.json  { format, config (WorldConfig), state (player, blocks, weather, time, ...; positions in world metres) }
+##   world.json  { format, config (WorldConfig), state (player, workbenches, weather, time, ...; positions in world metres) }
 ##   map.bin/png the world map the 3D world is built from (MapFile)
 ##   autosaves/<id>/  meta.json { saved, reason, play_time } + world.json, newest few only
 ## Autosaves never touch the world's own save; loading one continues the same world from there.
 ## World names are unique: saving a new world under a taken name replaces that world, so the
 ## New World page asks first. Bump FORMAT_VERSION when a save can't be read by older code.
 
-const FORMAT_VERSION := 6
-## Older formats the world scene can still open (World.upgrade_state).
-const _READABLE: Array[int] = [3, 4, 5, 6]
+const FORMAT_VERSION := 7
 
 ## Folder holding the slots. Tests point this at a scratch folder.
 static var root := "user://saves"
@@ -28,7 +26,7 @@ static func list_slots() -> Array[Dictionary]:
 
 ## False for worlds saved by an incompatible version (listed, so they can be deleted).
 static func is_playable(meta: Dictionary) -> bool:
-	return int(meta.get("format", 0)) in _READABLE
+	return int(meta.get("format", 0)) == FORMAT_VERSION
 
 
 ## Slot of the most recently played world that can be played, or "".
@@ -149,7 +147,7 @@ static func save_world(slot: String, config: Dictionary, state: Dictionary) -> E
 static func load_world(slot: String, autosave := "") -> Dictionary:
 	var folder := slot_dir(slot) if autosave.is_empty() else autosave_dir(slot).path_join(autosave)
 	var data := Storage.read_json(folder.path_join("world.json"))
-	if not int(data.get("format", 0)) in _READABLE or not data.get("config") is Dictionary:
+	if int(data.get("format", 0)) != FORMAT_VERSION or not data.get("config") is Dictionary:
 		return {}
 	if not data.get("state") is Dictionary:
 		data["state"] = {}
@@ -197,15 +195,3 @@ static func touch(slot: String) -> void:
 	if not meta.is_empty():
 		meta["last_played"] = Storage.now()
 		Storage.write_json(slot_dir(slot).path_join("meta.json"), meta)
-
-
-# JSON has no rotations. (Positions are saved as arrays of world metres, see UnpPhysicsWorld.)
-static func quat_to_array(q: Quaternion) -> Array:
-	return [q.x, q.y, q.z, q.w]
-
-
-static func array_to_quat(a: Variant) -> Quaternion:
-	if a is Array and a.size() == 4:
-		var q := Quaternion(float(a[0]), float(a[1]), float(a[2]), float(a[3]))
-		return q.normalized() if q.length_squared() > 0.0001 else Quaternion.IDENTITY
-	return Quaternion.IDENTITY

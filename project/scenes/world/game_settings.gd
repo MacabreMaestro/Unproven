@@ -17,7 +17,6 @@ const COMPASS: Array[String] = ["north", "north-east", "east", "south-east", "so
 
 @export var weather: Weather
 var player: Player
-var build_tool: BuildTool
 ## Returns the lines of the general tab as [title, text] pairs. Set by the world.
 var world_facts := Callable()
 ## Time of day 0..1 (0 = midnight): read and set it. Set by the world.
@@ -55,7 +54,6 @@ func open() -> void:
 		return
 	visible = true
 	player.active = false
-	build_tool.active = false
 	_show_weather()
 	_refresh()
 	UI.push_focus_scope(_root)
@@ -69,7 +67,6 @@ func close() -> void:
 	UI.pop_focus_scope(_root)
 	UI.clear_focus()
 	player.active = true
-	build_tool.active = true
 	player.update_mouse_mode()
 
 

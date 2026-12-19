@@ -6,11 +6,27 @@ extends Control
 
 signal closed
 
+## The line of text of ask_text().
+var field: LineEdit
+
+var _row: HBoxContainer
+
 
 static func ask(parent: Node, title: String, message: String, answers: Dictionary) -> UiDialog:
 	var dialog := UiDialog.new()
 	dialog._build(title, message, answers)
 	parent.add_child(dialog)
+	return dialog
+
+
+## Asks for a line of text. `accept` gets it and returns "" to close the dialog, or what is wrong with it.
+static func ask_text(parent: Node, title: String, message: String, text: String, button: String, accept: Callable) -> UiDialog:
+	var dialog := UiDialog.new()
+	dialog._build(title, message, {})
+	dialog._add_field(text, button, accept)
+	parent.add_child(dialog)
+	dialog.field.grab_focus()
+	dialog.field.select_all()
 	return dialog
 
 
@@ -49,6 +65,7 @@ func _build(title: String, message: String, answers: Dictionary, close_text := "
 	body.text = message
 	column.add_child(body)
 	var row := HBoxContainer.new()
+	_row = row
 	row.add_theme_constant_override(&"separation", 12)
 	column.add_child(row)
 	for answer: String in answers:
@@ -61,6 +78,28 @@ func _build(title: String, message: String, answers: Dictionary, close_text := "
 	hint.theme_type_variation = &"Caption"
 	hint.text = "Press Esc to %s." % ("cancel" if not answers.is_empty() else "close")
 	column.add_child(hint)
+
+
+func _add_field(text: String, button: String, accept: Callable) -> void:
+	field = LineEdit.new()
+	field.text = text
+	field.max_length = 48
+	_row.add_sibling(field)
+	_row.get_parent().move_child(field, _row.get_index())
+	var problem := Label.new()
+	problem.theme_type_variation = &"Caption"
+	problem.add_theme_color_override(&"font_color", UI.palette.danger)
+	problem.visible = false
+	field.add_sibling(problem)
+	var confirm := func() -> void:
+		var wrong: String = accept.call(field.text)
+		problem.text = wrong
+		problem.visible = not wrong.is_empty()
+		if wrong.is_empty():
+			close()
+	field.text_submitted.connect(func(_text: String) -> void: confirm.call())
+	_add_button(_row, button, confirm)
+	_row.move_child(_row.get_child(-1), 0)
 
 
 func _add_button(row: Container, text: String, action: Callable) -> void:
