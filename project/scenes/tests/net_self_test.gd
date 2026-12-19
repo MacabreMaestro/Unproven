@@ -28,6 +28,7 @@ func _ready() -> void:
 			own_port = int(arg.trim_prefix("--own-port="))
 	SaveSystem.root = "user://test_net_saves_" + _who   # never touch real saves
 	Storage.use_trash = false
+	VehicleLibrary.root = "user://test_net_builds_" + _who
 	if _who == "m":
 		for file in DirAccess.get_files_at(FOLDER) if DirAccess.dir_exists_absolute(FOLDER) else PackedStringArray():
 			DirAccess.remove_absolute(FOLDER.path_join(file))
@@ -41,6 +42,7 @@ func _ready() -> void:
 	for slot in SaveSystem.list_slots():
 		SaveSystem.delete_slot(slot.slot)
 	DirAccess.remove_absolute(SaveSystem.root)
+	_forget_builds()
 	if _who == "m":
 		print("NET SELF TEST %s" % ("PASS" if _failures.is_empty() else "FAIL\n  - " + "\n  - ".join(_failures)))
 	get_tree().quit(0 if _failures.is_empty() else 1)
@@ -162,6 +164,107 @@ func _same_vehicles(theirs: Dictionary, when: String) -> void:
 			_check(off < 0.15 and theirs[id][1] == mine[id][1], "%s: a vehicle is %.2f m off, %s is open, not %s" % [when, off, theirs[id][1], mine[id][1]])
 
 
+func _forget_builds() -> void:
+	VehicleLibrary.forget_current()
+	DirAccess.remove_absolute(VehicleLibrary.root)
+
+
+## Changes the vehicle in the editor again and again, at the same places as the other one does.
+func _build_wildly(seed_of: int) -> void:
+	var editor: VehicleEditor = _world.vehicle_editor
+	var chance := RandomNumberGenerator.new()
+	chance.seed = seed_of
+	for i in 150:
+		if i % 7 == 6:
+			editor.design.undo()
+		elif i % 31 == 30:
+			editor.design.redo()
+		else:
+			editor.design.edit(func(build: UnpBuild) -> void:
+				for k in 4:
+					var at := Vector3i(chance.randi_range(0, 7), chance.randi_range(1, 4), chance.randi_range(0, 7))
+					var there := build.get_part(at)
+					if there.is_empty():
+						build.place(at, chance.randi_range(0, UnpBuild.get_shapes().size() - 1), chance.randi_range(0, 23), false, Vector3i.ZERO, chance.randi() & 0xFFFFFF)
+					elif k % 2 == 0:
+						build.remove(there.at)
+					else:
+						build.set_paint(there.at, 0, chance.randi() & 0xFFFFFF))
+		await get_tree().process_frame
+
+
+# Building one vehicle together: Maker's, with Ada. (Ben only hears that there are editors open.)
+
+func _build_as_maker(ada: int) -> void:
+	var editor: VehicleEditor = _world.vehicle_editor
+	var building: SharedBuild = _world.shared.building
+	_world.workbenches.opened.emit(0)
+	editor.design.edit(func(build: UnpBuild) -> void:   # more than fits into one message
+		for i in 9000:
+			build.place(Vector3i(i % 30, 10 + i / 900, i / 30 % 30), 0, 0, false, Vector3i.ZERO, randi() & 0xFFFFFF))
+	_say("m_edits")
+	await _until(func() -> bool: return building.why_not_invite(ada).is_empty(), "Maker can't invite Ada: " + building.why_not_invite(ada))
+	building.invite(ada)
+	var seen: int = await _hear("a_watched")
+	_check(seen == editor.design.build.get_fingerprint(), "Ada could change a locked vehicle, or sees another one")
+	building.set_unlocked(true)
+	_say("m_unlocked")
+	await _build_wildly(1)
+	_check(building.looks.has(ada), "Maker doesn't see where Ada looks")
+	_say("m_built")
+	await _hear("a_built")
+	await get_tree().create_timer(1.0).timeout
+	_say("m_print", editor.design.build.get_fingerprint())
+	await _hear("a_away")
+	_check(building.guests.get(ada, {}).get("state") == "away", "Ada isn't away: %s" % [building.guests])
+	await _build_wildly(3)
+	_say("m_print_2", editor.design.build.get_fingerprint())
+	await _hear("a_returned")
+	editor.design.reset()
+	_check(not building.unlocked, "another vehicle isn't locked at first")
+	await _hear("a_sees_new")
+	building.remove(ada)
+	await _hear("a_own")
+	editor.close()
+
+
+func _build_as_ada() -> void:
+	var editor: VehicleEditor = _world.vehicle_editor
+	var building: SharedBuild = _world.shared.building
+	await _hear("m_edits")
+	_world.workbenches.opened.emit(0)
+	var own := editor.design
+	own.edit(func(build: UnpBuild) -> void: build.place(Vector3i(1, 0, 0), 0, 0, false, Vector3i.ZERO, 0xFF0000))
+	await _until(func() -> bool: return not building.invitations.is_empty(), "Ada wasn't invited")
+	if building.invitations.is_empty():
+		return
+	building.join(building.invitations.keys()[0])
+	await _until(func() -> bool: return editor.is_visiting(), "Ada doesn't get Maker's vehicle")
+	_check(not editor.design.edit(func(build: UnpBuild) -> void: build.remove(Vector3i(0, 10, 0))), "Ada could change a locked vehicle")
+	_say("a_watched", editor.design.build.get_fingerprint())
+	await _until(func() -> bool: return building.visit.unlocked, "Ada isn't told that she may build")
+	await _build_wildly(2)
+	await _until(func() -> bool: return building.visit.pending.is_empty(), "Ada's changes don't come back", 15.0)
+	_say("a_built")
+	var theirs: int = await _hear("m_print")
+	_check(theirs == editor.design.build.get_fingerprint() and building.visit.pending.is_empty(), "Maker and Ada don't have the same vehicle (%d on the way)" % building.visit.pending.size())
+	editor.close()
+	_say("a_away")
+	theirs = await _hear("m_print_2")
+	_world.workbenches.opened.emit(0)
+	_check(not editor.is_visiting() and building.visit.get("state") == "away", "Ada didn't come back to her own vehicle first")
+	building.join(building.visit.host)
+	await _until(func() -> bool: return editor.is_visiting(), "Ada can't go back")
+	_check(theirs == editor.design.build.get_fingerprint(), "Ada doesn't see what was built while she was away")
+	_say("a_returned")
+	await _until(func() -> bool: return editor.design.build.get_count() == 1 and editor.design.locked, "Ada doesn't see Maker's other vehicle")
+	_say("a_sees_new")
+	await _until(func() -> bool: return not editor.is_visiting(), "Ada wasn't removed")
+	_check(editor.design == own and own.build.get_count() == 2, "Ada's own vehicle isn't as it was")
+	editor.close()
+	_say("a_own")
+
+
 # ------------------------------------------------------------------ the three
 
 func _run_maker(port: int) -> void:
@@ -216,11 +319,14 @@ func _test_together(port: int) -> void:
 		_check(Vector2(then[0] - at_first[0], then[2] - at_first[2]).length() > 0.3, "the van didn't move when pushed")
 	_say("van", van)
 	_same_vehicles(await _hear("a_van"), "Ada")
+	_say("m_compared")
 	var hers: int = await _hear("a_made")
 	await _until(func() -> bool: return _world.vehicles.get_vehicle(hers) != null, "Maker doesn't see Ada's van")
 	_say("m_sees")
 	await _hear("a_removed")
 	await _until(func() -> bool: return _world.vehicles.count() == 1, "Ada's van is still here")
+
+	await _build_as_maker(there.member)
 
 	# Time and weather.
 	_world.weather.choose({"cloud": 0.7, "rain": 0.0, "fog": 0.6}, true)
@@ -332,11 +438,13 @@ func _run_ada(port: int) -> void:
 	_check(not _world.vehicles.may_remove(_world.vehicles.get_vehicle(van)), "Ada could remove Maker's van")
 	await get_tree().create_timer(2.5).timeout
 	_say("a_van", _vehicles())
-	var own: int = await _make_van("Ada's van", 4.0)
+	await _hear("m_compared")
+	var own: int = await _make_van("Ada's van", -6.0)   # Maker's was pushed the other way
 	_say("a_made", own)
 	await _hear("m_sees")
 	_world.vehicles.remove(own)
 	_say("a_removed")
+	await _build_as_ada()
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Ada was never made host", 90.0)
 	await _until(func() -> bool: return Net.others().size() == 2, "not everyone came to Ada")
 	await _hear("m_handed_over")
@@ -344,6 +452,7 @@ func _run_ada(port: int) -> void:
 	for slot in SaveSystem.list_slots():   # she won't get to do it later
 		SaveSystem.delete_slot(slot.slot)
 	DirAccess.remove_absolute(SaveSystem.root)
+	_forget_builds()
 	_say("a_hosts", _failures.is_empty())
 	await get_tree().create_timer(60.0).timeout   # ended by Maker
 

@@ -15,7 +15,11 @@ const GHOST := Color(1.0, 1.0, 1.0)
 const REFUSED := Color(1.0, 0.45, 0.1)
 const DELETE := Color(1.0, 0.1, 0.08)
 const AXIS_COLORS: Array[Color] = [Color(0.95, 0.25, 0.25), Color(0.35, 0.85, 0.3), Color(0.3, 0.5, 1.0)]
+const NAMES_FROM := 1.2           # metres between two cameras: closer, the other one isn't shown
+const NAMES_ALL := 2.6            # ... and from here on clearly
 const MOST_MARKED := 400           # parts outlined one by one, above that only the box
+
+static var camera_turn := Basis(Vector3.RIGHT, PI / 2) * Basis(Vector3.UP, PI / 4)   # a cone that opens forward, flat side up
 
 var camera := Camera3D.new()
 var frame := Node3D.new()
@@ -29,6 +33,7 @@ var _box := MeshInstance3D.new()
 var _planes: Array[MeshInstance3D] = []
 var _arrows := Node3D.new()
 var _area := Node3D.new()          # the area one can build in, with the workbench: moves against the vehicle
+var _others := {}                  # member -> Node3D: the cameras of those who build along
 var _plain_material := ShaderMaterial.new()
 var _world_material: Material = MaterialLibrary.get_material(&"vehicle")
 var _own_world := World3D.new()    # held on to, also while the world is shown
@@ -95,6 +100,61 @@ func place(in_area: Vector3, area: Transform3D) -> void:
 	_area.position = -in_area
 	if _in_world:
 		frame.global_transform = area * Transform3D(Basis.IDENTITY, in_area)
+
+
+# ------------------------------------------------------------------ the others
+
+## Where others look from, with their names (SharedBuild.looks).
+func show_others(looks: Dictionary, delta: float) -> void:
+	for who: int in _others.keys():
+		if not looks.has(who):
+			_others[who].queue_free()
+			_others.erase(who)
+	for who: int in looks:
+		var wanted: Transform3D = looks[who].at
+		if not _others.has(who):
+			_others[who] = _make_other(who)
+			frame.add_child(_others[who])
+			_others[who].position = wanted.origin
+		var other: Node3D = _others[who]
+		other.position = other.position.lerp(wanted.origin, 1.0 - exp(-delta * 14.0))
+		var body: MeshInstance3D = other.get_child(0)
+		body.basis = body.basis.orthonormalized().slerp((wanted.basis * camera_turn).orthonormalized(), 1.0 - exp(-delta * 14.0))
+		var seen := smoothstep(NAMES_FROM, NAMES_ALL, other.position.distance_to(camera.position))
+		other.visible = seen > 0.0
+		var label: Label3D = other.get_child(1)
+		label.modulate.a = seen
+		label.outline_modulate.a = seen
+		body.transparency = 1.0 - seen
+
+
+func _make_other(who: int) -> Node3D:
+	var out := Node3D.new()
+	var cone := CylinderMesh.new()   # a camera: wide where it looks
+	cone.top_radius = 0.03
+	cone.bottom_radius = 0.13
+	cone.height = 0.22
+	cone.radial_segments = 4
+	cone.rings = 1
+	var body := MeshInstance3D.new()
+	body.mesh = cone
+	var look := StandardMaterial3D.new()
+	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	look.albedo_color = Net.color_of(who)
+	body.material_override = look
+	out.add_child(body)
+	var label := Label3D.new()
+	label.text = Net.member_name(who)
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.fixed_size = true
+	label.pixel_size = 0.0007
+	label.font_size = 40
+	label.outline_size = 10
+	label.position.y = 0.2
+	label.offset.y = 24
+	label.modulate = Net.color_of(who).lightened(0.5)
+	out.add_child(label)
+	return out
 
 
 # ------------------------------------------------------------------ the vehicle

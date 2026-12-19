@@ -39,6 +39,7 @@ public:
 	static int get_reach() { return unp::building::Build::kReach; }
 
 	int get_count() const { return int(m_build.count()); }
+	std::int64_t get_fingerprint() const { return std::int64_t(m_build.fingerprint()); }
 	// "" or why a part can't go there.
 	String why_not(const Vector3i &cell, int shape, int turn) const;
 	// What is there: {at, shape, turn, on_joint, joint, paint: colours}; {} if nothing.

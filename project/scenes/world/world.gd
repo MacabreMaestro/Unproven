@@ -123,7 +123,7 @@ func _ready() -> void:
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
 	weather.storm_passed.connect(func() -> void: autosave("After a storm"))
-	workbenches.opened.connect(func(i: int) -> void: vehicle_editor.open(player, hud, workbenches.area_of.bind(i), vehicles))
+	workbenches.opened.connect(func(i: int) -> void: vehicle_editor.open(player, hud, workbenches.area_of.bind(i), vehicles, shared.building))
 	if not shared.is_ready:
 		Net.enter()   # now the state of the world comes
 	if not made.host.is_empty():

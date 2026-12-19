@@ -77,6 +77,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_grid"), &UnpBuild::get_grid);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_reach"), &UnpBuild::get_reach);
 	ClassDB::bind_method(D_METHOD("get_count"), &UnpBuild::get_count);
+	ClassDB::bind_method(D_METHOD("get_fingerprint"), &UnpBuild::get_fingerprint);
 	ClassDB::bind_method(D_METHOD("why_not", "cell", "shape", "turn"), &UnpBuild::why_not);
 	ClassDB::bind_method(D_METHOD("get_part", "cell"), &UnpBuild::get_part);
 	ClassDB::bind_method(D_METHOD("get_low"), &UnpBuild::get_low);

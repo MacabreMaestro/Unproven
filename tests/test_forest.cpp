@@ -132,3 +132,38 @@ TEST_CASE("forests load around the camera and are forgotten behind it") {
 	streamer.update(x + 1e6, z, 1500.0);
 	CHECK(int(streamer.expired().size()) == all);
 }
+
+TEST_CASE("forest: only what stands in a clearing goes") {
+	const auto surface = forest_surface();
+	const float reach = float(surface->size() * 0.5 / ForestCell::kSide);
+	Rng rng(5);
+	ForestCell cell;
+	for (int i = 0; i < 3000 && cell.trees < 300; ++i) {
+		cell = build_forest(*surface, { int(rng.range(-reach, reach)), int(rng.range(-reach, reach)) });
+	}
+	REQUIRE(cell.trees >= 300);
+	const ForestCell before = cell;
+	const double x0 = double(cell.key.x) * ForestCell::kSide, z0 = double(cell.key.z) * ForestCell::kSide;
+	Clearing area{ x0 + 120.0, z0 + 130.0, 15.0, 60.0, 0.7 }; // long along (sin, cos) of its yaw
+	REQUIRE(cell.clear(area));
+	std::size_t kept = 0;
+	int trees = 0;
+	for (std::size_t i = 0; i < before.items.size(); ++i) {
+		const TreeItem &t = before.items[i];
+		const double dx = x0 + t.x - area.x, dz = z0 + t.z - area.z;
+		const double along = dx * std::sin(0.7) + dz * std::cos(0.7), across = dx * std::cos(0.7) - dz * std::sin(0.7);
+		if (std::fabs(along) <= 60.0 && std::fabs(across) <= 15.0) {
+			continue;
+		}
+		REQUIRE(kept < cell.items.size());
+		CHECK(cell.items[kept].x == t.x); // in the same order
+		++kept;
+		trees += int(i) < before.trees;
+	}
+	CHECK(kept == cell.items.size());
+	CHECK(kept < before.items.size());
+	CHECK(trees == cell.trees);
+	CHECK_FALSE(cell.clear(area));
+	area.x += 1000.0;
+	CHECK_FALSE(cell.clear(area));
+}

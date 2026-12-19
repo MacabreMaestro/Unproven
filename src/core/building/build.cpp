@@ -102,7 +102,29 @@ void Build::bounds(Cell &low, Cell &high) const {
 	high = m_high;
 }
 
+namespace {
+
+std::uint64_t print_of(const Cell &at, const Part &part) {
+	std::uint64_t h = 0xCBF29CE484222325ull;
+	const auto take = [&h](std::uint32_t value) {
+		h = (h ^ value) * 0x9E3779B97F4A7C15ull;
+		h ^= h >> 32;
+	};
+	for (int axis = 0; axis < 3; ++axis) {
+		take(std::uint32_t(at[axis]));
+		take(part.on_joint ? std::uint32_t(part.joint[axis]) : 0x80000000u);
+	}
+	take(std::uint32_t(part.shape) << 8 | part.turn);
+	for (int i = 0; i < part.form().paints; ++i) {
+		take(part.paint[std::size_t(i)]);
+	}
+	return h;
+}
+
+} // namespace
+
 void Build::put(const Cell &at, const Part &part) {
+	m_print += print_of(at, part);
 	const Cell size = part.turned().size;
 	each_cell(at, size, [&](const Cell &c) { m_cells[c] = at; });
 	if (m_parts.empty()) {
@@ -121,6 +143,7 @@ void Build::drop(const Cell &at) {
 	if (found == m_parts.end()) {
 		return;
 	}
+	m_print -= print_of(at, found->second);
 	each_cell(at, found->second.turned().size, [&](const Cell &c) { m_cells.erase(c); });
 	m_parts.erase(found);
 	m_bounds_known = false;
@@ -171,6 +194,7 @@ bool Build::set_paint(const Cell &at, int paint, std::uint32_t color) {
 	change.before = found->second;
 	found->second.paint[std::size_t(paint)] = color;
 	change.after = found->second;
+	m_print += print_of(at, change.after) - print_of(at, change.before);
 	// Several faces of one part in one step are one change.
 	if (!m_step.empty() && m_step.back().at == at && m_step.back().has) {
 		m_step.back().after = change.after;
@@ -244,6 +268,7 @@ void Build::forget_steps() {
 
 void Build::clear() {
 	m_parts.clear();
+	m_print = 0;
 	m_cells.clear();
 	m_low = m_high = {};
 	m_bounds_known = true;
@@ -253,6 +278,7 @@ void Build::clear() {
 void Build::move(const Cell &by) {
 	const std::unordered_map<Cell, Part, CellHash> old = std::move(m_parts);
 	m_parts.clear();
+	m_print = 0;
 	m_cells.clear();
 	forget_steps();
 	for (const auto &[at, part] : old) {

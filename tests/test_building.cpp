@@ -206,6 +206,7 @@ TEST_CASE("building: undo, bytes and changes from elsewhere") {
 			part.on_joint = std::rand() % 4 == 0;
 			part.joint = { std::rand() % 3, 0, 0 };
 			const Cell at{ std::rand() % 30 - 15, std::rand() % 30 - 15, std::rand() % 30 - 15 };
+			part.paint.fill(std::uint32_t(std::rand()) & 0xFFFFFF);
 			const int what = std::rand() % 4;
 			Cell there;
 			if (what < 2) {
@@ -217,6 +218,7 @@ TEST_CASE("building: undo, bytes and changes from elsewhere") {
 		steps.push_back(build.end(1000));
 	}
 	const std::vector<std::uint8_t> last = build.to_bytes();
+	const std::uint64_t print = build.fingerprint();
 	Build read;
 	REQUIRE(read.take_bytes(last.data(), last.size()));
 	CHECK(read.to_bytes() == last);
@@ -224,10 +226,12 @@ TEST_CASE("building: undo, bytes and changes from elsewhere") {
 		build.undo();
 	}
 	CHECK(build.count() == 0);
+	CHECK(build.fingerprint() == 0);
 	while (build.can_redo()) {
 		build.redo();
 	}
 	CHECK(build.to_bytes() == last);
+	CHECK(build.fingerprint() == print);
 	// Somebody else follows the steps.
 	Build other;
 	REQUIRE(other.take_bytes(first.data(), first.size()));
@@ -237,6 +241,7 @@ TEST_CASE("building: undo, bytes and changes from elsewhere") {
 		REQUIRE(other.take_step(bytes.data(), bytes.size(), done));
 	}
 	CHECK(other.to_bytes() == last);
+	CHECK(other.fingerprint() == print);
 	// Damage is noticed or harmless, never a crash.
 	for (int i = 0; i < 3000; ++i) {
 		std::vector<std::uint8_t> bad = last;

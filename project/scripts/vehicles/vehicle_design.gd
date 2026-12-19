@@ -20,6 +20,7 @@ signal stepped(bytes: PackedByteArray)   # what was changed here, for others who
 var build := UnpBuild.new()
 var name := ""                       # "" = never saved
 var file := ""                       # where (VehicleLibrary)
+var locked := false                  # somebody else's, only to look at
 var unsaved := false                 # changed since it was last saved (or begun)
 var shift := Vector3i.ZERO           # moved by the move tool
 var fixed := Vector3i.ZERO           # where it stands if it isn't centred by itself
@@ -53,17 +54,19 @@ func reset() -> void:
 
 ## Runs `action` with the build; all it changes is one step to undo. False if nothing changed.
 func edit(action: Callable) -> bool:
+	if locked:
+		return false
 	build.begin()
 	action.call(build)
 	return _after(build.end(int(Settings.get_value("editor", "undo_steps"))), true)
 
 
 func undo() -> bool:
-	return _after(build.undo(), true)
+	return not locked and _after(build.undo(), true)
 
 
 func redo() -> bool:
-	return _after(build.redo(), true)
+	return not locked and _after(build.redo(), true)
 
 
 ## A change somebody else made.
@@ -114,6 +117,18 @@ func middle() -> Vector3i:
 ## Keeps `shift` to what the area allows, so that dragging against its edge doesn't add up.
 func settle(centred: bool) -> void:
 	shift = place_in_area(centred) - (middle() if centred else fixed)
+
+
+## Puts right what isn't as it should be (the whole build in bytes), without taking it for another vehicle.
+func correct(bytes: PackedByteArray) -> bool:
+	var chunks := build.get_chunks()
+	if not build.take_bytes(bytes):
+		return false
+	for chunk: Vector3i in build.get_chunks():
+		if not chunks.has(chunk):
+			chunks.append(chunk)
+	changed.emit(chunks)
+	return true
 
 
 ## Takes the parts from bytes (UnpBuild.to_bytes()). False, with nothing changed, if they can't be read.

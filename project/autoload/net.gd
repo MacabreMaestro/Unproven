@@ -852,11 +852,35 @@ func send_fast(kind: int, data: PackedByteArray) -> void:
 		_up_fast.rpc_id(1, kind, data)
 
 
-## The host sends something to one player only.
-func send_to(who: int, kind: int, data: PackedByteArray) -> void:
+## Tells one player only; between guests the host passes it on unread. `fast`: it may get lost.
+func send_to(who: int, kind: int, data: PackedByteArray, fast := false) -> void:
+	if role == Role.HOST:
+		_hand_to(who, kind, member, data, fast)
+	elif role == Role.GUEST and connected and _is_connected():
+		if fast:
+			_up_fast_to.rpc_id(1, who, kind, data)
+		else:
+			_up_to.rpc_id(1, who, kind, data)
+
+
+func _hand_to(who: int, kind: int, from: int, data: PackedByteArray, fast: bool) -> void:
 	var peer: Variant = _members.find_key(who)
-	if role == Role.HOST and peer != null:
-		_down.rpc_id(peer, kind, member, data)
+	if peer == null or not roster[who].playing:
+		return
+	if fast:
+		(_outbox.get_or_add(peer, {}) as Dictionary)[kind * 1000 + from] = data
+	else:
+		_down.rpc_id(peer, kind, from, data)
+
+
+## Host: something a guest has for one player.
+func _take_private(peer: int, who: int, kind: int, data: PackedByteArray, fast: bool) -> void:
+	if role != Role.HOST or world == null or not _members.has(peer) or data.size() > SharedWorld.MOST_BYTES or not world.is_private(kind):
+		return
+	if who == member:
+		world.receive(kind, _members[peer], data)
+	elif roster.has(who) and not (fast and data.size() > PACKET):
+		_hand_to(who, kind, _members[peer], data, fast)
 
 
 func _spread(kind: int, from: int, data: PackedByteArray, except: int) -> void:
@@ -903,6 +927,16 @@ func _up_fast(kind: int, data: PackedByteArray) -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	if role == Role.HOST and world and _members.has(peer) and world.receive(kind, _members[peer], data):
 		_spread_fast(kind, _members[peer], data, peer)
+
+
+@rpc("any_peer", "call_remote", "reliable", 1)
+func _up_to(who: int, kind: int, data: PackedByteArray) -> void:
+	_take_private(multiplayer.get_remote_sender_id(), who, kind, data, false)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered", 2)
+func _up_fast_to(who: int, kind: int, data: PackedByteArray) -> void:
+	_take_private(multiplayer.get_remote_sender_id(), who, kind, data, true)
 
 
 @rpc("authority", "call_remote", "reliable", 1)

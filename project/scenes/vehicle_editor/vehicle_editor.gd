@@ -3,7 +3,8 @@ extends CanvasLayer
 ## Where vehicles are built, opened at a workbench (World). It covers the world, which goes on
 ## behind it; the character stands still meanwhile. Everything here happens only on this computer,
 ## so it costs a shared world nothing, and the vehicle on the workbench is the same in every world
-## and on every server (VehicleLibrary.current()).
+## and on every server (VehicleLibrary.current()). Players who build together (SharedBuild) tell
+## only one another; at somebody else's vehicle `design` is a copy of theirs.
 ##
 ## This is the tools and the files. The parts are in UnpBuild (C++, VehicleDesign.build), what is
 ## drawn in EditorStage, the camera in EditorCamera, buttons and panels in VehicleEditorUi.
@@ -31,6 +32,7 @@ var _player: Player
 var _hud: Control
 var _area_frame: Callable          # () -> Transform3D: the area of this workbench in the scene
 var _vehicles: Vehicles            # of the world around the workbench, or null
+var sharing: SharedBuild           # building together, or null
 var _spawning := false
 var _dialog: Control               # a question or the list of vehicles over the editor
 
@@ -47,6 +49,7 @@ var _arrow := -1                   # dragged with the move tool
 var _arrow_start := 0.0
 var _shift_start := Vector3i.ZERO
 var _place := Vector3.ZERO         # cell 0 in the area as shown, metres
+var _to_draw := {}                 # chunks that have changed since the last frame
 var _save_in := INF
 var _backed_up := -INF             # when (seconds)
 var _reminded := false
@@ -72,17 +75,20 @@ func is_open() -> bool:
 	return visible
 
 
-func open(player: Player, hud: Control, area_frame := Callable(), vehicles: Vehicles = null) -> void:
+func open(player: Player, hud: Control, area_frame := Callable(), vehicles: Vehicles = null, shared_build: SharedBuild = null) -> void:
 	if visible:
 		return
 	if ui == null:
 		ui = VehicleEditorUi.new(self)
 		add_child(ui)
 		stage = ui.stage
-	design = VehicleLibrary.current()
-	design.changed.connect(_on_changed)
-	design.replaced.connect(_on_replaced)
-	view.design = design
+	sharing = shared_build
+	if sharing:
+		sharing.set_editing(true)
+		sharing.changed.connect(_on_sharing_changed)
+		sharing.notice.connect(ui.say)
+		sharing.visit_began.connect(_begin_visit)
+		sharing.visit_ended.connect(_end_visit)
 	_player = player
 	_hud = hud
 	_area_frame = area_frame
@@ -91,10 +97,11 @@ func open(player: Player, hud: Control, area_frame := Callable(), vehicles: Vehi
 	_hud.visible = false
 	visible = true
 	set_process(true)
+	_use(VehicleLibrary.current())
 	get_tree().root.disable_3d = true   # the world isn't drawn behind it
 	set_tool(Tool.BUILD)
 	_show_settings()
-	_on_replaced()
+	ui.show_sharing()
 	UI.push_focus_scope(ui)
 	_update_mouse()
 
@@ -106,10 +113,15 @@ func close() -> void:
 		_dialog.queue_free()
 	_take_thumbnail()
 	VehicleLibrary.keep_current()
-	design.changed.disconnect(_on_changed)
-	design.replaced.disconnect(_on_replaced)
+	if sharing:
+		sharing.changed.disconnect(_on_sharing_changed)
+		sharing.notice.disconnect(ui.say)
+		sharing.visit_began.disconnect(_begin_visit)
+		sharing.visit_ended.disconnect(_end_visit)
+		sharing.set_editing(false)
 	_stop_moving()
-	ui.close_panels()
+	_use(null)
+	ui.clear()
 	stage.set_background("light", null)   # lets go of the world
 	visible = false
 	set_process(false)
@@ -139,11 +151,58 @@ func is_centred() -> bool:
 	return bool(Settings.get_value("editor", "auto_centre"))
 
 
+# ------------------------------------------------------------------ building together
+
+func is_visiting() -> bool:
+	return design != null and design != VehicleLibrary.current()
+
+
+func _begin_visit() -> void:
+	_take_thumbnail()
+	VehicleLibrary.keep_current()
+	ui.close_panels()
+	_use(sharing.visit.design)
+
+
+func _end_visit(reason: String) -> void:
+	if is_visiting():
+		_use(VehicleLibrary.current())
+		ui.say((reason + ". " if not reason.is_empty() else "") + "This is your own vehicle again.")
+
+
+func _on_sharing_changed() -> void:
+	ui.show_sharing()
+	_refresh()
+
+
+## False, and says so, at a vehicle that may only be looked at.
+func _may_change() -> bool:
+	if design.locked:
+		ui.say("You can only watch. %s hasn't unlocked this vehicle for building." % Net.member_name(sharing.visit.host))
+	return not design.locked
+
+
 # ------------------------------------------------------------------ the vehicle
 
+## Shows this one from now on. Null: none, the editor closes.
+func _use(which: VehicleDesign) -> void:
+	if design:
+		design.changed.disconnect(_on_changed)
+		design.replaced.disconnect(_on_replaced)
+	design = which
+	if design:
+		view.design = design
+		design.changed.connect(_on_changed)
+		design.replaced.connect(_on_replaced)
+		_on_replaced()
+
+
 func _on_changed(chunks: Array) -> void:
-	stage.show_chunks(design.build, chunks)
-	if design.file.is_empty():
+	for chunk: Vector3i in chunks:   # drawn once per frame, however many steps come in
+		_to_draw[chunk] = true
+	if is_visiting():
+		pass   # its owner sees to the files
+	elif design.file.is_empty():
 		if not _reminded:
 			_reminded = true
 			ui.say("Not saved yet: %s saves it. From then on it saves itself." % InputActions.text(&"quick_save"))
@@ -154,6 +213,7 @@ func _on_changed(chunks: Array) -> void:
 
 
 func _on_replaced() -> void:
+	_to_draw.clear()
 	stage.show_all(design.build)
 	design.fixed = design.middle()
 	_place = Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID
@@ -163,6 +223,12 @@ func _on_replaced() -> void:
 	_drag_from = null
 	view.show_all()
 	_refresh()
+
+
+func _draw_changes() -> void:
+	if not _to_draw.is_empty():
+		stage.show_chunks(design.build, _to_draw.keys())
+		_to_draw.clear()
 
 
 ## Keeps how the saved vehicle was before it is changed.
@@ -341,7 +407,7 @@ func toggle_mirror() -> void:
 
 ## Makes the vehicle in the world where it stands at the workbench, and leaves the editor.
 func spawn() -> void:
-	if _is_busy() or _vehicles == null or not _area_frame.is_valid():
+	if _is_busy() or _vehicles == null or not _area_frame.is_valid() or not _may_change():
 		return
 	_spawning = true
 	_stop_moving()
@@ -373,6 +439,8 @@ func spawn() -> void:
 # ------------------------------------------------------------------ new, save, load
 
 func ask_new() -> void:
+	if is_visiting():
+		return
 	_leave_vehicle("Start a new vehicle?", func() -> void: design.reset())
 
 
@@ -392,7 +460,9 @@ func _leave_vehicle(title: String, action: Callable) -> void:
 
 ## Saves; a vehicle without a name gets one first. `then` runs once it is saved.
 func save(then := Callable()) -> void:
-	if design.file.is_empty():
+	if is_visiting():
+		save_as()
+	elif design.file.is_empty():
 		_ask_name("Save vehicle", design.name, then)
 	else:
 		_write(then)
@@ -400,19 +470,43 @@ func save(then := Callable()) -> void:
 
 ## Goes on with a copy under another name; the one so far stays as it is now.
 func save_as() -> void:
+	if is_visiting():
+		if _may_change():
+			_save_copy()
+		return
 	if not design.file.is_empty() and design.unsaved:
 		VehicleLibrary.save(design)
 	_ask_name("Save as a new vehicle", design.name, Callable())
 
 
+## A copy of somebody else's vehicle among the own ones.
+func _save_copy() -> void:
+	_dialog = UiDialog.ask_text(ui, "Save a copy", "What is it called?", design.name, "Save", func(entered: String) -> String:
+		var problem := _why_not_called(entered)
+		if not problem.is_empty():
+			return problem
+		var copy := VehicleDesign.new()
+		copy.name = Storage.clean_name(entered)
+		if not copy.take_parts(design.build.to_bytes()) or VehicleLibrary.save(copy) != OK:
+			return "Saving failed."
+		_take_thumbnail(copy)
+		ui.say("Saved among your own vehicles")
+		return "")
+
+
+func _why_not_called(entered: String) -> String:
+	var chosen := Storage.clean_name(entered)
+	if chosen.is_empty():
+		return "Enter a name."
+	return "" if VehicleLibrary.find(chosen).is_empty() else "Another vehicle already has this name."
+
+
 func _ask_name(title: String, text: String, then: Callable) -> void:
 	_dialog = UiDialog.ask_text(ui, title, "What is it called?", text, "Save", func(entered: String) -> String:
-		var chosen := Storage.clean_name(entered)
-		if chosen.is_empty():
-			return "Enter a name."
-		if not VehicleLibrary.find(chosen).is_empty():
-			return "Another vehicle already has this name."
-		design.name = chosen
+		var problem := _why_not_called(entered)
+		if not problem.is_empty():
+			return problem
+		design.name = Storage.clean_name(entered)
 		design.file = ""
 		_write(then)
 		return "")
@@ -432,16 +526,21 @@ func _write(then: Callable) -> void:
 		then.call()
 
 
-func _take_thumbnail() -> void:
-	if design.file.is_empty():
+## A picture of the vehicle that is shown, for the file of `of` (or its own).
+func _take_thumbnail(of: VehicleDesign = null) -> void:
+	var file := (of if of else design).file
+	if file.is_empty():
 		return
-	var path := VehicleLibrary.thumbnail_path(design.file)
+	_draw_changes()
+	var path := VehicleLibrary.thumbnail_path(file)
 	var image := await EditorStage.take_picture(get_parent(), stage.get_meshes(), design.bounds(), stage.get_plain_material())
 	if image and DirAccess.make_dir_recursive_absolute(path.get_base_dir()) == OK:
 		image.save_webp(path, true, 0.85)
 
 
 func ask_load() -> void:
+	if is_visiting():
+		return
 	var picker := VehiclePicker.new()
 	picker.chosen.connect(func(file: String) -> void:
 		_leave_vehicle("Load another vehicle?", func() -> void:
@@ -507,9 +606,11 @@ func _take(event: InputEvent) -> void:
 	elif _take_camera(event) or _take_tool(event) or _take_part(event):
 		pass
 	elif InputActions.triggered(event, &"undo", true):
-		design.undo()
+		if _may_change():
+			design.undo()
 	elif InputActions.triggered(event, &"redo", true):
-		design.redo()
+		if _may_change():
+			design.redo()
 	elif InputActions.triggered(event, &"quick_save"):
 		save()
 	elif InputActions.triggered(event, &"editor_spawn"):
@@ -575,8 +676,8 @@ func _take_part(event: InputEvent) -> bool:
 func _go_back() -> void:
 	if ui.inventory.visible:
 		show_inventory(false)
-	elif ui.settings_panel.visible:
-		ui.settings_panel.visible = false
+	elif ui.settings_panel.visible or ui.people.visible:
+		ui.close_panels()
 	elif _drag_from != null:
 		_drag_from = null
 	elif tool != Tool.BUILD:
@@ -601,6 +702,8 @@ func _press(event: InputEvent) -> void:
 	var point: Vector2 = (event as InputEventMouse).position if event is InputEventMouse else get_viewport().get_mouse_position()
 	UI.clear_focus()
 	_aim = _find_aim(point)
+	if tool != Tool.MOVE and not _aim.is_empty() and not _may_change():
+		return
 	match tool:
 		Tool.BUILD:
 			place_on(_aim)
@@ -712,7 +815,11 @@ func _process(delta: float) -> void:
 	view.step(delta, playing and not Input.is_key_pressed(KEY_CTRL) and get_viewport().gui_get_focus_owner() == null)
 	if _arrow < 0:
 		_place = _place.lerp(Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID, 1.0 - exp(-delta * 10.0))
+	_draw_changes()
 	stage.camera.transform = view.get_transform()
+	if sharing:
+		sharing.camera = stage.camera.transform
+		stage.show_others(sharing.looks, delta)
 	stage.place(_place, _area_frame.call() if _area_frame.is_valid() else Transform3D.IDENTITY)
 	var point := get_viewport().get_mouse_position()
 	_aim = _find_aim(point) if playing and view.gesture.is_empty() and get_viewport().gui_get_hovered_control() == null else {}

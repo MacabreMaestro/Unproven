@@ -23,6 +23,8 @@ Everyone is connected to the host only. Steam carries it, encrypted, through Val
 
 **The host does little more than the others.** Every machine works out the whole world for itself and draws only what is around its own player. Vehicles are the same: every machine makes them from the same parts and simulates them. The word of the nearest player counts for where one is (its *holder*, whom the host names once a second); the others are drawn toward that, 15 times a second while it moves and every 2 s at rest.
 
+**Building together** is between those players only, see [vehicles.md](vehicles.md).
+
 **Joining:** a map that was never drawn on is made anew from its seed, and a checksum shows whether it came out the same. Only drawn maps are sent, in parts.
 
 **Saves:** everyone keeps a copy of the world, written when they come in, with every autosave, whenever the host changes and when they leave. Only one copy can be opened, see below. Where each player was is saved with it, under a code made from their Steam account. Time can't be stopped while others are there.

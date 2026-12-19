@@ -9,10 +9,17 @@ var icons := PartIcons.new()
 var inventory: PartInventory
 var tools := EditorToolPanel.new()
 var settings_panel := PanelContainer.new()
+var people := EditorPeoplePanel.new()
 
 var _editor: VehicleEditor
 var _title := Label.new()
+var _spawn: UiButton
 var _new: UiButton
+var _save: UiButton
+var _save_as: UiButton
+var _load: UiButton
+var _people_button: Button
+var _question := PanelContainer.new()   # an invitation and the like
 var _undo: UiButton
 var _redo: UiButton
 var _facts := Label.new()
@@ -40,6 +47,15 @@ func _init(editor: VehicleEditor) -> void:
 	_build_hotbar()
 	_build_tools()
 	_build_settings()
+	people.visible = false
+	add_child(people)
+	_put_top_right(people)
+	_question.theme_type_variation = &"TitleBlock"
+	_question.visible = false
+	add_child(_question)
+	_question.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 190)
+	_question.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_question.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	inventory = PartInventory.new(icons)
 	inventory.visible = false
 	inventory.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
@@ -64,10 +80,15 @@ func say(text: String) -> void:
 
 
 func show_design(design: VehicleDesign) -> void:
-	_title.text = ("New vehicle" if design.name.is_empty() else design.name) + ("  (not saved)" if design.file.is_empty() and design.unsaved else "")
-	_new.disabled = design.is_new()
-	_undo.disabled = not design.build.can_undo()
-	_redo.disabled = not design.build.can_redo()
+	var visiting := _editor.is_visiting()
+	_new.disabled = visiting or design.is_new()
+	_load.disabled = visiting
+	for button in [_save, _save_as]:
+		button.disabled = design.locked
+	_spawn.disabled = design.locked
+	_title.text = "%s  (%s's%s)" % [design.name, Net.member_name(_editor.sharing.visit.host), ", only to look at" if design.locked else ""] if visiting else ("New vehicle" if design.name.is_empty() else design.name) + ("  (not saved)" if design.file.is_empty() and design.unsaved else "")
+	_undo.disabled = design.locked or not design.build.can_undo()
+	_redo.disabled = design.locked or not design.build.can_redo()
 	var size_now := design.bounds().size
 	var count := design.build.get_count()
 	_facts.text = "%d %s  ·  %.1f m wide  ·  %.1f m high  ·  %.1f m long" % [count, "part" if count == 1 else "parts", size_now.x, size_now.y, size_now.z]
@@ -106,9 +127,54 @@ func slot_part(number: int) -> StringName:
 	return _slots[number].id
 
 
+## Nothing left of the last time the editor was open.
+func clear() -> void:
+	close_panels()
+	if _message_tween:
+		_message_tween.kill()
+	_message.modulate.a = 0.0
+
+
 func close_panels() -> void:
 	inventory.visible = false
 	settings_panel.visible = false
+	people.visible = false
+
+
+## Who builds along, and what somebody asks: an invitation, or whether to go back to one.
+func show_sharing() -> void:
+	var sharing := _editor.sharing
+	people.sharing = sharing
+	if people.visible:
+		people.refresh()
+	_question.visible = false
+	_people_button.modulate = Color.WHITE
+	if sharing == null or not sharing.is_possible():
+		return
+	if not sharing.companions().is_empty():
+		_people_button.modulate = UI.palette.highlight
+	if not sharing.visit.is_empty() and sharing.visit.state == "away":
+		var host: int = sharing.visit.host
+		_ask("Go back to %s's vehicle?" % Net.member_name(host), "Go back", sharing.join.bind(host), "Leave", sharing.leave)
+	elif not sharing.invitations.is_empty():
+		var host: int = sharing.invitations.keys()[0]
+		_ask("%s invites you to build together: %s" % [Net.member_name(host), sharing.invitations[host]], "Join", sharing.join.bind(host), "No", sharing.refuse.bind(host))
+
+
+func _ask(text: String, yes: String, on_yes: Callable, no: String, on_no: Callable) -> void:
+	for old in _question.get_children():
+		_question.remove_child(old)
+		old.queue_free()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 12)
+	_question.add_child(row)
+	var label := Label.new()
+	label.theme_type_variation = &"Body"
+	label.text = text
+	row.add_child(label)
+	_add_button(row, yes, on_yes)
+	_add_button(row, no, on_no)
+	_question.visible = true
 
 
 # ------------------------------------------------------------------ making it
@@ -151,7 +217,8 @@ func _build_top() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 10)
 	bar.add_child(row)
-	_add_button(row, "Spawn", _editor.spawn).tooltip_text = "Puts the vehicle into the world"
+	_spawn = _add_button(row, "Spawn", _editor.spawn)
+	_spawn.tooltip_text = "Puts the vehicle into the world"
 	_title.theme_type_variation = &"Heading"
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -159,10 +226,16 @@ func _build_top() -> void:
 	_undo = _add_button(row, "Undo", func() -> void: _editor.design.undo())
 	_redo = _add_button(row, "Redo", func() -> void: _editor.design.redo())
 	_new = _add_button(row, "New vehicle", _editor.ask_new)
-	_add_button(row, "Save", func() -> void: _editor.save())
-	_add_button(row, "Save as", _editor.save_as)
-	_add_button(row, "Load", _editor.ask_load)
+	_save = _add_button(row, "Save", func() -> void: _editor.save())
+	_save_as = _add_button(row, "Save as", _editor.save_as)
+	_load = _add_button(row, "Load", _editor.ask_load)
 	_add_button(row, "Exit", _editor.close)
+	_people_button = _round_button("people", "Build together", func() -> void:
+		var shown := people.visible
+		close_panels()
+		people.visible = not shown
+		people.refresh())
+	row.add_child(_people_button)
 	row.add_child(_round_button("gear", "Workbench settings", func() -> void:
 		var shown := settings_panel.visible
 		close_panels()
@@ -225,15 +298,19 @@ func _build_tools() -> void:
 		_tool_buttons[entry[0]] = button
 
 
+func _put_top_right(panel: Control) -> void:
+	panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel.offset_left = -94   # beside the bar of tools
+	panel.offset_right = -94
+	panel.offset_top = 112
+
+
 func _build_settings() -> void:
 	settings_panel.theme_type_variation = &"TextBlock"
 	settings_panel.visible = false
 	add_child(settings_panel)
-	settings_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	settings_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	settings_panel.offset_left = -20
-	settings_panel.offset_right = -20
-	settings_panel.offset_top = 112
+	_put_top_right(settings_panel)
 	var column := VBoxContainer.new()
 	column.custom_minimum_size = Vector2(430, 0)
 	column.add_theme_constant_override(&"separation", 12)

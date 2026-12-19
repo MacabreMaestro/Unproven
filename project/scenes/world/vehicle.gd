@@ -53,13 +53,16 @@ static func pack(bytes: PackedByteArray) -> PackedByteArray:
 	return out
 
 
+## Back to bytes of UnpBuild; empty if it can't be.
+static func unpack(packed: PackedByteArray) -> PackedByteArray:
+	var size_then := packed.decode_u32(0) if packed.size() > 4 else 0
+	return packed.slice(4).decompress(size_then, FileAccess.COMPRESSION_ZSTD) if size_then > 0 and size_then <= MOST_UNPACKED else PackedByteArray()
+
+
 ## The slow part, on any thread. Null if the parts can't be read.
 static func bake(packed: PackedByteArray) -> UnpBakedVehicle:
-	var size_then := packed.decode_u32(0) if packed.size() > 4 else 0
-	if size_then == 0 or size_then > MOST_UNPACKED:
-		return null
 	var build := UnpBuild.new()
-	return build.bake(Vehicles.DENSITY) if build.take_bytes(packed.slice(4).decompress(size_then, FileAccess.COMPRESSION_ZSTD)) else null
+	return build.bake(Vehicles.DENSITY) if build.take_bytes(unpack(packed)) else null
 
 
 ## Puts it into the world, cell 0 of the build at `frame` in the scene.

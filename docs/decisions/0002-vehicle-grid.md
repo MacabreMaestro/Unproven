@@ -15,4 +15,4 @@
 
 **Decision:** 0.2 m. Shape and symmetry matter in every build. The costs can be dealt with: cells are stored as whole numbers, so nothing drifts; the editor draws only blocks with a free side; and a vehicle in the world should become one body made of few, merged boxes, not one per cube.
 
-**Consequences:** `VehicleDesign.GRID` is written into every saved file. Changing it later means converting saved vehicles.
+**Consequences:** saved files count in cells (`kCell` in `parts.h`, `VehicleDesign.GRID`). Changing the size later means converting saved vehicles.

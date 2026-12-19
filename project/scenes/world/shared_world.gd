@@ -12,11 +12,14 @@ extends Node3D
 ##   VEHICLE_GONE, VEHICLE_USED   removed; opened, closed, started or stopped
 ##   VEHICLE_HOLDERS   the host: whose word counts for where each vehicle is
 ##   VEHICLE_MOVES     where the vehicles someone holds are, 15 times a second while they move
+##   EDITING  somebody has gone to a workbench, or left it
+##   BUILD, BUILD_LOOK   between players who build one vehicle together (SharedBuild), to one of them each
 ##
 ## The host checks and passes on what guests send (receive() returning true).
 
-enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES }
+enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK }
 
+const MOST_BYTES := 65536          # in one message
 const PLAYER_EVERY := 1.0 / 15.0
 const PLAYER_AT_LEAST := 1.0       # seconds: said again even if nothing changed
 const CLOCK_EVERY := 5.0
@@ -42,6 +45,8 @@ var share := {}
 var brings := {}
 ## False while a guest waits for the state of the world.
 var is_ready := true
+## Vehicles built together.
+var building := SharedBuild.new()
 
 var _others := {}          # member -> OtherPlayer
 var _keys := {}            # member -> Net.key_of()
@@ -59,6 +64,8 @@ var _strides := {}         # member -> [last flat place, metres since the last p
 
 func _ready() -> void:
 	process_priority = 106   # after WorldView: the scene's origin may have moved
+	building.hud = hud
+	add_child(building)
 	Net.world = self
 	Net.notice.connect(_on_notice)
 	Net.changed.connect(_on_changed)
@@ -101,12 +108,14 @@ func player_left(who: int) -> void:
 		_others.erase(who)
 	_keys.erase(who)
 	_strides.erase(who)
+	building.player_left(who)
 
 
 ## Back to a world of one's own.
 func session_ended() -> void:
 	for who: int in _others.keys():
 		player_left(who)
+	building.unlocked = false
 
 
 func other_count() -> int:
@@ -301,7 +310,7 @@ func apply_state(state: Dictionary) -> void:
 
 ## A message from `from`. On the host, true if the others should have it too.
 func receive(kind: int, from: int, data: PackedByteArray) -> bool:
-	if not is_ready or data.size() > 65536:
+	if not is_ready or data.size() > MOST_BYTES:
 		return false
 	match kind:
 		Kind.PLAYER: return _receive_player(from, data)
@@ -321,7 +330,15 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 		Kind.VEHICLE_HOLDERS:
 			if from == Net.host_member and Net.role == Net.Role.GUEST and data.size() % 8 == 0:
 				vehicles.take_holders(data.to_int32_array())
+		Kind.EDITING: return building.take_editing(from, data)
+		Kind.BUILD: building.receive(from, data)
+		Kind.BUILD_LOOK: building.take_look(from, data)
 	return false
+
+
+## Host: whether guests may send this to one player only, without the host looking at it.
+func is_private(kind: int) -> bool:
+	return kind == Kind.BUILD or kind == Kind.BUILD_LOOK
 
 
 ## Host: whether a player should hear now of someone's movement. Those far away hear it once a second.

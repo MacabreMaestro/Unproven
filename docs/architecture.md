@@ -57,6 +57,7 @@ The price of any flat map of a globe: scale changes across it (the game measures
 | `workbenches.gd` | Where vehicles are built: green cubes, saved with the world; a new one gets one in front of the character |
 | `reach.gd` | What the character can use: solid things within 1.6 m of their chest that were registered with `Reach.add()` |
 | `scenes/vehicle_editor/vehicle_editor.gd` | `VehicleEditor`: tools and files; covers the world (which isn't drawn meanwhile). `EditorStage` draws, `EditorCamera` moves, `VehicleEditorUi` has the buttons. Purely local until `spawn()` |
+| `shared_build.gd` | Building one vehicle together, between the editors of the players who do |
 | `vehicles.gd`, `vehicle.gd` | The vehicles in this world: making, using, removing, saving, keeping them the same for everyone |
 | `weather.gd` | The world's weather around player and camera, what the player has set by hand (it forms around them only), wind and waves (C++ forces on all bodies), lightning strikes |
 | `world_map.gd` | The map (M): globe or flat (MapView), an arrow per player in their colour (`Net.color_of`), pins for workbenches, coordinates |
@@ -84,7 +85,7 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.48)
+## What exists today (v0.1.49)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

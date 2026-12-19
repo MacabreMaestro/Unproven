@@ -1,6 +1,7 @@
 #pragma once
 #include "core/building/parts.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -27,7 +28,8 @@ struct Part {
 	std::array<std::uint32_t, kPaints> paint; // 0xRRGGBB
 	Part() { paint.fill(kWhite); }
 	bool operator==(const Part &o) const {
-		return shape == o.shape && turn == o.turn && on_joint == o.on_joint && (!on_joint || joint == o.joint) && paint == o.paint;
+		return shape == o.shape && turn == o.turn && on_joint == o.on_joint && (!on_joint || joint == o.joint) &&
+				std::equal(paint.begin(), paint.begin() + form().paints, o.paint.begin()); // the rest isn't used
 	}
 	const Shape &form() const { return shapes()[shape]; }
 	const Turned &turned() const { return form().turned[turn]; }
@@ -86,6 +88,8 @@ public:
 	Refusal why_not(const Cell &at, int shape, int turn) const;
 
 	std::size_t count() const { return m_parts.size(); }
+	// The same for the same parts, however they got there (but for a chance of 1 in 2^64). Costs nothing to ask.
+	std::uint64_t fingerprint() const { return m_print; }
 	const Part *part(const Cell &at) const;
 	const std::unordered_map<Cell, Part, CellHash> &parts() const { return m_parts; }
 	// The part that has this cell, if any.
@@ -144,6 +148,7 @@ private:
 
 	std::unordered_map<Cell, Part, CellHash> m_parts;
 	std::unordered_map<Cell, Cell, CellHash> m_cells; // cell -> its part
+	std::uint64_t m_print = 0; // of all parts together, kept up to date by whatever changes m_parts
 	mutable Cell m_low, m_high;
 	mutable bool m_bounds_known = true;
 	Step m_step;
