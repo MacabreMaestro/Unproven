@@ -2,6 +2,7 @@
 
 #include <godot_cpp/core/class_db.hpp>
 
+#include <algorithm>
 #include <cstring>
 
 namespace unp::gdext {
@@ -32,6 +33,7 @@ void UnpWorldMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_seed"), &UnpWorldMap::get_seed);
 	ClassDB::bind_method(D_METHOD("get_size_km"), &UnpWorldMap::get_size_km);
 	ClassDB::bind_method(D_METHOD("set_size_km", "size_km"), &UnpWorldMap::set_size_km);
+	ClassDB::bind_method(D_METHOD("get_revision"), &UnpWorldMap::get_revision);
 	ClassDB::bind_method(D_METHOD("get_resolution"), &UnpWorldMap::get_resolution);
 	ClassDB::bind_method(D_METHOD("get_elevation_m", "position_km"), &UnpWorldMap::get_elevation_m);
 	ClassDB::bind_method(D_METHOD("is_land", "position_km"), &UnpWorldMap::is_land);
@@ -47,6 +49,12 @@ void UnpWorldMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("to_image", "width"), &UnpWorldMap::to_image);
 	ClassDB::bind_method(D_METHOD("to_ground_image"), &UnpWorldMap::to_ground_image);
 	ClassDB::bind_method(D_METHOD("to_unrolled_ground_image", "width"), &UnpWorldMap::to_unrolled_ground_image);
+	ClassDB::bind_method(D_METHOD("update_picture"), &UnpWorldMap::update_picture);
+	ClassDB::bind_method(D_METHOD("get_picture"), &UnpWorldMap::get_picture);
+	ClassDB::bind_method(D_METHOD("copy"), &UnpWorldMap::copy);
+	ClassDB::bind_method(D_METHOD("settle_features"), &UnpWorldMap::settle_features);
+	ClassDB::bind_method(D_METHOD("has_fresh_features"), &UnpWorldMap::has_fresh_features);
+	ClassDB::bind_method(D_METHOD("prepare_painting"), &UnpWorldMap::prepare_painting);
 	ClassDB::bind_method(D_METHOD("begin_stroke", "brush"), &UnpWorldMap::begin_stroke);
 	ClassDB::bind_method(D_METHOD("paint", "at", "radius", "strength"), &UnpWorldMap::paint);
 	ClassDB::bind_method(D_METHOD("refresh_stroke"), &UnpWorldMap::refresh_stroke);
@@ -67,11 +75,18 @@ void UnpWorldMap::_bind_methods() {
 	BIND_ENUM_CONSTANT(BRUSH_DESERT);
 	BIND_ENUM_CONSTANT(BRUSH_ARCTIC);
 	BIND_ENUM_CONSTANT(BRUSH_SMOOTH);
+	BIND_ENUM_CONSTANT(BRUSH_RIVER);
+	BIND_ENUM_CONSTANT(BRUSH_LAKE);
+	BIND_ENUM_CONSTANT(BRUSH_VOLCANO);
+	BIND_ENUM_CONSTANT(BRUSH_BARE);
 }
 
 void UnpWorldMap::generate(const Dictionary &settings) {
 	m_painter.reset();
+	m_picture.reset();
+	m_image.unref();
 	m_map = unp::worldgen::generate_world_map(read_settings(settings));
+	++m_revision;
 }
 
 Dictionary UnpWorldMap::get_settings() const {
@@ -188,6 +203,39 @@ Ref<Image> UnpWorldMap::to_unrolled_ground_image(int width) const {
 	return to_picture(unp::worldgen::WorldMap::unrolled(m_map.to_ground(), m_map.resolution(), width), width, width / 2);
 }
 
+void UnpWorldMap::update_picture() {
+	constexpr int kWidth = 2048;
+	ERR_FAIL_COND_MSG(m_map.empty(), "UnpWorldMap.update_picture: no map.");
+	const std::vector<std::uint8_t> changed = m_painter.take_changed();
+	if (!m_picture || m_picture->resolution() != m_map.resolution()) {
+		m_picture = std::make_shared<unp::worldgen::MapPicture>(m_map.resolution(), kWidth);
+		m_picture->draw(m_map);
+	} else if (std::find(changed.begin(), changed.end(), std::uint8_t(1)) != changed.end()) {
+		m_picture->draw(m_map, changed, m_painter.fresh());
+	} else if (m_image.is_valid()) {
+		return;
+	}
+	const std::vector<std::uint8_t> &pixels = m_picture->pixels();
+	PackedByteArray bytes;
+	bytes.resize(int64_t(pixels.size()));
+	std::memcpy(bytes.ptrw(), pixels.data(), pixels.size());
+	m_image = Image::create_from_data(kWidth, kWidth / 2, true, Image::FORMAT_RGBA8, bytes);
+}
+
+Ref<Image> UnpWorldMap::get_picture() {
+	if (m_image.is_null() && !m_map.empty()) {
+		update_picture();
+	}
+	return m_image;
+}
+
+Ref<UnpWorldMap> UnpWorldMap::copy() const {
+	Ref<UnpWorldMap> out;
+	out.instantiate();
+	out->m_map = m_map;
+	return out;
+}
+
 void UnpWorldMap::begin_stroke(Brush brush) {
 	ERR_FAIL_INDEX(int(brush), int(unp::worldgen::Brush::Count));
 	m_painter.begin_stroke(m_map, unp::worldgen::Brush(int(brush)));
@@ -202,7 +250,9 @@ void UnpWorldMap::refresh_stroke() {
 }
 
 bool UnpWorldMap::end_stroke() {
-	return m_painter.end_stroke(m_map);
+	const bool changed = m_painter.end_stroke(m_map);
+	m_revision += changed ? 1 : 0;
+	return changed;
 }
 
 PackedByteArray UnpWorldMap::pack() const {
@@ -221,7 +271,10 @@ bool UnpWorldMap::unpack(const Dictionary &settings, bool painted, const PackedB
 			"UnpWorldMap.unpack: the data doesn't match the resolution.");
 	map.set_painted(painted);
 	m_painter.reset();
+	m_picture.reset();
+	m_image.unref();
 	m_map = std::move(map);
+	++m_revision;
 	return true;
 }
 

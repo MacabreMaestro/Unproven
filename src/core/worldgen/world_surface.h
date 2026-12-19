@@ -15,6 +15,7 @@
 #include <memory>
 #include "core/worldgen/relief.h"
 #include "core/worldgen/sea_floor.h"
+#include "core/worldgen/basins.h"
 #include "core/worldgen/waters.h"
 #include "core/worldgen/world_map.h"
 
@@ -112,6 +113,7 @@ private:
 	// How deep a crevasse cuts here, metres (0 = none). `shelf`: 0..1, how much of the ground is shelf.
 	float crevasse(double u, double v, float shelf) const;
 	void place_volcanoes(const WorldMap &map);
+	void place_drawn_volcanoes(const WorldMap &map);
 	// The ground with volcanoes: their cones replace it near the middle and merge into it toward
 	// their foot. `rock`: how much of it is their bare rock.
 	float with_volcanoes(double x, double z, float ground, float &rock) const;
@@ -136,6 +138,7 @@ private:
 	float look_up(const Pyramid &pyramid, double x0, double z0, double side) const;
 	Pyramid m_highest; // metres
 	Pyramid m_sea;     // 1 where there may be sea
+	std::unique_ptr<const Basins> m_basins; // drawn lakes, null if there are none
 	std::unique_ptr<const Waters> m_waters;
 };
 

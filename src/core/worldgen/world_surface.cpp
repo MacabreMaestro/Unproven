@@ -103,39 +103,50 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 	std::vector<float> level(m_layers.size());
 	std::vector<float> sea(m_layers.size());
 	const float safe = std::min(0.9f, (2.0f * m_wander + 120.0f) / (WorldMap::kShapeRange * float(m_size))); // from any coast
-	for (int y = 0; y < res; ++y) {
-		for (int x = 0; x < res; ++x) {
-			float top = -1000.0f;
-			float wet = 0.0f;
-			for (int dy = -2; dy <= 2; ++dy) {
-				for (int dx = -2; dx <= 2; ++dx) {
-					const float e = map.elevation()[wrapped_index(x + dx, y + dy, res)];
-					top = std::max(top, e > 0.0f ? e * WorldMap::kMaxLandMeters * 1.3f + 60.0f : e * WorldMap::kMaxDepthMeters + 12.0f);
-					wet = map.shape()[wrapped_index(x + dx, y + dy, res)] < safe ? 1.0f : wet;
-					// Islets may stand in the sea off any coast (islets()).
-					const float off = -map.shape()[wrapped_index(x + dx, y + dy, res)] * WorldMap::kShapeRange * float(m_size);
-					if (off > 0.0f && off < kIsletsTo + 2.0f * float(pixel)) {
-						top = std::max(top, kIsletTop);
-					}
-					// Arctic coasts: ice shelves stand above the land, fjords bring the sea inland.
-					if (map.arctic()[wrapped_index(x + dx, y + dy, res)] > 0.3f && off > -kShelfReach - 2.0f * float(pixel)) {
-						top = std::max(top, kShelfTop + 8.0f);
-						wet = off > -kFjordReach - 2.0f * float(pixel) ? 1.0f : wet;
-					}
-					// Where a pixel can't show the ridges, go by how high they could be.
-					if (pixel > 1000.0 && map.shape()[wrapped_index(x + dx, y + dy, res)] > -0.01f) {
-						GroundInput in;
-						in.world_size = float(m_size);
-						in.coast = in.cliff_edge = WorldMap::kShapeRange * in.world_size;
-						in.desert = map.desert()[wrapped_index(x + dx, y + dy, res)];
-						in.rugged = map.rugged()[wrapped_index(x + dx, y + dy, res)];
-						in.relief = { 1.0f, 1.0f, 1.0f };
-						top = std::max(top, shape_ground(in).height + 80.0f);
+	parallel_rows(res, [&](int begin, int end) {
+		for (std::size_t i = std::size_t(begin) * res; i < std::size_t(end) * res; ++i) {
+			const float e = map.elevation()[i];
+			float top = e > 0.0f ? e * WorldMap::kMaxLandMeters * 1.3f + 60.0f : e * WorldMap::kMaxDepthMeters + 12.0f;
+			float wet = map.shape()[i] < safe ? 1.0f : 0.0f;
+			// Islets may stand in the sea off any coast (islets()).
+			const float off = -map.shape()[i] * WorldMap::kShapeRange * float(m_size);
+			if (off > 0.0f && off < kIsletsTo + 2.0f * float(pixel)) {
+				top = std::max(top, kIsletTop);
+			}
+			// Arctic coasts: ice shelves stand above the land, fjords bring the sea inland.
+			if (map.arctic()[i] > 0.3f && off > -kShelfReach - 2.0f * float(pixel)) {
+				top = std::max(top, kShelfTop + 8.0f);
+				wet = off > -kFjordReach - 2.0f * float(pixel) ? 1.0f : wet;
+			}
+			// Where a pixel can't show the ridges, go by how high they could be.
+			if (pixel > 1000.0 && map.shape()[i] > -0.01f) {
+				GroundInput in;
+				in.world_size = float(m_size);
+				in.coast = in.cliff_edge = WorldMap::kShapeRange * in.world_size;
+				in.desert = map.desert()[i];
+				in.rugged = map.rugged()[i];
+				in.relief = { 1.0f, 1.0f, 1.0f };
+				top = std::max(top, shape_ground(in).height + 80.0f);
+			}
+			level[i] = top;
+			sea[i] = wet;
+		}
+	});
+	// The highest of the 5 x 5 pixels around each: first across, then down.
+	for (std::vector<float> *layer : { &level, &sea }) {
+		for (const bool across : { true, false }) {
+			const std::vector<float> from = *layer;
+			parallel_rows(res, [&](int begin, int end) {
+				for (int y = begin; y < end; ++y) {
+					for (int x = 0; x < res; ++x) {
+						float most = -1000.0f;
+						for (int d = -2; d <= 2; ++d) {
+							most = std::max(most, from[across ? wrapped_index(x + d, y, res) : wrapped_index(x, y + d, res)]);
+						}
+						(*layer)[std::size_t(y) * res + x] = most;
 					}
 				}
-			}
-			level[std::size_t(y) * res + x] = top;
-			sea[std::size_t(y) * res + x] = wet;
+			});
 		}
 	}
 	const auto build = [](std::vector<float> first, int side) {
@@ -170,7 +181,14 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 	}
 	m_highest = build(std::move(level), res);
 	m_sea = build(std::move(sea), res);
-	m_waters = std::make_unique<const Waters>(map, m_volcanoes, [this](double x, double z, float *uneven) {
+	auto basins = std::make_unique<const Basins>(map, [this](double x, double z) {
+		float bumps = 0.0f;
+		return dry(x, z, bumps).height;
+	});
+	if (!basins->empty()) {
+		m_basins = std::move(basins);
+	}
+	m_waters = std::make_unique<const Waters>(map, m_volcanoes, m_basins.get(), [this](double x, double z, float *uneven) {
 		wrap_place(x, z, m_size);
 		float bumps = 0.0f;
 		const SurfacePoint p = dry(x, z, bumps);
@@ -357,16 +375,18 @@ float WorldSurface::crevasse(double u, double v, float shelf) const {
 //   shield: low (350-900 m) and very broad, with a wide caldera;
 //   cinder: small (200-450 m), with a crater half as wide as it is high.
 void WorldSurface::place_volcanoes(const WorldMap &map) {
+	place_drawn_volcanoes(map);
+	const std::size_t drawn = m_volcanoes.size();
 	Rng rng(map.settings().seed ^ 0x9E3779B97F4A7C15ull ^ 0x766F6C63ull);
 	const int res = m_resolution;
 	const double km = m_size / 1000.0;
 	const int wanted = std::min(64, int(std::lround(km / 260.0 * rng.range(0.6f, 1.4f))) + (rng.uniform() < 0.7f ? 1 : 0));
-	for (int tries = 0; tries < 6000 * std::max(wanted, 1) && int(m_volcanoes.size()) < wanted; ++tries) {
+	for (int tries = 0; tries < 6000 * std::max(wanted, 1) && int(m_volcanoes.size() - drawn) < wanted; ++tries) {
 		const int px = rng.range_int(0, res - 1);
 		const int py = rng.range_int(0, res - 1);
 		const std::size_t i = std::size_t(py) * res + px;
 		const float high = map.elevation()[i] * WorldMap::kMaxLandMeters;
-		if (high < 500.0f || map.rugged()[i] < 0.5f) {
+		if (high < 500.0f || map.rugged()[i] < 0.5f || map.feature(i) == Feature::Bare) {
 			continue;
 		}
 		const float arctic = map.arctic()[i];
@@ -416,6 +436,56 @@ void WorldSurface::place_volcanoes(const WorldMap &map) {
 			apart = apart && dx * dx + dz * dz > (2.0 * (o.radius + v.radius)) * (2.0 * (o.radius + v.radius));
 		}
 		if (apart) {
+			m_volcanoes.push_back(v);
+		}
+	}
+}
+
+// One for every area drawn as a volcano (WorldMap::features), as broad as the area.
+void WorldSurface::place_drawn_volcanoes(const WorldMap &map) {
+	const int res = m_resolution;
+	const double pixel = m_size / res;
+	std::vector<std::uint8_t> seen(map.features().size(), 0);
+	std::vector<std::size_t> area;
+	for (std::size_t start = 0; start < seen.size() && m_volcanoes.size() < 128; ++start) {
+		if (seen[start] || map.feature(start) != Feature::Volcano) {
+			continue;
+		}
+		area.assign(1, start);
+		seen[start] = 1;
+		double sum_x = 0.0, sum_y = 0.0, sum_high = 0.0;
+		for (std::size_t k = 0; k < area.size(); ++k) {
+			const int x = int(area[k] % res);
+			const int y = int(area[k] / res);
+			sum_x += x + 0.5;
+			sum_y += y + 0.5;
+			sum_high += std::max(0.0f, map.elevation()[area[k]]) * WorldMap::kMaxLandMeters;
+			for (int dy = -1; dy <= 1; ++dy) {
+				for (int dx = -1; dx <= 1; ++dx) {
+					if (x + dx < 0 || y + dy < 0 || x + dx >= res || y + dy >= res) {
+						continue;
+					}
+					const std::size_t n = std::size_t(y + dy) * res + (x + dx);
+					if (!seen[n] && map.feature(n) == Feature::Volcano) {
+						seen[n] = 1;
+						area.push_back(n);
+					}
+				}
+			}
+		}
+		const double count = double(area.size());
+		Rng rng(map.settings().seed ^ (std::uint64_t(start) * 0x9E3779B97F4A7C15ull));
+		Volcano v{};
+		v.x = (sum_x / count / res - 0.5) * m_size;
+		v.z = (sum_y / count / res - 0.5) * m_size;
+		v.radius = std::clamp(float(std::sqrt(count / 3.14159265) * pixel), 700.0f, 14000.0f);
+		v.kind = v.radius > 8500.0f ? Volcano::kShield : v.radius > 2400.0f ? Volcano::kStrato : Volcano::kCinder;
+		v.height = v.radius / (v.kind == Volcano::kShield ? rng.range(7.0f, 9.0f) : v.kind == Volcano::kStrato ? rng.range(3.4f, 4.4f) : rng.range(3.0f, 3.8f));
+		v.crater = v.height * (v.kind == Volcano::kShield ? rng.range(0.6f, 1.0f) : v.kind == Volcano::kStrato ? rng.range(0.1f, 0.18f) : rng.range(0.4f, 0.6f));
+		v.depth = std::min(v.crater * 0.55f, v.height * 0.6f);
+		v.base = float(sum_high / count);
+		const double edge = m_size * 0.5 - 2.0 * v.radius;
+		if (std::fabs(v.x) < edge && std::fabs(v.z) < edge) {
 			m_volcanoes.push_back(v);
 		}
 	}
@@ -639,6 +709,9 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	out.height += uneven * (1.0f - 0.8f * shelf);   // the shelf's top is smooth ice
 	if (shelf > 0.5f) {
 		out.height -= crevasse(u, v, shelf);
+	}
+	if (m_basins) {
+		out.height = m_basins->shape(x, z, out.height);
 	}
 	return out;
 }

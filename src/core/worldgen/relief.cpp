@@ -225,14 +225,16 @@ std::vector<float> coast_distance(const std::vector<float> &shape, int res) {
 		}
 	}
 	std::vector<float> out(shape.size());
-	for (int y = 0; y < res; ++y) {
-		for (int x = 0; x < res; ++x) {
-			const std::size_t i = std::size_t(y) * res + x;
-			const std::size_t k = std::size_t(y + margin) * wide + x + margin;
-			const float d = std::min(std::min(passes[0][k], passes[1][k]), std::min(passes[2][k], passes[3][k])) / float(res);
-			out[i] = (shape[i] > 0.0f ? 1.0f : -1.0f) * std::min(d, kFarthestCoast);
+	parallel_rows(res, [&](int begin, int end) {
+		for (int y = begin; y < end; ++y) {
+			for (int x = 0; x < res; ++x) {
+				const std::size_t i = std::size_t(y) * res + x;
+				const std::size_t k = std::size_t(y + margin) * wide + x + margin;
+				const float d = std::min(std::min(passes[0][k], passes[1][k]), std::min(passes[2][k], passes[3][k])) / float(res);
+				out[i] = (shape[i] > 0.0f ? 1.0f : -1.0f) * std::min(d, kFarthestCoast);
+			}
 		}
-	}
+	});
 	return out;
 }
 
@@ -297,10 +299,14 @@ std::size_t fill_enclosed_seas(std::vector<float> &shape, int res) {
 }
 
 void derive_elevation(WorldMap &map, const ReliefNoise &noise) {
-	const int res = map.resolution();
+	parallel_rows(map.resolution(), [&](int begin, int end) { derive_part(map, noise, 0, begin, map.resolution(), end); });
+}
+
+void derive_part(WorldMap &map, const ReliefNoise &noise, int x0, int y0, int x1, int y1) {
 	const float size = float(map.side());
-	parallel_rows(res, [&](int begin, int end) {
-		for (std::size_t i = std::size_t(begin) * res; i < std::size_t(end) * res; ++i) {
+	for (int y = y0; y < y1; ++y) {
+		for (int x = x0; x < x1; ++x) {
+			const std::size_t i = std::size_t(y) * map.resolution() + x;
 			GroundInput in;
 			in.coast = in.cliff_edge = map.shape()[i] * WorldMap::kShapeRange * size;
 			in.world_size = size;
@@ -313,7 +319,7 @@ void derive_elevation(WorldMap &map, const ReliefNoise &noise) {
 			map.elevation()[i] = map.shape()[i] > 0.0f ? std::clamp(h / WorldMap::kMaxLandMeters, 0.0001f, 1.0f)
 													   : std::clamp(h / WorldMap::kMaxDepthMeters, -1.0f, -0.0001f);
 		}
-	});
+	}
 }
 
 void commit_layers(WorldMap &map, const ReliefNoise &noise) {
@@ -329,7 +335,7 @@ void commit_layers(WorldMap &map, const ReliefNoise &noise) {
 	for (float &s : map.shape()) {
 		s = std::clamp(s / WorldMap::kShapeRange, -1.0f, 1.0f);
 	}
-	map.quantize();
+	map.quantize_shape();
 	derive_elevation(map, noise);
 }
 

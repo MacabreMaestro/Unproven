@@ -34,8 +34,7 @@ func update() -> void:
 		map_changed.emit()
 		return
 	_result = UnpWorldMap.new()
-	_task = WorkerThreadPool.add_task(_result.generate.bind(WorldConfig.map_settings(draft.config)),
-		false, "Generate world map")
+	_task = WorkerThreadPool.add_task(_make.bind(_result, WorldConfig.map_settings(draft.config)), false, "Generate world map")
 	started.emit()
 
 
@@ -53,6 +52,12 @@ func _process(_delta: float) -> void:
 			map_changed.emit()
 		else:
 			update()
+
+
+func _make(map: UnpWorldMap, settings: Dictionary) -> void:
+	map.generate(settings)
+	map.update_picture()
+	map.prepare_painting()
 
 
 func _collect() -> void:

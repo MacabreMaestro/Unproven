@@ -1,7 +1,8 @@
 class_name MapView
 extends Control
 ## Shows a world map as a globe or unrolled flat, with an optional start marker, brush outline,
-## zoom, and turning or panning (see InputActions, "map_editor"). Places are directions from the
+## zoom, and turning or panning (see InputActions, "map_editor"). Its rivers, lakes and volcanoes
+## appear a moment after the map, the smaller ones as you zoom in (MapDetails). Places are directions from the
 ## middle of the planet: unit vectors, see UnpWorldMap.direction_at().
 
 signal pressed(at: Vector3)
@@ -9,9 +10,12 @@ signal dragged(at: Vector3)
 signal released
 signal hovered(at: Vector3)
 signal unhovered
+## The rivers, lakes and volcanoes on show are now those of the map as it is.
+signal details_shown
 
 const MAX_ZOOM := 16.0
-const PICTURE_WIDTH := 2048
+const DETAILS_AT_ONCE := 90.0     # about as many rivers, and as many lakes, show at zoom 1
+const DETAILS_WAIT := 0.35        # seconds without a change before looking for them
 const GLOBE_RADIUS := 0.43        # of the shorter side, at zoom 1
 const AXIS := 1.09                # the axis reaches this many radii from the middle, as in the shader
 const SPIN := 0.06                # radians per second
@@ -26,7 +30,6 @@ var interactive := false:
 var spinning := false:
 	set(value):
 		spinning = value
-		set_process(value)
 ## Shows the line the world turns around, with its poles.
 var show_axis := false:
 	set(value):
@@ -36,19 +39,28 @@ var flat := false:
 	set(value):
 		flat = value
 		_clamp_view()
+		_details.queue_redraw()
 		_refresh()
 ## Radius of the brush outline in radians; 0 hides it.
 var brush_radius := 0.0:
 	set(value):
 		brush_radius = value
 		_refresh()
+## Hold back while the map is being worked on.
+var busy := false
 ## Where the start marker is (Vector3); null hides it.
 var marker: Variant = null:
 	set(value):
 		marker = value
 		_refresh()
 
+var _map: UnpWorldMap
 var _texture: ImageTexture
+var _details: Control              # draws the mesh of MapDetails
+var _details_material: ShaderMaterial
+var _details_count := 1.0          # rivers or lakes, whichever are more
+var _details_key := []             # the map and revision on show
+var _unchanged := 0.0              # seconds since the map changed
 var _zoom := 1.0
 var _centre := Vector2(0.0, 0.3)   # longitude, latitude in the middle of the view, in radians
 var _mouse: Variant = null         # local position while over the map
@@ -56,6 +68,8 @@ var _pressing := false
 var _turning := false
 var _picture: ColorRect
 var _material: ShaderMaterial
+var _marks: ColorRect              # brush and start marker, over everything
+var _drawn_scale := 0.0
 var _rest := 0.0                   # seconds until the globe turns again
 var _poles: Array[Label] = []
 
@@ -64,7 +78,6 @@ func _init() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
-	set_process(false)
 	_material = ShaderMaterial.new()
 	_material.shader = preload("res://assets/shaders/map_view.gdshader")
 	_picture = ColorRect.new()
@@ -73,6 +86,20 @@ func _init() -> void:
 	_picture.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_picture.visible = false
 	add_child(_picture)
+	_details_material = ShaderMaterial.new()
+	_details_material.shader = preload("res://assets/shaders/map_details.gdshader")
+	_details = Control.new()
+	_details.material = _details_material
+	_details.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_details.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_details.draw.connect(_draw_details)
+	add_child(_details)
+	_marks = ColorRect.new()
+	_marks.material = ShaderMaterial.new()
+	(_marks.material as ShaderMaterial).shader = preload("res://assets/shaders/map_marks.gdshader")
+	_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marks.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_marks)
 	for pole: String in ["N", "S"]:
 		var label := Label.new()
 		label.text = pole
@@ -88,6 +115,12 @@ func _init() -> void:
 
 
 func _process(delta: float) -> void:
+	_unchanged += delta
+	if _map and not busy and _unchanged > DETAILS_WAIT and is_visible_in_tree() and _details_key != _key():
+		if MapDetails.is_ready(_map) or MapDetails.update(_map):
+			_use_details()
+	if not spinning:
+		return
 	_rest = REST if interactive and _rest > 0.0 and Input.get_mouse_button_mask() != 0 else maxf(0.0, _rest - delta)
 	if is_visible_in_tree() and not flat and _rest <= 0.0:
 		_centre.x = wrapf(_centre.x + SPIN * delta, -PI, PI)
@@ -97,15 +130,49 @@ func _process(delta: float) -> void:
 func show_map(map: UnpWorldMap) -> void:
 	if map == null or not map.is_generated():
 		_texture = null
+		_map = null
 	else:
-		var image := map.to_image(PICTURE_WIDTH)
-		image.generate_mipmaps()
+		if map != _map:   # another map: the old rivers are wrong
+			_map = map
+			_details_key = []
+		_unchanged = 0.0
+		var image := map.get_picture()
 		if _texture:
 			_texture.update(image)
 		else:
 			_texture = ImageTexture.create_from_image(image)
 			_material.set_shader_parameter(&"map", _texture)
+		if _details_key.is_empty() and MapDetails.is_ready(map):
+			_use_details()
+	_details.queue_redraw()
 	_refresh()
+
+
+func _key() -> Array:
+	return [_map.get_instance_id(), _map.get_revision()]
+
+
+## Shows what MapDetails knows now. While painting, that may be a little behind.
+func _use_details() -> void:
+	var ready := MapDetails.is_ready(_map)
+	if not ready and not MapDetails.is_for(_map):
+		return
+	_details_count = maxf(1.0, MapDetails.count())
+	_details_key = _key() if ready else [_map.get_instance_id()]
+	_details.queue_redraw()
+	_refresh()
+	if ready:
+		details_shown.emit()
+
+
+func _draw_details() -> void:
+	var mesh := MapDetails.mesh()
+	if mesh == null or _details_key.is_empty() or _texture == null:
+		return
+	RenderingServer.canvas_item_set_custom_rect(_details.get_canvas_item(), true, Rect2(Vector2.ZERO, size))
+	# The flat map goes on at both sides.
+	for side: int in ([-1, 0, 1] if flat else [0]):
+		_details.draw_mesh(mesh, null, Transform2D(0.0, Vector2(side * TAU * _scale(), 0.0)))
 
 
 func has_map() -> bool:
@@ -234,23 +301,31 @@ func _clamp_view() -> void:
 
 func _refresh() -> void:
 	_picture.visible = _texture != null
+	_details.visible = _texture != null
+	_marks.visible = _texture != null
 	if _texture == null:
 		return
-	_material.set_shader_parameter(&"flat_view", flat)
-	_material.set_shader_parameter(&"view_size", size)
-	_material.set_shader_parameter(&"scale", _scale())
-	_material.set_shader_parameter(&"centre", _centre)
-	_material.set_shader_parameter(&"turn", _turn())
+	var marks: ShaderMaterial = _marks.material
+	for material: ShaderMaterial in [_material, _details_material, marks]:
+		material.set_shader_parameter(&"flat_view", flat)
+		material.set_shader_parameter(&"view_size", size)
+		material.set_shader_parameter(&"scale", _scale())
+		material.set_shader_parameter(&"centre", _centre)
+		material.set_shader_parameter(&"turn", _turn())
+	_details_material.set_shader_parameter(&"shown", clampf(DETAILS_AT_ONCE / _details_count * _zoom * _zoom, 0.0, 1.0))
+	if flat and _drawn_scale != _scale():
+		_drawn_scale = _scale()
+		_details.queue_redraw()
 	var brush: Variant = to_place(_mouse) if _mouse != null and brush_radius > 0.0 else null
-	_material.set_shader_parameter(&"brush", Vector4(brush.x, brush.y, brush.z, brush_radius) if brush is Vector3 else Vector4.ZERO)
-	_material.set_shader_parameter(&"marker", Vector4(marker.x, marker.y, marker.z, 1.0) if marker is Vector3 else Vector4.ZERO)
+	marks.set_shader_parameter(&"brush", Vector4(brush.x, brush.y, brush.z, brush_radius) if brush is Vector3 else Vector4.ZERO)
+	marks.set_shader_parameter(&"marker", Vector4(marker.x, marker.y, marker.z, 1.0) if marker is Vector3 else Vector4.ZERO)
 	_material.set_shader_parameter(&"axis", show_axis)
 	for i in 2:   # just beyond the ends of the axis
 		var pole := _turn().inverse() * (Vector3.UP if i == 0 else Vector3.DOWN)
 		var label := _poles[i]
 		label.visible = show_axis and not flat and (pole.z > 0.0 or Vector2(pole.x, pole.y).length() * AXIS > 1.0)
 		label.position = size * 0.5 + Vector2(pole.x, -pole.y) * _scale() * (AXIS + 0.05) - label.get_minimum_size() * 0.5
-	_material.set_shader_parameter(&"marker_color", UI.palette.highlight)
+	marks.set_shader_parameter(&"marker_color", UI.palette.highlight)
 	_material.set_shader_parameter(&"space_color", UI.palette.background.darkened(0.35))
 
 

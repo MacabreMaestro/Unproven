@@ -3,12 +3,12 @@ extends RefCounted
 ## Reads and writes a world map in a folder (a world save or a library map):
 ##   map.bin  settings + every map layer, zstd-compressed: loads back exactly as it was
 ##   map.png  the picture, for lists
-## Versions: 2 stored the heights too. Up to 3 the world was a flat square and size_km its side; it
+## Versions: 2 stored the heights too. Up to 4 nothing could be drawn but land and biomes. Up to 3 the world was a flat square and size_km its side; it
 ## now lies folded around the planet, with the same size on the ground.
 
 const PICTURE_WIDTH := 512
 const _MAGIC := 0x4D504E55   # "UNPM"
-const _VERSION := 4
+const _VERSION := 5
 
 
 static func save(dir: String, map: UnpWorldMap) -> Error:
@@ -46,7 +46,7 @@ static func load_from(dir: String) -> UnpWorldMap:
 	if file == null or file.get_32() != _MAGIC:
 		return null
 	var version := file.get_32()
-	if not version in [2, 3, _VERSION]:
+	if version < 2 or version > _VERSION:
 		return null
 	var settings: Variant = file.get_var()
 	var painted := file.get_8() == 1
@@ -58,6 +58,11 @@ static func load_from(dir: String) -> UnpWorldMap:
 		layers = layers.slice(0, layers.size() / 5 * 4)
 	if version <= 3:
 		settings["size_km"] = UnpWorldMap.size_for_side(float(settings.get("size_km", 400.0)) * 1000.0)
+	if version <= 4:   # without drawn rivers, lakes and volcanoes: one byte more for each pixel
+		var none := PackedByteArray()
+		none.resize(layers.size() / 8)
+		none.fill(0)
+		layers.append_array(none)
 	var map := UnpWorldMap.new()
 	return map if map.unpack(settings, painted, layers) else null
 

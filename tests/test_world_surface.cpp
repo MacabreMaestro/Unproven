@@ -138,11 +138,17 @@ TEST_CASE("world surface: coasts are gentle beaches or sheer cliffs, the open oc
 			float last = surface->sample(kx * 1000.0, ky * 1000.0).height;
 			float steepest = 0.0f;
 			bool rock = false;
+			bool river = false; // its banks are no beach
+			InlandWater water;
 			for (double d = 1.0; d < pixel * 1.5; d += 1.0) {
 				const SurfacePoint p = surface->sample(kx * 1000.0 + d, ky * 1000.0);
 				steepest = std::max(steepest, std::fabs(p.height - last));
 				rock = rock || p.rock > 0.0f || p.cliff > 0.0f;   // rock or ice cliffs
+				river = river || (p.height > 0.5f && surface->inland_water(kx * 1000.0 + d, ky * 1000.0, water));
 				last = p.height;
+			}
+			if (river) {
+				continue;
 			}
 			if (!rock) {
 				++beaches;

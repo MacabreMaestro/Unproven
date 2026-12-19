@@ -22,6 +22,8 @@ class UnpWorldSurface : public RefCounted {
 public:
 	// Copies what it needs: painting on the map afterwards doesn't change the ground.
 	bool create(const Ref<UnpWorldMap> &map);
+	// The same on a few threads only: slower, but the game stays smooth meanwhile.
+	bool create_in_background(const Ref<UnpWorldMap> &map);
 	bool is_created() const { return m_surface != nullptr; }
 	double get_height(double x, double z) const;
 	// r rock, g desert, b arctic, a cliff; grassland is what is left.
@@ -62,6 +64,11 @@ public:
 
 	// Textures for the clouds above it (core/worldgen/clouds.h): L8, cover as one image, billows
 	// as the layers of a 3D texture.
+	// Rivers, lakes and volcanoes for the map editor: the arrays of one mesh for
+	// map_details.gdshader, which says what is in them.
+	Array make_map_details() const;
+	// How many rivers or lakes there are, whichever are more.
+	int count_map_details() const;
 	static Ref<Image> make_cloud_cover(int64_t seed, int resolution);
 	static TypedArray<Image> make_cloud_billows(int64_t seed, int resolution);
 

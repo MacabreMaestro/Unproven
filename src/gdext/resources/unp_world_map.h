@@ -10,6 +10,7 @@
 #include <godot_cpp/variant/vector3.hpp>
 
 #include "core/worldgen/map_painter.h"
+#include "core/worldgen/map_picture.h"
 #include "core/worldgen/world_map.h"
 
 namespace unp::gdext {
@@ -29,6 +30,10 @@ public:
 		BRUSH_DESERT,
 		BRUSH_ARCTIC,
 		BRUSH_SMOOTH,
+		BRUSH_RIVER,
+		BRUSH_LAKE,
+		BRUSH_VOLCANO,
+		BRUSH_BARE,
 	};
 
 	// Settings (missing ones use their defaults): seed, size_km, water_fraction,
@@ -45,7 +50,12 @@ public:
 	int64_t get_seed() const { return int64_t(m_map.settings().seed); }
 	float get_size_km() const { return m_map.size_km(); }
 	// Stretches the same map over a different world size.
-	void set_size_km(float size_km) { m_map.set_size_km(size_km); }
+	void set_size_km(float size_km) {
+		m_map.set_size_km(size_km);
+		++m_revision;
+	}
+	// Another number whenever the map has changed (except during a stroke).
+	int64_t get_revision() const { return m_revision; }
 	int get_resolution() const { return m_map.resolution(); }
 
 	// Side of the map square, in metres (size_km is how far it is around the world).
@@ -78,14 +88,36 @@ public:
 	// The same, unrolled like to_image().
 	Ref<Image> to_unrolled_ground_image(int width) const;
 
+	// The picture the map editor and the globe in the menus show: like to_image(), 2048 wide, with
+	// mipmaps. update_picture() draws what changed since the last call (the first time everything,
+	// so call that from a worker); get_picture() returns what it drew.
+	void update_picture();
+	Ref<Image> get_picture();
+	// A copy to work on while this one goes on changing. Without undo steps.
+	Ref<UnpWorldMap> copy() const;
+	// Rivers, lakes and volcanoes drawn by hand are shown as dots until this is called, because the
+	// real ones (UnpWorldSurface.make_map_details) are known.
+	void settle_features() { m_painter.settle(); }
+	bool has_fresh_features() const { return !m_painter.fresh().empty(); }
+
+	// Works out what the first stroke needs. Call it from a worker.
+	void prepare_painting() { m_painter.prepare(m_map); }
 	// Painting (see core/worldgen/map_painter.h). `at` is a direction (see above), the radius
 	// in radians.
 	void begin_stroke(Brush brush);
 	void paint(const Vector3 &at, float radius, float strength);
 	void refresh_stroke(); // show the stroke so far
 	bool end_stroke();     // false if it changed nothing
-	bool undo() { return m_painter.undo(m_map); }
-	bool redo() { return m_painter.redo(m_map); }
+	bool undo() {
+		const bool done = m_painter.undo(m_map);
+		m_revision += done ? 1 : 0;
+		return done;
+	}
+	bool redo() {
+		const bool done = m_painter.redo(m_map);
+		m_revision += done ? 1 : 0;
+		return done;
+	}
 	bool can_undo() const { return m_painter.can_undo(); }
 	bool can_redo() const { return m_painter.can_redo(); }
 
@@ -101,6 +133,9 @@ protected:
 private:
 	unp::worldgen::WorldMap m_map;
 	unp::worldgen::MapPainter m_painter;
+	std::shared_ptr<unp::worldgen::MapPicture> m_picture;
+	Ref<Image> m_image;
+	int64_t m_revision = 0;
 };
 
 } // namespace unp::gdext

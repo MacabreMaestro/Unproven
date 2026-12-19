@@ -3,6 +3,7 @@
 #include "core/worldgen/clouds.h"
 #include "core/worldgen/forest.h"
 #include "core/worldgen/net.h"
+#include "core/worldgen/parallel.h"
 
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
@@ -10,12 +11,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <numeric>
+#include <thread>
 #include <vector>
 
 namespace unp::gdext {
 
 void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("create", "map"), &UnpWorldSurface::create);
+	ClassDB::bind_method(D_METHOD("create_in_background", "map"), &UnpWorldSurface::create_in_background);
 	ClassDB::bind_method(D_METHOD("is_created"), &UnpWorldSurface::is_created);
 	ClassDB::bind_method(D_METHOD("get_height", "x", "z"), &UnpWorldSurface::get_height);
 	ClassDB::bind_method(D_METHOD("get_materials", "x", "z"), &UnpWorldSurface::get_materials);
@@ -30,6 +34,8 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_trees", "x", "z", "radius"), &UnpWorldSurface::get_trees);
 	ClassDB::bind_method(D_METHOD("get_forest_cover", "x", "z"), &UnpWorldSurface::get_forest_cover);
 	ClassDB::bind_method(D_METHOD("make_depths", "x", "z", "step", "resolution"), &UnpWorldSurface::make_depths);
+	ClassDB::bind_method(D_METHOD("count_map_details"), &UnpWorldSurface::count_map_details);
+	ClassDB::bind_method(D_METHOD("make_map_details"), &UnpWorldSurface::make_map_details);
 	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_cover", "seed", "resolution"), &UnpWorldSurface::make_cloud_cover);
 	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_billows", "seed", "resolution"), &UnpWorldSurface::make_cloud_billows);
 }
@@ -39,6 +45,14 @@ bool UnpWorldSurface::create(const Ref<UnpWorldMap> &map) {
 	m_surface = std::make_shared<const unp::worldgen::WorldSurface>(map->world_map());
 	m_tree_blocks.clear();
 	return true;
+}
+
+bool UnpWorldSurface::create_in_background(const Ref<UnpWorldMap> &map) {
+	const int before = unp::worldgen::parallel_threads;
+	unp::worldgen::parallel_threads = std::clamp(int(std::thread::hardware_concurrency()) / 3, 1, 6);
+	const bool done = create(map);
+	unp::worldgen::parallel_threads = before;
+	return done;
 }
 
 double UnpWorldSurface::get_height(double x, double z) const {
@@ -255,6 +269,147 @@ Ref<Image> UnpWorldSurface::make_depths(double x, double z, double step, int res
 		}
 	}
 	return to_layer(out.data(), resolution);
+}
+
+int UnpWorldSurface::count_map_details() const {
+	return m_surface ? int(std::max(m_surface->waters().rivers().size(), m_surface->waters().lakes().size())) : 0;
+}
+
+Array UnpWorldSurface::make_map_details() const {
+	ERR_FAIL_COND_V_MSG(!m_surface, Array(), "UnpWorldSurface: call create() first.");
+	using unp::worldgen::Lake;
+	using unp::worldgen::River;
+	const unp::worldgen::Waters &waters = m_surface->waters();
+	const double side = m_surface->size();
+	const double pixel = side / 1024.0;
+	const double radius = unp::worldgen::circumference_km(side) * 1000.0 / (2.0 * unp::kPi); // of the world
+	PackedVector2Array vertices;
+	PackedVector2Array uv;
+	PackedColorArray colors;
+	PackedFloat32Array own, other;
+	PackedInt32Array indices;
+	const auto direction = [side](double x, double z) { return unp::worldgen::net_direction(x / side, z / side); };
+	const auto add = [&](const unp::Vec3d &at, const unp::Vec3d &beside, float way, float importance, float size, const Color &color) {
+		vertices.push_back(Vector2());
+		uv.push_back(Vector2(size, 0.0f));
+		colors.push_back(color);
+		for (const double v : { at.x, at.y, at.z, double(way) }) {
+			own.push_back(float(v));
+		}
+		for (const double v : { beside.x, beside.y, beside.z, double(importance) }) {
+			other.push_back(float(v));
+		}
+		return int32_t(vertices.size()) - 1;
+	};
+	const auto triangle = [&](int32_t a, int32_t b, int32_t c) {
+		for (const int32_t i : { a, b, c }) {
+			indices.push_back(i);
+		}
+	};
+	// 0..1, by how many are smaller.
+	const auto ranks = [](const std::vector<float> &sizes) {
+		std::vector<std::size_t> order(sizes.size());
+		std::iota(order.begin(), order.end(), std::size_t(0));
+		std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return sizes[a] < sizes[b]; });
+		std::vector<float> rank(sizes.size());
+		for (std::size_t k = 0; k < order.size(); ++k) {
+			rank[order[k]] = (float(k) + 1.0f) / float(order.size());
+		}
+		return rank;
+	};
+
+	const Color water(0.27f, 0.58f, 0.86f);
+	const Color ice(0.56f, 0.76f, 0.92f);
+	std::vector<float> sizes;
+	for (const River &river : waters.rivers()) {
+		sizes.push_back(river.to);
+	}
+	std::vector<float> rank = ranks(sizes);
+	for (std::size_t n = 0; n < waters.rivers().size(); ++n) {
+		const River &river = waters.rivers()[n];
+		if (river.traced < 2) {
+			continue;
+		}
+		const float importance = river.drawn ? 1.0f : rank[n];
+		std::vector<unp::Vec3d> way;
+		for (std::uint32_t k = 0; k < river.traced; ++k) {
+			way.push_back(direction(waters.trace(river)[k * 2], waters.trace(river)[k * 2 + 1]));
+		}
+		for (int round = 0; round < 2; ++round) { // rounder than the pixels it was found on
+			const std::vector<unp::Vec3d> was = way;
+			for (std::size_t k = 1; k + 1 < way.size(); ++k) {
+				way[k] = (was[k - 1] * 0.25 + was[k] * 0.5 + was[k + 1] * 0.25).normalized();
+			}
+		}
+		const Color color = river.arctic ? water.lerp(ice, 0.35f) : water;
+		for (std::size_t k = 0; k < way.size(); ++k) {
+			const unp::Vec3d ahead = k + 1 < way.size() ? way[k + 1] : way[k] * 2.0 - way[k - 1];
+			const float half = river.from + (river.to - river.from) * float(k) / float(way.size() - 1);
+			const int32_t i = add(way[k], ahead, 1.0f, importance, float(half / radius), color);
+			add(way[k], ahead, -1.0f, importance, float(half / radius), color);
+			if (k > 0) {
+				triangle(i - 2, i - 1, i);
+				triangle(i - 1, i + 1, i);
+			}
+		}
+	}
+
+	sizes.clear();
+	for (const Lake &lake : waters.lakes()) {
+		sizes.push_back(lake.radius);
+	}
+	rank = ranks(sizes);
+	// Round things: a ring of corners around the middle.
+	const auto disc = [&](double x, double z, double from, double to, float importance, const Color &inner, const Color &outer) {
+		constexpr int kCorners = 14;
+		const unp::Vec3d middle = direction(x, z);
+		for (int k = 0; k <= kCorners; ++k) {
+			const double angle = 2.0 * unp::kPi * k / kCorners;
+			const int32_t i = add(direction(x + std::cos(angle) * from, z + std::sin(angle) * from), middle, 0.0f, importance, float(to / radius), inner);
+			add(direction(x + std::cos(angle) * to, z + std::sin(angle) * to), middle, 0.0f, importance, float(to / radius), outer);
+			if (k > 0) {
+				triangle(i - 2, i - 1, i);
+				triangle(i - 1, i + 1, i);
+			}
+		}
+	};
+	for (std::size_t n = 0; n < waters.lakes().size(); ++n) {
+		const Lake &lake = waters.lakes()[n];
+		const Color color = lake.kind == Lake::kFrozen ? ice : water;
+		if (lake.kind == Lake::kOasis) {
+			disc(lake.x, lake.z, 0.0, 2.2 * lake.radius, 0.35f * rank[n], Color(0.2f, 0.5f, 0.45f), Color(0.32f, 0.5f, 0.2f));
+			continue;
+		}
+		const float importance = lake.basin >= 0 ? 1.0f : rank[n];
+		const unp::Vec3d middle = direction(lake.x, lake.z);
+		const int rows = std::clamp(int(8.0 * lake.radius / pixel), 6, 40);
+		waters.lake_strips(lake, rows, [&](double x0, double z0, double x1, double z1) {
+			const float size = float(lake.radius / radius);
+			const int32_t i = add(direction(x0, z0), middle, 0.0f, importance, size, color);
+			add(direction(x1, z0), middle, 0.0f, importance, size, color);
+			add(direction(x0, z1), middle, 0.0f, importance, size, color);
+			add(direction(x1, z1), middle, 0.0f, importance, size, color);
+			triangle(i, i + 1, i + 2);
+			triangle(i + 1, i + 3, i + 2);
+		});
+	}
+	for (const unp::worldgen::Volcano &v : m_surface->volcanoes()) {
+		const Color rock(0.2f, 0.15f, 0.14f);
+		disc(v.x, v.z, v.crater, v.radius, 0.97f, rock, Color(rock, 0.0f));
+		disc(v.x, v.z, 0.0, std::max(v.crater, 0.16f * v.radius), 0.97f, Color(1.0f, 0.5f, 0.15f), Color(0.75f, 0.2f, 0.1f));
+	}
+	Array out;
+	if (indices.is_empty()) {
+		return out;
+	}
+	out.resize(Mesh::ARRAY_MAX);
+	out[Mesh::ARRAY_VERTEX] = vertices;
+	out[Mesh::ARRAY_COLOR] = colors;
+	out[Mesh::ARRAY_TEX_UV] = uv;
+	out[Mesh::ARRAY_CUSTOM0] = own;
+	out[Mesh::ARRAY_CUSTOM1] = other;
+	out[Mesh::ARRAY_INDEX] = indices;
+	return out;
 }
 
 Ref<Image> UnpWorldSurface::make_cloud_cover(int64_t seed, int resolution) {

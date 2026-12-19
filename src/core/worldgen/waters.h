@@ -10,10 +10,15 @@
 // world opens as quickly as a small one. Rivers never climb, and the ground is only ever brought
 // down to them as a whole: no canyons, no steps. Falls are where the ground itself drops.
 //
+// Rivers drawn on the map (WorldMap::features) are followed like ground that lies lower, so they
+// take the easiest way close to the line, into deserts and over small islands too; drawn lakes are
+// hollows already (basins.h). Where the map says kBare there is no water.
+//
 // Everything else is a pure function of the place, like the ground: carve() shapes beds, banks and
 // basins, at() says where water stands. Thread-safe.
 
 #include "core/common/ground_source.h"
+#include "core/worldgen/basins.h"
 #include "core/worldgen/world_map.h"
 
 #include <atomic>
@@ -40,6 +45,7 @@ struct Lake {
 	float cell = 0.0f;
 	int wide = 0;
 	std::uint32_t mask = 0;
+	int basin = -1;      // drawn on the map: which of Basins
 };
 
 // From one confluence (or spring) to the next (or to the sea).
@@ -47,8 +53,10 @@ struct River {
 	std::uint32_t first; // of its nodes
 	std::uint16_t nodes;
 	bool arctic, mouth;  // mouth: ends in the sea
+	bool drawn = false;  // on the map, or goes on from there
 	float from, to;      // half its width there
 	float joins;         // half the width of the river it ends in
+	std::uint32_t trace = 0, traced = 0; // its way from pixel to pixel: see Waters::trace()
 };
 struct RiverNode {
 	double x, z;
@@ -96,7 +104,8 @@ public:
 	// The ground without water. `uneven` (may be null): the bumps in it. Called from several
 	// threads at once, for as long as the Waters live.
 	using Ground = std::function<SurfacePoint(double x, double z, float *uneven)>;
-	Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Ground ground);
+	// `basins`: the lakes that were drawn, or null. Must live as long as this.
+	Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, const Basins *basins, Ground ground);
 	~Waters();
 	Waters(const Waters &) = delete;
 	Waters &operator=(const Waters &) = delete;
@@ -105,6 +114,25 @@ public:
 	const std::vector<River> &rivers() const { return m_rivers; }
 	const RiverNode *nodes(const River &river) const { return &m_nodes[river.first]; }
 	const Course &course(std::size_t river) const;
+	// About where a river runs, for maps: x, z of places a pixel apart, `river.traced` of them.
+	const float *trace(const River &river) const { return &m_trace[std::size_t(river.trace) * 2]; }
+	// Calls fn(x0, z0, x1, z1) for about `rows` strips that together show where a lake lies.
+	template <typename Fn>
+	void lake_strips(const Lake &lake, int rows, const Fn &fn) const {
+		const int step = std::max(1, (lake.wide - 1) / std::max(rows, 1));
+		for (int j = 0; j + step < lake.wide; j += step) {
+			int from = -1;
+			for (int i = 0; i < lake.wide; ++i) {
+				const bool in = m_masks[lake.mask + std::size_t(j + step / 2) * lake.wide + i] > 127;
+				if (in && from < 0) {
+					from = i;
+				} else if (!in && from >= 0) {
+					fn(lake.x0 + from * double(lake.cell), lake.z0 + j * double(lake.cell), lake.x0 + i * double(lake.cell), lake.z0 + (j + step) * double(lake.cell));
+					from = -1;
+				}
+			}
+		}
+	}
 	// Waterfalls whose foot is within `radius` metres of a place on the map.
 	std::vector<Course::Fall> falls_near(double x, double z, double radius) const;
 
@@ -128,10 +156,13 @@ private:
 	};
 	const Span *span_at(double x, double z) const;
 	// 0..1: how much a place belongs to the lake's hollow; more than a half: its water may stand here.
+	// A lake of Basins: its extent, and squares that show about where it is.
+	Lake drawn_lake(int basin, std::vector<std::uint8_t> &mask) const;
 	float in_hollow(const Lake &lake, double x, double z) const;
 	// Metres outside an oasis' shore; < 0 on it.
 	float outside(const Lake &lake, double x, double z) const;
 	bool fill_hollow(Lake &lake, double x0, double z0, double side, std::vector<std::uint8_t> &mask) const;
+	bool fill_hollow(Lake &lake, double x0, double z0, double side, int cells, std::vector<std::uint8_t> &mask, bool roughly = false) const;
 	void route(const RiverNode &a, const RiverNode &b, float half, std::vector<Way> &out) const;
 	std::unique_ptr<Course> make_course(const River &river) const;
 	void list_near();
@@ -145,8 +176,10 @@ private:
 	Ground m_ground;
 	std::vector<Lake> m_lakes;
 	std::vector<std::uint8_t> m_masks;
+	const Basins *m_basins;
 	std::vector<River> m_rivers;
 	std::vector<RiverNode> m_nodes;
+	std::vector<float> m_trace;
 	std::unique_ptr<std::atomic<const Course *>[]> m_courses;
 	std::vector<std::uint32_t> m_span_of; // per pixel, 0 = no water near
 	std::vector<Span> m_spans;

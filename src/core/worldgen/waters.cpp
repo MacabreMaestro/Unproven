@@ -4,6 +4,7 @@
 
 #include "core/worldgen/net.h"
 #include "core/worldgen/noise.h"
+#include "core/worldgen/parallel.h"
 #include "core/worldgen/world_surface.h"
 
 #include <algorithm>
@@ -21,11 +22,14 @@ constexpr float kHollow = 3.5f;        // metres: shallower hollows are simply r
 constexpr float kDeepestCut = 24.0f;   // metres a river may cut into a rise in its way
 constexpr float kSpring = 0.4f;        // metres: half the width of a river where it springs
 constexpr float kNever = 1e6f;
+constexpr float kDrawnPull = 22.0f;    // metres: ground under a drawn river counts as this much lower
+constexpr float kDrawnSpring = 40.0f;  // km2 of land a drawn river's spring stands for ...
+constexpr float kDrawnGrowth = 25.0f;  // ... and every kilometre of it
 constexpr int kAround[8][2] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { -1, -1 }, { 1, -1 } };
 
 template <typename Fn>
 void in_parallel(std::size_t count, std::size_t each, const Fn &fn) {
-	const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 16u);
+	const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, unsigned(parallel_threads));
 	std::atomic<std::size_t> next{ 0 };
 	const auto work = [&]() {
 		for (std::size_t from = next.fetch_add(each); from < count; from = next.fetch_add(each)) {
@@ -59,8 +63,8 @@ Waters::~Waters() {
 	}
 }
 
-Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Ground ground) :
-		m_resolution(map.resolution()), m_size(map.side()), m_pixel(map.side() / map.resolution()), m_ground(std::move(ground)) {
+Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, const Basins *basins, Ground ground) :
+		m_resolution(map.resolution()), m_size(map.side()), m_pixel(map.side() / map.resolution()), m_basins(basins), m_ground(std::move(ground)) {
 	Rng rng(map.settings().seed ^ 0xD1B54A32D192ED03ull);
 	m_seed = rng.next_u32();
 	m_side_noise = net_cells(m_size / 190.0);
@@ -75,14 +79,14 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 	// The lowest place in every pixel: there a river would run through it.
 	std::vector<float> high(count);
 	std::vector<float> at_x(count), at_z(count); // pixels from its middle
-	std::vector<std::uint8_t> blocked(count, 0);
+	std::vector<std::uint8_t> blocked(count, 0); // 1: never, 2: only for rivers that were drawn
 	const int looks = m_pixel < 700.0 ? 2 : 3;
 	const float coast_to_metres = WorldMap::kShapeRange * float(m_size);
 	in_parallel(std::size_t(res), 4, [&](std::size_t row) {
 		const int y = int(row);
 		for (int x = 0; x < res; ++x) {
 			const std::size_t i = row * res + x;
-			blocked[i] = map.desert()[i] > 0.45f || x < rim || y < rim || x >= res - rim || y >= res - rim;
+			blocked[i] = x < rim || y < rim || x >= res - rim || y >= res - rim || map.feature(i) == Feature::Bare ? 1 : map.desert()[i] > 0.45f ? 2 : 0;
 			if (map.shape()[i] * coast_to_metres < -2.0f * float(m_pixel)) {
 				high[i] = -50.0f;
 				continue;
@@ -94,7 +98,7 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 				const float ox = (float(s % looks) + 0.2f + 0.6f * chance(std::int32_t(i), 10 + 2 * s)) / float(looks) - 0.5f;
 				const float oz = (float(s / looks) + 0.2f + 0.6f * chance(std::int32_t(i), 11 + 2 * s)) / float(looks) - 0.5f;
 				const SurfacePoint p = m_ground(centre(x) + double(ox) * m_pixel, centre(y) + double(oz) * m_pixel, nullptr);
-				blocked[i] |= p.ice > 0.2f ? 1 : 0;
+				blocked[i] = p.ice > 0.2f ? 1 : blocked[i];
 				if (p.height < high[i]) {
 					high[i] = p.height;
 					at_x[i] = ox;
@@ -123,7 +127,9 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 			for (int x = std::max(0, cx - reach); x <= std::min(res - 1, cx + reach); ++x) {
 				const double dx = centre(x) - v.x;
 				const double dz = centre(y) - v.z;
-				blocked[std::size_t(y) * res + x] |= dx * dx + dz * dz < far * far ? 1 : 0;
+				if (dx * dx + dz * dz < far * far) {
+					blocked[std::size_t(y) * res + x] = 1;
+				}
 			}
 		}
 	}
@@ -136,6 +142,8 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 			}
 		}
 	};
+
+	const auto drawn = [&map](std::int32_t i) { return map.feature(std::size_t(i)) == Feature::River; };
 
 	// Where water goes: from the sea up, always on from the lowest place reached so far. Each
 	// pixel drains to the one it was reached from, so water finds its way out of every hollow.
@@ -160,7 +168,7 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 					seen[n] = 1;
 					down[n] = from;
 					filled[n] = std::max(at, high[n]);
-					open.push({ std::max(key, high[n] + valley(n)), n });
+					open.push({ std::max(key, high[n] + (drawn(n) ? -kDrawnPull : valley(n))), n });
 				}
 			});
 		};
@@ -201,8 +209,16 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 		}
 	}
 	std::vector<float> basin(count, 0.0f); // km2 that drain through each pixel
+	std::vector<std::uint8_t> wanted(count, 0); // a drawn river runs here, or on from here
 	for (std::size_t k = order.size(); k-- > 0;) {
 		const std::int32_t i = order[k];
+		if (drawn(i)) {
+			basin[i] += (wanted[i] ? 0.0f : kDrawnSpring) + kDrawnGrowth * float(m_pixel / 1000.0);
+			wanted[i] = 1;
+		}
+		if (wanted[i] && down[i] >= 0) {
+			wanted[down[i]] = 1;
+		}
 		basin[i] += pixel_km2 * std::max(0.0f, 1.0f - 2.0f * map.desert()[i]) * (1.0f - 0.5f * map.arctic()[i]);
 		if (down[i] >= 0) {
 			basin[down[i]] += basin[i];
@@ -240,7 +256,7 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 				h.y0 = std::min(h.y0, i / res);
 				h.y1 = std::max(h.y1, i / res);
 				water = std::max(water, basin[i]);
-				fits = fits && !blocked[i];
+				fits = fits && !blocked[i] && map.feature(std::size_t(i)) != Feature::Lake; // those are known already
 				near_pixels(i, [&](std::int32_t n) {
 					if (!done[n] && high[n] > 0.0f && filled[n] - high[n] > 0.5f) {
 						done[n] = 1;
@@ -260,6 +276,16 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 			const double side = (std::max(h.x1 - h.x0, h.y1 - h.y0) + 3) * m_pixel;
 			h.holds = fill_hollow(h.lake, centre(h.x0) + (h.x1 - h.x0) * 0.5 * m_pixel - 0.5 * side, centre(h.y0) + (h.y1 - h.y0) * 0.5 * m_pixel - 0.5 * side, side, h.mask);
 		});
+		for (int b = 0; basins != nullptr && b < int(basins->basins().size()); ++b) {
+			const Basins::Basin &drawn_there = basins->basins()[std::size_t(b)];
+			if (drawn_there.depth > 0.0f) {
+				Hollow h{ drawn_there.x0, drawn_there.y0, drawn_there.x1, drawn_there.y1, std::int32_t(drawn_there.pixel), {} };
+				h.lake = drawn_lake(b, h.mask);
+				h.lake.kind = map.arctic()[drawn_there.pixel] > 0.5f ? Lake::kFrozen : Lake::kClear;
+				h.holds = h.lake.radius > 0.0f;
+				hollows.push_back(std::move(h));
+			}
+		}
 		for (Hollow &h : hollows) {
 			if (!h.holds) {
 				continue;
@@ -286,12 +312,15 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 	for (const Lake &lake : m_lakes) {
 		full.push_back(lake.level);
 	}
-	for (int round = 0; round < 12; ++round) {
+	bool cut = true;
+	for (int round = 0; round < 24 && cut; ++round) {
+		cut = false;
 		std::fill(feeders.begin(), feeders.end(), std::uint8_t(0));
 		for (const std::int32_t i : order) {
 			const std::int32_t d = down[i];
-			const bool open = !blocked[i] && land_km2[i] >= kLeastLand && d >= 0 && (high[d] <= 0.0f || river[d] > 0);
-			river[i] = !open ? 0 : basin[i] >= least_basin ? 2 : 1;
+			const bool may = wanted[i] ? blocked[i] != 1 : !blocked[i] && land_km2[i] >= kLeastLand;
+			const bool open = may && d >= 0 && (high[d] <= 0.0f || river[d] > 0);
+			river[i] = !open ? 0 : basin[i] >= least_basin || wanted[i] ? 2 : 1;
 			if (river[i] == 2) {
 				++feeders[d];
 			}
@@ -311,8 +340,17 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 				}
 				const std::int32_t d = down[i];
 				if (lake_of[d] >= 0 && lake_of[i] != lake_of[d] && level[i] < m_lakes[lake_of[d]].level - 0.01f) {
-					m_lakes[lake_of[d]].level = level[i]; // the lake may not stand higher than what runs into it
-					changed = true;
+					Lake &lake = m_lakes[lake_of[d]];
+					const float least = full[lake_of[d]] - 0.3f * lake.depth;
+					if (lake.basin >= 0 && level[i] < least) {
+						blocked[i] = 1; // a drawn lake stays; what runs in too low for it doesn't
+						cut = true;
+						changed = changed || lake.level > least;
+						lake.level = std::min(lake.level, std::max(level[i], least));
+					} else {
+						lake.level = level[i]; // the lake may not stand higher than what runs into it
+						changed = true;
+					}
 				}
 				level[d] = std::min(level[d], level[i]);
 			}
@@ -320,20 +358,16 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 				break;
 			}
 		}
-		bool cut = false;
 		for (const std::int32_t i : order) {
 			// What runs into a lake lies too low for it: no lake, then.
 			if (lake_of[i] >= 0 && (m_lakes[lake_of[i]].level < full[lake_of[i]] - 0.4f * m_lakes[lake_of[i]].depth)) {
 				lake_of[i] = -1;
 				cut = true;
 			}
-			if (river[i] == 2 && lake_of[i] < 0 && high[i] - level[i] > kDeepestCut) {
+			if (river[i] == 2 && lake_of[i] < 0 && high[i] - level[i] > (wanted[i] ? 3.0f : 1.0f) * kDeepestCut) {
 				blocked[i] = 1;
 				cut = true;
 			}
-		}
-		if (!cut) {
-			break;
 		}
 	}
 	for (std::size_t n = full.size(); n-- > 0;) {
@@ -372,13 +406,22 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 		River r{};
 		r.first = std::uint32_t(m_nodes.size());
 		r.arctic = map.arctic()[i] > 0.5f;
+		r.drawn = wanted[i] != 0;
 		r.from = feeders[i] == 0 ? kSpring : half_width(basin[i]);
 		m_nodes.push_back(node(i, level[i]));
+		r.trace = std::uint32_t(m_trace.size() / 2);
+		const auto mark = [&](std::int32_t at) {
+			m_trace.push_back(float(centre(at % res) + double(at_x[at]) * m_pixel));
+			m_trace.push_back(float(centre(at / res) + double(at_z[at]) * m_pixel));
+			++r.traced;
+		};
+		mark(i);
 		int since = 0;
 		for (;;) {
 			const std::int32_t d = down[i];
 			r.to = half_width(basin[i]);
 			++since;
+			mark(d);
 			if (river[d] != 2) { // the sea
 				r.mouth = true;
 				r.joins = 0.0f;
@@ -424,7 +467,7 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 		lake.z = centre(i / res) + (double(rng.uniform()) - 0.5) * m_pixel;
 		const int x = i % res;
 		const int y = i / res;
-		if (high[i] <= 8.0f || map.desert()[i] < 0.75f || x < rim || y < rim || x >= res - rim || y >= res - rim) {
+		if (high[i] <= 8.0f || map.desert()[i] < 0.75f || map.feature(std::size_t(i)) == Feature::Bare || x < rim || y < rim || x >= res - rim || y >= res - rim) {
 			continue;
 		}
 		constexpr int kRim = 24;
@@ -457,25 +500,65 @@ Waters::Waters(const WorldMap &map, const std::vector<Volcano> &volcanoes, Groun
 
 // Pours water into a hollow from its deepest place until it would run over: that is the lake.
 bool Waters::fill_hollow(Lake &lake, double x0, double z0, double side, std::vector<std::uint8_t> &mask) const {
-	const int cells = std::clamp(int(side / 30.0), 32, 80);
-	const int wide = cells + 1;
-	const double cell = side / cells;
-	std::vector<float> ground(std::size_t(wide) * wide);
-	std::int32_t lowest = -1;
-	const double near = 2.0 * m_pixel;
-	for (int j = 0; j < wide; ++j) {
-		for (int i = 0; i < wide; ++i) {
-			const double x = x0 + i * cell;
-			const double z = z0 + j * cell;
-			const std::int32_t at = j * wide + i;
-			ground[at] = m_ground(x, z, nullptr).height;
-			if (std::fabs(x - lake.x) < near && std::fabs(z - lake.z) < near && i > 1 && j > 1 && i < cells - 1 && j < cells - 1 && (lowest < 0 || ground[at] < ground[lowest])) {
-				lowest = at;
+	const int cells = std::clamp(int(side / 30.0), 32, 64);
+	if (side > 64.0 * 40.0) {
+		// Much wider than its water may be: find out roughly where that is first.
+		if (!fill_hollow(lake, x0, z0, side, 24, mask, true)) {
+			return false;
+		}
+		const int wide = 25;
+		const double cell = side / 24.0;
+		int low_x = wide, high_x = 0, low_z = wide, high_z = 0;
+		for (int i = 0; i < wide * wide; ++i) {
+			if (mask[std::size_t(i)] > 0) {
+				low_x = std::min(low_x, i % wide);
+				high_x = std::max(high_x, i % wide);
+				low_z = std::min(low_z, i / wide);
+				high_z = std::max(high_z, i / wide);
 			}
 		}
+		const double smaller = std::min((std::max(high_x - low_x, high_z - low_z) + 3) * cell, side);
+		x0 = std::clamp(x0 + 0.5 * (low_x + high_x) * cell - 0.5 * smaller, x0, x0 + side - smaller);
+		z0 = std::clamp(z0 + 0.5 * (low_z + high_z) * cell - 0.5 * smaller, z0, z0 + side - smaller);
+		return fill_hollow(lake, x0, z0, smaller, std::clamp(int(smaller / 30.0), 32, 64), mask);
+	}
+	return fill_hollow(lake, x0, z0, side, cells, mask);
+}
+
+bool Waters::fill_hollow(Lake &lake, double x0, double z0, double side, int cells, std::vector<std::uint8_t> &mask, bool roughly) const {
+	const int wide = cells + 1;
+	const double cell = side / cells;
+	// Only looked up where it is needed: the land around the water never is.
+	constexpr float kUnknown = -1e9f;
+	std::vector<float> ground(std::size_t(wide) * wide, kUnknown);
+	const auto at_cell = [&](std::int32_t i) {
+		float &g = ground[i];
+		if (g == kUnknown) {
+			g = m_ground(x0 + (i % wide) * cell, z0 + (i / wide) * cell, nullptr).height;
+		}
+		return g;
+	};
+	// Its deepest place: the lowest of some around the one known so far, then on downhill.
+	std::int32_t lowest = -1;
+	const auto look = [&](int i, int j) {
+		if (i > 1 && j > 1 && i < cells - 1 && j < cells - 1 && (lowest < 0 || at_cell(j * wide + i) < at_cell(lowest))) {
+			lowest = j * wide + i;
+		}
+	};
+	const int from_i = int(std::lround((lake.x - x0) / cell));
+	const int from_j = int(std::lround((lake.z - z0) / cell));
+	const int reach = std::clamp(int(1.5 * m_pixel / cell), 1, cells / 4);
+	for (int k = 0; k < 49; ++k) {
+		look(from_i + (k % 7 - 3) * reach / 3, from_j + (k / 7 - 3) * reach / 3);
 	}
 	if (lowest < 0) {
 		return false;
+	}
+	for (std::int32_t last = -1; last != lowest;) {
+		last = lowest;
+		for (const auto &step : kAround) {
+			look(last % wide + step[0], last / wide + step[1]);
+		}
 	}
 	using Entry = std::pair<float, std::int32_t>;
 	std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
@@ -499,7 +582,7 @@ bool Waters::fill_hollow(Lake &lake, double x0, double z0, double side, std::vec
 			const std::int32_t n = (j + step[1]) * wide + i + step[0];
 			if (!seen[n]) {
 				seen[n] = 1;
-				open.push({ ground[n], n });
+				open.push({ at_cell(n), n });
 			}
 		}
 	}
@@ -510,7 +593,7 @@ bool Waters::fill_hollow(Lake &lake, double x0, double z0, double side, std::vec
 		wet[i] = ground[i] < level ? 1 : 0;
 		size += wet[i];
 	}
-	if (level - ground[lowest] < 3.0f || double(size) * cell * cell < 9000.0 || size < 12 || level < 4.0f) {
+	if (roughly ? size < 2 : level - ground[lowest] < 3.0f || double(size) * cell * cell < 9000.0 || size < 12 || level < 4.0f) {
 		return false;
 	}
 	// One cell more all round (where the shore runs between its corners), then soft edges.
@@ -548,7 +631,46 @@ bool Waters::fill_hollow(Lake &lake, double x0, double z0, double side, std::vec
 	return true;
 }
 
+Lake Waters::drawn_lake(int which, std::vector<std::uint8_t> &mask) const {
+	const Basins::Basin &basin = m_basins->basins()[std::size_t(which)];
+	constexpr int kCells = 64;
+	Lake lake{};
+	lake.basin = which;
+	lake.wide = kCells + 1;
+	lake.level = basin.level;
+	const double side = (std::max(basin.x1 - basin.x0, basin.y1 - basin.y0) + 3) * m_pixel;
+	lake.cell = float(side / kCells);
+	lake.x0 = (0.5 * (basin.x0 + basin.x1) + 0.5) * m_pixel - 0.5 * m_size - 0.5 * side;
+	lake.z0 = (0.5 * (basin.y0 + basin.y1) + 0.5) * m_pixel - 0.5 * m_size - 0.5 * side;
+	mask.assign(std::size_t(lake.wide) * lake.wide, 0);
+	int wet = 0;
+	float lowest = basin.level;
+	for (int j = 1; j < kCells; ++j) {
+		for (int i = 1; i < kCells; ++i) {
+			const double x = lake.x0 + i * double(lake.cell);
+			const double z = lake.z0 + j * double(lake.cell);
+			const float ground = m_basins->within(which, x, z) > 0.5f ? m_ground(x, z, nullptr).height : basin.level;
+			if (ground >= basin.level) {
+				continue;
+			}
+			mask[std::size_t(j) * lake.wide + i] = 255;
+			++wet;
+			if (ground < lowest) {
+				lowest = ground;
+				lake.x = x;
+				lake.z = z;
+			}
+		}
+	}
+	lake.depth = basin.level - lowest;
+	lake.radius = float(std::sqrt(wet / 3.14159265) * double(lake.cell));
+	return lake;
+}
+
 float Waters::in_hollow(const Lake &lake, double x, double z) const {
+	if (lake.basin >= 0) {
+		return m_basins->within(lake.basin, x, z);
+	}
 	const double gx = (x - lake.x0) / double(lake.cell);
 	const double gz = (z - lake.z0) / double(lake.cell);
 	if (gx <= 0.0 || gz <= 0.0 || gx >= lake.wide - 1 || gz >= lake.wide - 1) {

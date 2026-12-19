@@ -4,7 +4,9 @@ extends UiPage
 ##
 ##   Generate    seed, water, biome shares, continents, islands. The map follows every change,
 ##               until it has been painted: then Generate asks before replacing the painting.
-##   Paint       land, ocean, terrain and biome brushes, smoothing, start point, undo / redo.
+##   Paint       land, ocean, terrain and biome brushes, smoothing, rivers, lakes and volcanoes,
+##               start point, undo / redo. All work on the map happens on a worker, step by step
+##               (_later), so drawing never stutters.
 ##   Saved maps  the map library: load, rename, delete. Save map (top) stores the current map
 ##               with all its settings.
 ##
@@ -27,11 +29,17 @@ const TOOLS := {
 	UnpWorldMap.BRUSH_GRASSLAND: ["Grassland", Color("7ea052"), "Turns land into grassland. The land keeps its shape."],
 	UnpWorldMap.BRUSH_DESERT: ["Desert", Color("d6a05c"), "Turns land into desert. Mountains in a desert stay low and never have snow."],
 	UnpWorldMap.BRUSH_ARCTIC: ["Arctic", Color("d6dee0"), "Turns land into arctic."],
+	UnpWorldMap.BRUSH_RIVER: ["River", Color("4a9be0"), "Draw where a river should run. It finds its own bed along the line, downhill to the sea."],
+	UnpWorldMap.BRUSH_LAKE: ["Lake", Color("6fb6e8"), "Draw a lake. Its shore follows the land; hills in it stay islands."],
+	UnpWorldMap.BRUSH_VOLCANO: ["Volcano", Color("c0492e"), "Each area becomes one volcano: small ones are cinder cones, large ones broad shields."],
+	UnpWorldMap.BRUSH_BARE: ["Remove", Color("96927f"), "Removes rivers, lakes and volcanoes, and keeps new ones away."],
 	SPAWN_TOOL: ["Set Start Location", Color("ffc754"), "Click on land to choose where this world begins."],
 }
 const TERRAIN_TOOLS := [UnpWorldMap.BRUSH_LAND, UnpWorldMap.BRUSH_OCEAN, UnpWorldMap.BRUSH_SMOOTH,
 	UnpWorldMap.BRUSH_PLAINS, UnpWorldMap.BRUSH_HILLS, UnpWorldMap.BRUSH_MOUNTAINS]
 const BIOME_TOOLS := [UnpWorldMap.BRUSH_GRASSLAND, UnpWorldMap.BRUSH_DESERT, UnpWorldMap.BRUSH_ARCTIC]
+
+const DETAIL_TOOLS := [UnpWorldMap.BRUSH_RIVER, UnpWorldMap.BRUSH_LAKE, UnpWorldMap.BRUSH_VOLCANO, UnpWorldMap.BRUSH_BARE]
 
 const ISLAND_LEVELS := {"None": 0.0, "Few": 0.5, "Normal": 1.0, "Many": 2.0}
 
@@ -68,7 +76,9 @@ var _strength: HSlider
 var _undo: UiButton
 var _redo: UiButton
 var _painting := false
-var _stroke_dirty := false    # dabs not shown yet
+var _steps: Array[Callable] = []   # work on the map, in order, for the worker
+var _task := -1
+var _revision := -1           # of the map when it was last taken in (_map_edited)
 var _last_dab := Vector3.UP
 
 var _library: VBoxContainer
@@ -109,6 +119,7 @@ func _ready() -> void:
 	_view.dragged.connect(_on_map_dragged)
 	_view.released.connect(_end_stroke)
 	_view.hovered.connect(_on_map_hovered)
+	_view.details_shown.connect(_on_details_shown)
 	_view.unhovered.connect(func() -> void: _status.text = _stats)
 	_name_edit.text = draft.map_name
 	_name_edit.text_changed.connect(func(_t: String) -> void: _refresh())
@@ -128,16 +139,69 @@ func _ready() -> void:
 ## Esc and "Use This Map": back to the New World page.
 func go_back() -> void:
 	_end_stroke()
+	_finish_steps()
 	if draft.has_painted_map():
 		WorldConfig.adopt_map(config, draft.map)   # drop Generate changes that weren't used
 	Game.open_new_world()
 
 
 func _process(_delta: float) -> void:
-	if _stroke_dirty:
-		_stroke_dirty = false
-		draft.map.refresh_stroke()
+	if _task >= 0:
+		if not WorkerThreadPool.is_task_completed(_task):
+			return
+		_steps_done()
+	if not _steps.is_empty():
+		_task = WorkerThreadPool.add_task(_do_steps.bind(draft.map, _steps), true, "Paint map")
+		_steps = []
+	_view.busy = _is_working() or _painting
+
+
+func _exit_tree() -> void:
+	_finish_steps()
+
+
+# ------------------------------------------------------------------ work on the map
+
+func _later(step: Callable) -> void:
+	_steps.append(step)
+	_view.busy = true
+
+
+## The map belongs to the worker until this is false.
+func _is_working() -> bool:
+	return _task >= 0 or not _steps.is_empty()
+
+
+static func _do_steps(map: UnpWorldMap, steps: Array[Callable]) -> void:
+	for step in steps:
+		step.call()
+	map.refresh_stroke()
+	map.update_picture()
+
+
+func _steps_done() -> void:
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_task = -1
+	if not _painting and _steps.is_empty() and draft.map.get_revision() != _revision:
+		_map_edited()
+	else:
 		_view.show_map(draft.map)
+
+
+## Waits for the map to be up to date.
+func _finish_steps() -> void:
+	while _is_working():
+		if _task < 0:
+			_task = WorkerThreadPool.add_task(_do_steps.bind(draft.map, _steps), true, "Paint map")
+			_steps = []
+		_steps_done()
+	_view.busy = _painting
+
+
+## The rivers on show are the real ones now: no more dots where they were drawn.
+func _on_details_shown() -> void:
+	if not _is_working() and not _painting and draft.map and draft.map.has_fresh_features():
+		_later(draft.map.settle_features)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -186,21 +250,26 @@ func paint_line(from: Vector3, to: Vector3) -> void:
 	_on_map_pressed(from)
 	_on_map_dragged(to)
 	_end_stroke()
+	_finish_steps()
 
 
 func undo() -> void:
-	if not _painting and _can_edit() and draft.map.undo():
-		_map_edited()
+	_step_back(draft.map.undo if draft.map else Callable())
 
 
 func redo() -> void:
-	if not _painting and _can_edit() and draft.map.redo():
-		_map_edited()
+	_step_back(draft.map.redo if draft.map else Callable())
+
+
+func _step_back(step: Callable) -> void:
+	if not _painting and _can_edit():
+		_later(step)
 
 
 ## Saves the map to the library under the name at the top.
 func save_map() -> void:
 	_end_stroke()
+	_finish_steps()
 	_timer.stop()
 	_generator.finish()
 	var map_name := Storage.clean_name(_name_edit.text)
@@ -221,6 +290,7 @@ func load_map(id: String) -> void:
 		_hint.text = "The map could not be read. The file may be damaged."
 		return
 	_end_stroke()
+	_finish_steps()
 	_timer.stop()
 	_generator.finish()   # so a map still being made can't replace the loaded one
 	var map_name := ""
@@ -383,6 +453,7 @@ func _settings_changed() -> void:
 
 func _replace_map() -> void:
 	_end_stroke()
+	_finish_steps()
 	_timer.stop()
 	if draft.has_painted_map():
 		draft.discard_map()
@@ -415,6 +486,7 @@ func _build_paint(page: VBoxContainer) -> void:
 	var group := ButtonGroup.new()
 	_add_tools(page, "Land and Terrain", TERRAIN_TOOLS, group)
 	_add_tools(page, "Biomes", BIOME_TOOLS, group)
+	_add_tools(page, "Rivers, Lakes and Volcanoes", DETAIL_TOOLS, group)
 	_add_tools(page, "Start Location", [SPAWN_TOOL], group)
 
 	_size = _add_slider(page, "Brush size", MIN_BRUSH, MAX_BRUSH, "Width of the brush on the ground. Keys: %s smaller, %s larger." % [InputActions.text(&"brush_smaller"), InputActions.text(&"brush_larger")])
@@ -473,10 +545,11 @@ func _on_map_pressed(at: Vector3) -> void:
 	if _tabs.current_tab != PAINT_TAB or not _can_edit():
 		return
 	if _tool == SPAWN_TOOL:
+		_finish_steps()
 		_place_start(at)
 		return
 	_painting = true
-	draft.map.begin_stroke(_tool)
+	_later(draft.map.begin_stroke.bind(_tool))
 	_last_dab = at
 	_dab(at)
 
@@ -491,6 +564,10 @@ func _on_map_dragged(at: Vector3) -> void:
 		return
 	axis = axis.normalized()
 	var spacing := deg_to_rad(_size.value) * 0.2
+	if _tool == UnpWorldMap.BRUSH_RIVER:   # draws the line between two places itself
+		_last_dab = at
+		_dab(at)
+		return
 	while way >= spacing:
 		_last_dab = _last_dab.rotated(axis, spacing)
 		way -= spacing
@@ -498,17 +575,14 @@ func _on_map_dragged(at: Vector3) -> void:
 
 
 func _dab(at: Vector3) -> void:
-	draft.map.paint(at, deg_to_rad(_size.value), _strength.value / 100.0)
-	_stroke_dirty = true
+	_later(draft.map.paint.bind(at, deg_to_rad(_size.value), _strength.value / 100.0))
 
 
 func _end_stroke() -> void:
 	if not _painting:
 		return
 	_painting = false
-	_stroke_dirty = false
-	draft.map.end_stroke()
-	_map_edited()
+	_later(draft.map.end_stroke)
 
 
 func _map_edited() -> void:
@@ -536,7 +610,8 @@ func _place_start(at: Vector3) -> void:
 
 func _refresh_tool() -> void:
 	var painting := _tabs.current_tab == PAINT_TAB
-	_view.brush_radius = deg_to_rad(_size.value) if painting and _tool != SPAWN_TOOL else 0.0
+	# A river is a line: its brush only shows where it is.
+	_view.brush_radius = 0.0 if not painting or _tool == SPAWN_TOOL else 0.006 if _tool == UnpWorldMap.BRUSH_RIVER else deg_to_rad(_size.value)
 	if painting:
 		_hint.text = TOOLS[_tool][2]
 	elif _tabs.current_tab == 0:
@@ -611,6 +686,7 @@ func _library_row(meta: Dictionary) -> Control:
 # ------------------------------------------------------------------ shared
 
 func _show_map() -> void:
+	_revision = draft.map.get_revision()
 	_view.show_map(draft.map)
 	var stats := draft.map.get_stats()
 	var arctic: float = stats.arctic_fraction
@@ -621,12 +697,12 @@ func _show_map() -> void:
 		_stats += "  ·  Arctic: %d%%  ·  Grassland: %d%%  ·  Desert: %d%%" % [
 			roundi(arctic * 100.0), roundi((1.0 - arctic - desert) * 100.0), roundi(desert * 100.0)]
 	_status.text = _stats
-	_refresh_marker()
+	_refresh_marker(stats.land_fraction > 0.0)
 	_refresh()
 
 
-func _refresh_marker() -> void:
-	var has_start: bool = config.spawn_mode != "random" and draft.map != null and draft.map.get_stats().land_fraction > 0.0
+func _refresh_marker(has_land := true) -> void:
+	var has_start: bool = config.spawn_mode != "random" and draft.map != null and has_land
 	_view.marker = draft.map.direction_at(draft.start_point(0)) if has_start else null
 
 
@@ -634,6 +710,8 @@ func _refresh_marker() -> void:
 func _refresh() -> void:
 	if _redo == null:
 		return   # still building
+	if _is_working():
+		return   # again once that is done
 	var painted := draft.has_painted_map()
 	var editable := _can_edit()
 	var value := WorldConfig.parse_seed(_seed_edit.text)
@@ -656,7 +734,7 @@ func _refresh() -> void:
 
 
 func _on_map_hovered(at: Vector3) -> void:
-	if draft.map == null or _generator.is_running():
+	if draft.map == null or _generator.is_running() or _is_working():
 		return
 	var km := draft.map.position_of(at)
 	var height := draft.map.get_elevation_m(km)

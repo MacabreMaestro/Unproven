@@ -7,7 +7,10 @@
 //   arctic   0..1 } biome weights; grassland is what is left, 1 - arctic - desert. They blend
 //   desert   0..1 } gradually, so biomes never meet at a hard edge.
 //   rugged   0 plains .. ~0.4 hills .. 1 tall mountains
-// The fifth, elevation, is always derived from those four and the seed (relief.h), like the
+// What was drawn by hand on top of that is kept in `features`: where rivers, lakes and volcanoes
+// are wanted, or none at all. They take shape on the real ground when the world is made (waters.h,
+// world_surface.h).
+// The last, elevation, is always derived from the first four and the seed (relief.h), like the
 // ground itself (world_surface.h), so generated and painted maps follow the same rules.
 //
 // Coordinates: pixel (0, 0) is the corner at -x, -z. Map kilometres have their origin in the
@@ -45,6 +48,9 @@ struct MapStats {
 	float desert_fraction = 0.0f;
 };
 
+// Drawn by hand, per pixel. kBare: no river, lake or volcano here.
+enum class Feature : std::uint8_t { None, River, Lake, Volcano, Bare, Count };
+
 class WorldMap {
 public:
 	static constexpr float kMinSizeKm = 200.0f;
@@ -76,11 +82,14 @@ public:
 	std::vector<float> &desert() { return m_desert; }
 	std::vector<float> &rugged() { return m_rugged; }
 	std::vector<float> &elevation() { return m_elevation; }
+	std::vector<std::uint8_t> &features() { return m_features; }
 	const std::vector<float> &shape() const { return m_shape; }
 	const std::vector<float> &arctic() const { return m_arctic; }
 	const std::vector<float> &desert() const { return m_desert; }
 	const std::vector<float> &rugged() const { return m_rugged; }
 	const std::vector<float> &elevation() const { return m_elevation; }
+	const std::vector<std::uint8_t> &features() const { return m_features; }
+	Feature feature(std::size_t pixel) const { return Feature(m_features[pixel]); }
 
 	float at(int x, int y) const { return m_elevation[std::size_t(y) * m_settings.resolution + x]; }
 
@@ -95,19 +104,22 @@ public:
 	MapStats stats() const;
 	// The map picture: biome colours with relief shading, RGBA8, from the north-west corner.
 	std::vector<std::uint8_t> to_rgba() const;
+	// Part of it, into a whole picture (from (x0, y0) up to, not including, (x1, y1)).
+	void color_part(int x0, int y0, int x1, int y1, std::uint8_t *rgba) const;
 	// How the ground looks from high up, without shading: RGBA8, alpha = how much of it is land.
 	// The colours are those of project/assets/shaders/terrain.gdshader.
 	std::vector<std::uint8_t> to_ground() const;
 	// Unrolls such a picture into a world map as people know it: longitude across, latitude down
-	// (north on top), `width` x `width` / 2.
+	// (north on top), `width` x `width` / 2. MapPicture does the same for pictures that change.
 	static std::vector<std::uint8_t> unrolled(const std::vector<std::uint8_t> &rgba, int resolution, int width);
 
 	// The source layers as 16-bit values, for saving. They are always kept rounded to 16 bits
 	// (quantize()), so a saved map loads back exactly; elevation is derived again.
-	static constexpr std::size_t kBytesPerPixel = 8;
+	static constexpr std::size_t kBytesPerPixel = 9;
 	std::vector<std::uint8_t> pack() const;
 	bool unpack(const std::uint8_t *bytes, std::size_t size);
 	void quantize();
+	void quantize_shape();
 
 	// Nearest good place to start near (x_km, y_km): land, away from the shore, gentle and not
 	// too high. Falls back to any land. Returns false only if the map has no land at all.
@@ -121,6 +133,7 @@ private:
 	WorldMapSettings m_settings;
 	bool m_painted = false;
 	std::vector<float> m_shape, m_arctic, m_desert, m_rugged, m_elevation;
+	std::vector<std::uint8_t> m_features;
 };
 
 // Continent count used when WorldMapSettings::continent_count is 0: 2-3 on the smallest worlds,

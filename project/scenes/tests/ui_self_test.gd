@@ -424,10 +424,28 @@ func _test_map_editor() -> void:
 	page.paint_line(here, here)
 	_check(draft.map.get_biome_name(Vector2.ZERO).containsn("desert"), "Editor: painted desert is '%s'" % draft.map.get_biome_name(Vector2.ZERO))
 	page.undo()
+	page._finish_steps()
 	_check(not draft.map.get_biome_name(Vector2.ZERO).containsn("desert"), "Editor: undo didn't remove the desert")
 	page.redo()
+	page._finish_steps()
 	_check(draft.map.get_biome_name(Vector2.ZERO).containsn("desert"), "Editor: redo didn't bring the desert back")
 	_check(page._generate.requires_confirmation, "Editor: Generate would discard painting without asking")
+
+	# Rivers, lakes and volcanoes: what is drawn is kept, and turns up in the details on the map.
+	page.select_tool(UnpWorldMap.BRUSH_LAKE)
+	page.set_brush_size(4.0)
+	page.paint_line(here, here)
+	page.select_tool(UnpWorldMap.BRUSH_VOLCANO)
+	page.paint_line(here.rotated(Vector3.RIGHT, 0.3), here.rotated(Vector3.RIGHT, 0.3))
+	_check(draft.map.has_fresh_features(), "Editor: a drawn lake left no trace")
+	var surface := UnpWorldSurface.new()
+	surface.create(draft.map.copy())
+	_check(surface.get_volcanoes().size() > 0 and surface.get_lakes().size() > 0, "Editor: the drawn lake or volcano isn't in the world")
+	_check(not surface.make_map_details().is_empty(), "Editor: no details to show on the map")
+	while not MapDetails.is_ready(draft.map):
+		MapDetails.update(draft.map)
+		await get_tree().process_frame
+	_check(MapDetails.mesh() != null, "Editor: the map shows no rivers, lakes or volcanoes")
 
 	# Globe and flat map show the same places.
 	var view: MapView = page._view

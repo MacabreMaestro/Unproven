@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "core/worldgen/map_painter.h"
+
 #include "core/worldgen/forest.h"
 #include "core/worldgen/noise.h"
 #include "core/worldgen/world_surface.h"
@@ -243,4 +245,96 @@ TEST_CASE("rivers and lakes: meshes of water lie where the water is") {
 	CHECK(points > 100);
 	CHECK(wrong * 20 <= points);
 	CHECK(hanging * 200 <= points);
+}
+
+TEST_CASE("rivers, lakes and volcanoes drawn on the map take shape on the ground") {
+	WorldMap map = make_map(77, 400.0f);
+	const int res = map.resolution();
+	// Land well away from the coast, not iced over.
+	const auto find = [&](float desert_from, float desert_to, int skip, float most_rugged = 0.3f) {
+		for (std::size_t i = 7 * std::size_t(skip) * res; i < map.pixel_count(); ++i) {
+			const int x = int(i % res);
+			const int y = int(i / res);
+			if (x > res / 5 && y > res / 5 && x < res * 4 / 5 && y < res * 4 / 5 && map.shape()[i] > 0.25f && map.shape()[i] < 0.5f && map.arctic()[i] < 0.1f &&
+					map.desert()[i] >= desert_from && map.desert()[i] <= desert_to && map.rugged()[i] < most_rugged) {
+				return i;
+			}
+		}
+		return std::size_t(0);
+	};
+	const auto direction = [&](std::size_t i) {
+		double x, z;
+		map.pixel_to_km(int(i % res), int(i / res), x, z);
+		return map.direction_at(x, z);
+	};
+	MapPainter painter;
+	const auto dab = [&](Brush brush, std::size_t pixel, float pixels) {
+		painter.begin_stroke(map, brush);
+		painter.dab(map, direction(pixel), pixels * 3.5f / float(res), 1.0f);
+		CHECK(painter.end_stroke(map));
+	};
+	const std::size_t in_desert = find(0.8f, 1.0f, 1);
+	const std::size_t in_green = find(0.0f, 0.1f, 1, 0.06f);
+	const std::size_t cone = find(0.0f, 0.2f, res / 12);
+	REQUIRE(in_desert != 0);
+	REQUIRE(in_green != 0);
+	REQUIRE(cone != 0);
+	const auto place = [&](std::size_t i) { return std::pair<double, double>{ (double(i % res) + 0.5) / res * map.side() - 0.5 * map.side(), (double(i / res) + 0.5) / res * map.side() - 0.5 * map.side() }; };
+	const WorldSurface before(map);
+	dab(Brush::River, in_desert, 1.0f);
+	dab(Brush::Lake, in_green, 5.0f);
+	dab(Brush::Volcano, cone, 8.0f);
+	const WorldSurface after(map);
+	const auto near_river = [&](const WorldSurface &s, std::size_t pixel) {
+		const auto at = place(pixel);
+		double nearest = 1e9;
+		for (const River &r : s.waters().rivers()) {
+			for (std::uint32_t k = 0; k < r.traced; ++k) {
+				nearest = std::min(nearest, std::hypot(double(s.waters().trace(r)[k * 2]) - at.first, double(s.waters().trace(r)[k * 2 + 1]) - at.second));
+			}
+		}
+		return nearest;
+	};
+	const double pixel = map.side() / res;
+	CHECK(near_river(before, in_desert) > 2.0 * pixel); // none in a desert by itself
+	CHECK(near_river(after, in_desert) < 1.5 * pixel);
+	const auto lake_at = place(in_green);
+	InlandWater water;
+	// Most of what was drawn is under water; hills in it may stand out.
+	int wet = 0, deep = 0;
+	for (int k = 0; k < 49; ++k) {
+		const double x = lake_at.first + (k % 7 - 3) * pixel;
+		const double z = lake_at.second + (k / 7 - 3) * pixel;
+		const bool there = after.inland_water(x, z, water) && water.level > after.height(x, z);
+		wet += there;
+		deep += there && water.level > after.height(x, z) + 2.0;
+	}
+	MESSAGE("of 49 places in a drawn lake " << wet << " are wet, " << deep << " deep");
+	CHECK(wet > 20);
+	CHECK(deep > 12);
+	const auto cone_at = place(cone);
+	CHECK(after.volcanoes().size() == before.volcanoes().size() + 1);
+	CHECK(after.height(cone_at.first, cone_at.second) > before.height(cone_at.first, cone_at.second) + 150.0);
+	// And taken away again.
+	dab(Brush::Bare, in_desert, 3.0f);
+	dab(Brush::Bare, in_green, 9.0f);
+	dab(Brush::Bare, cone, 10.0f);
+	const WorldSurface bare(map);
+	CHECK(near_river(bare, in_desert) > 1.5 * pixel);
+	for (int k = 0; k < 49; ++k) {
+		const double x = lake_at.first + (k % 7 - 3) * pixel;
+		const double z = lake_at.second + (k / 7 - 3) * pixel;
+		CHECK(!(bare.inland_water(x, z, water) && water.level > bare.height(x, z)));
+	}
+	CHECK(bare.volcanoes().size() == before.volcanoes().size());
+	for (int k = 0; k < 6; ++k) {
+		CHECK(painter.undo(map));
+	}
+	CHECK(!map.painted());
+	// Saved and loaded with everything else.
+	REQUIRE(painter.redo(map));
+	WorldMap copy(map.settings());
+	const std::vector<std::uint8_t> bytes = map.pack();
+	REQUIRE(copy.unpack(bytes.data(), bytes.size()));
+	CHECK(copy.features() == map.features());
 }

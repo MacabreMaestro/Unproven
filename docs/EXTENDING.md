@@ -89,4 +89,4 @@ Keep it deterministic: only `unp::worldgen::Rng` and the hash noise, no `std::ra
 
 ## Add a map setting or brush
 * **Setting:** field in `WorldMapSettings` (and `sanitized()`), key in `UnpWorldMap::generate` / `get_settings`, default in `WorldConfig.MAP_DEFAULTS` and range in `sanitize()`, control in `map_editor_page.gd` `_build_generate()` / `_show_settings()`.
-* **Brush:** value in `unp::worldgen::Brush`, its blend in `map_painter.cpp`, the enum constant in `unp_world_map.*`, an entry in `TOOLS` in `map_editor_page.gd`.
+* **Brush:** value in `unp::worldgen::Brush`, its blend in `map_painter.cpp`, the enum constant in `unp_world_map.*`, an entry in `TOOLS` in `map_editor_page.gd`. Things rather than terrain (rivers, lakes) go into `WorldMap::features` and take shape in `waters.cpp`, `basins.cpp` or `world_surface.cpp`.

@@ -58,6 +58,7 @@ WorldMap::WorldMap(const WorldMapSettings &settings) : m_settings(settings.sanit
 	m_desert.assign(total, 0.0f);
 	m_rugged.assign(total, 0.0f);
 	m_elevation.assign(total, -1.0f);
+	m_features.assign(total, 0);
 }
 
 void WorldMap::set_size_km(float size_km) {
@@ -148,9 +149,13 @@ MapStats WorldMap::stats() const {
 
 std::vector<std::uint8_t> WorldMap::to_rgba() const {
 	std::vector<std::uint8_t> out(pixel_count() * 4, 255);
-	if (empty()) {
-		return out;
+	if (!empty()) {
+		parallel_rows(resolution(), [&](int begin, int end) { color_part(0, begin, resolution(), end, out.data()); });
 	}
+	return out;
+}
+
+void WorldMap::color_part(int x0, int y0, int x1, int y1, std::uint8_t *rgba) const {
 	const int res = m_settings.resolution;
 	const Rgb deep{ 18, 42, 86 }, ocean{ 30, 74, 126 }, shelf{ 66, 132, 168 };
 	// Slopes are per pixel, so the same relief looks the same at any resolution.
@@ -159,55 +164,53 @@ std::vector<std::uint8_t> WorldMap::to_rgba() const {
 	const auto land_height = [&](int x, int y) {
 		return std::max(0.0f, m_elevation[wrapped_index(x, y, res)]);
 	};
-	parallel_rows(res, [&](int begin, int end) {
-		for (int y = begin; y < end; ++y) {
-			for (int x = 0; x < res; ++x) {
-				const std::size_t i = std::size_t(y) * res + x;
-				const float e = m_elevation[i];
-				// How much of the pixel is land, from how close the coast is.
-				const float coast = m_shape[i] * kShapeRange; // map widths
-				const float land = std::clamp(0.5f + coast * float(res), 0.0f, 1.0f);
-				const Rgb sea = mix(mix(shelf, ocean, smoothstep(0.0f, 0.03f, -coast)), deep, 0.8f * smoothstep(0.015f, 0.05f, -coast));
-				Rgb c = sea;
-				if (land > 0.0f) {
-					const float arctic = m_arctic[i];
-					const float desert = m_desert[i];
-					const float height = e * kMaxLandMeters;
-					const float massif = smoothstep(0.36f, 0.6f, m_rugged[i]);
-					const float shore = (1.0f - smoothstep(0.002f, 0.0075f, coast)) * (1.0f - massif);
-					// Hills by height; in deserts, the dune fields.
-					const float dunes = desert * smoothstep(0.07f, 0.2f, m_rugged[i]);
-					const float hilly = std::max(smoothstep(60.0f, 260.0f, height), 0.7f * dunes);
-					const float rocky = smoothstep(600.0f, 1500.0f, height);
-					const float grass = std::max(0.0f, 1.0f - arctic - desert);
-					const Rgb g = land_color(kGrassland, shore, hilly, rocky);
-					const Rgb d = land_color(kDesert, shore, hilly, rocky);
-					const Rgb a = land_color(kArctic, shore, hilly, rocky);
-					c = { g.r * grass + d.r * desert + a.r * arctic, g.g * grass + d.g * desert + a.g * arctic,
-						g.b * grass + d.b * desert + a.b * arctic };
-					// Snowcaps, lower down in the arctic and never in the desert.
-					const float snow_line = 0.60f - 0.31f * arctic;
-					c = mix(c, kSnow, smoothstep(snow_line, snow_line + 0.12f, e) * (1.0f - desert));
-					// Relief shading, lit from the north-west. North is where the latitude grows.
-					const auto latitude = [&](int px, int py) { return grid->at(std::clamp(px, 0, res - 1), std::clamp(py, 0, res - 1)).y; };
-					const float north_x = latitude(x + 1, y) - latitude(x - 1, y);
-					const float north_y = latitude(x, y + 1) - latitude(x, y - 1);
-					const float length = std::max(std::sqrt(north_x * north_x + north_y * north_y), 1e-9f);
-					const float light_x = (north_x + north_y) / length;
-					const float light_y = (north_y - north_x) / length;
-					const float dx = land_height(x + 1, y) - land_height(x - 1, y);
-					const float dy = land_height(x, y + 1) - land_height(x, y - 1);
-					const float shade = std::clamp(1.0f + (dx * light_x + dy * light_y) * slope_scale * 0.5f, 0.55f, 1.22f);
-					c = mix(sea, { c.r * shade, c.g * shade, c.b * shade }, land);
-				}
-				std::uint8_t *p = &out[i * 4];
-				p[0] = std::uint8_t(std::clamp(c.r, 0.0f, 255.0f));
-				p[1] = std::uint8_t(std::clamp(c.g, 0.0f, 255.0f));
-				p[2] = std::uint8_t(std::clamp(c.b, 0.0f, 255.0f));
+	for (int y = y0; y < y1; ++y) {
+		for (int x = x0; x < x1; ++x) {
+			const std::size_t i = std::size_t(y) * res + x;
+			const float e = m_elevation[i];
+			// How much of the pixel is land, from how close the coast is.
+			const float coast = m_shape[i] * kShapeRange; // map widths
+			const float land = std::clamp(0.5f + coast * float(res), 0.0f, 1.0f);
+			const Rgb sea = mix(mix(shelf, ocean, smoothstep(0.0f, 0.03f, -coast)), deep, 0.8f * smoothstep(0.015f, 0.05f, -coast));
+			Rgb c = sea;
+			if (land > 0.0f) {
+				const float arctic = m_arctic[i];
+				const float desert = m_desert[i];
+				const float height = e * kMaxLandMeters;
+				const float massif = smoothstep(0.36f, 0.6f, m_rugged[i]);
+				const float shore = (1.0f - smoothstep(0.002f, 0.0075f, coast)) * (1.0f - massif);
+				// Hills by height; in deserts, the dune fields.
+				const float dunes = desert * smoothstep(0.07f, 0.2f, m_rugged[i]);
+				const float hilly = std::max(smoothstep(60.0f, 260.0f, height), 0.7f * dunes);
+				const float rocky = smoothstep(600.0f, 1500.0f, height);
+				const float grass = std::max(0.0f, 1.0f - arctic - desert);
+				const Rgb g = land_color(kGrassland, shore, hilly, rocky);
+				const Rgb d = land_color(kDesert, shore, hilly, rocky);
+				const Rgb a = land_color(kArctic, shore, hilly, rocky);
+				c = { g.r * grass + d.r * desert + a.r * arctic, g.g * grass + d.g * desert + a.g * arctic,
+					g.b * grass + d.b * desert + a.b * arctic };
+				// Snowcaps, lower down in the arctic and never in the desert.
+				const float snow_line = 0.60f - 0.31f * arctic;
+				c = mix(c, kSnow, smoothstep(snow_line, snow_line + 0.12f, e) * (1.0f - desert));
+				// Relief shading, lit from the north-west. North is where the latitude grows.
+				const auto latitude = [&](int px, int py) { return grid->at(std::clamp(px, 0, res - 1), std::clamp(py, 0, res - 1)).y; };
+				const float north_x = latitude(x + 1, y) - latitude(x - 1, y);
+				const float north_y = latitude(x, y + 1) - latitude(x, y - 1);
+				const float length = std::max(std::sqrt(north_x * north_x + north_y * north_y), 1e-9f);
+				const float light_x = (north_x + north_y) / length;
+				const float light_y = (north_y - north_x) / length;
+				const float dx = land_height(x + 1, y) - land_height(x - 1, y);
+				const float dy = land_height(x, y + 1) - land_height(x, y - 1);
+				const float shade = std::clamp(1.0f + (dx * light_x + dy * light_y) * slope_scale * 0.5f, 0.55f, 1.22f);
+				c = mix(sea, { c.r * shade, c.g * shade, c.b * shade }, land);
 			}
+			std::uint8_t *p = rgba + i * 4;
+			p[0] = std::uint8_t(std::clamp(c.r, 0.0f, 255.0f));
+			p[1] = std::uint8_t(std::clamp(c.g, 0.0f, 255.0f));
+			p[2] = std::uint8_t(std::clamp(c.b, 0.0f, 255.0f));
+			p[3] = 255;
 		}
-	});
-	return out;
+	}
 }
 
 std::vector<std::uint8_t> WorldMap::to_ground() const {
@@ -285,17 +288,24 @@ std::vector<std::uint8_t> WorldMap::unrolled(const std::vector<std::uint8_t> &rg
 	return out;
 }
 
-void WorldMap::quantize() {
-	const auto round_to = [](std::vector<float> &layer, float lo, float steps) {
-		for (float &v : layer) {
-			v = std::round(std::clamp(v, lo, 1.0f) * steps) / steps;
+namespace {
+void round_layer(std::vector<float> &layer, int res, float lo, float steps) {
+	parallel_rows(res, [&](int begin, int end) {
+		for (std::size_t i = std::size_t(begin) * res; i < std::size_t(end) * res; ++i) {
+			layer[i] = std::round(std::clamp(layer[i], lo, 1.0f) * steps) / steps;
 		}
-	};
-	round_to(m_shape, -1.0f, 32767.0f);
-	round_to(m_arctic, 0.0f, 65535.0f);
-	round_to(m_desert, 0.0f, 65535.0f);
-	round_to(m_rugged, 0.0f, 65535.0f);
+	});
 }
+} // namespace
+
+void WorldMap::quantize() {
+	quantize_shape();
+	for (std::vector<float> *layer : { &m_arctic, &m_desert, &m_rugged }) {
+		round_layer(*layer, resolution(), 0.0f, 65535.0f);
+	}
+}
+
+void WorldMap::quantize_shape() { round_layer(m_shape, resolution(), -1.0f, 32767.0f); }
 
 std::vector<std::uint8_t> WorldMap::pack() const {
 	std::vector<std::uint8_t> out;
@@ -312,6 +322,7 @@ std::vector<std::uint8_t> WorldMap::pack() const {
 	put(m_arctic, 65535.0f);
 	put(m_desert, 65535.0f);
 	put(m_rugged, 65535.0f);
+	out.insert(out.end(), m_features.begin(), m_features.end());
 	return out;
 }
 
@@ -330,6 +341,10 @@ bool WorldMap::unpack(const std::uint8_t *bytes, std::size_t size) {
 	take(m_arctic, 65535.0f, false);
 	take(m_desert, 65535.0f, false);
 	take(m_rugged, 65535.0f, false);
+	for (std::uint8_t &f : m_features) {
+		f = *bytes < std::uint8_t(Feature::Count) ? *bytes : 0;
+		++bytes;
+	}
 	derive_elevation(*this, ReliefNoise(m_settings));
 	return true;
 }

@@ -66,11 +66,12 @@ void measure_coast(std::vector<float> &shape, int res);
 // Returns how many pixels were filled.
 std::size_t fill_enclosed_seas(std::vector<float> &shape, int res);
 
-// Recomputes elevation from the layers.
+// Recomputes elevation from the layers, everywhere or from (x0, y0) up to (x1, y1).
 void derive_elevation(WorldMap &map, const ReliefNoise &noise);
+void derive_part(WorldMap &map, const ReliefNoise &noise, int x0, int y0, int x1, int y1);
 
-// Finishes an edit: fills enclosed seas, makes shape a true distance again, rounds the layers
-// to what is stored, and derives elevation.
+// Finishes an edit of the coasts: fills enclosed seas, makes shape a true distance again, rounds
+// the layers to what is stored, and derives elevation.
 void commit_layers(WorldMap &map, const ReliefNoise &noise);
 
 } // namespace unp::worldgen

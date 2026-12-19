@@ -164,6 +164,10 @@ func take_session() -> Dictionary:
 	return session
 
 
+func _exit_tree() -> void:
+	MapDetails.clear()   # its worker and mesh must be gone before the engine is
+
+
 func quit_game() -> void:
 	Settings.save()
 	get_tree().quit()

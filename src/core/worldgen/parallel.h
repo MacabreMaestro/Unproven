@@ -8,10 +8,14 @@
 
 namespace unp::worldgen {
 
+// How many threads the work started from this thread may use. Less for work in the background, so
+// the game keeps running smoothly beside it.
+inline thread_local int parallel_threads = 16;
+
 // Calls fn(first_row, end_row) for bands covering [0, rows).
 template <typename Fn>
 void parallel_rows(int rows, const Fn &fn) {
-	const int threads = rows < 128 ? 1 : int(std::clamp(std::thread::hardware_concurrency(), 1u, 16u));
+	const int threads = rows < 128 ? 1 : std::clamp(int(std::thread::hardware_concurrency()), 1, parallel_threads);
 	if (threads == 1) {
 		fn(0, rows);
 		return;
