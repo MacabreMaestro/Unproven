@@ -311,7 +311,8 @@ func _take(event: InputEvent) -> void:
 		_delete_held = 0.0
 		_delete_clicked = false
 	elif InputActions.triggered(event, &"editor_place"):
-		_aim_at(get_viewport().get_mouse_position())
+		# Where it was clicked; with a key, where the mouse is.
+		_aim_at((event as InputEventMouse).position if event is InputEventMouse else get_viewport().get_mouse_position())
 		if _deleting:
 			_delete_clicked = true
 			delete_at(_aim)
