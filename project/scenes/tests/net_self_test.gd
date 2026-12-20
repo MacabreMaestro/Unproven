@@ -54,6 +54,13 @@ func _check(ok: bool, text: String) -> void:
 		_say("failed_%s_%d" % [_who, _failures.size()], text)
 
 
+## Those of the others.
+func _take_failures() -> void:
+	for file in DirAccess.get_files_at(FOLDER):
+		if file.begins_with("failed_") and not file.begins_with("failed_m"):
+			_failures.append("%s: %s" % [file, FileAccess.open(FOLDER.path_join(file), FileAccess.READ).get_var()])
+
+
 func _say(step: String, what: Variant = true) -> void:
 	var file := FileAccess.open(FOLDER.path_join(step + ".tmp"), FileAccess.WRITE)
 	file.store_var(what)
@@ -66,7 +73,11 @@ func _hear(step: String, patience := PATIENCE) -> Variant:
 	var path := FOLDER.path_join(step)
 	if not await _until(func() -> bool: return FileAccess.file_exists(path), "waited in vain for '%s'" % step, patience):
 		return null
-	return FileAccess.open(path, FileAccess.READ).get_var()
+	var file := FileAccess.open(path, FileAccess.READ)
+	while file == null:   # just being renamed
+		await get_tree().process_frame
+		file = FileAccess.open(path, FileAccess.READ)
+	return file.get_var()
 
 
 func _until(done: Callable, problem: String, patience := PATIENCE) -> bool:
@@ -280,6 +291,12 @@ func _run_maker(port: int) -> void:
 			"--own-port=%d" % (port + (1 if who == "a" else 2))])
 	if await _until(func() -> bool: return Net.others().size() == 2, "the others didn't join", 90.0):
 		await _test_together(port)
+	else:   # what they know about it
+		await get_tree().create_timer(5.0).timeout
+		_take_failures()
+		for who: String in _pids:
+			print("%s: %s" % [who, "still running" if OS.is_process_running(_pids[who]) else "ended with %d" % OS.get_process_exit_code(_pids[who])])
+		print("known to Maker: ", Net.roster)
 	for who: String in _pids:
 		if OS.is_process_running(_pids[who]):
 			OS.kill(_pids[who])
@@ -410,9 +427,7 @@ func _test_together(port: int) -> void:
 	_check(Net.role == Net.Role.ALONE and _has_ball(6), "closing the server lost the world")
 	await _until(func() -> bool: return not OS.is_process_running(_pids["b"]), "Ben didn't come to an end")
 	_check(OS.get_process_exit_code(_pids["b"]) == 0, "Ben had failures")
-	for file in DirAccess.get_files_at(FOLDER):
-		if file.begins_with("failed_") and not file.begins_with("failed_m"):
-			_failures.append("%s: %s" % [file, FileAccess.open(FOLDER.path_join(file), FileAccess.READ).get_var()])
+	_take_failures()
 	for file in DirAccess.get_files_at(FOLDER):
 		DirAccess.remove_absolute(FOLDER.path_join(file))
 	DirAccess.remove_absolute(FOLDER)

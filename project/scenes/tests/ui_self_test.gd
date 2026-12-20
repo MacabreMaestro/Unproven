@@ -317,6 +317,7 @@ func _test_controls() -> void:
 func _test_vehicles() -> void:
 	VehicleLibrary.root = "user://test_vehicles"
 	_clear_vehicles()
+	_test_export()
 	_test_part_catalog()
 	_test_vehicle_files()
 	var player := Player.new()
@@ -809,3 +810,11 @@ func _test_load_page(slot: String) -> void:
 		"Load: deleting the world didn't remove it")
 	_check((page.get_node("%Empty") as Control).visible, "Load: empty message not shown with no saves")
 	page.queue_free()
+
+
+## Exported games leave out scenes/tests, so nothing there may be a class the game could come to need.
+func _test_export() -> void:
+	for file in DirAccess.get_files_at("res://scenes/tests"):
+		if file.ends_with(".gd"):
+			_check(not FileAccess.get_file_as_string("res://scenes/tests/" + file).contains("\nclass_name ") and not FileAccess.get_file_as_string("res://scenes/tests/" + file).begins_with("class_name "),
+				"%s is left out of exported games, but the game may use its class" % file)
