@@ -58,14 +58,18 @@ func name_of(_address: int) -> String:
 func open_host() -> MultiplayerPeer:
 	var peer := ENetMultiplayerPeer.new()
 	peer.set_bind_ip("127.0.0.1")
-	return peer if peer.create_server(address) == OK else null
+	if peer.create_server(address) != OK:
+		return null
+	# Patient: copies that share a slow computer can be busy loading for many seconds.
+	peer.peer_connected.connect(func(id: int) -> void: peer.get_peer(id).set_timeout(64, 20000, 30000))
+	return peer
 
 
 func open_client(to: int) -> MultiplayerPeer:
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_client("127.0.0.1", 9 if cut else to) != OK:
 		return null
-	peer.get_peer(1).set_timeout(32, 5000, 10000)
+	peer.get_peer(1).set_timeout(32, 12000, 20000)
 	return peer
 
 

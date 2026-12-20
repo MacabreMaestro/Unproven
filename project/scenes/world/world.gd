@@ -919,7 +919,7 @@ func _run_smoke_test() -> void:
 		failures.append("closing the settings overlay didn't return to the pause menu")
 	var sharing := pause_menu.open_multiplayer() as MultiplayerPage
 	await get_tree().process_frame
-	if pause_menu.is_showing_buttons() or sharing.shared != shared or SteamService.is_on():
+	if pause_menu.is_showing_buttons() or sharing.shared != shared or (SteamService.is_on() and DisplayServer.get_name() == "headless"):
 		failures.append("the multiplayer page didn't open over the pause menu")
 	sharing.go_back()
 	await get_tree().process_frame

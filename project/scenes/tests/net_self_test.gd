@@ -35,6 +35,7 @@ func _ready() -> void:
 		DirAccess.make_dir_recursive_absolute(FOLDER)
 		own_port = randi_range(20000, 45000)
 	Net.transport = LocalTransport.new(own_port, {"m": "Maker", "a": "Ada", "b": "Ben"}[_who])
+	Net.put_out.connect(func(why: String) -> void: _say("out_" + _who, why))   # Maker tells, if nobody comes
 	match _who:
 		"m": await _run_maker(own_port)
 		"a": await _run_ada(port)
@@ -296,6 +297,8 @@ func _run_maker(port: int) -> void:
 		_take_failures()
 		for who: String in _pids:
 			print("%s: %s" % [who, "still running" if OS.is_process_running(_pids[who]) else "ended with %d" % OS.get_process_exit_code(_pids[who])])
+			if FileAccess.file_exists(FOLDER.path_join("out_" + who)):
+				print("%s was put out: %s" % [who, await _hear("out_" + who)])
 		print("known to Maker: ", Net.roster)
 	for who: String in _pids:
 		if OS.is_process_running(_pids[who]):
