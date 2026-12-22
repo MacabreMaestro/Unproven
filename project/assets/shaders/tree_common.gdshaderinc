@@ -21,9 +21,14 @@ int tree_kind(float model) {
 	return KIND_OF[clamp(int(model + 0.5), 0, TREE_MODELS - 1)];
 }
 
-// Each tree turns and sheds in its own time.
+// Each tree turns in its own time.
 float own_time(float amount, float chance) {
 	return smoothstep(0.0, 0.45, amount - 0.55 * chance);
+}
+
+// And sheds in its own time, at a steady rate: some start a little earlier than others.
+float own_shedding(float amount, float chance) {
+	return clamp((amount - 0.3 * chance) / 0.7, 0.0, 1.0);
 }
 
 vec3 leaf_color(int kind, float chance) {
@@ -37,7 +42,7 @@ vec3 leaf_color(int kind, float chance) {
 
 // Share of its leaves a tree still has.
 float leaves_left(int kind, float chance) {
-	return 1.0 - SHEDS[kind] * own_time(season.z, fract(chance * 3.7));
+	return 1.0 - SHEDS[kind] * own_shedding(season.z, fract(chance * 3.7));
 }
 
 // Light of the sky that comes through a crown from all sides, which shadows on flat cards miss.

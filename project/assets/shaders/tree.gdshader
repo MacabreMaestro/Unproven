@@ -61,13 +61,17 @@ void fragment() {
 	}
 	float snow = smoothstep(0.35, 0.75, traits.x);
 	if (leafy) {
-		// Falling leaves leave whole clusters bare, one after the other.
-		if (fract(COLOR.g * 13.7 + traits.z) > leaves_left(kind, traits.z)) {
+		// Falling leaves: up close one by one, further off whole clusters, one after the other.
+		float left = leaves_left(kind, traits.z);
+		float close_by = world_quality > 0.5 ? 1.0 - smoothstep(LEAVES_FROM, LEAVES_TO, length(VERTEX)) : 0.0;
+		float cluster = fract(COLOR.g * 13.7 + traits.z);
+		// Pixel by pixel from one to the other, so nothing jumps as one comes closer.
+		bool by_leaf = close_by > 0.0 && screen_pattern(FRAGCOORD.yx + 3.0) < close_by;
+		if (!by_leaf && left < 0.999 && cluster > left) {
 			discard;
 		}
 		// Single leaves up close, with gaps between them, each stirring a little in the wind.
 		float tone = 1.0;
-		float close_by = world_quality > 0.5 ? 1.0 - smoothstep(LEAVES_FROM, LEAVES_TO, length(VERTEX)) : 0.0;
 		if (close_by > 0.0) {
 			vec2 at = UV * tallness / LEAF_TILE + COLOR.b * 7.0;
 			float stir = world_state.x * 5.0 + dot(at, vec2(19.0, 23.0)) + COLOR.g * 40.0;
@@ -75,6 +79,10 @@ void fragment() {
 			vec4 found = texture(leaves, at);
 			vec2 leaf = kind <= 1 ? found.ba : found.rg;
 			if (leaf.y < 0.42 * close_by) {
+				discard;
+			}
+			// Which leaf this is (each has its own shade), and so when it falls.
+			if (by_leaf && left < 0.999 && fract(leaf.x * 31.0 + cluster * 3.0) > left) {
 				discard;
 			}
 			tone = mix(1.0, (0.45 + 1.1 * leaf.x) * (1.0 + 0.12 * blowing * sin(stir * 1.1 + leaf.x * 30.0)), close_by);

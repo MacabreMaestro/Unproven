@@ -179,7 +179,8 @@ func _process(_delta: float) -> void:
 
 
 ## x fresh spring leaves, y autumn colours, z leaves fallen, 0..1 each. Near the equator trees keep
-## their leaves all year.
+## their leaves all year. Leaves fall at a steady rate through autumn until the trees stand bare in
+## winter (tree_common.gdshaderinc: own_shedding), and come out again over the end of winter.
 func _season_at(position: Vector3) -> Vector4:
 	var place := physics_world.to_world(position)
 	var north := _map.direction_at(Vector2(place[0], place[2]) / 1000.0).y
@@ -187,7 +188,7 @@ func _season_at(position: Vector3) -> Vector4:
 	var strength := smoothstep(0.15, 0.3, absf(north))
 	var fresh := 1.0 - smoothstep(0.08, 0.24, now) if now < 0.5 else smoothstep(0.85, 0.95, now)
 	var autumn := smoothstep(0.47, 0.64, now) * (1.0 - smoothstep(0.82, 0.86, now))
-	var fallen := smoothstep(0.6, 0.76, now) * (1.0 - smoothstep(0.86, 0.99, now))
+	var fallen := clampf((now - 0.55) / 0.25, 0.0, 1.0) * (1.0 - smoothstep(0.88, 1.0, now))
 	return Vector4(fresh, autumn, fallen, 0.0) * strength
 
 

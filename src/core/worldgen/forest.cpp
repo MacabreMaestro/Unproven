@@ -57,9 +57,12 @@ float trunk_radius(const TreeItem &tree) {
 }
 
 namespace {
+// Ground more desert than this has nothing with leaves on it, but cacti (and palms at an oasis).
+constexpr float kLeavesUpTo = 0.45f;
+
 struct Cover {
 	float trees = 0.0f;  // what forest_cover() gives
-	float desert = 0.0f; // share of it that is cacti and gnarly trees
+	float desert = 0.0f; // share of it that is cacti
 };
 
 Cover cover_at(const WorldSurface &surface, double x, double z, const SurfacePoint &p, float slope) {
@@ -82,7 +85,8 @@ Cover cover_at(const WorldSurface &surface, double x, double z, const SurfacePoi
 	// kilometres.
 	const float dense = smoothstep(from - 0.3f, from + 0.62f, n);
 	const float woods = 0.9f * dense * std::sqrt(dense) * (0.75f + 0.25f * smoothstep(-0.3f, 0.3f, noise_at(surface, 3u, x, z, 75.0)));
-	const float wooded = std::max(woods, 0.014f) * green * green + std::max(0.6f * woods, 0.008f) * p.arctic;
+	// Nothing with leaves grows out in a desert: the woods give out where it begins.
+	const float wooded = (std::max(woods, 0.014f) * green * green + std::max(0.6f * woods, 0.008f) * p.arctic) * (1.0f - smoothstep(kLeavesUpTo - 0.2f, kLeavesUpTo, p.desert));
 	// Deserts: one or two to be seen, now and then a few together.
 	const float dry = p.desert * (0.00022f + 0.0016f * smoothstep(0.3f, 0.65f, n));
 	// Round an oasis few enough stand that it shows between them.
@@ -216,7 +220,9 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 			if (p.oasis > 0.1f) {
 				item.kind = odd < 0.75f ? TreeKind::Palm : TreeKind::Cactus;
 			} else if (odd < arid[near_point(item)]) {
-				item.kind = sort < 0.667f ? TreeKind::Cactus : TreeKind::Gnarly; // twice as many cacti
+				item.kind = TreeKind::Cactus;
+			} else if (p.desert > kLeavesUpTo) {
+				continue;   // nothing with leaves in a desert, also where the woods' edge reaches into one
 			} else if (p.arctic > 0.3f && odd < smoothstep(0.2f, 0.6f, p.arctic)) {
 				item.kind = TreeKind::Spruce;
 			} else if (odd > 0.998f && density < 0.3f) {
@@ -253,12 +259,15 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 			const float slope = std::max(std::fabs(ground[right].height - p.height), std::fabs(ground[down].height - p.height)) / kStep;
 			const float green = std::clamp(1.0f - p.desert - p.arctic, 0.0f, 1.0f);
 			const float edge = 4.0f * cover[at] * (1.0f - cover[at]);   // most of all along the edges of woods
-			const float density = (1.0f - p.wet) * (green * (0.05f + 0.22f * thicket + 0.2f * edge) + 0.05f * p.arctic + 0.006f * p.desert + 0.04f * p.oasis) *
+			if (p.desert > kLeavesUpTo - 0.15f && p.oasis < 0.1f) {
+				continue;   // no bushes in a desert
+			}
+			const float density = (1.0f - p.wet) * (green * (0.05f + 0.22f * thicket + 0.2f * edge) + 0.05f * p.arctic + 0.04f * p.oasis) *
 					(1.0f - p.rock) * (1.0f - p.cliff) * (1.0f - smoothstep(0.35f, 0.8f, slope)) * (1.0f - smoothstep(1100.0f, 1600.0f, p.height));
 			if (keep >= density) {
 				continue;
 			}
-			item.kind = bare > green * 0.95f ? TreeKind::DryBush : TreeKind::Bush;   // in the cold and in deserts: no leaves
+			item.kind = bare > green * 0.95f ? TreeKind::DryBush : TreeKind::Bush;   // in the cold: no leaves
 			sized(item, size * size);
 			add(item);
 		}
