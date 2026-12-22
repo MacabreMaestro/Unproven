@@ -18,6 +18,8 @@ struct Size {
 	float smallest, largest;  // metres, radius
 	float shortest, longest;  // seconds, life
 };
+// Over the open sea the large ones grow up to kOceanGrowth times as wide; land blunts them again.
+constexpr float kOceanGrowth = 1.8f;
 constexpr Size kSizes[] = {
 	{ 32000.0, 6000.0f, 15000.0f, 2700.0f, 4800.0f },
 	{ 15000.0, 1800.0f, 4500.0f, 1300.0f, 2400.0f },
@@ -148,7 +150,7 @@ std::vector<Weather::Storm> Weather::storms_near(double x, double z, double reac
 		}
 		const std::int64_t cells = net_cells(m_side / size.spacing);
 		const double cell = m_side / double(cells);
-		const double wander = double(kFastest) * double(size.longest) * 0.5 + double(size.largest * kOutline);
+		const double wander = double(kFastest) * double(size.longest) * 0.5 + double(size.largest * kOceanGrowth * kOutline);
 		const auto index = [&](double metres) { return std::int64_t(std::floor((metres + 0.5 * m_side) / cell)); };
 		for (std::int64_t j = index(z - reach - wander); j <= index(z + reach + wander); ++j) {
 			for (std::int64_t i = index(x - reach - wander); i <= index(x + reach + wander); ++i) {
@@ -190,6 +192,11 @@ std::vector<Weather::Storm> Weather::storms_near(double x, double z, double reac
 				const double seconds = (double(age) - 0.5) * life;
 				s.x = born_x + double(s.vx) * seconds;
 				s.z = born_z + double(s.vz) * seconds;
+				// The large ones, wherever they are now: wider the more open sea is around (the
+				// climate is softened over a few of its pixels, so this changes smoothly as they go).
+				const float open_sea = climate(s.x / m_side, s.z / m_side).sea;
+				const float large = smoothstep(4000.0f, 12000.0f, s.radius);
+				s.radius *= 1.0f + (kOceanGrowth - 1.0f) * large * open_sea * open_sea;
 				s.turn = float(seconds) * 0.0006f;
 				// From the square of the map it belongs to, to the one it is seen in.
 				if (turned) {
