@@ -184,7 +184,7 @@ func _build() -> void:
 	_build_about(_add_tab(tabs, "About"))
 	var multiplayer_button := UiButton.new()
 	multiplayer_button.text = "Multiplayer"
-	multiplayer_button.tooltip_text = "Host this world or another one, or join a friend."
+	multiplayer_button.tooltip_text = "Host this world or another, or join a server."
 	multiplayer_button.activated.connect(func() -> void:
 		close()
 		multiplayer_requested.emit())
@@ -206,8 +206,8 @@ func _add_tab(tabs: TabContainer, title: String) -> VBoxContainer:
 
 func _build_weather(page: VBoxContainer) -> void:
 	var reset := UiButton.new()
-	reset.text = "Reset all to defaults"
-	reset.tooltip_text = "Everything here follows the world again, and the sun moves on."
+	reset.text = "Reset to Defaults"
+	reset.tooltip_text = "Restores the world's own weather and time of day."
 	reset.activated.connect(reset_environment)
 	page.add_child(reset)
 	_now = Label.new()
@@ -220,7 +220,7 @@ func _build_weather(page: VBoxContainer) -> void:
 		slider.value_changed.connect(func(value: float) -> void: weather.choose({key: value}))
 		var default := CheckBox.new()
 		default.text = "Default"
-		default.tooltip_text = "Follow the world's own weather here. Clear the box to set it yourself."
+		default.tooltip_text = "Use the world's own weather. Clear to set a value manually."
 		default.toggled.connect(func(on: bool) -> void: weather.choose({key: null if on else slider.value}))
 		_sliders[key] = slider
 		_defaults[key] = default
@@ -228,7 +228,7 @@ func _build_weather(page: VBoxContainer) -> void:
 	var note := Label.new()
 	note.theme_type_variation = &"Caption"
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.text = "By default the weather follows the region and its climate, and the sliders show what it is like around you. What you set yourself forms around you within seconds, a few kilometres wide, and goes with you; everywhere else the world keeps its own weather."
+	note.text = "By default, the weather follows the local climate and the sliders show current conditions. Manual settings take effect within seconds over an area a few kilometres wide that moves with you; elsewhere the world keeps its own weather."
 	page.add_child(note)
 	_time = HSlider.new()
 	_time.max_value = 24.0
@@ -242,7 +242,7 @@ func _build_weather(page: VBoxContainer) -> void:
 		_apply_time())
 	_time_hold = CheckBox.new()
 	_time_hold.text = "Override"
-	_time_hold.tooltip_text = "Keep the sun where it is. The rest of the world goes on."
+	_time_hold.tooltip_text = "Holds the time of day at the set value. Everything else continues."
 	_time_hold.toggled.connect(func(on: bool) -> void:
 		if hold_time.is_valid():
 			hold_time.call(on))
@@ -291,13 +291,14 @@ func reset_environment() -> void:
 	_refresh()
 
 
-## The rules of the world will be here: damage, electricity and the like, as they come.
+## What is shown while playing. (The rules of the world, such as damage, will go here as they come.)
 func _build_general(page: VBoxContainer) -> void:
-	var note := Label.new()
-	note.theme_type_variation = &"Caption"
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.text = "Nothing to set here yet."
-	page.add_child(note)
+	var waypoints := CheckBox.new()
+	waypoints.text = "Show waypoints"
+	waypoints.tooltip_text = "Show the waypoints placed on the map in the world, with their distances. They always show on the map."
+	waypoints.button_pressed = bool(Settings.get_value("interface", "show_waypoints"))
+	waypoints.toggled.connect(func(on: bool) -> void: Settings.set_value("interface", "show_waypoints", on))
+	page.add_child(waypoints)
 
 
 func _build_about(page: VBoxContainer) -> void:

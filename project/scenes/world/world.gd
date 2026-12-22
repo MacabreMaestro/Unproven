@@ -33,6 +33,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var game_settings: GameSettings = $GameSettings
 @onready var map_screen: WorldMapScreen = $WorldMap
 @onready var hud: Hud = $HUD/Hud
+var waypoints := Waypoints.new()
 @onready var pause_menu: PauseMenu = $PauseMenu
 @onready var photo_mode: PhotoMode = $PhotoMode
 @onready var collider_view: ColliderView = $ColliderView
@@ -62,6 +63,8 @@ var _closing := false     # the window was closed once; closing it again quits
 
 func _ready() -> void:
 	Game.set_state(Game.State.IN_GAME)
+	hud.add_child(waypoints)
+	hud.move_child(waypoints, 0)   # under the rest of the HUD
 	var made: WorldLoading = Game.take_prepared()
 	if made == null:   # started directly
 		made = WorldLoading.new(Game.take_session())
@@ -98,6 +101,10 @@ func _ready() -> void:
 	game_settings.player = player
 	map_screen.player = player
 	map_screen.shared = shared
+	waypoints.physics_world = physics_world
+	waypoints.surface = surface
+	waypoints.view = view
+	map_screen.waypoints = waypoints
 	game_settings.world_facts = _facts
 	game_settings.get_time = func() -> float: return time_of_day
 	game_settings.set_time = set_time_of_day
@@ -423,6 +430,7 @@ func collect_state() -> Dictionary:
 			"position": Array(physics_world.to_world(player.feet_position())),
 			"yaw": player.yaw,
 			"pitch": player.pitch,
+			"waypoints": waypoints.serialize(),
 		},
 		"weather": weather.serialize(),
 		"workbenches": workbenches.serialize(),
@@ -436,7 +444,7 @@ func collect_state() -> Dictionary:
 func save_game(message := "Game saved") -> bool:
 	_autosave.saved()
 	if not Net.is_authority():
-		hud.show_toast("%s hosts this world and saves it. You have a copy." % Net.member_name(Net.host_member))
+		hud.show_toast("%s hosts and saves this world. You have a local copy." % Net.member_name(Net.host_member))
 		return false
 	if not save_copy():
 		return false
@@ -488,6 +496,8 @@ func restore(state: Dictionary) -> void:
 		_place_origin(Vector2(position[0], position[2]))
 		feet = physics_world.from_world(position[0], position[1] + 0.05, position[2])
 	player.spawn(feet, float(p.get("yaw", 0.0)), float(p.get("pitch", 0.0)))
+	if Net.role != Net.Role.GUEST:   # a guest's own stay with them
+		waypoints.deserialize(p.get("waypoints"))
 	time_held = bool(state.get("time_held", false))
 	clock = float(state.get("clock", (day + time_of_day) * _day_seconds()))
 	weather.clock = clock

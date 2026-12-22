@@ -112,6 +112,10 @@ const GROUPS := {
 		&"brush_smaller": ["Smaller brush", "key:BracketLeft"],
 		&"brush_larger": ["Larger brush", "key:BracketRight"],
 	}},
+	"world_map": {"title": "Map", "actions": {
+		&"map_drag": ["Pan map (hold)", "mouse:1", "mouse:3"],
+		&"map_menu": ["Waypoint menu", "mouse:2"],
+	}},
 	"vehicles": {"title": "Vehicles", "note": "Doors, ramps and rotors are used like anything else within reach.", "actions": {
 		&"remove_vehicle": ["Remove the vehicle you look at (press twice)", "key:Delete"],
 	}},

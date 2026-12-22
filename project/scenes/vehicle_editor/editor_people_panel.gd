@@ -23,8 +23,8 @@ func _init() -> void:
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text.custom_minimum_size.x = 430
 	column.add_child(_text)
-	_unlock.text = "Others may build"
-	_unlock.tooltip_text = "On: those you invited can change this vehicle, save a copy and spawn it.\nOff: they can only watch. Another vehicle is always locked at first."
+	_unlock.text = "Allow others to build"
+	_unlock.tooltip_text = "On: invited players can edit this vehicle, save a copy and spawn it.\nOff: they can only view it. Other vehicles start locked."
 	_unlock.focus_mode = Control.FOCUS_NONE
 	_unlock.toggled.connect(func(on: bool) -> void: sharing.set_unlocked(on))
 	column.add_child(_unlock)
@@ -32,7 +32,7 @@ func _init() -> void:
 	column.add_child(_people)
 	_leave.theme_type_variation = &"SmallButton"
 	_leave.focus_mode = Control.FOCUS_NONE
-	_leave.text = "Leave for good"
+	_leave.text = "Leave Session"
 	_leave.activated.connect(func() -> void: sharing.leave())
 	column.add_child(_leave)
 
@@ -50,20 +50,20 @@ func refresh() -> void:
 		row.queue_free()
 	_unlock.visible = online and not visiting
 	_leave.visible = visiting
-	_heading.text = "Build together"
+	_heading.text = "Shared Building"
 	if not online:
-		_text.text = "Open this world to others first (Esc → Multiplayer). Then you can invite them to this vehicle."
+		_text.text = "Host this world first (Esc → Multiplayer) to invite other players to this vehicle."
 		return
 	if visiting:
 		_heading.text = sharing.visit.title
 		_text.text = "%s's vehicle. %s" % [Net.member_name(sharing.visit.host),
-			"You can change it, save a copy and spawn it." if sharing.visit.unlocked else "You can watch. They haven't unlocked it for building."]
+			"You can edit it, save a copy and spawn it." if sharing.visit.unlocked else "View only: the owner has not enabled building."]
 		for who in sharing.companions():
 			_add_row(who, "Here", "", Callable())
 		return
 	_unlock.set_pressed_no_signal(sharing.unlocked)
 	var others := Net.others()
-	_text.text = "Nobody else is in this world." if others.is_empty() else "Players at a workbench can be invited to build along."
+	_text.text = "No other players are in this world." if others.is_empty() else "Players at a workbench can be invited to build with you."
 	for who in others:
 		if sharing.guests.has(who):
 			var state: String = sharing.guests[who].state

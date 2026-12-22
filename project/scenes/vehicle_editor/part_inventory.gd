@@ -76,7 +76,7 @@ func _init(icons: PartIcons) -> void:
 	right.add_child(_facts)
 	var hint := Label.new()
 	hint.theme_type_variation = &"Caption"
-	hint.text = "Click to build with it.\nDrag it to a slot below to keep it at hand."
+	hint.text = "Click to select.\nDrag to a slot below to add it to the hotbar."
 	hint.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 	right.add_child(hint)
 	refresh()
@@ -99,7 +99,7 @@ func refresh() -> void:
 		slot.pressed.connect(func() -> void: chosen.emit(id))
 		_grid.add_child(slot)
 	_nothing.visible = found.is_empty()
-	_nothing.text = "No part fits this search." if not search.text.strip_edges().is_empty() else "No parts of this kind yet."
+	_nothing.text = "No parts match this search." if not search.text.strip_edges().is_empty() else "No parts in this category."
 
 
 func count() -> int:

@@ -301,7 +301,7 @@ func _list_friends() -> void:
 	if not SteamService.is_on():
 		_add_label(_friends, "Friends appear here once Steam is connected.", &"Body")
 	elif now.is_empty():
-		_add_label(_friends, "No friends are online right now.", &"Body")
+		_add_label(_friends, "No friends online.", &"Body")
 	for friend: Dictionary in now:
 		var about: Dictionary = friend.details
 		var entry: Dictionary
@@ -346,7 +346,7 @@ func _build_host() -> void:
 	_clear(_host_page)
 	_create = null
 	if Net.is_online():
-		_add_label(_host_page, "You are in a server already.", &"Body")
+		_add_label(_host_page, "You are already connected to a server.", &"Body")
 		return
 	var page := _add_scroll(_host_page)
 	_world = OptionButton.new()
@@ -369,7 +369,7 @@ func _build_host() -> void:
 		_world.add_item("No saved worlds. Create one with New Game.")
 		_world.disabled = true
 	_world.selected = clampi(typed[2], 0, _world.item_count - 1)
-	_add_row(page, "World", _world, "Not listed, as others hosted them last: " + ", ".join(locked) if not locked.is_empty() else "")
+	_add_row(page, "World", _world, "Unavailable (last hosted by another player): " + ", ".join(locked) if not locked.is_empty() else "")
 	_name = LineEdit.new()
 	_name.max_length = 32
 	_name.placeholder_text = "%s's server" % (SteamService.own_name() if SteamService.is_on() else "Player")
@@ -378,12 +378,12 @@ func _build_host() -> void:
 	_access.add_item("Friends, and players you invite")
 	_access.add_item("Only players you invite")
 	_access.selected = 0 if bool(Settings.get_value("multiplayer", "friends_can_join")) else 1
-	_add_row(page, "Who can join", _access)
+	_add_row(page, "Access", _access)
 	_most = SpinBox.new()
 	_most.min_value = 2
 	_most.max_value = Net.MOST_PLAYERS
 	_most.value = int(Settings.get_value("multiplayer", "most_players"))
-	_add_row(page, "Most players", _most)
+	_add_row(page, "Maximum players", _most)
 	_password = LineEdit.new()
 	_password.max_length = 32
 	_password.secret = true
@@ -393,11 +393,11 @@ func _build_host() -> void:
 	_access.item_selected.connect(func(index: int) -> void: _password.editable = index == 0)
 	_add_row(page, "Password", _password)
 	_persistent = CheckBox.new()
-	_persistent.text = "Goes on without you"
-	_add_row(page, "Persistent", _persistent, "When you leave, the server carries on on another player's computer. Off: it closes when you leave. Either way, if the host's game crashes, somebody else takes over without anyone having to load.")
+	_persistent.text = "Keep running after you leave"
+	_add_row(page, "Persistent", _persistent, "On: when you leave, the server continues on another player's computer. Off: the server closes when you leave. In both cases, if the host's game stops unexpectedly, another player takes over without anyone reloading.")
 	_moves = CheckBox.new()
-	_moves.text = "Move to the fastest computer"
-	_add_row(page, "Performance", _moves, "If another player's computer runs the world clearly better for a minute, it becomes the host, at most every five minutes.")
+	_moves.text = "Migrate host to the fastest computer"
+	_add_row(page, "Performance", _moves, "If another player's computer runs the world significantly better for one minute, it becomes the host. This happens at most once every five minutes.")
 	var choose := func(index: int) -> void:
 		var share: Dictionary = _worlds[index].share if index < _worlds.size() else {}
 		_name.text = str(share.get("name", ""))
@@ -421,9 +421,9 @@ func _build_public(page: VBoxContainer) -> void:
 	page.add_child(top)
 	_public_status = _add_label(top, "", &"Body")
 	_public_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_add_button(top, "Look Again", look_for_servers)
-	var setup := _add_button(top, "Set Up a Server", DedicatedServer.open_setup)
-	setup.tooltip_text = "Opens a window of its own, for a server that runs on this computer without the game."
+	_add_button(top, "Refresh", look_for_servers)
+	var setup := _add_button(top, "Dedicated Server", DedicatedServer.open_setup)
+	setup.tooltip_text = "Opens a separate window to set up a server that runs on this computer without the game."
 	_public = _add_scroll(page)
 
 
@@ -457,7 +457,7 @@ func _list_public() -> void:
 		if server.ping >= 0:
 			var ping := Label.new()
 			ping.theme_type_variation = &"Caption"
-			ping.text = "about %d ms" % server.ping
+			ping.text = "%d ms" % server.ping
 			ping.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			entry.button.add_sibling(ping)
 			entry.box.move_child(ping, entry.button.get_index())
@@ -497,9 +497,9 @@ func _build_info() -> void:
 	_add_fact(grid, "World", Net.world.title())
 	_add_fact(grid, "Connection", "")
 	_add_fact(grid, "Ping", "")
-	_add_fact(grid, "Your computer", "")
-	_add_fact(grid, "Who can join", "Everyone" if Net.options.public else ("Friends and invited players" if Net.options.friends else "Invited players"))
-	_add_fact(grid, "Persistent", "A dedicated server: it runs until it is stopped" if Net.options.dedicated else "Yes, it goes on when its owner leaves" if share.get("persistent", false) else "No, it closes when its owner leaves")
+	_add_fact(grid, "This computer", "")
+	_add_fact(grid, "Access", "Everyone" if Net.options.public else ("Friends and invited players" if Net.options.friends else "Invited players"))
+	_add_fact(grid, "Persistent", "Dedicated server (runs until stopped)" if Net.options.dedicated else "Yes (continues when the host leaves)" if share.get("persistent", false) else "No (closes when the host leaves)")
 	_add_fact(grid, "Hosted by", Net.member_name(Net.host_member) + (" (you)" if Net.host_member == Net.member else ""))
 	var can := Net.can_manage()
 	_add_history(general, share, Net.recoverable, can, Net.recover)
@@ -511,7 +511,7 @@ func _build_info() -> void:
 				_set_busy(false)
 				_rebuild())
 		close.requires_confirmation = true
-		close.tooltip_text = "Everyone goes back to their menu, and the server stops." if Net.options.dedicated else "Everyone else goes back to their menu. The world stays with you, and you play on alone."
+		close.tooltip_text = "Returns all players to the main menu and stops the server." if Net.options.dedicated else "Returns all other players to the main menu. You continue in the world alone."
 	_show_measured()
 
 
@@ -546,9 +546,9 @@ func _add_player(list: Control, who: int) -> void:
 	if who != Net.host_member and not Net.is_local(who):
 		var make_host := _add_row_button(entry.box, "Make Host", func() -> void: Net.hand_over(who))
 		make_host.disabled = not Net.roster[who].playing
-		make_host.tooltip_text = "The world goes on from their computer. Everyone stays in it."
+		make_host.tooltip_text = "Moves the host to this player's computer. All players stay connected."
 	if who != Net.member and not Net.is_server(who):
-		_add_row_button(entry.box, "Remove", func() -> void: Net.remove_player(who)).tooltip_text = "They can't come back while this session lasts."
+		_add_row_button(entry.box, "Remove", func() -> void: Net.remove_player(who)).tooltip_text = "The player cannot rejoin for the rest of this session."
 
 
 func _add_row_button(box: Control, text: String, action: Callable) -> UiButton:
@@ -604,10 +604,10 @@ func _show_measured() -> void:
 	if _facts.is_empty():
 		return
 	var own: Dictionary = Net.stats.get(Net.member, {})
-	_facts["Connection"].text = "Connected" if Net.connected else "Looking for a new host…"
+	_facts["Connection"].text = "Connected" if Net.connected else "Migrating to a new host…"
 	_facts["Connection"].add_theme_color_override(&"font_color", UI.palette.success if Net.connected else UI.palette.highlight)
 	_facts["Ping"].text = "You are the host" if Net.role == Net.Role.HOST else ("…" if own.is_empty() else "%d ms" % own.ping)
-	_facts["Your computer"].text = "…" if own.is_empty() else "%d fps, %.1f ms of work per frame" % [own.fps, own.work]
+	_facts["This computer"].text = "…" if own.is_empty() else "%d fps, %.1f ms of work per frame" % [own.fps, own.work]
 
 
 ## Without a server: what this computer has copies of.
@@ -633,7 +633,7 @@ func _list_shared_worlds() -> void:
 		var can: bool = share.admin and not share.ball
 		_add_entry(list, str(meta.name), about, "Go On from Here" if can else "", ask_to_recover.bind(str(meta.slot), share))
 	if not any:
-		_add_label(list, "None yet. A world counts as shared once you have hosted it or joined it.", &"Body")
+		_add_label(list, "None. A world is listed here once you have hosted or joined it.", &"Body")
 
 
 func _go_back_alone(token: String) -> void:

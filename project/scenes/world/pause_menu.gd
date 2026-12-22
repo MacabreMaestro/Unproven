@@ -114,7 +114,7 @@ func set_shared(shared: SharedWorld) -> void:
 func _refresh() -> void:
 	_title.text = "Menu" if Net.has_company() else "Paused"
 	_save.disabled = not Net.is_authority()
-	_save.tooltip_text = "The host saves this world. You have a copy." if _save.disabled else ""
+	_save.tooltip_text = "The host saves this world. You have a local copy." if _save.disabled else ""
 
 
 func is_open() -> bool:

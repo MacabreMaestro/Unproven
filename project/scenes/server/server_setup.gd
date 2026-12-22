@@ -160,19 +160,19 @@ func _build() -> void:
 	_access = OptionButton.new()
 	for who: String in ["Everyone: it is in the public list", "Your friends", "Only players you invite"]:
 		_access.add_item(who)
-	_add_row("Who can join", _access)
+	_add_row("Access", _access)
 	_most = SpinBox.new()
 	_most.min_value = 2
 	_most.max_value = Net.MOST_PLAYERS
 	_most.value = 16
-	_add_row("Most players", _most)
+	_add_row("Maximum players", _most)
 	_password = LineEdit.new()
 	_password.max_length = 32
 	_password.secret = true
 	_password.placeholder_text = "None"
 	_add_row("Password", _password)
 	_moves = CheckBox.new()
-	_moves.text = "The world may move to a player's computer"
+	_moves.text = "Allow host migration"
 	_add_row("Performance", _moves)
 	_add_label(_form, "Off: the world stays here, and when the server is gone, so is the game until you start it again. On: if a player's computer runs it clearly better, or this one fails, the world goes on there. That computer then decides what happens in the world, so only allow it among people you trust.", &"Caption")
 	var right := _add_column(columns)
@@ -185,7 +185,7 @@ func _build() -> void:
 	_start = _add_button(row, "Start Server", start)
 	_stop = _add_button(row, "Stop Server", DedicatedServer.ask_to_stop)
 	_stop.requires_confirmation = true
-	_add_button(row, "Close Window", get_tree().quit)
+	_add_button(row, "Close", get_tree().quit)
 
 
 func _add_column(parent: Control) -> VBoxContainer:

@@ -30,7 +30,7 @@ func _ready() -> void:
 	new_game.tooltip_text = "Configure and create a new world."
 	new_game.activated.connect(Game.open_new_world)
 
-	(%Multiplayer as UiButton).tooltip_text = "Host a world for your friends, or join one of theirs."
+	(%Multiplayer as UiButton).tooltip_text = "Host a world or join one hosted by others."
 	(%Multiplayer as UiButton).activated.connect(Game.open_multiplayer)
 
 	(%Settings as UiButton).activated.connect(Game.open_settings)

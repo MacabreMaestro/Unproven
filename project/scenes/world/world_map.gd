@@ -1,8 +1,9 @@
 class_name WorldMapScreen
 extends CanvasLayer
 ## The map of the world, opened with "world_map" (M) while playing: a globe or unrolled flat, with
-## an arrow for every player, pointing where they look, and a sign for every workbench. The world
-## runs on behind it.
+## an arrow for every player, pointing where they look, a sign for every workbench and the
+## player's waypoints (Waypoints). Drag with the left button to move it; the right button opens a
+## menu to place waypoints, remove one or clear them all. The world runs on behind it.
 ##
 ## Everyone's arrow has the same colour on every machine (Net.color_of); one's own has a golden rim.
 
@@ -10,12 +11,16 @@ const ARROW := 11.0          # pixels, from its middle to its tip
 const NEAR_ARROW := 16.0     # how near the mouse must be to it
 const AHEAD := 0.4           # km ahead of somebody, to see which way is forward on the map
 const GOLD := Color(1.0, 0.8, 0.25)
+const NEAR_WAYPOINT := 14.0  # pixels from the middle of its head
+
+enum MenuItem { PLACE, REMOVE, CLEAR }
 
 @export var physics_world: UnpPhysicsWorld
 @export var workbenches: Workbenches
 var player: Player
 var shared: SharedWorld
 var map: UnpWorldMap
+var waypoints: Waypoints
 
 static var _flat := true     # as it was looked at last
 
@@ -29,6 +34,9 @@ var _wait: Label
 var _at: Variant = null      # the place the mouse is over
 var _mouse := Vector2.INF   # over the map; INF: elsewhere
 var _task := -1              # draws the map's picture the first time
+var _menu: PopupMenu
+var _menu_place: Variant = null   # where the menu was opened (Vector3), or null beside the map
+var _menu_waypoint := -1          # the waypoint it was opened on, or -1
 
 
 func _ready() -> void:
@@ -99,8 +107,9 @@ func _process(_delta: float) -> void:
 	if not visible:
 		return
 	_wait.visible = not _view.has_map()
-	_me.text = "You are at  " + place_text(_direction(_my_place()), physics_world.get_altitude(player.feet_position()))
-	_under_mouse.text = "Under the mouse  " + (place_text(_at, map.get_elevation_m(map.position_of(_at))) + "  ·  " + map.get_biome_name(map.position_of(_at)) if _at != null else "–")
+	_me.text = "Position  " + place_text(_direction(_my_place()), physics_world.get_altitude(player.feet_position()))
+	_under_mouse.text = place_text(_at, map.get_elevation_m(map.position_of(_at))) + "  ·  " + map.get_biome_name(map.position_of(_at)) if _at != null else ""
+	_under_mouse.visible = _at != null
 	_signs.queue_redraw()
 
 
@@ -115,12 +124,12 @@ func _direction(place: PackedFloat64Array) -> Vector3:
 	return map.direction_at(Vector2(place[0], place[2]) / 1000.0)
 
 
-## "12.34° N  45.67° E,  120 m high" (or deep).
+## "12.345° N  45.678° E  ·  120 m" (negative: below sea level).
 static func place_text(at: Vector3, altitude: float) -> String:
 	var latitude := rad_to_deg(asin(clampf(at.y, -1.0, 1.0)))
 	var longitude := rad_to_deg(atan2(-at.z, at.x))
-	return "%.3f° %s  %.3f° %s,  %d m %s" % [absf(latitude), "N" if latitude >= 0.0 else "S", absf(longitude), "E" if longitude >= 0.0 else "W",
-		roundi(absf(altitude)), "high" if altitude >= -0.5 else "deep"]
+	return "%.3f° %s  %.3f° %s  ·  %d m" % [absf(latitude), "N" if latitude >= 0.0 else "S", absf(longitude), "E" if longitude >= 0.0 else "W",
+		roundi(altitude)]
 
 
 func _centre_on_me() -> void:
@@ -154,6 +163,17 @@ func _draw_signs() -> void:
 	if mine != null and mine.distance_to(_mouse) < NEAR_ARROW:
 		named = "You"
 		named_at = mine
+	# Waypoints over everything; the one under the mouse names its place.
+	var hovered := _waypoint_at(_mouse)
+	if waypoints:
+		for i in range(waypoints.count() - 1, -1, -1):
+			var at: Variant = _view.to_local(_direction(waypoints.place_of(i)))
+			if at != null:
+				Waypoints.draw_mark(_signs, at, i + 1, 1.0)
+	if hovered >= 0:
+		var p := waypoints.place_of(hovered)
+		named = "Waypoint %d  ·  %s" % [hovered + 1, place_text(_direction(p), p[1])]
+		named_at = _view.to_local(_direction(p)) + Vector2(0.0, -Waypoints.DROP * 1.9)
 	if not named.is_empty():
 		var font := _signs.get_theme_default_font()
 		var wide := font.get_string_size(named, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
@@ -197,6 +217,49 @@ func _draw_workbench(foot: Vector2) -> void:
 	_signs.draw_line(at + Vector2(0.0, -2.5), at + Vector2(0.0, 2.5), Color.WHITE, 1.5)
 
 
+# ------------------------------------------------------------------ waypoints
+
+## The waypoint whose head is under this local position, or -1.
+func _waypoint_at(local: Vector2) -> int:
+	if waypoints == null or local == Vector2.INF:
+		return -1
+	for i in waypoints.count():   # the first ones are drawn on top
+		var at: Variant = _view.to_local(_direction(waypoints.place_of(i)))
+		if at != null and (at + Vector2(0.0, -Waypoints.DROP * 1.9)).distance_to(local) < NEAR_WAYPOINT:
+			return i
+	return -1
+
+
+func _open_menu(local: Vector2) -> void:
+	if waypoints == null:
+		return
+	_menu_place = _view.to_place(local)
+	_menu_waypoint = _waypoint_at(local)
+	_menu.clear()
+	_menu.add_item("Place waypoint here", MenuItem.PLACE)
+	_menu.set_item_disabled(-1, _menu_place == null or waypoints.count() >= Waypoints.MOST)
+	if _menu_waypoint >= 0:
+		_menu.add_item("Remove waypoint %d" % (_menu_waypoint + 1), MenuItem.REMOVE)
+	_menu.add_separator()
+	_menu.add_item("Clear all waypoints", MenuItem.CLEAR)
+	_menu.set_item_disabled(-1, waypoints.count() == 0)
+	_menu.reset_size()
+	_menu.position = Vector2i(_view.get_screen_position() + local)
+	_menu.popup()
+
+
+func _on_menu(id: int) -> void:
+	match id:
+		MenuItem.PLACE:
+			if _menu_place is Vector3:
+				var km := map.position_of(_menu_place)
+				waypoints.add(km.x * 1000.0, km.y * 1000.0)
+		MenuItem.REMOVE:
+			waypoints.remove(_menu_waypoint)
+		MenuItem.CLEAR:
+			waypoints.clear()
+
+
 # ------------------------------------------------------------------ construction
 
 func _build() -> void:
@@ -227,7 +290,7 @@ func _build() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
-	for button: Array in [["Show me", _centre_on_me], ["Close", close]]:
+	for button: Array in [["Center View", _centre_on_me], ["Close", close]]:
 		var b := UiButton.new()
 		b.text = button[0]
 		b.custom_minimum_size = Vector2(150, 0)
@@ -235,7 +298,9 @@ func _build() -> void:
 		head.add_child(b)
 	_view = MapView.new()
 	_view.interactive = true
+	_view.world_controls = true
 	_view.show_axis = true
+	_view.menu_requested.connect(_open_menu)
 	_view.max_zoom = 64.0
 	_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_view.hovered.connect(func(at: Vector3) -> void: _at = at)
@@ -251,7 +316,7 @@ func _build() -> void:
 	_signs.draw.connect(_draw_signs)
 	_view.add_child(_signs)
 	_wait = Label.new()
-	_wait.text = "Drawing the map ..."
+	_wait.text = "Preparing map..."
 	_wait.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_wait.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_view.add_child(_wait)
@@ -267,5 +332,8 @@ func _build() -> void:
 	foot.add_child(space)
 	var hint := Label.new()
 	hint.theme_type_variation = &"Caption"
-	hint.text = "%s: turn or move  ·  %s / %s: zoom" % [InputActions.text(&"map_pan"), InputActions.text(&"map_zoom_in"), InputActions.text(&"map_zoom_out")]
+	hint.text = "%s: pan  ·  %s / %s: zoom  ·  %s: waypoints" % [InputActions.text(&"map_drag"), InputActions.text(&"map_zoom_in"), InputActions.text(&"map_zoom_out"), InputActions.text(&"map_menu")]
 	foot.add_child(hint)
+	_menu = PopupMenu.new()
+	_menu.id_pressed.connect(_on_menu)
+	_root.add_child(_menu)

@@ -75,10 +75,10 @@ func refresh() -> void:
 		_items.remove_child(child)
 		child.queue_free()
 	var gallery := bool(Settings.get_value("editor", "gallery")) and _of.is_empty()
-	_view.text = "Show as list" if gallery else "Show as gallery"
+	_view.text = "List View" if gallery else "Gallery View"
 	_view.visible = _of.is_empty()
 	_back.visible = not _of.is_empty()
-	_heading.text = "Load vehicle" if _of.is_empty() else "Backups of %s" % VehicleLibrary.read_meta(VehicleLibrary.path_of(_of)).get("name", "")
+	_heading.text = "Load Vehicle" if _of.is_empty() else "Backups of %s" % VehicleLibrary.read_meta(VehicleLibrary.path_of(_of)).get("name", "")
 	var found := VehicleLibrary.list() if _of.is_empty() else VehicleLibrary.list_backups(_of)
 	if found.is_empty():
 		var empty := Label.new()
@@ -153,7 +153,7 @@ func _make_item(meta: Dictionary, gallery: bool) -> Control:
 	buttons.add_theme_constant_override(&"separation", 8)
 	buttons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.add_child(buttons)
-	_add_button(buttons, "Load" if _of.is_empty() else "Go back to this", choose.bind(str(meta.file)))
+	_add_button(buttons, "Load" if _of.is_empty() else "Restore", choose.bind(str(meta.file)))
 	if _of.is_empty():
 		_add_button(buttons, "Backups", show_backups.bind(str(meta.file)))
 		var delete := _add_button(buttons, "Delete", func() -> void:

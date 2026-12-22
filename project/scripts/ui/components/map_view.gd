@@ -10,6 +10,8 @@ signal dragged(at: Vector3)
 signal released
 signal hovered(at: Vector3)
 signal unhovered
+## With world_controls: the menu was asked for at this local position.
+signal menu_requested(local: Vector2)
 ## The rivers, lakes and volcanoes on show are now those of the map as it is.
 signal details_shown
 
@@ -47,6 +49,9 @@ var brush_radius := 0.0:
 		_refresh()
 ## How far one can zoom in.
 var max_zoom := 16.0
+## The map while playing: "map_drag" (left button) moves it and "map_menu" (right button) asks
+## for the menu, instead of the editor's painting and "map_pan".
+var world_controls := false
 ## Hold back while the map is being worked on.
 var busy := false
 ## Where the start marker is (Vector3); null hides it.
@@ -270,6 +275,21 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _use_controls(event: InputEvent, at: Vector2) -> bool:
 	var inside := Rect2(Vector2.ZERO, size).has_point(at)
 	var place: Variant = to_place(at) if inside else null
+	if world_controls:
+		if InputActions.triggered(event, &"map_menu") and inside:
+			menu_requested.emit(at)
+		elif InputActions.triggered(event, &"map_drag") and inside:
+			_turning = true
+		elif event.is_action_released(&"map_drag") and _turning:
+			_turning = false
+		elif InputActions.triggered(event, &"map_zoom_in") and inside:
+			_zoom_at(at, 1.25)
+		elif InputActions.triggered(event, &"map_zoom_out") and inside:
+			_zoom_at(at, 0.8)
+		else:
+			return false
+		_rest = REST
+		return true
 	if InputActions.triggered(event, &"map_paint") and place != null:
 		_pressing = true
 		pressed.emit(place)

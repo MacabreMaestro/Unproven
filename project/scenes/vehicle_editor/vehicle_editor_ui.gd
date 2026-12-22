@@ -86,7 +86,7 @@ func show_design(design: VehicleDesign) -> void:
 	for button in [_save, _save_as]:
 		button.disabled = design.locked
 	_spawn.disabled = design.locked
-	_title.text = "%s  (%s's%s)" % [design.name, Net.member_name(_editor.sharing.visit.host), ", only to look at" if design.locked else ""] if visiting else ("New vehicle" if design.name.is_empty() else design.name) + ("  (not saved)" if design.file.is_empty() and design.unsaved else "")
+	_title.text = "%s  (%s's%s)" % [design.name, Net.member_name(_editor.sharing.visit.host), ", view only" if design.locked else ""] if visiting else ("New vehicle" if design.name.is_empty() else design.name) + ("  (not saved)" if design.file.is_empty() and design.unsaved else "")
 	_undo.disabled = design.locked or not design.build.can_undo()
 	_redo.disabled = design.locked or not design.build.can_redo()
 	var size_now := design.bounds().size
@@ -115,9 +115,9 @@ func show_settings() -> void:
 	_hint.text = "\n".join([
 		"%s: Parts  ·  %s: Place  ·  %s / %s / %s: Rotate part" % [key.call(&"editor_inventory"), key.call(&"editor_place"),
 			key.call(&"editor_rotate_y"), key.call(&"editor_rotate_x"), key.call(&"editor_rotate_z")],
-		"%s: Delete (tap or hold, drag for many)  ·  %s: Color" % [key.call(&"editor_delete"), key.call(&"editor_paint")],
+		"%s: Delete (tap, hold or drag)  ·  %s: Color" % [key.call(&"editor_delete"), key.call(&"editor_paint")],
 		"%s: Look  ·  %s: Orbit  ·  %s: Pan  ·  %s: Show all" % [key.call(&"editor_look"), key.call(&"editor_orbit"), key.call(&"editor_pan"), key.call(&"editor_centre")],
-		"%s%s%s%s, %s / %s: Fly (%s: slowly)" % [key.call(&"editor_forward"), key.call(&"editor_left"),
+		"%s%s%s%s, %s / %s: Fly (%s: slow)" % [key.call(&"editor_forward"), key.call(&"editor_left"),
 			key.call(&"editor_back"), key.call(&"editor_right"), key.call(&"editor_up"), key.call(&"editor_down"), key.call(&"editor_slow")],
 		"%s: Spawn  ·  %s / %s: Undo / redo  ·  Esc: Exit" % [key.call(&"editor_spawn"), key.call(&"undo"), key.call(&"redo")],
 	])
@@ -218,16 +218,16 @@ func _build_top() -> void:
 	row.add_theme_constant_override(&"separation", 10)
 	bar.add_child(row)
 	_spawn = _add_button(row, "Spawn", _editor.spawn)
-	_spawn.tooltip_text = "Puts the vehicle into the world"
+	_spawn.tooltip_text = "Places the vehicle in the world."
 	_title.theme_type_variation = &"Heading"
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(_title)
 	_undo = _add_button(row, "Undo", func() -> void: _editor.design.undo())
 	_redo = _add_button(row, "Redo", func() -> void: _editor.design.redo())
-	_new = _add_button(row, "New vehicle", _editor.ask_new)
+	_new = _add_button(row, "New Vehicle", _editor.ask_new)
 	_save = _add_button(row, "Save", func() -> void: _editor.save())
-	_save_as = _add_button(row, "Save as", _editor.save_as)
+	_save_as = _add_button(row, "Save As", _editor.save_as)
 	_load = _add_button(row, "Load", _editor.ask_load)
 	_add_button(row, "Exit", _editor.close)
 	_people_button = _round_button("people", "Build together", func() -> void:
@@ -316,7 +316,7 @@ func _build_settings() -> void:
 	column.add_theme_constant_override(&"separation", 12)
 	settings_panel.add_child(column)
 	var heading := Label.new()
-	heading.text = "Workbench settings"
+	heading.text = "Workbench Settings"
 	column.add_child(heading)
 	var caption := Label.new()
 	caption.theme_type_variation = &"Body"
@@ -331,8 +331,8 @@ func _build_settings() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_shown_settings.append(func() -> void: button.set_pressed_no_signal(str(Settings.get_value("editor", "background")) == entry[0]))
 	var centre_it := CheckButton.new()
-	centre_it.text = "Keep the vehicle centered"
-	centre_it.tooltip_text = "In front of the workbench, just above the ground, whatever you add.\nOff: it stays where it is while it grows."
+	centre_it.text = "Keep vehicle centered"
+	centre_it.tooltip_text = "On: the vehicle stays centered in front of the workbench, just above the ground.\nOff: it stays in place as parts are added."
 	centre_it.focus_mode = Control.FOCUS_NONE
 	centre_it.toggled.connect(func(on: bool) -> void:
 		_editor.design.fixed = _editor.design.middle()

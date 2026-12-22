@@ -47,7 +47,7 @@ func show_for(painting: bool, moving: bool) -> void:
 	_move.visible = moving
 	_mirror.visible = not painting and not moving and has_mirror()
 	visible = painting or moving or has_mirror()
-	_title.text = "Color" if painting else "Move the vehicle" if moving else "Mirror"
+	_title.text = "Color" if painting else "Move Vehicle" if moving else "Mirror"
 
 
 func has_mirror() -> bool:
@@ -63,7 +63,7 @@ func set_color(to: int) -> void:
 
 func say_where(shift: Vector3i) -> void:
 	var metres := Vector3(shift) * VehicleDesign.GRID
-	_where.text = "Sideways %+.1f m\nUp %+.1f m\nAway from the workbench %+.1f m" % [metres.x, metres.y, -metres.z]
+	_where.text = "Side  %+.1f m\nHeight  %+.1f m\nDistance  %+.1f m" % [metres.x, metres.y, -metres.z]
 
 
 func _build_paint() -> void:
@@ -85,7 +85,7 @@ func _build_paint() -> void:
 		swatch.pressed.connect(set_color.bind(value))
 		grid.add_child(swatch)
 		_swatches.append(swatch)
-	_picker.text = "Other color"
+	_picker.text = "Custom Color"
 	_picker.focus_mode = Control.FOCUS_NONE
 	_picker.edit_alpha = false
 	_picker.custom_minimum_size.y = 40
@@ -107,7 +107,7 @@ func _build_paint() -> void:
 		_scopes.append(choice)
 	var hint := Label.new()
 	hint.theme_type_variation = &"Caption"
-	hint.text = "Ctrl + click takes the color of a face."
+	hint.text = "Ctrl + click picks the color of a face."
 	_paint.add_child(hint)
 	set_color(color)
 
@@ -131,7 +131,7 @@ func _build_mirror() -> void:
 			nudge.theme_type_variation = &"SmallButton"
 			nudge.focus_mode = Control.FOCUS_NONE
 			nudge.text = "−" if step < 0 else "+"
-			nudge.tooltip_text = "Move this mirror by half a block"
+			nudge.tooltip_text = "Move this mirror plane by half a block"
 			nudge.pressed.connect(func() -> void:
 				mirror_at[axis] += step
 				changed.emit())
@@ -148,13 +148,13 @@ func _build_move() -> void:
 	var hint := Label.new()
 	hint.theme_type_variation = &"Caption"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.text = "Drag an arrow. This is where the vehicle appears in the world."
+	hint.text = "Drag an arrow to set where the vehicle spawns."
 	_move.add_child(hint)
 	_where.theme_type_variation = &"Body"
 	_move.add_child(_where)
 	var back := Button.new()
 	back.theme_type_variation = &"SmallButton"
 	back.focus_mode = Control.FOCUS_NONE
-	back.text = "Back to the middle"
+	back.text = "Recenter"
 	back.pressed.connect(func() -> void: centre_wanted.emit())
 	_move.add_child(back)

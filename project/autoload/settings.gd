@@ -18,7 +18,7 @@ const DEFAULTS := {
 	"graphics": {"quality": "ultra", "view_distance": 120.0, "ground_detail": 2, "object_distance": 250.0, "tree_distance": 3.0, "shadows": "high", "photo_height": 0,
 		"effects": true, "falling_leaves": 2},   # particle effects: blowing dust and snow, spray, puffs, smoke   # km, m, km: read by WorldView and Forests
 	"audio": {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 1.0},   # keys = audio bus names
-	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false,
+	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false, "show_waypoints": true,
 		"show_controls_hint": true},
 	# The vehicle editor. background: "light", "dark" or "world"; hotbar: part ids (PartCatalog), "" = empty.
 	"editor": {"background": "light", "auto_centre": true, "undo_steps": 100, "gallery": true,
