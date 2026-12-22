@@ -693,11 +693,15 @@ func _test_map_editor() -> void:
 	var flat := UnpWorldSurface.new()
 	flat.create(draft.map.copy())
 	_check(flat.get_volcanoes().is_empty(), "Editor: a volcano was painted on flat land")
+	page.select_tool(UnpWorldMap.BRUSH_LAND)   # the land painted above may end just there
+	page.set_brush_size(16.0)
+	page.paint_line(peak, peak)
 	page.select_tool(UnpWorldMap.BRUSH_MOUNTAINS)
 	page.set_brush_size(12.0)
 	for k in 4:
 		page.paint_line(peak, peak)
-	_check(draft.map.is_mountain(draft.map.position_of(peak)), "Editor: painting mountains made no mountain")
+	var top := draft.map.position_of(peak)
+	_check(draft.map.is_mountain(top), "Editor: painting mountains made no mountain (land %s, %s)" % [draft.map.is_land(top), draft.map.get_biome_name(top)])
 	page.select_tool(UnpWorldMap.BRUSH_VOLCANO)
 	page.set_brush_size(4.0)
 	page.paint_line(peak, peak)

@@ -259,7 +259,9 @@ func _build_as_ada() -> void:
 	await _until(func() -> bool: return building.visit.pending.is_empty(), "Ada's changes don't come back", 15.0)
 	_say("a_built")
 	var theirs: int = await _hear("m_print")
-	_check(theirs == editor.design.build.get_fingerprint() and building.visit.pending.is_empty(), "Maker and Ada don't have the same vehicle (%d on the way)" % building.visit.pending.size())
+	# Maker's last changes may still be on their way to her (a slow computer): they must arrive.
+	await _until(func() -> bool: return theirs == editor.design.build.get_fingerprint(), "Maker and Ada don't have the same vehicle", 15.0)
+	_check(building.visit.pending.is_empty(), "Ada's changes are still on their way (%d)" % building.visit.pending.size())
 	editor.close()
 	_say("a_away")
 	theirs = await _hear("m_print_2")
