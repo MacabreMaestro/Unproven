@@ -124,21 +124,26 @@ vec2 layer_at(float layer, float pixel) {
 	float below = wrapped_hash(here - ivec2(1, 0));
 	float soft = clamp(pixel, 0.06, 0.5);
 	tone = mix(mix(below, tone, 0.5), tone, smoothstep(0.0, soft, in_it));
-	float seam = 1.0 - smoothstep(0.05, 0.05 + soft, min(in_it, 1.0 - in_it));
+	// A dark seam at the foot of the layer, fading upward into it.
+	float seam = max(1.0 - smoothstep(0.03, 0.03 + soft, in_it), 0.35 * (1.0 - smoothstep(0.0, 0.12 + soft, 1.0 - in_it)));
 	float plain = smoothstep(0.35, 1.2, pixel);
 	return vec2(mix(tone, 0.5, plain), seam * (1.0 - plain));
 }
 
 // Rock laid down in layers, each of its own colour with a dark seam under it, and stains where
-// water runs down. `side` = metres along the face, `side_x` and `side_y` how much that changes per pixel.
+// water runs down. Close up the layers differ plainly; from a little way off they blend into one
+// another, so that only the seams are made out, and further still not even those.
+// `side` = metres along the face, `side_x` and `side_y` how much that changes per pixel.
 vec3 strata(float layer, float region, float fine, float desert, float side, float side_x, float side_y) {
-	vec2 bed = layer_at(layer, fwidth(layer));
-	float tone = 0.15 + 0.7 * bed.x;
+	float per_pixel = fwidth(layer);
+	vec2 bed = layer_at(layer, per_pixel);
+	float blend = smoothstep(0.015, 0.2, per_pixel);   // layers per pixel: from about 10 m away on a 12 m layer
+	float tone = 0.5 + (0.35 - 0.22 * blend) * (2.0 * bed.x - 1.0);
 	vec3 greystone = mix(vec3(0.13, 0.125, 0.12), vec3(0.3, 0.285, 0.265), tone);
 	vec3 sandstone = mix(vec3(0.14, 0.075, 0.05), vec3(0.33, 0.19, 0.125), tone);
-	float reddish = smoothstep(0.6, 0.9, fract(bed.x * 7.3)) * (1.0 - smoothstep(0.35, 1.2, fwidth(layer)));
-	vec3 color = mix(greystone, sandstone, clamp(reddish * 0.6 + desert + 0.5 * smoothstep(0.5, 0.7, region), 0.0, 1.0));
-	color *= 1.0 - 0.3 * bed.y;
+	float reddish = smoothstep(0.6, 0.9, fract(bed.x * 7.3)) * (1.0 - blend);
+	vec3 color = mix(greystone, sandstone, clamp(reddish * 0.45 + desert + 0.5 * smoothstep(0.5, 0.7, region), 0.0, 1.0));
+	color *= 1.0 - (0.5 - 0.25 * blend) * bed.y;   // the darker seam between one layer and the next
 	float stain = noise_at(vec2(side * 2.5, real_height * 0.35), vec2(side_x * 2.5, 0.0), vec2(side_y * 2.5, 0.0), 1.0 / 160.0);
 	color *= 1.0 - 0.26 * smoothstep(0.52, 0.72, stain) + 0.12 * smoothstep(0.45, 0.25, stain);
 	return color * (0.78 + 0.3 * fine);
@@ -263,8 +268,9 @@ void fragment() {
 	float rock = max(materials.r, 1.0 - smoothstep(0.55, 0.75, up));
 	rock *= 1.0 - 0.6 * smoothstep(0.86, 0.97, up) * (1.0 - materials.a);
 	vec3 stone = mix(rock_dark_color, mix(rock_color, desert_rock_color, desert), fine) * (0.85 + 0.3 * broad);
-	// Layers show where the rock is cut open: on cliffs, and where a mountain is nearly as sheer.
-	float face = max(materials.a * (1.0 - smoothstep(0.5, 0.75, up)), materials.r * (1.0 - smoothstep(0.36, 0.48, up)));
+	// Layers show only where the rock is cut open in a cliff: at a sheer coast, and inland where
+	// rock stands nearly upright. A mountain's slopes, however steep, are plain rock.
+	float face = max(materials.a * (1.0 - smoothstep(0.5, 0.75, up)), materials.r * (1.0 - smoothstep(0.2, 0.3, up)));
 	if (face > 0.01) {
 		bool by_z = abs(world_facet.x) > abs(world_facet.z);
 		float side = by_z ? flat_at.y : flat_at.x;
