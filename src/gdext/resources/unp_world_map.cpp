@@ -38,6 +38,7 @@ void UnpWorldMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_elevation_m", "position_km"), &UnpWorldMap::get_elevation_m);
 	ClassDB::bind_method(D_METHOD("is_land", "position_km"), &UnpWorldMap::is_land);
 	ClassDB::bind_method(D_METHOD("get_biome_name", "position_km"), &UnpWorldMap::get_biome_name);
+	ClassDB::bind_method(D_METHOD("is_mountain", "position_km"), &UnpWorldMap::is_mountain);
 	ClassDB::bind_method(D_METHOD("find_spawn", "near_km"), &UnpWorldMap::find_spawn);
 	ClassDB::bind_method(D_METHOD("random_spawn", "seed"), &UnpWorldMap::random_spawn);
 	ClassDB::bind_method(D_METHOD("get_side_m"), &UnpWorldMap::get_side_m);
@@ -111,6 +112,16 @@ float UnpWorldMap::get_elevation_m(const Vector2 &position_km) const {
 
 bool UnpWorldMap::is_land(const Vector2 &position_km) const {
 	return !m_map.empty() && m_map.is_land(position_km.x, position_km.y);
+}
+
+bool UnpWorldMap::is_mountain(const Vector2 &position_km) const {
+	const int res = m_map.resolution();
+	if (res <= 0) {
+		return false;
+	}
+	const int x = std::clamp(int((double(position_km.x) * 1000.0 / m_map.side() + 0.5) * res), 0, res - 1);
+	const int y = std::clamp(int((double(position_km.y) * 1000.0 / m_map.side() + 0.5) * res), 0, res - 1);
+	return m_map.mountain(std::size_t(y) * res + x);
 }
 
 String UnpWorldMap::get_biome_name(const Vector2 &position_km) const {

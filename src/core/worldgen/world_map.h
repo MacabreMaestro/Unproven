@@ -90,6 +90,8 @@ public:
 	const std::vector<float> &elevation() const { return m_elevation; }
 	const std::vector<std::uint8_t> &features() const { return m_features; }
 	Feature feature(std::size_t pixel) const { return Feature(m_features[pixel]); }
+	// On a mountain (high, rugged ground): the only place a volcano can be.
+	bool mountain(std::size_t pixel) const { return m_elevation[pixel] * kMaxLandMeters >= 300.0f && m_rugged[pixel] >= 0.3f; }
 
 	float at(int x, int y) const { return m_elevation[std::size_t(y) * m_settings.resolution + x]; }
 

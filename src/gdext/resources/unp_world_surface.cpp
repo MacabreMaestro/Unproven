@@ -74,7 +74,6 @@ Array UnpWorldSurface::get_volcanoes() const {
 		d["floor"] = m_surface->sample(v.x, v.z).height;
 		d["crater"] = v.crater;
 		d["radius"] = v.radius;
-		d["kind"] = v.kind == unp::worldgen::Volcano::kStrato ? "strato" : v.kind == unp::worldgen::Volcano::kShield ? "shield" : "cinder";
 		out.push_back(d);
 	}
 	return out;
@@ -449,9 +448,10 @@ Array UnpWorldSurface::make_map_details() const {
 		});
 	}
 	for (const unp::worldgen::Volcano &v : m_surface->volcanoes()) {
-		const Color rock(0.2f, 0.15f, 0.14f);
-		disc(v.x, v.z, v.crater, v.radius, 0.97f, rock, Color(rock, 0.0f));
-		disc(v.x, v.z, 0.0, std::max(v.crater, 0.16f * v.radius), 0.97f, Color(1.0f, 0.5f, 0.15f), Color(0.75f, 0.2f, 0.1f));
+		// Dark rock round a dull ember: plain enough not to stand out more than the mountains.
+		const Color rock(0.17f, 0.14f, 0.13f);
+		disc(v.x, v.z, v.crater, 0.7 * v.radius, 0.97f, rock, Color(rock, 0.0f));
+		disc(v.x, v.z, 0.0, v.crater, 0.97f, Color(0.55f, 0.24f, 0.1f), Color(0.36f, 0.14f, 0.08f));
 	}
 	Array out;
 	if (indices.is_empty()) {

@@ -374,7 +374,4 @@ TEST_CASE("world map: the same world whichever compiler built the game") {
 		steepest = std::max(steepest, std::fabs(map.arctic()[i] - map.arctic()[i - res]));
 	}
 	CHECK(steepest == doctest::Approx(0.5632f).epsilon(0.01));
-	CHECK(WorldSurface(small_map(3, 3000.0f)).volcanoes().size() == 5);
-	CHECK(WorldSurface(small_map(50, 3000.0f)).volcanoes().size() == 8);
-	CHECK(WorldSurface(small_map(1, 3000.0f)).volcanoes().size() == 7);
 }

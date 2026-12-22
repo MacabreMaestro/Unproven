@@ -290,7 +290,17 @@ TEST_CASE("rivers, lakes and volcanoes drawn on the map take shape on the ground
 	};
 	const std::size_t in_desert = find(0.8f, 1.0f, 1);
 	const std::size_t in_green = find(0.0f, 0.1f, 1, 0.06f);
-	const std::size_t cone = find(0.0f, 0.2f, res / 12);
+	// The most rugged mountain away from the edges.
+	std::size_t cone = 0;
+	for (std::size_t i = 0; i < map.pixel_count(); ++i) {
+		const int x = int(i % res);
+		const int y = int(i / res);
+		if (x > res / 5 && y > res / 5 && x < res * 4 / 5 && y < res * 4 / 5 && map.mountain(i) && map.arctic()[i] < 0.3f &&
+				(cone == 0 || map.rugged()[i] > map.rugged()[cone])) {
+			cone = i;
+		}
+	}
+	const std::size_t plain = find(0.0f, 0.1f, res / 9, 0.06f);
 	REQUIRE(in_desert != 0);
 	REQUIRE(in_green != 0);
 	REQUIRE(cone != 0);
@@ -327,9 +337,30 @@ TEST_CASE("rivers, lakes and volcanoes drawn on the map take shape on the ground
 	MESSAGE("of 49 places in a drawn lake " << wet << " are wet, " << deep << " deep");
 	CHECK(wet > 20);
 	CHECK(deep > 12);
+	// The volcano: a crater in the top of the mountain drawn on, its rim no higher than the
+	// mountain was, its flanks the mountain's.
+	REQUIRE(after.volcanoes().size() == before.volcanoes().size() + 1);
+	const Volcano &v = after.volcanoes().back();
 	const auto cone_at = place(cone);
-	CHECK(after.volcanoes().size() == before.volcanoes().size() + 1);
-	CHECK(after.height(cone_at.first, cone_at.second) > before.height(cone_at.first, cone_at.second) + 150.0);
+	CHECK(std::hypot(v.x - cone_at.first, v.z - cone_at.second) < 10.0 * pixel);
+	const float top = before.height(v.x, v.z);
+	for (int k = 0; k < 8; ++k) {
+		const double a = k * 0.785398;
+		CHECK(top >= before.height(v.x + std::cos(a) * v.crater, v.z + std::sin(a) * v.crater) - 5.0f);   // the mountain's top
+		const float rim = after.height(v.x + std::cos(a) * v.crater, v.z + std::sin(a) * v.crater);
+		CHECK(rim > after.height(v.x, v.z) + 0.5f * v.depth);                                               // a crater
+		CHECK(rim <= std::max(top, v.base + v.height) + 2.0f);
+		const double far = 1.02 * v.radius;
+		CHECK(after.height(v.x + std::cos(a) * far, v.z + std::sin(a) * far) == doctest::Approx(before.height(v.x + std::cos(a) * far, v.z + std::sin(a) * far)).epsilon(0.02));
+	}
+	CHECK(v.crater > 0.05f * v.radius);
+	CHECK(v.crater < 0.45f * v.radius);
+	MESSAGE("volcano: radius ", v.radius, " m, crater ", v.crater, " m, ", v.depth, " m deep, rim ", v.base + v.height, " m, top was ", top, " m");
+	// None on flat land.
+	REQUIRE(plain != 0);
+	painter.begin_stroke(map, Brush::Volcano);
+	painter.dab(map, direction(plain), 8.0f * 3.5f / float(res), 1.0f);
+	CHECK(!painter.end_stroke(map));
 	// And taken away again.
 	dab(Brush::Bare, in_desert, 3.0f);
 	dab(Brush::Bare, in_green, 9.0f);

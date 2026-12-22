@@ -68,6 +68,8 @@ public:
 	bool is_land(const Vector2 &position_km) const;
 	// "Ocean", "Arctic", "Desert" or "Grassland".
 	String get_biome_name(const Vector2 &position_km) const;
+	// On a mountain: where a volcano can be painted (WorldMap::mountain).
+	bool is_mountain(const Vector2 &position_km) const;
 	// Nearest good starting point (land, gentle, off the shore). Returns `near_km` if no land.
 	Vector2 find_spawn(const Vector2 &near_km) const;
 	Vector2 random_spawn(int64_t seed) const;

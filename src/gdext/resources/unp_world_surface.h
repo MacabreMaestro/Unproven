@@ -29,7 +29,7 @@ public:
 	// r rock, g desert, b arctic, a cliff; grassland is what is left.
 	Color get_materials(double x, double z) const;
 	// Each: {x, z (metres), rim, floor (heights of the crater's rim and floor), crater, radius
-	// (metres), kind ("strato", "shield", "cinder")}.
+	// (metres)}.
 	Array get_volcanoes() const;
 
 	// The trees (not bushes) within `radius` metres of a place, five numbers each: x, height of the

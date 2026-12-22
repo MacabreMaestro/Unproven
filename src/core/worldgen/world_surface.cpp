@@ -369,85 +369,20 @@ float WorldSurface::crevasse(double u, double v, float shelf) const {
 	return depth;
 }
 
-// Volcanoes are rare: a few on a small world, at most 64 on an Earth-sized one. They rise from
-// high, rugged ground (mountain ranges), most often in the arctic and near coasts (islands),
-// seldom in green land or desert. Three kinds:
-//   strato: tall (900-1900 m) and steep, with a small crater at the top;
-//   shield: low (350-900 m) and very broad, with a wide caldera;
-//   cinder: small (200-450 m), with a crater half as wide as it is high.
+// Volcanoes come only from the map: one for every area drawn as a volcano (WorldMap::features),
+// which can only be drawn on mountains (MapPainter). Each finds the top of the mountain under it
+// and cuts its crater there, sized to the mountain: small volcanoes have craters a large share of
+// their width, large ones medium ones. The mountain's own flanks stay; near the top they are
+// drawn up into the rim. Placed before anything else asks for the ground, so dry() still gives
+// it without them.
 void WorldSurface::place_volcanoes(const WorldMap &map) {
-	place_drawn_volcanoes(map);
-	const std::size_t drawn = m_volcanoes.size();
-	Rng rng(map.settings().seed ^ 0x9E3779B97F4A7C15ull ^ 0x766F6C63ull);
-	const int res = m_resolution;
-	const double km = m_size / 1000.0;
-	// (One random number a statement: C++ leaves the order within one open, and compilers differ.)
-	const int one_more = rng.uniform() < 0.7f ? 1 : 0;
-	const int wanted = std::min(64, int(std::lround(km / 260.0 * rng.range(0.6f, 1.4f))) + one_more);
-	for (int tries = 0; tries < 6000 * std::max(wanted, 1) && int(m_volcanoes.size() - drawn) < wanted; ++tries) {
-		const int px = rng.range_int(0, res - 1);
-		const int py = rng.range_int(0, res - 1);
-		const std::size_t i = std::size_t(py) * res + px;
-		const float high = map.elevation()[i] * WorldMap::kMaxLandMeters;
-		if (high < 500.0f || map.rugged()[i] < 0.5f || map.feature(i) == Feature::Bare) {
-			continue;
-		}
-		const float arctic = map.arctic()[i];
-		const float desert = map.desert()[i];
-		const float near_sea = map.shape()[i] < 0.12f ? 2.0f : 1.0f;
-		const float chance = near_sea * (arctic > 0.5f ? 1.0f : desert > 0.5f ? 0.08f : 0.18f);
-		if (rng.uniform() >= chance) {
-			continue;
-		}
-		Volcano v{};
-		const float kind = rng.uniform();
-		if (kind < 0.45f) {
-			v.kind = Volcano::kStrato;
-			v.height = rng.range(900.0f, 1900.0f);
-			v.radius = v.height * rng.range(3.2f, 4.2f);
-			v.crater = v.height * rng.range(0.1f, 0.18f);
-		} else if (kind < 0.7f) {
-			v.kind = Volcano::kShield;
-			v.height = rng.range(350.0f, 900.0f);
-			v.radius = v.height * rng.range(7.0f, 9.0f);
-			v.crater = v.height * rng.range(0.6f, 1.0f);
-		} else {
-			v.kind = Volcano::kCinder;
-			v.height = rng.range(200.0f, 450.0f);
-			v.radius = v.height * rng.range(3.0f, 3.8f);
-			v.crater = v.height * rng.range(0.4f, 0.6f);
-		}
-		v.depth = std::min(v.crater * 0.55f, v.height * 0.6f);
-		float sum = 0.0f;
-		for (int dy = -1; dy <= 1; ++dy) {
-			for (int dx = -1; dx <= 1; ++dx) {
-				sum += map.elevation()[wrapped_index(px + dx, py + dy, res)];
-			}
-		}
-		v.base = std::max(sum / 9.0f * WorldMap::kMaxLandMeters, 0.85f * high);   // not pulled down by the sea beside it
-		v.x = ((px + rng.uniform()) / res - 0.5) * m_size;
-		v.z = ((py + rng.uniform()) / res - 0.5) * m_size;
-		// Not by the map's edge (where the world turns over), and apart from each other.
-		const double edge = m_size * 0.5 - 2.0 * v.radius;
-		if (std::fabs(v.x) > edge || std::fabs(v.z) > edge) {
-			continue;
-		}
-		bool apart = true;
-		for (const Volcano &o : m_volcanoes) {
-			const double dx = o.x - v.x;
-			const double dz = o.z - v.z;
-			apart = apart && dx * dx + dz * dz > (2.0 * (o.radius + v.radius)) * (2.0 * (o.radius + v.radius));
-		}
-		if (apart) {
-			m_volcanoes.push_back(v);
-		}
-	}
-}
-
-// One for every area drawn as a volcano (WorldMap::features), as broad as the area.
-void WorldSurface::place_drawn_volcanoes(const WorldMap &map) {
 	const int res = m_resolution;
 	const double pixel = m_size / res;
+	const auto ground = [this](double x, double z) {
+		wrap_place(x, z, m_size);
+		float uneven = 0.0f;
+		return dry(x, z, uneven).height;
+	};
 	std::vector<std::uint8_t> seen(map.features().size(), 0);
 	std::vector<std::size_t> area;
 	for (std::size_t start = 0; start < seen.size() && m_volcanoes.size() < 128; ++start) {
@@ -456,13 +391,9 @@ void WorldSurface::place_drawn_volcanoes(const WorldMap &map) {
 		}
 		area.assign(1, start);
 		seen[start] = 1;
-		double sum_x = 0.0, sum_y = 0.0, sum_high = 0.0;
 		for (std::size_t k = 0; k < area.size(); ++k) {
 			const int x = int(area[k] % res);
 			const int y = int(area[k] / res);
-			sum_x += x + 0.5;
-			sum_y += y + 0.5;
-			sum_high += std::max(0.0f, map.elevation()[area[k]]) * WorldMap::kMaxLandMeters;
 			for (int dy = -1; dy <= 1; ++dy) {
 				for (int dx = -1; dx <= 1; ++dx) {
 					if (x + dx < 0 || y + dy < 0 || x + dx >= res || y + dy >= res) {
@@ -476,19 +407,65 @@ void WorldSurface::place_drawn_volcanoes(const WorldMap &map) {
 				}
 			}
 		}
-		const double count = double(area.size());
-		Rng rng(map.settings().seed ^ (std::uint64_t(start) * 0x9E3779B97F4A7C15ull));
+		// Only on a mountain (maps drawn before volcanoes had to be may have them elsewhere).
+		if (std::none_of(area.begin(), area.end(), [&](std::size_t i) { return map.mountain(i); })) {
+			continue;
+		}
+		// The top of the mountain: the highest pixel drawn, then the highest place around it.
+		const std::size_t step = std::max<std::size_t>(1, area.size() / 2048);
+		double top_x = 0.0, top_z = 0.0;
+		float top = -1e9f;
+		for (std::size_t k = 0; k < area.size(); k += step) {
+			const double x = ((double(area[k] % res) + 0.5) / res - 0.5) * m_size;
+			const double z = ((double(area[k] / res) + 0.5) / res - 0.5) * m_size;
+			const float h = ground(x, z);
+			if (h > top) {
+				top = h;
+				top_x = x;
+				top_z = z;
+			}
+		}
+		for (const double spacing : { pixel / 3.0, pixel / 12.0 }) {
+			const double cx = top_x, cz = top_z;
+			for (int j = -4; j <= 4; ++j) {
+				for (int i = -4; i <= 4; ++i) {
+					const float h = ground(cx + i * spacing, cz + j * spacing);
+					if (h > top) {
+						top = h;
+						top_x = cx + i * spacing;
+						top_z = cz + j * spacing;
+					}
+				}
+			}
+		}
 		Volcano v{};
-		v.x = (sum_x / count / res - 0.5) * m_size;
-		v.z = (sum_y / count / res - 0.5) * m_size;
-		v.radius = std::clamp(float(std::sqrt(count / 3.14159265) * pixel), 700.0f, 14000.0f);
-		v.kind = v.radius > 8500.0f ? Volcano::kShield : v.radius > 2400.0f ? Volcano::kStrato : Volcano::kCinder;
-		v.height = v.radius / (v.kind == Volcano::kShield ? rng.range(7.0f, 9.0f) : v.kind == Volcano::kStrato ? rng.range(3.4f, 4.4f) : rng.range(3.0f, 3.8f));
-		v.crater = v.height * (v.kind == Volcano::kShield ? rng.range(0.6f, 1.0f) : v.kind == Volcano::kStrato ? rng.range(0.1f, 0.18f) : rng.range(0.4f, 0.6f));
-		v.depth = std::min(v.crater * 0.55f, v.height * 0.6f);
-		v.base = float(sum_high / count);
-		const double edge = m_size * 0.5 - 2.0 * v.radius;
-		if (std::fabs(v.x) < edge && std::fabs(v.z) < edge) {
+		v.x = top_x;
+		v.z = top_z;
+		v.radius = std::clamp(float(std::sqrt(double(area.size()) / 3.14159265) * pixel), 600.0f, 9000.0f);
+		v.crater = v.radius * (0.42f - 0.18f * smoothstep(1200.0f, 6000.0f, v.radius));
+		// The rim: a little below the top, about as high as the mountain is that far out, so the
+		// crater is cut into it. The cone below it reaches out as far as it takes to come down to
+		// the ground round about at slopes of about 30 degrees on average, so it merges into the
+		// mountain's own flanks however tall the mountain is.
+		const auto ring = [&](double out) {
+			float sum = 0.0f;
+			for (int k = 0; k < 24; ++k) {
+				const double a = k * (6.283185307 / 24.0);
+				sum += ground(v.x + std::cos(a) * out, v.z + std::sin(a) * out) / 24.0f;
+			}
+			return sum;
+		};
+		const float around = ring(v.crater);
+		const float rim = around + 0.35f * (top - around) + std::min(25.0f, 0.05f * v.crater);
+		for (int k = 0; k < 2; ++k) {
+			v.base = std::min(ring(v.radius), rim - 60.0f);
+			v.radius = std::clamp(std::max(v.radius, v.crater + 1.7f * (rim - v.base)), v.radius, 12000.0f);
+		}
+		v.base = std::min(ring(v.radius), rim - 60.0f);
+		v.height = rim - v.base;
+		v.depth = std::min(0.42f * v.crater, 0.55f * v.height);
+		const double edge = m_size * 0.5 - 2.0 * v.radius;   // not by the map's edge, where the world turns over
+		if (std::fabs(v.x) < edge && std::fabs(v.z) < edge && top > 0.0f) {
 			m_volcanoes.push_back(v);
 		}
 	}
@@ -505,21 +482,24 @@ float WorldSurface::with_volcanoes(double x, double z, float ground, float &rock
 		if (r >= v.radius) {
 			continue;
 		}
-		float h = 0.0f;
-		if (r >= v.crater) {
-			// Concave flanks, flat where they meet the ground.
-			const float s = (v.radius - r) / (v.radius - v.crater);
-			h = v.height * s * std::sqrt(s);
-		} else {
+		const float rim = v.base + v.height;
+		if (r < v.crater) {
 			// A bowl, its floor nearly flat, rounded at the rim.
 			const float q = r / v.crater;
 			const float in = 1.0f - q * q;
-			h = v.height - v.depth * in * (2.0f - in);
+			ground = rim - v.depth * in * (2.0f - in);
+		} else {
+			// The cone, steepest under the rim, flattening toward its foot; where the mountain's own
+			// ridges stand above it they stay, but near the rim nothing stands above the rim (the
+			// top that the crater took). Toward the foot it gives way to the mountain.
+			const float out = r - v.crater;
+			const float s = 1.0f - out / (v.radius - v.crater);
+			const float cone = v.base + v.height * std::pow(s, 1.3f);
+			const float own = 1.0f - smoothstep(0.6f, 1.0f, 1.0f - s);
+			const float shaped = std::min(std::max(ground, cone), rim + 0.85f * out);
+			ground += (shaped - ground) * own;
 		}
-		const float cone = v.base + h;
-		const float own = 1.0f - smoothstep(0.55f, 1.0f, r / v.radius);   // how much it is the volcano's
-		ground += (cone - ground) * own;
-		rock = std::max(rock, 1.0f - smoothstep(0.25f, 0.55f, r / v.radius));
+		rock = std::max(rock, 1.0f - smoothstep(0.5f, 0.8f, r / v.radius));
 	}
 	return ground;
 }

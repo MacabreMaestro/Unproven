@@ -39,16 +39,15 @@ struct SurfacePoint {
 	float water = kNoWater; // level of a lake or river standing above the ground here
 };
 
-// A volcano: a cone on a mountain range with a crater at the top. Metres, on the map.
+// A volcano: a crater cut into the top of a mountain, where one was drawn on the map
+// (Feature::Volcano; only on mountains, MapPainter). Metres, on the map.
 struct Volcano {
-	enum Kind { kStrato, kShield, kCinder };
-	double x, z;
-	float height;   // of the rim above the ground it stands on
-	float radius;   // of the base
+	double x, z;    // middle of the crater: the mountain's top
+	float height;   // of the rim above the ground around the mountain's foot
+	float radius;   // of the part of the mountain it shapes
 	float crater;   // radius of the crater's rim
 	float depth;    // of the crater below the rim
-	float base;     // height of the ground it stands on (smoothed, from the map)
-	Kind kind;
+	float base;     // height of the ground around its foot
 };
 
 class WorldSurface final : public GroundSource {
@@ -116,8 +115,7 @@ private:
 	// How deep a crevasse cuts here, metres (0 = none). `shelf`: 0..1, how much of the ground is shelf.
 	float crevasse(double u, double v, float shelf) const;
 	void place_volcanoes(const WorldMap &map);
-	void place_drawn_volcanoes(const WorldMap &map);
-	// The ground with volcanoes: their cones replace it near the middle and merge into it toward
+	// The ground with volcanoes: their craters replace it near the middle and merge into it toward
 	// their foot. `rock`: how much of it is their bare rock.
 	float with_volcanoes(double x, double z, float ground, float &rock) const;
 

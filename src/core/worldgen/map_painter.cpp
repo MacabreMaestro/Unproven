@@ -69,6 +69,10 @@ void MapPainter::put_feature(WorldMap &map, std::size_t i) {
 	if (map.feature(i) == what || (what != Feature::Bare && map.shape()[i] <= 0.0f)) {
 		return;
 	}
+	// Volcanoes only on mountains: each becomes a crater in the top of the one under it.
+	if (what == Feature::Volcano && !map.mountain(i)) {
+		return;
+	}
 	map.features()[i] = std::uint8_t(what);
 	m_fresh[i] = 1;
 }

@@ -31,7 +31,7 @@ const TOOLS := {
 	UnpWorldMap.BRUSH_ARCTIC: ["Arctic", Color("d6dee0"), "Turns land into arctic."],
 	UnpWorldMap.BRUSH_RIVER: ["River", Color("4a9be0"), "Draw where a river should run. It finds its own bed along the line, downhill to the sea."],
 	UnpWorldMap.BRUSH_LAKE: ["Lake", Color("6fb6e8"), "Draw a lake. Its shore follows the land; hills in it stay islands."],
-	UnpWorldMap.BRUSH_VOLCANO: ["Volcano", Color("c0492e"), "Each area becomes one volcano: small ones are cinder cones, large ones broad shields."],
+	UnpWorldMap.BRUSH_VOLCANO: ["Volcano", Color("c0492e"), "Each area becomes a volcano with its crater in the top of the mountain beneath it. Volcanoes can only be painted on mountains; small areas give a crater that fills much of the summit, large areas a broader mountain with a medium crater."],
 	UnpWorldMap.BRUSH_BARE: ["Remove", Color("96927f"), "Removes rivers, lakes and volcanoes, and keeps new ones away."],
 	SPAWN_TOOL: ["Set Start Location", Color("ffc754"), "Click on land to choose where this world begins."],
 }

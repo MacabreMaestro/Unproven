@@ -54,6 +54,8 @@ vec3 tracks_at(vec2 at, float close_by) {
 	return found;
 }
 uniform sampler2D detail_noise : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 volcanoes[4];        // the nearest (Volcanoes): crater middle on the flat plane (x, z), crater radius, radius (m)
+uniform int volcano_count = 0;
 uniform float wetness : hint_range(0.0, 1.0) = 0.0;   // darker and glossier while it rains
 // Low quality (world_quality 0): no light on the sea floor, no prints, no grain in sand and snow.
 // Above that the light on the sea floor reaches further each step.
@@ -199,6 +201,19 @@ float caustics(vec2 at, float below) {
 	return net * mix(0.15, 1.9, gathered) * mix(0.1, 1.0, clumps) - 0.05;
 }
 
+// x: how much of a volcano's black rock is here (its upper slopes and crater), 0..1; y: how far
+// into a crater, 0 at the rim, 1 a little way in. `wobble` 0..1 makes the edge uneven.
+vec2 volcanic(vec2 at, float wobble) {
+	vec2 found = vec2(0.0);
+	for (int i = 0; i < volcano_count; i++) {
+		vec4 v = volcanoes[i];
+		float r = length(at - v.xy);
+		found.x = max(found.x, 1.0 - smoothstep(0.4, 0.7, r / v.w + 0.2 * (wobble - 0.5)));
+		found.y = max(found.y, 1.0 - smoothstep(0.7, 0.98, r / v.z));
+	}
+	return found;
+}
+
 void fragment() {
 	vec3 facet = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 	facet = dot(facet, VIEW) < 0.0 ? -facet : facet;
@@ -243,6 +258,11 @@ void fragment() {
 
 	float desert = materials.g;
 	float arctic = materials.b;
+	// Volcanoes: black rock that no snow stays on, warm as it is.
+	vec2 volcano = volcano_count > 0 ? volcanic(flat_at, broad) : vec2(0.0);
+	float black = volcano.x;
+	arctic *= 1.0 - black;
+	desert *= 1.0 - black;
 	vec3 color = grass_in_season(mix(grass_color, grass_dry_color, smoothstep(0.35, 0.7, broad)), broad) * (0.8 + 0.4 * fine);
 	color = mix(color, desert_color * (0.88 + 0.12 * broad + 0.12 * fine), desert);
 	color = mix(color, mix(snow_color, ice_color, smoothstep(0.55, 0.8, large)) * (0.94 + 0.08 * fine), arctic);
@@ -313,6 +333,7 @@ void fragment() {
 	float soft = 0.14 * smoothstep(300.0, 3000.0, away);
 	float snow = max(smoothstep(snow_line, snow_line + 250.0, facet_height), arctic * rock * (1.0 - ice)) * smoothstep(0.62 - soft, 0.8 + soft * 0.8, up);
 	snow *= 1.0 - 0.85 * materials.a * smoothstep(0.97, 0.9, up);
+	snow *= 1.0 - black;
 	color = mix(color, snow_color, snow);
 
 	// Light that the waves gather on the sea floor.
@@ -405,7 +426,26 @@ void fragment() {
 	}
 
 	float wet = wetness * (1.0 - max(arctic, snow));
+	// Volcanoes: black rock split by cracks; in the crater, here and there red-hot magma glows in
+	// them. (Last, so nothing on top of it lightens the rock.)
+	vec3 magma = vec3(0.0);
+	if (black > 0.0) {
+		color = mix(color, vec3(0.03, 0.028, 0.028) * (0.75 + 0.5 * fine), black);
+		roughness = mix(roughness, 0.92, black);
+		if (away < 3000.0) {
+			// Two sizes that don't line up, so neither is seen to repeat.
+			float n = 0.65 * noise_at(flat_at, along_x, along_y, 1.0 / 97.0) + 0.35 * noise_at(flat_at.yx + 31.0, along_x.yx, along_y.yx, 1.0 / 41.0);
+			float split = (1.0 - smoothstep(0.0, 0.02, abs(n - 0.5))) * black * (1.0 - smoothstep(1500.0, 3000.0, away));
+			color = mix(color, vec3(0.01), split * 0.9);
+			// Only some of the cracks, in patches of the floor.
+			float hot = smoothstep(0.62, 0.7, noise_at(flat_at.yx - 17.0, along_x.yx, along_y.yx, 1.0 / 151.0)) * volcano.y;
+			float flicker = 0.75 + 0.25 * sin(TIME * 1.1 + flat_at.x * 0.043 + flat_at.y * 0.061);
+			magma = vec3(1.0, 0.25, 0.03) * 3.0 * split * hot * flicker;
+		}
+	}
 	ALBEDO = color * mix(1.0, 0.6, wet);
+	SPECULAR = mix(0.5, 0.2, black);
+	EMISSION = magma;
 	ROUGHNESS = mix(roughness, 0.5, wet * 0.8);
 	SPECULAR = mix(max(0.12, 0.5 * lake_ice), 0.3, wet);
 	FOG = world_haze_at(world_pos);
