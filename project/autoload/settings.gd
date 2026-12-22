@@ -31,6 +31,9 @@ const DEFAULTS := {
 	"multiplayer": {"friends_can_join": true, "most_players": 8, "persistent": false, "moves": true},   # last chosen when hosting
 }
 const MENU_FPS := 60
+const PAUSED_FPS := 30          # behind the pause menu the world is a still picture, or (shared) goes on
+const BACKGROUND_FPS := 20      # another window in front, and the world goes on (shared, or not paused)
+const ASLEEP_FPS := 5           # another window in front, and nothing goes on: nothing is drawn either
 const SHADOW_LEVELS: Array[String] = ["off", "low", "high", "ultra"]
 const AUTOSAVE_CHOICES: Array[int] = [0, 2, 5, 10, 20]   # minutes; 0 = not by the clock
 const MAX_AUTOSAVES := 50   # most autosaves kept per world
@@ -42,12 +45,15 @@ var _cfg := ConfigFile.new()
 ## `-- --default-settings`: ignore user://settings.cfg and never write it (screenshots, tests).
 var _ephemeral := false
 var _in_menu := false
+var _paused := false
+var _focused := true
 
 
 func _ready() -> void:
 	_ephemeral = "--default-settings" in OS.get_cmdline_user_args()
 	load_settings()
 	apply_all()
+	(func() -> void: Net.changed.connect(_apply_frame_limit)).call_deferred()   # Net comes after
 
 
 func load_settings() -> void:
@@ -139,9 +145,36 @@ func set_in_menu(on: bool) -> void:
 	_apply_frame_limit()
 
 
+## The pause menu is open. The world is still or, shared, goes on behind it: either way it needs
+## far fewer frames.
+func set_paused(on: bool) -> void:
+	_paused = on
+	_apply_frame_limit()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_focused = what == NOTIFICATION_APPLICATION_FOCUS_IN
+		_apply_frame_limit.call_deferred()   # after the world has paused itself (World._notification)
+
+
+## Frames drawn and worked through each second. In another window's shadow nothing is drawn when
+## nothing goes on (the world is paused, or there is none); the main loop then only listens.
 func _apply_frame_limit() -> void:
 	var limit := int(get_value("display", "max_fps"))
-	Engine.max_fps = mini(limit if limit > 0 else MENU_FPS, MENU_FPS) if _in_menu else limit
+	var capped := func(most: int) -> int: return mini(limit if limit > 0 else most, most)
+	var asleep := not _focused and (get_tree().paused or _in_menu) and not Net.has_company()
+	RenderingServer.render_loop_enabled = not asleep
+	if asleep:
+		Engine.max_fps = ASLEEP_FPS
+	elif not _focused:
+		Engine.max_fps = capped.call(BACKGROUND_FPS)
+	elif _in_menu:
+		Engine.max_fps = capped.call(MENU_FPS)
+	elif _paused:
+		Engine.max_fps = capped.call(PAUSED_FPS)
+	else:
+		Engine.max_fps = limit
 
 
 ## Sharpness and softness of shadows. How far they reach: LightingRig and WorldView.

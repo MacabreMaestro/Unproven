@@ -119,6 +119,9 @@ func _ready() -> void:
 		restore(state)
 	_set_clock()
 	_built = true
+	# Shaders that would otherwise compile in the middle of play, while the loading screen is up.
+	if DisplayServer.get_name() != "headless" and player.camera:
+		ShaderWarmup.start(self, player.camera, weather_effects.all_particles())
 
 	game_settings.multiplayer_requested.connect(func() -> void:
 		Game.toggle_pause()

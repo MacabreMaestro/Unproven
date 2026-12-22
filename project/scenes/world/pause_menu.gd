@@ -19,6 +19,10 @@ var _page: UiPage            # Settings or Multiplayer, over the buttons
 var _title: Label
 var _save: UiButton
 var _shared: SharedWorld
+## A still world is drawn once, as this picture behind the menu, and not again until the game goes
+## on (or Settings opens, whose changes should show). A shared world goes on behind it.
+var _still: TextureRect
+var _still_for := 0   # which opening the picture is being taken for
 
 
 func _ready() -> void:
@@ -36,6 +40,14 @@ func _build() -> void:
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
+
+	_still = TextureRect.new()
+	_still.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_still.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_still.stretch_mode = TextureRect.STRETCH_SCALE
+	_still.visible = false
+	add_child(_still)
+	move_child(_still, 0)
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -134,6 +146,38 @@ func _set_open(open: bool) -> void:
 	else:
 		UI.pop_focus_scope(_root)
 		UI.clear_focus()
+	_hold_world(open and _page == null)
+
+
+## Stops drawing the world (after one last picture of it) while it stands still behind the menu.
+func _hold_world(hold: bool) -> void:
+	_still_for += 1
+	var opening := _still_for
+	_still.visible = false
+	_still.texture = null
+	_root.modulate.a = 1.0
+	get_viewport().disable_3d = false
+	if not hold:
+		return
+	await get_tree().process_frame   # Game pauses the tree after the menu opens
+	if opening != _still_for or Net.has_company() or not get_tree().paused:
+		return
+	_root.modulate.a = 0.0   # one frame of the world as it is, without this menu
+	await RenderingServer.frame_post_draw
+	_root.modulate.a = 1.0
+	if opening != _still_for or not is_inside_tree():
+		return
+	var picture := get_viewport().get_texture().get_image()
+	if picture == null or picture.is_empty():
+		return
+	_still.texture = ImageTexture.create_from_image(picture)
+	_still.visible = true
+	get_viewport().disable_3d = true
+
+
+func _exit_tree() -> void:
+	_still_for += 1
+	get_viewport().disable_3d = false
 
 
 ## Opens Settings on top of the paused game. Returns the page (closes itself via go_back()).
@@ -155,8 +199,10 @@ func _open_page(page: UiPage) -> UiPage:
 	page.closed.connect(func() -> void:
 		if _page == page:
 			_page = null
-		_root.visible = visible)
+		_root.visible = visible
+		_hold_world(visible and _page == null))
 	_root.visible = false
+	_hold_world(false)   # Settings: its changes show on the world itself
 	add_child(page)
 	return page
 
@@ -166,6 +212,7 @@ func close_page() -> void:
 		_page.queue_free()
 		_page = null
 		_root.visible = visible
+		_hold_world(visible)
 
 
 func is_showing_buttons() -> bool:

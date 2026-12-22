@@ -89,6 +89,14 @@ func _ready() -> void:
 			_read_quality())
 
 
+## Every particle system here, for ShaderWarmup.
+func all_particles() -> Array[GPUParticles3D]:
+	var out: Array[GPUParticles3D] = [_spray, _leaves]
+	for layer: String in _layers:
+		out.append(_layers[layer][0])
+	return out
+
+
 func _read_quality() -> void:
 	var tier := maxi(0, Settings.QUALITY_TIERS.find(str(Settings.get_value("graphics", "quality"))))
 	_quality_scale = QUALITY_SHARE[tier]

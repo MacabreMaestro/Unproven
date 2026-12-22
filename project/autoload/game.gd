@@ -95,6 +95,7 @@ func set_state(new_state: State) -> void:
 	var old_state := state
 	state = new_state
 	Settings.set_in_menu(state == State.MAIN_MENU)
+	Settings.set_paused(state == State.PAUSED)
 	state_changed.emit(old_state, new_state)
 
 
