@@ -33,6 +33,14 @@ const ARRIVED := 300.0               # m: somewhere new can be seen once the gro
 const ARRIVE_LONGEST := 1.0          # seconds
 const MIST_CLEARS := 3.0             # per second, after arriving
 const TALLEST := 3600.0              # nothing on the planet stands higher (m)
+# The ground's colours, as terrain.gdshader's defaults (for ground_color()).
+const GRASS_COLOR := Color(0.2, 0.31, 0.12)
+const GRASS_DRY_COLOR := Color(0.39, 0.39, 0.18)
+const SAND_COLOR := Color(0.7, 0.62, 0.45)
+const DESERT_COLOR := Color(0.76, 0.56, 0.34)
+const SNOW_COLOR := Color(0.79, 0.83, 0.88)
+const ROCK_COLOR := Color(0.4, 0.38, 0.36)
+const DESERT_ROCK_COLOR := Color(0.55, 0.36, 0.24)
 const LEAST_WORK_MS := 0.7           # time per frame for putting in what has been built
 const MOST_WORK_MS := 4.0
 const FIRST_WORK_MS := 50.0          # behind the loading screen
@@ -232,6 +240,23 @@ func object_distance() -> float:
 ## What the ground is like at a place on the flat plane: r rock, g sand, b snow, a cliff (0..1).
 func ground_kind(x: float, z: float) -> Color:
 	return _surface.get_materials(x, z) if _surface else Color()
+
+
+## Roughly the colour the ground is drawn with at a place in the world (as terrain.gdshader paints
+## it, without the fine patterns): grass, desert, arctic snow and ice, beach sand, snow caps, rock.
+## For what is kicked up from it.
+func ground_color(x: float, z: float) -> Color:
+	if _surface == null:
+		return GroundKick.SOIL
+	var kind := _surface.get_materials(x, z)
+	var height := _surface.get_height(x, z)
+	var color := GRASS_COLOR.lerp(GRASS_DRY_COLOR, 0.4).lerp(DESERT_COLOR, kind.g).lerp(SNOW_COLOR, kind.b)
+	var beach := (1.0 - smoothstep(2.2, 4.2, height)) * (1.0 - kind.a) * (1.0 - 0.8 * kind.b)
+	color = color.lerp(SAND_COLOR, beach)
+	color = color.lerp(ROCK_COLOR.lerp(DESERT_ROCK_COLOR, kind.g), kind.r)
+	var snow_line := 900.0 + 4000.0 * kind.g
+	color = color.lerp(SNOW_COLOR, smoothstep(snow_line, snow_line + 250.0, height))
+	return color
 
 
 func get_terrain() -> UnpTerrainView:

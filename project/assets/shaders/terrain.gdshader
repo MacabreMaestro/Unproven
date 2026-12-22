@@ -35,9 +35,9 @@ uniform float track_size = 64.0;
 uniform float track_size_far = 256.0;
 uniform float track_size_near = 16.0;
 uniform vec2 track_centre = vec2(1e9);
-const float TRACK_DEPTH = 0.1;        // metres a full print seems to go down, by its light and shadow
-const float TRACK_PARALLAX = 0.022;   // and by its parallax: more would push its far end out of sight
-const float TRACK_RIM = 0.3;          // how high the rim of pushed-aside sand or snow stands, as a share
+const float TRACK_DEPTH = 0.17;       // metres a full print seems to go down, by its light and shadow
+const float TRACK_PARALLAX = 0.034;   // and by its parallax: more would push its far end out of sight
+const float TRACK_RIM = 0.38;         // how high the rim of pushed-aside sand or snow stands, as a share
 // Height of the surface from the track map (red: down in a print, green: up on its rim).
 // Depth down, rim up; a rim that lands inside another print (two prints overlapping) is pressed
 // flat again instead of making a ridge across its floor.
@@ -334,10 +334,10 @@ void fragment() {
 	float track_reach = track_size * 0.46;
 	float track_far = track_size_far * 0.46;
 	float track_out = max(abs(from_centre.x), abs(from_centre.y));
-	if (close_detail && track_out > track_reach * 0.8 && track_out < track_far && away < track_far * 1.4) {
+	if (close_detail && track_out > track_reach * 0.6 && track_out < track_far && away < track_far * 1.4) {
 		// Far behind, a trail is only a darker line.
 		float trail = textureLod(track_map_far, flat_at / track_size_far, 0.0).r;
-		color *= 1.0 - 0.45 * min(trail * 1.5, 1.0) * max(marks, grassy * 0.8) * smoothstep(track_reach * 0.8, track_reach, track_out) * (1.0 - smoothstep(track_far * 0.8, track_far, track_out));
+		color *= 1.0 - 0.45 * min(trail * 1.5, 1.0) * max(marks, grassy * 0.8) * smoothstep(track_reach * 0.6, track_reach, track_out) * (1.0 - smoothstep(track_far * 0.6, track_far, track_out));
 	}
 	if (close_detail && max(marks, stony) > 0.05 && track_out < track_reach && away < track_reach * 1.4) {
 		// On the ground's own slope: how far along it one goes east and south, and its way out.
@@ -347,7 +347,7 @@ void fragment() {
 		vec3 along_east = normalize(east - upright * dot(east, out_of) / max(dot(upright, out_of), 0.2));
 		vec3 along_south = normalize(south - upright * dot(south, out_of) / max(dot(upright, out_of), 0.2));
 		float out_there = track_out;
-		float edge_fade = 1.0 - smoothstep(track_reach * 0.8, track_reach, out_there);
+		float edge_fade = 1.0 - smoothstep(track_reach * 0.6, track_reach, out_there);
 		float close_by = 1.0 - smoothstep(track_size_near * 0.32, track_size_near * 0.42, out_there);
 		float fade = edge_fade * marks;
 		vec2 at = flat_at;
@@ -380,9 +380,11 @@ void fragment() {
 			float rise = max(dot(sun, out_of), 0.05);
 			vec2 toward = sun_flat / max(length(sun_flat), 0.001) * min(TRACK_DEPTH * max(here.r, 0.2) / rise, 0.12);
 			float there = max(TRACK_HEIGHT(tracks_at(at + toward, close_by).rg), TRACK_HEIGHT(tracks_at(at + toward * 0.45, close_by).rg) - 0.3);
-			float shade = smoothstep(0.05, 0.35, (there - h) * fade) * world_state.w;
+			float shade = smoothstep(0.03, 0.3, (there - h) * fade) * world_state.w;
 			float deep = min(here.r, 1.0) * fade;
-			color *= (1.0 - 0.22 * deep) * (1.0 - 0.5 * shade) * (1.0 + 0.08 * here.g * fade);
+			// Down in a print less of the sky reaches it (strongest at its walls, where it is steepest).
+			float hollow = deep * (0.7 + 0.3 * min(length(slope) * 2.0, 1.0));
+			color *= (1.0 - 0.3 * hollow) * (1.0 - 0.6 * shade) * (1.0 + 0.12 * here.g * fade);
 			color *= 1.0 - 0.45 * min(here.r, 1.0) * edge_fade * grassy;   // trodden grass is darker
 			color = mix(color, color * vec3(0.84, 0.91, 1.1), snow * deep * 0.6);   // blue in the snow's dents
 		}

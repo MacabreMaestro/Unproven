@@ -10,13 +10,15 @@ extends Node
 ## sprinting, smoothly in between), feet are put down alternately beside the line of the walk and
 ## point the way the body faces (so walking backwards or sideways looks like it), turn by at most
 ## STEP_TURN per step, and a closing step brings the feet together when the walk stops. Prints
-## fill in again over time: most of an hour in still air, minutes in a strong wind (blown sand and snow).
+## fill in again over time: well over an hour in still air, minutes in a strong wind (blown sand and
+## snow). A print sinks in over a moment (SINKS_IN) as the foot comes down, and fills in slowly.
 ## Blocks that slide or tumble over the ground leave scrapes, and pale scratches on rock (blue),
-## the harder the faster and steeper they hit. On a slope each step also slides a little downhill.
-## A foot that lands on a stone leaves nothing (it stood on the stone), and one that pushes off in a
-## sprint kicks grains out behind it (GroundKick). Sliding down a steep slope drags two grooves
-## along and sprays what lies there. A print keeps its shape on a slope: it is drawn shorter on the
-## map, by as much as the slope hides of it seen from above. Only near the player.
+## the harder the faster and steeper they hit. A foot that lands on a stone leaves nothing (it stood
+## on the stone), and one that pushes off in a sprint kicks grains of the ground's own colour out
+## behind it (GroundKick, WorldView.ground_color). Feet that slip on steep ground still leave prints;
+## only sliding down ground too steep to stand on drags two grooves along and sprays what lies there.
+## A print keeps its shape on a slope: it is drawn shorter on the map, by as much as the slope hides
+## of it seen from above. Only near the player.
 ##
 ## The map comes in three sizes around the same middle (Layer): a fine one for what is around the
 ## feet, a coarser one, and one for the trail behind, which reaches as far as Settings' "Object
@@ -43,8 +45,9 @@ const BRUSH_WITHIN := 0.5      # metres above the bottom
 const SPRINTING := 6.0         # m/s: from here on a foot kicks up what it stands on
 const TOE_OUT := 0.1           # radians each foot points outward
 const STEP_TURN := 0.6         # radians a foot can point away from the one before
-const LONGEST := 3000.0        # seconds a print lasts in still air
-const SHORTEST := 250.0        # and in a gale: long enough to see where one just walked
+const LONGEST := 6000.0        # seconds a print lasts in still air
+const SHORTEST := 500.0        # and in a gale: long enough to see where one just walked
+const SINKS_IN := 0.3          # seconds a print takes to press in
 
 @export var physics_world: UnpPhysicsWorld
 @export var player: Player
@@ -69,6 +72,7 @@ var _dab: ImageTexture
 var _fade_due := 0.0           # steps of 1/255 the wind has filled in and that haven't been taken off yet
 var _centre := Vector2.INF     # flat place the maps are around, metres
 var _pending: Array = []       # [texture, flat place, angle, size, depth, scratch, slope]
+var _sinking: Array = []       # prints still pressing in: [stamp, seconds so far]
 var _kept := {}                # square -> Array of [stamp, real place, _filled when it was made]
 var _kept_order: Array[Vector2i] = []   # the square of every kept print, oldest first from _kept_from on
 var _kept_from := 0
@@ -174,10 +178,11 @@ func _update(delta: float) -> void:
 	var flat := Vector2(fposmod(place[0], 4096.0), fposmod(place[2], 4096.0))
 	_unwrap = Vector2(place[0], place[2]) - flat
 	_follow(flat)
-	_keep_pending()
 	_kick.light = weather.lighting.cloud_color / 0.62 if weather and weather.lighting else Vector3.ONE
 	_fill_in(delta)
 	_footsteps(feet, flat, delta)
+	_keep_pending()
+	_sink(delta)
 	# A canvas item draws what it drew last time again: so both are drawn anew, empty if nothing
 	# is new, and a map is only drawn when there is something to draw.
 	for layer in _layers:
@@ -195,7 +200,26 @@ func _update(delta: float) -> void:
 ## Puts down one foot: a print at a flat place (wrapped every 4096 m) pointing at `angle` radians
 ## on the map. `depth` 0..1; a sprint presses deeper at the toe.
 func put_foot(flat: Vector2, angle: float, left: bool, depth := 0.9, length := 1.0) -> void:
-	_pending.append([_feet[1 if left else 0], flat, angle + PI * 0.5, FOOT_SIZE * Vector2(1.0, length), depth, 0.0, _slope_at(flat)])
+	var stamp := [_feet[1 if left else 0], flat, angle + PI * 0.5, FOOT_SIZE * Vector2(1.0, length), depth, 0.0, _slope_at(flat)]
+	_keep(stamp)   # as it will be: drawn again whole if it comes back onto a map
+	_sinking.append([stamp, 0.0])
+
+
+## Draws a little more of each print that is still pressing in (drawing adds up).
+func _sink(delta: float) -> void:
+	var still: Array = []
+	for one: Array in _sinking:
+		var before: float = one[1]
+		var after := minf(before + delta, SINKS_IN)
+		var share := (after - before) / SINKS_IN
+		var piece: Array = one[0].duplicate()
+		piece[4] *= share
+		piece[5] *= share
+		_pending.append(piece)
+		one[1] = after
+		if after < SINKS_IN:
+			still.append(one)
+	_sinking = still
 
 
 ## A step of another player at a place in the world, heading `angle` on the map.
@@ -229,6 +253,7 @@ func _scene_place(flat: Vector2) -> Vector3:
 func _follow(flat: Vector2) -> void:
 	if _centre == Vector2.INF or flat.distance_to(_centre) > NEAR_SIZE * 0.5:
 		_centre = flat
+		_sinking.clear()   # drawn whole from what is kept
 		for layer in _layers:
 			layer.strips = [Rect2(0, 0, _pixels, _pixels)]
 			layer.new_stamps.clear()
@@ -263,15 +288,10 @@ func _is_on(layer: Layer, flat: Vector2) -> bool:
 	return maxf(from.x, from.y) < layer.size * 0.5 - EDGE
 
 
-## Takes note of the prints of this frame.
+## Takes note of the prints and scrapes of this frame.
 func _keep_pending() -> void:
 	for stamp: Array in _pending:
-		var real: Vector2 = stamp[1] + _unwrap
-		var square := Vector2i((real / KEPT_CELL).floor())
-		if not _kept.has(square):
-			_kept[square] = []
-		_kept[square].append([stamp, real, _filled])
-		_kept_order.append(square)
+		_keep(stamp)
 	while _kept_order.size() - _kept_from > MOST_KEPT:
 		_drop_oldest()
 	# One at a time is enough to keep up: nothing lasts longer than what came after it, by much.
@@ -280,6 +300,15 @@ func _keep_pending() -> void:
 	if _kept_from > 4096:
 		_kept_order = _kept_order.slice(_kept_from)
 		_kept_from = 0
+
+
+func _keep(stamp: Array) -> void:
+	var real: Vector2 = stamp[1] + _unwrap
+	var square := Vector2i((real / KEPT_CELL).floor())
+	if not _kept.has(square):
+		_kept[square] = []
+	_kept[square].append([stamp, real, _filled])
+	_kept_order.append(square)
 
 
 func _drop_oldest() -> void:
@@ -349,7 +378,7 @@ func _footsteps(feet: Vector3, flat: Vector2, delta: float) -> void:
 	_last_feet = feet
 	_since_step += delta
 	_heading = rotate_toward(_heading, facing, delta * 4.0)   # the body turns at most this quickly
-	if player.is_sliding():
+	if player.is_sliding() and not player.is_on_ground():   # too steep to stand on: no steps
 		_slide_along(flat, moved, delta)
 		return
 	var wading := physics_world.get_water_level(feet) - physics_world.get_altitude(feet) > 0.25
@@ -398,24 +427,10 @@ func _step(at: Vector2, heading: float, depth: float, length: float) -> void:
 	var on_stone := view != null and view.get_terrain().has_stone_at(real.x, real.y, 0.05)
 	if not on_stone:
 		put_foot(at, angle, _left, depth, length)
-		_slide(at, depth)
 	_last_angle = angle
 	_last_print = at
 	_left = not _left
 	_since_step = 0.0
-
-
-## On a slope a foot slides a little downhill as it comes down: a shallow smear below the print,
-## longer the steeper it is (none below about 8 degrees).
-func _slide(at: Vector2, depth: float) -> void:
-	var rise := _slope_at(at)
-	var steep := rise.length()
-	if steep < 0.15:
-		return
-	var down := -rise / steep
-	var length := clampf((steep - 0.15) * 0.6, 0.04, 0.35)
-	var from := at + down * (FOOT_SIZE.y * 0.3 + length * 0.5) / sqrt(1.0 + steep * steep)
-	_pending.append([_dab, from, down.angle() + PI * 0.5, Vector2(FOOT_SIZE.x * 0.8, length + 0.08), depth * 0.4, 0.0, rise])
 
 
 ## Sliding down a steep slope: both feet drag a groove, and what lies there sprays ahead.
@@ -438,7 +453,7 @@ func _slide_along(flat: Vector2, moved: Vector3, delta: float) -> void:
 		var speed := moved.length() / maxf(delta, 0.001)
 		var kind := _kind_at(flat)
 		var normal := (upright.y - upright.x * rise.x - upright.z * rise.y).normalized()
-		_kick.burst(_scene_place(flat) + normal * 0.03, normal, moved.normalized() * minf(speed, 5.0) * 0.6 + normal * 1.2, GroundKick.color_of(kind),
+		_kick.burst(_scene_place(flat) + normal * 0.03, normal, moved.normalized() * minf(speed, 5.0) * 0.6 + normal * 1.2, _color_at(flat, kind),
 			{"amount": 0.7 * _looseness(kind), "patch": Vector2(0.2, 0.1), "scatter": 0.6, "lasts": 0.7})
 
 
@@ -458,7 +473,7 @@ func _brush(feet: Vector3, moved: Vector3, delta: float) -> void:
 	_kick.light *= Vector3(1.4, 1.6, 1.7) * exp(-deep * 0.02)   # less light gets down there
 	var flow: Vector2 = physics_world.get_water(feet).get("flow", Vector2.ZERO)
 	_kick.burst(_scene_place(flat) + normal * 0.03, normal, -moved.normalized() * minf(speed, 4.0) * 0.55 + normal * 1.7,
-		GroundKick.color_of(_kind_at(flat).lerp(Color(0.0, 1.0, 0.0), 0.6)),
+		_color_at(flat, _kind_at(flat)).lerp(GroundKick.SAND, 0.5),
 		{"width": 0.085, "lasts": 1.6, "weight": 0.9, "drag": 2.0, "scatter": 1.0, "patch": Vector2(0.35, 0.3), "drift": upright.x * flow.x + upright.z * flow.y})
 
 
@@ -478,7 +493,7 @@ func _scuff(at: Vector2, heading: float, speed: float) -> void:
 	var drift := Vector3.ZERO
 	if weather:
 		drift = (upright.x * weather.here.wind.x + upright.z * weather.here.wind.y) * 0.25
-	_kick.burst(place + normal * 0.02, normal, (back * 1.5 + normal * 1.1) * speed / 7.5 * 1.35, GroundKick.color_of(kind),
+	_kick.burst(place + normal * 0.02, normal, (back * 1.5 + normal * 1.1) * speed / 7.5 * 1.35, _color_at(at, kind),
 		{"amount": _looseness(kind), "scatter": 0.35, "drift": drift})
 
 
@@ -489,6 +504,14 @@ func _may_kick() -> bool:
 func _kind_at(flat: Vector2) -> Color:
 	var real := flat + _unwrap
 	return view.ground_kind(real.x, real.y)
+
+
+## What comes off the ground here: its own colour, thinner the less loose it is.
+func _color_at(flat: Vector2, kind: Color) -> Color:
+	var real := flat + _unwrap
+	var color := view.ground_color(real.x, real.y)
+	color.a = GroundKick.color_of(kind).a
+	return color
 
 
 ## How much comes off this ground: plenty of sand and snow, a little soil, next to nothing of rock.

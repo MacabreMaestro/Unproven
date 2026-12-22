@@ -15,6 +15,7 @@ namespace unp::physics {
 namespace {
 constexpr float kSlipFromDegrees = 41.0f; // feet begin to slip on ground this steep
 constexpr float kSlipSpeed = 2.4f;        // m/s, just before it is too steep to stand on
+constexpr float kUphill = 0.3f;           // share of the speed lost walking up a 45 degree slope (less on gentler ones)
 constexpr double kAirHeight = 8000.0;     // metres over which the air gets 2.7 times thinner
 } // namespace
 
@@ -155,10 +156,17 @@ void CharacterController::update(float dt) {
 		}
 		velocity = current + (0.55f * desired + drift + up * target - current) * std::min(1.0f, 4.0f * dt);
 	} else if (grounded && !moving_away) {
-		velocity = m_character->GetGroundVelocity() + desired + 0.35f * drift;
-		// Feet slip on steep ground, the more the closer it is to too steep to stand on.
 		const JPH::Vec3 normal = m_character->GetGroundNormal();
 		const float cosine = normal.Dot(up);
+		// Uphill is harder going: slower, the steeper the way they walk rises. Downhill as on the flat.
+		JPH::Vec3 walk = desired;
+		const float wanted = desired.Length();
+		if (wanted > 1.0e-3f) {
+			const float rise = -normal.Dot(desired / wanted) / std::max(cosine, 0.2f); // metres up per metre along
+			walk *= 1.0f - kUphill * std::clamp(rise, 0.0f, 1.0f);
+		}
+		velocity = m_character->GetGroundVelocity() + walk + 0.35f * drift;
+		// Feet slip on steep ground, the more the closer it is to too steep to stand on.
 		const float grip = std::cos(JPH::DegreesToRadians(kSlipFromDegrees));
 		const float none = std::cos(JPH::DegreesToRadians(m_settings.max_slope_degrees));
 		if (cosine < grip) {
