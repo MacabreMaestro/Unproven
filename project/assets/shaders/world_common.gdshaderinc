@@ -28,7 +28,7 @@ global uniform float world_quality;
 const float PLANET_RADIUS = 6366197.72;
 const float AIR_HEIGHT = 8000.0;         // the sky thins out over this many metres
 const float AIR_TOP = 60000.0;           // above this there is next to none
-const float EARTH_HAZE = 2.0;            // how many times as hazy again it is, seen from space
+const float EARTH_HAZE = 0.7;            // how many times as hazy again it is, seen from space
 // The sea has no mirror in it: waves and depth make it one opaque blue, greyer in the cold, clearer
 // and bluer in warm parts (world_warmth, 0..1 where the camera is).
 global uniform float world_warmth;
@@ -95,14 +95,19 @@ float space_shrink() {
 	return min(1.0, 300000.0 / max(world_view.w, 1.0));
 }
 
-// From high up the map is drawn larger and larger, and then turns into the globe: the map once round
-// the whole planet, as the map editor shows it, instead of the map over and over at its own size
-// (WorldView._show_planet). It only looks so. Everything still goes over the endless flat map,
-// bent round a planet the Earth's size, and the place right under the camera is always where it is.
-// x: how many times larger the map is drawn; y: how much further round the globe a place is than
-// round the planet, at that size; z: 0 = the map, 1 = the globe.
+// From the ground up to the air's top the endless map is drawn; from space the globe: the map once
+// round the whole planet, as the map editor shows it. Between them the air thickens to a veil under
+// which the one fades out and the other in (WorldView._grow_map). Neither moves or changes size: the
+// globe lies where the planet is, as large as it is, with the place under the camera on top.
+// Everything still goes over the endless flat map, bent round a planet the Earth's size.
+// x: how much of the map is seen, y: unused (1), z: how much of the globe, w: the veil 0..1.
 global uniform vec4 world_globe;
 global uniform mat3 world_globe_turn;   // from the camera's place (x along the map, y up, z down it) to the globe
+
+// How much of a picture is the globe's, of the map's and the globe's together.
+float globe_share() {
+	return world_globe.z / max(world_globe.x + world_globe.z, 1e-4);
+}
 
 // Peirce's projection, as worldgen/net.cpp: the lemniscate sine and its slope.
 float lemniscate_sine(float x, out float slope) {
@@ -132,13 +137,9 @@ vec3 net_direction(vec2 uv) {
 }
 
 // Where on the globe a place is seen that lies `angle` radians round the planet from the one under
-// the camera, toward `bearing` (x, z along the map). `net_uv`: where the map, drawn world_globe.x
-// times larger, has it (as net_at).
-vec3 globe_direction(vec2 bearing, float angle, vec2 net_uv) {
-	vec3 on_map = net_direction(net_uv - 0.5);
-	float a = angle * world_globe.y;
-	vec3 round_ = world_globe_turn * vec3(bearing.x * sin(a), cos(a), bearing.y * sin(a));
-	return normalize(mix(on_map, round_, world_globe.z));
+// the camera, toward `bearing` (x, z along the map).
+vec3 globe_direction(vec2 bearing, float angle) {
+	return normalize(world_globe_turn * vec3(bearing.x * sin(angle), cos(angle), bearing.y * sin(angle)));
 }
 
 // A picture of the globe (longitude across, north on top, as UnpWorldMap.to_image) at a direction;
@@ -308,7 +309,8 @@ vec4 world_haze_at(vec3 position) {
 	float depth = air_between(seen_from, middle, far * 0.5) + air_between(middle, there, far * 0.5);
 	// The higher up, the more of the day's light the air below throws back: the land turns paler.
 	depth *= 1.0 + EARTH_HAZE * smoothstep(8000.0, 400000.0, world_view.w);
-	float amount = 1.0 - exp(-depth);
+	// And from high up the veil between the map and the globe (world_globe.w).
+	float amount = 1.0 - exp(-depth) * (1.0 - world_globe.w);
 	float toward_sun = max(dot(direction, world_sun_direction), 0.0);
 	float low = mix(0.45, 1.0, max(amount, 1.0 - world_haze.z));
 	vec3 color = mix(world_zenith_color, world_horizon_color, low);

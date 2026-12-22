@@ -2,8 +2,8 @@ shader_type spatial;
 render_mode cull_disabled, shadows_disabled;
 // The ground and the sea beyond the tiles, and from space all of them: the map's own picture on the
 // sphere, a little below sea level. It lies exactly where the tiles do, so what is seen from above is
-// what is there when one comes down. Higher up the map is drawn larger, and then as the globe
-// (world_globe, world_common.gdshaderinc), always around the place right under the camera.
+// what is there when one comes down. From space it is the globe instead, the two fading into
+// each other under a veil of air (world_globe, world_common.gdshaderinc).
 // The mesh is a disc around the place below the camera: x, z = direction, y = 0 there, 1 at the rim.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
@@ -32,16 +32,17 @@ void fragment() {
 	float flat_length = length(offset.xz);
 	vec2 bearing = flat_length > 0.001 ? offset.xz / flat_length : vec2(1.0, 0.0);
 	float angle = atan(flat_length, PLANET_RADIUS + offset.y);
-	vec2 flat_at = world_place.xz + bearing * angle * PLANET_RADIUS / world_globe.x;
+	vec2 flat_at = world_place.xz + bearing * angle * PLANET_RADIUS;
 	vec4 ground = vec4(0.0);
-	if (world_globe.z < 0.999) {
+	float globe_part = globe_share();
+	if (globe_part < 0.999) {
 		float metres = max(length(dFdx(flat_at)), length(dFdy(flat_at)));
 		ground = ground_picture(flat_at, metres);
 	}
-	if (world_globe.z > 0.0) {
-		vec3 seen = globe_direction(bearing, angle, net_at + flat_at / net_side);
+	if (globe_part > 0.0) {
+		vec3 seen = globe_direction(bearing, angle);
 		vec4 globe = globe_picture_at(globe_picture, seen, max(length(dFdx(seen)), length(dFdy(seen))));
-		ground = mix(ground, globe, smoothstep(0.0, 0.2, world_globe.z));
+		ground = mix(ground, globe, globe_part);
 	}
 	vec3 up = up_at(world_pos);
 	ALBEDO = ground.rgb * ground.a;

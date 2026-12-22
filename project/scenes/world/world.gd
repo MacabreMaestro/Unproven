@@ -318,8 +318,11 @@ func _set_clock() -> void:
 	forests.year = year
 	inland_waters.year = year
 	var phase := SunPath.moon_phase(day, time_of_day, int(config.days_per_month))
-	var up := world_map.direction_at(km)
-	var right := world_map.right_at(km)
+	# Where the camera is over the globe: the map's place near the ground, carried along by its
+	# flight in space (WorldView._carry_globe), so that the sky turns as fast as the planet below.
+	var carried := view.globe_carried()
+	var up := view.globe_up if carried else world_map.direction_at(km)
+	var right := view.globe_right if carried else world_map.right_at(km)
 	var frame := physics_world.get_upright(at)
 	lighting.set_sun(time, frame * SunPath.direction(up, right, time, year),
 		frame * SunPath.moon_direction(up, right, time, year, phase), SunPath.moon_lit(phase), place[1])

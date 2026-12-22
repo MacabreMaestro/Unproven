@@ -44,30 +44,32 @@ vec4 clouds_from_space(vec3 ray) {
 	float around = length(there.xz);
 	vec2 bearing = around > 0.01 ? there.xz / around : vec2(1.0, 0.0);
 	float angle = atan(around, there.y);
-	vec2 flat_at = bearing * angle * PLANET_RADIUS / world_globe.x;
-	float metres = away * pixel_angle / max(sqrt(square) / (PLANET_RADIUS + 2400.0), 0.08) / world_globe.x;
+	vec2 flat_at = bearing * angle * PLANET_RADIUS;
+	float metres = away * pixel_angle / max(sqrt(square) / (PLANET_RADIUS + 2400.0), 0.08);
 	vec2 uv = net_at + flat_at / net_side;
 	vec4 weather = vec4(0.0);
-	if (world_globe.z < 0.999) {
+	float globe_part = globe_share();
+	if (globe_part < 0.999) {
 		vec2 square_at = floor(uv);
 		vec2 in_square = uv - square_at;
 		float level = log2(max(metres / net_side * float(textureSize(net_weather, 0).x), 1.0));
 		weather = textureLod(net_weather, mod(square_at.x + square_at.y, 2.0) > 0.5 ? 1.0 - in_square : in_square, level);
 	}
-	if (world_globe.z > 0.0) {
-		vec3 seen = globe_direction(bearing, angle, uv);
-		vec4 whole = globe_picture_at(globe_weather, seen, metres / net_side * 3.5);   // the map's side is about 3.5 radians
-		weather = mix(weather, whole, smoothstep(0.0, 0.2, world_globe.z));
+	if (globe_part > 0.0) {
+		vec3 seen = globe_direction(bearing, angle);
+		vec4 whole = globe_picture_at(globe_weather, seen, metres / PLANET_RADIUS);   // radians a pixel covers
+		weather = mix(weather, whole, globe_part);
 	}
 	float blur = log2(max(metres * broad_turns * float(textureSize(cover_map, 0).x), 1.0));
 	float body = cloud_body(flat_at, weather.r, min(blur, 6.0));
 	body = mix(body, weather.r * 0.7, smoothstep(2.5, 5.0, blur));   // too fine to see: only how much of them there is
+	body = mix(body, smoothstep(0.5, 0.85, weather.r) * 0.85, globe_part);   // the globe's own clouds: the shapes of the map's would repeat on it
 	vec3 world_up = up_at(world_view.xyz + ray * away);
 	float sunlit = smoothstep(-0.06, 0.35, dot(world_up, world_sun_direction));
 	vec3 color = (sun_color * 0.5 + sky_color * 0.35) * (sunlit + 0.004) * (1.0 - 0.3 * weather.b);
 	vec4 air = world_haze_at(world_view.xyz + ray * away);
 	// The further out, the thinner: one should always make out the continents under them.
-	float thin = mix(1.0, 0.3, smoothstep(250000.0, 2500000.0, eye));
+	float thin = mix(1.0, 0.18, smoothstep(250000.0, 2500000.0, eye));
 	return vec4(mix(color * 1.25, air.rgb, air.a), body * 0.9 * thin * flat_clouds);
 }
 

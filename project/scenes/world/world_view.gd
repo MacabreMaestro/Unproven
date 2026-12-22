@@ -48,10 +48,16 @@ const FIRST_WORK_MS := 50.0          # behind the loading screen
 const LATE := 1.3                    # times the usual: a frame that took this long came late
 const TILES_UP_TO := 140000.0        # above this altitude the tiles look like the globe: only that is drawn (world_common: seen_height)
 const SHRINK_FROM := 300000.0       # from higher up the planet is drawn nearer and smaller (world_common: space_shrink)
-const GROWS_FROM := 150000.0         # altitudes over which the map is drawn larger and larger, until it would go
-const GROWN_AT := 1000000.0          # round the planet once ...
-const GLOBE_FROM := 700000.0         # ... and over which it turns into the globe
-const GLOBE_AT := 2000000.0
+# Going up, the endless map fades into the air and the globe comes out of it (_show_globe):
+const VEIL_FROM := 20000.0           # altitudes over which the air thickens to a veil, ...
+const VEIL_THICK := Vector2(70000.0, 110000.0)   # ... lies thickest, ...
+const VEIL_GONE := 400000.0          # ... and thins out again
+const VEIL_MOST := 0.94              # how much of the ground it hides at most
+const MAP_GONE := Vector2(30000.0, 85000.0)      # altitudes over which the map fades out
+const GLOBE_IN := Vector2(65000.0, 110000.0)     # and over which the globe fades in
+const CARRIED_FROM := 60000.0        # above this the globe and the sky turn with the camera's flight (see _carry_globe) ...
+const TRUE_BELOW := 30000.0          # ... and below this again with the map under it
+const JUMP := 50000.0                # m in one frame: the camera was put somewhere else
 ## What one looks into under water.
 const WATER_COLORS := {&"sea": Vector3(0.03, 0.17, 0.21), &"lake": Vector3(0.03, 0.15, 0.16), &"river": Vector3(0.06, 0.17, 0.15)}
 const EFFECTS_UP_TO := 2500.0        # m above the ground: from there no contact shadow or reflection can be seen
@@ -100,6 +106,13 @@ var _globe_material: ShaderMaterial
 var _globe_job := -1                 # WorkerThreadPool task drawing the globe's picture
 var _globe_image: Image              # written by it
 var _globe_ready := false
+## Where the camera is over the globe, and which way is along the map there (x): the map's own
+## direction_at() and right_at() near the ground, carried along by the camera's flight above (see
+## _carry_globe). The globe, the sun, the moon and the stars all go by these.
+var globe_up := Vector3.UP
+var globe_right := Vector3.RIGHT
+var _globe_place := Vector2(INF, INF)   # km on the map, last frame
+var _globe_offset := Quaternion.IDENTITY   # from the map's place to where the flight has carried it, on the globe
 var _clouds: CloudLayer
 var _mist: ColorRect                 # over the view when it has just come somewhere new
 var _view_distance := 150000.0
@@ -502,10 +515,12 @@ func _show_planet(at: Vector3, upright: Basis, place: PackedFloat64Array) -> voi
 	_globe_material.set_shader_parameter(&"even_rings", smoothstep(0.1, 0.9, horizon))
 
 
-## How large the map is drawn from up here, and how far it has turned into the globe (world_globe in
-## world_common.gdshaderinc). On the globe a metre of the map is `full` metres of the planet: the
-## Earth's size over the world's, and a little more or less from place to place (map projections
-## can't keep sizes). The map grows to that by the same share for every doubling of the altitude.
+## The endless map near the ground, the globe from space, and between them a veil of air that hides
+## the one going and the other coming (world_globe in world_common.gdshaderinc). The map can't simply
+## turn into the globe: a world 400 km round wrapped once round a planet the Earth's size is drawn a
+## hundred times larger than its ground, and anything moving between the two pictures sweeps across
+## the view. So each stays as it is and only fades, the map out and the globe in, where the veil is
+## thick. The globe lies where the planet is, the size it is, the place under the camera on top.
 func _grow_map(place: PackedFloat64Array) -> void:
 	if _globe_job >= 0 and WorkerThreadPool.is_task_completed(_globe_job):
 		WorkerThreadPool.wait_for_task_completion(_globe_job)
@@ -513,17 +528,61 @@ func _grow_map(place: PackedFloat64Array) -> void:
 		_globe_material.set_shader_parameter(&"globe_picture", ImageTexture.create_from_image(_globe_image))
 		_globe_image = null
 		_globe_ready = true
-	var km := Vector2(place[0], place[2]) / 1000.0
-	var up := _map.direction_at(km)
-	var right := _map.right_at(km)
-	var step := _map.get_side_m() / 1e6   # km: a thousandth of the map
-	var spread := (_map.direction_at(km + Vector2(step, 0.0)) - _map.direction_at(km - Vector2(step, 0.0))).length() / (step * 2000.0)
-	var full := maxf(PLANET_RADIUS * spread, 0.01)
-	var grown := pow(full, _log_step(GROWS_FROM, GROWN_AT, altitude))
-	var globe := _log_step(GLOBE_FROM, GLOBE_AT, altitude) if _globe_ready else 0.0
+	_carry_globe(place)
+	var veil := VEIL_MOST * _log_step(VEIL_FROM, VEIL_THICK.x, altitude) * (1.0 - _log_step(VEIL_THICK.y, VEIL_GONE, altitude))
+	var map_share := 1.0 - _log_step(MAP_GONE.x, MAP_GONE.y, altitude)
+	var globe := _log_step(GLOBE_IN.x, GLOBE_IN.y, altitude) if _globe_ready else 0.0
 	var rs := RenderingServer
-	rs.global_shader_parameter_set(&"world_globe", Vector4(grown, full / grown, globe, 0.0))
-	rs.global_shader_parameter_set(&"world_globe_turn", Basis(right, up, right.cross(up)))
+	rs.global_shader_parameter_set(&"world_globe", Vector4(map_share, 1.0, globe, veil))
+	rs.global_shader_parameter_set(&"world_globe_turn", Basis(globe_right, globe_up, globe_right.cross(globe_up)))
+
+
+## Whether globe_up and globe_right are known (they are from the first frame drawn on).
+func globe_carried() -> bool:
+	return _globe_place.x != INF
+
+
+## Near the ground the globe is the map under the camera. In space it would spin: a craft going
+## round a planet the Earth's size passes over a small world a hundred times on the way, and the sun
+## would rise and set as often. So above CARRIED_FROM the place on the globe is carried along with
+## the camera, as far round the planet as it has gone; coming down it is brought back to the map's
+## own under the veil (by TRUE_BELOW), before the ground shows again.
+func _carry_globe(place: PackedFloat64Array) -> void:
+	var km := Vector2(place[0], place[2]) / 1000.0
+	var true_up := _map.direction_at(km)
+	var true_right := _map.right_at(km)
+	var truth := Basis(true_right, true_up, true_right.cross(true_up)).orthonormalized()
+	var moved := (km - _globe_place) * 1000.0
+	var last := _globe_place
+	_globe_place = km
+	if last.x == INF or altitude <= TRUE_BELOW:
+		_globe_offset = Quaternion.IDENTITY
+	elif altitude < CARRIED_FROM:
+		# Between: part of the way from the map's place to where the flight has carried it, all of
+		# it by TRUE_BELOW, so coming down the sky turns back evenly while the veil hides the ground.
+		pass
+	elif moved.length() > JUMP and _map.direction_at(last).dot(true_up) < 0.9999:
+		_globe_offset = Quaternion.IDENTITY   # put somewhere else altogether
+	else:
+		# Round the planet by the way it went (x along the map, z down it), as far as it went. Over
+		# the map's edge into a copy turned round, the map's ways reverse: so does `right`.
+		var right := globe_right
+		var up := globe_up
+		if moved.length() > JUMP:
+			right = -right if _map.right_at(last).dot(true_right) < 0.0 else right
+		else:
+			var toward := right * moved.x + right.cross(up) * moved.y
+			var angle := moved.length() / PLANET_RADIUS
+			var axis := up.cross(toward).normalized()
+			if angle > 0.0 and axis.is_normalized():
+				up = up.rotated(axis, angle).normalized()
+				right = right.rotated(axis, angle)
+		right = (right - up * right.dot(up)).normalized()
+		_globe_offset = Quaternion((Basis(right, up, right.cross(up)) * truth.inverse()).orthonormalized())
+	var share := _log_step(TRUE_BELOW, CARRIED_FROM, altitude)
+	var seen := Basis(Quaternion.IDENTITY.slerp(_globe_offset, share)) * truth
+	globe_right = seen.x.normalized()
+	globe_up = seen.y.normalized()
 
 
 ## 0 up to `from`, 1 from `to`, smoothly by doublings in between.
