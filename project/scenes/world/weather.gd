@@ -39,6 +39,7 @@ const KEYS: Array[String] = ["cloud", "rain", "fog", "wind", "heading"]
 const CALM := {"cloud": 0.3, "rain": 0.0, "fog": 0.0, "wind": 0.0}
 const STRIKES_KEPT := 300.0    # seconds of the clock a strike's mark lasts
 const BOLT_HEIGHT := 1200.0    # m above the ground a bolt comes from
+const STRIKING_DISTANCE := 90.0   # m: the bolt's last leap goes to the tallest thing this near
 
 ## What it is like at a place.
 class Conditions:
@@ -87,6 +88,8 @@ var here := Conditions.new()
 var look := Conditions.new()
 ## Answers questions about any place and moment; any thread may use it.
 var core := UnpWeather.new()
+## The ground, for what stands on it where lightning strikes (trees). Set by World.
+var surface: UnpWorldSurface
 ## Shown instead of the real weather while photo mode wants it: null or Conditions.
 var look_override: Conditions = null
 ## Recent lightning strikes, oldest first (see strike()).
@@ -359,24 +362,27 @@ func _physics_process(delta: float) -> void:
 		if _stormy > 20.0:
 			storm_passed.emit()
 		_stormy = 0.0
-	if makes_lightning and here.tower > 0.45 and here.rain > 0.3:
-		_strike_in -= delta * here.rain * here.tower
+	# Lightning comes from tall storm clouds, rain or not (dry lightning): the taller, the more.
+	var lightning := smoothstep(0.4, 0.9, here.tower) * smoothstep(0.15, 0.6, here.storm) * lerpf(0.6, 1.0, here.cloud)
+	if makes_lightning and lightning > 0.05:
+		_strike_in -= delta * lightning
 		if _strike_in <= 0.0:
 			_strike_in = _rng.randf_range(2.5, 8.0)
 			strike()
 
 
 ## A lightning strike near the player. The bolt comes down towards a random place; halfway down
-## it looks for the highest thing within 45 degrees of straight below (a hill) and goes
-## there.
+## it looks for the highest ground within 45 degrees of straight below (a hill) and makes for it.
+## Its last leap, as real lightning's, goes to the tallest thing within STRIKING_DISTANCE: a tree
+## top, a vehicle, a person or just a rise of the ground.
 ##
 ## The strike, as kept in `strikes` and sent to other players: x, y (altitude), z of where it hits,
-## in world metres; the clock; the seed its shape is drawn from.
+## in world metres; the clock; the seed its shape and size are drawn from (Lightning).
 func strike() -> void:
 	var feet := player.feet_position()
 	var angle := _rng.randf() * TAU
 	var aim := physics_world.move_over_ground(feet, Vector3(cos(angle), 0, sin(angle)) * _rng.randf_range(60.0, 900.0))
-	var world := physics_world.to_world(_highest_below(aim, BOLT_HEIGHT * 0.5))
+	var world := physics_world.to_world(_tallest_near(_highest_below(aim, BOLT_HEIGHT * 0.5)))
 	var record := {"x": world[0], "y": world[1], "z": world[2], "clock": clock, "seed": _rng.randi()}
 	add_strike(record)
 	struck_here.emit(record)
@@ -395,6 +401,40 @@ func add_strike(record: Dictionary) -> void:
 func _forget_old_strikes() -> void:
 	while not strikes.is_empty() and (clock - float(strikes[0].clock) > STRIKES_KEPT or float(strikes[0].clock) > clock + 1.0):
 		strikes.pop_front()
+
+
+## The top of the tallest thing within STRIKING_DISTANCE of a place on the ground: trees, and
+## whatever the physics world has there (vehicles, people, the ground itself). A little nearer
+## counts as a little taller, so of things alike the nearest is hit.
+func _tallest_near(at: Vector3) -> Vector3:
+	var place := physics_world.to_world(at)
+	var best := at
+	var best_score := place[1]
+	if surface:
+		var trees := surface.get_trees(place[0], place[2], STRIKING_DISTANCE)
+		for i in range(0, trees.size(), 5):
+			var top := trees[i + 1] + trees[i + 4]
+			var score := top - 0.02 * Vector2(trees[i] - place[0], trees[i + 2] - place[2]).length()
+			if score > best_score:
+				best_score = score
+				best = physics_world.from_world(trees[i], top, trees[i + 2])
+	const STEP := 15.0
+	var up := physics_world.get_upright(at).y
+	for j in range(-6, 7):
+		for i in range(-6, 7):
+			var offset := Vector2(i, j) * STEP
+			if offset.length() > STRIKING_DISTANCE:
+				continue
+			var ground := physics_world.from_world(place[0] + offset.x, place[1] + 120.0, place[2] + offset.y)
+			var hit := physics_world.raycast(ground, ground - up * 240.0)
+			if not hit.get("hit", false):
+				continue
+			var top := physics_world.to_world(hit.position)
+			var score: float = top[1] - 0.02 * offset.length()
+			if score > best_score + 0.3:
+				best_score = score
+				best = hit.position
+	return best
 
 
 ## The highest place within a cone below a point `drop` metres above `aim`: ground and sea

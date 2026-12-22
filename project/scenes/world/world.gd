@@ -94,6 +94,7 @@ func _ready() -> void:
 		return
 	process_mode = Node.PROCESS_MODE_INHERIT
 	weather.setup(world_map, bool(WorldConfig.preset_flag(config, "storms")))
+	weather.surface = surface
 	game_settings.player = player
 	map_screen.player = player
 	map_screen.shared = shared

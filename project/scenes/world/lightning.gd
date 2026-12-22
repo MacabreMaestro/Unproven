@@ -5,15 +5,18 @@ extends Node3D
 ## minutes. Everything about a strike's look follows from its record (Weather.strike()), so every
 ## player sees the same bolt; the sparks and smoke are only decoration.
 ##
-## Bolts come in three kinds, picked by the seed: a single stroke, one with a few branches, and a
-## tree of them. They grow down from the cloud in a fraction of a second, then flash a few times.
+## Each strike has a size (strike_size(), from its seed): small ones come down nearly straight,
+## big ones as a tree of branches, broken up down to a metre or so. The size also decides how wide
+## and deep the burnt crater is and how many sparks fly. Bolts grow down from the cloud in a
+## fraction of a second, then flash a few times.
 
 const SEEN_UP_TO := 6000.0          # m: further strikes only light up the sky
 const EFFECTS_UP_TO := 600.0        # m: sparks, smoke and the flash on the ground
 const GROW_SECONDS := 0.12
-const MARK_SIZE := 5.0              # m across
+const MARK_SIZE := 10.0             # m across, for a strike of middling size
 const MARK_SECONDS := 300.0         # as Weather.STRIKES_KEPT
-const SPARKS := 70
+const MARK_KINDS := 4               # different burnt patterns
+const SPARKS := 140                 # for the biggest strike
 
 @export var weather: Weather
 @export var physics_world: UnpPhysicsWorld
@@ -21,16 +24,32 @@ const SPARKS := 70
 
 # Burnt marks being shown: {record, decal}
 var _marks: Array[Dictionary] = []
-var _mark_texture: ImageTexture
+var _mark_textures: Array[ImageTexture] = []    # made when first needed
+var _mark_normals: Array[ImageTexture] = []
 var _bolt_shader := preload("res://assets/shaders/bolt.gdshader")
+var _bolts: Array[Dictionary] = []   # being worked out: {record, job, arrays}
+var _mark_job := -1                  # WorkerThreadPool task making the burnt patterns
+var _mark_images: Array = []         # what it made: [albedo, normal map] for each
 
 
 func _ready() -> void:
 	weather.struck.connect(_on_struck)
-	_mark_texture = _make_mark_texture(128)
+	_mark_job = WorkerThreadPool.add_task(func() -> void:
+		for kind in MARK_KINDS:
+			_mark_images.append(_make_mark(128, kind)), false, "Draw burnt patterns")
+
+
+func _exit_tree() -> void:
+	for bolt in _bolts:
+		WorkerThreadPool.wait_for_task_completion(bolt.job)
+	_bolts.clear()
+	if _mark_job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_mark_job)
+		_mark_job = -1
 
 
 func _process(_delta: float) -> void:
+	_show_bolts()
 	var camera := get_viewport().get_camera_3d()
 	# Marks: placed where their strike was (the scene moves now and then), faded with age, and
 	# gone when they are old or out of sight.
@@ -49,7 +68,9 @@ func _process(_delta: float) -> void:
 			shown.append(mark)
 			continue
 		decal.visible = not far
-		decal.global_transform = Transform3D(physics_world.get_upright(at), at)
+		var upright := physics_world.get_upright(at)
+		var ground := physics_world.from_world(record.x, maxf(physics_world.get_ground_height(at), 0.0) + 0.5, record.z)
+		decal.global_transform = Transform3D(upright * Basis(Vector3.UP, float(mark.turn)), ground)
 		decal.modulate.a = 1.0 - smoothstep(MARK_SECONDS * 0.4, MARK_SECONDS, age)
 		shown.append(mark)
 	_marks = shown
@@ -65,64 +86,128 @@ func _on_struck(record: Dictionary) -> void:
 	var at := physics_world.from_world(record.x, record.y, record.z)
 	var away := at.distance_to(camera.global_position) if camera else 0.0
 	if away < SEEN_UP_TO:
-		_draw_bolt(record, at)
+		_draw_bolt(record, at, away)
 	if away < EFFECTS_UP_TO:
-		_burst(at)
+		_burst(at, strike_size(int(record.seed)))
 	_add_mark(record)
 
 
 # ------------------------------------------------------------------ the bolt
 
+## How big a strike is, 0..1, from its seed: most are modest, a few are huge. It decides how much the
+## bolt branches, how bright and wide it is, the mark it leaves and the sparks.
+static func strike_size(seed_: int) -> float:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_ ^ 0x2B1D_7E55
+	return pow(rng.randf(), 1.6)
+
+
 ## The bolt's lines from the cloud down to `at`, in the scene's directions around `at`:
 ## an array of [from, to, how far down from, how far down to, width, brightness].
-static func bolt_lines(seed_: int, up: Vector3, height: float) -> Array:
+## The stepped leader comes down in crooked steps of tens of metres, each of which is broken up
+## again and again down to pieces `finest` metres long, so it is jagged at every size. Branches split
+## off it and branch again, as many as the strike is big; some bolts are nearly straight.
+static func bolt_lines(seed_: int, up: Vector3, height: float, finest := 1.0) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_
-	var kind := rng.randi() % 3   # 0 single, 1 a few branches, 2 a tree
+	var size := strike_size(seed_)
+	var crooked := rng.randf_range(0.25, 0.75)
 	var lines: Array = []
-	var flat := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized() * height * rng.randf_range(0.1, 0.35)
-	var top := up * height + flat
-	# The stepped leader: crooked steps down. The first half heads anywhere below; from halfway
-	# it makes for the place it hits (the origin).
+	var side := up.cross(Vector3.RIGHT if absf(up.x) < 0.9 else Vector3.FORWARD).normalized()
+	var ahead := side.cross(up)
+	var lean := (side * rng.randf_range(-1, 1) + ahead * rng.randf_range(-1, 1)).normalized()
+	var top := up * height + lean * height * rng.randf_range(0.1, 0.35)
+	# The leader: the first half heads anywhere below; from halfway it makes for the place it hits.
 	var points := PackedVector3Array([top])
 	var p := top
-	var steps := 28
+	var steps := 30
 	for i in range(1, steps + 1):
 		var t := float(i) / steps
-		var straight := p.lerp(Vector3.ZERO, 1.0 / (steps - i + 1)) if t > 0.5 else p + (Vector3.ZERO - top) / steps + flat * 0.02
-		var jag := height / steps * (0.9 if t < 0.95 else 0.2)
-		p = straight + Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)) * jag
+		var straight := p.lerp(Vector3.ZERO, 1.0 / (steps - i + 1)) if t > 0.5 else p - top / steps + lean * height * 0.006
+		var jag := height / steps * crooked * (1.0 if t < 0.95 else 0.25)
+		p = straight + (side * rng.randf_range(-1, 1) + ahead * rng.randf_range(-1, 1) + up * rng.randf_range(-0.3, 0.3)) * jag
 		if i == steps:
 			p = Vector3.ZERO
 		points.append(p)
-	for i in points.size() - 1:
-		lines.append([points[i], points[i + 1], float(i) / steps, float(i + 1) / steps, 1.6, 1.0])
-	# Branches: they split off and fade out before they reach anything.
-	var chance: float = [0.0, 0.16, 0.42][kind]
+	var width := lerpf(1.2, 2.6, size)
+	var bright := lerpf(0.75, 1.25, size)
+	_jagged(rng, lines, points, 0.0, 1.0 / steps, width, bright, bright, crooked, finest, side, ahead, up)
+	# Branches, and branches of branches.
+	var chance := lerpf(0.04, 0.5, size) * rng.randf_range(0.5, 1.0)
+	var depth := 1 + int(size * 2.5)
 	for i in range(1, points.size() - 3):
 		if rng.randf() < chance:
-			_branch(rng, lines, points[i], (points[i + 1] - points[i]).normalized(), float(i) / steps, height / steps,
-				rng.randi_range(4, 12), 0.75, 2 if kind == 2 else 1)
+			_branch(rng, lines, points[i], points[i + 1] - points[i], float(i) / steps, height / steps * 0.7,
+				rng.randi_range(3, 4 + int(size * 10)), bright * 0.9, width * 0.55, depth, crooked, finest, side, ahead, up)
 	return lines
 
 
 static func _branch(rng: RandomNumberGenerator, lines: Array, from: Vector3, heading: Vector3, down: float, step: float,
-		count: int, bright: float, depth: int) -> void:
-	var out := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized()
-	var way := (heading + out * rng.randf_range(0.5, 1.2)).normalized()
+		count: int, bright: float, width: float, depth: int, crooked: float, finest: float, side: Vector3, ahead: Vector3, up: Vector3) -> void:
+	var out := (side * rng.randf_range(-1, 1) + ahead * rng.randf_range(-1, 1)).normalized()
+	var way := (heading.normalized() + out * rng.randf_range(0.5, 1.3)).normalized()
+	var points := PackedVector3Array([from])
 	var p := from
 	for k in count:
-		var q := p + (way + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.2, 0.1), rng.randf_range(-0.5, 0.5))) * step * 0.8
-		var fade := bright * (1.0 - float(k) / count)
-		lines.append([p, q, down + k * 0.015, down + (k + 1) * 0.015, 0.8, fade])
-		if depth > 1 and rng.randf() < 0.18:
-			_branch(rng, lines, q, way, down + (k + 1) * 0.015, step * 0.7, rng.randi_range(3, 6), fade * 0.7, depth - 1)
-		p = q
+		p += (way + side * rng.randf_range(-0.5, 0.5) * crooked + ahead * rng.randf_range(-0.5, 0.5) * crooked + up * rng.randf_range(-0.35, 0.05)) * step
+		points.append(p)
+	# Fainter and thinner toward its end, where it dies out in the air.
+	_jagged(rng, lines, points, down, 0.02, width, bright, bright * 0.3, crooked, finest, side, ahead, up)
+	if depth > 1:
+		for k in range(1, points.size() - 1):
+			if rng.randf() < 0.22:
+				_branch(rng, lines, points[k], way, down + k * 0.02, step * 0.6, rng.randi_range(2, 5),
+					bright * lerpf(1.0, 0.2, float(k) / count) * 0.7, width * 0.6, depth - 1, crooked, finest, side, ahead, up)
 
 
-func _draw_bolt(record: Dictionary, at: Vector3) -> void:
+## Lines through `points`, each piece broken up into finer crooked ones down to `finest` metres.
+## `down`: how far down the first point is (0..1 of the bolt), `per_point` more for each.
+static func _jagged(rng: RandomNumberGenerator, lines: Array, points: PackedVector3Array, down: float, per_point: float, width: float,
+		bright_from: float, bright_to: float, crooked: float, finest: float, side: Vector3, ahead: Vector3, up: Vector3) -> void:
+	var count := points.size() - 1
+	for i in count:
+		var fine := PackedVector3Array([points[i], points[i + 1]])
+		while (fine[1] - fine[0]).length() > finest and fine.size() < 4096:
+			var finer := PackedVector3Array([fine[0]])
+			for k in fine.size() - 1:
+				var a := fine[k]
+				var b := fine[k + 1]
+				var shift := (b - a).length() * 0.22 * crooked
+				finer.append((a + b) * 0.5 + (side * rng.randf_range(-1, 1) + ahead * rng.randf_range(-1, 1) + up * rng.randf_range(-0.4, 0.4)) * shift)
+				finer.append(b)
+			fine = finer
+		var pieces := fine.size() - 1
+		for k in pieces:
+			var t := (i + float(k) / pieces) / count
+			var t2 := (i + float(k + 1) / pieces) / count
+			lines.append([fine[k], fine[k + 1], down + per_point * (i + float(k) / pieces), down + per_point * (i + float(k + 1) / pieces),
+				width * lerpf(1.0, 0.6, t), lerpf(bright_from, bright_to, t2)])
+
+
+## Works the bolt's mesh out on another thread (it has thousands of pieces); _process shows it.
+func _draw_bolt(record: Dictionary, at: Vector3, away: float) -> void:
 	var up := physics_world.get_upright(at).y
-	var lines := bolt_lines(int(record.seed), up, Weather.BOLT_HEIGHT)
+	var bolt := {"record": record, "arrays": []}
+	# Finer than a pixel or two isn't seen.
+	bolt.job = WorkerThreadPool.add_task(func() -> void:
+		bolt.arrays = _bolt_arrays(bolt_lines(int(record.seed), up, Weather.BOLT_HEIGHT, clampf(away / 500.0, 1.0, 12.0))), false, "Draw a bolt")
+	_bolts.append(bolt)
+
+
+## Shows the bolts that have been worked out.
+func _show_bolts() -> void:
+	var waiting: Array[Dictionary] = []
+	for bolt in _bolts:
+		if WorkerThreadPool.is_task_completed(bolt.job):
+			WorkerThreadPool.wait_for_task_completion(bolt.job)
+			var record: Dictionary = bolt.record
+			_show_bolt(bolt.arrays, record, physics_world.from_world(record.x, record.y, record.z))
+		else:
+			waiting.append(bolt)
+	_bolts = waiting
+
+
+static func _bolt_arrays(lines: Array) -> Array:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -145,6 +230,10 @@ func _draw_bolt(record: Dictionary, at: Vector3) -> void:
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 	arrays[Mesh.ARRAY_INDEX] = indices
+	return arrays
+
+
+func _show_bolt(arrays: Array, record: Dictionary, at: Vector3) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var material := ShaderMaterial.new()
@@ -172,7 +261,7 @@ func _draw_bolt(record: Dictionary, at: Vector3) -> void:
 
 # ------------------------------------------------------------------ where it hits
 
-func _burst(at: Vector3) -> void:
+func _burst(at: Vector3, size: float) -> void:
 	var upright := physics_world.get_upright(at)
 	var light := OmniLight3D.new()
 	light.light_color = Color(0.92, 0.95, 1.0)
@@ -190,18 +279,21 @@ func _burst(at: Vector3) -> void:
 	var holder := Node3D.new()
 	add_child(holder)
 	holder.global_transform = Transform3D(upright, at)
-	holder.add_child(_sparks())
-	holder.add_child(_smoke())
+	holder.add_child(_sparks(size))
+	holder.add_child(_smoke(size))
 	get_tree().create_timer(6.0, false).timeout.connect(holder.queue_free)
 
 
-## Small white sparks that jump out and wander about for a couple of seconds.
-static func _sparks() -> GPUParticles3D:
+## Small white sparks that jump out and wander about for a couple of seconds: more of them, and
+## further, the bigger the strike.
+static func _sparks(size: float) -> GPUParticles3D:
 	var process := ParticleProcessMaterial.new()
 	process.direction = Vector3.UP
-	process.spread = 75.0
-	process.initial_velocity_min = 4.0
-	process.initial_velocity_max = 11.0
+	process.spread = 80.0
+	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	process.emission_sphere_radius = lerpf(0.5, 2.5, size)
+	process.initial_velocity_min = lerpf(5.0, 9.0, size)
+	process.initial_velocity_max = lerpf(14.0, 26.0, size)
 	process.gravity = Vector3(0, -4.0, 0)
 	process.damping_min = 2.0
 	process.damping_max = 4.0
@@ -211,7 +303,7 @@ static func _sparks() -> GPUParticles3D:
 	process.turbulence_influence_min = 0.15
 	process.turbulence_influence_max = 0.35
 	process.scale_min = 0.6
-	process.scale_max = 1.4
+	process.scale_max = 2.0
 	var fade := Gradient.new()
 	fade.set_color(0, Color(1, 1, 1, 1))
 	fade.set_color(1, Color(1, 1, 1, 0))
@@ -219,7 +311,7 @@ static func _sparks() -> GPUParticles3D:
 	ramp.gradient = fade
 	process.color_ramp = ramp
 	var spark := QuadMesh.new()
-	spark.size = Vector2.ONE * 0.06
+	spark.size = Vector2.ONE * 0.12
 	var look := StandardMaterial3D.new()
 	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	look.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
@@ -228,24 +320,24 @@ static func _sparks() -> GPUParticles3D:
 	look.albedo_color = Color(4.0, 4.0, 3.8)
 	spark.material = look
 	var particles := GPUParticles3D.new()
-	particles.amount = SPARKS
-	particles.lifetime = 2.6
-	particles.randomness = 0.5
+	particles.amount = maxi(24, roundi(SPARKS * lerpf(0.35, 1.0, size)))
+	particles.lifetime = 3.2
+	particles.randomness = 0.6
 	particles.one_shot = true
 	particles.explosiveness = 0.95
 	particles.process_material = process
 	particles.draw_pass_1 = spark
 	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	particles.visibility_aabb = AABB(Vector3(-20, -5, -20), Vector3(40, 25, 40))
+	particles.visibility_aabb = AABB(Vector3(-40, -8, -40), Vector3(80, 45, 80))
 	particles.position = Vector3.UP * 0.3
 	return particles
 
 
 ## A light patch of smoke that rises, spreads and thins out.
-static func _smoke() -> GPUParticles3D:
+static func _smoke(size: float) -> GPUParticles3D:
 	var process := ParticleProcessMaterial.new()
 	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	process.emission_sphere_radius = 1.2
+	process.emission_sphere_radius = lerpf(1.0, 3.0, size)
 	process.direction = Vector3.UP
 	process.spread = 40.0
 	process.initial_velocity_min = 0.6
@@ -275,7 +367,7 @@ static func _smoke() -> GPUParticles3D:
 		(look as BaseMaterial3D).billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	puff.material = look
 	var particles := GPUParticles3D.new()
-	particles.amount = 18
+	particles.amount = roundi(lerpf(12.0, 36.0, size))
 	particles.lifetime = 4.5
 	particles.one_shot = true
 	particles.explosiveness = 0.9
@@ -291,40 +383,91 @@ func _add_mark(record: Dictionary) -> void:
 	if physics_world.get_ground_height(at) < -0.2:
 		_marks.append({"record": record, "decal": null})   # on the sea: the flash and sparks only
 		return
+	if _mark_job >= 0:   # only waits for the patterns if a strike comes very early
+		WorkerThreadPool.wait_for_task_completion(_mark_job)
+		_mark_job = -1
+	if _mark_textures.is_empty():
+		for pair: Array in _mark_images:
+			_mark_textures.append(ImageTexture.create_from_image(pair[0]))
+			_mark_normals.append(ImageTexture.create_from_image(pair[1]))
+		_mark_images.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(record.seed) + 2
+	var across := MARK_SIZE * lerpf(0.5, 1.6, strike_size(int(record.seed))) * rng.randf_range(0.85, 1.15)
+	var kind := rng.randi() % MARK_KINDS
 	var decal := Decal.new()
-	decal.size = Vector3(MARK_SIZE, 4.0, MARK_SIZE)
-	decal.texture_albedo = _mark_texture
+	decal.size = Vector3(across, 6.0, across * rng.randf_range(0.8, 1.2))
+	decal.texture_albedo = _mark_textures[kind]
+	decal.texture_normal = _mark_normals[kind]
 	decal.albedo_mix = 1.0
+	decal.normal_fade = 0.4
 	decal.upper_fade = 0.3
 	decal.lower_fade = 0.3
 	decal.cull_mask = 1
 	decal.visible = false
 	add_child(decal)
-	_marks.append({"record": record, "decal": decal})
+	_marks.append({"record": record, "decal": decal, "turn": rng.randf() * TAU})
 
 
-## A burnt patch: black in the middle, grey streaks thrown outwards, soft and ragged at the edge.
-static func _make_mark_texture(size: int) -> ImageTexture:
+## A burnt crater: a dark glassy pit with a raised rim, ash around it, and branching streaks burnt
+## outwards along the ground the way the current spread (Lichtenberg figures). Ragged at the edge,
+## soft where it ends. [albedo, normal map] as images: runs on another thread.
+static func _make_mark(size: int, kind: int) -> Array:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 0x5C0_4C11
-	var rays := PackedFloat32Array()
-	for i in 48:
-		rays.append(rng.randf())
+	rng.seed = 0x5C0_4C11 + kind * 7919
 	var noise := FastNoiseLite.new()
-	noise.seed = 77
+	noise.seed = 77 + kind
 	noise.frequency = 6.0 / size
+	# The streaks: random walks outwards from the middle that fork, drawn into a field of darkness.
+	var streaks := PackedFloat32Array()
+	streaks.resize(size * size)
+	var walkers: Array = []
+	for i in rng.randi_range(5, 9):
+		walkers.append([Vector2.ONE * size * 0.5, rng.randf() * TAU, 1.0])
+	while not walkers.is_empty():
+		var walker: Array = walkers.pop_back()
+		var p: Vector2 = walker[0]
+		var heading: float = walker[1]
+		var strength: float = walker[2]
+		while strength > 0.05:
+			heading += rng.randf_range(-0.5, 0.5)
+			p += Vector2.from_angle(heading) * 1.5
+			var r := p.distance_to(Vector2.ONE * size * 0.5) / (size * 0.5)
+			if r > 0.95:
+				break
+			strength -= 0.006 + 0.01 * r
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var x := int(p.x) + dx
+					var y := int(p.y) + dy
+					if x >= 0 and y >= 0 and x < size and y < size:
+						streaks[y * size + x] = maxf(streaks[y * size + x], strength * (1.0 if dx == 0 and dy == 0 else 0.45))
+			if rng.randf() < 0.035 and walkers.size() < 40:
+				walkers.append([p, heading + rng.randf_range(-1.1, 1.1), strength * 0.75])
+	var heights := PackedFloat32Array()
+	heights.resize(size * size)
 	var image := Image.create_empty(size, size, true, Image.FORMAT_RGBA8)
 	for y in size:
 		for x in size:
 			var d := Vector2(x + 0.5, y + 0.5) / size * 2.0 - Vector2.ONE
-			var r := d.length()
-			var angle := fposmod(atan2(d.y, d.x) / TAU, 1.0) * rays.size()
-			var ray := lerpf(rays[int(angle) % rays.size()], rays[(int(angle) + 1) % rays.size()], fposmod(angle, 1.0))
-			var ragged := noise.get_noise_2d(x, y) * 0.18
-			var burnt := 1.0 - smoothstep(0.15, 0.55 + ragged, r)
-			var streak := (1.0 - smoothstep(0.3, 0.75 + 0.3 * ray + ragged, r)) * smoothstep(0.35, 0.8, ray)
-			var alpha := clampf(maxf(burnt, streak * 0.7) * (1.0 - smoothstep(0.85, 1.0, r)), 0.0, 1.0)
-			var shade := lerpf(0.33, 0.04, burnt)   # grey ash outside, black in the middle
-			image.set_pixel(x, y, Color(shade, shade, shade * 0.97, alpha * 0.92))
+			var ragged := noise.get_noise_2d(x, y) * 0.16
+			var r := d.length() * (1.0 - ragged)
+			var pit := 1.0 - smoothstep(0.0, 0.22, r)                       # glassy, nearly black
+			var burnt := 1.0 - smoothstep(0.12, 0.42, r)
+			var rim := exp(-pow((r - 0.26) / 0.07, 2.0))
+			var ash := (1.0 - smoothstep(0.3, 0.62, r)) * (0.6 + 0.4 * noise.get_noise_2d(x * 3.0, y * 3.0))
+			var streak := streaks[y * size + x] * (1.0 - smoothstep(0.7, 0.95, r))
+			heights[y * size + x] = -0.9 * pit * pit + 0.35 * rim
+			var alpha := clampf(maxf(maxf(burnt, ash * 0.75), streak) * (1.0 - smoothstep(0.85, 1.0, r)), 0.0, 1.0)
+			var shade := lerpf(lerpf(0.3, 0.12, streak), 0.02, maxf(burnt, pit))   # grey ash, dark streaks, black in the middle
+			image.set_pixel(x, y, Color(shade * 1.04, shade, shade * 0.95, alpha * 0.95))
 	image.generate_mipmaps()
-	return ImageTexture.create_from_image(image)
+	var normals := Image.create_empty(size, size, true, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var hx := heights[y * size + mini(x + 1, size - 1)] - heights[y * size + maxi(x - 1, 0)]
+			var hy := heights[mini(y + 1, size - 1) * size + x] - heights[maxi(y - 1, 0) * size + x]
+			var n := Vector3(-hx * 4.0, -hy * 4.0, 1.0).normalized()
+			normals.set_pixel(x, y, Color(n.x * 0.5 + 0.5, n.y * 0.5 + 0.5, n.z * 0.5 + 0.5, 1.0))
+	normals.generate_mipmaps()
+	return [image, normals]
