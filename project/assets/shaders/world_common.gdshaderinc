@@ -10,7 +10,11 @@ global uniform vec4 world_place;         // the same on the flat plane: x, heigh
 global uniform vec4 world_haze;          // air per metre at the sea, height it thins out over, clearness, under water 0 or 1
 global uniform vec3 world_horizon_color; // linear
 global uniform vec3 world_zenith_color;
+// The same by day, which is what the air looks like from space wherever the sun is up.
+global uniform vec3 world_day_horizon;
+global uniform vec3 world_day_zenith;
 global uniform vec3 world_sun_direction; // toward the sun or moon
+global uniform vec3 world_sun;           // toward the sun itself
 global uniform vec3 world_sun_glow;
 global uniform vec3 world_water_color;
 // The world's clock in seconds (stands still with the world, starts over after an hour), how
@@ -77,6 +81,59 @@ float space_shrink() {
 	return min(1.0, 300000.0 / max(world_view.w, 1.0));
 }
 
+// From high up the map is drawn larger and larger, and then turns into the globe: the map once round
+// the whole planet, as the map editor shows it, instead of the map over and over at its own size
+// (WorldView._show_planet). It only looks so. Everything still goes over the endless flat map,
+// bent round a planet the Earth's size, and the place right under the camera is always where it is.
+// x: how many times larger the map is drawn; y: how much further round the globe a place is than
+// round the planet, at that size; z: 0 = the map, 1 = the globe.
+global uniform vec4 world_globe;
+global uniform mat3 world_globe_turn;   // from the camera's place (x along the map, y up, z down it) to the globe
+
+// Peirce's projection, as worldgen/net.cpp: the lemniscate sine and its slope.
+float lemniscate_sine(float x, out float slope) {
+	const float SIDE = 2.62205755;
+	float value = 0.0;
+	slope = 0.0;
+	float weight[6] = float[](0.955005987, -0.0430494956, 0.00186048723, -8.03989552e-5, 3.47435388e-6, -1.50140445e-7);
+	for (int n = 0; n < 6; n++) {
+		float k = float(2 * n + 1) * 3.14159265 / SIDE;
+		value += weight[n] * sin(k * x);
+		slope += weight[n] * k * cos(k * x);
+	}
+	return value;
+}
+
+// A place on the map's square (-0.5..0.5 across, and on beyond it) -> direction on the globe, +y north.
+vec3 net_direction(vec2 uv) {
+	const float SIDE = 2.62205755;
+	float d1, d2;
+	float s1 = lemniscate_sine(uv.x * SIDE, d1);
+	float s2 = lemniscate_sine(uv.y * SIDE, d2);
+	float a = s1 * d2;
+	float b = s2 * d1;
+	float d = 1.0 - s1 * s1 * s2 * s2;
+	float n = max(d * d + a * a + b * b, 1e-12);
+	return vec3(2.0 * a * d, d * d - a * a - b * b, 2.0 * b * d) / n;
+}
+
+// Where on the globe a place is seen that lies `angle` radians round the planet from the one under
+// the camera, toward `bearing` (x, z along the map). `net_uv`: where the map, drawn world_globe.x
+// times larger, has it (as net_at).
+vec3 globe_direction(vec2 bearing, float angle, vec2 net_uv) {
+	vec3 on_map = net_direction(net_uv - 0.5);
+	float a = angle * world_globe.y;
+	vec3 round_ = world_globe_turn * vec3(bearing.x * sin(a), cos(a), bearing.y * sin(a));
+	return normalize(mix(on_map, round_, world_globe.z));
+}
+
+// A picture of the globe (longitude across, north on top, as UnpWorldMap.to_image) at a direction;
+// `spread`: radians a pixel covers there.
+vec4 globe_picture_at(sampler2D picture, vec3 direction, float spread) {
+	vec2 uv = vec2(atan(-direction.z, direction.x) / 6.2831853 + 0.5, 0.5 - asin(clamp(direction.y, -1.0, 1.0)) / 3.14159265);
+	return textureLod(picture, uv, log2(max(spread * float(textureSize(picture, 0).x) / 6.2831853, 1.0)));
+}
+
 // From high up mountains sink to nubs and then to a flat map of colours.
 float seen_height(float height) {
 	return height * (1.0 - 0.94 * smoothstep(50000.0, 130000.0, world_view.w));
@@ -85,10 +142,20 @@ float seen_height(float height) {
 // How much brighter or darker it is where `up` is up than where the camera is. Only matters
 // for places hundreds of kilometres away: from space one side of the planet is dark, and the
 // colours are those of the day (LightingRig), whatever time it is below the camera.
+float light_there(vec3 up) {
+	return smoothstep(-0.12, 0.25, dot(up, world_sun));   // daylight there, from the sun itself
+}
+float light_here_to_there(vec3 up) {
+	float here = light_there(up_at(world_view.xyz));
+	return min((light_there(up) + 0.01) / (here + 0.01), 2.0);
+}
 float light_at(vec3 up) {
-	float there = smoothstep(-0.12, 0.25, dot(up, world_sun_direction));
-	float here = smoothstep(-0.12, 0.25, dot(up_at(world_view.xyz), world_sun_direction));
-	return mix(min((there + 0.01) / (here + 0.01), 2.0), there + 0.004, in_space());
+	return mix(light_here_to_there(up), light_there(up) + 0.004, in_space());
+}
+
+// The colour of a cloudless sky low down: of this time of day near the camera, of the day from space.
+vec3 day_or_now(vec3 now, vec3 by_day) {
+	return mix(now, by_day, in_space());
 }
 
 // Share of the air's own light on the way between two altitudes, `distance_` metres.
@@ -229,13 +296,18 @@ vec4 world_haze_at(vec3 position) {
 	depth *= 1.0 + EARTH_HAZE * smoothstep(8000.0, 400000.0, world_view.w);
 	float amount = 1.0 - exp(-depth);
 	float toward_sun = max(dot(direction, world_sun_direction), 0.0);
-	vec3 color = mix(world_zenith_color, world_horizon_color, mix(0.45, 1.0, max(amount, 1.0 - world_haze.z)));
+	float low = mix(0.45, 1.0, max(amount, 1.0 - world_haze.z));
+	vec3 color = mix(world_zenith_color, world_horizon_color, low);
 	// The air is lit: warmer and brighter toward the sun, cooler and bluer away from it, so hills
 	// one behind the other stand apart in layers of colour.
-	color *= mix(vec3(0.9, 0.96, 1.1), vec3(1.06, 1.02, 0.95), smoothstep(-0.4, 0.8, dot(direction, world_sun_direction))) * world_haze.z
+	vec3 tint = mix(vec3(0.9, 0.96, 1.1), vec3(1.06, 1.02, 0.95), smoothstep(-0.4, 0.8, dot(direction, world_sun_direction))) * world_haze.z
 			+ (1.0 - world_haze.z);
+	color *= tint;
 	color += world_sun_glow * (0.6 * pow(toward_sun, 3.0) + 0.35 * pow(toward_sun, 6.0) + 0.5 * pow(toward_sun, 40.0)) * amount;
-	return vec4(color * light_at(up_at(position)), amount);
+	// From space: the air as it is by day, wherever the sun is up there.
+	vec3 up = up_at(position);
+	vec3 by_day = mix(world_day_zenith, world_day_horizon, low) * tint * (light_there(up) + 0.004);
+	return vec4(mix(color * light_here_to_there(up), by_day, in_space()), amount);
 }
 
 // Open water from far away, all in. `flat_at`: broad patches of wind on it, so it isn't one even
@@ -244,7 +316,7 @@ vec3 sea_light(vec3 up, vec2 flat_at) {
 	vec2 p = flat_at * (6.2831853 / 4096.0);
 	p += 0.8 * vec2(sin(p.y * 2.0 + p.x), sin(p.x * 3.0 - p.y));
 	float patches = sin(p.x * 3.0 + p.y * 2.0) * sin(p.y * 4.0 - p.x);
-	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.02, 1.0);
+	float daylight = clamp(dot(day_or_now(world_horizon_color, world_day_horizon), vec3(0.5)), 0.02, 1.0);
 	vec3 color = sea_deep() * (1.0 + 0.12 * patches * (1.0 - in_space())) * daylight;
 	return color * light_at(up);
 }

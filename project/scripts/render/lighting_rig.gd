@@ -24,7 +24,8 @@ const SHADOW_DISTANCES: Array[float] = [1.0, 60.0, 160.0, 280.0]   # m, per Sett
 const SKY_SHADER := preload("res://assets/shaders/sky.gdshader")
 const SPACE_FROM := 40000.0        # altitudes between which the camera leaves the air (world_common: in_space)
 const SPACE_TO := 200000.0
-const SPACE_DAY := 0.6             # from space the colours are those of the sun this high
+const SPACE_DAY := 0.6             # the air seen from space is coloured as with the sun this high
+const PLANET_RADIUS := 40.0e6 / TAU
 const SPACE_AMBIENT := 0.12        # share of the sky's light left there: the night side is dark
 const MOON_LIGHT := 0.3            # share of the sun's energy the full moon gives
 
@@ -67,6 +68,9 @@ var zenith_color := Vector3.ONE
 var sun_glow := Vector3.ZERO
 ## How the sky lights the clouds.
 var cloud_color := Vector3.ONE
+## The colours of the sky by day: what the air looks like from space where the sun is up.
+var day_horizon_color := Vector3.ONE
+var day_zenith_color := Vector3.ONE
 
 var _sky_material: ProceduralSkyMaterial   # menu
 var _outdoor_sky: ShaderMaterial           # outdoors
@@ -75,6 +79,7 @@ var _ambient := 0.75
 var _exposure := 1.0
 var _shadow_height := 0.0         # see set_shadow_reach_above()
 var _space := 0.0             # 0..1: how far the camera is out of the air
+var _altitude := 0.0
 var _screen_effects := true
 var _simple := false              # see set_simple()
 var _sky_age := 0.0               # seconds since the sky was last updated, 0 = never
@@ -239,6 +244,7 @@ func _apply_palette(p: UiPalette) -> void:
 ## Cheap enough to call every frame.
 func set_sun(time: float, toward_sun: Vector3, toward_moon := Vector3.ZERO, moon_lit := 1.0, altitude := 0.0) -> void:
 	_space = smoothstep(SPACE_FROM, SPACE_TO, altitude)
+	_altitude = maxf(altitude, 0.0)
 	time_of_day = fposmod(time, 1.0)
 	_base["toward_moon"] = toward_moon if toward_moon != Vector3.ZERO else -toward_sun
 	_base["moon_lit"] = moon_lit
@@ -250,20 +256,29 @@ func _sun_from_rotation() -> Vector3:
 	return Basis.from_euler(sun_rotation_degrees * (PI / 180.0)).z
 
 
+## How high the sun stands above the horizon one sees (sine): the higher up, the lower the horizon,
+## so the sun rises earlier and sets later up there.
+func _sun_height(toward_sun: Vector3) -> float:
+	var below := PLANET_RADIUS / (PLANET_RADIUS + _altitude)
+	return toward_sun.y + sqrt(maxf(1.0 - below * below, 0.0))
+
+
 ## One shadowed light does both: the sun by day, the moon by night (as bright as its phase, and
 ## only while it is up). It is dark for a moment in between, so the change doesn't show.
+## From space the sun always shines: the planet's day side is lit whatever is below the camera.
 func _point_sun(toward_sun: Vector3) -> void:
-	var day := toward_sun.y > -0.07 or _space > 0.5
+	var height := _sun_height(toward_sun)
+	var day := height > -0.07 or _space > 0.5
 	var toward_moon: Vector3 = _base.get("toward_moon", -toward_sun)
 	var toward_light := toward_sun if day else toward_moon
 	var up := Vector3.UP if absf(toward_light.y) < 0.99 else Vector3.RIGHT
 	sun.basis = Basis.looking_at(-toward_light, up)
 	if day:
 		# Through more and more air the lower it is: dimmer, then yellow, orange and red.
-		var way := lerpf(minf(1.0 / maxf(toward_sun.y + 0.05, 0.01), LONGEST_WAY), 1.0, _space)
+		var way := lerpf(minf(1.0 / maxf(height + 0.05, 0.01), LONGEST_WAY), 1.0, _space)
 		var left := Vector3(exp(-_AIR_TAKES.x * way), exp(-_AIR_TAKES.y * way), exp(-_AIR_TAKES.z * way))
 		var strongest := maxf(left.x, maxf(left.y, left.z))
-		_light_energy = sun_energy * strongest * maxf(smoothstep(-0.07, 0.08, toward_sun.y), smoothstep(0.5, 1.0, _space))
+		_light_energy = sun_energy * strongest * maxf(smoothstep(-0.07, 0.08, height), smoothstep(0.5, 1.0, _space))
 		_base["sun_color"] = Color(left.x / strongest, left.y / strongest, left.z / strongest).linear_to_srgb()
 	else:
 		var lit := float(_base.get("moon_lit", 1.0))
@@ -271,6 +286,9 @@ func _point_sun(toward_sun: Vector3) -> void:
 		_base["sun_color"] = Color(0.66, 0.75, 1.0)
 	_base["toward_sun"] = toward_sun
 	_base["toward_light"] = toward_light
+	# Rays through the air near the camera: the sun's only (the moon's looked like a lamp in the
+	# night), and only where there is air.
+	sun.light_volumetric_fog_energy = 1.6 if day else 0.0
 	_apply_outdoor()
 
 
@@ -305,13 +323,16 @@ func _apply_storm() -> void:
 ## Light and sky colours for the sun's height and the storm. The sky's own material follows later
 ## (_process).
 func _apply_outdoor() -> void:
-	var height := lerpf((_base.toward_sun as Vector3).y, SPACE_DAY, _space)
-	var key := 0
-	while key < _SKY_KEYS.size() - 2 and height > float(_SKY_KEYS[key + 1].at):
-		key += 1
+	# The sky's colours are always those of the time of day where the camera is, high up too, where
+	# the air fades away (sky.gdshader). Seen from space the air is lit by day wherever the sun is up.
+	var height := _sun_height(_base.toward_sun)
+	var day := _sky_key(SPACE_DAY)
+	day_horizon_color = _linear((_SKY_KEYS[day].horizon as Color).lerp(_SKY_KEYS[day + 1].horizon, _key_share(day, SPACE_DAY)))
+	day_zenith_color = _linear((_SKY_KEYS[day].zenith as Color).lerp(_SKY_KEYS[day + 1].zenith, _key_share(day, SPACE_DAY)))
+	var key := _sky_key(height)
 	var a := _SKY_KEYS[key]
 	var b := _SKY_KEYS[key + 1]
-	var t := smoothstep(float(a.at), float(b.at), height)
+	var t := _key_share(key, height)
 	# Storm clouds: grey, and as bright as the daylight they let through.
 	var daylight := smoothstep(-0.2, 0.2, height)
 	var slate := Color(0.13, 0.145, 0.175).lerp(Color(0.55, 0.59, 0.63), daylight)
@@ -322,7 +343,7 @@ func _apply_outdoor() -> void:
 	zenith_color = _linear(zenith)
 	sun_glow = _linear((a.glow as Color).lerp(b.glow, t)) * (1.0 - s)
 	cloud_color = _linear((a.cloud as Color).lerp(b.cloud, t).lerp(slate.lightened(0.12 * (1.0 - daylight)), s)) * 0.62
-	_base["stars"] = smoothstep(0.02, -0.2, (_base.toward_sun as Vector3).y) * (1.0 - s)
+	_base["stars"] = smoothstep(0.02, -0.2, height) * (1.0 - s)
 	_ambient = lerpf(float(a.ambient), float(b.ambient), t)
 	# A moonless night is darker than a night with a full moon high up.
 	var moon: Vector3 = _base.get("toward_moon", Vector3.DOWN)
@@ -337,9 +358,28 @@ func _apply_outdoor() -> void:
 	environment.ambient_light_energy = _ambient * lerpf(1.0, lerpf(1.2, 2.4, daylight), s)   # the grey sky is all the light there is
 	environment.fog_light_color = horizon
 	environment.volumetric_fog_albedo = horizon.lerp(Color.WHITE, 0.4)
-	environment.volumetric_fog_density = 0.0015 * lerpf(1.0, 1.6, s)
+	environment.volumetric_fog_density = 0.0015 * lerpf(1.0, 1.6, s) * exp(-_altitude / 4000.0)   # thin air high up, none in space
 	if not is_inside_tree() or _sky_age == 0.0:
 		_update_sky()
+
+
+## The first of the two _SKY_KEYS the sun's height lies between, and how far it is from it to the next.
+static func _sky_key(height: float) -> int:
+	var key := 0
+	while key < _SKY_KEYS.size() - 2 and height > float(_SKY_KEYS[key + 1].at):
+		key += 1
+	return key
+
+
+static func _key_share(key: int, height: float) -> float:
+	return smoothstep(float(_SKY_KEYS[key].at), float(_SKY_KEYS[key + 1].at), height)
+
+
+## How strongly the sun's rays may show between the clouds: by day, in the air.
+func sun_rays() -> float:
+	if preset != Preset.OUTDOOR or not _base.has("toward_sun") or light_direction() != _base.toward_sun:
+		return 0.0
+	return 1.0 - smoothstep(8000.0, 30000.0, _altitude)
 
 
 static func _linear(color: Color) -> Vector3:
@@ -377,8 +417,8 @@ func set_star_turn(turn: Basis) -> void:
 	_star_turn = turn
 
 
-## The stars' globals for sky.gdshader, every frame (changing the sky's own uniforms would make
-## Godot work out the sky's light again). And the constellation lines: they come out, very faint,
+## The stars' and the sky's colours' globals for sky.gdshader, every frame (changing the sky's own
+## uniforms would make Godot work out the sky's light again). And the constellation lines: they come out, very faint,
 ## when the camera has looked at the starry sky without moving for STARE_SECONDS.
 func _update_stars(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
@@ -401,6 +441,12 @@ func _update_stars(delta: float) -> void:
 		_stared = maxf(_stared - delta * 3.0, 0.0)
 	_lines = smoothstep(STARE_SECONDS * 0.4, STARE_SECONDS, _stared)   # slowly into focus
 	rs.global_shader_parameter_set(&"world_moon_direction", _base.get("toward_moon", -(_base.get("toward_sun", Vector3.UP) as Vector3)))
+	rs.global_shader_parameter_set(&"world_sun", _base.get("toward_sun", Vector3.UP))
+	rs.global_shader_parameter_set(&"world_horizon_color", horizon_color)
+	rs.global_shader_parameter_set(&"world_zenith_color", zenith_color)
+	rs.global_shader_parameter_set(&"world_sun_glow", sun_glow)
+	rs.global_shader_parameter_set(&"world_day_horizon", day_horizon_color)
+	rs.global_shader_parameter_set(&"world_day_zenith", day_zenith_color)
 	rs.global_shader_parameter_set(&"world_star_turn", _star_turn)
 	rs.global_shader_parameter_set(&"world_view_axes", axes)
 	rs.global_shader_parameter_set(&"world_stars", Vector4(pixel, fposmod(Time.get_ticks_msec() * 0.001, 3600.0), _lines, 0.0))

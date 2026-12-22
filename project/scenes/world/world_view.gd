@@ -9,6 +9,11 @@ extends Node3D
 ## object distance. From high up the mountains sink to nubs and the tiles turn into that same picture,
 ## which is all there is in space. All of it depends only on where the camera is.
 ##
+## Higher still, the map is drawn larger and larger around the place under the camera, and then
+## turns into the globe: the map once round the planet, as in the map editor (_show_planet). It only
+## looks so: everything still moves over the endless map round a planet the Earth's size, so the
+## place under the camera is always the one it is over, and one comes down where one aimed.
+##
 ## Multiplayer: this is purely local. Every machine shows its own player's surroundings and builds
 ## nothing else. The world itself is the same everywhere because it follows from the map alone.
 ##
@@ -34,6 +39,10 @@ const FIRST_WORK_MS := 50.0          # behind the loading screen
 const LATE := 1.3                    # times the usual: a frame that took this long came late
 const TILES_UP_TO := 140000.0        # above this altitude the tiles look like the globe: only that is drawn (world_common: seen_height)
 const SHRINK_FROM := 300000.0       # from higher up the planet is drawn nearer and smaller (world_common: space_shrink)
+const GROWS_FROM := 150000.0         # altitudes over which the map is drawn larger and larger, until it would go
+const GROWN_AT := 1000000.0          # round the planet once ...
+const GLOBE_FROM := 700000.0         # ... and over which it turns into the globe
+const GLOBE_AT := 2000000.0
 ## What one looks into under water.
 const WATER_COLORS := {&"sea": Vector3(0.03, 0.17, 0.21), &"lake": Vector3(0.03, 0.15, 0.16), &"river": Vector3(0.06, 0.17, 0.15)}
 const EFFECTS_UP_TO := 2500.0        # m above the ground: from there no contact shadow or reflection can be seen
@@ -78,6 +87,9 @@ var _terrain: UnpTerrainView
 var _material: ShaderMaterial
 var _globe: MeshInstance3D
 var _globe_material: ShaderMaterial
+var _globe_job := -1                 # WorkerThreadPool task drawing the globe's picture
+var _globe_image: Image              # written by it
+var _globe_ready := false
 var _clouds: CloudLayer
 var _mist: ColorRect                 # over the view when it has just come somewhere new
 var _view_distance := 150000.0
@@ -156,6 +168,12 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap, pictures: Dictionary) -> 
 		for material: ShaderMaterial in [_globe_material, _material]:
 			material.set_shader_parameter(&"net_picture", pictures.net)
 			material.set_shader_parameter(&"net_side", map.get_side_m())
+		# Only needed from far out: drawn meanwhile, not behind the loading screen.
+		var width := mini(map.get_resolution() * 2, 4096)
+		_globe_job = WorkerThreadPool.add_task(func() -> void:
+			var image := map.to_ground_globe(width)
+			image.generate_mipmaps()
+			_globe_image = image, false, "Draw the globe")
 	_read_settings()
 	_show_surface()
 
@@ -306,7 +324,7 @@ func _process(delta: float) -> void:
 	var upright := physics_world.get_upright(at)
 	lighting.set_up_hint(upright.y)
 	_set_air(at, place, above_ground)
-	_show_planet(at, upright)
+	_show_planet(at, upright, place)
 	if _clouds:
 		started = PerfStats.begin()
 		_clouds.update(camera, place, upright, weather, lighting, underwater or _collider_view or _inside_ground, delta)
@@ -391,9 +409,12 @@ func _measure_sea(place: PackedFloat64Array) -> void:
 
 
 func _exit_tree() -> void:
-	if _depth_job >= 0:
-		WorkerThreadPool.wait_for_task_completion(_depth_job)
-		_depth_job = -1
+	for job in [_depth_job, _globe_job]:
+		if job >= 0:
+			WorkerThreadPool.wait_for_task_completion(job)
+	_depth_job = -1
+	_globe_job = -1
+	RenderingServer.global_shader_parameter_set(&"world_globe", Vector4(1.0, 1.0, 0.0, 0.0))
 
 
 ## The air between the camera and everything: clear, or thick in fog and rain.
@@ -406,10 +427,7 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	rs.global_shader_parameter_set(&"world_view", Vector4(at.x, at.y, at.z, altitude))
 	rs.global_shader_parameter_set(&"world_place",
 		Vector4(place[0] - physics_world.get_origin_x(), above_ground, place[2] - physics_world.get_origin_z(), 1.0 if _inside_ground else 0.0))
-	rs.global_shader_parameter_set(&"world_horizon_color", horizon)
-	rs.global_shader_parameter_set(&"world_zenith_color", lighting.zenith_color)
 	rs.global_shader_parameter_set(&"world_sun_direction", lighting.light_direction())
-	rs.global_shader_parameter_set(&"world_sun_glow", lighting.sun_glow)
 	var brightness := clampf((horizon.x + horizon.y + horizon.z) * 0.6, 0.02, 1.0)
 	var water: Vector3 = WATER_COLORS[_water_kind] * brightness * exp(-under_by * 0.02)
 	var north := _map.direction_at(Vector2(place[0], place[2]) / 1000.0).y
@@ -434,11 +452,12 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	environment.fog_light_color = Color(horizon.x, horizon.y, horizon.z).linear_to_srgb()
 
 
-func _show_planet(at: Vector3, upright: Basis) -> void:
+func _show_planet(at: Vector3, upright: Basis, place: PackedFloat64Array) -> void:
 	var side := _map.get_side_m()
 	var origin := Vector2(fposmod(physics_world.get_origin_x() / side + 0.5, 2.0), fposmod(physics_world.get_origin_z() / side + 0.5, 2.0))
 	for material: ShaderMaterial in [_globe_material, _material]:
 		material.set_shader_parameter(&"net_at", origin)
+	_grow_map(place)
 	# From inside the ground it was a pale plane with cloud shadows on it.
 	_globe.visible = not underwater and not _inside_ground and not _collider_view
 	if not _globe.visible:
@@ -447,6 +466,35 @@ func _show_planet(at: Vector3, upright: Basis) -> void:
 	var horizon := atan2(horizon_distance(altitude), PLANET_RADIUS)
 	_globe_material.set_shader_parameter(&"reach", minf(horizon * 1.02 + 0.02, 1.6))
 	_globe_material.set_shader_parameter(&"even_rings", smoothstep(0.1, 0.9, horizon))
+
+
+## How large the map is drawn from up here, and how far it has turned into the globe (world_globe in
+## world_common.gdshaderinc). On the globe a metre of the map is `full` metres of the planet: the
+## Earth's size over the world's, and a little more or less from place to place (map projections
+## can't keep sizes). The map grows to that by the same share for every doubling of the altitude.
+func _grow_map(place: PackedFloat64Array) -> void:
+	if _globe_job >= 0 and WorkerThreadPool.is_task_completed(_globe_job):
+		WorkerThreadPool.wait_for_task_completion(_globe_job)
+		_globe_job = -1
+		_globe_material.set_shader_parameter(&"globe_picture", ImageTexture.create_from_image(_globe_image))
+		_globe_image = null
+		_globe_ready = true
+	var km := Vector2(place[0], place[2]) / 1000.0
+	var up := _map.direction_at(km)
+	var right := _map.right_at(km)
+	var step := _map.get_side_m() / 1e6   # km: a thousandth of the map
+	var spread := (_map.direction_at(km + Vector2(step, 0.0)) - _map.direction_at(km - Vector2(step, 0.0))).length() / (step * 2000.0)
+	var full := maxf(PLANET_RADIUS * spread, 0.01)
+	var grown := pow(full, _log_step(GROWS_FROM, GROWN_AT, altitude))
+	var globe := _log_step(GLOBE_FROM, GLOBE_AT, altitude) if _globe_ready else 0.0
+	var rs := RenderingServer
+	rs.global_shader_parameter_set(&"world_globe", Vector4(grown, full / grown, globe, 0.0))
+	rs.global_shader_parameter_set(&"world_globe_turn", Basis(right, up, right.cross(up)))
+
+
+## 0 up to `from`, 1 from `to`, smoothly by doublings in between.
+static func _log_step(from: float, to: float, value: float) -> float:
+	return smoothstep(0.0, 1.0, log(maxf(value, 1.0) / from) / log(to / from))
 
 
 ## Tells the plants what is moving through them.

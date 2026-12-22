@@ -48,6 +48,8 @@ void UnpWorldMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_stats"), &UnpWorldMap::get_stats);
 	ClassDB::bind_method(D_METHOD("to_image", "width"), &UnpWorldMap::to_image);
 	ClassDB::bind_method(D_METHOD("to_ground_image"), &UnpWorldMap::to_ground_image);
+	ClassDB::bind_method(D_METHOD("to_ground_globe", "width"), &UnpWorldMap::to_ground_globe);
+	ClassDB::bind_static_method("UnpWorldMap", D_METHOD("unroll", "square", "width"), &UnpWorldMap::unroll);
 	ClassDB::bind_method(D_METHOD("update_picture"), &UnpWorldMap::update_picture);
 	ClassDB::bind_method(D_METHOD("get_picture"), &UnpWorldMap::get_picture);
 	ClassDB::bind_method(D_METHOD("copy"), &UnpWorldMap::copy);
@@ -195,6 +197,26 @@ Ref<Image> UnpWorldMap::to_image(int width) const {
 Ref<Image> UnpWorldMap::to_ground_image() const {
 	ERR_FAIL_COND_V_MSG(m_map.empty(), Ref<Image>(), "UnpWorldMap.to_ground_image: no map.");
 	return to_picture(m_map.to_ground(), m_map.resolution(), m_map.resolution());
+}
+
+Ref<Image> UnpWorldMap::to_ground_globe(int width) const {
+	ERR_FAIL_COND_V_MSG(m_map.empty() || width < 2 || width % 2 != 0, Ref<Image>(), "UnpWorldMap.to_ground_globe: no map, or a bad width.");
+	return to_picture(unp::worldgen::WorldMap::unrolled(m_map.to_ground(), m_map.resolution(), width), width, width / 2);
+}
+
+Ref<Image> UnpWorldMap::unroll(const Ref<Image> &square, int width) {
+	ERR_FAIL_COND_V_MSG(square.is_null() || square->get_width() != square->get_height() || square->get_width() < 2 || width < 2 || width % 2 != 0,
+			Ref<Image>(), "UnpWorldMap.unroll: needs a square picture and an even width.");
+	Ref<Image> rgba = square;
+	if (square->get_format() != Image::FORMAT_RGBA8) {
+		rgba = square->duplicate();
+		rgba->convert(Image::FORMAT_RGBA8);
+	}
+	const int res = rgba->get_width();
+	const PackedByteArray data = rgba->get_data();
+	std::vector<std::uint8_t> pixels(std::size_t(res) * res * 4);
+	std::memcpy(pixels.data(), data.ptr(), pixels.size());
+	return to_picture(unp::worldgen::WorldMap::unrolled(pixels, res, width), width, width / 2);
 }
 
 void UnpWorldMap::update_picture() {

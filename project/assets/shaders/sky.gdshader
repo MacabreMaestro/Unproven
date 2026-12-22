@@ -123,13 +123,15 @@ vec3 night_sky(vec3 dir, vec3 sky, float shown) {
 
 vec3 outdoor_sky(vec3 dir_in, bool cubemap) {
 	vec3 dir = dir_in;
-	// The uniforms only change now and then (LightingRig._update_sky); in between the sun (by day)
-	// or the moon (by night) follows the light itself, so it glides.
-	vec3 sun_now = dot(world_sun_direction, sun_direction) > 0.999 ? world_sun_direction : sun_direction;
+	// The uniforms only change now and then (LightingRig._update_sky), for the sky's light on
+	// everything. What is seen of it follows the globals, which change every frame, so it glides.
+	vec3 sun_now = cubemap ? sun_direction : normalize(world_sun);
 	vec3 moon_now = normalize(world_moon_direction);
 	vec3 light = stars > 0.5 ? moon_now : sun_now;
 	float air;
-	vec3 color = sky_light(dir, horizon_color, zenith_color, light, glow, air) * air;
+	vec3 color = cubemap ? sky_light(dir, horizon_color, zenith_color, light, glow, air)
+			: sky_light(dir, world_horizon_color, world_zenith_color, light, world_sun_glow, air);
+	color *= air;
 	if (!cubemap) {
 		float clear = world_haze.z;
 		float sun = dot(dir, sun_now);

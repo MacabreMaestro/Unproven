@@ -238,18 +238,24 @@ std::vector<std::uint8_t> WorldMap::to_ground() const {
 
 std::vector<std::uint8_t> WorldMap::unrolled(const std::vector<std::uint8_t> &rgba, int res, int width) {
 	// Where each pixel comes from takes a while to work out, so it is kept (a map editor asks
-	// for this with every brush stroke).
+	// for this with every brush stroke). A few sizes: the world asks for the ground's and the
+	// weather's in turn.
 	struct Table {
 		int width = 0;
 		std::vector<float> uv;
 	};
 	static std::mutex mutex;
-	static std::shared_ptr<const Table> last;
+	static std::vector<std::shared_ptr<const Table>> kept;
 	std::shared_ptr<const Table> table;
 	const int height = width / 2;
 	{
 		const std::lock_guard<std::mutex> lock(mutex);
-		if (!last || last->width != width) {
+		for (const std::shared_ptr<const Table> &one : kept) {
+			if (one->width == width) {
+				table = one;
+			}
+		}
+		if (!table) {
 			auto made = std::make_shared<Table>();
 			made->width = width;
 			made->uv.resize(std::size_t(width) * height * 2);
@@ -263,9 +269,12 @@ std::vector<std::uint8_t> WorldMap::unrolled(const std::vector<std::uint8_t> &rg
 					}
 				}
 			});
-			last = made;
+			if (kept.size() >= 3) {
+				kept.erase(kept.begin());
+			}
+			kept.push_back(made);
+			table = made;
 		}
-		table = last;
 	}
 	std::vector<std::uint8_t> out(std::size_t(width) * height * 4);
 	parallel_rows(height, [&](int begin, int end) {

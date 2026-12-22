@@ -37,6 +37,8 @@ const _QUALITY: Array[Array] = [[6, 14], [5, 20], [4, 28], [3, 36]]
 var cover_texture: ImageTexture
 ## The whole world's weather, like the map's square picture.
 var whole_texture := ImageTexture.new()
+## And as a world map, for the globe (world_globe).
+var whole_globe_texture := ImageTexture.new()
 
 var _viewport: SubViewport
 var _material: ShaderMaterial
@@ -82,7 +84,7 @@ func _init(pictures: Dictionary, side_m: float) -> void:
 	if _small == Vector2i.ZERO:
 		_small.x = 1
 	cover_texture = pictures.cover
-	for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture]:
+	for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture, whole_globe_texture]:
 		texture.set_image(Image.create_empty(4, 4, true, Image.FORMAT_RGBA8))
 	for texture in _air_textures:
 		texture.set_image(Image.create_empty(4, 4, false, Image.FORMAT_RGBAH))
@@ -197,6 +199,7 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	_screen_material.set_shader_parameter(&"flat_clouds", 1.0 - strength)
 	_screen_material.set_shader_parameter(&"pixel_angle", slope * 2.0 / maxf(screen.y, 1.0))
 	_screen_material.set_shader_parameter(&"net_weather", whole_texture)
+	_screen_material.set_shader_parameter(&"globe_weather", whole_globe_texture)
 	_screen_material.set_shader_parameter(&"net_side", _side)
 	_screen_material.set_shader_parameter(&"net_at", Vector2(fposmod(place[0] / _side + 0.5, 2.0), fposmod(place[2] / _side + 0.5, 2.0)))
 	_screen_material.set_shader_parameter(&"foggy", 1.0 if _foggy[0] or _foggy[1] else 0.0)
@@ -205,7 +208,7 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	_screen_material.set_shader_parameter(&"shade_here", lighting.storm_level)
 	var far_sun := camera.global_position + sun * camera.far * 0.5
 	var in_front := not camera.is_position_behind(far_sun)
-	_screen_material.set_shader_parameter(&"rays", smoothstep(0.0, 0.3, -camera.global_basis.z.dot(sun)) if in_front else 0.0)
+	_screen_material.set_shader_parameter(&"rays", smoothstep(0.0, 0.3, -camera.global_basis.z.dot(sun)) * lighting.sun_rays() if in_front else 0.0)
 	if in_front:
 		_screen_material.set_shader_parameter(&"sun_at", camera.unproject_position(far_sun) / screen)
 
@@ -234,7 +237,7 @@ func _update_pictures(place: PackedFloat64Array, altitude: float, weather: Weath
 		if replaced != _shown:
 			var image := Image.create_empty(4, 4, true, Image.FORMAT_RGBA8)
 			image.fill(Color(replaced.cloud, replaced.rain, replaced.storm, replaced.tower))
-			for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture]:
+			for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture, whole_globe_texture]:
 				texture.set_image(image)
 			var air := Image.create_empty(4, 4, false, Image.FORMAT_RGBAH)
 			air.fill(Color(replaced.fog, weather.ground_level() + 20.0 + 110.0 * replaced.fog, replaced.wind.x, replaced.wind.y))
@@ -271,7 +274,9 @@ func _draw_pictures(core: UnpWeather, place: PackedFloat64Array, extent: float, 
 	(out.near as Image).generate_mipmaps()
 	if whole:
 		out.whole = core.whole_picture(WHOLE_SIZE, moment)
+		out.whole_globe = UnpWorldMap.unroll(out.whole, WHOLE_SIZE * 2)
 		(out.whole as Image).generate_mipmaps()
+		(out.whole_globe as Image).generate_mipmaps()
 	_result = out
 
 
@@ -309,6 +314,7 @@ func _take_pictures() -> void:
 	var air: Image = _result.air
 	if _result.has("whole"):
 		whole_texture.set_image(_result.whole)
+		whole_globe_texture.set_image(_result.whole_globe)
 	_result = {}
 	if _restart:   # both the same, until the next
 		_restart = false

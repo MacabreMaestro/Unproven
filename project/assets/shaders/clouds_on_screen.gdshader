@@ -23,7 +23,9 @@ uniform float foggy = 0.0;           // 1: there is fog somewhere around
 uniform float raining = 0.0;         // at the camera
 
 // From high up the clouds are flat: the same patterns in the same places, filled in from the weather
-// of the whole world (UnpWeather.whole_picture), which repeats with the land.
+// of the whole world (UnpWeather.whole_picture), which repeats with the land. Higher up they grow
+// with the map and turn into the globe with it (world_globe).
+uniform sampler2D globe_weather : filter_linear_mipmap, repeat_enable;   // the same as a world map (UnpWorldMap.unroll)
 uniform float flat_clouds = 0.0;     // 0..1
 uniform float pixel_angle = 0.001;
 uniform sampler2D net_weather : filter_linear_mipmap, repeat_disable;
@@ -40,13 +42,23 @@ vec4 clouds_from_space(vec3 ray) {
 	float away = -sine - sqrt(square);
 	vec3 there = vec3(0.0, PLANET_RADIUS + eye, 0.0) + local * away;
 	float around = length(there.xz);
-	vec2 flat_at = around > 0.01 ? there.xz / around * atan(around, there.y) * PLANET_RADIUS : vec2(0.0);
-	float metres = away * pixel_angle / max(sqrt(square) / (PLANET_RADIUS + 2400.0), 0.08);
+	vec2 bearing = around > 0.01 ? there.xz / around : vec2(1.0, 0.0);
+	float angle = atan(around, there.y);
+	vec2 flat_at = bearing * angle * PLANET_RADIUS / world_globe.x;
+	float metres = away * pixel_angle / max(sqrt(square) / (PLANET_RADIUS + 2400.0), 0.08) / world_globe.x;
 	vec2 uv = net_at + flat_at / net_side;
-	vec2 square_at = floor(uv);
-	uv -= square_at;
-	float level = log2(max(metres / net_side * float(textureSize(net_weather, 0).x), 1.0));
-	vec4 weather = textureLod(net_weather, mod(square_at.x + square_at.y, 2.0) > 0.5 ? 1.0 - uv : uv, level);
+	vec4 weather = vec4(0.0);
+	if (world_globe.z < 0.999) {
+		vec2 square_at = floor(uv);
+		vec2 in_square = uv - square_at;
+		float level = log2(max(metres / net_side * float(textureSize(net_weather, 0).x), 1.0));
+		weather = textureLod(net_weather, mod(square_at.x + square_at.y, 2.0) > 0.5 ? 1.0 - in_square : in_square, level);
+	}
+	if (world_globe.z > 0.0) {
+		vec3 seen = globe_direction(bearing, angle, uv);
+		vec4 whole = globe_picture_at(globe_weather, seen, metres / net_side * 3.5);   // the map's side is about 3.5 radians
+		weather = mix(weather, whole, smoothstep(0.0, 0.2, world_globe.z));
+	}
 	float blur = log2(max(metres * broad_turns * float(textureSize(cover_map, 0).x), 1.0));
 	float body = cloud_body(flat_at, weather.r, min(blur, 6.0));
 	body = mix(body, weather.r * 0.7, smoothstep(2.5, 5.0, blur));   // too fine to see: only how much of them there is
