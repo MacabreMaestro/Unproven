@@ -539,8 +539,9 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 	CHECK(air.size() == 112u * 112u * 4u);
 }
 
-TEST_CASE("waves: none on the beach, as high as the water is deep by the shore, about two metres far out, higher in storms") {
+TEST_CASE("waves: none on the beach, low by the shore, a ripple in still air, a metre or two in a breeze, metres high in a storm") {
 	double calm = 0.0;
+	double breeze = 0.0;
 	double storm = 0.0;
 	double highest = 0.0;
 	Rng rng(4);
@@ -550,26 +551,34 @@ TEST_CASE("waves: none on the beach, as high as the water is deep by the shore, 
 		const double t = double(rng.uniform()) * 3600.0;
 		const double h = wave_height(x, z, t, 60.0, 0.0);
 		calm += h * h;
+		breeze += std::pow(wave_height(x, z, t, 60.0, 0.4), 2.0);
 		storm += std::pow(wave_height(x, z, t, 60.0, 1.0), 2.0);
 		highest = std::max(highest, wave_height(x, z, t, 60.0, 1.0));
 		CHECK(wave_height(x, z, t, 0.3, 1.0) == 0.0);
 		CHECK(wave_height(x + 4096.0, z, t + 3600.0, 60.0, 0.0) == doctest::Approx(h).epsilon(0.001));
 	}
-	const double usual = 4.0 * std::sqrt(calm / 20000.0); // how people judge the height of waves
-	MESSAGE("waves " << usual << " m high, in a storm " << 4.0 * std::sqrt(storm / 20000.0) << " m");
-	CHECK(usual > 1.4);
-	CHECK(usual < 2.6);
+	// How people judge the height of waves: four times the spread of the surface.
+	const double usual = 4.0 * std::sqrt(calm / 20000.0);
+	const double windy = 4.0 * std::sqrt(breeze / 20000.0);
+	const double stormy = 4.0 * std::sqrt(storm / 20000.0);
+	MESSAGE("waves " << usual << " m high in still air, " << windy << " m in a breeze, " << stormy << " m in a storm, highest " << highest << " m");
+	CHECK(usual > 0.03);
+	CHECK(usual < 0.4);
+	CHECK(windy > 0.6);
+	CHECK(windy < 2.5);
+	CHECK(stormy > 3.5);
+	CHECK(stormy < 9.0);
 	// By the shore about as high as the water is deep, at most a metre or so.
 	double shore = 0.0;
 	for (int i = 0; i < 4000; ++i) {
 		const double x = double(rng.uniform()) * 4096.0;
 		const double z = double(rng.uniform()) * 4096.0;
 		const double t = double(rng.uniform()) * 3600.0;
-		shore += std::pow(wave_height(x, z, t, 1.0, 0.0), 2.0);
-		CHECK(std::fabs(wave_height(x, z, t, 1.0, 0.0)) < 1.0);
+		shore += std::pow(wave_height(x, z, t, 1.0, 1.0), 2.0);
+		CHECK(std::fabs(wave_height(x, z, t, 1.0, 1.0)) < 1.0);
 	}
-	MESSAGE("by the shore, 1 m deep: " << 4.0 * std::sqrt(shore / 4000.0) << " m");
-	CHECK(4.0 * std::sqrt(shore / 4000.0) > 0.3);
+	MESSAGE("by the shore, 1 m deep, in a storm: " << 4.0 * std::sqrt(shore / 4000.0) << " m");
+	CHECK(4.0 * std::sqrt(shore / 4000.0) > 0.15);
 	CHECK(storm > calm * 1.5);
 	CHECK(highest < double(kHighestWave));
 }

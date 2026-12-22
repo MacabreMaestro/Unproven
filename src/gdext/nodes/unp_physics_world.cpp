@@ -674,7 +674,7 @@ void UnpPhysicsWorld::set_arctic_rivers(bool running) {
 PackedVector4Array UnpPhysicsWorld::get_waves() {
 	PackedVector4Array out;
 	for (const unp::Wave &w : unp::kWaves) {
-		out.push_back(Vector4(w.x, w.z, w.speed, w.height));
+		out.push_back(Vector4(w.x, w.z, w.speed, float(w.band) + w.height)); // band in the whole part, height < 1 in the rest
 	}
 	return out;
 }

@@ -166,7 +166,6 @@ static func _create(material_name: StringName) -> Material:
 		&"water":
 			var m := ShaderMaterial.new()
 			m.shader = WATER_SHADER
-			m.set_shader_parameter(&"ripple_normal", noise_texture(0.02, true))
 			_add_waves(m)
 			return m
 		&"inland_water", &"inland_water_turned":

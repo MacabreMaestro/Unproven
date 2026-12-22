@@ -35,6 +35,10 @@ global uniform float world_warmth;
 // The season where the camera is (Forests): x fresh spring green, y autumn, z winter (leaves
 // fallen), 0..1 each; all 0 near the equator.
 global uniform vec4 world_season;
+// The air around the camera (UnpWeather.air_picture: fog, its top, wind x and z in m/s) and where
+// the camera is in it: x, y, its width in metres, w = 1 once there is one (CloudLayer).
+global uniform sampler2D world_air : filter_linear, repeat_disable;
+global uniform vec4 world_air_place;
 // Grass through the year: fresh in spring, turning gold and brown in autumn, dull and faded in winter.
 vec3 grass_in_season(vec3 color, float chance) {
 	vec3 faded = vec3(dot(color, vec3(0.35, 0.5, 0.15))) * vec3(1.18, 1.05, 0.78);
@@ -322,6 +326,28 @@ vec4 world_haze_at(vec3 position) {
 
 // Open water from far away, all in. `flat_at`: broad patches of wind on it, so it isn't one even
 // sheet.
+// How rough the sea is there by the wind (Weather.Conditions.sea()), for what is too far off for
+// its waves to be drawn: the whitecaps seen from afar. Near the camera it is world_state.y.
+float sea_roughness_at(vec2 flat_at) {
+	if (world_air_place.w < 0.5) {
+		return world_state.y;
+	}
+	vec2 wind = textureLod(world_air, world_air_place.xy + (flat_at - world_view.xz) / world_air_place.z, 0.0).ba;
+	return clamp(length(wind) / 26.0, 0.0, 1.0);
+}
+
+// Whitecaps as seen from afar, 0..1: specks that come and go, as many as the wind makes. `pixel`:
+// metres a pixel covers; where it covers more than a speck they blend into a paler sea.
+float sea_specks(vec2 flat_at, float pixel, float rough) {
+	float share = smoothstep(0.12, 0.4, rough) * mix(0.01, 0.12, rough * sqrt(rough));   // of the surface (water.gdshader)
+	float t = world_state.x * SEA_DRIFT;
+	float n = 0.65 * wrapped_noise(flat_at + vec2(t * 2.0, t), 512.0) + 0.35 * wrapped_noise(flat_at - vec2(t, t * 3.0), 1024.0);
+	// The top `share` of the noise, which lies about between 0.84 (1%) and 0.69 (12%).
+	float tops = mix(0.84, 0.69, clamp((share - 0.01) / 0.11, 0.0, 1.0));
+	float specks = smoothstep(tops, tops + 0.03, n) * step(0.001, share);
+	return mix(specks * 0.85, share * 0.7, smoothstep(2.0, 8.0, pixel)) * (1.0 - in_space());
+}
+
 vec3 sea_light(vec3 up, vec2 flat_at) {
 	vec2 p = flat_at * (6.2831853 / 4096.0);
 	p += 0.8 * vec2(sin(p.y * 2.0 + p.x), sin(p.x * 3.0 - p.y));
@@ -329,4 +355,10 @@ vec3 sea_light(vec3 up, vec2 flat_at) {
 	float daylight = clamp(dot(day_or_now(world_horizon_color, world_day_horizon), vec3(0.5)), 0.02, 1.0);
 	vec3 color = sea_deep() * (1.0 + 0.12 * patches * (1.0 - in_space())) * daylight;
 	return color * light_at(up);
+}
+
+// Foam on the sea, lit as the sea is.
+vec3 sea_foam(vec3 up) {
+	float daylight = clamp(dot(day_or_now(world_horizon_color, world_day_horizon), vec3(0.5)), 0.02, 1.0);
+	return vec3(0.8, 0.85, 0.87) * daylight * 1.1 * light_at(up);
 }

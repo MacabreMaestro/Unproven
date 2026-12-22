@@ -64,8 +64,10 @@ class Conditions:
 		return PackedFloat32Array([cloud, rain, storm, tower, wind.x, wind.y, fog])
 
 	## How rough the sea is, 0..1.
+	## How rough the sea is, 0..1 (waves.h): from the wind, 26 m/s and more is the worst; a storm
+	## cloud's gusts raise it too.
 	func sea() -> float:
-		return clampf(maxf(rain * tower * 1.5, (wind.length() - 7.0) / 18.0), 0.0, 1.0)
+		return clampf(maxf(rain * tower * 1.2, wind.length() / 26.0), 0.0, 1.0)
 
 	## How dark and grey it makes everything, 0..1.
 	func gloom() -> float:
@@ -86,6 +88,7 @@ var makes_lightning := true
 var here := Conditions.new()
 ## Around the camera: what is seen and heard.
 var look := Conditions.new()
+var sea_state := -1.0     # how rough the sea is (Conditions.sea()), following the wind slowly; -1 before the first look
 ## Answers questions about any place and moment; any thread may use it.
 var core := UnpWeather.new()
 ## The ground, for what stands on it where lightning strikes (trees). Set by World.
@@ -354,7 +357,9 @@ func _physics_process(delta: float) -> void:
 	if drag > 0.0:
 		physics_world.apply_weather(core, moment(), drag)
 	player.wind = here.wind
-	physics_world.set_sea_state(sea_time(), here.sea())
+	# Waves take time to build up and to die down: about a minute from calm to the worst.
+	sea_state = here.sea() if sea_state < 0.0 else move_toward(sea_state, here.sea(), delta / 60.0)
+	physics_world.set_sea_state(sea_time(), sea_state)
 	# A storm counts once it has really been there.
 	if here.rain > 0.35 and here.tower > 0.4:
 		_stormy += delta

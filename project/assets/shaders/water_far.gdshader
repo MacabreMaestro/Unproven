@@ -25,6 +25,8 @@ void vertex() {
 void fragment() {
 	ALBEDO = vec3(0.0);
 	SPECULAR = 0.0;
-	EMISSION = sea_light(up_at(world_pos), flat_place);
+	vec3 up = up_at(world_pos);
+	float specks = sea_specks(flat_place, length(fwidth(world_pos)), sea_roughness_at(flat_place));
+	EMISSION = mix(sea_light(up, flat_place), sea_foam(up), specks);
 	FOG = world_haze_at(world_pos);
 }

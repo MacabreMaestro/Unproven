@@ -220,7 +220,7 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 		_drive(layer, camera, upright, upright * (SPECK_DRIFT + Vector3(flow.x, 0.0, flow.y)), specks, SPECK_COLOR, sky, zoom, 0.1, 0.0)
 	_collider.visible = rain > 0.01 or dust > 0.01   # it costs a pass of its own
 
-	_spray.emitting = look.sea() > 0.35 and view.altitude < SPRAY_REACH and not view.underwater and not _lowest and _effects
+	_spray.emitting = weather.sea_state > 0.35 and view.altitude < SPRAY_REACH and not view.underwater and not _lowest and _effects
 	MaterialLibrary.spray().set_shader_parameter(&"wind", wind)
 
 	var raining := look.rain > 0.08

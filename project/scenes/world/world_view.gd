@@ -65,6 +65,7 @@ const PUSH_RISE := 5.0               # how quickly plants give way (per second)
 const PUSH_SETTLE := 2.2             # how quickly they come to rest after
 const PUSH_SPRING := 7.0             # radians per second of their swing back
 const CLEAR_WATER := 2.5             # times the object distance up to which you see into the sea
+const WAVES_REACH := 2500.0          # m out to which waves are drawn, at least
 const DEPTH_SIZE := 128              # pixels of the picture of the sea's depth
 const DEPTH_STEP := 16.0             # metres between them
 const _STONES := {
@@ -197,7 +198,7 @@ func _show_surface() -> void:
 	var level := clampi(int(Settings.get_value("graphics", "ground_detail")), 0, Settings.GROUND_DETAILS.size() - 1)
 	var cells: int = Settings.GROUND_DETAILS[level]
 	_terrain.set_surface(_surface, cells)
-	_terrain.set_sea(maxi(16, cells / 2), MaterialLibrary.water(), MaterialLibrary.get_material(&"water_far"))
+	_terrain.set_sea(maxi(16, cells), MaterialLibrary.water(), MaterialLibrary.get_material(&"water_far"))   # as coarse as the ground
 	_loading = true
 
 
@@ -236,6 +237,11 @@ func view_distance() -> float:
 ## The same for small things: plants, stones, later doors and people.
 func object_distance() -> float:
 	return _object_distance * zoom
+
+
+## Metres out to which the sea's waves are drawn (beyond, it is flat).
+func _waves_reach() -> float:
+	return maxf(object_distance() * CLEAR_WATER, WAVES_REACH * minf(zoom, 2.0))
 
 
 ## What the ground is like at a place on the flat plane: r rock, g sand, b snow, a cliff (0..1).
@@ -317,7 +323,7 @@ func _process(delta: float) -> void:
 	if tiles:
 		var objects := 0.0 if _collider_view else object_distance()
 		_terrain.update_view(at, -camera.global_basis.z, physics_world.get_origin_x(), physics_world.get_origin_z(),
-			above_ground, view_distance(), objects, object_distance() * CLEAR_WATER, detail_zoom, half_angle, work_ms)
+			above_ground, view_distance(), objects, _waves_reach(), detail_zoom, half_angle, work_ms)
 	else:
 		_terrain.hide_all()
 	PerfStats.end(&"Ground and objects (loading)", started)
@@ -335,7 +341,7 @@ func _process(delta: float) -> void:
 	var sea_range := _terrain.get_sea_base_range(detail_zoom)
 	var water := MaterialLibrary.water()
 	water.set_shader_parameter(&"lod_range", sea_range)
-	water.set_shader_parameter(&"waves_to", object_distance())
+	water.set_shader_parameter(&"waves_to", _waves_reach() * 0.95)
 	water.set_shader_parameter(&"far_from", object_distance())
 	water.set_shader_parameter(&"far_to", object_distance() * CLEAR_WATER * 0.95)
 	_measure_sea(place)
@@ -450,7 +456,7 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	var rs := RenderingServer
 	lighting.set_storm_level(weather.look.gloom() * (1.0 - smoothstep(ABOVE_WEATHER.x, ABOVE_WEATHER.y, altitude)))
 	lighting.set_screen_effects(above_ground < EFFECTS_UP_TO)
-	rs.global_shader_parameter_set(&"world_state", Vector4(weather.sea_time(), weather.look.sea(), lighting.shadow_strength(), lighting.direct_light()))
+	rs.global_shader_parameter_set(&"world_state", Vector4(weather.sea_time(), maxf(weather.sea_state, 0.0), lighting.shadow_strength(), lighting.direct_light()))
 	var horizon := lighting.horizon_color
 	rs.global_shader_parameter_set(&"world_view", Vector4(at.x, at.y, at.z, altitude))
 	rs.global_shader_parameter_set(&"world_place",

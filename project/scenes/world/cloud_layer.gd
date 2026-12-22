@@ -137,12 +137,14 @@ func _init(pictures: Dictionary, side_m: float) -> void:
 		material.set_shader_parameter(&"broad_turns", _broad / _side)
 		material.set_shader_parameter(&"group_turns", _group / _side)
 		material.set_shader_parameter(&"small_turns", Vector2(_small) / _side)
+	RenderingServer.global_shader_parameter_set(&"world_air", _air_textures[0])
 
 
 func _exit_tree() -> void:
 	if _job >= 0:
 		WorkerThreadPool.wait_for_task_completion(_job)
 		_job = -1
+	RenderingServer.global_shader_parameter_set(&"world_air_place", Vector4(0.5, 0.5, 192000.0, 0.0))
 
 
 func set_quality(tier: int) -> void:
@@ -225,6 +227,9 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	var blend := clampf((weather.clock - _times[0]) / maxf(_times[1] - _times[0], 0.001), 0.0, 1.0)
 	# Where players have set the wind, clouds go with it instead of with the weather as a whole.
 	_blown = move_toward(_blown, 1.0 if weather.sets_wind() else 0.0, delta / 10.0)
+	# The wind for everything else that goes by it (the whitecaps far out at sea): the older picture.
+	RenderingServer.global_shader_parameter_set(&"world_air_place", Vector4(
+		(place[0] - _centres[0].x) / _extents[0] + 0.5, (place[2] - _centres[0].y) / _extents[0] + 0.5, _extents[0], 1.0))
 	for material: ShaderMaterial in [_material, _screen_material]:
 		material.set_shader_parameter(&"weather_at", (Vector2(place[0], place[2]) - _centres[0]) / _extents[0] + Vector2(0.5, 0.5))
 		material.set_shader_parameter(&"weather_extent", _extents[0])
@@ -364,6 +369,7 @@ func _take_pictures() -> void:
 		material.set_shader_parameter(&"weather_next", _weather_textures[1])
 		material.set_shader_parameter(&"air_map", _air_textures[0])
 		material.set_shader_parameter(&"air_next", _air_textures[1])
+	RenderingServer.global_shader_parameter_set(&"world_air", _air_textures[0])
 	var air: Image = _result.air
 	if _result.has("whole"):
 		whole_texture.set_image(_result.whole)
