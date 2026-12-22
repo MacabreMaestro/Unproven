@@ -34,6 +34,8 @@ static var _directions: Texture2D
 @export var player: Player
 
 var year := 0.0                 # SunPath.year_fraction, set by the world
+var _season := -Vector4.ONE      # last sent to the shaders (world_season)
+var _reach_shown := Vector4.ZERO
 
 var _surface: UnpWorldSurface
 var _map: UnpWorldMap
@@ -66,6 +68,10 @@ func _ready() -> void:
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "graphics":
 			_read_settings())
+
+
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set(&"world_season", Vector4.ZERO)   # the menu has none
 
 
 func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
@@ -168,14 +174,28 @@ func _process(_delta: float) -> void:
 	_forest.update_view(camera.global_position, physics_world.get_origin_x(), physics_world.get_origin_z(),
 		view.altitude_above_ground, _reach, near, BUSH_REACH * zoom, view.work_ms * 0.5)
 	var reach := Vector4(near - FADE, near, _reach * 0.88, _reach)
+	# Only when they change: every change sends the materials anew.
 	var season := _season_at(camera.global_position)
-	for material in MaterialLibrary.trees():
-		material.set_shader_parameter(&"reach", reach)
-		material.set_shader_parameter(&"season", season)
+	if _changed(season, _season, 0.002):
+		_season = season
+		RenderingServer.global_shader_parameter_set(&"world_season", season)
+	if not reach.is_equal_approx(_reach_shown):
+		_reach_shown = reach
+		for material in MaterialLibrary.trees():
+			material.set_shader_parameter(&"reach", reach)
 	MaterialLibrary.terrain().set_shader_parameter(&"tree_reach", Vector2(reach.z, reach.w))
 	PerfStats.end(&"Forests", started)
 	PerfStats.count(&"Forests", &"trees close", _forest.get_near_count())
 	PerfStats.count(&"Forests", &"trees far", _forest.get_far_count())
+
+
+## Whether `a` differs from `b` by more than `by` anywhere, or has just reached 0 or 1 (so the end
+## of a season is shown exactly).
+static func _changed(a: Vector4, b: Vector4, by: float) -> bool:
+	for i in 4:
+		if absf(a[i] - b[i]) > by or (a[i] != b[i] and (a[i] == 0.0 or a[i] == 1.0)):
+			return true
+	return false
 
 
 ## x fresh spring leaves, y autumn colours, z leaves fallen, 0..1 each. Near the equator trees keep

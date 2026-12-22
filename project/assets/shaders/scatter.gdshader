@@ -67,6 +67,7 @@ void fragment() {
 		color = mix(color, color_snow, smoothstep(0.35, 0.6, traits.x) * smoothstep(0.45, 0.62, facet.y));
 	} else {
 		NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+		color = mix(grass_in_season(color, traits.z), color, max(traits.y, traits.x));   // not in deserts or the cold
 		color = mix(color, color_dry * (0.5 + 0.5 * height), traits.y * 0.6);
 		color = mix(color, vec3(dot(color, vec3(0.3, 0.6, 0.1))) * 1.15, traits.y * 0.4);   // bleached by the sun
 		color = mix(color, color_frost, traits.x * (0.25 + 0.4 * height));                   // frosted

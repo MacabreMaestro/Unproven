@@ -32,6 +32,16 @@ const float EARTH_HAZE = 2.0;            // how many times as hazy again it is, 
 // The sea has no mirror in it: waves and depth make it one opaque blue, greyer in the cold, clearer
 // and bluer in warm parts (world_warmth, 0..1 where the camera is).
 global uniform float world_warmth;
+// The season where the camera is (Forests): x fresh spring green, y autumn, z winter (leaves
+// fallen), 0..1 each; all 0 near the equator.
+global uniform vec4 world_season;
+// Grass through the year: fresh in spring, turning gold and brown in autumn, dull and faded in winter.
+vec3 grass_in_season(vec3 color, float chance) {
+	vec3 faded = vec3(dot(color, vec3(0.35, 0.5, 0.15))) * vec3(1.18, 1.05, 0.78);
+	color *= 1.0 + 0.12 * world_season.x * vec3(0.9, 1.1, 0.7);
+	color = mix(color, faded * vec3(1.15, 1.0, 0.7), world_season.y * (0.3 + 0.2 * chance));
+	return mix(color, faded * 0.85, world_season.z * 0.55);
+}
 // Metres the camera is under the surface of the sea, a lake or a river; 0 above it.
 global uniform float world_under;
 vec3 sea_deep() {

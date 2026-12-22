@@ -12,8 +12,8 @@ const vec3 AUTUMN[10] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.065, 0.125, 0.05)
 const vec3 AUTUMN_TOO[10] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.065, 0.125, 0.05), vec3(0.25, 0.14, 0.026), vec3(0.4, 0.29, 0.045), vec3(0.4, 0.165, 0.02), vec3(0.085, 0.1, 0.052), vec3(0.045, 0.085, 0.042), vec3(0.28, 0.125, 0.026), vec3(0.085, 0.082, 0.045), vec3(0.062, 0.11, 0.04));
 const float SHEDS[10] = float[](0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);   // loses its leaves in winter
 
-// Seasons where the camera is (Forests): x fresh spring green, y autumn colour, z leaves fallen; 0..1 each.
-uniform vec4 season = vec4(0.0);
+// Seasons where the camera is: world_season (world_common.gdshaderinc).
+#define season world_season
 // Metres: models fade into pictures from x to y; pictures fade out from z to w.
 uniform vec4 reach = vec4(80.0, 100.0, 2700.0, 3000.0);
 

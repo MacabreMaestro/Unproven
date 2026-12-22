@@ -243,7 +243,7 @@ void fragment() {
 
 	float desert = materials.g;
 	float arctic = materials.b;
-	vec3 color = mix(grass_color, grass_dry_color, smoothstep(0.35, 0.7, broad)) * (0.8 + 0.4 * fine);
+	vec3 color = grass_in_season(mix(grass_color, grass_dry_color, smoothstep(0.35, 0.7, broad)), broad) * (0.8 + 0.4 * fine);
 	color = mix(color, desert_color * (0.88 + 0.12 * broad + 0.12 * fine), desert);
 	color = mix(color, mix(snow_color, ice_color, smoothstep(0.55, 0.8, large)) * (0.94 + 0.08 * fine), arctic);
 	// Ground is matte: soil, grass and sand hardly mirror anything. Patches differ a little.
