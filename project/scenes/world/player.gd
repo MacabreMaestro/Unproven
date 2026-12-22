@@ -23,6 +23,7 @@ const WALK_SPEED := 4.5
 const SPRINT_SPEED := 7.5
 const THIRD_PERSON_DISTANCE := 3.6
 const THIRD_PERSON_RISE := 0.45   # above the eyes
+const WATER_CLEARANCE := 0.3      # m the camera behind stays above the water while the head is out
 const THIRD_PERSON_LAG := 6.0     # 1/s: how quickly the camera catches up with jumps and falls
 const ZOOM_FOV := 20.0
 const WIND_EFFECT := 0.022        # share of the speed lost or won per m/s of wind from ahead or behind
@@ -291,4 +292,10 @@ func _place_camera(feet: Vector3) -> void:
 	var above := physics_world.get_height_above_ground(at)
 	if above < 0.3:   # never under the ground
 		at += global_transform.basis.y * (0.3 - above)
+	# Nor under the water while the head is out of it: swimming and looking up would put the camera
+	# right at the surface, and the slightest turn would take it in and out of the water.
+	var level := physics_world.get_water_level(at)
+	var height := physics_world.get_altitude(at)
+	if height < level + WATER_CLEARANCE and physics_world.get_altitude(global_transform * Vector3(0.0, _eye, 0.0)) > level:
+		at += global_transform.basis.y * (level + WATER_CLEARANCE - height)
 	camera.global_position = at

@@ -33,6 +33,7 @@ const ARRIVED := 300.0               # m: somewhere new can be seen once the gro
 const ARRIVE_LONGEST := 1.0          # seconds
 const MIST_CLEARS := 3.0             # per second, after arriving
 const TALLEST := 3600.0              # nothing on the planet stands higher (m)
+const UNDER_MARGIN := 0.03           # m past the water's surface before the camera counts as in or out of it
 # The ground's colours, as terrain.gdshader's defaults (for ground_color()).
 const GRASS_COLOR := Color(0.2, 0.31, 0.12)
 const GRASS_DRY_COLOR := Color(0.39, 0.39, 0.18)
@@ -292,9 +293,11 @@ func _process(delta: float) -> void:
 	altitude = place[1]
 	var ground_below := physics_world.get_height_above_ground(at)
 	var water_here := physics_world.get_water(at)
-	under_by = maxf(0.0, float(water_here.get("level", -1e6)) - altitude)
+	var below_surface := float(water_here.get("level", -1e6)) - altitude
+	under_by = maxf(0.0, below_surface)
 	_water_kind = water_here.get("kind", &"sea")
-	underwater = under_by > 0.0
+	# A little either way before it counts: a camera right at the surface doesn't flicker in and out.
+	underwater = below_surface > (-UNDER_MARGIN if underwater else UNDER_MARGIN)
 	underwater = underwater and ground_below > -0.5   # inside the ground (photo mode) isn't in the sea
 	var above_ground := maxf(0.0, ground_below)
 	_inside_ground = ground_below < -0.5
