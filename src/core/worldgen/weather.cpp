@@ -282,7 +282,7 @@ WeatherSample Weather::at(const std::vector<Storm> &storms, double x, double z, 
 		const float sea_fog = smoothstep(0.3f, 0.8f, sea_n + 0.25f * here.cold) * (1.0f - 0.6f * noon);
 		const float speed = std::sqrt(out.wind_x * out.wind_x + out.wind_z * out.wind_z);
 		out.fog = 0.5f * mix(land_fog, sea_fog, here.sea) * (1.0f - smoothstep(6.0f, 14.0f, speed)) * (1.0f - out.rain);
-		out.fog_top = here.ground + 40.0f + 110.0f * out.fog;
+		out.fog_top = here.ground + 35.0f + 97.0f * out.fog;
 	}
 	if (!moment.local.empty()) {
 		put_local(out, x, z, moment);
@@ -326,7 +326,7 @@ void Weather::put_local(WeatherSample &out, double x, double z, const WeatherMom
 		}
 		if (l.fog >= 0.0f) {
 			s.fog = l.fog;
-			s.fog_top = std::max(own.fog_top, l.ground + 30.0f + 120.0f * l.fog);
+			s.fog_top = std::max(own.fog_top, l.ground + 26.0f + 106.0f * l.fog);
 		}
 		if (l.wind >= 0.0f || l.heading >= 0.0f) {
 			const float blowing = std::sqrt(own.wind_x * own.wind_x + own.wind_z * own.wind_z);

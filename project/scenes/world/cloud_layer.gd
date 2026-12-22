@@ -293,7 +293,7 @@ func _update_pictures(place: PackedFloat64Array, altitude: float, weather: Weath
 			for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture, whole_globe_texture]:
 				texture.set_image(image)
 			var air := Image.create_empty(4, 4, false, Image.FORMAT_RGBAH)
-			air.fill(Color(replaced.fog, weather.ground_level() + 20.0 + 110.0 * replaced.fog, replaced.wind.x, replaced.wind.y))
+			air.fill(Color(replaced.fog, weather.ground_level() + 18.0 + 97.0 * replaced.fog, replaced.wind.x, replaced.wind.y))
 			for texture in _air_textures:
 				texture.set_image(air)
 			_foggy = [replaced.fog > 0.0, replaced.fog > 0.0]

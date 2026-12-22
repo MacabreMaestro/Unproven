@@ -107,14 +107,15 @@ float through_rain(vec3 local, float behind, float start) {
 }
 
 // The same for the fog. It fills the low places up to an altitude that follows the land (air_map),
-// in patches; hills and mountains stand out of it.
-float through_fog(vec3 local, float behind, float start) {
+// in patches; hills and mountains stand out of it. Its top rolls slowly. Thin fog is thin: as clear
+// as its share says, never a wall however far one looks through it.
+vec2 through_fog(vec3 local, float behind, float start) {
 	float curve = (1.0 - local.y * local.y) / (2.0 * (PLANET_RADIUS + eye));
 	float end = min(behind, 40000.0);
 	float end_altitude = eye + end * local.y + end * end * curve;
 	float top = max(air_near(vec2(0.0)).g, air_near(local.xz * end).g) + 20.0;
 	if (eye > top && end_altitude > top) {
-		return 1.0;
+		return vec2(1.0, 0.0);
 	}
 	float from = eye > top ? end * (eye - top) / (eye - end_altitude) : 0.0;
 	float to = end_altitude > top ? end * (top - eye) / (end_altitude - eye) : end;
@@ -122,6 +123,10 @@ float through_fog(vec3 local, float behind, float start) {
 	int count = world_quality > 0.5 ? 10 : 5;
 	float depth = 0.0;
 	float last = 0.0;
+	float most = 0.0;   // the thickest fog on the way
+	float swells = 0.0;  // light and shadow of the swells on its top, where the view first meets it
+	float met = 0.0;
+	float flow = world_state.x;   // s, wrapped every hour: the rolls move by whole turns of the pattern in that time
 	for (int i = 0; i < count; i++) {
 		// Closer together near the camera if it is in the fog.
 		float s = float(i + 1) / float(count);
@@ -132,13 +137,22 @@ float through_fog(vec3 local, float behind, float start) {
 		if (air.r > 0.005) {
 			float lumps = textureLod(cover_map, (broad_at + flat_at * broad_turns) * 5.0, clamp(log2(t / 4000.0), 0.0, 5.0)).r;
 			float thick = air.r * smoothstep(0.62 - 0.9 * air.r, 0.78 - 0.5 * air.r, lumps);
-			float lid = air.g + (lumps - 0.5) * 50.0;
+			// The top: broad swells, and smaller ones that roll along with time.
+			vec2 rolls = (broad_at + flat_at * broad_turns) * 23.0;
+			float swell = textureLod(cover_map, rolls + vec2(flow / 900.0, flow / 1800.0), clamp(log2(t / 1500.0), 0.0, 5.0)).r
+					- textureLod(cover_map, rolls * 0.6 - vec2(flow / 1800.0, -flow / 1200.0), clamp(log2(t / 2500.0), 0.0, 5.0)).r;
+			float lid = air.g + (lumps - 0.5) * 44.0 + swell * 26.0;
+			most = max(most, air.r);
 			float altitude = eye + t * local.y + t * t * curve;
-			depth += thick * thick * (1.0 - smoothstep(lid - 45.0, lid, altitude)) * (s - last);
+			float inside = thick * (1.0 - smoothstep(lid - 45.0, lid, altitude));
+			swells += swell * inside * (1.0 - met);
+			met = max(met, min(inside * 3.0, 1.0));
+			depth += thick * inside * (s - last);
 		}
 		last = s;
 	}
-	return exp(-depth * (to - from) * 0.05);
+	float seen_through = exp(-depth * (to - from) * 0.025);
+	return vec2(1.0 - (1.0 - seen_through) * (0.35 + 0.6 * most), clamp(swells, -1.0, 1.0));
 }
 
 void fragment() {
@@ -222,9 +236,10 @@ void fragment() {
 		stay *= clear;
 	}
 	if (foggy > 0.5) {
-		float clear = mix(1.0, through_fog(local, behind, grain), strength);
+		vec2 fog = through_fog(local, behind, grain);
+		float clear = mix(1.0, fog.x, strength);
 		float toward = max(dot(ray, world_sun_direction), 0.0);
-		vec3 lit = sky_color * 0.85 + sun_color * (0.12 + 0.35 * pow(toward, 6.0));
+		vec3 lit = (sky_color * 0.85 + sun_color * (0.12 + 0.35 * pow(toward, 6.0))) * (1.0 + 0.35 * fog.y);
 		color = mix(lit * light_at(up_at(world_view.xyz)), color, clear);
 		stay *= clear;
 	}
