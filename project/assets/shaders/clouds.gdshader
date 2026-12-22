@@ -365,5 +365,8 @@ void fragment() {
 		}
 	}
 	vec4 now = vec4(result.rg, result.b * 0.001, result.a);
-	COLOR = history_share > 0.0 ? with_before(now, ray) : now;
+	// What was seen before is looked up from the middle of the pixel, not from where this frame's
+	// ray went through it: else the whole picture would shift with every frame's jitter.
+	vec3 middle = view_to_local * normalize(vec3((UV.x * 2.0 - 1.0) * view_slope.x, (1.0 - UV.y * 2.0) * view_slope.y, -1.0));
+	COLOR = history_share > 0.0 ? with_before(now, middle) : now;
 }
