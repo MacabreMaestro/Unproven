@@ -22,6 +22,14 @@ uniform vec3 sun = vec3(0.0, 1.0, 0.0);  // local direction
 uniform float time = 0.0;                // seconds, for the falling rain
 uniform int steps = 28;
 uniform float pixel_angle = 0.004;
+// What the frame before saw (the other picture, cloud_layer.gd: _draw_in_turn) and how it was drawn.
+uniform sampler2D history : filter_linear, repeat_disable;
+uniform float history_share = 0.0;
+uniform mat3 last_view_to_local = mat3(1.0);
+uniform vec2 last_slope = vec2(1.0);
+uniform vec3 last_offset = vec3(0.0);    // where the camera was, from where it is (local, metres)
+uniform vec2 jitter = vec2(0.0);         // where in its pixel the ray goes through this time
+uniform float frame_offset = 0.0;        // and where it starts
 
 const float THICKNESS = 0.011;           // light lost per metre of full cloud
 const float HIGH = 8500.0;
@@ -291,8 +299,31 @@ vec4 streaks(vec3 ray, float t, float reach, float halo) {
 	return vec4(0.75 * halo, 0.85, t, cover);
 }
 
+// Mixes in what the frame before saw in the same direction from the same place (at the same
+// distance for a cloud), weighted by how much cloud there was.
+vec4 with_before(vec4 now, vec3 ray) {
+	float away = now.a > 0.01 ? now.b * 1000.0 : 1e9;   // m (b is in km)
+	vec3 seen = transpose(last_view_to_local) * (ray * away - last_offset);
+	if (seen.z > -1.0) {
+		return now;
+	}
+	vec2 p = seen.xy / -seen.z / last_slope;
+	vec2 uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
+		return now;
+	}
+	vec4 past = textureLod(history, uv, 0.0);
+	float cover = mix(now.a, past.a, history_share);
+	if (cover < 0.0005) {
+		return vec4(now.rgb, cover);
+	}
+	vec3 mixed = mix(now.rgb * now.a, past.rgb * past.a, history_share) / cover;
+	return vec4(mixed, cover);
+}
+
 void fragment() {
-	vec3 ray = view_to_local * normalize(vec3((UV.x * 2.0 - 1.0) * view_slope.x, (1.0 - UV.y * 2.0) * view_slope.y, -1.0));
+	vec2 at = UV + jitter * SCREEN_PIXEL_SIZE;
+	vec3 ray = view_to_local * normalize(vec3((at.x * 2.0 - 1.0) * view_slope.x, (1.0 - at.y * 2.0) * view_slope.y, -1.0));
 	vec2 low = crossings(ray.y, CLOUD_BOTTOM);
 	vec2 high = crossings(ray.y, CLOUD_TOP);
 	vec2 ground = crossings(ray.y, 0.0);
@@ -310,7 +341,7 @@ void fragment() {
 	}
 	float reach = 160000.0 + eye * 3.0;
 	// Every pixel starts a little differently, so the steps don't show as layers.
-	float start = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	float start = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))) + frame_offset);
 	float halo = 0.75 + 1.1 * pow(max(dot(ray, sun), 0.0), 10.0);
 	vec4 result = vec4(0.0);
 	if (to > from && from < reach) {
@@ -333,5 +364,6 @@ void fragment() {
 			result = eye < HIGH ? combine(result, thin) : combine(thin, result);
 		}
 	}
-	COLOR = vec4(result.rg, result.b * 0.001, result.a);
+	vec4 now = vec4(result.rg, result.b * 0.001, result.a);
+	COLOR = history_share > 0.0 ? with_before(now, ray) : now;
 }

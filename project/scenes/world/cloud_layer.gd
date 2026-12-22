@@ -9,6 +9,10 @@ extends Node3D
 ## From high up they are drawn flat, the same patterns in the same places, from a picture of the whole
 ## world's weather.
 ##
+## Each frame the rays start a little differently and are mixed with what the frame before saw
+## there, moved to where the camera is now. So the small picture comes out smooth, and the steps
+## along the rays don't crawl over the clouds while one flies (two pictures, drawn in turn).
+##
 ## A second picture holds the fog near the ground and the wind (UnpWeather.air_picture):
 ## clouds_on_screen.gdshader draws the fog and the rain's haze into the view, and high thin clouds
 ## are drawn out along the wind where it is strong.
@@ -33,6 +37,8 @@ const RAIN_FROM := 1500.0        # altitude of the clouds' undersides
 const SHADE := 0.62              # share of the daylight a cloud keeps off the ground
 ## Per graphics quality: how much smaller than the screen, steps along the view.
 const _QUALITY: Array[Array] = [[6, 14], [5, 20], [4, 28], [3, 36]]
+const KEEP := 0.85               # share of what the frame before saw that is kept
+const LOST_AFTER := 500.0        # m the camera may move in a frame and still use it
 
 var cover_texture: ImageTexture
 ## The whole world's weather, like the map's square picture.
@@ -40,7 +46,12 @@ var whole_texture := ImageTexture.new()
 ## And as a world map, for the globe (world_globe).
 var whole_globe_texture := ImageTexture.new()
 
-var _viewport: SubViewport
+var _viewports: Array[SubViewport] = []
+var _frame := 0
+var _seen_before := false        # the picture of the frame before can be used
+var _last_view := Basis.IDENTITY # how it was drawn: the view's turn (local), its slopes, the camera's place
+var _last_slope := Vector2.ONE
+var _last_place := PackedFloat64Array([0.0, 0.0, 0.0])
 var _material: ShaderMaterial
 var _screen_material: ShaderMaterial
 var _screen: MeshInstance3D
@@ -92,21 +103,24 @@ func _init(pictures: Dictionary, side_m: float) -> void:
 	_material = ShaderMaterial.new()
 	_material.shader = preload("res://assets/shaders/clouds.gdshader")
 	_material.set_shader_parameter(&"billows", pictures.billows)
-	_viewport = SubViewport.new()
-	_viewport.disable_3d = true
-	_viewport.transparent_bg = true
-	_viewport.use_hdr_2d = true
-	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	add_child(_viewport)
-	var canvas := ColorRect.new()
-	canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
-	canvas.material = _material
-	_viewport.add_child(canvas)
+	for k in 2:
+		var viewport := SubViewport.new()
+		viewport.disable_3d = true
+		viewport.transparent_bg = true
+		viewport.use_hdr_2d = true
+		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_NEVER
+		add_child(viewport)
+		var canvas := ColorRect.new()
+		canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+		canvas.material = _material
+		viewport.add_child(canvas)
+		_viewports.append(viewport)
 
 	_screen_material = ShaderMaterial.new()
 	_screen_material.shader = preload("res://assets/shaders/clouds_on_screen.gdshader")
 	_screen_material.render_priority = 100   # after the sea
-	_screen_material.set_shader_parameter(&"clouds", _viewport.get_texture())
+	_screen_material.set_shader_parameter(&"clouds", _viewports[0].get_texture())
 	_screen = MeshInstance3D.new()
 	_screen.mesh = QuadMesh.new()
 	_screen.material_override = _screen_material
@@ -136,6 +150,50 @@ func set_quality(tier: int) -> void:
 	_material.set_shader_parameter(&"steps", _QUALITY[tier][1])
 
 
+## Draws into one picture, with the other as what was seen the frame before.
+func _draw_in_turn(solid: bool, size: Vector2i, view: Basis, slopes: Vector2, place: PackedFloat64Array) -> void:
+	if not solid:
+		_seen_before = false
+		return
+	var target := _viewports[_frame % 2]
+	var before := _viewports[1 - _frame % 2]
+	if target.size != size or before.size != size:
+		target.size = size
+		before.size = size
+		_seen_before = false
+	# Where the camera was, seen from where it is now (metres along the map, up, down the map).
+	var moved := Vector3(_last_place[0] - place[0], _last_place[1] - place[1], _last_place[2] - place[2])
+	if moved.length() > LOST_AFTER:
+		_seen_before = false
+	target.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_material.set_shader_parameter(&"history", before.get_texture())
+	_material.set_shader_parameter(&"history_share", KEEP if _seen_before else 0.0)
+	_material.set_shader_parameter(&"last_view_to_local", _last_view)
+	_material.set_shader_parameter(&"last_slope", _last_slope)
+	_material.set_shader_parameter(&"last_offset", moved)
+	# The rays go through another point of each pixel each time, and start at another step.
+	var k := _frame % 16
+	_material.set_shader_parameter(&"jitter", Vector2(_halton(k + 1, 2), _halton(k + 1, 3)) - Vector2(0.5, 0.5))
+	_material.set_shader_parameter(&"frame_offset", fposmod(_frame * 0.618034, 1.0))
+	_screen_material.set_shader_parameter(&"clouds", target.get_texture())
+	_last_view = view
+	_last_slope = slopes
+	_last_place = place.duplicate()
+	_seen_before = true
+	_frame += 1
+
+
+static func _halton(index: int, base: int) -> float:
+	var f := 1.0
+	var r := 0.0
+	var i := index
+	while i > 0:
+		f /= base
+		r += f * (i % base)
+		i /= base
+	return r
+
+
 ## How far a pattern that repeats `turns` times along the map has moved with the weather, 0..1.
 func _moved(turns: Vector2, metres: Vector2) -> Vector2:
 	return Vector2(fposmod(metres.x * turns.x / _side, 1.0), fposmod(metres.y * turns.y / _side, 1.0))
@@ -148,19 +206,14 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	var strength := 1.0 - smoothstep(FADE_FROM, FADE_TO, altitude)
 	_screen.visible = not underwater
 	var solid := strength > 0.0 and not underwater
-	var mode := SubViewport.UPDATE_ALWAYS if solid else SubViewport.UPDATE_DISABLED
-	if _viewport.render_target_update_mode != mode:
-		_viewport.render_target_update_mode = mode
-		if not solid:
-			_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
 	if underwater:
+		_seen_before = false
 		return
 	var screen := get_viewport().get_visible_rect().size
 	var size := Vector2i(maxi(64, ceili(screen.x / _shrink)), maxi(36, ceili(screen.y / _shrink)))
-	if _viewport.size != size:
-		_viewport.size = size
 	var slope := tan(deg_to_rad(camera.fov) * 0.5)
 	var to_local := upright.inverse()
+	_draw_in_turn(solid, size, to_local * camera.global_basis.orthonormalized(), Vector2(slope * screen.x / maxf(screen.y, 1.0), slope), place)
 	var sun := lighting.light_direction()
 	if _drift == Vector2.ZERO:
 		_drift = weather.core.drift()

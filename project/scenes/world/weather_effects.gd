@@ -30,8 +30,8 @@ const SPECK_DRIFT := Vector3(0.1, -0.09, 0.06)   # m/s: they sink; the flow of a
 ## name: amount, half size of the box, streak length, width, colour's alpha share, near fade, what
 ## they are, metres after which a particle seems twice as far away (0: never)
 const LAYERS := {
-	"rain": [9000, Vector3(20, 14, 20), 0.6, 0.014, 1.0, 0.6, Grain.STREAK, 0.0],
-	"rain_fine": [16000, Vector3(14, 10, 14), 0.24, 0.005, 0.6, 0.3, Grain.STREAK, 7.0],
+	"rain": [22000, Vector3(20, 14, 20), 0.6, 0.014, 1.0, 0.6, Grain.STREAK, 0.0],
+	"rain_fine": [40000, Vector3(14, 10, 14), 0.24, 0.005, 0.6, 0.3, Grain.STREAK, 7.0],
 	"dust": [3000, Vector3(26, 4, 26), 0.3, 0.06, 1.0, 0.6, Grain.ON_GROUND, 0.0],
 	"dust_fine": [5000, Vector3(16, 4, 16), 0.1, 0.022, 0.8, 0.3, Grain.ON_GROUND, 7.0],
 	"specks": [3200, Vector3(11, 8, 11), 0.02, 0.03, 1.0, 0.25, Grain.FLOATING, 0.0],
@@ -46,7 +46,8 @@ const BOLT_SECONDS := 0.28
 const BREEZE := Vector2(1.3, 0.55)  # m/s, even on a calm day
 const GUST_REPEAT := 256.0          # metres after which the gusts' pattern repeats (plant.gdshaderinc)
 const WAVE_LENGTH := 38.0           # metres, as in plant.gdshaderinc
-const CLOUD_BASE := 1500.0          # no rain above the clouds
+const CLOUD_BASE := 1500.0          # rain thins out above the clouds' undersides, up into them
+const CLOUD_TOP := 3300.0           # as in cloud_cover.gdshaderinc
 
 @export var weather: Weather
 @export var view: WorldView
@@ -185,7 +186,11 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	# Rain: falls straight down in still air and slants with the wind, the same way whichever way
 	# the camera looks.
 	var fall := upright * Vector3(wind.x * 0.45, -RAIN_SPEED, wind.y * 0.45)
-	var rain := smoothstep(0.02, 0.9, look.rain) * _quality_scale if shown and view.altitude < CLOUD_BASE else 0.0
+	# A downpour has two and a half times as many drops as before; light rain about as many.
+	var rain := smoothstep(0.02, 0.9, look.rain)
+	rain *= lerpf(0.4, 1.0, rain) * _quality_scale if shown else 0.0
+	# Up in the clouds it gets less and less: the heavier the rain, the higher it reaches.
+	rain *= 1.0 - smoothstep(CLOUD_BASE, CLOUD_BASE + maxf((CLOUD_TOP - CLOUD_BASE) * 0.8 * look.rain, 1.0), view.altitude)
 	var wet_light := (sky * lerpf(1.0, RAIN_SHINE, smoothstep(0.1, 0.6, look.rain))).max(Vector3.ONE * 0.09)   # at night a glint
 	for layer: String in ["rain", "rain_fine"]:
 		_drive(layer, camera, upright, fall, rain, RAIN_COLOR, wet_light, zoom, 0.0, 0.0)

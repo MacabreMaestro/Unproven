@@ -91,17 +91,19 @@ float cloud_shadow(vec3 ray, float away) {
 	return max(body, 0.9 * smoothstep(0.1, 0.4, weather.b)) * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_TOP, altitude));
 }
 
-// How much of the view gets through the rain near the camera. Further away the rain is drawn as
-// curtains, by clouds.gdshader.
+// How much of the view gets through the rain near the camera: in a downpour the haze begins a few
+// hundred metres away (half the view is gone at about 300 m). Further away the rain is drawn as
+// curtains, by clouds.gdshader. Inside the clouds it thins out the higher one is, as the rain does.
 float through_rain(vec3 local, float behind, float start) {
-	float far = min(behind, 4000.0);
+	float far = min(behind, 3000.0);
 	float depth = 0.0;
 	for (int i = 0; i < 4; i++) {
 		float t = far * (float(i) + start) * 0.25;
 		float rain = weather_near(local.xz * t, 1.0).g;
-		depth += rain * rain * (1.0 - smoothstep(CLOUD_BOTTOM - 200.0, CLOUD_BOTTOM + 200.0, eye + local.y * t));
+		float altitude = eye + local.y * t;
+		depth += rain * sqrt(rain) * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_BOTTOM + max((CLOUD_TOP - CLOUD_BOTTOM) * 0.8 * rain, 1.0), altitude));
 	}
-	return exp(-depth * 0.25 * far / 900.0);
+	return exp(-depth * 0.25 * far / 430.0);
 }
 
 // The same for the fog. It fills the low places up to an altitude that follows the land (air_map),
