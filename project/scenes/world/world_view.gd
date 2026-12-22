@@ -171,6 +171,11 @@ static func make_pictures(map: UnpWorldMap) -> Dictionary:
 
 ## Call once, when the physics world's origin is near where the camera will be. `pictures`: those of
 ## make_pictures() and CloudLayer.make_pictures(), empty if nothing is drawn.
+## The world's surface (null until setup()).
+func surface() -> UnpWorldSurface:
+	return _surface
+
+
 func setup(surface: UnpWorldSurface, map: UnpWorldMap, pictures: Dictionary) -> void:
 	_surface = surface
 	_map = map

@@ -66,7 +66,8 @@ void vertex() {
 		point = sideways * VERTEX.x * TILE_SIZE * wide + rise * ((VERTEX.y + 0.5) * TILE_SIZE - 0.05) * tall;
 		// The same wave as everything else, but every part of it just shifts with the height.
 		float gust = 0.5 + 0.5 * sin(dot(flat_at - world_place.xz, wave.xy) * 6.2831853 / WAVE_LENGTH - wave.z);
-		point += vec3(wave.x, 0.0, wave.y) * gust * wave.w * 0.022 * tall * (VERTEX.y + 0.5) * (VERTEX.y + 0.5)
+		point += vec3(wave.x, 0.0, wave.y) * (0.35 + gust) * wave.w * 0.075 * tall   // about as far as the models lean (plant_bend, sway 0.08)
+				 * (VERTEX.y + 0.5) * (VERTEX.y + 0.5)
 				* (1.0 - smoothstep(150.0, 400.0, away));   // far away woods stand still
 	}
 	tile = vec2(mod(model, TILES.x), floor(model / TILES.x) + (from_above > 0.5 ? ROWS_EACH * 2.0 : 0.0));
@@ -109,6 +110,15 @@ void fragment() {
 	vec3 light = found.rgb / max(found.a, 0.2);   // drawn over black
 	light = min(light, vec3(1.0));
 	float leaf = smoothstep(0.06, 0.3, light.g);
+	// The shadow of a crown has gaps: specks of sunlight on the ground below, which drift a little
+	// as the leaves move. Not on the lowest quality.
+	if (IN_SHADOW_PASS && leaf > 0.5 && world_quality > 0.5) {
+		vec2 at = uv * 160.0 + traits.z * 977.0 + vec2(sin(world_state.x * 1.3 + traits.z * 9.0), cos(world_state.x * 1.1)) * 0.25 * wave.w;
+		float gaps = 0.6 * wrapped_noise(at, 4096.0) + 0.4 * wrapped_noise(at * 2.3, 4096.0);
+		if (gaps > 0.65) {
+			discard;
+		}
+	}
 	vec3 color = mix(BARK[kind] * (0.5 + 0.7 * light.r), leaf_color(kind, traits.z) * light.r * 1.1, leaf);
 	color = mix(color, vec3(0.72, 0.77, 0.83), smoothstep(0.35, 0.75, traits.x) * smoothstep(0.1, 0.85, light.b) * 0.7);
 	ALBEDO = color;

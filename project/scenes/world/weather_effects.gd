@@ -60,6 +60,7 @@ var _collider: GPUParticlesCollisionHeightField3D
 var _ground_kind := Color()      # what the ground near the camera is (UnpWorldSurface.get_materials)
 var _ground_checked_at := Vector3.INF
 var _spray: GPUParticles3D
+var _leaves: FallingLeaves
 var _effects := true   # Settings graphics.effects
 var _wetness := 0.0
 var _frozen := false
@@ -80,6 +81,8 @@ var _ground_live := {}              # and of the one in use
 func _ready() -> void:
 	_build_layers()
 	_build_spray()
+	_leaves = FallingLeaves.new()
+	add_child(_leaves)
 	_read_quality()
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "graphics":
@@ -221,6 +224,9 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	_collider.visible = rain > 0.01 or dust > 0.01   # it costs a pass of its own
 
 	_spray.emitting = weather.sea_state > 0.35 and view.altitude < SPRAY_REACH and not view.underwater and not _lowest and _effects
+	if view.surface() and _leaves._surface == null:
+		_leaves.setup(view.surface(), physics_world)
+	_leaves.update(camera, _breeze, view.altitude_above_ground, _effects and not _lowest and not view.underwater, delta)
 	MaterialLibrary.spray().set_shader_parameter(&"wind", wind)
 
 	var raining := look.rain > 0.08

@@ -209,7 +209,10 @@ func _season_at(position: Vector3) -> Vector4:
 	var fresh := 1.0 - smoothstep(0.08, 0.24, now) if now < 0.5 else smoothstep(0.85, 0.95, now)
 	var autumn := smoothstep(0.47, 0.64, now) * (1.0 - smoothstep(0.82, 0.86, now))
 	var fallen := clampf((now - 0.55) / 0.25, 0.0, 1.0) * (1.0 - smoothstep(0.88, 1.0, now))
-	return Vector4(fresh, autumn, fallen, 0.0) * strength
+	# Winter, for snow blowing off the trees (FallingLeaves): wherever it is cold, not only away
+	# from the equator, so it isn't scaled by `strength`.
+	var winter := smoothstep(0.78, 0.84, now) * (1.0 - smoothstep(0.96, 1.0, now)) + 1.0 - smoothstep(0.0, 0.06, now)
+	return Vector4(fresh * strength, autumn * strength, fallen * strength, clampf(winter, 0.0, 1.0))
 
 
 # ------------------------------------------------------------------ pictures

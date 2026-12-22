@@ -103,6 +103,11 @@ void fragment() {
 		} else {
 			float grain = texture(noise, vec2(around * 0.12, UV2.y * 0.5 + traits.z)).r;
 			color *= (0.7 + 0.5 * COLOR.b) * (0.75 + 0.5 * grain);
+			if (kind != 3) {   // ridges of bark running up the trunk, dark furrows between them
+				float wander = texture(noise, vec2(around * 0.05, UV2.y * 0.9 + traits.z * 3.0)).r;
+				float ridge = abs(sin(UV.x * 6.2831853 * 9.0 + wander * 7.0));
+				color *= mix(0.45, 1.12, smoothstep(0.12, 0.55, ridge));
+			}
 			if (kind == 3) {   // birch: dark scars across white bark, dark at the foot
 				float scars = texture(noise, vec2(around * 0.03 + traits.z, UV2.y * 2.2)).r;
 				color *= mix(1.0, 0.2, smoothstep(0.58, 0.66, scars)) * mix(0.35, 1.0, smoothstep(0.0, 0.12, UV2.y));
@@ -111,6 +116,10 @@ void fragment() {
 		color *= 0.5 + 0.5 * COLOR.r;
 		color = mix(color, vec3(0.72, 0.77, 0.83), snow * smoothstep(0.45, 0.75, facing.y));
 		ALBEDO = color;
+		// Under its crown and among others a trunk gets little of the sky's light, least low down:
+		// without this the blue of the sky washes bark out to a pale grey.
+		AO = mix(0.55, 0.9, smoothstep(0.0, 0.6, UV2.y)) * (kind == 6 ? 1.0 : 0.85);   // a cactus stands in the open
+		AO_LIGHT_AFFECT = 0.0;
 		ROUGHNESS = 0.95;
 		SPECULAR = 0.15;
 		NORMAL = normalize((VIEW_MATRIX * vec4(facing, 0.0)).xyz);

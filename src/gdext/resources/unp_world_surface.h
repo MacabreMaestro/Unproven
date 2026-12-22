@@ -36,6 +36,11 @@ public:
 	// ground, z, the trunk's radius, the tree's height (all metres). For physics; the same trees
 	// UnpForestView draws.
 	PackedFloat64Array get_trees(double x, double z, double radius) const;
+	// The crowns of trees and bushes that have leaves (no cacti, palms or dry desert bushes) within
+	// `radius` metres, nearest first, at most `most`: seven numbers each: x, height of the ground, z,
+	// the tree's height (metres), its kind (TreeKind, as tree_common.gdshaderinc), its own number
+	// 0..1 and how arctic it stands 0..1. For the leaves that fall from them (FallingLeaves).
+	PackedFloat64Array get_crowns(double x, double z, double radius, int64_t most) const;
 	// Where trees and bushes are gone: x, z, half the sides, yaw, five numbers for each rectangle.
 	// Not for get_forest_cover(), and not for a UnpForestView until it is told (refresh_clearings()).
 	void set_clearings(const PackedFloat64Array &areas);
@@ -84,6 +89,7 @@ protected:
 private:
 	// Blocks of trees asked for lately, newest last (get_trees).
 	mutable std::vector<std::pair<unp::worldgen::ScatterKey, std::vector<unp::worldgen::TreeItem>>> m_tree_blocks;
+	const std::vector<unp::worldgen::TreeItem> &tree_block(int bx, int bz) const;
 	std::shared_ptr<const unp::worldgen::WorldSurface> m_surface;
 	std::vector<unp::worldgen::Clearing> m_clearings;
 };

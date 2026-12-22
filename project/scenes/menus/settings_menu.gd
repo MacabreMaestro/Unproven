@@ -164,6 +164,8 @@ func _build_graphics(page: VBoxContainer) -> void:
 		"How sharp shadows are and how far they reach. Turning them off is the quickest way to a higher frame rate.", SHADOW_INFO)
 	_add_toggle(page, "Particle effects", "graphics", "effects",
 		"Blowing sand and snow, sea spray, the puffs of your steps and volcanic smoke. Turning them off saves the most where there is a lot of it; rain and snowfall stay. Volcanoes then show only a thin, cheap plume.")
+	_add_choice(page, "Falling leaves", "graphics", "falling_leaves", [0, 1, 2], ["Off", "Few", "Many (recommended)"],
+		"Leaves falling from nearby trees, more of them in autumn, and snow blowing off trees in arctic winters. Needs particle effects; off on the lowest graphics quality.")
 
 
 func _build_controls(page: VBoxContainer) -> void:

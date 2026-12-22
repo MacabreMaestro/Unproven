@@ -16,7 +16,7 @@ const SCATTER_SHADER := preload("res://assets/shaders/scatter.gdshader")
 const PLANT_SHADOW_SHADER := preload("res://assets/shaders/plant_shadow.gdshader")
 const SPRAY_SHADER := preload("res://assets/shaders/spray.gdshader")
 const PLANTS: Array[StringName] = [&"grass", &"grass_shadow", &"shrub", &"shrub_shadow"]
-const _SWAY := {&"grass": 1.0, &"grass_shadow": 1.0, &"shrub": 0.4, &"shrub_shadow": 0.4}
+const _SWAY := {&"grass": 1.0, &"grass_shadow": 1.0, &"shrub": 0.55, &"shrub_shadow": 0.55}
 
 const TREE_SHADER := preload("res://assets/shaders/tree.gdshader")
 const TREE_FAR_SHADER := preload("res://assets/shaders/tree_far.gdshader")
@@ -235,7 +235,7 @@ static func _create(material_name: StringName) -> Material:
 			m.shader = TREE_SHADER
 			m.set_shader_parameter(&"noise", noise_texture(0.012))
 			m.set_shader_parameter(&"leafy", material_name in [&"tree_leaves", &"bush_leaves"])
-			m.set_shader_parameter(&"sway", 0.3 if material_name in PUSHED else 0.045)
+			m.set_shader_parameter(&"sway", 0.4 if material_name in PUSHED else 0.08)
 			if material_name in [&"tree_leaves", &"bush_leaves"]:
 				m.set_shader_parameter(&"leaves", leaf_texture())
 			return m

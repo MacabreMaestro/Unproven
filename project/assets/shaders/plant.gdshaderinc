@@ -19,7 +19,9 @@ uniform vec4 pushers[16];
 uniform float push_strength[16];
 uniform int pusher_count = 0;
 
-const float MOST_BENT = 0.95;         // radians a plant leans over at most (about 55 degrees)
+// Radians a plant leans over at most. A blade bends along its length, so its tip lies flatter than
+// that: at 0.73 about 20 degrees above the ground, never flat on it.
+const float MOST_BENT = 0.73;
 
 // Everything shrinks away just before the object view distance, so nothing pops in or out.
 // None at all while the camera is inside the ground (photo mode): seen from below they'd float.
@@ -67,8 +69,9 @@ vec3 plant_bend(vec3 point, vec2 flat_at, vec3 base, float height, float tallnes
 	lean *= sway;
 	vec3 push = pushed_aside(flat_at, base);
 	lean += push.xy;
-	// Bend over without getting longer.
-	float bent = min(length(lean), MOST_BENT);
+	// Bend over without getting longer, giving way less and less the further it is bent (a hard
+	// stop would make it twitch at the limit in a strong wind).
+	float bent = MOST_BENT * tanh(length(lean) / MOST_BENT);
 	point.xz += lean / max(length(lean), 0.001) * sin(bent) * tall;
 	point.y -= (1.0 - cos(bent) * (1.0 - 0.35 * push.z)) * tall;
 	return point;

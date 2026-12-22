@@ -9,6 +9,7 @@
 #include <godot_cpp/core/class_db.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <numeric>
@@ -33,6 +34,7 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_volcanoes"), &UnpWorldSurface::get_volcanoes);
 	ClassDB::bind_method(D_METHOD("set_clearings", "areas"), &UnpWorldSurface::set_clearings);
 	ClassDB::bind_method(D_METHOD("get_trees", "x", "z", "radius"), &UnpWorldSurface::get_trees);
+	ClassDB::bind_method(D_METHOD("get_crowns", "x", "z", "radius", "most"), &UnpWorldSurface::get_crowns);
 	ClassDB::bind_method(D_METHOD("get_forest_cover", "x", "z"), &UnpWorldSurface::get_forest_cover);
 	ClassDB::bind_method(D_METHOD("make_depths", "x", "z", "step", "resolution"), &UnpWorldSurface::make_depths);
 	ClassDB::bind_method(D_METHOD("count_map_details"), &UnpWorldSurface::count_map_details);
@@ -218,22 +220,11 @@ void UnpWorldSurface::set_clearings(const PackedFloat64Array &areas) {
 PackedFloat64Array UnpWorldSurface::get_trees(double x, double z, double radius) const {
 	PackedFloat64Array out;
 	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
-	constexpr std::size_t kKept = 256;
 	constexpr double kBlock = unp::worldgen::kTreeBlock;
 	radius = std::clamp(radius, 0.0, 200.0);
 	for (int bz = int(std::floor((z - radius) / kBlock)); bz <= int(std::floor((z + radius) / kBlock)); ++bz) {
 		for (int bx = int(std::floor((x - radius) / kBlock)); bx <= int(std::floor((x + radius) / kBlock)); ++bx) {
-			const unp::worldgen::ScatterKey key{ bx, bz };
-			auto found = std::find_if(m_tree_blocks.begin(), m_tree_blocks.end(), [&](const auto &b) { return b.first == key; });
-			if (found == m_tree_blocks.end()) {
-				if (m_tree_blocks.size() >= kKept) {
-					m_tree_blocks.erase(m_tree_blocks.begin(), m_tree_blocks.begin() + kKept / 2);
-				}
-				m_tree_blocks.push_back({ key, {} });
-				found = m_tree_blocks.end() - 1;
-				unp::worldgen::build_trees(*m_surface, bx, bz, 0.0f, 0.0f, found->second);
-			}
-			for (const unp::worldgen::TreeItem &tree : found->second) {
+			for (const unp::worldgen::TreeItem &tree : tree_block(bx, bz)) {
 				const double tx = bx * kBlock + tree.x;
 				const double tz = bz * kBlock + tree.z;
 				const double r = unp::worldgen::trunk_radius(tree);
@@ -244,6 +235,59 @@ PackedFloat64Array UnpWorldSurface::get_trees(double x, double z, double radius)
 					}
 				}
 			}
+		}
+	}
+	return out;
+}
+
+// The trees of one block, built once and kept a while (the last few hundred asked for).
+const std::vector<unp::worldgen::TreeItem> &UnpWorldSurface::tree_block(int bx, int bz) const {
+	constexpr std::size_t kKept = 256;
+	const unp::worldgen::ScatterKey key{ bx, bz };
+	auto found = std::find_if(m_tree_blocks.begin(), m_tree_blocks.end(), [&](const auto &b) { return b.first == key; });
+	if (found == m_tree_blocks.end()) {
+		if (m_tree_blocks.size() >= kKept) {
+			m_tree_blocks.erase(m_tree_blocks.begin(), m_tree_blocks.begin() + kKept / 2);
+		}
+		m_tree_blocks.push_back({ key, {} });
+		found = m_tree_blocks.end() - 1;
+		unp::worldgen::build_trees(*m_surface, bx, bz, 0.0f, 0.0f, found->second);
+	}
+	return found->second;
+}
+
+PackedFloat64Array UnpWorldSurface::get_crowns(double x, double z, double radius, int64_t most) const {
+	PackedFloat64Array out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	using unp::worldgen::TreeKind;
+	constexpr double kBlock = unp::worldgen::kTreeBlock;
+	radius = std::clamp(radius, 0.0, 200.0);
+	struct Crown {
+		double distance;
+		std::array<double, 7> values;
+	};
+	std::vector<Crown> found;
+	for (int bz = int(std::floor((z - radius) / kBlock)); bz <= int(std::floor((z + radius) / kBlock)); ++bz) {
+		for (int bx = int(std::floor((x - radius) / kBlock)); bx <= int(std::floor((x + radius) / kBlock)); ++bx) {
+			for (const unp::worldgen::TreeItem &tree : tree_block(bx, bz)) {
+				if (tree.kind == TreeKind::Cactus || tree.kind == TreeKind::Palm || tree.kind == TreeKind::DryBush) {
+					continue;
+				}
+				const double tx = bx * kBlock + tree.x;
+				const double tz = bz * kBlock + tree.z;
+				const double d = (tx - x) * (tx - x) + (tz - z) * (tz - z);
+				if (d < radius * radius &&
+						std::none_of(m_clearings.begin(), m_clearings.end(), [&](const unp::worldgen::Clearing &area) { return area.holds(tx, tz); })) {
+					found.push_back({ d, { tx, double(tree.y), tz, double(tree.height), double(int(tree.kind)), double(tree.chance), double(tree.arctic) } });
+				}
+			}
+		}
+	}
+	const std::size_t kept = std::min(found.size(), std::size_t(std::max<int64_t>(most, 0)));
+	std::partial_sort(found.begin(), found.begin() + kept, found.end(), [](const Crown &a, const Crown &b) { return a.distance < b.distance; });
+	for (std::size_t i = 0; i < kept; ++i) {
+		for (const double v : found[i].values) {
+			out.push_back(v);
 		}
 	}
 	return out;
