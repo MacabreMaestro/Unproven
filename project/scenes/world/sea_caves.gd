@@ -18,6 +18,7 @@ const HIGHEST := 60.0          # metres over the sea: from higher up the sea hid
 var _surface: UnpWorldSurface
 var _roofs := {}               # Vector2i -> {node, data, bodies}
 var _looked_at := PackedFloat64Array()
+var _collider_view := false    # F3: only the roofs that are solid right now
 
 
 func setup(surface: UnpWorldSurface) -> void:
@@ -45,6 +46,20 @@ func _physics_process(_delta: float) -> void:
 			_make_solid(roof, at)
 		elif not near and not roof.bodies.is_empty():
 			_let_go(roof)
+		(roof.node as Node3D).visible = not _collider_view or not roof.bodies.is_empty()
+
+
+## F3: only the roofs that are solid right now, in a flat colour.
+func set_collider_view(on: bool) -> void:
+	_collider_view = on
+	var material: Material = MaterialLibrary.get_material(&"reef")
+	if on:
+		var flat := ShaderMaterial.new()
+		flat.shader = preload("res://assets/shaders/collider.gdshader")
+		flat.set_shader_parameter(&"color", Color(0.6, 0.55, 0.45))
+		material = flat
+	for key: Vector2i in _roofs:
+		(_roofs[key].node as MeshInstance3D).material_override = material
 
 
 func _look_around(place: PackedFloat64Array) -> void:
@@ -62,6 +77,8 @@ func _look_around(place: PackedFloat64Array) -> void:
 		var node := MeshInstance3D.new()
 		node.mesh = mesh
 		node.material_override = MaterialLibrary.get_material(&"reef")
+		if _collider_view:
+			set_collider_view.call_deferred(true)   # the flat colour for this one too
 		add_child(node)
 		_roofs[key] = {node = node, data = data, bodies = []}
 	for key: Vector2i in _roofs.keys():

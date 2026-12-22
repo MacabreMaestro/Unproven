@@ -482,17 +482,28 @@ void make_rugged(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 			map.rugged()[i] = arctic * a + desert * d + grass * std::max(0.0f, 1.0f - a - d);
 		}
 	});
-	// Islands far out in the ocean rise steeply from it: mountains in the middle (so cliffs at
-	// many of their shores, and now and then a volcano), whatever the ruggedness around.
+	// Islands far out in the ocean rise steeply from it: hills over most of the middle and
+	// groups of mountains here and there among them (so cliffs at some of their shores), whatever
+	// the ruggedness around. Never one lone peak in the middle: clumps of noise decide where the
+	// mountains are.
 	if (!open_ocean.empty()) {
 		std::vector<Bump> cores = open_ocean;
 		for (Bump &b : cores) {
 			b.radius *= 0.9f;
 		}
 		const std::vector<float> high = draw(cores, grid);
-		for (std::size_t i = 0; i < high.size(); ++i) {
-			map.rugged()[i] = std::max(map.rugged()[i], 0.95f * smoothstep(0.15f, 0.7f, high[i]));
-		}
+		const std::uint32_t peaks_seed = rng.next_u32();
+		parallel_rows(res, [&](int begin, int end) {
+			for (std::size_t i = std::size_t(begin) * res; i < std::size_t(end) * res; ++i) {
+				if (high[i] <= 0.15f) {
+					continue;
+				}
+				const Dir &d = grid.directions[i];
+				const float w = 9.0f * rich;
+				const float clumps = smoothstep(-0.15f, 0.35f, gradient_fbm3(peaks_seed, d.x * w, d.y * w, d.z * w, 3));
+				map.rugged()[i] = std::max(map.rugged()[i], (0.3f + 0.55f * clumps) * smoothstep(0.15f, 0.7f, high[i]));
+			}
+		});
 	}
 }
 

@@ -22,7 +22,7 @@ const COLLIDE_UNTIL := 60.0
 const AHEAD := 1.0                # seconds
 const MOST_AHEAD := 3000.0        # metres of those looked through
 const DEEPER_THAN := -60.0        # sea floor, metres
-const SHAPES := 4
+const SHAPES := 6                 # 0, 4, 5 tabular; 1 dome; 2 pinnacle; 3 wedge (_berg_mesh)
 const HIDDEN_PER_SHOWN := 4.0     # depth under the water for each metre above it
 
 @export var physics_world: UnpPhysicsWorld
@@ -44,6 +44,10 @@ var _season := -1.0               # the winter share the shown set was picked fo
 var _holder: Node3D
 var _colliders := {}              # "x,z" -> body id
 var _collider_sizes := {}         # the same keys -> _size_now() they were made for
+var _collider_view := false       # F3: only the ones that are solid right now
+var _solid_shown := {}            # the same keys -> [MeshInstance3D, berg], for F3
+var _solid_holder: Node3D
+static var _solid_material: ShaderMaterial
 var _shown := 0
 
 
@@ -53,6 +57,9 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 	_seed = map.get_seed()
 	_holder = Node3D.new()
 	add_child(_holder)
+	_solid_holder = Node3D.new()
+	_solid_holder.visible = false
+	add_child(_solid_holder)
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://assets/shaders/iceberg.gdshader")
 	for shape in SHAPES:
@@ -77,8 +84,8 @@ func _process(_delta: float) -> void:
 	if camera == null:
 		return
 	var place := physics_world.to_world(camera.global_position)
-	_holder.visible = place[1] < HIGHEST
-	if not _holder.visible:
+	_holder.visible = place[1] < HIGHEST and not _collider_view
+	if place[1] >= HIGHEST:
 		return
 	var cell := Vector2i(floori(place[0] / CELL), floori(place[2] / CELL))
 	if cell != _centre:
@@ -97,6 +104,20 @@ func _process(_delta: float) -> void:
 		_dirty = false
 		_show()
 	_collide()
+	if _collider_view:
+		for key: String in _solid_shown:
+			var berg: Array = _solid_shown[key][1]
+			var at := physics_world.from_world(berg[0], 0.0, berg[1])
+			(_solid_shown[key][0] as Node3D).global_transform = Transform3D(physics_world.get_upright(at) * _turn_and_size(berg, _collider_sizes[key]), at)
+
+
+## F3: only the icebergs that are solid right now, in a flat colour.
+func set_collider_view(on: bool) -> void:
+	_collider_view = on
+	if _solid_holder:
+		_solid_holder.visible = on
+	if _holder:
+		_holder.visible = not on
 
 
 ## The scene's origin moved (WorldView.origin_shifted): they go along at once, and are placed exactly
@@ -166,8 +187,9 @@ func _make_cell(c: Vector2i) -> Array:
 		if bed > DEEPER_THAN:
 			continue
 		var radius := rng.randf_range(35.0, 170.0)
-		# Above the water at most a quarter of how deep it is, so none of it sits on the floor.
-		var height := minf(rng.randf_range(0.12, 0.3) * radius, (-bed - 6.0) / HIDDEN_PER_SHOWN)
+		# Mostly low, now and then a tall one; above the water at most a quarter of how deep it
+		# is, so none of it sits on the floor.
+		var height := minf(lerpf(0.07, 0.42, pow(rng.randf(), 1.6)) * radius, (-bed - 6.0) / HIDDEN_PER_SHOWN)
 		out.append([x, z, radius, height, rng.randi() % SHAPES, rng.randf() * TAU, rng.randf(), pole, signf(up.y)])
 	return out
 
@@ -222,17 +244,36 @@ func _collide() -> void:
 				continue
 			near[key] = true
 			if _colliders.has(key) and absf(size - _collider_sizes[key]) > 0.05:   # melted on
-				physics_world.remove_body(_colliders[key])
-				_colliders.erase(key)
+				_let_go(key)
 			if not _colliders.has(key):
 				_collider_sizes[key] = size
 				_colliders[key] = physics_world.add_static_hull(physics_world.from_world(berg[0], 0.0, berg[1]),
 					Transform3D(_turn_and_size(berg, size), Vector3.ZERO) * _corners[berg[4]])
+				var solid := MeshInstance3D.new()
+				solid.mesh = _meshes[berg[4]].multimesh.mesh
+				solid.material_override = _solid()
+				_solid_holder.add_child(solid)
+				_solid_shown[key] = [solid, berg]
 	for key: String in _colliders.keys():
 		if not near.has(key):
-			physics_world.remove_body(_colliders[key])
-			_colliders.erase(key)
-			_collider_sizes.erase(key)
+			_let_go(key)
+
+
+func _let_go(key: String) -> void:
+	physics_world.remove_body(_colliders[key])
+	_colliders.erase(key)
+	_collider_sizes.erase(key)
+	if _solid_shown.has(key):
+		(_solid_shown[key][0] as Node).queue_free()
+		_solid_shown.erase(key)
+
+
+static func _solid() -> ShaderMaterial:
+	if _solid_material == null:
+		_solid_material = ShaderMaterial.new()
+		_solid_material.shader = preload("res://assets/shaders/collider.gdshader")
+		_solid_material.set_shader_parameter(&"color", Color(0.55, 0.8, 0.95))
+	return _solid_material
 
 
 func shown_count() -> int:
@@ -240,7 +281,8 @@ func shown_count() -> int:
 
 
 ## A unit iceberg: 1 across (radius), 1 above the water, HIDDEN_PER_SHOWN below. Rough and
-## faceted. 0: tabular, flat-topped and sheer; 1: dome; 2: a pinnacle; 3: a tilted wedge.
+## faceted. 0, 4, 5: tabular, sheer, with a top that is flat on the whole but has low rises and
+## dips; 1: dome; 2: a pinnacle; 3: a tilted wedge, its top uneven too.
 static func _berg_mesh(shape: int) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242 + shape
@@ -248,10 +290,10 @@ static func _berg_mesh(shape: int) -> ArrayMesh:
 	# Rings from the top down: [height, radius]
 	var rings: Array = []
 	match shape:
-		0: rings = [[1.0, 0.9], [0.95, 1.0], [0.0, 1.02], [-1.2, 0.95], [-3.0, 0.75], [-HIDDEN_PER_SHOWN, 0.4]]
+		0, 4, 5: rings = [[1.0, 0.22], [1.0, 0.5], [1.0, 0.75], [1.0, 0.9], [0.95, 1.0], [0.0, 1.02], [-1.2, 0.95], [-3.0, 0.75], [-HIDDEN_PER_SHOWN, 0.4]]
 		1: rings = [[1.0, 0.25], [0.8, 0.65], [0.4, 0.92], [0.0, 1.0], [-1.5, 0.95], [-3.2, 0.6], [-HIDDEN_PER_SHOWN, 0.25]]
 		2: rings = [[1.0, 0.08], [0.6, 0.35], [0.25, 0.8], [0.0, 1.0], [-1.6, 0.9], [-3.3, 0.55], [-HIDDEN_PER_SHOWN, 0.2]]
-		_: rings = [[1.0, 0.85], [0.9, 0.95], [0.0, 1.0], [-1.4, 0.92], [-3.1, 0.65], [-HIDDEN_PER_SHOWN, 0.3]]
+		_: rings = [[1.0, 0.3], [1.0, 0.6], [1.0, 0.85], [0.9, 0.95], [0.0, 1.0], [-1.4, 0.92], [-3.1, 0.65], [-HIDDEN_PER_SHOWN, 0.3]]
 	var wobble: Array[float] = []
 	for i in sides:
 		wobble.append(rng.randf_range(0.72, 1.12))
@@ -262,6 +304,8 @@ static func _berg_mesh(shape: int) -> ArrayMesh:
 			var a := TAU * (i + rng.randf_range(-0.2, 0.2)) / sides
 			var radius: float = rings[r][1] * wobble[i] * rng.randf_range(0.9, 1.08)
 			var y: float = rings[r][0]
+			if y >= 1.0 and rings[r][1] < 0.8:
+				y += rng.randf_range(-0.12, 0.08)   # rises and dips across the top
 			if shape == 3:
 				y += 0.35 * cos(a) * smoothstep(0.0, 1.0, y)   # the top leans
 			elif r > 0 and y > 0.0:

@@ -84,9 +84,9 @@ ReliefWaves::ReliefWaves(std::uint64_t world_seed, double side) {
 	hills_seed = rng.next_u32();
 	ridges_seed = rng.next_u32();
 	bend_seed = rng.next_u32();
-	// Wavelengths: at most 22, 9, 40 and 60 km.
+	// Wavelengths: at most 22, 4.5, 40 and 60 km.
 	rolling = net_cells(side / std::min(side / 18.0, 22000.0));
-	hills = net_cells(side / std::min(side / 46.0, 9000.0));
+	hills = net_cells(side / std::min(side / 92.0, 4500.0));
 	ridges = net_cells(side / std::min(side / 22.0, 40000.0));
 	bend = net_cells(side / std::min(side / 9.0, 60000.0));
 	bend_reach = 0.2 / bend;
@@ -129,7 +129,8 @@ Ground shape_ground(const GroundInput &in) {
 	const float beach = 6.0f * ease(land / 240.0f) + sea_floor(sea);
 	const float inland = 40.0f * land / (land + 10000.0f) * (1.0f + 0.6f * in.relief.rolling);
 	const float hilly = smoothstep(kHillsFrom, 0.42f, in.rugged) * (1.0f - 0.75f * in.desert);
-	const float plains = beach + inland + hilly * in.relief.hills * 380.0f * smoothstep(0.0f, 1500.0f, land);
+	// Hills: up to about 190 m, well below the mountains they lead up to.
+	const float plains = beach + inland + hilly * in.relief.hills * 190.0f * smoothstep(0.0f, 1500.0f, land);
 
 	// Mountains: a raised massif with sharp ridges. Height grows faster than ruggedness, so tall
 	// peaks need very mountainous surroundings. How steeply they rise follows from the room they

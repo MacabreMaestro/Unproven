@@ -133,7 +133,7 @@ forests = NodePath("../Forests")
 hud = NodePath("../HUD/Hud")
 shared = NodePath("../Shared")
 
-[node name="ColliderView" type="Node" parent="." node_paths=PackedStringArray("vehicles", "view", "workbenches", "player", "forests", "lighting", "decorations")]
+[node name="ColliderView" type="Node" parent="." node_paths=PackedStringArray("vehicles", "view", "workbenches", "player", "forests", "lighting", "icebergs", "sea_caves", "decorations")]
 script = ExtResource("13_colliders")
 workbenches = NodePath("../Workbenches")
 vehicles = NodePath("../Vehicles")
@@ -141,7 +141,9 @@ view = NodePath("../View")
 player = NodePath("../Player")
 forests = NodePath("../Forests")
 lighting = NodePath("../LightingRig")
-decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes"), NodePath("../InlandWaters")]
+icebergs = NodePath("../Icebergs")
+sea_caves = NodePath("../SeaCaves")
+decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes"), NodePath("../InlandWaters"), NodePath("../Waterfalls")]
 
 [node name="Shared" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player", "weather", "tracks", "view", "hud", "vehicles")]
 script = ExtResource("14_shared")
