@@ -240,6 +240,8 @@ func _build_accessibility(page: VBoxContainer) -> void:
 	_add_choice(page, "Interface scale", "interface", "ui_scale", scales,
 		scales.map(func(s: float) -> String: return "%d%%" % roundi(s * 100.0)),
 		"Scales all menus and text.")
+	_add_choice(page, "Colour vision", "interface", "color_vision", ColorVision.CHOICES.keys(), ColorVision.CHOICES.values(),
+		"Which colours stand for right and left, clockwise and counter-clockwise, up and down, and for good and bad: on the vehicle editor's arrows, the axes of the mirror and the select box, and in the menus.")
 	_add_choice(page, "Vehicle editor background", "editor", "background", ["light", "dark", "world"], ["Light", "Dark", "World"],
 		"What is behind the vehicle you are building: a plain color, or the editor and the land around it. Also in the editor itself, behind the gear.")
 

@@ -39,6 +39,22 @@ static func negative() -> Color:
 	return RED
 
 
+## The menus' colour for what went well, as the palette has it (`own`) or as the setting wants it.
+static func good(own: Color) -> Color:
+	match _mode():
+		"swapped": return RED if own.g > own.r else own
+		"contrast": return SKY
+	return own
+
+
+## The menus' colour for warnings and what went wrong.
+static func bad(own: Color) -> Color:
+	match _mode():
+		"swapped": return GREEN if own.r > own.g else own
+		"contrast": return ORANGE
+	return own
+
+
 ## x, y and z.
 static func axis(which: int) -> Color:
 	if _mode() == "contrast":

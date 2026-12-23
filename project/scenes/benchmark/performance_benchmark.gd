@@ -35,6 +35,18 @@ const TREES := 12000
 const LAND := 440.0                       # metres across the forest
 const MATERIAL_COLORS := [Color(0.55, 0.6, 0.68), Color(0.72, 0.5, 0.32), Color(0.32, 0.4, 0.5)]
 enum Part { PHYSICS, GRAPHICS, DONE }
+## Graphics settings for a graphics score: the first whose score is reached. The reference computer
+## (1000) gets Medium. There are no physics settings: the physics score only chooses the host.
+const PRESETS := [
+	{"name": "Ultra", "from": 3000, "values": {"quality": "ultra", "shadows": "high", "view_distance": 200.0, "ground_detail": 3,
+		"object_distance": 400.0, "tree_distance": 4.0, "effects": true, "falling_leaves": 2}},
+	{"name": "High", "from": 1600, "values": {"quality": "high", "shadows": "high", "view_distance": 140.0, "ground_detail": 2,
+		"object_distance": 300.0, "tree_distance": 3.0, "effects": true, "falling_leaves": 2}},
+	{"name": "Medium", "from": 600, "values": {"quality": "medium", "shadows": "low", "view_distance": 100.0, "ground_detail": 2,
+		"object_distance": 200.0, "tree_distance": 2.5, "effects": true, "falling_leaves": 1}},
+	{"name": "Low", "from": 0, "values": {"quality": "low", "shadows": "low", "view_distance": 60.0, "ground_detail": 1,
+		"object_distance": 150.0, "tree_distance": 1.5, "effects": false, "falling_leaves": 0}},
+]
 
 @onready var world: UnpPhysicsWorld = $UnpPhysicsWorld
 
@@ -63,6 +75,16 @@ var _hint: Label
 ## Whether the benchmark still has to be run on this computer: never, or by another version.
 static func is_needed() -> bool:
 	return int(Settings.get_value("benchmark", "score")) <= 0 or int(Settings.get_value("benchmark", "version")) != VERSION
+
+
+## The graphics settings for a graphics score (PRESETS), {} if it wasn't measured.
+static func recommended(graphics: int) -> Dictionary:
+	if graphics <= 0:
+		return {}
+	for preset: Dictionary in PRESETS:
+		if graphics >= int(preset.from):
+			return preset
+	return PRESETS[-1]
 
 
 ## The score that compares to `reference_ms` on the reference machine.
@@ -434,6 +456,26 @@ func _show_part() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.text = "1000 is the reference computer (Ryzen 9 270, GeForce RTX 5070 Laptop GPU); 2000 is twice as fast."
 	_results.add_child(note)
+	var preset := recommended(int(_result.graphics))
+	if not preset.is_empty():
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override(&"separation", 12)
+		var advice := Label.new()
+		advice.theme_type_variation = &"Body"
+		advice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		advice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		advice.text = "Recommended graphics settings: %s. Applying them sets quality, shadows, distances, detail and effects; each can still be changed under Settings → Graphics." % preset.name
+		line.add_child(advice)
+		var apply := UiButton.new()
+		apply.text = "Apply"
+		apply.activated.connect(func() -> void:
+			for key: String in preset.values:
+				Settings.set_value("graphics", key, preset.values[key], false)
+			Settings.save()
+			apply.text = "Applied"
+			apply.disabled = true)
+		line.add_child(apply)
+		_results.add_child(line)
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override(&"separation", 12)
 	_results.add_child(buttons)

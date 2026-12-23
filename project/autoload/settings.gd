@@ -157,6 +157,8 @@ func _apply(section: String, key: String) -> void:
 			match key:
 				"palette":
 					UI.set_palette_by_name(str(value))
+				"color_vision":   # the palette's good and bad colours follow it
+					UI.set_palette_by_name(str(get_value("interface", "palette")))
 				"ui_scale":
 					get_tree().root.content_scale_factor = clampf(float(value), 0.5, 2.0)
 

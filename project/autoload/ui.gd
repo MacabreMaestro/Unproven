@@ -42,7 +42,10 @@ func set_palette(new_palette: UiPalette) -> void:
 
 
 func set_palette_by_name(palette_name: String) -> void:
-	set_palette(_Palette.from_name(palette_name))
+	var chosen := _Palette.from_name(palette_name)
+	chosen.success = ColorVision.good(chosen.success)
+	chosen.danger = ColorVision.bad(chosen.danger)
+	set_palette(chosen)
 
 
 # ------------------------------------------------------------------ focus navigation

@@ -225,6 +225,7 @@ static func _create(material_name: StringName) -> Material:
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			m.vertex_color_use_as_albedo = true
+			m.vertex_color_is_srgb = true
 			m.albedo_color = Color(0.72, 0.77, 0.8, 0.3)
 			m.albedo_texture = _soft_dot()
 			m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
@@ -278,9 +279,10 @@ static func _create(material_name: StringName) -> Material:
 			var m := ShaderMaterial.new()
 			m.shader = TREE_FAR_SHADER
 			return m
-		&"editor_station":
+		&"editor_station":   # its colours are in the corners of its mesh (EditorStations.make_model)
 			var m := StandardMaterial3D.new()
-			m.albedo_color = EditorStations.COLOR
+			m.vertex_color_use_as_albedo = true
+			m.vertex_color_is_srgb = true
 			m.roughness = 0.75
 			return m
 		&"vehicle":   # its colours are in the corners of its mesh

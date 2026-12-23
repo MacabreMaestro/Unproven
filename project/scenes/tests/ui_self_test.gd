@@ -253,6 +253,17 @@ func _test_settings_page(menu: Node) -> void:
 		func(b: UiButton) -> bool: return b.text == "Run").front()
 	_check(bench != null and bench.disabled, "Settings: benchmark can be started over a running world")
 	over.queue_free()
+	_check(PerformanceBenchmark.recommended(1000).get("name") == "Medium" and PerformanceBenchmark.recommended(0).is_empty()
+		and PerformanceBenchmark.recommended(50).get("name") == "Low" and PerformanceBenchmark.recommended(9000).get("name") == "Ultra",
+		"Benchmark: the recommended settings don't follow the score")
+	for preset: Dictionary in PerformanceBenchmark.PRESETS:   # only settings that exist, with values of their kind
+		for key: String in preset.values:
+			_check(typeof(Settings.DEFAULTS.graphics.get(key)) == typeof(preset.values[key]), "Benchmark: preset %s sets %s wrongly" % [preset.name, key])
+	# Colour vision: the menus' good and bad colours follow it.
+	Settings.set_value("interface", "color_vision", "contrast", false)
+	_check(UI.palette.success == ColorVision.SKY and ColorVision.positive() == ColorVision.SKY, "Colour vision: contrast isn't used")
+	Settings.set_value("interface", "color_vision", "standard", false)
+	_check(UI.palette.success != ColorVision.SKY, "Colour vision: standard didn't come back")
 
 
 ## Rebinding, the way a player does it: click a box, press keys.

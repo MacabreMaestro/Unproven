@@ -1,7 +1,9 @@
 class_name EditorStations
 extends Node3D
-## The vehicle editors of this world, where vehicles are built (for now a green cube each). A new world
-## starts with one in front of the character; they are saved with the world and stand where they are.
+## The vehicle editors of this world, where vehicles are built. Each is a green console on a dark
+## plinth, its screen turned to the building area (-z), with a mast and a yellow beacon to be found
+## from afar; solid as a cube of SIZE (the mast is only to be seen). A new world starts with one in
+## front of the character; they are saved with the world and stand where they are.
 ##
 ## Multiplayer: the host sends where they are. What someone builds at one is their own business: the
 ## editor runs only on their computer (VehicleEditor).
@@ -13,6 +15,9 @@ const SOLID_FROM := 5.0            # metres from where something moving is or is
 const SOLID_UNTIL := 8.0
 const AHEAD := 0.5                 # seconds
 const CHECK_TICKS := 6
+const PLINTH := Color(0.22, 0.24, 0.27)
+const SCREEN := Color(0.16, 0.62, 0.82)
+const BEACON := Color(1.0, 0.78, 0.2)
 
 signal opened(index: int)
 
@@ -22,6 +27,8 @@ signal opened(index: int)
 var _stations: Array[Dictionary] = []   # {place: [x, altitude, z] of its middle, body (-1: nothing is near), node}
 var _collider_view := false
 var _tick := 0
+var _model: ArrayMesh
+var _box: BoxMesh
 
 
 func _ready() -> void:
@@ -56,10 +63,13 @@ func _corner_heights(at: Vector3) -> Vector2:
 
 
 func _add(place: Array) -> void:
+	if _model == null:
+		_model = make_model()
+		_box = BoxMesh.new()
+		_box.size = Vector3.ONE * SIZE
 	var node := MeshInstance3D.new()
-	node.mesh = BoxMesh.new()
-	(node.mesh as BoxMesh).size = Vector3.ONE * SIZE
-	node.material_override = MaterialLibrary.get_material(&"editor_station")
+	node.mesh = _box if _collider_view else _model
+	node.material_override = _material()
 	add_child(node)
 	_stations.append({"place": place, "body": -1, "node": node})
 	_make_solid()
@@ -170,13 +180,82 @@ func deserialize(places: Variant) -> void:
 ## F3: flat colours, and only those that are solid.
 func set_collider_view(on: bool) -> void:
 	_collider_view = on
-	var material := MaterialLibrary.get_material(&"editor_station")
-	if on:
-		material = ShaderMaterial.new()
-		(material as ShaderMaterial).shader = preload("res://assets/shaders/collider.gdshader")
-		(material as ShaderMaterial).set_shader_parameter(&"color", COLOR)
+	var material := _material()
 	for station in _stations:
 		(station.node as MeshInstance3D).material_override = material
+		(station.node as MeshInstance3D).mesh = _box if on else _model
+
+
+func _material() -> Material:
+	if not _collider_view:
+		return MaterialLibrary.get_material(&"editor_station")
+	var material := ShaderMaterial.new()   # F3: what is solid
+	material.shader = preload("res://assets/shaders/collider.gdshader")
+	material.set_shader_parameter(&"color", COLOR)
+	return material
+
+
+## The look of one: flat faces in a few colours (in the corners of the mesh), its middle at 0.
+static func make_model() -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var h := SIZE * 0.5
+	_add_box(tool, Vector3(-h, -h, -h), Vector3(h, -h + 0.15, h), PLINTH)
+	# The console seen from the side (z, y), the screen on its slope toward the area.
+	var side := PackedVector2Array([Vector2(-0.44, -0.35), Vector2(0.4, -0.35), Vector2(0.4, h), Vector2(0.08, h), Vector2(-0.44, 0.12)])
+	_add_prism(tool, side, -0.42, 0.42, COLOR)
+	var low := Vector2(-0.44, 0.12)
+	var high := Vector2(0.08, h)
+	var along := (high - low).normalized()
+	var out := Vector2(-along.y, along.x) * -1.0   # away from the console
+	var a := low + along * 0.06 + out * 0.012
+	var b := high - along * 0.06 + out * 0.012
+	_add_prism(tool, PackedVector2Array([a, b, b - out * 0.02, a - out * 0.02]), -0.34, 0.34, SCREEN)
+	# The mast at the back, and its beacon.
+	_add_box(tool, Vector3(0.3, h, 0.26), Vector3(0.36, 1.45, 0.32), PLINTH)
+	_add_box(tool, Vector3(0.21, 1.42, 0.17), Vector3(0.45, 1.66, 0.41), BEACON)
+	return tool.commit()
+
+
+static func _add_box(tool: SurfaceTool, low: Vector3, high: Vector3, color: Color) -> void:
+	_add_prism(tool, PackedVector2Array([Vector2(low.z, low.y), Vector2(high.z, low.y), Vector2(high.z, high.y), Vector2(low.z, high.y)]), low.x, high.x, color)
+
+
+## A convex outline in (z, y), from x = `left` to `right`.
+static func _add_prism(tool: SurfaceTool, outline: PackedVector2Array, left: float, right: float, color: Color) -> void:
+	var at := func(p: Vector2, x: float) -> Vector3: return Vector3(x, p.y, p.x)
+	var count := outline.size()
+	for i in range(1, count - 1):   # the two ends
+		_add_face(tool, [at.call(outline[0], right), at.call(outline[i], right), at.call(outline[i + 1], right)], Vector3.RIGHT, color)
+		_add_face(tool, [at.call(outline[0], left), at.call(outline[i], left), at.call(outline[i + 1], left)], Vector3.LEFT, color)
+	var middle := Vector2.ZERO
+	for p in outline:
+		middle += p / count
+	for i in count:   # around
+		var p: Vector2 = outline[i]
+		var q: Vector2 = outline[(i + 1) % count]
+		var edge := q - p
+		var normal := Vector2(edge.y, -edge.x).normalized()
+		if normal.dot((p + q) * 0.5 - middle) < 0.0:
+			normal = -normal
+		var n := Vector3(0.0, normal.y, normal.x)
+		_add_face(tool, [at.call(p, left), at.call(q, left), at.call(q, right)], n, color)
+		_add_face(tool, [at.call(p, left), at.call(q, right), at.call(p, right)], n, color)
+
+
+## One triangle, turned so that its front is toward `normal` (Godot: clockwise seen from the front).
+static func _add_face(tool: SurfaceTool, corners: Array, normal: Vector3, color: Color) -> void:
+	var a: Vector3 = corners[0]
+	var b: Vector3 = corners[1]
+	var c: Vector3 = corners[2]
+	if (b - a).cross(c - a).dot(normal) > 0.0:
+		var swap := b
+		b = c
+		c = swap
+	tool.set_color(color)
+	tool.set_normal(normal)
+	for corner: Vector3 in [a, b, c]:
+		tool.add_vertex(corner)
 
 
 func _process(_delta: float) -> void:
