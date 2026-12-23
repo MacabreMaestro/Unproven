@@ -14,7 +14,7 @@ extends RefCounted
 ##   and the map settings (MAP_DEFAULTS), used when the map is generated from its seed
 ##
 ## Linked values, on a log scale of the cycle length:
-##   1 min -> 5-day months, 200 km;  16 min -> 15-day months, 400 km;  24 h -> 30-day months, 1,000 km
+##   1 min -> 5-day months, 200 km;  16 min -> 15-day months, 800 km;  24 h -> 30-day months, 2,000 km
 
 const MIN_CYCLE_MINUTES := 1.0
 const DEFAULT_CYCLE_MINUTES := 16.0
@@ -23,8 +23,8 @@ const MIN_DAYS_PER_MONTH := 5
 const MAX_DAYS_PER_MONTH := 30
 const MONTHS_PER_YEAR := 12
 const MIN_SIZE_KM := 200.0
-const DEFAULT_SIZE_KM := 400.0
-const MAX_LINKED_SIZE_KM := 1000.0   # larger worlds must be chosen on purpose
+const DEFAULT_SIZE_KM := 800.0
+const MAX_LINKED_SIZE_KM := 2000.0   # larger worlds must be chosen on purpose
 const MAX_SIZE_KM := 40000.0         # as large as the Earth
 const FINE_MAP_ABOVE_KM := 4000.0    # maps of larger worlds have more pixels
 const MAX_CONTINENTS := 20

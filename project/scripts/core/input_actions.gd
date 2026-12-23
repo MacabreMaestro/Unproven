@@ -99,7 +99,7 @@ const GROUPS := {
 		&"fly_faster": ["Fly much faster", "key:Ctrl"],
 		&"photo_look": ["Look around with panel open", "mouse:2"],
 		&"photo_panel": ["Toggle photo panel", "key:H"],
-		&"photo_capture": ["Take picture", "key:F12"],
+		&"photo_capture": ["Take picture / screenshot", "key:F12"],
 		&"photo_freeze": ["Pause / resume world", "key:Space"],
 		&"photo_detach": ["Follow character / fly free", "key:X"],
 		&"photo_teleport": ["Teleport to current location", "key:T"],

@@ -63,8 +63,12 @@ var _closing := false     # the window was closed once; closing it again quits
 
 func _ready() -> void:
 	Game.set_state(Game.State.IN_GAME)
-	hud.add_child(waypoints)
-	hud.move_child(waypoints, 0)   # under the rest of the HUD
+	var marks := CanvasLayer.new()   # its own layer: also seen in photo mode, which hides the HUD
+	marks.name = "Waypoints"
+	marks.layer = (hud.get_parent() as CanvasLayer).layer - 1
+	add_child(marks)
+	marks.add_child(waypoints)
+	waypoints.set_seen(func() -> bool: return hud.is_visible_in_tree() or photo_mode.interface_shown())
 	var made: WorldLoading = Game.take_prepared()
 	if made == null:   # started directly
 		made = WorldLoading.new(Game.take_session())
@@ -103,7 +107,6 @@ func _ready() -> void:
 	map_screen.shared = shared
 	waypoints.physics_world = physics_world
 	waypoints.surface = surface
-	waypoints.view = view
 	map_screen.waypoints = waypoints
 	game_settings.world_facts = _facts
 	game_settings.get_time = func() -> float: return time_of_day

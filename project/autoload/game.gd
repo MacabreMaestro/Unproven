@@ -17,6 +17,7 @@ const _WORLD_DRAFT := "res://scripts/game/world_draft.gd"
 const _WORLD_LOADING := "res://scripts/game/world_loading.gd"
 const _LOADING_SCREEN := "res://scenes/loading/loading_screen.gd"
 
+const PICTURES := "user://pictures"   # shared with photo mode
 const SCENE_MAIN_MENU := "res://scenes/menus/main_menu.tscn"
 const SCENE_SETTINGS := "res://scenes/menus/settings_menu.tscn"
 const SCENE_ABOUT := "res://scenes/menus/about_page.tscn"
@@ -52,6 +53,9 @@ var world_draft: RefCounted:
 var _session := {}
 var _fade: ColorRect
 var _overlay: CanvasLayer
+var _notice: Label
+var _notice_tween: Tween
+var _screenshot_task := -1   # -2 while the picture is being read back
 var _loading: Control         # LoadingScreen, while something loads
 var _loading_step := &""      # what the main thread is doing for it
 var _work_step := &""         # ... and what the worker is doing
@@ -229,6 +233,7 @@ func load_with_loading_screen(path: String, state_after: State = State.IN_GAME) 
 	if _transitioning:
 		return
 	_transitioning = true
+	Settings.refresh_frame_limit()
 	set_state(State.LOADING)
 	var began := Time.get_ticks_msec()
 	_loading = load(_LOADING_SCREEN).new()
@@ -333,6 +338,7 @@ func _close_loading() -> void:
 	_loading_step = &""
 	_work_step = &""
 	_transitioning = false
+	Settings.refresh_frame_limit()
 
 
 ## Fade out → swap scene → fade in. `target` is a path or a PackedScene.
@@ -341,6 +347,7 @@ func change_scene(target: Variant) -> void:
 	if _transitioning:
 		return
 	_transitioning = true
+	Settings.refresh_frame_limit()
 	await _fade_to(1.0)
 	var err: Error
 	if target is PackedScene:
@@ -353,6 +360,7 @@ func change_scene(target: Variant) -> void:
 	await get_tree().process_frame
 	await _fade_to(0.0)
 	_transitioning = false
+	Settings.refresh_frame_limit()
 
 
 func _fade_to(alpha: float) -> void:
@@ -373,6 +381,69 @@ func toggle_pause() -> void:
 			set_state(State.IN_GAME)
 			get_tree().paused = false
 	# The world's PauseMenu listens to state_changed and shows itself.
+
+
+## F12 anywhere (photo mode takes its own pictures, without its panel): the whole window as it is.
+func _input(event: InputEvent) -> void:
+	if _InputActions.triggered(event, &"photo_capture") and not _in_photo_mode():
+		get_viewport().set_input_as_handled()
+		_take_screenshot()
+
+
+func _in_photo_mode() -> bool:
+	var world := get_tree().current_scene
+	var photo: Node = world.get_node_or_null(^"PhotoMode") if world else null
+	return photo != null and bool(photo.get(&"active"))
+
+
+func _take_screenshot() -> void:
+	if _screenshot_task >= 0:
+		return
+	_screenshot_task = -2   # taking it
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	if image == null or image.is_empty():
+		_screenshot_task = -1
+		_show_notice("The screenshot could not be taken")
+		return
+	DirAccess.make_dir_recursive_absolute(PICTURES)
+	var stamp := Time.get_datetime_string_from_system(false, true).replace(":", "-")
+	var path := PICTURES.path_join("%s.png" % stamp)
+	var n := 2
+	while FileAccess.file_exists(path):
+		path = PICTURES.path_join("%s (%d).png" % [stamp, n])
+		n += 1
+	var result := [OK]
+	_screenshot_task = WorkerThreadPool.add_task(func() -> void:   # compressing takes a moment
+		image.convert(Image.FORMAT_RGB8)
+		result[0] = image.save_png(path), false, "Save screenshot")
+	while not WorkerThreadPool.is_task_completed(_screenshot_task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(_screenshot_task)
+	_screenshot_task = -1
+	_show_notice("Screenshot saved" if result[0] == OK else "The screenshot could not be saved (%s)" % error_string(result[0]))
+
+
+## A short line at the bottom of the screen, over everything.
+func _show_notice(text: String) -> void:
+	if _notice == null:
+		_notice = Label.new()
+		_notice.theme_type_variation = &"Body"
+		_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_notice.add_theme_color_override(&"font_shadow_color", Color(0, 0, 0, 0.7))
+		_notice.add_theme_constant_override(&"shadow_offset_y", 2)
+		_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+		_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_notice.position.y -= 64.0
+		_overlay.add_child(_notice)
+	_notice.text = text
+	_notice.modulate.a = 1.0
+	if _notice_tween:
+		_notice_tween.kill()
+	_notice_tween = create_tween()
+	_notice_tween.tween_interval(1.6)
+	_notice_tween.tween_property(_notice, ^"modulate:a", 0.0, 0.5)
 
 
 func _unhandled_input(event: InputEvent) -> void:

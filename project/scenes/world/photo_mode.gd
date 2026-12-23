@@ -339,6 +339,11 @@ func _say(text: String) -> void:
 	(_controls.message_timer as Timer).start(3.0)
 
 
+## Its controls are on screen (not hidden with the panel key, not while a picture is taken).
+func interface_shown() -> bool:
+	return active and _layer.visible and _panel.visible
+
+
 func _update_interface() -> void:
 	var playing := Game.state == Game.State.IN_GAME
 	if not playing:

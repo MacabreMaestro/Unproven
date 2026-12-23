@@ -42,6 +42,13 @@ void fragment() {
 	vec3 color = textureLod(map, uv, max(0.0, log2(texels))).rgb * shade;
 	vec3 outside = space_color.rgb + vec3(0.25, 0.5, 0.85) * halo;
 	color = mix(outside, color, cover);
+	if (flat_view) {
+		// The world's edge (longitude 180), where the map repeats.
+		float lon = centre.x + at.x / scale;
+		float off = mod(lon + PI_, 2.0 * PI_);
+		off = min(off, 2.0 * PI_ - off) * scale;   // pixels from the nearest edge
+		color = mix(color, vec3(0.0), (1.0 - smoothstep(0.5, 1.3, off)) * 0.85 * cover);
+	}
 	if (axis && !flat_view) {
 		vec3 pole = vec3(0.0, 1.0, 0.0) * turn;   // as seen: x right, y up, z toward you
 		vec2 p = vec2(at.x, -at.y) / scale;

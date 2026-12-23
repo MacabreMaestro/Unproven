@@ -158,12 +158,18 @@ func _notification(what: int) -> void:
 		_apply_frame_limit.call_deferred()   # after the world has paused itself (World._notification)
 
 
+## Loading, fading or another change of scene began or ended.
+func refresh_frame_limit() -> void:
+	_apply_frame_limit()
+
+
 ## Frames drawn and worked through each second. In another window's shadow nothing is drawn when
 ## nothing goes on (the world is paused, or there is none); the main loop then only listens.
 func _apply_frame_limit() -> void:
 	var limit := int(get_value("display", "max_fps"))
 	var capped := func(most: int) -> int: return mini(limit if limit > 0 else most, most)
-	var asleep := not _focused and (get_tree().paused or _in_menu) and not Net.has_company()
+	# Nothing goes on: never while loading or changing scenes, which must not slow down.
+	var asleep := not _focused and (get_tree().paused or _in_menu) and not Net.has_company() and not Game.is_transitioning()
 	RenderingServer.render_loop_enabled = not asleep
 	if asleep:
 		Engine.max_fps = ASLEEP_FPS

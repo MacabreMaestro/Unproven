@@ -113,5 +113,5 @@ autowrap_mode = 3
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Return to New World with this map."
-text = "Use This Map"
+text = "Return to Settings"
 script = ExtResource("3_button")

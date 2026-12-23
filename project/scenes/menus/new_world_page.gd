@@ -96,7 +96,7 @@ func _ready() -> void:
 	_size_warning.theme_type_variation = &"Body"
 	_size_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_size_warning.add_theme_color_override(&"font_color", UI.palette.danger)
-	_size_warning.text = "Very large world: Its map takes longer to make and to load, its coasts have less detail, and its continents are far too large to cross on foot."
+	_size_warning.text = "Larger than a 24-hour day suggests (over %s): the map takes longer to generate and load, coastlines have less detail, and continents are too large to cross on foot." % WorldConfig.format_km(WorldConfig.MAX_LINKED_SIZE_KM)
 	_content.add_child(_size_warning)
 	_summary = Label.new()
 	_summary.theme_type_variation = &"Caption"

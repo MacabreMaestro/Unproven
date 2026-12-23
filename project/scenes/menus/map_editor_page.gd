@@ -1,5 +1,5 @@
 extends UiPage
-## Map editor: changes the map of the world being set up (Game.world_draft), so "Use This Map"
+## Map editor: changes the map of the world being set up (Game.world_draft), so "Return to Settings"
 ## and Esc simply return to the New World page with whatever is shown here.
 ##
 ##   Generate    seed, water, biome shares, continents, islands. The map follows every change,
@@ -136,7 +136,7 @@ func _ready() -> void:
 		_generator.update()
 
 
-## Esc and "Use This Map": back to the New World page.
+## Esc and "Return to Settings": back to the New World page.
 func go_back() -> void:
 	_end_stroke()
 	_finish_steps()

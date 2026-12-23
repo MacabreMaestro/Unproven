@@ -46,7 +46,9 @@ void vertex() {
 		where = normalize(CUSTOM1.xyz + (where - CUSTOM1.xyz) * max(1.0, 1.6 / max(half_width, 1e-6)));
 		at = project(where);
 	}
-	if (importance <= 0.0 || at.z < 0.02) {
+	// On the globe a point behind it still projects to where it would be: the edge cuts the
+	// triangle cleanly (fragment), instead of a vertex thrown away stretching it across the view.
+	if (importance <= 0.0 || (flat_view && at.z < 0.02)) {
 		at.xy = vec2(-1e5);
 		COLOR.a = 0.0;
 	}
@@ -57,9 +59,10 @@ void vertex() {
 void fragment() {
 	// Triangles torn apart by the edge of the map or of the globe.
 	vec3 here = project(normalize(where));
-	if (here.z < 0.02 || distance(here.xy, pixel) > 12.0 + scale * 0.02) {
+	if (here.z < 0.0 || (flat_view && distance(here.xy, pixel) > 12.0 + scale * 0.02)) {
 		discard;
 	}
 	float shade = flat_view ? 1.0 : mix(0.55, 1.06, smoothstep(0.0, 0.75, here.z));
-	COLOR = vec4(COLOR.rgb * shade, COLOR.a);
+	float edge = flat_view ? 1.0 : smoothstep(0.0, 0.04, here.z);   // fades over the horizon
+	COLOR = vec4(COLOR.rgb * shade, COLOR.a * edge);
 }

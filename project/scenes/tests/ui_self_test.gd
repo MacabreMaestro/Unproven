@@ -555,15 +555,15 @@ func _test_new_world_page() -> String:
 	var page: Control = await _open_page("res://scenes/menus/new_world_page.tscn")
 	var config: Dictionary = page.config
 	_check(config.preset == "default" and is_equal_approx(config.cycle_minutes, 16.0), "New World: doesn't open on Default / 16 min")
-	_check(is_equal_approx(config.size_km, 400.0), "New World: default size is %.0f km, not 400" % config.size_km)
+	_check(is_equal_approx(config.size_km, WorldConfig.DEFAULT_SIZE_KM), "New World: default size is %.0f km, not %.0f" % [config.size_km, WorldConfig.DEFAULT_SIZE_KM])
 	for id in WorldConfig.PRESET_ORDER:
-		_check(is_equal_approx(WorldConfig.preset_parameters(id).size_km, 400.0), "Preset %s isn't 400 km" % id)
+		_check(is_equal_approx(WorldConfig.preset_parameters(id).size_km, WorldConfig.DEFAULT_SIZE_KM), "Preset %s isn't %.0f km" % [id, WorldConfig.DEFAULT_SIZE_KM])
 	_check(config.linked and not page._month_slider.editable, "New World: month/size aren't locked while linked")
 	_check(page._apply_preset.disabled, "New World: Apply preset enabled while matching the preset")
 
 	page.set_cycle_minutes(1440.0)
-	_check(config.days_per_month == 30 and is_equal_approx(config.size_km, 1000.0),
-		"New World: 24 h day gave %d days, %.0f km (expected 30, 1000)" % [config.days_per_month, config.size_km])
+	_check(config.days_per_month == 30 and is_equal_approx(config.size_km, WorldConfig.MAX_LINKED_SIZE_KM),
+		"New World: 24 h day gave %d days, %.0f km (expected 30, %.0f)" % [config.days_per_month, config.size_km, WorldConfig.MAX_LINKED_SIZE_KM])
 	_check(page._summary.text.contains("360 days (360 d of play)"), "New World: wrong year in '%s'" % page._summary.text)
 	page.set_cycle_minutes(1.0)
 	_check(config.days_per_month == 5 and is_equal_approx(config.size_km, 200.0),
