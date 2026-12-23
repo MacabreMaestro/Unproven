@@ -17,8 +17,6 @@ extends Node
 signal settings_changed
 ## This player's patches are others than before: the other players have to be told.
 signal patches_changed
-## A storm over the player has ended.
-signal storm_passed
 ## A strike to draw (Lightning): see strike() for what it holds.
 signal struck(strike: Dictionary)
 ## The same, only for those this machine made: the other players have to be told.
@@ -114,7 +112,6 @@ var jumps := 0
 var _patches: Array[Dictionary] = []
 var _moment := PackedFloat64Array()   # for UnpWeather, made once a frame
 var _map: UnpWorldMap
-var _stormy := 0.0      # seconds the player has been in a storm
 var _strike_in := 5.0
 var _rng := RandomNumberGenerator.new()
 
@@ -393,13 +390,6 @@ func _physics_process(delta: float) -> void:
 	sea_state = here.sea() if sea_state < 0.0 else move_toward(sea_state, here.sea(), delta / 60.0)
 	_turn_waves(delta)
 	physics_world.set_sea_state(sea_time(), sea_state, sea_from, sea_to, sea_turned)
-	# A storm counts once it has really been there.
-	if here.rain > 0.35 and here.tower > 0.4:
-		_stormy += delta
-	elif here.rain < 0.08:
-		if _stormy > 20.0:
-			storm_passed.emit()
-		_stormy = 0.0
 	# Lightning comes from tall storm clouds, rain or not (dry lightning): the taller, the more.
 	var lightning := smoothstep(0.4, 0.9, here.tower) * smoothstep(0.15, 0.6, here.storm) * lerpf(0.6, 1.0, here.cloud)
 	if makes_lightning and lightning > 0.05:

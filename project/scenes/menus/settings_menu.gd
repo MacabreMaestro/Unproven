@@ -96,18 +96,26 @@ func _build_general(page: VBoxContainer) -> void:
 	bench.activated.connect(Game.open_benchmark)
 	# It replaces the current scene, so not while a world is open behind this page.
 	bench.disabled = overlay
+	var score := int(Settings.get_value("benchmark", "score"))
 	_add_row(page, "Performance benchmark", bench, _fixed_info("Performance Benchmark",
-		"Drops 1,000 physics cubes and shows frame rate and physics timing. " + (
-			"Only available from the main menu." if overlay else "Press twice to start; Esc returns.")))
-	_add_toggle(page, "Debug overlay", "interface", "show_debug_overlay",
-		"Shows frame rate and game state in the top-left corner. F1 toggles it anywhere.")
+		"Measures how well this computer runs Unproven, in two parts of about 10 seconds each: physics and graphics. "
+		+ "Multiplayer uses the score to choose which computer hosts a world. 1000 is the reference computer; 2000 is twice as fast.\n\n"
+		+ ("Last score: %d (physics %d, graphics %d)." % [score, int(Settings.get_value("benchmark", "physics")), int(Settings.get_value("benchmark", "graphics"))]
+			if score > 0 else "Not run yet.") + "\n\n"
+		+ ("Only available from the main menu." if overlay else "Press twice to start; Esc cancels.")))
+	var key := InputActions.text
+	var views := Label.new()
+	views.text = "%s  ·  %s  ·  %s" % [key.call(&"toggle_performance"), key.call(&"toggle_performance_graphs"), key.call(&"toggle_collider_view")]
+	_add_row(page, "Debug views", views, _fixed_info("Debug Views",
+		"%s shows the frame rate and the state of the game in the top-left corner, anywhere. %s adds graphs and where the time of each frame goes. %s shows only what physics works with, in a world. The keys can be changed under Controls."
+		% [key.call(&"toggle_performance"), key.call(&"toggle_performance_graphs"), key.call(&"toggle_collider_view")]))
 	_add_toggle(page, "Controls overlay", "interface", "show_controls_hint",
 		"Lists the controls in the top-left corner while you play. F4 toggles it in a world.")
 	var minutes: Array = []
 	minutes.assign(Settings.AUTOSAVE_CHOICES)
 	_add_choice(page, "Autosave", "gameplay", "autosave_minutes", minutes,
 		minutes.map(func(m: int) -> String: return "Off" if m == 0 else "Every %d minutes" % m),
-		"How often the game saves automatically while you play. It also does so after a storm. Autosaves never replace your main save and are listed on the Load World page.")
+		"How often the game saves automatically while you play. Autosaves never replace your main save and are listed on the Load World page.")
 	_add_slider(page, "Autosaves to keep", "gameplay", "autosave_keep",
 		"How many autosaves each world keeps. The oldest is deleted when there are more.", 1.0, float(Settings.MAX_AUTOSAVES), 1.0,
 		func(v: float) -> String: return "%d" % roundi(v))

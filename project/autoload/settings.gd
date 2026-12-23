@@ -29,6 +29,8 @@ const DEFAULTS := {
 	# Controls that switch on and off instead of being held (InputActions.CAN_TOGGLE).
 	"toggles": {"move_forward": false, "sprint": false, "crouch": false, "zoom": false, "fly_forward": false, "fly_fast": false, "fly_faster": false, "photo_look": false},
 	"multiplayer": {"friends_can_join": true, "most_players": 8, "persistent": false, "moves": true},   # last chosen when hosting
+	# The last result of the performance benchmark (PerformanceBenchmark); score 0: never run.
+	"benchmark": {"score": 0, "physics": 0, "graphics": 0, "version": 0, "when": 0.0},
 }
 const MENU_FPS := 60
 const PAUSED_FPS := 30          # behind the pause menu the world is a still picture, or (shared) goes on
@@ -62,6 +64,17 @@ func load_settings() -> void:
 	var err := _cfg.load(PATH)
 	if err != OK and err != ERR_FILE_NOT_FOUND:
 		push_warning("Couldn't read %s (error %d); using defaults." % [PATH, err])
+	_forget_old()
+
+
+## Settings of earlier versions that nothing reads any more are dropped (saved with the next change).
+func _forget_old() -> void:
+	var actions := _InputActions.action_ids()
+	for section in _cfg.get_sections():
+		for key in _cfg.get_section_keys(section):
+			var known: bool = StringName(key) in actions if section == "controls" else (DEFAULTS.get(section, {}) as Dictionary).has(key)
+			if not known:
+				_cfg.erase_section_key(section, key)
 
 
 func save() -> void:
@@ -89,6 +102,11 @@ func set_value(section: String, key: String, value: Variant, persist: bool = tru
 	changed.emit(section, key, value)
 	if persist:
 		save()
+
+
+## Applies a setting again, after something changed what it set (the benchmark's own shadows).
+func reapply(section: String, key: String) -> void:
+	_apply(section, key)
 
 
 func apply_all() -> void:

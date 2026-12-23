@@ -132,6 +132,11 @@ func open_benchmark() -> void:
 	load_with_loading_screen(SCENE_BENCHMARK, State.IN_GAME)
 
 
+## From the benchmark's results: once more.
+func open_benchmark_again() -> void:
+	load_with_loading_screen(SCENE_BENCHMARK, State.IN_GAME)
+
+
 func open_new_world() -> void:
 	change_scene(SCENE_NEW_WORLD)
 

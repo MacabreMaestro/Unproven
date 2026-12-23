@@ -39,3 +39,16 @@ func _ready() -> void:
 	if not Game.menu_message.is_empty():
 		UiDialog.tell($UI/Root, "Game Ended", Game.menu_message)
 		Game.menu_message = ""
+	# Not in tests (their settings are never saved, so it would come every time) or on a server.
+	if PerformanceBenchmark.is_needed() and not "--default-settings" in OS.get_cmdline_user_args() \
+			and not DedicatedServer.is_one() and DisplayServer.get_name() != "headless":
+		ask_for_benchmark()
+
+
+## On the first start (or after the benchmark has changed) it has to be run once.
+func ask_for_benchmark() -> UiDialog:
+	return UiDialog.demand($UI/Root, "Performance Benchmark",
+		"Before you play, Unproven measures how well this computer runs it. This takes about half a minute. "
+		+ "The score is used in multiplayer to choose which computer hosts a world. "
+		+ "You can run it again at any time under Settings → General.",
+		"Run Benchmark", Game.open_benchmark)

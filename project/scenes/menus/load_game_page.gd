@@ -54,7 +54,7 @@ func _list_autosaves(slots: Array[Dictionary]) -> void:
 		var empty := Label.new()
 		empty.theme_type_variation = &"Body"
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty.text = "No autosaves available. They are created while you play: at regular intervals and after storms. Configure them under Settings → General."
+		empty.text = "No autosaves available. They are created at regular intervals while you play. Configure them under Settings → General."
 		list.add_child(empty)
 
 

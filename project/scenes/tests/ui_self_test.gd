@@ -146,6 +146,7 @@ func _run() -> void:
 	_check(get_tree().root.theme == UI.theme, "root theme not replaced on palette change")
 	UI.set_palette(UiPalette.storm())
 
+	await _test_benchmark_question(menu)
 	await _test_settings_page(menu)
 	await _test_controls()
 	var slot: String = await _test_new_world_page()
@@ -184,6 +185,21 @@ func _test_multiplayer_page() -> void:
 	await get_tree().process_frame
 
 
+## On a first start the benchmark has to be run: one button, and Esc doesn't get past it.
+func _test_benchmark_question(menu: Node) -> void:
+	_check(PerformanceBenchmark.is_needed(), "the benchmark isn't asked for without a score")
+	_check(PerformanceBenchmark.score_for(2.0, 1.0) == 2000 and PerformanceBenchmark.overall(4000, 1000) == 2000, "benchmark scores don't add up")
+	var dialog: UiDialog = menu.ask_for_benchmark()
+	await get_tree().process_frame
+	var buttons := dialog.find_children("*", "UiButton", true, false)
+	_check(buttons.size() == 1 and (buttons[0] as UiButton).text == "Run Benchmark", "the benchmark question has other answers: %s" % [buttons.map(func(b: UiButton) -> String: return b.text)])
+	await _key(KEY_ESCAPE)
+	_check(is_instance_valid(dialog) and not dialog.is_queued_for_deletion(), "Esc closed the benchmark question")
+	if is_instance_valid(dialog):
+		dialog.queue_free()
+	await get_tree().process_frame
+
+
 func _test_settings_page(menu: Node) -> void:
 	var page: Control = load("res://scenes/menus/settings_menu.tscn").instantiate()
 	get_tree().root.add_child(page)
@@ -202,26 +218,26 @@ func _test_settings_page(menu: Node) -> void:
 	if toggles.is_empty():
 		return
 	var toggle: CheckButton = toggles[0]
-	var before := bool(Settings.get_value("interface", "show_debug_overlay"))
+	var before := bool(Settings.get_value("interface", "show_controls_hint"))
 	await _click(toggle)
 	_check(not apply.disabled, "Settings: Apply still greyed out after a change")
 	_check(close.requires_confirmation, "Settings: Close doesn't warn about unsaved changes")
-	_check(bool(Settings.get_value("interface", "show_debug_overlay")) == before, "Settings: change took effect before Apply")
+	_check(bool(Settings.get_value("interface", "show_controls_hint")) == before, "Settings: change took effect before Apply")
 	_check(toggle.text == ("On" if not before else "Off"), "Settings: toggle text didn't follow its state")
 	await _click(toggle)
 	_check(apply.disabled, "Settings: undoing the change didn't grey Apply out again")
 	await _click(toggle)
 	await _click(apply)
-	_check(bool(Settings.get_value("interface", "show_debug_overlay")) != before, "Settings: Apply didn't apply the change")
+	_check(bool(Settings.get_value("interface", "show_controls_hint")) != before, "Settings: Apply didn't apply the change")
 	_check(apply.disabled and not close.requires_confirmation, "Settings: footer didn't reset after Apply")
 
 	reset.trigger()
 	reset.trigger()   # confirm
 	_check(not apply.disabled, "Settings: Reset didn't stage the defaults")
-	_check(bool(Settings.get_value("interface", "show_debug_overlay")) != before, "Settings: Reset applied without Apply")
+	_check(bool(Settings.get_value("interface", "show_controls_hint")) != before, "Settings: Reset applied without Apply")
 	_check((page.get_node("%InfoBody") as Label).text.contains("defaults"), "Settings: Reset didn't explain itself in the info panel")
 	await _click(apply)
-	_check(bool(Settings.get_value("interface", "show_debug_overlay")) == bool(Settings.DEFAULTS.interface.show_debug_overlay),
+	_check(bool(Settings.get_value("interface", "show_controls_hint")) == bool(Settings.DEFAULTS.interface.show_controls_hint),
 		"Settings: applying the defaults didn't restore them")
 
 

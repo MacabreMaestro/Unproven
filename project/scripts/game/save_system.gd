@@ -186,6 +186,10 @@ static func save_world(slot: String, config: Dictionary, state: Dictionary, shar
 	}, true)
 	if not meta.has("created"):
 		meta["created"] = meta.last_played
+	# A shared world that goes on on another computer: its autosaves here are of a world that has
+	# moved on since. They could never be opened (WorldShare.why_not) and are only in the way.
+	if share.get("ball") == false:
+		Storage.delete_folder(autosave_dir(slot), true)
 	return Storage.write_json(slot_dir(slot).path_join("meta.json"), meta)
 
 

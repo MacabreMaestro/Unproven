@@ -10,6 +10,7 @@ signal closed
 var field: LineEdit
 
 var _row: HBoxContainer
+var _required := false   # demand(): only its one answer closes it
 
 
 static func ask(parent: Node, title: String, message: String, answers: Dictionary) -> UiDialog:
@@ -34,6 +35,15 @@ static func ask_text(parent: Node, title: String, message: String, text: String,
 static func tell(parent: Node, title: String, message: String) -> UiDialog:
 	var dialog := UiDialog.new()
 	dialog._build(title, message, {}, "OK")
+	parent.add_child(dialog)
+	return dialog
+
+
+## Something that has to be done: one button, no Cancel, and Esc does nothing.
+static func demand(parent: Node, title: String, message: String, button: String, action: Callable) -> UiDialog:
+	var dialog := UiDialog.new()
+	dialog._required = true
+	dialog._build(title, message, {button: action}, "")
 	parent.add_child(dialog)
 	return dialog
 
@@ -73,6 +83,8 @@ func _build(title: String, message: String, answers: Dictionary, close_text := "
 		_add_button(row, answer, func() -> void:
 			close()
 			action.call())
+	if _required:
+		return
 	_add_button(row, close_text, close)
 	var hint := Label.new()
 	hint.theme_type_variation = &"Caption"
@@ -127,4 +139,5 @@ func close() -> void:
 func _input(event: InputEvent) -> void:
 	if InputActions.is_escape(event) and not is_queued_for_deletion():
 		get_viewport().set_input_as_handled()
-		close()
+		if not _required:
+			close()

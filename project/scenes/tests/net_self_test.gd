@@ -282,6 +282,7 @@ func _build_as_ada() -> void:
 # ------------------------------------------------------------------ the three
 
 func _run_maker(port: int) -> void:
+	_check_host_choice()
 	await _open_world()
 	_world.weather.start_calm()
 	var problem: String = await Net.host({"most": 3, "password": "storm", "persistent": true, "moves": true})
@@ -305,6 +306,25 @@ func _run_maker(port: int) -> void:
 	for who: String in _pids:
 		if OS.is_process_running(_pids[who]):
 			OS.kill(_pids[who])
+
+
+## Which computer should host (Net.host_score): the host keeps the world unless another is much
+## stronger; nothing odd that arrives ever counts in favour of a computer.
+func _check_host_choice() -> void:
+	var fine := {"ping": 30, "fps": 60, "work": 6.0}
+	var struggling := {"ping": 0, "fps": 28, "work": 30.0}
+	var score := func(of: Dictionary, bench: float, hosting: bool) -> float:
+		var with := of.duplicate()
+		with["bench"] = bench
+		return Net.host_score(with, hosting)
+	_check(score.call(fine, 1000.0, true) > score.call(fine, 1000.0, false) + Net.BETTER, "an equal computer would take the world")
+	_check(score.call(fine, 2000.0, false) < score.call(fine, 1000.0, true), "a computer twice as strong would take it from a host who runs well")
+	_check(score.call(fine, 4000.0, false) > score.call(fine, 1000.0, true) + Net.BETTER, "a computer four times as strong wouldn't take it")
+	_check(score.call(fine, 2000.0, false) > score.call(struggling, 1000.0, true) + Net.BETTER, "a stronger computer wouldn't help a struggling host")
+	var odd := Net._read_stats(null, "x", NAN, INF)
+	_check(odd.fps == 0 and odd.work == 1000.0 and odd.bench == 0.0, "odd numbers came through: %s" % odd)
+	_check(Net.host_score(odd, false) < score.call(fine, 1000.0, true) and is_finite(Net.host_score(odd, false)), "odd numbers would take the world")
+	_check(is_finite(Net.host_score({"ping": 0, "fps": 0, "work": 0.0, "bench": -5.0}, false)), "a broken score isn't a number")
 
 
 func _test_together(port: int) -> void:

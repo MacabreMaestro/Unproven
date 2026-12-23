@@ -41,8 +41,11 @@ const STUBBORN := 40.0           # seconds the only guest looks for a host who s
 const MEASURE_EVERY := 2.0
 const FLUSH_EVERY := 1.0 / 30.0  # quick messages go out together, only the newest of each kind
 const PACKET := 1100             # bytes that travel in one piece
-const BETTER := 15.0             # how much fitter (fitness()) another computer must be ...
+const BETTER := 2.0              # how much higher another computer's host_score() must be ...
 const BETTER_FOR := 60.0         # ... and for how many seconds, to get the world by itself
+const HOSTING_WORTH := 40.0      # of host_score(): what being the host already is worth (of 100)
+const STALE_AFTER := 3.0 * MEASURE_EVERY   # seconds: older measurements don't count
+const LIVE_SMOOTHING := 0.25     # share of each new measurement in the running one
 const SETTLED := 300.0           # seconds a world stays at least where it has gone
 const TEND_EVERY := 1.0
 const MAP_PART := 48000          # bytes; a map drawn by hand is sent in parts ...
@@ -95,6 +98,7 @@ var _flush_in := 0.0
 var _measure_in := 0.0
 var _hosting_since := 0          # ticks
 var _fitter := [0, 0]            # host: member who runs it better, ticks since when
+var _declined := {}              # host: member -> ticks when they could not take the world
 var _holds := {}                 # host: member -> tokens of the turns they keep
 var _fetched := {}               # host: token -> state, sent by someone who keeps it
 var _told_friends := ""
@@ -242,6 +246,7 @@ func host(how := {}) -> String:
 func _settle() -> void:
 	_hosting_since = Time.get_ticks_msec()
 	_fitter = [0, 0]
+	_declined.clear()
 	_outbox.clear()
 	stats = {}
 	_holds = {member: world.kept_turns()}
@@ -1225,25 +1230,50 @@ func _on_lost() -> void:
 
 # ------------------------------------------------------------------ how everyone is doing
 
-## How well a computer runs the world: smooth pictures count most, then spare time and a short way.
+## How well a computer runs the world right now: smooth pictures count most, then spare time and a
+## short way. 0 to 90.
 static func fitness(of: Dictionary) -> float:
 	return minf(float(of.fps), 60.0) + clampf(1000.0 / maxf(float(of.work), 1.0), 0.0, 240.0) / 8.0 - clampf(float(of.ping) * 0.1, 0.0, 20.0)
 
 
-## The other computers the world could go to, the fittest first.
+## Which computer should host, 0 to 100, about a third each:
+## - being the host already (HOSTING_WORTH): the world stays where it is unless it is clearly better
+##   elsewhere;
+## - the computer's benchmark score (PerformanceBenchmark, 1000 = the reference machine): 0 at 250,
+##   a quarter more for each doubling, all of it at 4000. Not measured: counted as the reference;
+## - how well it runs now (fitness(), smoothed: `live`).
+## So the host keeps the world unless another computer is much stronger (four times the benchmark,
+## both running well), or stronger while the host struggles (twice the benchmark, host at 30 fps).
+static func host_score(of: Dictionary, hosting: bool) -> float:
+	var bench := float(of.get("bench", 0.0))
+	if not is_finite(bench) or bench <= 0.0:
+		bench = 1000.0
+	var benchmark := clampf(25.0 * log(bench / 250.0) / log(2.0), 0.0, 100.0)
+	var live := clampf(float(of.get("live", fitness(of))) / 90.0 * 100.0, 0.0, 100.0)
+	return ((HOSTING_WORTH if hosting else 0.0) + benchmark + live) / 3.0
+
+
+## The other computers the world could go to, the best first: only those measured lately, and not
+## one that could not take it a short while ago.
 func _by_fitness() -> Array[int]:
+	var now := Time.get_ticks_msec()
 	var out: Array[int] = []
 	for who: int in roster:
-		if who != member and roster[who].playing and not is_local(who):
+		if who != member and roster[who].playing and not is_local(who) and stats.has(who) \
+				and now - int(stats[who].get("at", 0)) < STALE_AFTER * 1000.0 \
+				and now - int(_declined.get(who, -SETTLED * 1000.0)) >= SETTLED * 1000.0:
 			out.append(who)
-	out.sort_custom(func(a: int, b: int) -> bool:
-		return (fitness(stats[a]) if stats.has(a) else 0.0) > (fitness(stats[b]) if stats.has(b) else 0.0))
+	out.sort_custom(func(a: int, b: int) -> bool: return host_score(stats[a], false) > host_score(stats[b], false))
 	return out
 
 
-## What this computer does: replaced in the self test.
+## What this computer does: replaced in the self test. Frames held back on purpose (a frame rate
+## limit, or 20 fps with another window in front: Settings) don't make it look slow.
 var measure := func() -> Dictionary:
-	return {"fps": Engine.get_frames_per_second(),
+	var fps := Engine.get_frames_per_second()
+	if Engine.max_fps > 0 and fps >= Engine.max_fps * 0.9:
+		fps = 60.0
+	return {"fps": fps, "bench": float(Settings.get_value("benchmark", "score")),
 		"work": (Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0}
 
 
@@ -1252,7 +1282,7 @@ func _measure() -> void:
 	if role != Role.HOST or not connected:
 		return
 	var own: Dictionary = measure.call()
-	stats[member] = {"ping": 0, "fps": int(own.fps), "work": float(own.work)}
+	_keep_stats(member, 0, own.get("fps"), own.get("work"), own.get("bench"))
 	for peer: int in _members:
 		_ping.rpc_id(peer, Time.get_ticks_msec(), stats)
 	measured.emit()
@@ -1264,31 +1294,46 @@ func _ping(sent: int, all: Dictionary) -> void:
 	if role != Role.GUEST or not connected:
 		return
 	var own: Dictionary = measure.call()
-	_pong.rpc_id(1, sent, int(own.fps), float(own.work))
+	_pong.rpc_id(1, sent, int(own.get("fps", 0)), float(own.get("work", 1000.0)), float(own.get("bench", 0.0)))
 	stats = {}
 	for who: Variant in all:
 		if who is int and roster.has(who) and all[who] is Dictionary:
-			stats[who] = _read_stats(all[who].get("ping"), all[who].get("fps"), all[who].get("work"))
+			var of: Dictionary = all[who]
+			stats[who] = _read_stats(of.get("ping"), of.get("fps"), of.get("work"), of.get("bench"))
 	measured.emit()
 
 
 @rpc("any_peer", "call_remote", "unreliable", 2)
-func _pong(sent: int, fps: int, work: float) -> void:
+func _pong(sent: int, fps: int, work: float, bench: float) -> void:
 	var who: int = _members.get(multiplayer.get_remote_sender_id(), 0)
 	if role == Role.HOST and who != 0:
-		stats[who] = _read_stats(Time.get_ticks_msec() - sent, fps, work)
+		_keep_stats(who, Time.get_ticks_msec() - sent, fps, work, bench)
 
 
-static func _read_stats(ping: Variant, fps: Variant, work: Variant) -> Dictionary:
+## Host: a new measurement of a computer, with the running one (`live`) and when it came (`at`).
+func _keep_stats(who: int, ping: Variant, fps: Variant, work: Variant, bench: Variant) -> void:
+	var of := _read_stats(ping, int(fps) if fps is float and is_finite(fps) else fps, work, bench)
+	var before: float = stats[who].get("live", fitness(of)) if stats.has(who) and stats[who] is Dictionary else fitness(of)
+	of["live"] = lerpf(before, fitness(of), LIVE_SMOOTHING)
+	of["at"] = Time.get_ticks_msec()
+	stats[who] = of
+
+
+## Whatever came: numbers in their ranges. Nothing usable reads as a computer that runs badly
+## (it is never chosen for it) with an unknown benchmark.
+static func _read_stats(ping: Variant, fps: Variant, work: Variant, bench: Variant = 0.0) -> Dictionary:
 	return {"ping": clampi(ping if ping is int else 0, 0, 9999), "fps": clampi(fps if fps is int else 0, 0, 9999),
-		"work": clampf(work if work is float and is_finite(work) else 1000.0, 0.0, 1000.0)}
+		"work": clampf(work if work is float and is_finite(work) else 1000.0, 0.0, 1000.0),
+		"bench": clampf(bench if bench is float and is_finite(bench) else 0.0, 0.0, 1e6)}
 
 
-## Host: the world goes to the computer that runs it clearly better, if it does so for a while.
+## Host: the world goes to the computer that should host it (host_score()), if that stays so for
+## a while. Any measurement that is missing, old or odd only keeps it here.
 func _consider_moving() -> void:
 	var now := Time.get_ticks_msec()
 	var best := _by_fitness()
-	if not world.share.moves or _busy or best.is_empty() or not stats.has(best[0]) or fitness(stats[best[0]]) < fitness(stats[member]) + BETTER \
+	if not world.share.moves or _busy or best.is_empty() or not stats.has(member) \
+			or host_score(stats[best[0]], false) < host_score(stats[member], true) + BETTER \
 			or roster.values().any(func(info: Dictionary) -> bool: return not info.playing):
 		_fitter = [0, 0]
 		return
@@ -1296,7 +1341,9 @@ func _consider_moving() -> void:
 		_fitter = [best[0], now]
 	elif now - _fitter[1] > BETTER_FOR * 1000.0 and now - _hosting_since > SETTLED * 1000.0:
 		_fitter = [0, 0]
-		_give_to(best[0], true)
+		var to := best[0]
+		if not await _give_to(to, true) and role == Role.HOST:
+			_declined[to] = Time.get_ticks_msec()
 
 
 # ------------------------------------------------------------------ the end

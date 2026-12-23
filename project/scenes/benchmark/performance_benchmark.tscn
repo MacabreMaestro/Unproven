@@ -1,7 +1,6 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scenes/benchmark/performance_benchmark.gd" id="1_bench"]
-[ext_resource type="Script" path="res://scripts/render/lighting_rig.gd" id="2_rig"]
 
 [sub_resource type="StandardMaterial3D" id="Mat_ground"]
 albedo_color = Color(0.2, 0.22, 0.24, 1)
@@ -17,29 +16,7 @@ script = ExtResource("1_bench")
 
 [node name="UnpPhysicsWorld" type="UnpPhysicsWorld" parent="."]
 
-[node name="LightingRig" type="Node3D" parent="."]
-script = ExtResource("2_rig")
-sun_rotation_degrees = Vector3(-48, 35, 0)
-sun_energy = 1.7
-
 [node name="Ground" type="MeshInstance3D" parent="."]
 mesh = SubResource("Mesh_ground")
 
-[node name="Camera3D" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 13, 26)
-fov = 55.0
-
 [node name="UI" type="CanvasLayer" parent="."]
-
-[node name="Panel" type="PanelContainer" parent="UI"]
-offset_left = 32.0
-offset_top = 32.0
-offset_right = 32.0
-offset_bottom = 32.0
-theme_type_variation = &"TextBlock"
-
-[node name="Hud" type="Label" parent="UI/Panel"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_type_variation = &"Body"
-text = "PERFORMANCE BENCHMARK"
