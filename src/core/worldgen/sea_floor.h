@@ -1,6 +1,6 @@
 #pragma once
 // The bottom of the sea. It falls away from every coast the way the Earth's does: a shelf some
-// 100 to 150 m deep, after about ten kilometres a slope down to 3,500 m, and plains about
+// 100 to 150 m deep, after about five kilometres a slope down to 3,500 m, and plains about
 // 4,000 m deep. The rate is the same on every world, so on small ones, where no place is far from land,
 // the sea is only a few hundred metres deep, and what belongs to the deep is missing there.
 //

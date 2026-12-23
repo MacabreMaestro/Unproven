@@ -2,8 +2,10 @@ shader_type spatial;
 render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_disabled;
 // The sea near the camera, on squares of water in several sizes (UnpTerrainView.set_sea) that slide
 // into each other like the ground's tiles. Built to be cheap:
-//   - the waves are the mesh itself and only near the camera (up to `waves_to`); further out the
-//     squares are flat and few triangles, and past `far_to` water_far.gdshader takes over;
+//   - the waves are the mesh itself and only near the camera (up to `waves_to`), on squares of 2 m
+//     at the closest; the shorter waves fade out with distance as the squares grow, the long swell
+//     goes on furthest, and then the surface is flat; past `far_to` water_far.gdshader takes over;
+//     what fades goes by the distance, never by the square, so no square stands out from the next;
 //   - no texture: the waves' own facets catch the light, as low-poly as the ground;
 //   - whitecaps where the waves crest in a wind, and the sun's glint where it can be seen;
 //   - looking into the water (the depth behind it) is done only where it can be seen;
@@ -35,9 +37,12 @@ void vertex() {
 	floor_depth = sea_depth(flat_at);
 	float height = 0.0;
 	crest = 0.0;
-	float calm = 1.0 - smoothstep(0.7, 1.0, away / waves_to);
+	float calm = 1.0 - smoothstep(0.55, 1.0, away / waves_to);
 	if (calm > 0.0) {
-		float up = sea_waves(flat_at, cell);
+		// The coarsest squares there may be this far out (each level reaches lod_range times its
+		// cell): the same waves on both sides of a seam between levels.
+		float coarsest = max(2.0, 2.0 * away / lod_range);
+		float up = sea_waves(flat_at, coarsest);
 		height = up * sea_strength(floor_depth) * calm;
 		crest = up * calm * smoothstep(1.5, 4.0, floor_depth);   // none in the shallows, where they only run up the beach
 	}
@@ -66,8 +71,7 @@ void fragment() {
 	facet = normalize(mix(facet, up, blur));
 	vec3 world_normal = facet;
 	// Patches for the foam, drifting with the waves (whole turns of 4096 m in the sea's hour).
-	float patches = 0.6 * wrapped_noise(flat_at + world_state.x * SEA_DRIFT * vec2(2.0, 1.0), 1024.0)
-			+ 0.4 * wrapped_noise(flat_at - world_state.x * SEA_DRIFT, 256.0) - 0.5;
+	float patches = 0.6 * sea_foam_patches(flat_at, 1024.0) + 0.4 * sea_foam_patches(flat_at, 256.0) - 0.5;
 	float far_share = smoothstep(far_from, far_to, away);
 	bool below = in_water && !FRONT_FACING;
 	NORMAL = normalize((VIEW_MATRIX * vec4(below ? -world_normal : world_normal, 0.0)).xyz);
@@ -96,10 +100,14 @@ void fragment() {
 		// Foam along the shore, and whitecaps where the waves crest in a wind: a few in a breeze,
 		// on every crest in a gale.
 		float foam = (1.0 - smoothstep(0.0, 0.5, depth + patches * 0.8)) * 0.6;
-		// The top 1% of the crests at 10 m/s, 12% in a gale (sea_waves' spread).
-		float tops = mix(0.62, 0.22, storm);
-		float caps = smoothstep(0.12, 0.4, storm) * smoothstep(tops, tops + 0.1, crest + patches * 0.35);
-		foam = max(foam, caps * mix(0.75, 0.95, storm) * (1.0 - far_share));
+		// Whitecaps: on the highest crests, broken into streaks and flecks by fine patches (2 m)
+		// that drift with them, soft at the edges, never whole sheets. Few at 10 m/s, on most
+		// crests in a gale. Far off, where a pixel covers the streaks, they blend to their share.
+		float tops = mix(0.7, 0.3, storm);
+		float fine = mix(sea_foam_patches(flat_at, 2048.0), 0.5, blur);
+		float caps = smoothstep(0.15, 0.45, storm) * smoothstep(tops, tops + 0.35, crest + patches * 0.45);
+		caps *= smoothstep(0.4, 0.75, fine + patches * 0.3 + caps * 0.15);
+		foam = max(foam, caps * mix(0.6, 0.85, storm) * (1.0 - far_share));
 		// The sky in the surface: little looking down, most of it at a flat angle, so the facets
 		// turned away from the eye shine pale and the ones turned toward it are dark water. That
 		// is what makes waves show from afar. A grey sky in a storm, as many clouds as there are.
@@ -113,10 +121,7 @@ void fragment() {
 		float body = 1.0 - foam;
 		float cover = 1.0 - clear * body * (1.0 - mirror);
 		vec3 light = color * (1.0 - clear) * body * (1.0 - mirror) + sky * mirror + foam * vec3(0.8, 0.85, 0.87) * daylight * 1.2;
-		vec3 far_sea = sea_light(up, flat_at);
-		if (far_share > 0.0) {
-			far_sea = mix(far_sea, sea_foam(up), sea_specks(flat_at, pixel, mix(storm, sea_roughness_at(flat_at), far_share)));
-		}
+		vec3 far_sea = far_share > 0.0 ? sea_far(up, eye, flat_at, pixel, mix(storm, sea_roughness_at(flat_at), far_share)) : vec3(0.0);
 		EMISSION = mix(light / max(cover, 0.01), far_sea, far_share);
 		// The sun (or the moon) glinting off the facets that turn it toward the eye: one path of
 		// light on still water, broken into sparkles on rough, none where foam or clouds hide it.

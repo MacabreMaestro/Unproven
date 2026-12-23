@@ -223,12 +223,12 @@ void TerrainStreamer::add_sea(const ChunkKey &key, int cells, int cuts) {
 	if (flat > m_view.view_distance || hidden_height(flat, m_view.eye) > double(kHighestWave) || !m_surface->has_sea(key.x * side, key.z * side, side)) {
 		return;
 	}
-	const bool finer = refine(key, cells, distance, 1.0, 0);
+	const bool finer = refine(key, cells, distance, 1.0, kSeaFinest);
 	const Water water = finer ? Water::All : water_in(key, cells);
 	if (water == Water::None) {
 		return;
 	}
-	const bool cut = !finer && water == Water::Some && key.level > 0 && cuts < kCoastCuts;
+	const bool cut = !finer && water == Water::Some && key.level > kSeaFinest && cuts < kCoastCuts;
 	if (finer || cut) {
 		for (int i = 0; i < 4; ++i) {
 			add_sea(key.child(i), cells, cuts + (cut ? 1 : 0));

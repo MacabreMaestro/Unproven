@@ -89,6 +89,12 @@ var here := Conditions.new()
 ## Around the camera: what is seen and heard.
 var look := Conditions.new()
 var sea_state := -1.0     # how rough the sea is (Conditions.sea()), following the wind slowly; -1 before the first look
+## Which way the waves run (waves.h: SeaHeading): from one of UnpPhysicsWorld.get_wave_headings()
+## ways to another, `sea_turned` 0..1 of the way. They follow the wind's way over a minute and a half.
+var sea_from := -1
+var sea_to := -1
+var sea_turned := 1.0
+const SEA_TURN_TIME := 90.0   # seconds for the waves to take a new way
 ## Answers questions about any place and moment; any thread may use it.
 var core := UnpWeather.new()
 ## The ground, for what stands on it where lightning strikes (trees). Set by World.
@@ -281,6 +287,32 @@ func deserialize(data: Dictionary, mine := true) -> void:
 
 # ------------------------------------------------------------------ what it is like
 
+## The waves turn toward the way the wind blows: a new way once it is well off the one they
+## run now (no back and forth for a wind along the line between two), never while turning.
+func _turn_waves(delta: float) -> void:
+	var count := UnpPhysicsWorld.get_wave_headings()
+	var step := TAU / count
+	var wind := here.wind
+	var wanted := sea_to
+	if wind.length() > 0.5:
+		var angle := atan2(wind.y, wind.x)
+		var nearest := posmod(roundi(angle / step), count)
+		var off := absf(angle_difference(angle, sea_to * step))
+		if sea_to < 0 or off > step * 0.75:
+			wanted = nearest
+	if sea_to < 0:
+		sea_to = maxi(wanted, 0)
+		sea_from = sea_to
+		sea_turned = 1.0
+	elif sea_turned < 1.0:
+		sea_turned = minf(1.0, sea_turned + delta / SEA_TURN_TIME)
+	elif wanted != sea_to:
+		sea_from = sea_to
+		sea_to = wanted
+		sea_turned = 0.0
+	MaterialLibrary.set_sea_heading(sea_from, sea_to, sea_turned)
+
+
 ## Clock of the waves and everything else that moves by itself in the shaders: they all repeat after an hour.
 func sea_time() -> float:
 	return fposmod(clock, 3600.0)
@@ -359,7 +391,8 @@ func _physics_process(delta: float) -> void:
 	player.wind = here.wind
 	# Waves take time to build up and to die down: about a minute from calm to the worst.
 	sea_state = here.sea() if sea_state < 0.0 else move_toward(sea_state, here.sea(), delta / 60.0)
-	physics_world.set_sea_state(sea_time(), sea_state)
+	_turn_waves(delta)
+	physics_world.set_sea_state(sea_time(), sea_state, sea_from, sea_to, sea_turned)
 	# A storm counts once it has really been there.
 	if here.rain > 0.35 and here.tower > 0.4:
 		_stormy += delta

@@ -217,13 +217,14 @@ void PhysicsWorld::set_ground(std::shared_ptr<const GroundSource> ground, bool s
 	m_sea = sea;
 }
 
-void PhysicsWorld::set_sea_state(double time, float storm) {
+void PhysicsWorld::set_sea_state(double time, float storm, const unp::SeaHeading &heading) {
 	m_sea_time = time;
+	m_sea_heading = heading;
 	m_sea_storm = storm;
 }
 
 double PhysicsWorld::sea_level(const Place &place) const {
-	return m_ground ? wave_height(place.x, place.z, m_sea_time, -double(m_ground->ground().height(place.x, place.z)), double(m_sea_storm)) : 0.0;
+	return m_ground ? wave_height(place.x, place.z, m_sea_time, -double(m_ground->ground().height(place.x, place.z)), double(m_sea_storm), m_sea_heading) : 0.0;
 }
 
 bool PhysicsWorld::water_at(const Place &place, Water &out) const {

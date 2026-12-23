@@ -32,6 +32,7 @@ public:
 	static constexpr double kRange = 4.2;
 	static constexpr int kFinest = 2;    // the ground's finest level: triangles of kGroundCell metres
 	static_assert((1 << kFinest) == kGroundCell);
+	static constexpr int kSeaFinest = 1; // the sea's finest level: squares of 2 m, as big as the shortest waves allow
 	static constexpr int kTopLevel = 16; // tiles about 2,000 km wide
 
 	TerrainStreamer(std::shared_ptr<const WorldSurface> surface, int cells, int threads);

@@ -29,6 +29,8 @@ const WEED_REACH := 110.0   # metres: water hides them further away
 static var _cache := {}
 static var _noise := {}               # [frequency, as normals, stretch] -> texture
 static var _noise_lock := Mutex.new()   # prepare() runs on a worker
+static var _wave_materials: Array[ShaderMaterial] = []   # those that draw the waves (_add_waves)
+static var _heading := Vector3(0.0, 0.0, 1.0)            # from, to, turned (set_sea_heading)
 
 
 static func get_material(material_name: StringName) -> Material:
@@ -73,7 +75,34 @@ static func pushed() -> Array[ShaderMaterial]:
 
 ## The waves as the physics has them, for everything that draws them.
 static func _add_waves(material: ShaderMaterial) -> void:
-	material.set_shader_parameter(&"waves", UnpPhysicsWorld.get_waves())
+	_wave_materials.append(material)
+	_show_heading(material)
+
+
+## Which way the waves run (Weather: sea_from, sea_to, sea_turned).
+static func set_sea_heading(from: int, to: int, turned: float) -> void:
+	var changed := from != _heading.x or to != _heading.y
+	_heading = Vector3(from, to, turned)
+	for material in _wave_materials:
+		if changed:
+			_show_heading(material)
+		else:
+			material.set_shader_parameter(&"sea_turned", turned)
+
+
+static func _show_heading(material: ShaderMaterial) -> void:
+	var from := int(_heading.x)
+	var to := int(_heading.y)
+	material.set_shader_parameter(&"waves", UnpPhysicsWorld.get_waves(from))
+	material.set_shader_parameter(&"next_waves", UnpPhysicsWorld.get_waves(to))
+	material.set_shader_parameter(&"sea_turned", _heading.z)
+	# Foam drifts with the waves: a whole number of 4096 m in the sea's hour, as SEA_DRIFT.
+	var drift := func(h: int) -> Vector2:
+		var a := TAU * h / UnpPhysicsWorld.get_wave_headings()
+		return Vector2(roundf(2.0 * cos(a)), roundf(2.0 * sin(a)))
+	var a: Vector2 = drift.call(from)
+	var b: Vector2 = drift.call(to)
+	material.set_shader_parameter(&"foam_drift", Vector4(a.x, a.y, b.x, b.y))
 
 
 ## Makes the noise everything uses, so it is ready when the materials are. Takes a while: meant for

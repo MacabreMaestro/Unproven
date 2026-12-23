@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode shadows_disabled, ambient_light_disabled, specular_disabled;
-// The sea far from the camera: a plain surface in one colour.
-// Nothing of what lies below shows, so it costs next to nothing.
+// The sea far from the camera: a plain surface in one colour with the sky in it and flecks of white
+// (sea_far). Nothing of what lies below shows, so it costs next to nothing.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 
@@ -26,7 +26,7 @@ void fragment() {
 	ALBEDO = vec3(0.0);
 	SPECULAR = 0.0;
 	vec3 up = up_at(world_pos);
-	float specks = sea_specks(flat_place, length(fwidth(world_pos)), sea_roughness_at(flat_place));
-	EMISSION = mix(sea_light(up, flat_place), sea_foam(up), specks);
+	vec3 eye = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
+	EMISSION = sea_far(up, eye, flat_place, length(fwidth(world_pos)), sea_roughness_at(flat_place));
 	FOG = world_haze_at(world_pos);
 }

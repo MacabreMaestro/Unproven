@@ -40,7 +40,7 @@ const LAYERS := {
 const QUALITY_SHARE: Array[float] = [0.3, 0.55, 0.8, 1.0]   # of the particles, per Settings.QUALITY_TIERS
 const GROUND_SAMPLES := 32          # the ground picture for dust: samples across
 const GROUND_ROWS_EACH_FRAME := 8   # made a few rows at a time
-const SPRAY_AMOUNT := 400
+const SPRAY_AMOUNT := 900          # at the worst; fewer in a lesser wind (amount_ratio)
 const SPRAY_REACH := 80.0           # m
 const BOLT_SECONDS := 0.28
 const BREEZE := Vector2(1.3, 0.55)  # m/s, even on a calm day
@@ -182,7 +182,7 @@ func _process(delta: float) -> void:
 		for layer: String in _layers:
 			var particles: GPUParticles3D = _layers[layer][0]
 			drawn += particles.amount * particles.amount_ratio if particles.emitting else 0.0
-		PerfStats.count(&"Rain, dust and spray", &"particles", drawn + (SPRAY_AMOUNT if _spray.emitting else 0))
+		PerfStats.count(&"Rain, dust and spray", &"particles", drawn + (SPRAY_AMOUNT * _spray.amount_ratio if _spray.emitting else 0.0))
 
 
 func _drive_all(camera: Camera3D, delta: float) -> void:
@@ -231,7 +231,9 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 		_drive(layer, camera, upright, upright * (SPECK_DRIFT + Vector3(flow.x, 0.0, flow.y)), specks, SPECK_COLOR, sky, zoom, 0.1, 0.0)
 	_collider.visible = rain > 0.01 or dust > 0.01   # it costs a pass of its own
 
-	_spray.emitting = weather.sea_state > 0.35 and view.altitude < SPRAY_REACH and not view.underwater and not _lowest and _effects
+	_spray.emitting = weather.sea_state > 0.25 and view.altitude < SPRAY_REACH and not view.underwater and not _lowest and _effects
+	# The higher the waves and the stronger the wind, the more is torn off them.
+	_spray.amount_ratio = lerpf(0.12, 1.0, smoothstep(0.25, 1.0, weather.sea_state))
 	if view.surface() and _leaves._surface == null:
 		_leaves.setup(view.surface(), physics_world)
 	_leaves.update(camera, _breeze, view.altitude_above_ground, _effects and not _lowest and not view.underwater, delta)

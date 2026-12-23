@@ -338,25 +338,34 @@ float sea_roughness_at(vec2 flat_at) {
 	return clamp(length(wind) / 26.0, 0.0, 1.0);
 }
 
-// Whitecaps as seen from afar, 0..1: specks that come and go, as many as the wind makes. `pixel`:
-// metres a pixel covers; where it covers more than a speck they blend into a paler sea.
+// Whitecaps as seen from afar, 0..1: small flecks of white that appear and die away where they
+// are, as many as the wind makes, none in a light breeze. Nothing drifts or lines up: from afar
+// the sea shows no waves or currents. `pixel`: metres a pixel covers; where it covers more than a
+// fleck they blend into a slightly paler sea.
 float sea_specks(vec2 flat_at, float pixel, float rough) {
-	float share = smoothstep(0.12, 0.4, rough) * mix(0.01, 0.12, rough * sqrt(rough));   // of the surface (water.gdshader)
-	float t = world_state.x * SEA_DRIFT;
-	float n = 0.65 * wrapped_noise(flat_at + vec2(t * 2.0, t), 512.0) + 0.35 * wrapped_noise(flat_at - vec2(t, t * 3.0), 1024.0);
-	// The top `share` of the noise, which lies about between 0.84 (1%) and 0.69 (12%).
-	float tops = mix(0.84, 0.69, clamp((share - 0.01) / 0.11, 0.0, 1.0));
-	float specks = smoothstep(tops, tops + 0.03, n) * step(0.001, share);
-	return mix(specks * 0.85, share * 0.7, smoothstep(2.0, 8.0, pixel)) * (1.0 - in_space());
+	float share = smoothstep(0.15, 0.45, rough) * mix(0.004, 0.05, rough * sqrt(rough));   // of the surface
+	if (share <= 0.0) {
+		return 0.0;
+	}
+	const float SIDE = 8.0;   // m: at most one fleck in each square, 512 across 4096 m
+	vec2 p = flat_at / SIDE;
+	vec2 i = floor(p);
+	ivec2 c = ivec2(mod(i, 512.0));
+	vec2 centre = 0.22 + 0.56 * vec2(wrapped_hash(c), wrapped_hash(c + ivec2(1031, 0)));
+	float radius = mix(0.6, 1.3, rough);
+	// A fleck lives a share of its 6 s round (600 rounds in the sea's hour), the more the windier.
+	float lives = clamp(share * SIDE * SIDE / (3.1416 * radius * radius), 0.0, 1.0);
+	float life = fract(world_state.x / 6.0 + wrapped_hash(c + ivec2(0, 2053)));
+	float strength = life < lives ? sin(3.1416 * life / lives) : 0.0;
+	float d = length((p - i - centre) * SIDE) / (radius * (0.6 + 0.4 * strength));
+	float fleck = (1.0 - smoothstep(0.5, 1.0, d)) * strength;
+	return mix(fleck * 0.9, share * 0.7, smoothstep(radius * 0.5, radius * 3.0, pixel)) * (1.0 - in_space());
 }
 
+// Open water from far away: one even colour.
 vec3 sea_light(vec3 up, vec2 flat_at) {
-	vec2 p = flat_at * (6.2831853 / 4096.0);
-	p += 0.8 * vec2(sin(p.y * 2.0 + p.x), sin(p.x * 3.0 - p.y));
-	float patches = sin(p.x * 3.0 + p.y * 2.0) * sin(p.y * 4.0 - p.x);
 	float daylight = clamp(dot(day_or_now(world_horizon_color, world_day_horizon), vec3(0.5)), 0.02, 1.0);
-	vec3 color = sea_deep() * (1.0 + 0.12 * patches * (1.0 - in_space())) * daylight;
-	return color * light_at(up);
+	return sea_deep() * daylight * light_at(up);
 }
 
 // Foam on the sea, lit as the sea is.
@@ -364,3 +373,15 @@ vec3 sea_foam(vec3 up) {
 	float daylight = clamp(dot(day_or_now(world_horizon_color, world_day_horizon), vec3(0.5)), 0.02, 1.0);
 	return vec3(0.8, 0.85, 0.87) * daylight * 1.1 * light_at(up);
 }
+
+// Open water too far off for its waves, as it is seen: the even colour, the sky mirrored in it at
+// a flat angle (grey in a storm), and the flecks of white. `eye`: from the surface to the camera.
+vec3 sea_far(vec3 up, vec3 eye, vec2 flat_at, float pixel, float rough) {
+	float facing = clamp(dot(up, eye), 0.0, 1.0);
+	float mirror = (0.02 + 0.45 * pow(1.0 - facing, 5.0)) * (1.0 - in_space());
+	vec3 sky = mix(world_horizon_color, world_zenith_color, 0.3);
+	sky = mix(sky, world_horizon_color * vec3(0.72, 0.74, 0.76), smoothstep(0.2, 0.9, rough) * 0.6);
+	vec3 water = mix(sea_light(up, flat_at), sky, mirror);
+	return mix(water, sea_foam(up), sea_specks(flat_at, pixel, rough));
+}
+

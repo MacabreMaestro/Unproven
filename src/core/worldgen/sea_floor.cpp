@@ -62,9 +62,9 @@ constexpr float kRoofTo = 0.62f;
 float sea_floor(float out) {
 	const float d = std::max(out, 0.0f);
 	const float beach = 7.0f * d / (d + 170.0f);             // 1 in 24 at the waterline
-	const float shelf = 140.0f * d / (d + 6500.0f);          // 1 in 50, ever gentler
-	const float slope = 3300.0f * smoothstep(8000.0f, 75000.0f, d);
-	const float plain = 650.0f * smoothstep(60000.0f, 400000.0f, d);
+	const float shelf = 140.0f * d / (d + 3250.0f);          // 1 in 25, ever gentler
+	const float slope = 3300.0f * smoothstep(4000.0f, 37500.0f, d);
+	const float plain = 650.0f * smoothstep(30000.0f, 200000.0f, d);
 	return -(beach + shelf + slope + plain);
 }
 

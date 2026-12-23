@@ -6,6 +6,7 @@
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
+#include "core/common/waves.h"
 #include "core/physics/frame.h"
 #include "core/physics/ground_collision.h"
 #include "core/physics/layers.h"
@@ -116,8 +117,9 @@ public:
 	void apply_wind(JPH::Vec3Arg wind_velocity, float drag_scale = 1.0f);
 	// The same with wind that differs from place to place.
 	void apply_wind(const std::function<JPH::Vec3(const Place &)> &wind_at, float drag_scale);
-	// The sea's clock in seconds and how stormy it is, 0..1 (see core/common/waves.h).
-	void set_sea_state(double time, float storm);
+	// The sea's clock in seconds, how stormy it is (0..1) and which way the waves run (see
+	// core/common/waves.h).
+	void set_sea_state(double time, float storm, const unp::SeaHeading &heading = {});
 	// Altitude of the surface of the sea at a place.
 	double sea_level(const Place &place) const;
 	// The water a place is in or over. All that floats, swims or wades goes by this alone, whatever
@@ -193,6 +195,7 @@ private:
 	bool m_sea = false;
 	bool m_arctic_rivers = true;
 	double m_sea_time = 0.0;
+	unp::SeaHeading m_sea_heading;
 	float m_sea_storm = 0.0f;
 	JPH::BodyIDVector m_active; // reused every step
 	std::vector<JPH::RVec3> m_watchers;

@@ -78,11 +78,12 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("raycast", "from", "to", "ignore_body_id"), &UnpPhysicsWorld::raycast, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("apply_wind", "wind_velocity", "drag_scale"), &UnpPhysicsWorld::apply_wind, DEFVAL(1.0f));
 	ClassDB::bind_method(D_METHOD("apply_weather", "weather", "moment", "drag_scale"), &UnpPhysicsWorld::apply_weather);
-	ClassDB::bind_method(D_METHOD("set_sea_state", "time", "storm"), &UnpPhysicsWorld::set_sea_state);
+	ClassDB::bind_method(D_METHOD("set_sea_state", "time", "storm", "heading_from", "heading_to", "turned"), &UnpPhysicsWorld::set_sea_state, DEFVAL(0), DEFVAL(0), DEFVAL(1.0));
 	ClassDB::bind_method(D_METHOD("get_water_level", "position"), &UnpPhysicsWorld::get_water_level);
 	ClassDB::bind_method(D_METHOD("get_water", "position"), &UnpPhysicsWorld::get_water);
 	ClassDB::bind_method(D_METHOD("set_arctic_rivers", "running"), &UnpPhysicsWorld::set_arctic_rivers);
-	ClassDB::bind_static_method("UnpPhysicsWorld", D_METHOD("get_waves"), &UnpPhysicsWorld::get_waves);
+	ClassDB::bind_static_method("UnpPhysicsWorld", D_METHOD("get_waves", "heading"), &UnpPhysicsWorld::get_waves, DEFVAL(0));
+	ClassDB::bind_static_method("UnpPhysicsWorld", D_METHOD("get_wave_headings"), &UnpPhysicsWorld::get_wave_headings);
 	ClassDB::bind_method(D_METHOD("apply_impulse", "body_id", "impulse"), &UnpPhysicsWorld::apply_impulse);
 	ClassDB::bind_method(D_METHOD("create_character", "feet_position", "radius", "height"), &UnpPhysicsWorld::create_character,
 			DEFVAL(0.35f), DEFVAL(1.8f));
@@ -644,9 +645,9 @@ void UnpPhysicsWorld::apply_weather(const Ref<UnpWeather> &weather, const Packed
 			drag_scale);
 }
 
-void UnpPhysicsWorld::set_sea_state(double time, float storm) {
+void UnpPhysicsWorld::set_sea_state(double time, float storm, int heading_from, int heading_to, double turned) {
 	ensure_world();
-	m_world->set_sea_state(time, storm);
+	m_world->set_sea_state(time, storm, unp::SeaHeading{ heading_from, heading_to, turned });
 }
 
 double UnpPhysicsWorld::get_water_level(const Vector3 &position) const {
@@ -671,9 +672,12 @@ void UnpPhysicsWorld::set_arctic_rivers(bool running) {
 	m_world->set_arctic_rivers(running);
 }
 
-PackedVector4Array UnpPhysicsWorld::get_waves() {
+int UnpPhysicsWorld::get_wave_headings() { return unp::kHeadings; }
+
+PackedVector4Array UnpPhysicsWorld::get_waves(int heading) {
 	PackedVector4Array out;
-	for (const unp::Wave &w : unp::kWaves) {
+	for (int i = 0; i < unp::kWaveCount; ++i) {
+		const unp::Wave &w = unp::wave(heading, i);
 		out.push_back(Vector4(w.x, w.z, w.speed, float(w.band) + w.height)); // band in the whole part, height < 1 in the rest
 	}
 	return out;

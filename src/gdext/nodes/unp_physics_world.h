@@ -119,7 +119,7 @@ public:
 	Quaternion from_world_rotation(const Vector3 &position, const Quaternion &rotation) const;
 
 	// The sea's waves: their clock (s) and how stormy it is, 0..1. Set every tick.
-	void set_sea_state(double time, float storm);
+	void set_sea_state(double time, float storm, int heading_from = 0, int heading_to = 0, double turned = 1.0);
 	// Altitude of the sea's surface there, waves included.
 	// Altitude of the surface of the sea, lake or river at a position; -1e6 if there is no water.
 	double get_water_level(const Vector3 &position) const;
@@ -128,7 +128,8 @@ public:
 	Dictionary get_water(const Vector3 &position) const;
 	void set_arctic_rivers(bool running); // they only run in summer
 	// What sea.gdshaderinc needs to draw the same waves: (x, z, speed, height) each.
-	static PackedVector4Array get_waves();
+	static PackedVector4Array get_waves(int heading = 0);
+	static int get_wave_headings();
 
 	// --- Queries ---
 	// { hit: bool, body_id: int, position: Vector3, normal: Vector3, distance: float }
