@@ -5,6 +5,8 @@ render_mode shadows_disabled, ambient_light_disabled, specular_disabled;
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 
+uniform sampler2D sea_air : filter_linear, repeat_disable;   // the wind around (sea_roughness_at)
+
 uniform float lod_range = 134.4;        // as in water.gdshader
 
 varying vec3 world_pos;
@@ -27,6 +29,6 @@ void fragment() {
 	SPECULAR = 0.0;
 	vec3 up = up_at(world_pos);
 	vec3 eye = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
-	EMISSION = sea_far(up, eye, flat_place, length(fwidth(world_pos)), sea_roughness_at(flat_place));
+	EMISSION = sea_far(up, eye, flat_place, length(fwidth(world_pos)), sea_roughness_at(sea_air, flat_place));
 	FOG = world_haze_at(world_pos);
 }

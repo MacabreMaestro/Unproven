@@ -15,6 +15,7 @@ uniform vec3 grass_dry_color : source_color = vec3(0.39, 0.39, 0.18);
 uniform vec3 forest_floor_color : source_color = vec3(0.25, 0.23, 0.13);   // old leaves and needles
 uniform vec3 forest_color : source_color = vec3(0.13, 0.21, 0.09);         // woods from afar
 uniform vec2 tree_reach = vec2(2600.0, 3000.0);   // Forests: single trees are drawn up to here
+uniform float tree_shadow_reach = 160.0;          // and throw shadows up to here (tree_far.gdshader)
 uniform vec3 sand_color : source_color = vec3(0.7, 0.62, 0.45);
 uniform vec3 seabed_color : source_color = vec3(0.36, 0.38, 0.32);
 uniform vec3 mud_color : source_color = vec3(0.4, 0.36, 0.28);
@@ -306,6 +307,8 @@ void fragment() {
 	float woods = smoothstep(0.1, 0.6, wooded) * (1.0 - desert);
 	color = mix(color, forest_floor_color * (0.75 + 0.5 * fine), woods * 0.6 * (1.0 - arctic));
 	color = mix(color, forest_color * (0.75 + 0.5 * broad), wooded * 0.9 * (1.0 - desert) * smoothstep(tree_reach.x, tree_reach.y, away));
+	// Beyond where trees throw shadows, the shade of their crowns on the ground under the woods.
+	color *= 1.0 - 0.4 * woods * smoothstep(tree_shadow_reach * 0.8, tree_shadow_reach, away) * (1.0 - smoothstep(tree_reach.x, tree_reach.y, away));
 
 	// Beaches, then the sea floor.
 	float sand = (1.0 - smoothstep(2.2, 4.2, facet_height + 2.5 * (large - 0.5))) * (1.0 - materials.a) * (1.0 - 0.8 * arctic) * (1.0 - smoothstep(0.3, 0.9, muddy));

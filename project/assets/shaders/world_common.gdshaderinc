@@ -37,7 +37,6 @@ global uniform float world_warmth;
 global uniform vec4 world_season;
 // The air around the camera (UnpWeather.air_picture: fog, its top, wind x and z in m/s) and where
 // the camera is in it: x, y, its width in metres, w = 1 once there is one (CloudLayer).
-global uniform sampler2D world_air : filter_linear, repeat_disable;
 global uniform vec4 world_air_place;
 // Grass through the year: fresh in spring, turning gold and brown in autumn, dull and faded in winter.
 vec3 grass_in_season(vec3 color, float chance) {
@@ -329,12 +328,15 @@ vec4 world_haze_at(vec3 position) {
 // Open water from far away, all in. `flat_at`: broad patches of wind on it, so it isn't one even
 // sheet.
 // How rough the sea is there by the wind (Weather.Conditions.sea()), for what is too far off for
-// its waves to be drawn: the whitecaps seen from afar. Near the camera it is world_state.y.
-float sea_roughness_at(vec2 flat_at) {
+// its waves to be drawn: the whitecaps seen from afar. Near the camera it is world_state.y. `air`:
+// the picture of the wind around (CloudLayer, through MaterialLibrary.set_sea_air), placed by
+// world_air_place. (Handed to the sea's materials, not a global: a global texture that changes
+// sets every material up again, two long frames each time.)
+float sea_roughness_at(sampler2D air, vec2 flat_at) {
 	if (world_air_place.w < 0.5) {
 		return world_state.y;
 	}
-	vec2 wind = textureLod(world_air, world_air_place.xy + (flat_at - world_view.xz) / world_air_place.z, 0.0).ba;
+	vec2 wind = textureLod(air, world_air_place.xy + (flat_at - world_view.xz) / world_air_place.z, 0.0).ba;
 	return clamp(length(wind) / 26.0, 0.0, 1.0);
 }
 

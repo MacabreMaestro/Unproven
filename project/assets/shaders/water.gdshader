@@ -16,6 +16,8 @@ render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_di
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/sea.gdshaderinc"
 
+uniform sampler2D sea_air : filter_linear, repeat_disable;   // the wind around (sea_roughness_at)
+
 uniform float lod_range = 134.4;        // UnpTerrainView.get_sea_base_range()
 uniform float waves_to = 250.0;         // distance at which the waves are flat
 uniform float far_from = 300.0;         // distance over which it turns into the far sea
@@ -121,7 +123,7 @@ void fragment() {
 		float body = 1.0 - foam;
 		float cover = 1.0 - clear * body * (1.0 - mirror);
 		vec3 light = color * (1.0 - clear) * body * (1.0 - mirror) + sky * mirror + foam * vec3(0.8, 0.85, 0.87) * daylight * 1.2;
-		vec3 far_sea = far_share > 0.0 ? sea_far(up, eye, flat_at, pixel, mix(storm, sea_roughness_at(flat_at), far_share)) : vec3(0.0);
+		vec3 far_sea = far_share > 0.0 ? sea_far(up, eye, flat_at, pixel, mix(storm, sea_roughness_at(sea_air, flat_at), far_share)) : vec3(0.0);
 		EMISSION = mix(light / max(cover, 0.01), far_sea, far_share);
 		// The sun (or the moon) glinting off the facets that turn it toward the eye: one path of
 		// light on still water, broken into sparkles on rough, none where foam or clouds hide it.

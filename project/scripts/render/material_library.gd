@@ -79,6 +79,12 @@ static func _add_waves(material: ShaderMaterial) -> void:
 	_show_heading(material)
 
 
+## The picture of the wind around (CloudLayer), for the whitecaps seen from afar.
+static func set_sea_air(air: Texture2D) -> void:
+	for material: ShaderMaterial in [water(), get_material(&"water_far") as ShaderMaterial]:
+		material.set_shader_parameter(&"sea_air", air)
+
+
 ## Which way the waves run (Weather: sea_from, sea_to, sea_turned).
 static func set_sea_heading(from: int, to: int, turned: float) -> void:
 	var changed := from != _heading.x or to != _heading.y

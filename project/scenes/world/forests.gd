@@ -161,7 +161,10 @@ func set_collider_view(on: bool) -> void:
 func _read_settings() -> void:
 	_reach = float(Settings.get_value("graphics", "tree_distance")) * 1000.0
 	_near = NEAR_REACH[maxi(0, Settings.QUALITY_TIERS.find(str(Settings.get_value("graphics", "quality"))))]
-	_forest.set_shadow_distance(SHADOWS[maxi(0, Settings.SHADOW_LEVELS.find(str(Settings.get_value("graphics", "shadows"))))])
+	var shadows := SHADOWS[maxi(0, Settings.SHADOW_LEVELS.find(str(Settings.get_value("graphics", "shadows"))))]
+	_forest.set_shadow_distance(shadows)
+	MaterialLibrary.get_material(&"tree_far").set_shader_parameter(&"shadow_reach", shadows)
+	MaterialLibrary.terrain().set_shader_parameter(&"tree_shadow_reach", maxf(shadows, 1.0))   # none: the stand-in everywhere
 
 
 func _process(_delta: float) -> void:

@@ -137,7 +137,7 @@ func _init(pictures: Dictionary, side_m: float) -> void:
 		material.set_shader_parameter(&"broad_turns", _broad / _side)
 		material.set_shader_parameter(&"group_turns", _group / _side)
 		material.set_shader_parameter(&"small_turns", Vector2(_small) / _side)
-	RenderingServer.global_shader_parameter_set(&"world_air", _air_textures[0])
+	MaterialLibrary.set_sea_air(_air_textures[0])   # the older one, as world_air_place
 
 
 func _exit_tree() -> void:
@@ -372,7 +372,7 @@ func _take_pictures() -> void:
 		material.set_shader_parameter(&"weather_next", _weather_textures[1])
 		material.set_shader_parameter(&"air_map", _air_textures[0])
 		material.set_shader_parameter(&"air_next", _air_textures[1])
-	RenderingServer.global_shader_parameter_set(&"world_air", _air_textures[0])
+	MaterialLibrary.set_sea_air(_air_textures[0])
 	var air: Image = _result.air
 	if _result.has("whole"):
 		whole_texture.set_image(_result.whole)

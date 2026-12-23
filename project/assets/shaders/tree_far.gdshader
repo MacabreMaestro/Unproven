@@ -16,6 +16,10 @@ uniform sampler2D directions : filter_linear_mipmap, repeat_disable;
 // The wave of wind rolling over everything (WeatherEffects): its direction, how far it has
 // rolled (radians), how strongly it blows 0..1.
 uniform vec4 wave = vec4(1.0, 0.0, 0.0, 0.2);
+// Metres up to which trees throw shadows (Forests.SHADOWS). Their shadows are turned on for whole
+// cells of the forest, so each tree beyond this shrinks to nothing in the shadow pass; the ground
+// under the woods stands in for it (terrain.gdshader, tree_shadow_reach).
+uniform float shadow_reach = 160.0;
 
 const vec2 TILES = vec2(12.0, 9.0);
 const float ROWS_EACH = 3.0;     // rows of one look
@@ -48,7 +52,7 @@ void vertex() {
 	float above = dot(to_eye, up);
 	if (IN_SHADOW_PASS) {
 		shown = 1.0;
-		size = 1.0 - smoothstep(reach.z, reach.w, away);
+		size = 1.0 - smoothstep(shadow_reach * 0.8, shadow_reach, away);
 		to_eye = world_sun_direction;
 		above = min(dot(to_eye, up), 0.7);
 	}

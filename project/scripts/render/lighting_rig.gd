@@ -97,6 +97,8 @@ var _flash_tween: Tween
 var _rng := RandomNumberGenerator.new()
 # Clear-weather values captured from palette/preset; storm_level blends away from them.
 var _base := {}
+var _bias := Vector2(0.03, 1.2)           # shadow bias and normal bias for the shadow setting (_apply_bias)
+var _light_height := 1.0                   # sine of the light above the horizon
 
 
 func _ready() -> void:
@@ -271,6 +273,8 @@ func _point_sun(toward_sun: Vector3) -> void:
 	var day := height > -0.07 or _space > 0.5
 	var toward_moon: Vector3 = _base.get("toward_moon", -toward_sun)
 	var toward_light := toward_sun if day else toward_moon
+	_light_height = height if day else toward_moon.y
+	_apply_bias()
 	var up := Vector3.UP if absf(toward_light.y) < 0.99 else Vector3.RIGHT
 	sun.basis = Basis.looking_at(-toward_light, up)
 	if day:
@@ -508,12 +512,20 @@ func set_screen_effects(on: bool) -> void:
 func _apply_shadows() -> void:
 	var level := maxi(0, Settings.SHADOW_LEVELS.find(str(Settings.get_value("graphics", "shadows"))))
 	sun.shadow_enabled = level > 0 and not _simple
-	sun.shadow_bias = 0.08 if level <= 1 else 0.03   # coarser shadows need more to stay off flat ground
-	sun.shadow_normal_bias = [4.0, 3.0, 1.4, 1.2][level]
+	_bias = Vector2(0.08 if level <= 1 else 0.03, [4.0, 3.0, 1.4, 1.2][level])   # coarser shadows need more to stay off flat ground
+	_apply_bias()
 	sun.light_angular_distance = 0.0 if level <= 1 else sun_angular_size
 	sun.directional_shadow_mode = (DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if level <= 1 or preset == Preset.MENU
 		else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
 	sun.directional_shadow_max_distance = SHADOW_DISTANCES[level] + _shadow_height * 1.3 if preset == Preset.OUTDOOR else 40.0
+
+
+## Light low over the horizon skims the ground: it would shade itself in stripes that crawl as the
+## sun goes down. The lower it is, the more the shadows are kept off the ground.
+func _apply_bias() -> void:
+	var low := 1.0 - smoothstep(0.03, 0.25, _light_height)
+	sun.shadow_bias = _bias.x * (1.0 + 1.5 * low)
+	sun.shadow_normal_bias = _bias.y * (1.0 + 1.5 * low)
 
 
 ## The camera is this high above the ground: the shadows reach that much further, so the ground
