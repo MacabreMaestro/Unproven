@@ -55,6 +55,14 @@ anti_aliasing/quality/use_debanding=true
 
 [shader_globals]
 
+world_clouds={
+"type": "sampler2D",
+"value": ""
+}
+world_cloud_strength={
+"type": "float",
+"value": 0.0
+}
 world_view={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)

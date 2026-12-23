@@ -28,7 +28,7 @@ TEST_CASE("trees follow from the place: each in its climate, none in the sea, on
 	const double half = surface->size() * 0.5;
 	Rng rng(3);
 	int kinds[kTreeKinds] = {};
-	int green_cells = 0, wooded = 0, steep = 0, trees = 0;
+	int green_cells = 0, wooded = 0, steep = 0, trees = 0, plains_cells = 0, plains_trees = 0, plains_open = 0;
 	for (int i = 0; i < 1500; ++i) {
 		const ScatterKey key{ int(std::floor(rng.range(float(-half), float(half)) / ForestCell::kSide)), int(std::floor(rng.range(float(-half), float(half)) / ForestCell::kSide)) };
 		const ForestCell cell = build_forest(*surface, key);
@@ -36,6 +36,11 @@ TEST_CASE("trees follow from the place: each in its climate, none in the sea, on
 		if (middle.height > 10.0f && middle.desert + middle.arctic < 0.1f) {
 			++green_cells;
 			wooded += cell.trees > 300;
+			if (middle.rugged < 0.08f) {
+				++plains_cells;
+				plains_trees += cell.trees;
+				plains_open += cell.trees < 40;
+			}
 		}
 		for (std::size_t n = 0; n < cell.items.size(); n += 7) {
 			const TreeItem &t = cell.items[n];
@@ -67,6 +72,7 @@ TEST_CASE("trees follow from the place: each in its climate, none in the sea, on
 	CHECK(wooded > green_cells / 12);   // woods are common
 	CHECK(wooded < green_cells * 3 / 4); // but not everywhere
 	CHECK(steep * 20 < trees);
+	MESSAGE("plains: ", plains_cells, " cells, ", plains_trees / std::max(plains_cells, 1), " trees a cell, ", plains_open, " open");
 }
 
 TEST_CASE("trees are the same for drawing and for physics, and once around the world") {

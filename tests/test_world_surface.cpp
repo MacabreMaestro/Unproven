@@ -654,12 +654,38 @@ TEST_CASE("world surface: arctic coasts have ice shelves, fjords and crevasses, 
 	CHECK(worst_step < 8.0f);   // crevasse walls are steep, but the ground never jumps
 }
 
-TEST_CASE("world surface: no volcanoes but the ones drawn on the map") {
-	for (std::uint64_t seed : { 2ull, 5ull }) {
+TEST_CASE("world surface: a volcano or two on the large mountain ranges of most worlds") {
+	int worlds = 0, total = 0, none = 0, most = 0;
+	float widest = 0.0f, sum_radius = 0.0f;
+	for (std::uint64_t seed : { 2ull, 5ull, 11ull, 23ull, 37ull, 71ull }) {
 		WorldMapSettings s;
 		s.seed = seed;
-		s.size_km = 3000.0f;
-		s.resolution = 512;
-		CHECK(WorldSurface(generate_world_map(s)).volcanoes().empty());
+		s.size_km = 800.0f;
+		s.resolution = 1024;
+		const WorldMap map = generate_world_map(s);
+		const WorldSurface surface(map);
+		const int n = int(surface.volcanoes().size());
+		MESSAGE("seed " << seed << ": " << n << " volcanoes");
+		++worlds;
+		total += n;
+		none += n == 0 ? 1 : 0;
+		most = std::max(most, n);
+		for (const Volcano &v : surface.volcanoes()) {
+			MESSAGE("  radius " << v.radius << " m, crater " << v.crater << " m, " << v.height << " m tall");
+			widest = std::max(widest, v.radius);
+			sum_radius += v.radius;
+			// On a mountain, and its crater cut into the top.
+			double km_x = v.x / 1000.0, km_z = v.z / 1000.0;
+			CHECK(map.elevation_m(km_x, km_z) >= 250.0f);
+			CHECK(surface.height(v.x, v.z) < surface.height(v.x + v.crater, v.z));
+		}
+	}
+	MESSAGE(total << " volcanoes on " << worlds << " worlds; widest " << widest << " m");
+	CHECK(total >= worlds);          // a volcano or two on most
+	CHECK(none * 3 <= worlds);
+	CHECK(most <= 2);                // seldom more
+	CHECK(widest <= 5000.0f);        // smaller than most drawn ones
+	if (total > 0) {
+		CHECK(sum_radius / float(total) < 4000.0f);
 	}
 }

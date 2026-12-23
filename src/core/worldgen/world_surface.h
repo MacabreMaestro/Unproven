@@ -36,11 +36,13 @@ struct SurfacePoint {
 	float wet = 0.0f;    // 0..1, the bed and banks of a river or lake: soft mud
 	float oasis = 0.0f;  // green land around a puddle in the desert
 	float frozen = 0.0f; // 1 on a lake that is frozen over
+	float volcanic = 0.0f; // 1 on a volcano's black rock (its upper slopes and crater), where no stones lie
 	float water = kNoWater; // level of a lake or river standing above the ground here
 };
 
 // A volcano: a crater cut into the top of a mountain, where one was drawn on the map
-// (Feature::Volcano; only on mountains, MapPainter). Metres, on the map.
+// (Feature::Volcano; only on mountains, MapPainter), and at the top of some of the large mountain
+// ranges (one or two on most worlds; place_volcanoes). Metres, on the map.
 struct Volcano {
 	double x, z;    // middle of the crater: the mountain's top
 	float height;   // of the rim above the ground around the mountain's foot
@@ -116,8 +118,8 @@ private:
 	float crevasse(double u, double v, float shelf) const;
 	void place_volcanoes(const WorldMap &map);
 	// The ground with volcanoes: their craters replace it near the middle and merge into it toward
-	// their foot. `rock`: how much of it is their bare rock.
-	float with_volcanoes(double x, double z, float ground, float &rock) const;
+	// their foot. `rock`: how much of it is their bare rock; `black`: of their black rock.
+	float with_volcanoes(double x, double z, float ground, float &rock, float &black) const;
 
 	int m_resolution;
 	double m_size;

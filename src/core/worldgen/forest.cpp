@@ -85,10 +85,15 @@ Cover cover_at(const WorldSurface &surface, double x, double z, const SurfacePoi
 	// No edge anywhere: from open land over single trees and loose groves into deep woods takes
 	// kilometres.
 	const float dense = smoothstep(from - 0.3f, from + 0.62f, n);
-	const float woods = 0.9f * dense * std::sqrt(dense) * (0.75f + 0.25f * smoothstep(-0.3f, 0.3f, noise_at(surface, 3u, x, z, 75.0)));
+	// On plains half as many as in hills, apart from groves: small clumps of trees out in the open,
+	// commoner in some stretches of country than in others.
+	const float plains = 1.0f - mountains;
+	const float grove = 0.4f * plains * smoothstep(0.56f, 0.76f, noise_at(surface, 8u, x, z, 170.0)) * smoothstep(-0.3f, 0.3f, noise_at(surface, 9u, x, z, 1400.0));
+	const float woods = std::max(0.9f * dense * std::sqrt(dense) * (1.0f - 0.5f * plains), grove) * (0.75f + 0.25f * smoothstep(-0.3f, 0.3f, noise_at(surface, 3u, x, z, 75.0)));
 	// Nothing with leaves grows out in a desert: the woods give out where it begins.
 	// Out on open land only a tree here and there.
-	const float wooded = (std::max(woods, 0.005f) * green * green + std::max(0.6f * woods, 0.004f) * p.arctic) * (1.0f - smoothstep(kLeavesUpTo - 0.2f, kLeavesUpTo, p.desert));
+	const float lone = mix(0.005f, 0.0025f, plains);
+	const float wooded = (std::max(woods, lone) * green * green + std::max(0.6f * woods, 0.004f) * p.arctic) * (1.0f - smoothstep(kLeavesUpTo - 0.2f, kLeavesUpTo, p.desert));
 	// Deserts: one or two to be seen, now and then a few together.
 	const float dry = p.desert * (0.00022f + 0.0016f * smoothstep(0.3f, 0.65f, n));
 	// Round an oasis few enough stand that it shows between them.

@@ -178,6 +178,7 @@ func _draw_in_turn(solid: bool, size: Vector2i, view: Basis, slopes: Vector2, pl
 	_material.set_shader_parameter(&"jitter", Vector2(_halton(k + 1, 2), _halton(k + 1, 3)) - Vector2(0.5, 0.5))
 	_material.set_shader_parameter(&"frame_offset", fposmod(_frame * 0.618034, 1.0))
 	_screen_material.set_shader_parameter(&"clouds", target.get_texture())
+	RenderingServer.global_shader_parameter_set(&"world_clouds", target.get_texture())
 	_last_view = view
 	_last_slope = slopes
 	_last_place = place.duplicate()
@@ -208,6 +209,8 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	var strength := 1.0 - smoothstep(FADE_FROM, FADE_TO, altitude)
 	_screen.visible = not underwater
 	var solid := strength > 0.0 and not underwater
+	# For what is drawn after the clouds and may be behind them (smoke_puff.gdshader).
+	RenderingServer.global_shader_parameter_set(&"world_cloud_strength", strength if solid else 0.0)
 	if underwater:
 		_seen_before = false
 		return

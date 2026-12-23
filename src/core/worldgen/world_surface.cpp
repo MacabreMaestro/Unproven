@@ -14,6 +14,8 @@ namespace unp::worldgen {
 namespace {
 
 constexpr double kEverything = 1e9; // relief of any fineness
+// A mountain range at least this large (km² of WorldMap::mountain pixels) may have a volcano.
+constexpr double kVolcanoRangeKm2 = 1000.0;
 
 // Weights of a uniform cubic B-spline: smooth in value and slope, so map pixels (hundreds of
 // metres wide) never show in the ground.
@@ -383,48 +385,9 @@ void WorldSurface::place_volcanoes(const WorldMap &map) {
 		float uneven = 0.0f;
 		return dry(x, z, uneven).height;
 	};
-	std::vector<std::uint8_t> seen(map.features().size(), 0);
-	std::vector<std::size_t> area;
-	for (std::size_t start = 0; start < seen.size() && m_volcanoes.size() < 128; ++start) {
-		if (seen[start] || map.feature(start) != Feature::Volcano) {
-			continue;
-		}
-		area.assign(1, start);
-		seen[start] = 1;
-		for (std::size_t k = 0; k < area.size(); ++k) {
-			const int x = int(area[k] % res);
-			const int y = int(area[k] / res);
-			for (int dy = -1; dy <= 1; ++dy) {
-				for (int dx = -1; dx <= 1; ++dx) {
-					if (x + dx < 0 || y + dy < 0 || x + dx >= res || y + dy >= res) {
-						continue;
-					}
-					const std::size_t n = std::size_t(y + dy) * res + (x + dx);
-					if (!seen[n] && map.feature(n) == Feature::Volcano) {
-						seen[n] = 1;
-						area.push_back(n);
-					}
-				}
-			}
-		}
-		// Only on a mountain (maps drawn before volcanoes had to be may have them elsewhere).
-		if (std::none_of(area.begin(), area.end(), [&](std::size_t i) { return map.mountain(i); })) {
-			continue;
-		}
-		// The top of the mountain: the highest pixel drawn, then the highest place around it.
-		const std::size_t step = std::max<std::size_t>(1, area.size() / 2048);
-		double top_x = 0.0, top_z = 0.0;
-		float top = -1e9f;
-		for (std::size_t k = 0; k < area.size(); k += step) {
-			const double x = ((double(area[k] % res) + 0.5) / res - 0.5) * m_size;
-			const double z = ((double(area[k] / res) + 0.5) / res - 0.5) * m_size;
-			const float h = ground(x, z);
-			if (h > top) {
-				top = h;
-				top_x = x;
-				top_z = z;
-			}
-		}
+	// A crater in the top of the mountain at (top_x, top_z), whose part shaped reaches about
+	// `radius` out, at most `widest`.
+	const auto make = [&](double top_x, double top_z, float top, float radius, float widest) {
 		for (const double spacing : { pixel / 3.0, pixel / 12.0 }) {
 			const double cx = top_x, cz = top_z;
 			for (int j = -4; j <= 4; ++j) {
@@ -441,7 +404,7 @@ void WorldSurface::place_volcanoes(const WorldMap &map) {
 		Volcano v{};
 		v.x = top_x;
 		v.z = top_z;
-		v.radius = std::clamp(float(std::sqrt(double(area.size()) / 3.14159265) * pixel), 600.0f, 9000.0f);
+		v.radius = radius;
 		v.crater = v.radius * (0.42f - 0.18f * smoothstep(1200.0f, 6000.0f, v.radius));
 		// The rim: a little below the top, about as high as the mountain is that far out, so the
 		// crater is cut into it. The cone below it reaches out as far as it takes to come down to
@@ -459,19 +422,116 @@ void WorldSurface::place_volcanoes(const WorldMap &map) {
 		const float rim = around + 0.35f * (top - around) + std::min(25.0f, 0.05f * v.crater);
 		for (int k = 0; k < 2; ++k) {
 			v.base = std::min(ring(v.radius), rim - 60.0f);
-			v.radius = std::clamp(std::max(v.radius, v.crater + 1.7f * (rim - v.base)), v.radius, 12000.0f);
+			v.radius = std::clamp(std::max(v.radius, v.crater + 1.7f * (rim - v.base)), v.radius, widest);
 		}
 		v.base = std::min(ring(v.radius), rim - 60.0f);
 		v.height = rim - v.base;
 		v.depth = std::min(0.42f * v.crater, 0.55f * v.height);
 		const double edge = m_size * 0.5 - 2.0 * v.radius;   // not by the map's edge, where the world turns over
-		if (std::fabs(v.x) < edge && std::fabs(v.z) < edge && top > 0.0f) {
+		const bool apart = std::none_of(m_volcanoes.begin(), m_volcanoes.end(), [&](const Volcano &o) {
+			const double gap = 1.5 * double(o.radius + v.radius);
+			return (o.x - v.x) * (o.x - v.x) + (o.z - v.z) * (o.z - v.z) < gap * gap;
+		});
+		if (std::fabs(v.x) < edge && std::fabs(v.z) < edge && top > 0.0f && apart) {
 			m_volcanoes.push_back(v);
+			return true;
+		}
+		return false;
+	};
+	// The highest of some of the pixels of an area (with the ground's own detail).
+	const auto highest = [&](const std::vector<std::size_t> &area, double &top_x, double &top_z) {
+		const std::size_t step = std::max<std::size_t>(1, area.size() / 2048);
+		float top = -1e9f;
+		for (std::size_t k = 0; k < area.size(); k += step) {
+			if (map.feature(area[k]) == Feature::Bare) {
+				continue;
+			}
+			const double x = ((double(area[k] % res) + 0.5) / res - 0.5) * m_size;
+			const double z = ((double(area[k] / res) + 0.5) / res - 0.5) * m_size;
+			const float h = ground(x, z);
+			if (h > top) {
+				top = h;
+				top_x = x;
+				top_z = z;
+			}
+		}
+		return top;
+	};
+	// The areas of pixels where `in` holds, one after another (8 neighbours; not round the edge).
+	std::vector<std::uint8_t> seen(map.features().size(), 0);
+	std::vector<std::size_t> area;
+	const auto each_area = [&](const auto &in, const auto &use) {
+		std::fill(seen.begin(), seen.end(), std::uint8_t(0));
+		for (std::size_t start = 0; start < seen.size(); ++start) {
+			if (seen[start] || !in(start)) {
+				continue;
+			}
+			area.assign(1, start);
+			seen[start] = 1;
+			for (std::size_t k = 0; k < area.size(); ++k) {
+				const int x = int(area[k] % res);
+				const int y = int(area[k] / res);
+				for (int dy = -1; dy <= 1; ++dy) {
+					for (int dx = -1; dx <= 1; ++dx) {
+						if (x + dx < 0 || y + dy < 0 || x + dx >= res || y + dy >= res) {
+							continue;
+						}
+						const std::size_t n = std::size_t(y + dy) * res + (x + dx);
+						if (!seen[n] && in(n)) {
+							seen[n] = 1;
+							area.push_back(n);
+						}
+					}
+				}
+			}
+			use(area);
+		}
+	};
+	// Drawn: one for every area drawn as a volcano, as broad as the area. Only on a mountain (maps
+	// drawn before volcanoes had to be may have them elsewhere).
+	each_area([&](std::size_t i) { return map.feature(i) == Feature::Volcano; }, [&](const std::vector<std::size_t> &drawn) {
+		if (m_volcanoes.size() >= 128 || std::none_of(drawn.begin(), drawn.end(), [&](std::size_t i) { return map.mountain(i); })) {
+			return;
+		}
+		double top_x = 0.0, top_z = 0.0;
+		const float top = highest(drawn, top_x, top_z);
+		make(top_x, top_z, top, std::clamp(float(std::sqrt(double(drawn.size()) / 3.14159265) * pixel), 600.0f, 9000.0f), 12000.0f);
+	});
+	// Of the world's own: a large mountain range may have one, at its highest; the largest range is
+	// the likeliest. One or two on most worlds of the usual size, a few more on much larger ones.
+	// Smaller than most drawn ones. Not where the map says none (Feature::Bare), nor too near one
+	// drawn.
+	struct Range {
+		std::size_t pixels;
+		double top_x, top_z;
+		float top;
+	};
+	std::vector<Range> ranges;
+	const double pixel_km2 = (pixel / 1000.0) * (pixel / 1000.0);
+	each_area([&](std::size_t i) { return map.mountain(i); }, [&](const std::vector<std::size_t> &range) {
+		if (double(range.size()) * pixel_km2 >= kVolcanoRangeKm2) {
+			Range r{ range.size(), 0.0, 0.0, 0.0f };
+			r.top = highest(range, r.top_x, r.top_z);
+			ranges.push_back(r);
+		}
+	});
+	std::sort(ranges.begin(), ranges.end(), [](const Range &a, const Range &b) { return a.pixels > b.pixels || (a.pixels == b.pixels && a.top > b.top); });
+	Rng rng(map.settings().seed ^ 0x766F6C63616E6F65ull);
+	const int most = 2 + int(m_size / 2.5e6);
+	int made = 0;
+	for (std::size_t k = 0; k < ranges.size() && made < most && m_volcanoes.size() < 128; ++k) {
+		const double km2 = double(ranges[k].pixels) * pixel_km2;
+		const float chance = k == 0 ? 0.8f : 0.5f * float(std::min(1.0, km2 / (2.0 * kVolcanoRangeKm2)));
+		// (One random number a statement: C++ leaves the order within one open, and compilers differ.)
+		const float roll = rng.uniform();
+		const float radius = rng.range(800.0f, 2000.0f);
+		if (roll < chance && ranges[k].top > -1e8f && make(ranges[k].top_x, ranges[k].top_z, ranges[k].top, radius, 5000.0f)) {
+			++made;
 		}
 	}
 }
 
-float WorldSurface::with_volcanoes(double x, double z, float ground, float &rock) const {
+float WorldSurface::with_volcanoes(double x, double z, float ground, float &rock, float &black) const {
 	for (const Volcano &v : m_volcanoes) {
 		const double dx = x - v.x;
 		const double dz = z - v.z;
@@ -499,7 +559,16 @@ float WorldSurface::with_volcanoes(double x, double z, float ground, float &rock
 			const float shaped = std::min(std::max(ground, cone), rim + 0.85f * out);
 			ground += (shaped - ground) * own;
 		}
+		// Craggy: in the crater and over its rim, coarse pits and gullies with sharp edges (only
+		// ever cut down, so the rim stays where it is).
+		const float craggy = 1.0f - smoothstep(1.1f, 1.7f, r / v.crater);
+		if (craggy > 0.0f) {
+			const std::uint32_t seed = 0x63726167u ^ std::uint32_t(std::int64_t(v.x) * 73856093) ^ std::uint32_t(std::int64_t(v.z) * 19349663);
+			const float crags = ridged_fbm(seed, x / 110.0, z / 110.0, 2);
+			ground -= std::min(0.16f * v.depth, 36.0f) * craggy * (1.0f - crags);   // sharp crests left standing
+		}
 		rock = std::max(rock, 1.0f - smoothstep(0.5f, 0.8f, r / v.radius));
+		black = std::max(black, 1.0f - smoothstep(0.5f, 0.75f, r / v.radius));   // a little beyond terrain.gdshader's
 	}
 	return ground;
 }
@@ -649,8 +718,9 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	}
 
 	float volcanic = 0.0f;
+	float black = 0.0f;
 	if (!m_volcanoes.empty()) {
-		ground.height = with_volcanoes(x, z, ground.height, volcanic);
+		ground.height = with_volcanoes(x, z, ground.height, volcanic, black);
 	}
 
 	sea_rock *= smoothstep(-3.0f, -12.0f, ground.height); // not on islands that stand there
@@ -660,6 +730,7 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	out.desert = l.desert;
 	out.arctic = l.arctic;
 	out.rugged = l.rugged;
+	out.volcanic = black;
 	out.ice = std::max(shelf, shelf_face);
 	out.cliff = std::max(ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), shelf_face);
 	// An ice cliff is ice, not rock: the shader shows steep arctic ground without rock as ice.

@@ -4,7 +4,8 @@ extends Node3D
 ## and keep `wind` up to date (m/s, in the plume's own frame: +y its up); the plume leans and
 ## drifts with it. Its puffs move with the node, so moving the scene's origin never tears it.
 ##
-## Two layers, both GPU particles drawn as soft, lit billboards (cheap: no volumes are traced):
+## Two layers, both GPU particles drawn as soft, lit billboards (cheap: no volumes are traced),
+## drawn after the clouds so that clouds farther away never hide them (smoke_puff.gdshader):
 ##   far:  a few very large puffs, all that shows from afar, and enough on its own;
 ##   near: many smaller, denser puffs that give the column its body close up. Only within
 ##         `near_range` and only with the Particle effects setting on.
@@ -26,6 +27,7 @@ var _near: GPUParticles3D
 var _check := 0.0
 
 static var _puff_texture: Texture2D
+const _PUFF_SHADER := preload("res://assets/shaders/smoke_puff.gdshader")
 
 
 func _ready() -> void:
@@ -75,16 +77,12 @@ func _layer(amount: int, size_share: float, life_scale: float) -> GPUParticles3D
 	var quad := QuadMesh.new()
 	var size := maxf(width, rise * size_share)
 	quad.size = Vector2(size, size)
-	var draw := StandardMaterial3D.new()
-	draw.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	draw.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
-	draw.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	draw.vertex_color_use_as_albedo = true
-	draw.albedo_color = color
-	draw.albedo_texture = _texture()
-	draw.proximity_fade_enabled = true
-	draw.proximity_fade_distance = size * 0.3
-	draw.disable_receive_shadows = true
+	var draw := ShaderMaterial.new()
+	draw.shader = _PUFF_SHADER
+	draw.render_priority = 101   # after the clouds (CloudLayer), which fade it only where nearer
+	draw.set_shader_parameter(&"albedo", color)
+	draw.set_shader_parameter(&"puff", _texture())
+	draw.set_shader_parameter(&"proximity_fade_distance", size * 0.3)
 	quad.material = draw
 	particles.draw_pass_1 = quad
 	add_child(particles)

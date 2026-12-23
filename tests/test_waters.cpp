@@ -457,10 +457,20 @@ TEST_CASE("rivers, lakes and volcanoes drawn on the map take shape on the ground
 	CHECK(deep > 12);
 	// The volcano: a crater in the top of the mountain drawn on, its rim no higher than the
 	// mountain was, its flanks the mountain's.
-	REQUIRE(after.volcanoes().size() == before.volcanoes().size() + 1);
-	const Volcano &v = after.volcanoes().back();
+	// (The world may have volcanoes of its own on its large mountain ranges; drawn ones come first.)
 	const auto cone_at = place(cone);
-	CHECK(std::hypot(v.x - cone_at.first, v.z - cone_at.second) < 10.0 * pixel);
+	const auto drawn_near = [&](const WorldSurface &s) {
+		const Volcano *nearest = nullptr;
+		for (const Volcano &o : s.volcanoes()) {
+			if (std::hypot(o.x - cone_at.first, o.z - cone_at.second) < 10.0 * pixel && (nearest == nullptr || std::hypot(o.x - cone_at.first, o.z - cone_at.second) < std::hypot(nearest->x - cone_at.first, nearest->z - cone_at.second))) {
+				nearest = &o;
+			}
+		}
+		return nearest;
+	};
+	REQUIRE(drawn_near(before) == nullptr);
+	REQUIRE(drawn_near(after) != nullptr);
+	const Volcano &v = *drawn_near(after);
 	const float top = before.height(v.x, v.z);
 	for (int k = 0; k < 8; ++k) {
 		const double a = k * 0.785398;
@@ -490,7 +500,7 @@ TEST_CASE("rivers, lakes and volcanoes drawn on the map take shape on the ground
 		const double z = lake_at.second + (k / 7 - 3) * pixel;
 		CHECK(!(bare.inland_water(x, z, water) && water.level > bare.height(x, z)));
 	}
-	CHECK(bare.volcanoes().size() == before.volcanoes().size());
+	CHECK(drawn_near(bare) == nullptr);
 	for (int k = 0; k < 6; ++k) {
 		CHECK(painter.undo(map));
 	}

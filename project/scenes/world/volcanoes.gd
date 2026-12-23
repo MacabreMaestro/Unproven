@@ -4,7 +4,7 @@ extends Node3D
 ##   - a smoke column from each crater, thicker and taller the larger it is, bent by the wind and
 ##     seen from far away;
 ##   - a red glow above the crater that lights the smoke and shows at night from afar;
-##   - close up, boulders strewn over the crater and wisps of steam rising from its cracks.
+##   - close up, wisps of steam rising from its cracks. (No stones on the black rock: Scatter.)
 ## The black rock and the glowing magma in its cracks are the ground's (terrain.gdshader: the
 ## nearest volcanoes are handed to it). Only volcanoes within REACH of the camera get any of it.
 ##
@@ -12,7 +12,7 @@ extends Node3D
 
 const REACH := 120000.0          # metres
 const LIGHT_REACH := 15000.0
-const CLOSE_REACH := 4000.0      # boulders and steam
+const CLOSE_REACH := 4000.0      # steam
 const MOST_SHOWN_ON_GROUND := 4  # as terrain.gdshader
 
 @export var physics_world: UnpPhysicsWorld
@@ -25,7 +25,6 @@ var _check := 0.0
 var _on_ground := PackedVector4Array()
 
 static var _glow_material: StandardMaterial3D
-static var _boulder_material: StandardMaterial3D
 
 
 func setup(surface: UnpWorldSurface) -> void:
@@ -91,7 +90,7 @@ func _build(v: Dictionary) -> Dictionary:
 	var crater: float = v.crater
 	var depth: float = float(v.rim) - float(v.floor)
 	# 0 a small volcano, 1 a large one: its smoke grows with it.
-	var size := smoothstep(500.0, 6000.0, float(v.radius))
+	var size := smoothstep(300.0, 4000.0, float(v.radius))
 	var root := Node3D.new()
 	add_child(root)
 	var at := physics_world.from_world(v.x, v.floor, v.z)
@@ -99,8 +98,8 @@ func _build(v: Dictionary) -> Dictionary:
 	var plume := SmokePlume.new()
 	plume.width = crater * lerpf(0.35, 0.6, size)
 	plume.rise = lerpf(500.0, 3200.0, size)
-	plume.color = Color(0.21, 0.2, 0.19, lerpf(0.35, 0.65, size))
-	plume.near_range = maxf(6000.0, plume.rise * 3.0)
+	plume.color = Color(0.2, 0.19, 0.18, lerpf(0.45, 0.7, size))
+	plume.near_range = maxf(12000.0, plume.rise * 4.0)
 	plume.position = Vector3.UP * depth * 0.3
 	root.add_child(plume)
 	# The glow: seen from afar, mostly at night (it is added to what is behind it).
@@ -130,34 +129,13 @@ func _build(v: Dictionary) -> Dictionary:
 	return {root = root, plume = plume, glow = glow, light = light, close = close}
 
 
-## Boulders over the crater and its rim, and steam from its floor. The same for everyone: from the
-## volcano's place.
+## Steam from the crater's floor. The same for everyone: from the volcano's place.
 func _build_close(v: Dictionary) -> Node3D:
 	var close := Node3D.new()
 	close.visible = false
 	var crater: float = v.crater
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([roundi(float(v.x)), roundi(float(v.z)), 41])
-	var count := clampi(roundi(crater * 0.25), 40, 260)
-	var boulders := MultiMesh.new()
-	boulders.transform_format = MultiMesh.TRANSFORM_3D
-	boulders.mesh = ScatterMeshes.stone(ScatterMeshes.Stone.POINTED)
-	boulders.instance_count = count
-	for k in count:
-		# More of them toward the rim, where they fell from.
-		var r := crater * 1.15 * sqrt(rng.randf())
-		var a := rng.randf() * TAU
-		var x := float(v.x) + cos(a) * r
-		var z := float(v.z) + sin(a) * r
-		var ground := _surface.get_height(x, z)
-		var size := rng.randf_range(1.8, 4.0) * (1.0 + 2.5 * pow(rng.randf(), 4.0))   # now and then a big one
-		var turn := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(size, size * rng.randf_range(0.6, 1.0), size))
-		boulders.set_instance_transform(k, Transform3D(turn, Vector3(x - float(v.x), ground - float(v.floor) - size * 0.15, z - float(v.z))))
-	var stones := MultiMeshInstance3D.new()
-	stones.multimesh = boulders
-	stones.material_override = _boulder()
-	stones.visibility_range_end = CLOSE_REACH
-	close.add_child(stones)
 	# Wisps of steam from the cracks: a few, small and pale.
 	for k in 5:
 		var r := crater * 0.7 * sqrt(rng.randf())
@@ -196,14 +174,6 @@ static func _glow() -> StandardMaterial3D:
 	_glow_material.no_depth_test = false
 	return _glow_material
 
-
-static func _boulder() -> StandardMaterial3D:
-	if _boulder_material:
-		return _boulder_material
-	_boulder_material = StandardMaterial3D.new()
-	_boulder_material.albedo_color = Color(0.08, 0.075, 0.072)
-	_boulder_material.roughness = 0.92
-	return _boulder_material
 
 
 ## For the performance overlay and tests.

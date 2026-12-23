@@ -92,8 +92,9 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 					density = (green + 0.055f * a.arctic * (1.0f - a.rock)) * (1.0f - smoothstep(0.3f, 0.45f, a.desert)) * smoothstep(3.0f, 4.5f, item.y) * (1.0f - smoothstep(0.3f, 0.6f, slope));
 					break;
 				default:
-					// Not on cliff faces (they would roll off), but at their feet.
-					density = (0.6f + 0.7f * a.arctic + 1.5f * a.rock - 0.1f * a.desert) * (1.0f - smoothstep(0.6f, 0.9f, slope));
+					// Not on cliff faces (they would roll off), but at their feet; not on a volcano's
+					// black rock.
+					density = (0.6f + 0.7f * a.arctic + 1.5f * a.rock - 0.1f * a.desert) * (1.0f - smoothstep(0.6f, 0.9f, slope)) * (1.0f - a.volcanic);
 					break;
 			}
 			density *= which < 2 ? 1.0f - smoothstep(0.1f, 0.6f, a.wet) : 1.0f;

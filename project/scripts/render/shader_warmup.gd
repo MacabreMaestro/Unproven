@@ -30,9 +30,6 @@ static func start(parent: Node, camera: Camera3D, particles: Array[GPUParticles3
 		var material := ShaderMaterial.new()
 		material.shader = load(path)
 		shaded.append(material)
-	var rock := StandardMaterial3D.new()   # as the volcanoes' boulders
-	rock.albedo_color = Color(0.08, 0.075, 0.072)
-	shaded.append(rock)
 	for k in shaded.size():
 		var node := MeshInstance3D.new()
 		node.mesh = box

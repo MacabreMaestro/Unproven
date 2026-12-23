@@ -214,6 +214,39 @@ vec2 volcanic(vec2 at, float wobble) {
 	return found;
 }
 
+// The nearest volcano (as in `volcanoes`), by how far out on it a place is.
+vec4 nearest_volcano(vec2 at) {
+	vec4 best = volcanoes[0];
+	for (int i = 1; i < volcano_count; i++) {
+		if (length(at - volcanoes[i].xy) / volcanoes[i].w < length(at - best.xy) / best.w) {
+			best = volcanoes[i];
+		}
+	}
+	return best;
+}
+
+// Long, thin cracks running down a volcano from its crater, 0..1: lines in noise that is stretched
+// along the way down (out from the middle), and only some of them. Round the volcano the noise
+// repeats a whole number of times, so there is no seam.
+float volcano_cracks(vec2 at, vec2 along_x, vec2 along_y, vec4 v) {
+	vec2 d = at - v.xy;
+	float r = max(length(d), 1.0);
+	float turns = max(8.0, round(6.2831853 * v.z / 110.0));   // a crack about every 110 m round the rim
+	vec2 uv = vec2((atan(d.y, d.x) / 6.2831853 + 0.5) * turns, r / 1000.0);
+	// By hand: the angle jumps once round, its rate of change doesn't.
+	vec2 round_way = vec2(-d.y, d.x) / (r * r * 6.2831853) * turns;
+	vec2 out_way = d / (r * 1000.0);
+	vec2 uv_x = vec2(dot(round_way, along_x), dot(out_way, along_x));
+	vec2 uv_y = vec2(dot(round_way, along_y), dot(out_way, along_y));
+	float n = textureGrad(detail_noise, uv, uv_x, uv_y).r;
+	float width = max(length(vec2(dFdx(n), dFdy(n))), 0.004);
+	float line = 1.0 - smoothstep(0.4 * width, 1.6 * width, abs(n - 0.5));
+	// Which of them are there: in long stretches, not everywhere.
+	vec2 sparse = uv * vec2(0.37, 0.6) + vec2(0.0, 7.3);
+	float kept = smoothstep(0.5, 0.62, textureGrad(detail_noise, sparse, uv_x * vec2(0.37, 0.6), uv_y * vec2(0.37, 0.6)).r);
+	return line * kept;
+}
+
 void fragment() {
 	vec3 facet = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 	facet = dot(facet, VIEW) < 0.0 ? -facet : facet;
@@ -426,16 +459,14 @@ void fragment() {
 	}
 
 	float wet = wetness * (1.0 - max(arctic, snow));
-	// Volcanoes: black rock split by cracks; in the crater, here and there red-hot magma glows in
-	// them. (Last, so nothing on top of it lightens the rock.)
+	// Volcanoes: black rock split by long cracks down from the crater; in the crater, here and there
+	// red-hot magma glows in them. (Last, so nothing on top of it lightens the rock.)
 	vec3 magma = vec3(0.0);
 	if (black > 0.0) {
 		color = mix(color, vec3(0.03, 0.028, 0.028) * (0.75 + 0.5 * fine), black);
 		roughness = mix(roughness, 0.92, black);
 		if (away < 3000.0) {
-			// Two sizes that don't line up, so neither is seen to repeat.
-			float n = 0.65 * noise_at(flat_at, along_x, along_y, 1.0 / 97.0) + 0.35 * noise_at(flat_at.yx + 31.0, along_x.yx, along_y.yx, 1.0 / 41.0);
-			float split = (1.0 - smoothstep(0.0, 0.02, abs(n - 0.5))) * black * (1.0 - smoothstep(1500.0, 3000.0, away));
+			float split = volcano_cracks(flat_at, along_x, along_y, nearest_volcano(flat_at)) * black * (1.0 - smoothstep(1500.0, 3000.0, away));
 			color = mix(color, vec3(0.01), split * 0.9);
 			// Only some of the cracks, in patches of the floor.
 			float hot = smoothstep(0.62, 0.7, noise_at(flat_at.yx - 17.0, along_x.yx, along_y.yx, 1.0 / 151.0)) * volcano.y;

@@ -40,14 +40,19 @@ void vertex() {
 	float strength = 1.0 - exp(-length(wind) * 0.08);
 	float own = traits.z * 40.0 + dot(VERTEX, vec3(2.3, 1.1, 1.7));
 	point += vec3(sin(time * 1.3 + own), 0.5 * sin(time * 1.7 + own * 1.3), cos(time * 1.1 + own)) * (UV2.x * 0.009 * tall * strength);
-	if (leafy) {   // and the leaves quiver
+	if (leafy && !IN_SHADOW_PASS) {   // and the leaves quiver (not their shadows: too fine to show but as flicker)
 		float quiver = dot(VERTEX, vec3(91.0, 57.0, 73.0));
 		point += vec3(sin(time * 7.0 + quiver), sin(time * 8.3 + quiver * 1.7), sin(time * 6.1 + quiver * 2.3)) * (UV2.x * 0.0016 * tall * strength);
 	}
 	tallness = tall;
 	blowing = strength;
-	world_pos = base + point;
 	facing = normalize(mat3(MODEL_MATRIX) * NORMAL);
+	// For its shadow a crown is a little smaller, so its leaves never shade themselves: that would
+	// show as stripes crawling over them (worst on bushes, which are small and sway the most).
+	if (leafy && IN_SHADOW_PASS) {
+		point -= facing * min(0.035 * tall, 0.3);
+	}
+	world_pos = base + point;
 	float away = length(vec2(distance(flat_at, world_place.xz), world_place.y));
 	shown = world_place.w > 0.5 ? 0.0 : 1.0 - smoothstep(reach.x, reach.y, away);
 	NORMAL = normalize((VIEW_MATRIX * vec4(facing, 0.0)).xyz);
@@ -55,8 +60,10 @@ void vertex() {
 }
 
 void fragment() {
-	// The picture appears as this disappears, pixel by pixel.
-	if (screen_pattern(FRAGCOORD.xy) >= shown) {
+	// The picture appears as this disappears, pixel by pixel. Not so its shadow: the pixels of the
+	// shadow's own picture move as the camera does, and the shadow would crawl. It goes all at once,
+	// half way.
+	if (IN_SHADOW_PASS ? shown < 0.5 : screen_pattern(FRAGCOORD.xy) >= shown) {
 		discard;
 	}
 	float snow = smoothstep(0.35, 0.75, traits.x);
@@ -66,7 +73,7 @@ void fragment() {
 		float close_by = world_quality > 0.5 ? 1.0 - smoothstep(LEAVES_FROM, LEAVES_TO, length(VERTEX)) : 0.0;
 		float cluster = fract(COLOR.g * 13.7 + traits.z);
 		// Pixel by pixel from one to the other, so nothing jumps as one comes closer.
-		bool by_leaf = close_by > 0.0 && screen_pattern(FRAGCOORD.yx + 3.0) < close_by;
+		bool by_leaf = close_by > 0.0 && !IN_SHADOW_PASS && screen_pattern(FRAGCOORD.yx + 3.0) < close_by;
 		if (!by_leaf && left < 0.999 && cluster > left) {
 			discard;
 		}
