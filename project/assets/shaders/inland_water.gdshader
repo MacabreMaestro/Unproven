@@ -107,7 +107,9 @@ vec2 river_ripple(vec2 at, float gone, float turn_by, float strong) {
 
 void fragment() {
 	bool in_water = world_haze.w > 0.5;
-	if (stream.w > mix(3.4, 2.5, kind.x) || (!FRONT_FACING && !in_water) || (!arctic_runs && kind.y > 0.5)) {
+	// Beyond the bank a river's water is cut off a metre and a half out (the mesh reaches 2 m in):
+	// enough for where the ground's coarse triangles come out of it, too little for puddles beside it.
+	if (stream.w > mix(1.5, 2.5, kind.x) || (!FRONT_FACING && !in_water) || (!arctic_runs && kind.y > 0.5)) {
 		discard;
 	}
 	float away = length(VERTEX);
@@ -240,7 +242,9 @@ void fragment() {
 		cover = max(cover, min(sun_glint * 4.0, 1.0));
 		EMISSION = light / max(cover, 0.01);
 		// Down at the level of the sea the sea takes over.
-		ALPHA = cover * mix(smoothstep(0.02, 0.3, river_level), 1.0, lake);
+		// Where a river comes down to the sea it fades out over its last metre of height: the sea's
+		// surface, with its waves, takes over, and the two never lie one in the other.
+		ALPHA = cover * mix(smoothstep(0.15, 1.0, river_level), 1.0, lake);
 		SPECULAR = 0.0;   // its own glint instead: the engine's flashes on ripples in a wind
 	}
 	FOG = world_haze_at(world_pos);

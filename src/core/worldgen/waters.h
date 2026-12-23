@@ -10,7 +10,9 @@
 // Between its nodes a river finds its own way along the lowest ground. That course is worked out
 // only where somebody looks (course()), always the same from the same ends, so an Earth-sized
 // world opens as quickly as a small one. Rivers never climb, and the ground is only ever brought
-// down to them as a whole: no canyons, no steps. Falls are where the ground itself drops.
+// down to them as a whole: no canyons, no steps. Where the land drops steeply they run down it as
+// rapids; there are no waterfalls. A river that comes to a lake ends at its shore, and one that
+// leaves it begins there: none runs across a lake's bed.
 //
 // Rivers drawn on the map (WorldMap::features) are followed like ground that lies lower, so they
 // take the easiest way close to the line, into deserts and over small islands too; drawn lakes are
@@ -73,7 +75,6 @@ struct Course {
 		float level, ground; // of the water, and of the land before there was a river
 		float half;
 		float along;         // metres from its start
-		bool falls;          // straight down from here to the next point
 		float depth;         // of the bed under the water, in the middle
 		bool last = false;   // of the main way or of an arm: nothing leads on to the next point
 	};
@@ -81,16 +82,10 @@ struct Course {
 		float x0, z0, x1, z1, reach;
 		std::uint32_t first, end; // of its points
 	};
-	struct Fall {
-		double x, z;
-		float top, bottom, half, way_x, way_z;
-		float flung; // metres from the lip to where it lands
-	};
 	std::vector<Point> points;
 	std::vector<Part> parts;
 	std::size_t main = 0;       // points of the main way; behind them lie those of the arms
 	std::size_t main_parts = 0; // the same for parts
-	std::vector<Fall> falls;
 	double bay_x = 0.0, bay_z = 0.0;
 	float bay = 0.0f; // about how far it spreads out where it ends in the sea, metres; 0 = it falls in over a cliff, or ends elsewhere
 };
@@ -141,8 +136,6 @@ public:
 			}
 		}
 	}
-	// Waterfalls whose foot is within `radius` metres of a place on the map.
-	std::vector<Course::Fall> falls_near(double x, double z, double radius) const;
 
 	// Shapes beds, banks and basins into the ground. `uneven`: the bumps that were added to it.
 	// `finest`: rivers narrower than this many metres are left out (for coarse views).

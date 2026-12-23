@@ -12,8 +12,8 @@ extends Node3D
 const LEVELS: Array[Array] = [
 	[2048.0, 8.0, 0.0, 3500.0],
 	[8192.0, 40.0, 2.5, 14000.0],
-	[32768.0, 160.0, 8.0, 50000.0],
-	[131072.0, 600.0, 30.0, 180000.0],
+	[32768.0, 160.0, 7.0, 50000.0],   # every river (the narrowest are 15 m across)
+	[131072.0, 600.0, 14.0, 180000.0],
 ]
 ## What lakes mirror of the land that isn't on the screen (_look_around): how high it stands above
 ## the water in this many directions, and its colour; looked up at these distances (metres).

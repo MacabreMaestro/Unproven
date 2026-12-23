@@ -39,7 +39,6 @@ var waypoints := Waypoints.new()
 @onready var collider_view: ColliderView = $ColliderView
 @onready var shared: SharedWorld = $Shared
 @onready var inland_waters: InlandWaters = $InlandWaters
-@onready var waterfalls: Waterfalls = $Waterfalls
 @onready var sea_caves: SeaCaves = $SeaCaves
 
 var config := {}          # WorldConfig dictionary
@@ -220,7 +219,6 @@ func _build_world(pictures: Dictionary) -> void:
 	await forests.setup(surface, world_map)   # at once, if nothing is drawn
 	Game.loading_step(&"")
 	inland_waters.setup(surface, world_map)
-	waterfalls.setup(surface)
 	sea_caves.setup(surface)
 
 

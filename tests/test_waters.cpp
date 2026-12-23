@@ -38,14 +38,13 @@ TEST_CASE("rivers and lakes: rivers run downhill, hold their water and leave the
 	MESSAGE("rivers: " << w.rivers().size() << ", lakes: " << w.lakes().size());
 	CHECK(w.rivers().size() > 30);
 	CHECK(w.lakes().size() > 5);
-	int uphill = 0, seen = 0, dry = 0, carried = 0, banks = 0, leaking = 0, falls = 0, mouths = 0, dry_mouths = 0;
+	int uphill = 0, seen = 0, dry = 0, carried = 0, banks = 0, leaking = 0, mouths = 0, dry_mouths = 0;
 	double length = 0.0, cut = 0.0, deepest = 0.0;
 	const std::size_t every = w.rivers().size() / 60 + 1;
 	for (std::size_t r = 0; r < w.rivers().size(); r += every) {
 		const River &river = w.rivers()[r];
 		const Course &c = w.course(r);
 		REQUIRE(c.points.size() >= 2);
-		falls += int(c.falls.size());
 		length += c.points[c.main - 1].along;
 		if (river.mouth) {
 			++mouths;
@@ -57,7 +56,7 @@ TEST_CASE("rivers and lakes: rivers run downhill, hold their water and leave the
 			uphill += q.level > p.level + 1e-4f ? 1 : 0;
 			cut += double(p.ground - p.level);
 			deepest = std::max(deepest, double(p.ground - p.level));
-			if (i % 7 != 3 || p.falls || p.level < 1.0f || c.points[i - 1].falls) {
+			if (i % 7 != 3 || p.level < 1.0f || p.last || c.points[i - 1].last) {
 				continue;
 			}
 			++seen;
@@ -78,7 +77,7 @@ TEST_CASE("rivers and lakes: rivers run downhill, hold their water and leave the
 			}
 		}
 	}
-	MESSAGE("looked at " << length / 1000.0 << " km, falls " << falls << ", cut on average " << cut / std::max(1.0, double(seen) * 7.0) << " m, at most " << deepest);
+	MESSAGE("looked at " << length / 1000.0 << " km, cut on average " << cut / std::max(1.0, double(seen) * 7.0) << " m, at most " << deepest);
 	MESSAGE("dry " << dry << ", leaking banks " << leaking << " of " << banks << ", mouths " << mouths << " (dry: " << dry_mouths << ")");
 	CHECK(uphill == 0);
 	CHECK(dry * 100 <= seen);
@@ -86,8 +85,6 @@ TEST_CASE("rivers and lakes: rivers run downhill, hold their water and leave the
 	CHECK(leaking * 30 <= banks);
 	CHECK(deepest < 80.0);
 	CHECK(dry_mouths * 10 <= mouths);
-	// Falls are rare.
-	CHECK(double(falls) < length / 4000.0 + 4.0);
 }
 
 TEST_CASE("rivers and lakes: sizes follow from the land") {
@@ -98,7 +95,7 @@ TEST_CASE("rivers and lakes: sizes follow from the land") {
 		widest = std::max(widest, r.to);
 	}
 	MESSAGE("small world: " << small.waters().rivers().size() << " rivers, widest " << 2.0f * widest << " m");
-	CHECK(widest < 20.0f);
+	CHECK(widest < 30.0f);
 	const WorldMap map = make_map(77, 40000.0f);
 	const auto start = std::chrono::steady_clock::now();
 	const WorldSurface large(map);
@@ -110,11 +107,11 @@ TEST_CASE("rivers and lakes: sizes follow from the land") {
 	MESSAGE("Earth-sized world: " << seconds << " s, rivers " << large.waters().rivers().size() << ", lakes " << large.waters().lakes().size() << ", widest " << 2.0f * broad << " m");
 	CHECK(seconds < 30.0);
 	// However large the land: a few tens of metres at most, and most of them in between.
-	CHECK(broad > 12.0f);
-	CHECK(broad <= 20.0f);
+	CHECK(broad > 18.0f);
+	CHECK(broad <= 30.0f);
 	std::size_t medium = 0, springs = 0, flat = 0;
 	for (const River &r : large.waters().rivers()) {
-		medium += r.to > 6.0f && r.to < 16.0f ? 1 : 0;
+		medium += r.to > 9.0f && r.to < 24.0f ? 1 : 0;
 		springs += r.spring ? 1 : 0;
 	}
 	for (std::size_t n = 0; n < large.waters().rivers().size(); n += 97) {
@@ -125,6 +122,127 @@ TEST_CASE("rivers and lakes: sizes follow from the land") {
 	MESSAGE("medium: " << medium << ", springs: " << springs << ", of some springs on plains: " << flat);
 	CHECK(medium * 10 > large.waters().rivers().size() * 6);
 	CHECK(flat * 97 * 8 < springs);
+}
+
+TEST_CASE("rivers and lakes: a continent of a world of the usual size has a few rivers, most with lakes") {
+	// Land masses of the map, and the rivers that reach the sea from each.
+	int continents = 0, rivers = 0, with_lakes = 0, fewest = 1 << 20;
+	for (const std::uint64_t seed : { 5ull, 23ull, 71ull }) {
+		const WorldMap map = make_map(seed, 800.0f);
+		const WorldSurface surface(map);
+		const Waters &w = surface.waters();
+		const int res = map.resolution();
+		const double pixel = map.side() / res;
+		std::vector<int> mass(std::size_t(res) * res, -1);
+		std::vector<double> km2;
+		for (int start = 0; start < res * res; ++start) {
+			if (mass[std::size_t(start)] >= 0 || map.shape()[std::size_t(start)] <= 0.0f) {
+				continue;
+			}
+			std::vector<int> open{ start };
+			mass[std::size_t(start)] = int(km2.size());
+			double area = 0.0;
+			while (!open.empty()) {
+				const int i = open.back();
+				open.pop_back();
+				area += pixel * pixel / 1e6;
+				for (const int d : { 1, -1, res, -res }) {
+					const int n = i + d;
+					if (n >= 0 && n < res * res && std::abs(n % res - i % res) <= 1 && mass[std::size_t(n)] < 0 && map.shape()[std::size_t(n)] > 0.0f) {
+						mass[std::size_t(n)] = int(km2.size());
+						open.push_back(n);
+					}
+				}
+			}
+			km2.push_back(area);
+		}
+		std::vector<int> mouths(km2.size(), 0), fed(km2.size(), 0);
+		const auto mass_at = [&](double x, double z) {
+			const int px = std::clamp(int((x / map.side() + 0.5) * res), 0, res - 1);
+			const int pz = std::clamp(int((z / map.side() + 0.5) * res), 0, res - 1);
+			for (int r = 0; r < 4; ++r) {
+				for (int dz = -r; dz <= r; ++dz) {
+					for (int dx = -r; dx <= r; ++dx) {
+						const int x2 = std::clamp(px + dx, 0, res - 1), z2 = std::clamp(pz + dz, 0, res - 1);
+						if (mass[std::size_t(z2) * res + x2] >= 0) {
+							return mass[std::size_t(z2) * res + x2];
+						}
+					}
+				}
+			}
+			return -1;
+		};
+		// Which rivers have a lake somewhere upstream: follow every river down, marking.
+		std::vector<std::uint8_t> lake_above(w.rivers().size(), 0);
+		const auto near_lake = [&](const RiverNode &n) {
+			for (const Lake &l : w.lakes()) {
+				if (l.kind != Lake::kOasis && std::hypot(l.x - n.x, l.z - n.z) < double(l.radius) * 1.6 + 300.0) {
+					return true;
+				}
+			}
+			return false;
+		};
+		for (std::size_t r = 0; r < w.rivers().size(); ++r) {
+			const River &river = w.rivers()[r];
+			const RiverNode *nodes = w.nodes(river);
+			for (int k = 0; k < river.nodes && !lake_above[r]; ++k) {
+				lake_above[r] = near_lake(nodes[k]) ? 1 : 0;
+			}
+		}
+		// Rivers are listed from their springs down: what feeds one comes before it.
+		for (std::size_t r = 0; r < w.rivers().size(); ++r) {
+			const River &a = w.rivers()[r];
+			const RiverNode &end = w.nodes(a)[a.nodes - 1];
+			for (std::size_t q = r + 1; q < w.rivers().size() && lake_above[r]; ++q) {
+				const RiverNode &start = w.nodes(w.rivers()[q])[0];
+				if (std::hypot(start.x - end.x, start.z - end.z) < 1.0) {
+					lake_above[q] = 1;
+				}
+			}
+		}
+		// Kilometres of river that drain through each, with what runs into it.
+		std::vector<double> system(w.rivers().size(), 0.0);
+		for (std::size_t r = 0; r < w.rivers().size(); ++r) {
+			const River &a = w.rivers()[r];
+			const RiverNode *n = w.nodes(a);
+			for (int k = 0; k + 1 < a.nodes; ++k) {
+				system[r] += std::hypot(n[k + 1].x - n[k].x, n[k + 1].z - n[k].z) / 1000.0;
+			}
+			for (std::size_t q = r + 1; q < w.rivers().size(); ++q) {
+				const RiverNode &start = w.nodes(w.rivers()[q])[0];
+				if (std::hypot(start.x - n[a.nodes - 1].x, start.z - n[a.nodes - 1].z) < 1.0) {
+					system[q] += system[r];
+					break;
+				}
+			}
+		}
+		for (std::size_t r = 0; r < w.rivers().size(); ++r) {
+			const River &river = w.rivers()[r];
+			if (!river.mouth) {
+				continue;
+			}
+			const RiverNode &end = w.nodes(river)[river.nodes - 1];
+			const int m = mass_at(end.x, end.z);
+			if (m >= 0 && system[r] >= 8.0) { // a river one would call one, not a brook down to the coast
+				++mouths[std::size_t(m)];
+				fed[std::size_t(m)] += lake_above[r];
+			}
+		}
+		for (std::size_t m = 0; m < km2.size(); ++m) {
+			if (km2[m] > 20000.0 && km2[m] < 150000.0) { // a medium continent
+				MESSAGE("seed " << seed << ": continent of " << int(km2[m]) << " km2, rivers of 8 km or more to the sea " << mouths[m] << ", from lakes " << fed[m]);
+				++continents;
+				rivers += mouths[m];
+				with_lakes += fed[m];
+				fewest = std::min(fewest, mouths[m]);
+			}
+		}
+	}
+	MESSAGE("medium continents " << continents << ", rivers " << rivers << ", from lakes " << with_lakes);
+	REQUIRE(continents > 0);
+	CHECK(rivers >= 4 * continents);
+	CHECK(fewest >= 3);
+	CHECK(with_lakes * 2 >= rivers);
 }
 
 TEST_CASE("rivers and lakes: lakes lie level in their hollows") {
@@ -245,7 +363,7 @@ TEST_CASE("rivers and lakes: meshes of water lie where the water is") {
 		triangles += int(mesh.indices.size() / 3);
 		for (std::size_t i = 0; i < mesh.positions.size() / 3; i += 7) {
 			if (mesh.flow[i * 4 + 3] > -0.5f || mesh.kind[i * 4] > 0.5f || mesh.kind[i * 4 + 3] > 0.5f) {
-				continue; // at the bank or beyond; lakes; falls
+				continue; // at the bank or beyond; lakes
 			}
 			++points;
 			InlandWater water;

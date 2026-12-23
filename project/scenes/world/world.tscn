@@ -19,7 +19,6 @@
 [ext_resource type="Script" path="res://scenes/world/collider_view.gd" id="13_colliders"]
 [ext_resource type="Script" path="res://scenes/world/shared_world.gd" id="14_shared"]
 [ext_resource type="Script" path="res://scenes/world/inland_waters.gd" id="15_waters"]
-[ext_resource type="Script" path="res://scenes/world/waterfalls.gd" id="16_falls"]
 [ext_resource type="Script" path="res://scenes/world/sea_caves.gd" id="17_caves"]
 [ext_resource type="Script" path="res://scenes/world/reach.gd" id="18_reach"]
 [ext_resource type="Script" path="res://scenes/world/workbenches.gd" id="19_benches"]
@@ -102,12 +101,6 @@ physics_world = NodePath("../UnpPhysicsWorld")
 view = NodePath("../View")
 weather = NodePath("../Weather")
 
-[node name="Waterfalls" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "weather", "lighting")]
-script = ExtResource("16_falls")
-physics_world = NodePath("../UnpPhysicsWorld")
-weather = NodePath("../Weather")
-lighting = NodePath("../LightingRig")
-
 [node name="SeaCaves" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player")]
 script = ExtResource("17_caves")
 physics_world = NodePath("../UnpPhysicsWorld")
@@ -143,7 +136,7 @@ forests = NodePath("../Forests")
 lighting = NodePath("../LightingRig")
 icebergs = NodePath("../Icebergs")
 sea_caves = NodePath("../SeaCaves")
-decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes"), NodePath("../InlandWaters"), NodePath("../Waterfalls")]
+decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes"), NodePath("../InlandWaters")]
 
 [node name="Shared" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player", "weather", "tracks", "view", "hud", "vehicles")]
 script = ExtResource("14_shared")

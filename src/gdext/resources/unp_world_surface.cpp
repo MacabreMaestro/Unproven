@@ -27,7 +27,7 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_lakes"), &UnpWorldSurface::get_lakes);
 	ClassDB::bind_method(D_METHOD("get_rivers"), &UnpWorldSurface::get_rivers);
 	ClassDB::bind_method(D_METHOD("get_river_course", "river"), &UnpWorldSurface::get_river_course);
-	ClassDB::bind_method(D_METHOD("get_falls", "x", "z", "radius"), &UnpWorldSurface::get_falls);
+	ClassDB::bind_method(D_METHOD("get_river_ends", "river"), &UnpWorldSurface::get_river_ends);
 	ClassDB::bind_method(D_METHOD("get_cave_roofs", "x", "z", "radius"), &UnpWorldSurface::get_cave_roofs);
 	ClassDB::bind_method(D_METHOD("get_wetness", "x", "z"), &UnpWorldSurface::get_wetness);
 	ClassDB::bind_method(D_METHOD("make_water", "x", "z", "side", "step", "narrowest"), &UnpWorldSurface::make_water);
@@ -111,6 +111,17 @@ PackedFloat64Array UnpWorldSurface::get_rivers() const {
 	return out;
 }
 
+Dictionary UnpWorldSurface::get_river_ends(int64_t river) const {
+	Dictionary out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	ERR_FAIL_INDEX_V(river, int64_t(m_surface->waters().rivers().size()), out);
+	const unp::worldgen::River &r = m_surface->waters().rivers()[std::size_t(river)];
+	out["spring"] = r.spring;
+	out["mouth"] = r.mouth;
+	out["joins"] = r.joins;
+	return out;
+}
+
 PackedFloat64Array UnpWorldSurface::get_river_course(int64_t river) const {
 	PackedFloat64Array out;
 	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
@@ -119,21 +130,6 @@ PackedFloat64Array UnpWorldSurface::get_river_course(int64_t river) const {
 	for (std::size_t i = 0; i < course.main; ++i) {
 		const unp::worldgen::Course::Point &p = course.points[i];
 		for (const double v : { p.x, p.z, double(p.level), double(p.half) }) {
-			out.push_back(v);
-		}
-	}
-	return out;
-}
-
-PackedFloat64Array UnpWorldSurface::get_falls(double x, double z, double radius) const {
-	PackedFloat64Array out;
-	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
-	const double ax = x;
-	const double az = z;
-	const bool turned = unp::worldgen::wrap_place(x, z, m_surface->size());
-	for (const unp::worldgen::Course::Fall &fall : m_surface->waters().falls_near(x, z, std::clamp(radius, 0.0, 20000.0))) {
-		const double way = turned ? -1.0 : 1.0;
-		for (const double v : { ax + (fall.x - x) * way, az + (fall.z - z) * way, double(fall.top), double(fall.bottom), double(fall.half), double(fall.way_x) * way, double(fall.way_z) * way }) {
 			out.push_back(v);
 		}
 	}
