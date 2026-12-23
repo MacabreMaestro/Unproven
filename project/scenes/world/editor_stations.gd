@@ -19,7 +19,7 @@ signal opened(index: int)
 @export var physics_world: UnpPhysicsWorld
 @export var reach: Reach
 
-var _benches: Array[Dictionary] = []   # {place: [x, altitude, z] of its middle, body (-1: nothing is near), node}
+var _stations: Array[Dictionary] = []   # {place: [x, altitude, z] of its middle, body (-1: nothing is near), node}
 var _collider_view := false
 var _tick := 0
 
@@ -61,7 +61,7 @@ func _add(place: Array) -> void:
 	(node.mesh as BoxMesh).size = Vector3.ONE * SIZE
 	node.material_override = MaterialLibrary.get_material(&"editor_station")
 	add_child(node)
-	_benches.append({"place": place, "body": -1, "node": node})
+	_stations.append({"place": place, "body": -1, "node": node})
 	_make_solid()
 	_put_in_place()
 
@@ -74,36 +74,37 @@ func _physics_process(_delta: float) -> void:
 
 
 func _make_solid() -> void:
-	for i in _benches.size():
-		var bench := _benches[i]
+	for i in _stations.size():
+		var station := _stations[i]
 		var at := position_of(i)
 		var away := physics_world.get_distance_to_paths(at, AHEAD) - SIZE
-		if bench.body < 0 and away < SOLID_FROM:
-			bench.body = physics_world.add_static_box(at, Vector3.ONE * SIZE * 0.5)
-			reach.add(bench.body, func() -> void: opened.emit(i), "Open the vehicle editor")
-		elif bench.body >= 0 and away > SOLID_UNTIL:
-			_let_go(bench)
+		if station.body < 0 and away < SOLID_FROM:
+			station.body = physics_world.add_static_box(at, Vector3.ONE * SIZE * 0.5)
+			reach.add(station.body, func() -> void: opened.emit(i), "Open the vehicle editor",
+				"Vehicles are built in the marked area in front of it.\nLook at one there and press %s to bring it back." % InputActions.text(&"return_vehicle"))
+		elif station.body >= 0 and away > SOLID_UNTIL:
+			_let_go(station)
 
 
-func _let_go(bench: Dictionary) -> void:
-	if bench.body >= 0:
-		reach.forget(bench.body)
-		physics_world.remove_body(bench.body)
-		bench.body = -1
+func _let_go(station: Dictionary) -> void:
+	if station.body >= 0:
+		reach.forget(station.body)
+		physics_world.remove_body(station.body)
+		station.body = -1
 
 
 ## How many are solid now.
 func solid_count() -> int:
-	return _benches.filter(func(bench: Dictionary) -> bool: return bench.body >= 0).size()
+	return _stations.filter(func(station: Dictionary) -> bool: return station.body >= 0).size()
 
 
 func count() -> int:
-	return _benches.size()
+	return _stations.size()
 
 
 ## Middle of one, in the scene.
 func position_of(index: int) -> Vector3:
-	var place: Array = _benches[index].place
+	var place: Array = _stations[index].place
 	return physics_world.from_world(place[0], place[1], place[2])
 
 
@@ -115,23 +116,46 @@ func area_of(index: int) -> Transform3D:
 	return Transform3D(turn, at - turn.y * SIZE * 0.5 - turn.z * (SIZE * 0.5 + VehicleDesign.FRONT))
 
 
+## The one whose building area `at` is in, up to `margin` metres outside it; the nearest if the areas
+## of several overlap there. -1 for none.
+func area_holding(at: Vector3, margin := 2.0) -> int:
+	var side := VehicleDesign.AREA * VehicleDesign.GRID
+	var best := -1
+	var best_away := INF
+	for i in _stations.size():
+		var local := area_of(i).affine_inverse() * at
+		if absf(local.x) > side * 0.5 + margin or local.z > margin or local.z < -side - margin or local.y < -margin or local.y > side + margin:
+			continue
+		var away := position_of(i).distance_squared_to(at)
+		if away < best_away:
+			best = i
+			best_away = away
+	return best
+
+
+## Where one stands in front of it, between it and its area: {feet, look} (the way to the area).
+func front_of(index: int) -> Dictionary:
+	var area := area_of(index)
+	return {"feet": area * Vector3(0.0, 0.5, VehicleDesign.FRONT * 0.5), "look": -area.basis.z}
+
+
 func clear() -> void:
-	for bench in _benches:
-		_let_go(bench)
-		(bench.node as Node).queue_free()
-	_benches.clear()
+	for station in _stations:
+		_let_go(station)
+		(station.node as Node).queue_free()
+	_stations.clear()
 
 
 ## Where they are: [x, altitude, z] each.
 func get_places() -> Array[PackedFloat64Array]:
 	var out: Array[PackedFloat64Array] = []
-	for bench in _benches:
-		out.append(PackedFloat64Array(bench.place))
+	for station in _stations:
+		out.append(PackedFloat64Array(station.place))
 	return out
 
 
 func serialize() -> Array:
-	return _benches.map(func(bench: Dictionary) -> Array: return bench.place)
+	return _stations.map(func(station: Dictionary) -> Array: return station.place)
 
 
 func deserialize(places: Variant) -> void:
@@ -151,8 +175,8 @@ func set_collider_view(on: bool) -> void:
 		material = ShaderMaterial.new()
 		(material as ShaderMaterial).shader = preload("res://assets/shaders/collider.gdshader")
 		(material as ShaderMaterial).set_shader_parameter(&"color", COLOR)
-	for bench in _benches:
-		(bench.node as MeshInstance3D).material_override = material
+	for station in _stations:
+		(station.node as MeshInstance3D).material_override = material
 
 
 func _process(_delta: float) -> void:
@@ -161,9 +185,9 @@ func _process(_delta: float) -> void:
 
 func _put_in_place() -> void:
 	var camera := get_viewport().get_camera_3d()
-	for i in _benches.size():
-		var node: MeshInstance3D = _benches[i].node
+	for i in _stations.size():
+		var node: MeshInstance3D = _stations[i].node
 		var at := position_of(i)
-		node.visible = camera != null and camera.global_position.distance_to(at) < SEEN_UP_TO and (not _collider_view or _benches[i].body >= 0)
+		node.visible = camera != null and camera.global_position.distance_to(at) < SEEN_UP_TO and (not _collider_view or _stations[i].body >= 0)
 		if node.visible:
 			node.global_transform = Transform3D(physics_world.get_upright(at), at)

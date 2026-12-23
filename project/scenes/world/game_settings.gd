@@ -299,6 +299,12 @@ func _build_general(page: VBoxContainer) -> void:
 	waypoints.button_pressed = bool(Settings.get_value("interface", "show_waypoints"))
 	waypoints.toggled.connect(func(on: bool) -> void: Settings.set_value("interface", "show_waypoints", on))
 	page.add_child(waypoints)
+	var vehicles := CheckBox.new()
+	vehicles.text = "Show vehicles on the map"
+	vehicles.tooltip_text = "Mark every vehicle on the map, and each of its moving bodies where they are apart from it."
+	vehicles.button_pressed = bool(Settings.get_value("interface", "show_vehicles_on_map"))
+	vehicles.toggled.connect(func(on: bool) -> void: Settings.set_value("interface", "show_vehicles_on_map", on))
+	page.add_child(vehicles)
 
 
 func _build_about(page: VBoxContainer) -> void:

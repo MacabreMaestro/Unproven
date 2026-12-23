@@ -222,6 +222,25 @@ func extras() -> Dictionary:
 	return {"settings": settings.duplicate(true), "links": links.duplicate()}
 
 
+## Becomes another vehicle as a whole: its parts (UnpBuild.to_bytes()), settings and links. False, with
+## nothing changed, if the parts can't be read.
+func take_vehicle(title: String, of_file: String, moved: Vector3i, parts: PackedByteArray, its_settings: Dictionary, its_links: Dictionary) -> bool:
+	var before := [name, file, shift, settings, links]
+	name = title
+	file = of_file
+	shift = moved
+	settings = its_settings
+	links = its_links
+	if take_parts(parts):
+		return true
+	name = before[0]
+	file = before[1]
+	shift = before[2]
+	settings = before[3]
+	links = before[4]
+	return false
+
+
 ## Takes the parts from bytes (UnpBuild.to_bytes()). False, with nothing changed, if they can't be read.
 func take_parts(bytes: PackedByteArray) -> bool:
 	if not build.take_bytes(bytes):

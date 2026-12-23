@@ -156,6 +156,15 @@ func frame() -> Transform3D:
 	return _now[0]
 
 
+## Where one of its bodies is, in the scene (0: the main one).
+func body_frame(body: int) -> Transform3D:
+	return _now[body]
+
+
+func body_count() -> int:
+	return _now.size()
+
+
 func get_place() -> PackedFloat64Array:
 	return _physics.get_body_place(bodies[0]) if is_made() else place
 

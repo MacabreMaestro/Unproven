@@ -5,7 +5,8 @@ extends Node
 ## with add(); the HUD names what is in reach.
 ##
 ## `does` is either the name of what "use" does, or a Callable that says it for a point on the body
-## ("" = nothing there); `action` then is called with that point too.
+## ("" = nothing there); `action` then is called with that point too. `detail`: a line or two more
+## about it, shown under the name (DetailTip).
 
 const RADIUS := 1.6      # metres around the chest
 const CHEST := 0.8       # share of the height of the eyes
@@ -14,13 +15,13 @@ const CHEST := 0.8       # share of the height of the eyes
 @export var player: Player
 @export var hud: Hud
 
-var _usable := {}        # body id -> [does, use]
+var _usable := {}        # body id -> [does, use, detail]
 var _aimed := -1         # body id, -1 = nothing
 var _aimed_at := Vector3.ZERO
 
 
-func add(body: int, action: Callable, does: Variant) -> void:
-	_usable[body] = [does, action]
+func add(body: int, action: Callable, does: Variant, detail := "") -> void:
+	_usable[body] = [does, action, detail]
 
 
 func _does(body: int) -> String:
@@ -58,7 +59,7 @@ func use(body: int) -> void:
 func _physics_process(_delta: float) -> void:
 	var free := player.active and Game.state == Game.State.IN_GAME
 	_aimed = find(player.eye_position(), player.look_direction()) if free else -1
-	hud.show_usable(_does(_aimed) if _aimed >= 0 else "")
+	hud.show_usable(_does(_aimed) if _aimed >= 0 else "", _usable[_aimed][2] if _aimed >= 0 else "")
 
 
 func _unhandled_input(event: InputEvent) -> void:

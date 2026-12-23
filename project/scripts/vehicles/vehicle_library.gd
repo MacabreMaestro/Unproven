@@ -136,20 +136,9 @@ static func _read_into(design: VehicleDesign, path: String, name_of_file: String
 		return false
 	var parts := file.get_buffer(file.get_length() - file.get_position()).decompress(size, FileAccess.COMPRESSION_ZSTD)
 	var shift: Variant = meta.get("shift")
-	var before := [design.name, design.file, design.shift, design.settings, design.links]
-	design.name = str(meta.get("name", ""))
-	design.file = name_of_file
-	design.shift = Vector3i(int(shift[0]), int(shift[1]), int(shift[2])) if shift is Array and shift.size() == 3 else Vector3i.ZERO
-	design.settings = Vehicles._clean_settings(meta.get("settings"))
-	design.links = Vehicles._clean_links(meta.get("links"))
-	if not design.take_parts(parts):
-		design.name = before[0]
-		design.file = before[1]
-		design.shift = before[2]
-		design.settings = before[3]
-		design.links = before[4]
-		return false
-	return true
+	return design.take_vehicle(str(meta.get("name", "")), name_of_file,
+		Vector3i(int(shift[0]), int(shift[1]), int(shift[2])) if shift is Array and shift.size() == 3 else Vector3i.ZERO,
+		parts, Vehicles._clean_settings(meta.get("settings")), Vehicles._clean_links(meta.get("links")))
 
 
 # ------------------------------------------------------------------ backups

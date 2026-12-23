@@ -1,7 +1,8 @@
 class_name WorldMapScreen
 extends CanvasLayer
 ## The map of the world, opened with "world_map" (M) while playing: a globe or unrolled flat, with
-## an arrow for every player, pointing where they look, a sign for every vehicle editor and the
+## an arrow for every player, pointing where they look, a sign for every vehicle editor, one for every
+## vehicle (and its other bodies, where they are away from it; "show_vehicles_on_map") and the
 ## player's waypoints (Waypoints), all MapMarkers: hovering one names it and shows its coordinates.
 ## Drag with the left button to move the map; the right button opens a menu to teleport there,
 ## place a waypoint, remove the one under the mouse or clear them all. The world runs on behind it.
@@ -9,10 +10,13 @@ extends CanvasLayer
 ## Everyone's arrow has the same colour on every machine (Net.color_of); one's own has a golden rim.
 
 const AHEAD := 0.4           # km ahead of somebody, to see which way is forward on the map
+const BODIES_APART := 20.0   # pixels: a vehicle's other bodies nearer to its main one than this aren't shown
+const VEHICLE_COLOR := Color(0.45, 0.72, 1.0)
 
 @export var physics_world: UnpPhysicsWorld
 @export var editor_stations: EditorStations
 var player: Player
+var vehicles: Vehicles
 var shared: SharedWorld
 var map: UnpWorldMap
 var waypoints: Waypoints
@@ -206,6 +210,7 @@ func _update_markers() -> void:
 			var all := editor_stations.get_places()
 			return place_text(_direction(all[i]), float(all[i][1])) if i < all.size() else ""
 		_markers.add(pin)
+	_update_vehicles()
 	# Waypoints, numbered in order.
 	var count := waypoints.count() if waypoints else 0
 	var drops := _markers.markers_of(&"waypoint")
@@ -226,6 +231,53 @@ func _update_markers() -> void:
 			var p := waypoints.place_of(i)
 			return place_text(_direction(p), p[1])
 		_markers.add(drop)
+
+
+## A badge for each body of each vehicle: "hoo boy", "hoo boy body 1", ... A body's badge shows
+## only where it doesn't stand on the main one's on the screen.
+func _update_vehicles() -> void:
+	var wanted := {}   # [id, body] -> true
+	if vehicles and bool(Settings.get_value("interface", "show_vehicles_on_map")):
+		for vehicle: Vehicle in vehicles.all():
+			if not vehicle.is_made():
+				continue
+			var main: Variant = _view.to_local(_direction(physics_world.to_world(vehicle.body_frame(0).origin)), true)
+			for body in vehicle.body_count():
+				if body > 0 and main != null:
+					var at: Variant = _view.to_local(_direction(physics_world.to_world(vehicle.body_frame(body).origin)), true)
+					if at != null and (at as Vector2).distance_to(main) < BODIES_APART:
+						continue
+				wanted[[vehicle.id, body]] = true
+	for marker: MapMarker in _markers.markers_of(&"vehicle"):
+		if not wanted.erase(marker.data):
+			_markers.remove(marker)
+	for key: Array in wanted:
+		var id: int = key[0]
+		var body: int = key[1]
+		var badge := MapMarker.Machine.new()
+		badge.kind = &"vehicle"
+		badge.data = key
+		badge.priority = 5 if body == 0 else 4
+		badge.small = body > 0
+		badge.color = VEHICLE_COLOR if body == 0 else VEHICLE_COLOR.darkened(0.2)
+		var vehicle := vehicles.get_vehicle(id)
+		var called := vehicle.title if not vehicle.title.is_empty() else "Vehicle"
+		badge.title = called if body == 0 else "%s body %d" % [called, body]
+		var place := func() -> Variant:
+			var now := vehicles.get_vehicle(id)
+			return physics_world.to_world(now.body_frame(body).origin) if now and now.is_made() and body < now.body_count() else null
+		badge.where = func() -> Variant:
+			var p: Variant = place.call()
+			return _direction(p) if p != null else null
+		badge.coords = func() -> String:
+			var p: Variant = place.call()
+			return place_text(_direction(p), p[1]) if p != null else ""
+		_markers.add(badge)
+
+
+## The names of the vehicles' badges on the map now.
+func vehicle_markers() -> PackedStringArray:
+	return PackedStringArray(_markers.markers_of(&"vehicle").map(func(m: MapMarker) -> String: return m.title))
 
 
 ## Which way an arrow points on the screen (0: up), for somebody at `place` looking along `yaw`.

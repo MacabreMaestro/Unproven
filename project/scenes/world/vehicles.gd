@@ -41,6 +41,7 @@ var _places_in := 0.0
 var _holders_in := 0.0
 var _knob := {}                  # the knob being turned: {vehicle, key, way, held}
 var _knob_told_in := 0.0
+var _tip_in := INF               # seconds until it looks again whether the tip about R can be shown
 
 
 func _ready() -> void:
@@ -119,6 +120,8 @@ func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, asi
 	if not _make(vehicle, baked, frame, job.get("controls", [])):
 		return "There is nothing solid on this vehicle."
 	shared.tell_vehicle(_describe(vehicle))
+	if not Settings.get_value("interface", "vehicle_tip_shown"):
+		_tip_in = 0.5
 	return ""
 
 
@@ -301,7 +304,10 @@ func shift(move: Transform3D) -> void:
 		vehicle.shift(move)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_tip_in -= delta
+	if _tip_in <= 0.0:
+		_show_tip()
 	for id: int in _baking.keys():
 		if not WorkerThreadPool.is_task_completed(_baking[id].task):
 			continue
@@ -322,6 +328,17 @@ func _process(_delta: float) -> void:
 		_clear_ground(frame, baked.get_bounds())
 		if _make(vehicle, baked, frame, controls) and vehicle.used.count(0) == vehicle.used.size():   # as it stood
 			physics_world.set_vehicle_place(vehicle.bodies, place, Vector3.ZERO, Vector3.ZERO, false)
+
+
+## Once, after the first vehicle is spawned: what R and Backspace do, when the player looks at one.
+func _show_tip() -> void:
+	_tip_in = 0.25
+	if not player.active or Game.state != Game.State.IN_GAME or aimed_at() == null:
+		return
+	_tip_in = INF
+	Settings.set_value("interface", "vehicle_tip_shown", true)
+	hud.show_toast("%s brings the vehicle you look at back to the vehicle editor, from its building area. %s clears it." %
+		[InputActions.text(&"return_vehicle"), InputActions.text(&"clear_vehicle")], 7.0)
 
 
 func set_collider_view(on: bool) -> void:

@@ -785,6 +785,26 @@ func spawn() -> void:
 
 # ------------------------------------------------------------------ new, save, load
 
+## A vehicle from the world back in the editor. Asks first about changes that aren't saved; `then`
+## runs once it is in (and the one in the world may go). `own`: made by this player, so it is the
+## saved vehicle of that name, if there is one.
+func take_back(title: String, parts: PackedByteArray, extras: Dictionary, own: bool, then: Callable) -> void:
+	if not visible or is_visiting() or _is_busy():
+		return
+	_leave_vehicle("Bring the vehicle back?", func() -> void:
+		var file := VehicleLibrary.find(title) if own else ""
+		if not design.take_vehicle(title, file, Vector3i.ZERO, parts, Vehicles._clean_settings(extras.get("settings")), Vehicles._clean_links(extras.get("links"))):
+			ui.say("This vehicle can't be read.")
+			return
+		var saved := VehicleDesign.new()   # the same as its file?
+		design.unsaved = file.is_empty() or not VehicleLibrary.load_into(saved, file) \
+			or saved.build.get_fingerprint() != design.build.get_fingerprint() or saved.extras() != design.extras()
+		VehicleLibrary.keep_current()
+		_refresh()
+		ui.say("“%s” is back in the editor" % title if not title.is_empty() else "The vehicle is back in the editor")
+		then.call())
+
+
 func ask_new() -> void:
 	if is_visiting() or _is_busy():
 		return

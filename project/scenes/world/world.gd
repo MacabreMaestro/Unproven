@@ -107,6 +107,7 @@ func _ready() -> void:
 	waypoints.physics_world = physics_world
 	waypoints.surface = surface
 	map_screen.waypoints = waypoints
+	map_screen.vehicles = vehicles
 	game_settings.world_facts = _facts
 	game_settings.get_time = func() -> float: return time_of_day
 	game_settings.set_time = set_time_of_day
@@ -131,9 +132,8 @@ func _ready() -> void:
 	Game.wanted_elsewhere.connect(_on_wanted_elsewhere)
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
-	editor_stations.opened.connect(func(i: int) -> void:
-		vehicle_editor.open(player, hud, editor_stations.area_of.bind(i), vehicles, shared.building)
-		_hold_still(vehicle_editor.is_open()))
+	editor_stations.opened.connect(_open_editor)
+	vehicles.return_asked.connect(_return_vehicle)
 	vehicle_editor.closed.connect(_hold_still.bind(false))
 	if not shared.is_ready:
 		Net.enter()   # now the state of the world comes
@@ -258,6 +258,31 @@ func _spawn_new() -> void:
 
 
 ## While the vehicle editor is open nothing in the world moves by itself where it can be seen.
+func _open_editor(index: int) -> void:
+	vehicle_editor.open(player, hud, editor_stations.area_of.bind(index), vehicles, shared.building)
+	_hold_still(vehicle_editor.is_open())
+
+
+## R on a vehicle in the building area of a vehicle editor: it goes back into that editor (the nearest),
+## and the player stands in front of it.
+func _return_vehicle(vehicle: Vehicle) -> void:
+	if not vehicle.is_made() or vehicle_editor.is_open():
+		return
+	var index := editor_stations.area_holding(vehicle.frame() * vehicle.bounds().get_center())
+	if index < 0:
+		hud.show_toast("Vehicles go back to a vehicle editor only from its building area", 3.0)
+		return
+	var id := vehicle.id
+	_open_editor(index)
+	vehicle_editor.take_back(vehicle.title, Vehicle.unpack(vehicle.parts), {"settings": vehicle.settings, "links": vehicle.links},
+		vehicle.owner_key == Net.own_key(), func() -> void:
+			vehicles.remove(id)
+			var front := editor_stations.front_of(index)
+			var feet: Vector3 = physics_world.put_on_ground(front.feet, 0.05)
+			var look: Vector3 = Basis(physics_world.get_upright(feet)).inverse() * (front.look as Vector3)
+			player.spawn(feet, atan2(-look.x, -look.z), 0.0))
+
+
 func _hold_still(on: bool) -> void:
 	view.set_still(on)
 	weather_effects.set_still(on)
@@ -742,7 +767,27 @@ func _check_vehicles(failures: PackedStringArray) -> void:
 		var there := back.get_place()
 		if Vector3(there[0] - place[0], there[1] - place[1], there[2] - place[2]).length() > 0.05 or back.used != used:
 			failures.append("the saved van came back at %s with %s" % [there, back.used])
-		vehicles.remove(back.id)
+		map_screen.open()   # it is on the map
+		await _physics_frames(2)
+		if map_screen.vehicle_markers().is_empty():
+			failures.append("the van isn't on the map")
+		map_screen.close()
+		# R: back into the vehicle editor it stands in front of, and the player with it.
+		if editor_stations.area_holding(back.frame() * back.bounds().get_center()) != 0:
+			failures.append("the van isn't in the vehicle editor's area")
+		var parts := back.parts
+		_return_vehicle(back)
+		await _physics_frames(2)
+		var sent := UnpBuild.new()
+		if not vehicle_editor.is_open() or not sent.take_bytes(Vehicle.unpack(parts)) or vehicle_editor.design.build.get_fingerprint() != sent.get_fingerprint():
+			failures.append("the van didn't go back into the vehicle editor")
+		if vehicle_editor.design.name != "Van" or not vehicle_editor.design.unsaved:
+			failures.append("the van in the editor is called “%s”, unsaved %s" % [vehicle_editor.design.name, vehicle_editor.design.unsaved])
+		var front: Vector3 = editor_stations.front_of(0).feet
+		if player.feet_position().distance_to(front) > 1.5:
+			failures.append("the player isn't in front of the vehicle editor (%.1f m away)" % player.feet_position().distance_to(front))
+		vehicle_editor.close()
+		VehicleLibrary.current().reset()
 	await _physics_frames(2)
 	if vehicles.count() != 0:
 		failures.append("the van wasn't removed")

@@ -109,6 +109,42 @@ class Pin extends MapMarker:
 		draw_line(head + Vector2(0.0, -3.0), head + Vector2(0.0, 3.0), Color.WHITE, 1.5, true)
 
 
+## A vehicle: a rounded badge with a small car on it; the bodies apart from the main one are smaller.
+class Machine extends MapMarker:
+	const HALF := 8.0
+	var color := Color.WHITE
+	var small := false:
+		set(value):
+			small = value
+			queue_redraw()
+	var _box := StyleBoxFlat.new()
+
+	func _init() -> void:
+		super()
+		custom_minimum_size = Vector2.ONE * (HALF * 2.0 + 8.0)
+		size = custom_minimum_size
+		hit_radius = 11.0
+		_box.set_corner_radius_all(5)
+		_box.border_color = Color(0, 0, 0, 0.55)
+		_box.set_border_width_all(1)
+		_box.anti_aliasing = true
+		_box.shadow_color = Color(0, 0, 0, 0.35)
+		_box.shadow_size = 3
+
+	func _draw() -> void:
+		var at := size * 0.5
+		var half := HALF * (0.7 if small else 1.0)
+		_box.bg_color = color
+		draw_style_box(_box, Rect2(at - Vector2.ONE * half, Vector2.ONE * half * 2.0))
+		var unit := half / HALF
+		var ink := Color(0.08, 0.08, 0.1)
+		# A car from the side: its body, a cab on top, two wheels.
+		draw_rect(Rect2(at + Vector2(-5.0, -1.0) * unit, Vector2(10.0, 3.5) * unit), ink)
+		draw_rect(Rect2(at + Vector2(-2.5, -4.0) * unit, Vector2(5.0, 3.2) * unit), ink)
+		for x: float in [-3.0, 3.0]:
+			draw_circle(at + Vector2(x, 3.0) * unit, 1.7 * unit, ink, true, -1.0, true)
+
+
 ## A waypoint: a numbered teardrop, tip down. Built from a rotated rounded box (smooth edges and a
 ## soft shadow from the theme's style system) and a label in the game's font. Also used in the world
 ## (Waypoints), with `caption` (the distance) above it.
