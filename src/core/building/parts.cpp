@@ -171,19 +171,72 @@ int side_of(const Point &normal, float offset, const Cell &size) {
 	return -1;
 }
 
+Hull make_hull(const std::vector<Point> &corners, const std::vector<Piece::Plane> &planes) {
+	Hull out;
+	const auto add = [](std::vector<Point> &list, Point way) {
+		way = way.normalized();
+		for (int axis = 0; axis < 3; ++axis) { // one of the two ways, always the same
+			if (std::fabs(way[axis]) > kClose) {
+				if (way[axis] < 0) {
+					way = way * -1.0f;
+				}
+				break;
+			}
+		}
+		if (std::none_of(list.begin(), list.end(), [&](const Point &known) { return (known - way).length() < kClose; })) {
+			list.push_back(way);
+		}
+	};
+	for (const Point &p : corners) {
+		if (std::none_of(out.points.begin(), out.points.end(), [&](const Point &q) { return (p - q).length() < kClose; })) {
+			out.points.push_back(p);
+		}
+	}
+	for (const Piece::Plane &plane : planes) {
+		add(out.normals, plane.normal);
+		for (std::size_t i = 0; i < plane.points.size(); ++i) {
+			add(out.edges, plane.points[(i + 1) % plane.points.size()] - plane.points[i]);
+		}
+	}
+	return out;
+}
+
 struct Body { // one convex piece as drawn up below
 	std::vector<Point> points;
 	bool moving = false;
+	int group = -1;          // pieces of one group have one colour; -1: every face one of its own
+	bool ends_apart = false; // but its faces on the sides of the box have one each (the ends of a pipe)
 };
 
-// `round`: everything that isn't an end is one side to paint.
-Shape make(const std::string &name, const Cell &size, const std::vector<Body> &bodies, int run_axis, bool round = false, Joint joint = Joint::kNone) {
+struct Options {
+	Joint joint = Joint::kNone;
+	Point point, axis;       // what the moving half turns around
+	float low = 0, high = 0; // a hinge's limits, radians
+	bool boxed = false;
+	bool box_collision = false;
+};
+
+std::vector<Point> box(float x0, float y0, float z0, float x1, float y1, float z1) {
+	std::vector<Point> out;
+	for (int i = 0; i < 8; ++i) {
+		out.push_back({ i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0 });
+	}
+	return out;
+}
+
+Shape make(const std::string &name, const Cell &size, const std::vector<Body> &bodies, int run_axis, const Options &options = {}) {
 	Shape shape;
 	shape.name = name;
-	shape.joint = joint;
+	shape.joint = options.joint;
+	shape.low = options.low;
+	shape.high = options.high;
+	shape.boxed = options.boxed;
+	shape.box_collision = options.box_collision;
 	Turned base;
 	base.size = size;
 	base.run_axis = run_axis;
+	base.joint_point = options.point;
+	base.joint_axis = options.axis;
 	for (const Body &body : bodies) {
 		Piece piece;
 		piece.planes = hull_planes(body.points);
@@ -213,6 +266,8 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		}
 	}
 	std::array<bool, kSides> full{};
+	// Which colour each face has: a whole side one of its own, else as its piece says.
+	std::vector<std::pair<int, int>> keys;
 	for (int side = 0; side < kSides; ++side) {
 		const int a = (side / 2 + 1) % 3, b = (side / 2 + 2) % 3;
 		full[side] = std::fabs(filled[side] - float(size[a] * size[b])) < 0.01f;
@@ -237,8 +292,10 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			}
 		}
 		base.faces.push_back(face);
+		keys.push_back({ 0, side });
 	}
-	for (const Piece &piece : base.pieces) {
+	for (std::size_t i = 0; i < base.pieces.size(); ++i) {
+		const Piece &piece = base.pieces[i];
 		for (const Piece::Plane &plane : piece.planes) {
 			if (!plane.inner && !(plane.side >= 0 && full[plane.side])) {
 				Face face;
@@ -247,15 +304,19 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 				face.side = plane.side;
 				face.moving = piece.moving;
 				base.faces.push_back(face);
+				const Body &body = bodies[i];
+				keys.push_back(body.group >= 0 && !(body.ends_apart && plane.side >= 0) ? std::pair<int, int>{ 1, body.group } : std::pair<int, int>{ 2, int(base.faces.size()) });
 			}
 		}
 	}
-	int next = round ? 1 : 0;
-	for (Face &face : base.faces) {
-		const bool end = face.side >= 0 && (run_axis < 0 ? std::fabs(area(face.points)) > 0.0f && face.points.size() > 4 : face.side / 2 == run_axis);
-		face.paint = round && !end ? 0 : std::min(next++, kPaints - 1);
+	// Whole sides first, then groups, then single faces: the same order for parts alike.
+	std::vector<std::pair<int, int>> known = keys;
+	std::sort(known.begin(), known.end());
+	known.erase(std::unique(known.begin(), known.end()), known.end());
+	for (std::size_t i = 0; i < base.faces.size(); ++i) {
+		base.faces[i].paint = std::min(int(std::lower_bound(known.begin(), known.end(), keys[i]) - known.begin()), kPaints - 1);
 	}
-	shape.paints = std::max(1, std::min(next, kPaints));
+	shape.paints = std::max(1, std::min(int(known.size()), kPaints));
 	shape.solid = bodies.size() == 1 && full[0] && full[1] && full[2] && full[3] && full[4] && full[5];
 	for (const Piece &piece : base.pieces) { // pyramids from 0 over every plane
 		for (const Piece::Plane &plane : piece.planes) {
@@ -278,6 +339,8 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		Turned &out = shape.turned[t];
 		out = base;
 		out.size = { std::abs(far.x), std::abs(far.y), std::abs(far.z) };
+		out.joint_point = move(base.joint_point);
+		out.joint_axis = image(m, base.joint_axis);
 		for (Face &face : out.faces) {
 			for (Point &p : face.points) {
 				p = move(p);
@@ -306,52 +369,24 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			const bool whole = std::any_of(out.faces.begin(), out.faces.end(), [&](const Face &face) { return face.side == side && face.whole; });
 			out.covers[side].assign(std::size_t(out.size[a] * out.size[b]), whole);
 		}
-	}
-
-	for (int t = 0; t < kTurns; ++t) {
-		for (int axis = 0; axis < 3; ++axis) {
-			const Turned &from = shape.turned[t];
-			std::vector<std::vector<Point>> wanted;
-			for (const Face &face : from.faces) {
-				std::vector<Point> points = face.points;
-				for (Point &p : points) {
-					p[axis] = float(from.size[axis]) - p[axis];
+		if (shape.boxed || shape.solid) {
+			out.hulls = { make_hull(box(0, 0, 0, float(out.size.x), float(out.size.y), float(out.size.z)), hull_planes(box(0, 0, 0, float(out.size.x), float(out.size.y), float(out.size.z)))) };
+		} else {
+			for (const Piece &piece : out.pieces) {
+				std::vector<Point> corners;
+				for (const Piece::Plane &plane : piece.planes) {
+					corners.insert(corners.end(), plane.points.begin(), plane.points.end());
 				}
-				wanted.push_back(points);
-			}
-			for (int k = 0; k < kTurns && shape.mirrors[t][axis].turn < 0; ++k) {
-				const Turned &to = shape.turned[k];
-				Shape::Mirror mirror;
-				bool fits = to.size == from.size;
-				for (std::size_t i = 0; fits && i < wanted.size(); ++i) {
-					fits = false;
-					for (const Face &face : to.faces) {
-						if (same_outline(face.points, wanted[i]) && face.moving == from.faces[i].moving) {
-							fits = true;
-							mirror.paint[from.faces[i].paint] = face.paint;
-							break;
-						}
-					}
-				}
-				if (fits) {
-					mirror.turn = k;
-					shape.mirrors[t][axis] = mirror;
-				}
+				out.hulls.push_back(make_hull(corners, piece.planes));
 			}
 		}
 	}
+
 	return shape;
 }
 
-std::vector<Point> box(float x0, float y0, float z0, float x1, float y1, float z1) {
-	std::vector<Point> out;
-	for (int i = 0; i < 8; ++i) {
-		out.push_back({ i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0 });
-	}
-	return out;
-}
-
 constexpr float kEighth = 0.41421356f; // half a side of an octagon whose sides are 1 from its middle
+constexpr float kQuarter = 1.5707963f;
 
 // Corner i of an octagon whose flat sides are `half` from its middle.
 void octagon(int i, float half, float &u, float &v) {
@@ -383,58 +418,293 @@ std::vector<Body> elbow(float half) {
 		up.points.push_back({ 0.5f + u, 0.5f + v, 0.5f - v });
 		up.points.push_back({ 0.5f + u, 1.0f, 0.5f - v });
 	}
+	in.group = up.group = 0;
+	in.ends_apart = up.ends_apart = true;
 	return { in, up };
 }
 
-Shape block(const std::string &name, int x, int y, int z) {
-	return make(name, { x, y, z }, { { box(0, 0, 0, float(x), float(y), float(z)) } }, 0);
+// A prism along x from x0 to x1, its outline given as (z, y).
+std::vector<Point> along_x(float x0, float x1, const std::vector<std::pair<float, float>> &outline) {
+	std::vector<Point> out;
+	for (const auto &[z, y] : outline) {
+		out.push_back({ x0, y, z });
+		out.push_back({ x1, y, z });
+	}
+	return out;
 }
 
+// A prism along y from y0 to y1 around (cx, cz): an octagon.
+std::vector<Point> upright_octagon(float cx, float cz, float half, float y0, float y1) {
+	std::vector<Point> out;
+	for (int i = 0; i < 8; ++i) {
+		float u, v;
+		octagon(i, half, u, v);
+		out.push_back({ cx + u, y0, cz + v });
+		out.push_back({ cx + u, y1, cz + v });
+	}
+	return out;
+}
+
+// An octagon along x around (y, z) = (cy, cz).
+std::vector<Point> octagon_along_x(float x0, float x1, float cy, float cz, float half) {
+	std::vector<Point> out;
+	for (int i = 0; i < 8; ++i) {
+		float u, v;
+		octagon(i, half, u, v);
+		out.push_back({ x0, cy + u, cz + v });
+		out.push_back({ x1, cy + u, cz + v });
+	}
+	return out;
+}
+
+// Quarter turn around the x axis through (y, z) = (0.5, 0.5): +y goes to +z.
+std::vector<Point> folded(std::vector<Point> points) {
+	for (Point &p : points) {
+		p = { p.x, 1.0f - p.z, p.y };
+	}
+	return points;
+}
+
+Shape block(const std::string &name) { return make(name, { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0); }
+
 // Rises toward +z over its length.
-Shape wedge(const std::string &name, int wide, int length) {
-	const float w = float(wide), l = float(length);
-	return make(name, { wide, 1, length }, { { { { 0, 0, 0 }, { w, 0, 0 }, { 0, 0, l }, { w, 0, l }, { 0, 1, l }, { w, 1, l } } } }, 0);
+Shape wedge(const std::string &name, int length) {
+	const float l = float(length);
+	return make(name, { 1, 1, length }, { { { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 0, l }, { 1, 0, l }, { 0, 1, l }, { 1, 1, l } } } }, 0);
+}
+
+// Around the outside of a corner where two slopes meet: one a cells long (x), the other b (z).
+Shape corner(const std::string &name, int a, int b) {
+	const float x = float(a), z = float(b);
+	return make(name, { a, 1, b }, { { { { 0, 0, 0 }, { x, 0, 0 }, { 0, 0, z }, { x, 0, z }, { x, 1, z } } } }, -1);
+}
+
+// The inside of such a corner.
+Shape inner_corner(const std::string &name, int a, int b) {
+	const float x = float(a), z = float(b);
+	return make(name, { a, 1, b },
+			{ { { { 0, 0, 0 }, { x, 0, 0 }, { x, 1, 0 }, { x, 0, z }, { x, 1, z } } }, { { { 0, 0, 0 }, { 0, 0, z }, { x, 0, z }, { 0, 1, z }, { x, 1, z } } } }, -1);
+}
+
+// Three slopes meeting in a point: the end of a slope that also falls away sideways.
+Shape pyramid(const std::string &name, int a, int b) {
+	const float x = float(a), z = float(b);
+	return make(name, { a, 1, b }, { { { { 0, 0, 0 }, { x, 0, 0 }, { 0, 0, z }, { 0, 1, 0 } } } }, -1);
+}
+
+// A box with such a corner cut off: what is left between pyramids and blocks.
+Shape inverse_pyramid(const std::string &name, int a, int b) {
+	const float x = float(a), z = float(b);
+	std::vector<Point> points;
+	for (const Point &p : box(0, 0, 0, x, 1, z)) {
+		if (!(p.x > 0 && p.y > 0 && p.z > 0)) {
+			points.push_back(p);
+		}
+	}
+	return make(name, { a, 1, b }, { { points } }, -1);
+}
+
+// A flat foot with a head that turns on it (around y), the same size as a large pipe.
+Shape servo() {
+	Body foot{ box(0, 0, 0, 1, 0.5f, 1) }, head{ upright_octagon(0.5f, 0.5f, 0.5f, 0.5f, 1.0f) };
+	foot.group = 0;
+	head.group = 1;
+	head.moving = true;
+	Options options;
+	options.joint = Joint::kServo;
+	options.point = { 0.5f, 0.5f, 0.5f };
+	options.axis = { 0, 1, 0 };
+	options.boxed = options.box_collision = true;
+	return make("servo", { 1, 1, 1 }, { foot, head }, -1, options);
+}
+
+// Three by three: a thin head two blocks across, sunk into the top of the foot.
+Shape large_servo() {
+	std::vector<Body> bodies;
+	Body slab{ box(0, 0, 0, 3, 0.5f, 3) };
+	slab.group = 0;
+	bodies.push_back(slab);
+	// The rim around the hollow the head turns in, in eight pieces.
+	constexpr float c = 1.5f, h = 1.05f, k = 1.05f * kEighth;
+	const std::vector<std::vector<std::pair<float, float>>> rim = {
+		{ { c + h, c - k }, { 3, c - k }, { 3, c + k }, { c + h, c + k } },
+		{ { c - k, c + h }, { c + k, c + h }, { c + k, 3 }, { c - k, 3 } },
+		{ { 0, c - k }, { c - h, c - k }, { c - h, c + k }, { 0, c + k } },
+		{ { c - k, 0 }, { c + k, 0 }, { c + k, c - h }, { c - k, c - h } },
+		{ { c + h, c + k }, { 3, c + k }, { 3, 3 }, { c + k, 3 }, { c + k, c + h } },
+		{ { c - k, c + h }, { c - k, 3 }, { 0, 3 }, { 0, c + k }, { c - h, c + k } },
+		{ { 0, 0 }, { c - k, 0 }, { c - k, c - h }, { c - h, c - k }, { 0, c - k } },
+		{ { c + k, 0 }, { 3, 0 }, { 3, c - k }, { c + h, c - k }, { c + k, c - h } },
+	};
+	for (const auto &outline : rim) {
+		Body piece;
+		for (const auto &[x, z] : outline) {
+			piece.points.push_back({ x, 0.5f, z });
+			piece.points.push_back({ x, 1.0f, z });
+		}
+		piece.group = 0;
+		bodies.push_back(piece);
+	}
+	Body head{ upright_octagon(c, c, 1.0f, 0.5f, 1.0f) };
+	head.group = 1;
+	head.moving = true;
+	bodies.push_back(head);
+	Options options;
+	options.joint = Joint::kServo;
+	options.point = { c, 0.5f, c };
+	options.axis = { 0, 1, 0 };
+	options.boxed = options.box_collision = true;
+	return make("servo_3x3", { 3, 1, 3 }, bodies, -1, options);
+}
+
+// Two leaves on a pin along x, the top one turning. Their edges are cut at 45 degrees, so that the
+// top one meets the bottom one flat when it is turned all the way, and never goes through it.
+Shape hinge(bool bent) {
+	Body base{ along_x(0, 1, { { 0, 0 }, { 1, 0 }, { 0.8f, 0.2f }, { 0.2f, 0.2f } }) };
+	const std::vector<std::pair<float, float>> plate = { { 0.4f, 0.2f }, { 0.6f, 0.2f }, { 0.7f, 0.3f }, { 0.7f, 0.7f }, { 0.3f, 0.7f }, { 0.3f, 0.3f } };
+	Body left{ along_x(0, 0.1f, plate) }, right{ along_x(0.9f, 1, plate) };
+	Body pin{ octagon_along_x(0.1f, 0.9f, 0.5f, 0.5f, 0.15f) }, knuckle{ box(0.1f, 0.5f, 0.4f, 0.9f, 0.8f, 0.6f) };
+	Body head{ along_x(0, 1, { { 0.2f, 0.8f }, { 0.8f, 0.8f }, { 1, 1 }, { 0, 1 } }) };
+	base.group = left.group = right.group = 0;
+	pin.group = knuckle.group = 1;
+	head.group = 2;
+	for (Body *moving : { &pin, &knuckle, &head }) {
+		moving->moving = true;
+		if (bent) {
+			moving->points = folded(moving->points);
+		}
+	}
+	Options options;
+	options.joint = Joint::kHinge;
+	options.point = { 0.5f, 0.5f, 0.5f };
+	options.axis = { 1, 0, 0 };
+	options.low = bent ? -2.0f * kQuarter : -kQuarter;
+	options.high = bent ? 0.0f : kQuarter;
+	options.boxed = options.box_collision = true;
+	return make(bent ? "hinge_bent" : "hinge", { 1, 1, 1 }, { base, left, right, pin, knuckle, head }, -1, options);
+}
+
+// Three by three: a strip of three on one side turns on a pin, the other two rows stay.
+Shape large_hinge() {
+	Body base{ along_x(0, 3, { { 0, 0 }, { 1.5f, 0 }, { 2, 0.5f }, { 1.5f, 1 }, { 0, 1 } }) };
+	Body strip{ along_x(0, 3, { { 2, 0.5f }, { 2.5f, 0 }, { 3, 0 }, { 3, 1 }, { 2.5f, 1 } }) };
+	Body pin{ octagon_along_x(0, 3, 0.5f, 2, 0.25f) };
+	base.group = 0;
+	strip.group = 1;
+	strip.moving = true;
+	pin.group = 2;
+	Options options;
+	options.joint = Joint::kHinge;
+	options.point = { 1.5f, 0.5f, 2 };
+	options.axis = { 1, 0, 0 };
+	options.low = -kQuarter;
+	options.high = kQuarter;
+	options.boxed = options.box_collision = true;
+	return make("hinge_3x3", { 3, 1, 3 }, { base, strip, pin }, -1, options);
+}
+
+// A block with a shallow hollow on top, for a pointer (drawn by the game, not here).
+Shape dial() {
+	Body face{ box(0, 0, 0, 1, 0.8f, 1) };
+	face.group = 1;
+	std::vector<Body> bodies{ face };
+	for (const std::vector<Point> &rim : { box(0, 0.8f, 0, 0.1f, 1, 1), box(0.9f, 0.8f, 0, 1, 1, 1), box(0.1f, 0.8f, 0, 0.9f, 1, 0.1f), box(0.1f, 0.8f, 0.9f, 0.9f, 1, 1) }) {
+		Body piece{ rim };
+		piece.group = 0;
+		bodies.push_back(piece);
+	}
+	Options options;
+	options.boxed = options.box_collision = true;
+	return make("dial", { 1, 1, 1 }, bodies, -1, options);
+}
+
+// The mirror images of one part, found among the turns of `to` (itself, or its other hand).
+void find_mirrors(Shape &shape, int self, const Shape &to, int to_index) {
+	for (int t = 0; t < kTurns; ++t) {
+		for (int axis = 0; axis < 3; ++axis) {
+			if (shape.mirrors[t][axis].turn >= 0) {
+				continue;
+			}
+			const Turned &from = shape.turned[t];
+			std::vector<std::vector<Point>> wanted;
+			for (const Face &face : from.faces) {
+				std::vector<Point> points = face.points;
+				for (Point &p : points) {
+					p[axis] = float(from.size[axis]) - p[axis];
+				}
+				wanted.push_back(points);
+			}
+			for (int k = 0; k < kTurns && shape.mirrors[t][axis].turn < 0; ++k) {
+				const Turned &other = to.turned[k];
+				Shape::Mirror mirror;
+				bool fits = other.size == from.size && other.faces.size() == from.faces.size();
+				for (std::size_t i = 0; fits && i < wanted.size(); ++i) {
+					fits = false;
+					for (const Face &face : other.faces) {
+						if (same_outline(face.points, wanted[i]) && face.moving == from.faces[i].moving) {
+							fits = true;
+							mirror.paint[from.faces[i].paint] = face.paint;
+							break;
+						}
+					}
+				}
+				if (fits) {
+					mirror.shape = to_index == self ? -1 : to_index;
+					mirror.turn = k;
+					shape.mirrors[t][axis] = mirror;
+				}
+			}
+		}
+	}
 }
 
 std::vector<Shape> make_all() {
 	std::vector<Shape> out;
-	out.push_back(block("block", 1, 1, 1));
-	out.push_back(block("block_1x2", 1, 1, 2));
-	out.push_back(block("block_1x4", 1, 1, 4));
-	out.push_back(block("plate_2x2", 2, 1, 2));
-	out.push_back(block("plate_4x4", 4, 1, 4));
-	out.push_back(block("block_2x2x2", 2, 2, 2));
-	out.push_back(block("block_4x4x4", 4, 4, 4));
-	out.push_back(wedge("wedge", 1, 1));
-	out.push_back(wedge("wedge_1x2", 1, 2));
-	out.push_back(wedge("wedge_1x4", 1, 4));
-	out.push_back(wedge("wedge_2x1", 2, 1));
-	out.push_back(wedge("wedge_4x1", 4, 1));
-	// Where two wedges meet: around the outside of a corner, and inside one.
-	out.push_back(make("corner", { 1, 1, 1 }, { { { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 0, 1 }, { 1, 0, 1 }, { 1, 1, 1 } } } }, -1));
-	out.push_back(make("inner_corner", { 1, 1, 1 },
-			{ { { { 0, 0, 0 }, { 1, 0, 0 }, { 1, 1, 0 }, { 1, 0, 1 }, { 1, 1, 1 } } }, { { { 0, 0, 0 }, { 0, 0, 1 }, { 1, 0, 1 }, { 0, 1, 1 }, { 1, 1, 1 } } } }, -1));
-	out.push_back(make("pyramid", { 1, 1, 1 }, { { { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 0, 1 }, { 1, 0, 1 }, { 0.5f, 1, 0.5f } } } }, -1));
-	// What a pyramid standing on its tip leaves of a block.
-	out.push_back(make("inverted_pyramid", { 1, 1, 1 },
-			{ { { { 0, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0, 1, 1 }, { 0.5f, 0, 0.5f } } }, { { { 1, 0, 0 }, { 1, 1, 0 }, { 1, 0, 1 }, { 1, 1, 1 }, { 0.5f, 0, 0.5f } } },
-					{ { { 0, 0, 0 }, { 0, 1, 0 }, { 1, 0, 0 }, { 1, 1, 0 }, { 0.5f, 0, 0.5f } } }, { { { 0, 0, 1 }, { 0, 1, 1 }, { 1, 0, 1 }, { 1, 1, 1 }, { 0.5f, 0, 0.5f } } } }, -1));
-	out.push_back(make("pipe_small", { 1, 1, 1 }, { { pipe(0.25f, 1.0f) } }, 2, true));
-	out.push_back(make("pipe_small_1x4", { 1, 1, 4 }, { { pipe(0.25f, 4.0f) } }, 2, true));
-	out.push_back(make("pipe_small_bend", { 1, 1, 1 }, elbow(0.25f), -1, true));
-	out.push_back(make("pipe_large", { 1, 1, 1 }, { { pipe(0.5f, 1.0f) } }, 2, true));
-	out.push_back(make("pipe_large_1x4", { 1, 1, 4 }, { { pipe(0.5f, 4.0f) } }, 2, true));
-	out.push_back(make("pipe_large_bend", { 1, 1, 1 }, elbow(0.5f), -1, true));
-	for (const Joint joint : { Joint::kPivot, Joint::kRotor }) {
-		Body foot{ box(0, 0, 0, 1, 0.5f, 1) }, head;
-		for (int i = 0; i < 8; ++i) {
-			float u, v;
-			octagon(i, joint == Joint::kPivot ? 0.5f : 0.25f, u, v);
-			head.points.push_back({ 0.5f + u, 0.5f, 0.5f + v });
-			head.points.push_back({ 0.5f + u, 1.0f, 0.5f + v });
+	out.push_back(block("block"));
+	for (const int length : { 1, 2, 4, 8 }) {
+		out.push_back(wedge(length == 1 ? "wedge" : "wedge_1x" + std::to_string(length), length));
+	}
+	// The long ones are of two hands, mirror images of each other: 2x1 is the other hand of 1x2.
+	const std::vector<std::pair<int, int>> corners = { { 1, 1 }, { 2, 2 }, { 4, 4 }, { 8, 8 }, { 1, 2 }, { 2, 4 }, { 4, 8 }, { 2, 1 }, { 4, 2 }, { 8, 4 } };
+	for (const auto &[a, b] : corners) {
+		const std::string size = a == 1 && b == 1 ? "" : "_" + std::to_string(a) + "x" + std::to_string(b);
+		out.push_back(corner("corner" + size, a, b));
+		out.push_back(inner_corner("inner_corner" + size, a, b));
+	}
+	const std::vector<std::pair<int, int>> pyramids = { { 1, 1 }, { 1, 2 }, { 1, 4 }, { 1, 8 }, { 2, 2 } };
+	for (const auto &[a, b] : pyramids) {
+		const std::string size = a == 1 && b == 1 ? "" : "_" + std::to_string(a) + "x" + std::to_string(b);
+		out.push_back(pyramid("pyramid" + size, a, b));
+		out.push_back(inverse_pyramid("inverse_pyramid" + size, a, b));
+	}
+	for (const float half : { 0.25f, 0.5f }) {
+		const std::string kind = half < 0.3f ? "pipe_small" : "pipe_large";
+		Body tube{ pipe(half, 1.0f) };
+		tube.group = 0;
+		tube.ends_apart = true;
+		Options options;
+		options.boxed = true;
+		out.push_back(make(kind, { 1, 1, 1 }, { tube }, 2, options));
+		out.push_back(make(kind + "_bend", { 1, 1, 1 }, elbow(half), -1, options));
+	}
+	out.push_back(servo());
+	out.push_back(large_servo());
+	out.push_back(hinge(false));
+	out.push_back(hinge(true));
+	out.push_back(large_hinge());
+	out.push_back(dial());
+	Options knob;
+	knob.boxed = knob.box_collision = true;
+	out.push_back(make("knob", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob));
+	for (std::size_t i = 0; i < out.size(); ++i) {
+		find_mirrors(out[i], int(i), out[i], int(i));
+	}
+	for (std::size_t i = 0; i < out.size(); ++i) { // what isn't its own mirror image is another part
+		for (std::size_t k = 0; k < out.size(); ++k) {
+			if (k != i && out[k].volume == out[i].volume && out[k].paints == out[i].paints) {
+				find_mirrors(out[i], int(i), out[k], int(k));
+			}
 		}
-		head.moving = true;
-		out.push_back(make(joint == Joint::kPivot ? "pivot" : "rotor", { 1, 1, 1 }, { foot, head }, -1, true, joint));
 	}
 	return out;
 }
@@ -462,6 +732,39 @@ int find_shape(const std::string &name) {
 }
 
 Point turn_point(int turn, const Point &p) { return image(turns()[std::size_t(turn)], p); }
+
+bool overlap(const Hull &a, const Point &at_a, const Hull &b, const Point &at_b) {
+	const Point shift = at_b - at_a;
+	const auto apart_along = [&](Point axis) {
+		if (axis.length() < 1e-4f) {
+			return false;
+		}
+		axis = axis.normalized();
+		float low_a = 1e9f, high_a = -1e9f, low_b = 1e9f, high_b = -1e9f;
+		for (const Point &p : a.points) {
+			low_a = std::min(low_a, axis.dot(p)), high_a = std::max(high_a, axis.dot(p));
+		}
+		for (const Point &p : b.points) {
+			low_b = std::min(low_b, axis.dot(p + shift)), high_b = std::max(high_b, axis.dot(p + shift));
+		}
+		return high_a <= low_b + kClose * 10.0f || high_b <= low_a + kClose * 10.0f;
+	};
+	for (const std::vector<Point> *normals : { &a.normals, &b.normals }) {
+		for (const Point &n : *normals) {
+			if (apart_along(n)) {
+				return false;
+			}
+		}
+	}
+	for (const Point &e : a.edges) {
+		for (const Point &f : b.edges) {
+			if (apart_along(e.cross(f))) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
 
 int quarter_turn(int first, int axis, bool back) {
 	const Matrix next = product(quarter(axis, back), turns()[std::size_t(first)]);

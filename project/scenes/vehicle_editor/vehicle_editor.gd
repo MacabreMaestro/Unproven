@@ -18,8 +18,8 @@ const TAP := 0.25            # seconds: the delete key held longer only lends th
 const SAVE_AFTER := 2.0      # seconds without a change, then a saved vehicle saves itself
 const SLOTS := 10
 ## Which way these parts point: they turn to stand on what they are put on.
-const POINTING := {&"pivot": Vector3i.UP, &"rotor": Vector3i.UP, &"pipe_small": Vector3i.BACK, &"pipe_small_1x4": Vector3i.BACK,
-	&"pipe_large": Vector3i.BACK, &"pipe_large_1x4": Vector3i.BACK}
+const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_3x3": Vector3i.UP,
+	&"dial": Vector3i.UP, &"knob": Vector3i.UP, &"pipe_small": Vector3i.BACK, &"pipe_large": Vector3i.BACK}
 
 var design: VehicleDesign
 var stage: EditorStage

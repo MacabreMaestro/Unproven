@@ -705,9 +705,9 @@ func _check_vehicles(failures: PackedStringArray) -> void:
 		low = minf(low, physics_world.get_height_above_ground(van.frame() * van.bounds().get_endpoint(corner)))
 	if low < -1.0 or low > 0.3 or physics_world.get_body_motion(van.bodies[0])[0].length() > 0.05:
 		failures.append("the van isn't at rest on the ground (%.2f m, %s)" % [low, physics_world.get_body_motion(van.bodies[0])[0]])
-	if van.bodies.size() != 3 or van.bodies.count(-1) != 1:
+	if van.bodies.size() != 3 or van.bodies.count(-1) != 0:
 		failures.append("the van has the bodies %s" % van.bodies)
-	var door := 1 if van.is_pivot(1) else 2
+	var door := 1 if van.info(1).joint == TestVan.DOOR_PIVOT else 2
 	player.spawn(van.frame() * Vector3(1.0, 0.25, 2.5))
 	await _physics_frames(30)
 	var inside := van.frame().affine_inverse() * player.feet_position()
@@ -719,8 +719,8 @@ func _check_vehicles(failures: PackedStringArray) -> void:
 	else:
 		reach.use(seen)
 	await _physics_frames(260)   # it may first try the blocked way
-	if absf(van.angle_of(door)) < 1.2:
-		failures.append("the door only opened by %.2f radians" % van.angle_of(door))
+	if absf(van.angle_of(door)) < 70.0:
+		failures.append("the door only opened by %.0f degrees" % van.angle_of(door))
 	var place := van.get_place()
 	var used := van.used
 	var again: Variant = JSON.parse_string(JSON.stringify(vehicles.serialize()))

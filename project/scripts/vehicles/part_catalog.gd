@@ -3,39 +3,74 @@ extends RefCounted
 ## Everything vehicles can be built from, as the inventory lists it. The geometry is in C++
 ## (src/core/building/parts.cpp) under the same id.
 ##
-## Add a part: its shape there, one line here. A description is one or two short sentences with the
-## words somebody would look for it by, and no words that belong to other parts: search() goes by them.
+## Add a part: its shape there, one line here (and in FAMILIES if it is a size of another). A
+## description is one or two short sentences with the words somebody would look for it by, and no
+## words that belong to other parts: search() goes by them.
 
 const ALL := "All"
 ## Tabs of the inventory, in this order.
-const SECTIONS: Array[String] = [ALL, "Blocks", "Mechanical", "Electrical", "Pipes"]
+const SECTIONS: Array[String] = [ALL, "Blocks", "Mechanical", "Controls", "Pipes"]
 
 ## id -> [name, section, description]
 const PARTS := {
 	&"block": ["Block", "Blocks", "A solid cube, 0.2 m wide. The basis of every hull."],
-	&"block_1x2": ["Long Block 1x2", "Blocks", "A solid block two cubes long."],
-	&"block_1x4": ["Long Block 1x4", "Blocks", "A solid beam four cubes long."],
-	&"plate_2x2": ["Plate 2x2", "Blocks", "A flat square for floors and walls, one cube thick."],
-	&"plate_4x4": ["Plate 4x4", "Blocks", "A large flat square for floors, walls and decks, one cube thick."],
-	&"block_2x2x2": ["Large Block 2x2x2", "Blocks", "A solid cube two wide. Fills up space quickly."],
-	&"block_4x4x4": ["Huge Block 4x4x4", "Blocks", "A solid cube four wide. Fills up space quickly."],
-	&"wedge": ["Wedge 1x1", "Blocks", "A steep slope of 45 degrees. Smooths edges and noses."],
-	&"wedge_1x2": ["Wedge 1x2", "Blocks", "A slope two cubes long. Good for ramps and noses."],
-	&"wedge_1x4": ["Wedge 1x4", "Blocks", "A gentle slope four cubes long. Good for ramps and wings."],
-	&"wedge_2x1": ["Wide Wedge 2x1", "Blocks", "A steep slope two cubes wide."],
-	&"wedge_4x1": ["Wide Wedge 4x1", "Blocks", "A steep slope four cubes wide."],
-	&"corner": ["Corner", "Blocks", "Joins two slopes around the outside of a corner."],
-	&"inner_corner": ["Inner Corner", "Blocks", "Joins two slopes on the inside of a corner."],
-	&"pyramid": ["Pyramid", "Blocks", "A pointed tip with four slopes."],
-	&"inverted_pyramid": ["Inverted Pyramid", "Blocks", "A block with a pyramid cut out of its top: a funnel or socket."],
-	&"pivot": ["Pivot", "Mechanical", "A hinge. Whatever is built on its round side swings on its own: doors, hatches, flaps. Use it to open and close."],
-	&"rotor": ["Rotor", "Mechanical", "Spins what is built on its round side, for show: it doesn't collide. Use it to start and stop. Propellers, fans, radars."],
-	&"pipe_small": ["Small Pipe", "Pipes", "A thin round tube, 0.1 m across. Rails, handles, exhausts."],
-	&"pipe_small_1x4": ["Long Small Pipe 1x4", "Pipes", "A thin round tube four cubes long. Rails, masts, antennas."],
+	&"wedge": ["Wedge 1x1", "Blocks", "A slope of 45 degrees. Smooths edges and noses."],
+	&"wedge_1x2": ["Wedge 1x2", "Blocks", "A slope two cubes long. Ramps and noses."],
+	&"wedge_1x4": ["Wedge 1x4", "Blocks", "A gentle slope four cubes long. Ramps and wings."],
+	&"wedge_1x8": ["Wedge 1x8", "Blocks", "A very gentle slope eight cubes long. Long ramps and hulls."],
+	&"corner": ["Corner 1x1", "Blocks", "Joins two slopes around the outside of a corner."],
+	&"corner_2x2": ["Corner 2x2", "Blocks", "Joins two slopes two cubes long around the outside of a corner."],
+	&"corner_4x4": ["Corner 4x4", "Blocks", "Joins two slopes four cubes long around the outside of a corner."],
+	&"corner_8x8": ["Corner 8x8", "Blocks", "Joins two slopes eight cubes long around the outside of a corner."],
+	&"corner_1x2": ["Corner 1x2", "Blocks", "Joins a steep slope and one two cubes long around the outside of a corner."],
+	&"corner_2x4": ["Corner 2x4", "Blocks", "Joins slopes two and four cubes long around the outside of a corner."],
+	&"corner_4x8": ["Corner 4x8", "Blocks", "Joins slopes four and eight cubes long around the outside of a corner."],
+	&"inner_corner": ["Inner Corner 1x1", "Blocks", "Joins two slopes on the inside of a corner."],
+	&"inner_corner_2x2": ["Inner Corner 2x2", "Blocks", "Joins two slopes two cubes long on the inside of a corner."],
+	&"inner_corner_4x4": ["Inner Corner 4x4", "Blocks", "Joins two slopes four cubes long on the inside of a corner."],
+	&"inner_corner_8x8": ["Inner Corner 8x8", "Blocks", "Joins two slopes eight cubes long on the inside of a corner."],
+	&"inner_corner_1x2": ["Inner Corner 1x2", "Blocks", "Joins a steep slope and one two cubes long on the inside of a corner."],
+	&"inner_corner_2x4": ["Inner Corner 2x4", "Blocks", "Joins slopes two and four cubes long on the inside of a corner."],
+	&"inner_corner_4x8": ["Inner Corner 4x8", "Blocks", "Joins slopes four and eight cubes long on the inside of a corner."],
+	&"pyramid": ["Pyramid 1x1", "Blocks", "A tip where three slopes meet. Rounds off corners of a hull."],
+	&"pyramid_1x2": ["Pyramid 1x2", "Blocks", "A tip where three slopes meet, two cubes long."],
+	&"pyramid_1x4": ["Pyramid 1x4", "Blocks", "A tip where three slopes meet, four cubes long."],
+	&"pyramid_1x8": ["Pyramid 1x8", "Blocks", "A tip where three slopes meet, eight cubes long."],
+	&"pyramid_2x2": ["Pyramid 2x2", "Blocks", "A tip where three slopes meet, two cubes wide each way."],
+	&"inverse_pyramid": ["Inverse Pyramid 1x1", "Blocks", "A block with a pyramid's tip cut off. Fills the gaps between pyramids on a slanted face."],
+	&"inverse_pyramid_1x2": ["Inverse Pyramid 1x2", "Blocks", "A block two cubes long with a pyramid's tip cut off."],
+	&"inverse_pyramid_1x4": ["Inverse Pyramid 1x4", "Blocks", "A block four cubes long with a pyramid's tip cut off."],
+	&"inverse_pyramid_1x8": ["Inverse Pyramid 1x8", "Blocks", "A block eight cubes long with a pyramid's tip cut off."],
+	&"inverse_pyramid_2x2": ["Inverse Pyramid 2x2", "Blocks", "A block two cubes wide each way with a pyramid's tip cut off."],
+	&"servo": ["Servo 1x1", "Mechanical", "Turns its round head to an angle, or spins it. What is built on the head moves with it."],
+	&"servo_3x3": ["Servo 3x3", "Mechanical", "A large, strong servo with a head two cubes across. Turntables, wheels, turrets."],
+	&"hinge": ["Hinge 1x1", "Mechanical", "Swings what is built on its top up to 90 degrees either way. Doors, hatches, flaps."],
+	&"hinge_bent": ["Bent Hinge 1x1", "Mechanical", "A hinge folded at a right angle that opens up to 180 degrees one way. Lids and tailgates."],
+	&"hinge_3x3": ["Hinge 3x3", "Mechanical", "A large, strong hinge: a strip of three that swings up to 90 degrees either way."],
+	&"dial": ["Dial", "Controls", "A round control with a pointer: turned by the player or by logic, it gives a value."],
+	&"knob": ["Knob", "Controls", "A small knob turned with the vehicle controls. Gives a value between its lowest and highest."],
+	&"pipe_small": ["Small Pipe", "Pipes", "A thin round tube, 0.1 m across. Rails, handles, masts."],
 	&"pipe_small_bend": ["Small Pipe Bend", "Pipes", "Turns a thin round tube by 90 degrees. An elbow."],
 	&"pipe_large": ["Large Pipe", "Pipes", "A thick round tube, 0.2 m across. Axles, barrels, chimneys."],
-	&"pipe_large_1x4": ["Long Large Pipe 1x4", "Pipes", "A thick round tube four cubes long. Axles, barrels, columns."],
 	&"pipe_large_bend": ["Large Pipe Bend", "Pipes", "Turns a thick round tube by 90 degrees. An elbow."],
+}
+
+## The other hand of a part that isn't its own mirror image: made by mirroring, not listed.
+const HANDS := {&"corner_2x1": &"corner_1x2", &"corner_4x2": &"corner_2x4", &"corner_8x4": &"corner_4x8",
+	&"inner_corner_2x1": &"inner_corner_1x2", &"inner_corner_4x2": &"inner_corner_2x4", &"inner_corner_8x4": &"inner_corner_4x8"}
+
+## Parts that are sizes of one another, the one shown in the inventory first.
+const FAMILIES := {
+	&"wedge": [&"wedge", &"wedge_1x2", &"wedge_1x4", &"wedge_1x8"],
+	&"corner": [&"corner", &"corner_2x2", &"corner_4x4", &"corner_8x8", &"corner_1x2", &"corner_2x4", &"corner_4x8"],
+	&"inner_corner": [&"inner_corner", &"inner_corner_2x2", &"inner_corner_4x4", &"inner_corner_8x8", &"inner_corner_1x2",
+		&"inner_corner_2x4", &"inner_corner_4x8"],
+	&"pyramid": [&"pyramid", &"pyramid_1x2", &"pyramid_1x4", &"pyramid_1x8", &"pyramid_2x2"],
+	&"inverse_pyramid": [&"inverse_pyramid", &"inverse_pyramid_1x2", &"inverse_pyramid_1x4", &"inverse_pyramid_1x8", &"inverse_pyramid_2x2"],
+	&"servo": [&"servo", &"servo_3x3"],
+	&"hinge": [&"hinge", &"hinge_bent", &"hinge_3x3"],
+	&"pipe_small": [&"pipe_small", &"pipe_small_bend"],
+	&"pipe_large": [&"pipe_large", &"pipe_large_bend"],
 }
 
 static var _numbers := {}   # id -> its number in C++
@@ -51,11 +86,49 @@ static func number_of(id: StringName) -> int:
 
 
 static func title_of(id: StringName) -> String:
+	id = HANDS.get(id, id)
 	return PARTS[id][0] if PARTS.has(id) else ""
 
 
 static func description_of(id: StringName) -> String:
+	id = HANDS.get(id, id)
 	return PARTS[id][2] if PARTS.has(id) else ""
+
+
+## The id of a part's number, &"" if there is none.
+static func id_of(number: int) -> StringName:
+	var shapes := UnpBuild.get_shapes()
+	return StringName(shapes[number]) if number >= 0 and number < shapes.size() else &""
+
+
+## The family a part is of (the id of its first), or the part itself.
+static func family_of(id: StringName) -> StringName:
+	id = HANDS.get(id, id)
+	for family: StringName in FAMILIES:
+		if id in FAMILIES[family]:
+			return family
+	return id
+
+
+## All sizes of the family a part is of: only itself if it has none.
+static func variants_of(id: StringName) -> Array[StringName]:
+	var out: Array[StringName] = []
+	out.assign(FAMILIES.get(family_of(id), [id]))
+	return out
+
+
+## What the inventory shows: one of each family.
+static func is_shown(id: StringName) -> bool:
+	return PARTS.has(id) and family_of(id) == id
+
+
+## "1x1 wedge", for the slot readouts.
+static func short_title(id: StringName) -> String:
+	var title := title_of(id)
+	var words := title.split(" ")
+	if words.size() > 1 and words[-1].contains("x"):
+		return "%s %s" % [words[-1], " ".join(words.slice(0, -1)).to_lower()]
+	return title
 
 
 ## "0.2 × 0.2 × 0.4 m"
@@ -80,7 +153,17 @@ static func search(query: String, section := ALL) -> Array[StringName]:
 	found.sort()
 	var out: Array[StringName] = []
 	for entry: Array in found:
-		out.append(entry[2])
+		if not out.has(entry[2]):
+			out.append(entry[2])
+	return out
+
+
+## As search(), but each family once, as the inventory shows it.
+static func search_families(query: String, section := ALL) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for id in search(query, section):
+		if not out.has(family_of(id)):
+			out.append(family_of(id))
 	return out
 
 

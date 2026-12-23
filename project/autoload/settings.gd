@@ -22,7 +22,7 @@ const DEFAULTS := {
 		"show_controls_hint": true},
 	# The vehicle editor. background: "light", "dark" or "world"; hotbar: part ids (PartCatalog), "" = empty.
 	"editor": {"background": "light", "auto_centre": true, "undo_steps": 100, "gallery": true,
-		"hotbar": ["block", "block_1x4", "plate_4x4", "wedge", "wedge_1x2", "corner", "inner_corner", "pipe_small", "pipe_large", "pivot"]},
+		"hotbar": ["block", "wedge", "corner", "inner_corner", "pyramid", "inverse_pyramid", "pipe_small", "pipe_large", "servo", "hinge"]},
 	# Read directly by gameplay code (player, world); live changes arrive through `changed`.
 	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0,
 		"autosave_minutes": 5, "autosave_keep": 10, "pause_on_focus_loss": true},

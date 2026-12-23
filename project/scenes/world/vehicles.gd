@@ -5,7 +5,10 @@ extends Node3D
 ##
 ## Multiplayer: every computer makes the same vehicle from the same parts and moves it itself. One of
 ## them says where it really is, the one of the player nearest to it (its holder, whom the host
-## names), and the others follow that. Opening, starting and removing are told to all.
+## names), and the others follow that. Opening, starting, knobs and removing are told to all.
+
+## Somebody asked to take a vehicle back to the editor it came from (R).
+signal return_asked(vehicle: Vehicle)
 
 const DENSITY := 280.0           # kg/m^3 of a part
 const MOST := 64                 # in one world
@@ -15,9 +18,13 @@ const MOVES_EVERY := 1.0 / 15.0  # seconds
 const PLACES_EVERY := 2.0        # seconds: also of those that stand still
 const MOST_MOVES := 20           # vehicles in one message
 const MOVE_BYTES := 45           # for each
-const LOOKS := 12.0              # metres from which one can remove one
+const LOOKS := 12.0              # metres from which one can clear one or take it back
+const TURNS_FROM := 3.0          # metres from which one can turn a knob
+const HOLD_AFTER := 0.3          # seconds: a knob held this long keeps turning
+const KNOB_TOLD_EVERY := 0.1     # seconds, while one is turned
 const CLEARS := 1.2              # metres around it without trees
 const MOST_CLEARINGS := 1000
+const MOST_EXTRAS := 4096        # parts with settings or links on one
 
 @export var physics_world: UnpPhysicsWorld
 @export var reach: Reach
@@ -32,7 +39,8 @@ var _collider_view := false
 var _moves_in := 0.0
 var _places_in := 0.0
 var _holders_in := 0.0
-var _remove_asked: Array[int] = [0, -10000]   # vehicle, when (ms)
+var _knob := {}                  # the knob being turned: {vehicle, key, way, held}
+var _knob_told_in := 0.0
 
 
 func _ready() -> void:
@@ -66,16 +74,17 @@ func _exit_tree() -> void:
 
 ## Makes a vehicle from its parts (UnpBuild.to_bytes()). `frame_now` says where its cell 0 goes in the scene; `aside` is
 ## where the player goes if they stand in its place. Takes a moment. Returns what is wrong, or "".
-func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, aside: Callable) -> String:
+## `extras`: {settings, links} of its parts, as VehicleDesign has them.
+func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, aside: Callable, extras := {}) -> String:
 	var parts := Vehicle.pack(build_bytes)
 	if parts.size() > MOST_BYTES:
 		return "This vehicle is too complex for the world (%d of at most %d kB)." % [parts.size() / 1000, MOST_BYTES / 1000]
 	var job := {}
-	var task := WorkerThreadPool.add_task(func() -> void: job.baked = Vehicle.bake(parts))
+	var task := WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(parts)))
 	while not WorkerThreadPool.is_task_completed(task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(task)
-	var baked: UnpBakedVehicle = job.baked
+	var baked: UnpBakedVehicle = job.get("baked")
 	if baked == null:
 		return "This vehicle can't be read."
 	var frame: Transform3D = frame_now.call()   # only now: the scene's origin may have moved
@@ -90,22 +99,24 @@ func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, asi
 		if other.is_made() and other.title == title and other.owner_key == Net.own_key() and _overlaps(other, middle, half):
 			remove(other.id)
 	if not physics_world.is_box_free(middle, half * 0.98):
-		return "Something is in its place. Move it away, or look at it in the world and press %s twice to remove it." % InputActions.text(&"remove_vehicle")
+		return "Something is in its place. Move it away, or look at it in the world and press %s to clear it." % InputActions.text(&"clear_vehicle")
 	var bytes := parts.size()
 	for other: Vehicle in _all.values():
 		bytes += other.parts.size()
 	if _all.size() >= MOST or bytes > MOST_IN_ALL:
-		return "This world is full of vehicles. Remove one first: look at it and press %s twice." % InputActions.text(&"remove_vehicle")
+		return "This world is full of vehicles. Clear one first: look at it and press %s." % InputActions.text(&"clear_vehicle")
 	var vehicle := Vehicle.new()
 	vehicle.id = (randi() & 0x7FFFFFFF) | 1
 	vehicle.title = title
 	vehicle.owner_key = Net.own_key()
 	vehicle.parts = parts
+	vehicle.settings = _clean_settings(extras.get("settings"))
+	vehicle.links = _clean_links(extras.get("links"))
 	vehicle.holder = Net.member
 	_all[vehicle.id] = vehicle
 	add_child(vehicle)
 	_clear_ground(frame, bounds)
-	if not _make(vehicle, baked, frame):
+	if not _make(vehicle, baked, frame, job.get("controls", [])):
 		return "There is nothing solid on this vehicle."
 	shared.tell_vehicle(_describe(vehicle))
 	return ""
@@ -116,8 +127,8 @@ func _overlaps(other: Vehicle, middle: Transform3D, half: Vector3) -> bool:
 	return (into * other.bounds()).intersects(AABB(-half, half * 2.0))
 
 
-func _make(vehicle: Vehicle, baked: UnpBakedVehicle, frame: Transform3D) -> bool:
-	if not vehicle.make(physics_world, baked, frame):
+func _make(vehicle: Vehicle, baked: UnpBakedVehicle, frame: Transform3D, controls: Array) -> bool:
+	if not vehicle.make(physics_world, baked, frame, controls):
 		_all.erase(vehicle.id)
 		vehicle.queue_free()
 		return false
@@ -153,18 +164,14 @@ func remove(id: int, tell := true) -> void:
 
 # ------------------------------------------------------------------ using them
 
-## What "use" does at a point of one of its bodies, "" = nothing.
+## What "use" does at a point of one of its bodies, "" = nothing. Knobs are turned instead.
 func _does(at: Vector3, vehicle: Vehicle, body: int) -> String:
-	if vehicle.is_pivot(body):
-		return "Open" if vehicle.used[body] == 0 else "Close"
-	var rotor := vehicle.rotor_at(body, at)
-	return "" if rotor < 0 else ("Start" if vehicle.used[rotor] == 0 else "Stop")
+	return "" if not vehicle.knob_at(body, at).is_empty() else vehicle.use_text(body)
 
 
 func _use(at: Vector3, vehicle: Vehicle, body: int) -> void:
-	var which := body if vehicle.is_pivot(body) else vehicle.rotor_at(body, at)
-	if which > 0:
-		_set_used(vehicle, which, 0 if vehicle.used[which] != 0 else 1)
+	if vehicle.is_usable(body) and vehicle.knob_at(body, at).is_empty():
+		_set_used(vehicle, body, 0 if vehicle.used[body] != 0 else 1)
 
 
 func _set_used(vehicle: Vehicle, body: int, state: int) -> void:
@@ -174,13 +181,29 @@ func _set_used(vehicle: Vehicle, body: int, state: int) -> void:
 
 ## The vehicle the character looks at, or null.
 func aimed_at() -> Vehicle:
+	var aim := _aim(LOOKS)
+	return aim.get("vehicle")
+
+
+## What the character looks at on a vehicle: {vehicle, body, point}, or {} for nothing.
+func _aim(metres: float) -> Dictionary:
 	var eye := player.eye_position()
-	var hit := physics_world.raycast(eye, eye + player.look_direction() * LOOKS)
+	var hit := physics_world.raycast(eye, eye + player.look_direction() * metres)
 	if hit.hit:
 		for vehicle: Vehicle in _all.values():
-			if vehicle.bodies.has(hit.body_id):
-				return vehicle
-	return null
+			var body := vehicle.bodies.find(hit.body_id)
+			if body >= 0:
+				return {"vehicle": vehicle, "body": body, "point": hit.position}
+	return {}
+
+
+## The knob the character looks at: {vehicle, key}, or {}.
+func aimed_knob() -> Dictionary:
+	var aim := _aim(TURNS_FROM)
+	if aim.is_empty():
+		return {}
+	var key: String = (aim.vehicle as Vehicle).knob_at(aim.body, aim.point)
+	return {} if key.is_empty() else {"vehicle": aim.vehicle, "key": key}
 
 
 func may_remove(vehicle: Vehicle) -> bool:
@@ -188,7 +211,23 @@ func may_remove(vehicle: Vehicle) -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not player.active or Game.state != Game.State.IN_GAME or Game.is_transitioning() or not InputActions.triggered(event, &"remove_vehicle"):
+	if not player.active or Game.state != Game.State.IN_GAME or Game.is_transitioning():
+		return
+	for action: StringName in [&"vehicle_increase", &"vehicle_decrease"]:
+		if event.is_action_released(action) and not _knob.is_empty() and _knob.action == action:
+			_let_go_of_knob()
+		elif InputActions.triggered(event, action):
+			var knob := aimed_knob()
+			if not knob.is_empty():
+				get_viewport().set_input_as_handled()
+				_let_go_of_knob()
+				_knob = {"vehicle": knob.vehicle, "key": knob.key, "action": action, "way": 1.0 if action == &"vehicle_increase" else -1.0, "held": 0.0}
+				(knob.vehicle as Vehicle).turn_knob(knob.key, _knob.way, 0.0)
+				_tell_knob()
+				return
+	var clear := InputActions.triggered(event, &"clear_vehicle")
+	var back := InputActions.triggered(event, &"return_vehicle")
+	if not clear and not back:
 		return
 	var vehicle := aimed_at()
 	if vehicle == null:
@@ -196,23 +235,54 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	var title := "this vehicle" if vehicle.title.is_empty() else "“%s”" % vehicle.title
 	if not may_remove(vehicle):
-		hud.show_toast("Only who made %s, or the host, can remove it" % title)
-	elif _remove_asked[0] == vehicle.id and Time.get_ticks_msec() - _remove_asked[1] < 3000:
+		hud.show_toast("Only who made %s, or the host, can %s it" % [title, "clear" if clear else "take back"])
+	elif clear:
 		remove(vehicle.id)
+		hud.show_toast("Cleared %s" % title, 2.0)
 	else:
-		_remove_asked = [vehicle.id, Time.get_ticks_msec()]
-		hud.show_toast("Press %s again to remove %s" % [InputActions.text(&"remove_vehicle"), title], 3.0)
+		return_asked.emit(vehicle)
+
+
+func _turn_held_knob(delta: float) -> void:
+	if _knob.is_empty():
+		return
+	var vehicle: Vehicle = _knob.vehicle
+	if not is_instance_valid(vehicle) or not vehicle.is_made() or not Input.is_action_pressed(_knob.action):
+		_let_go_of_knob()
+		return
+	_knob.held += delta
+	if _knob.held > HOLD_AFTER:
+		vehicle.turn_knob(_knob.key, _knob.way, delta)
+		_knob_told_in -= delta
+		if _knob_told_in <= 0.0:
+			_tell_knob()
+
+
+func _let_go_of_knob() -> void:
+	if _knob.is_empty():
+		return
+	if is_instance_valid(_knob.vehicle):
+		(_knob.vehicle as Vehicle).let_go_of_knob(_knob.key)
+		_tell_knob()
+	_knob = {}
+
+
+func _tell_knob() -> void:
+	_knob_told_in = KNOB_TOLD_EVERY
+	var vehicle: Vehicle = _knob.vehicle
+	shared.tell_vehicle_knob(vehicle.id, _knob.key, float(vehicle.knobs.get(_knob.key, 0.0)))
 
 
 # ------------------------------------------------------------------ every step
 
 func _physics_process(delta: float) -> void:
+	_turn_held_knob(delta)
 	for vehicle: Vehicle in _all.values():
 		if vehicle.is_made():
 			vehicle.follow()
 			for body in vehicle.take_blocked(delta):
 				if vehicle.holder == Net.member:   # the other way; if that doesn't go either, it closes
-					_set_used(vehicle, body, -1 if vehicle.used[body] == 1 else 0)
+					_set_used(vehicle, body, -1 if vehicle.used[body] == 1 and vehicle.opens_both_ways(body) else 0)
 	if not Net.is_online() or not shared.is_ready:
 		return
 	_moves_in -= delta
@@ -237,6 +307,7 @@ func _process(_delta: float) -> void:
 			continue
 		WorkerThreadPool.wait_for_task_completion(_baking[id].task)
 		var baked: UnpBakedVehicle = _baking[id].get("baked")
+		var controls: Array = _baking[id].get("controls", [])
 		_baking.erase(id)
 		var vehicle: Vehicle = _all.get(id)
 		if vehicle == null or vehicle.is_made():
@@ -249,7 +320,7 @@ func _process(_delta: float) -> void:
 		var frame := physics_world.frame_at(place[0], place[1], place[2])
 		frame.basis *= Basis(Quaternion(place[3], place[4], place[5], place[6]).normalized())
 		_clear_ground(frame, baked.get_bounds())
-		if _make(vehicle, baked, frame) and vehicle.used.count(0) == vehicle.used.size():   # as it stood
+		if _make(vehicle, baked, frame, controls) and vehicle.used.count(0) == vehicle.used.size():   # as it stood
 			physics_world.set_vehicle_place(vehicle.bodies, place, Vector3.ZERO, Vector3.ZERO, false)
 
 
@@ -286,7 +357,7 @@ func deserialize(saved: Variant) -> void:
 
 func _describe(vehicle: Vehicle) -> Dictionary:
 	return {"id": vehicle.id, "name": vehicle.title, "owner": vehicle.owner_key, "parts": vehicle.parts,
-		"place": vehicle.get_place(), "used": vehicle.used}
+		"place": vehicle.get_place(), "used": vehicle.used, "settings": vehicle.settings, "links": vehicle.links, "knobs": vehicle.knobs}
 
 
 # ------------------------------------------------------------------ told by others
@@ -307,12 +378,63 @@ func take(said: Dictionary) -> bool:
 	vehicle.parts = parts
 	vehicle.place = place
 	vehicle.used = used
+	vehicle.settings = _clean_settings(said.get("settings"))
+	vehicle.links = _clean_links(said.get("links"))
+	var knobs: Variant = said.get("knobs")
+	if knobs is Dictionary:
+		for key: Variant in knobs:
+			if key is String and _is_key(key) and (knobs[key] is float or knobs[key] is int) and is_finite(knobs[key]):
+				vehicle.knobs[key] = float(knobs[key])
 	vehicle.holder = Net.host_member if Net.is_online() else Net.member
 	_all[id] = vehicle
 	add_child(vehicle)
 	var job := {}
 	_baking[id] = job
-	job.task = WorkerThreadPool.add_task(func() -> void: job.baked = Vehicle.bake(parts))
+	job.task = WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(parts)))
+	return true
+
+
+## "x,y,z" of a part.
+static func _is_key(key: String) -> bool:
+	var numbers := key.split(",")
+	return key.length() <= 24 and numbers.size() == 3 and numbers[0].is_valid_int() and numbers[1].is_valid_int() and numbers[2].is_valid_int()
+
+
+## Settings as somebody sent them, without what doesn't belong there.
+static func _clean_settings(said: Variant) -> Dictionary:
+	var out := {}
+	if not said is Dictionary:
+		return out
+	for key: Variant in said:
+		if out.size() >= MOST_EXTRAS:
+			break
+		if key is String and _is_key(key) and said[key] is Dictionary:
+			var one := {}
+			for name: Variant in said[key]:
+				var value: Variant = said[key][name]
+				if name is String and name.length() < 24 and (value is bool or ((value is float or value is int) and is_finite(value))):
+					one[StringName(name)] = value
+			out[key] = one
+	return out
+
+
+static func _clean_links(said: Variant) -> Dictionary:
+	var out := {}
+	if said is Dictionary:
+		for key: Variant in said:
+			if out.size() < MOST_EXTRAS and key is String and said[key] is String and _is_key(key) and _is_key(said[key]):
+				out[key] = said[key]
+	return out
+
+
+func take_knob(id: int, key: String, value: float) -> bool:
+	var vehicle: Vehicle = _all.get(id)
+	if vehicle == null or not is_finite(value) or not _is_key(key):
+		return false
+	if vehicle.is_made():
+		vehicle.set_knob(key, value)
+	else:
+		vehicle.knobs[key] = value
 	return true
 
 

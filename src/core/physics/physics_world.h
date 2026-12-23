@@ -73,14 +73,18 @@ public:
 	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
 			JPH::QuatArg rotation, const BodyMaterial &material);
 	// Something big made of many parts, like a vehicle. Walked on, driven into the ground it rises out
-	// of it wherever it is too deep, not only at its middle.
-	JPH::BodyID create_hull(const JPH::RefConst<JPH::Shape> &shape, JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, float friction);
-	// Holds `moving` to `base` so that it can only turn around `axis` through `point`, driven to an
-	// angle (set_hinge(), radians, at most kHingeMost either way). Goes with either of the bodies. -1 if it can't be made.
-	int create_hinge(const JPH::BodyID &base, const JPH::BodyID &moving, JPH::RVec3Arg point, JPH::Vec3Arg axis);
-	void set_hinge(int hinge, float angle);
+	// of it wherever it is too deep, not only at its middle. `ground_only`: touches nothing else.
+	JPH::BodyID create_hull(const JPH::RefConst<JPH::Shape> &shape, JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, float friction,
+			bool ground_only = false);
+	// Holds `moving` to `base` so that it can only turn around `axis` through `point`: without end,
+	// or with low < high from -pi to pi, between those (radians from how it is now). Goes with either
+	// of the bodies. -1 if it can't be made. Held where it is until set_hinge_drive().
+	int create_hinge(const JPH::BodyID &base, const JPH::BodyID &moving, JPH::RVec3Arg point, JPH::Vec3Arg axis, float low = 0, float high = 0);
+	// Turns it to `value` (radians, as far round as it takes, also more than once), or with `spin`
+	// at `value` radians per second, at most at `speed` and with at most `torque` (N m).
+	void set_hinge_drive(int hinge, bool spin, float value, float speed, float torque);
+	// Radians from how it was made, counting every turn.
 	float hinge_angle(int hinge) const;
-	static constexpr float kHingeMost = 1.92f;
 	// Whether no body is in a box.
 	bool is_free(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec3Arg half_extents) const;
 	// The world's ground and, optionally, a sea around height 0 that things float and swim in.
@@ -208,7 +212,12 @@ private:
 	struct Hinge {
 		JPH::BodyID base, moving;
 		JPH::Ref<JPH::HingeConstraint> joint; // null: gone
+		bool spin = false;
+		float value = 0, speed = 0, torque = 0; // set_hinge_drive()
+		float turned = 0;       // counting every turn
+		float last = 0;         // as Jolt says, -pi..pi
 	};
+	void drive_hinges(float dt);
 	std::vector<Hinge> m_hinges;
 	// Points all around a hull, from its centre of mass: where its depth in the ground is taken.
 	std::unordered_map<JPH::uint32, std::vector<JPH::Vec3>> m_hulls;

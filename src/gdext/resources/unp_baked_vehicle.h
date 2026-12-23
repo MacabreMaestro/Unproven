@@ -16,9 +16,8 @@ namespace unp::gdext {
 using namespace godot;
 
 // What a build becomes in the world (UnpBuild.bake(), on any thread): one mesh and one collision
-// shape for each of its bodies, all in the build's frame. Body 0 is the vehicle itself. The others
-// are what turns on its pivots (bodies of their own), and what turns on rotors, which is only seen:
-// it has no collision shape and its weight is on the body it sits on.
+// shape for each of its bodies, all in the build's frame. Body 0 is the vehicle itself; the others
+// are what turns on its servos and hinges, each on the one it is built on.
 class UnpBakedVehicle : public RefCounted {
 	GDCLASS(UnpBakedVehicle, RefCounted)
 
@@ -26,7 +25,7 @@ public:
 	struct Body {
 		unp::building::BodyPlan plan;
 		unp::building::Mesh mesh;
-		JPH::RefConst<JPH::Shape> shape; // null: only seen
+		JPH::RefConst<JPH::Shape> shape; // null: nothing solid, its weight is on the body it is on
 		int solids = 0;
 		float mass = 0.0f;
 	};
@@ -34,7 +33,8 @@ public:
 	const std::vector<Body> &bodies() const { return m_bodies; }
 
 	int get_body_count() const { return int(m_bodies.size()); }
-	// {kind: &"main", &"pivot" or &"rotor", parent, hinge, axis, mass, solids (0: only seen), parts}
+	// {kind: &"main", &"servo" or &"hinge", parent, hinge, axis, low, high, large, primary, key, mass,
+	//  solids (0: nothing solid), parts}
 	Dictionary get_body(int body) const;
 	Array get_mesh(int body) const;          // for ArrayMesh
 	Array get_collider_mesh(int body) const; // the same for what the physics has

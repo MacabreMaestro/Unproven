@@ -1,6 +1,7 @@
 #pragma once
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/basis.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
@@ -29,10 +30,15 @@ public:
 	static double get_shape_volume(int shape); // m^3
 	static Array get_shape_mesh(int shape, int turn); // for ArrayMesh, the low corner at 0
 	static bool is_joint(int shape);
+	// {joint: &"servo", &"hinge" or &"", boxed, solid, low, high (radians a hinge turns)}
+	static Dictionary get_shape_info(int shape);
+	static double get_body_key(bool on_joint, const Vector3i &joint);
 	static int turn_around(int turn, int axis, bool back);
+	static Basis get_turn_basis(int turn); // what a turn does to a part (about its own corner)
 	// `turn` if it turns the direction `from` toward `to`, else the first one that does.
 	static int turn_toward(const Vector3i &from, const Vector3i &to, int turn);
-	// The turn of the mirror image of a part, and [paint -> paint].
+	// The mirror image of a part: what part, its turn, and [paint -> paint].
+	static int get_mirrored_shape(int shape, int turn, int axis); // the other hand, or itself
 	static int get_mirrored_turn(int shape, int turn, int axis);
 	static int get_mirrored_paint(int shape, int turn, int axis, int paint);
 	static double get_grid() { return double(unp::building::kCell); }
@@ -54,6 +60,11 @@ public:
 	bool place(const Vector3i &cell, int shape, int turn, bool on_joint, const Vector3i &joint, int color);
 	bool remove(const Vector3i &at);
 	bool set_paint(const Vector3i &at, int paint, int color);
+	bool set_flags(const Vector3i &at, int flags);
+	int move_to_body(bool from_joint, const Vector3i &from, bool to_joint, const Vector3i &to);
+	Array get_plane_faces(const Vector3i &at, int paint) const; // [[part, paint], ...]
+	TypedArray<Vector3i> get_parts_at(const Vector3i &cell) const;
+	TypedArray<Vector3i> get_in_the_way(const Vector3i &cell, int shape, int turn) const;
 	// Every face, those that can be seen from outside, or those of one colour. How many changed.
 	int paint_all(int color);
 	int paint_outside(int color);

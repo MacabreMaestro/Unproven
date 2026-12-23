@@ -60,6 +60,15 @@ Array to_arrays(const unp::building::Mesh &mesh) {
 	out[Mesh::ARRAY_NORMAL] = normals;
 	out[Mesh::ARRAY_COLOR] = colors;
 	out[Mesh::ARRAY_INDEX] = indices;
+	if (mesh.bodies.size() == mesh.points.size()) {
+		PackedVector2Array bodies;
+		bodies.resize(int64_t(mesh.points.size()));
+		Vector2 *b = bodies.ptrw();
+		for (std::size_t i = 0; i < mesh.points.size(); ++i) {
+			b[i] = Vector2(mesh.bodies[i], 0.0f);
+		}
+		out[Mesh::ARRAY_TEX_UV2] = bodies;
+	}
 	return out;
 }
 
@@ -70,6 +79,10 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_volume", "shape"), &UnpBuild::get_shape_volume);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_mesh", "shape", "turn"), &UnpBuild::get_shape_mesh);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("is_joint", "shape"), &UnpBuild::is_joint);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_info", "shape"), &UnpBuild::get_shape_info);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_turn_basis", "turn"), &UnpBuild::get_turn_basis);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_mirrored_shape", "shape", "turn", "axis"), &UnpBuild::get_mirrored_shape);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_body_key", "on_joint", "joint"), &UnpBuild::get_body_key);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("turn_around", "turn", "axis", "back"), &UnpBuild::turn_around);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("turn_toward", "from", "to", "turn"), &UnpBuild::turn_toward);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_mirrored_turn", "shape", "turn", "axis"), &UnpBuild::get_mirrored_turn);
@@ -87,6 +100,11 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("place", "cell", "shape", "turn", "on_joint", "joint", "color"), &UnpBuild::place);
 	ClassDB::bind_method(D_METHOD("remove", "at"), &UnpBuild::remove);
 	ClassDB::bind_method(D_METHOD("set_paint", "at", "paint", "color"), &UnpBuild::set_paint);
+	ClassDB::bind_method(D_METHOD("set_flags", "at", "flags"), &UnpBuild::set_flags);
+	ClassDB::bind_method(D_METHOD("move_to_body", "from_joint", "from", "to_joint", "to"), &UnpBuild::move_to_body);
+	ClassDB::bind_method(D_METHOD("get_plane_faces", "at", "paint"), &UnpBuild::get_plane_faces);
+	ClassDB::bind_method(D_METHOD("get_parts_at", "cell"), &UnpBuild::get_parts_at);
+	ClassDB::bind_method(D_METHOD("get_in_the_way", "cell", "shape", "turn"), &UnpBuild::get_in_the_way);
 	ClassDB::bind_method(D_METHOD("paint_all", "color"), &UnpBuild::paint_all);
 	ClassDB::bind_method(D_METHOD("paint_outside", "color"), &UnpBuild::paint_outside);
 	ClassDB::bind_method(D_METHOD("replace_color", "from", "to"), &UnpBuild::replace_color);
@@ -135,6 +153,20 @@ Array UnpBuild::get_shape_mesh(int shape, int turn) {
 
 bool UnpBuild::is_joint(int shape) { return is_shape(shape) && unp::building::shapes()[std::size_t(shape)].joint != unp::building::Joint::kNone; }
 
+Dictionary UnpBuild::get_shape_info(int shape) {
+	Dictionary out;
+	ERR_FAIL_COND_V(!is_shape(shape), out);
+	const unp::building::Shape &of = unp::building::shapes()[std::size_t(shape)];
+	out["joint"] = of.joint == unp::building::Joint::kServo ? StringName("servo") : of.joint == unp::building::Joint::kHinge ? StringName("hinge") : StringName();
+	out["boxed"] = of.boxed;
+	out["solid"] = of.solid;
+	out["low"] = of.low;
+	out["high"] = of.high;
+	return out;
+}
+
+double UnpBuild::get_body_key(bool on_joint, const Vector3i &joint) { return double(unp::building::body_key(on_joint, to_cell(joint))); }
+
 int UnpBuild::turn_around(int turn, int axis, bool back) {
 	ERR_FAIL_COND_V(!is_turn(turn) || axis < 0 || axis > 2, 0);
 	return unp::building::quarter_turn(turn, axis, back);
@@ -157,6 +189,21 @@ int UnpBuild::get_mirrored_turn(int shape, int turn, int axis) {
 	return unp::building::shapes()[std::size_t(shape)].mirrors[std::size_t(turn)][std::size_t(axis)].turn;
 }
 
+Basis UnpBuild::get_turn_basis(int turn) {
+	ERR_FAIL_COND_V(!is_turn(turn), Basis());
+	const auto column = [turn](float x, float y, float z) {
+		const unp::building::Point p = unp::building::turn_point(turn, { x, y, z });
+		return Vector3(p.x, p.y, p.z);
+	};
+	return Basis(column(1, 0, 0), column(0, 1, 0), column(0, 0, 1)); // its columns
+}
+
+int UnpBuild::get_mirrored_shape(int shape, int turn, int axis) {
+	ERR_FAIL_COND_V(!is_shape(shape) || !is_turn(turn) || axis < 0 || axis > 2, shape);
+	const int to = unp::building::shapes()[std::size_t(shape)].mirrors[std::size_t(turn)][std::size_t(axis)].shape;
+	return to < 0 ? shape : to;
+}
+
 int UnpBuild::get_mirrored_paint(int shape, int turn, int axis, int paint) {
 	ERR_FAIL_COND_V(!is_shape(shape) || !is_turn(turn) || axis < 0 || axis > 2 || paint < 0 || paint >= unp::building::kPaints, 0);
 	return unp::building::shapes()[std::size_t(shape)].mirrors[std::size_t(turn)][std::size_t(axis)].paint[std::size_t(paint)];
@@ -166,7 +213,7 @@ String UnpBuild::why_not(const Vector3i &cell, int shape, int turn) const {
 	switch (m_build.why_not(to_cell(cell), shape, turn)) {
 		case Build::Refusal::kNone: return "";
 		case Build::Refusal::kTaken: return "Something is in the way.";
-		case Build::Refusal::kTooFar: return "That is outside the area the workbench can build in.";
+		case Build::Refusal::kTooFar: return "That is outside the building area.";
 		case Build::Refusal::kTooMany: return String("A vehicle can have {0} parts.").format(Array::make(int64_t(Build::kMostParts)));
 		default: return "There is no such part.";
 	}
@@ -174,8 +221,8 @@ String UnpBuild::why_not(const Vector3i &cell, int shape, int turn) const {
 
 Dictionary UnpBuild::get_part(const Vector3i &cell) const {
 	Dictionary out;
-	Cell at;
-	if (!m_build.find(to_cell(cell), at)) {
+	Cell at = to_cell(cell); // the part that begins there, else one that has the cell
+	if (!m_build.part(at) && !m_build.find(to_cell(cell), at)) {
 		return out;
 	}
 	const unp::building::Part &part = *m_build.part(at);
@@ -186,6 +233,7 @@ Dictionary UnpBuild::get_part(const Vector3i &cell) const {
 	out["at"] = from_cell(at);
 	out["shape"] = part.shape;
 	out["turn"] = part.turn;
+	out["flags"] = part.flags;
 	out["on_joint"] = part.on_joint;
 	out["joint"] = from_cell(part.joint);
 	out["paint"] = paint;
@@ -231,6 +279,33 @@ bool UnpBuild::place(const Vector3i &cell, int shape, int turn, bool on_joint, c
 
 bool UnpBuild::remove(const Vector3i &at) { return m_build.remove(to_cell(at)); }
 bool UnpBuild::set_paint(const Vector3i &at, int paint, int color) { return m_build.set_paint(to_cell(at), paint, std::uint32_t(color) & 0xFFFFFF); }
+bool UnpBuild::set_flags(const Vector3i &at, int flags) { return m_build.set_flags(to_cell(at), std::uint8_t(flags & 0xFF)); }
+
+int UnpBuild::move_to_body(bool from_joint, const Vector3i &from, bool to_joint, const Vector3i &to) {
+	return m_build.move_to_body(from_joint, to_cell(from), to_joint, to_cell(to));
+}
+
+Array UnpBuild::get_plane_faces(const Vector3i &at, int paint) const {
+	Array out;
+	for (const auto &[part, which] : m_build.plane_faces(to_cell(at), paint)) {
+		out.push_back(Array::make(from_cell(part), which));
+	}
+	return out;
+}
+
+TypedArray<Vector3i> UnpBuild::get_parts_at(const Vector3i &cell) const {
+	TypedArray<Vector3i> out;
+	m_build.each_in(to_cell(cell), [&](const Cell &at) { out.push_back(from_cell(at)); });
+	return out;
+}
+
+TypedArray<Vector3i> UnpBuild::get_in_the_way(const Vector3i &cell, int shape, int turn) const {
+	TypedArray<Vector3i> out;
+	for (const Cell &at : m_build.in_the_way(to_cell(cell), shape, turn)) {
+		out.push_back(from_cell(at));
+	}
+	return out;
+}
 
 int UnpBuild::paint_all(int color) {
 	int changed = 0;
@@ -319,6 +394,7 @@ Dictionary UnpBuild::cast(const Vector3 &from, const Vector3 &way) const {
 	}
 	out["part"] = from_cell(hit.part);
 	out["free"] = from_cell(hit.free);
+	out["front"] = from_cell(hit.front);
 	out["side"] = from_cell(unp::building::side_step(hit.side));
 	out["paint"] = hit.paint;
 	out["moving"] = hit.moving;
@@ -352,7 +428,12 @@ TypedArray<Dictionary> UnpBuild::get_bodies() const {
 		Dictionary one;
 		one["joint"] = from_cell(body.joint);
 		one["parent"] = body.parent;
-		one["kind"] = body.main ? StringName("main") : body.kind == unp::building::Joint::kPivot ? StringName("pivot") : StringName("rotor");
+		one["kind"] = body.main ? StringName("main") : body.kind == unp::building::Joint::kServo ? StringName("servo") : StringName("hinge");
+		one["primary"] = body.main || body.primary;
+		one["key"] = unp::building::body_key(!body.main, body.joint);
+		one["low"] = body.low;
+		one["high"] = body.high;
+		one["large"] = body.large;
 		one["hinge"] = from_point(body.hinge);
 		one["axis"] = from_point(body.axis);
 		one["volume"] = body.volume;

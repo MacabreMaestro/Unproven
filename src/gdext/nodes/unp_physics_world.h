@@ -68,7 +68,7 @@ public:
 	// of its bodies, -1 for what it has none (what is only seen, and the main body's hinge).
 	Dictionary spawn_vehicle(const Ref<UnpBakedVehicle> &vehicle, const Transform3D &frame);
 	// Turns what is on a hinge to an angle (radians), strongly but not at any cost.
-	void set_hinge(int hinge, double angle);
+	void set_hinge_drive(int hinge, bool spin, double value, double speed, double torque);
 	double get_hinge_angle(int hinge) const;
 	// Whether no moving body is in a box around the middle of `frame`, and no character either.
 	bool is_box_free(const Transform3D &frame, const Vector3 &half_extents) const;

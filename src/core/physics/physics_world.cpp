@@ -109,11 +109,12 @@ JPH::RefConst<JPH::Shape> make_hull(const std::vector<HullPart> &parts) {
 	return out.HasError() ? nullptr : out.Get();
 }
 
-JPH::BodyID PhysicsWorld::create_hull(const JPH::RefConst<JPH::Shape> &shape, JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, float friction) {
+JPH::BodyID PhysicsWorld::create_hull(const JPH::RefConst<JPH::Shape> &shape, JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, float friction,
+		bool ground_only) {
 	if (shape == nullptr) {
 		return JPH::BodyID();
 	}
-	JPH::BodyCreationSettings bcs(shape, position, rotation, JPH::EMotionType::Dynamic, Layers::MOVING);
+	JPH::BodyCreationSettings bcs(shape, position, rotation, JPH::EMotionType::Dynamic, ground_only ? Layers::GROUND_ONLY : Layers::MOVING);
 	bcs.mFriction = friction;
 	bcs.mRestitution = 0.0f;
 	bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
@@ -159,7 +160,7 @@ JPH::BodyID PhysicsWorld::create_hull(const JPH::RefConst<JPH::Shape> &shape, JP
 	return id;
 }
 
-int PhysicsWorld::create_hinge(const JPH::BodyID &base, const JPH::BodyID &moving, JPH::RVec3Arg point, JPH::Vec3Arg axis) {
+int PhysicsWorld::create_hinge(const JPH::BodyID &base, const JPH::BodyID &moving, JPH::RVec3Arg point, JPH::Vec3Arg axis, float low, float high) {
 	if (!is_dynamic(base) || !is_dynamic(moving) || base == moving) {
 		return -1;
 	}
@@ -167,37 +168,69 @@ int PhysicsWorld::create_hinge(const JPH::BodyID &base, const JPH::BodyID &movin
 	settings.mPoint1 = settings.mPoint2 = point;
 	settings.mHingeAxis1 = settings.mHingeAxis2 = axis.Normalized();
 	settings.mNormalAxis1 = settings.mNormalAxis2 = settings.mHingeAxis1.GetNormalizedPerpendicular();
-	settings.mLimitsMin = -kHingeMost;
-	settings.mLimitsMax = kHingeMost;
-	{
-		// Strong enough to lift what hangs on it, and something on top, not to throw it about.
-		JPH::BodyLockRead lock(m_system->GetBodyLockInterface(), moving);
-		const float reach = (JPH::Vec3(lock.GetBody().GetCenterOfMassPosition() - point)).Length() + 0.5f;
-		const float mass = 1.0f / lock.GetBody().GetMotionProperties()->GetInverseMass();
-		settings.mMotorSettings = JPH::MotorSettings(1.2f, 1.0f, 0.0f, 40.0f * mass * reach + 500.0f);
-	}
+	const bool limited = low < high;
+	settings.mLimitsMin = limited ? std::clamp(low, -JPH::JPH_PI, 0.0f) : -JPH::JPH_PI;
+	settings.mLimitsMax = limited ? std::clamp(high, 0.0f, JPH::JPH_PI) : JPH::JPH_PI;
+	settings.mMotorSettings = JPH::MotorSettings(2.0f, 1.0f, 0.0f, 0.0f);
 	JPH::Ref<JPH::TwoBodyConstraint> made = m_system->GetBodyInterface().CreateConstraint(&settings, base, moving);
 	if (made == nullptr) {
 		return -1;
 	}
 	JPH::Ref<JPH::HingeConstraint> joint = static_cast<JPH::HingeConstraint *>(made.GetPtr());
-	joint->SetMotorState(JPH::EMotorState::Position);
+	joint->SetMotorState(JPH::EMotorState::Velocity);
+	joint->SetTargetAngularVelocity(0.0f);
 	m_system->AddConstraint(joint);
-	m_hinges.push_back({ base, moving, joint });
+	Hinge hinge;
+	hinge.base = base;
+	hinge.moving = moving;
+	hinge.joint = joint;
+	m_hinges.push_back(hinge);
 	return int(m_hinges.size()) - 1;
 }
 
-void PhysicsWorld::set_hinge(int hinge, float angle) {
-	if (hinge >= 0 && hinge < int(m_hinges.size()) && m_hinges[std::size_t(hinge)].joint) {
-		const Hinge &of = m_hinges[std::size_t(hinge)];
-		of.joint->SetTargetAngle(std::clamp(angle, -kHingeMost, kHingeMost));
-		m_system->GetBodyInterface().ActivateBody(of.moving);
-		m_system->GetBodyInterface().ActivateBody(of.base);
+void PhysicsWorld::set_hinge_drive(int hinge, bool spin, float value, float speed, float torque) {
+	if (hinge < 0 || hinge >= int(m_hinges.size()) || !m_hinges[std::size_t(hinge)].joint) {
+		return;
 	}
+	Hinge &of = m_hinges[std::size_t(hinge)];
+	if (of.spin == spin && of.value == value && of.speed == speed && of.torque == torque) {
+		return;
+	}
+	of.spin = spin;
+	of.value = std::isfinite(value) ? value : 0.0f;
+	of.speed = std::isfinite(speed) ? std::max(speed, 0.0f) : 0.0f;
+	of.torque = std::isfinite(torque) ? std::max(torque, 0.0f) : 0.0f;
+	of.joint->GetMotorSettings().SetTorqueLimit(of.torque);
+	m_system->GetBodyInterface().ActivateBody(of.moving);
+	m_system->GetBodyInterface().ActivateBody(of.base);
 }
 
 float PhysicsWorld::hinge_angle(int hinge) const {
-	return hinge >= 0 && hinge < int(m_hinges.size()) && m_hinges[std::size_t(hinge)].joint ? m_hinges[std::size_t(hinge)].joint->GetCurrentAngle() : 0.0f;
+	return hinge >= 0 && hinge < int(m_hinges.size()) && m_hinges[std::size_t(hinge)].joint ? m_hinges[std::size_t(hinge)].turned : 0.0f;
+}
+
+// Each step: how far round they are, and how fast they should turn to get where they should be.
+void PhysicsWorld::drive_hinges(float dt) {
+	JPH::BodyInterface &bodies = m_system->GetBodyInterface();
+	for (Hinge &hinge : m_hinges) {
+		if (!hinge.joint) {
+			continue;
+		}
+		const float now = hinge.joint->GetCurrentAngle();
+		float moved = now - hinge.last;
+		moved -= JPH::JPH_PI * 2.0f * std::round(moved / (JPH::JPH_PI * 2.0f));
+		hinge.turned += moved;
+		hinge.last = now;
+		float wanted = hinge.spin ? hinge.value : (hinge.value - hinge.turned) * 6.0f;
+		wanted = std::clamp(wanted, -hinge.speed, hinge.speed);
+		if (std::fabs(wanted - hinge.joint->GetTargetAngularVelocity()) > 1e-4f) {
+			hinge.joint->SetTargetAngularVelocity(wanted);
+			if (std::fabs(wanted) > 1e-3f) {
+				bodies.ActivateBody(hinge.moving);
+			}
+		}
+	}
+	(void)dt;
 }
 
 bool PhysicsWorld::is_free(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec3Arg half_extents) const {
@@ -583,6 +616,7 @@ void PhysicsWorld::optimize_broad_phase() { m_system->OptimizeBroadPhase(); }
 void PhysicsWorld::step(float dt) {
 	const auto start = std::chrono::steady_clock::now();
 	prepare_bodies(dt);
+	drive_hinges(dt);
 	m_system->Update(dt, m_settings.collision_steps, m_temp.get(), m_jobs.get());
 	if (m_ground) {
 		raise_buried();

@@ -14,21 +14,25 @@
 // Cells are whole numbers; metres = cell * kCell, the low corner of a cell. -z is ahead. A part is
 // known by the cell at the low corner of its box.
 //
-// A build is one body, however its parts are spread out. Only a pivot or a rotor begins another:
+// A build is one body, however its parts are spread out. Only a servo or a hinge begins another:
 // what is built on its turning half belongs to that body and moves with it.
+//
+// Parts may share a cell where their shapes don't meet: two wedges make a block.
 namespace unp::building {
 
 constexpr std::uint32_t kWhite = 0xFFFFFF;
 
 struct Part {
+	static constexpr std::uint8_t kPrimary = 1; // of a servo or hinge: the body on it collides with everything
 	std::uint16_t shape = 0;
 	std::uint8_t turn = 0;
+	std::uint8_t flags = 0; // only for servos and hinges
 	bool on_joint = false; // else it belongs to the main body
-	Cell joint;            // the pivot or rotor whose turning half it is on
+	Cell joint;            // the servo or hinge whose turning half it is on
 	std::array<std::uint32_t, kPaints> paint; // 0xRRGGBB
 	Part() { paint.fill(kWhite); }
 	bool operator==(const Part &o) const {
-		return shape == o.shape && turn == o.turn && on_joint == o.on_joint && (!on_joint || joint == o.joint) &&
+		return shape == o.shape && turn == o.turn && flags == o.flags && on_joint == o.on_joint && (!on_joint || joint == o.joint) &&
 				std::equal(paint.begin(), paint.begin() + form().paints, o.paint.begin()); // the rest isn't used
 	}
 	const Shape &form() const { return shapes()[shape]; }
@@ -45,9 +49,10 @@ using Step = std::vector<Change>;
 struct Hit {
 	Cell part;          // the part that is hit
 	Cell free;          // the free cell in front of it, where the next part goes
+	Cell front;         // the cell just in front of the face: the part's own one for a slope, where another may fit
 	int side = 0;       // the way out of the part from there
 	int paint = 0;      // which of its colours
-	bool moving = false; // the turning half of a pivot or rotor
+	bool moving = false; // the turning half of a servo or hinge
 	float distance = 0; // metres
 	Point point, normal;
 };
@@ -56,8 +61,12 @@ struct Mesh {
 	std::vector<Point> points; // metres
 	std::vector<Point> normals;
 	std::vector<std::uint32_t> colors;
+	std::vector<float> bodies;  // which body each point is of: body_key()
 	std::vector<std::int32_t> indices;
 };
+
+// A number for the body on a joint (0: the main body), the same wherever it is asked for. Exact in a float.
+float body_key(bool on_joint, const Cell &joint);
 
 struct Solid { // a collision shape, in metres
 	bool box = true;
@@ -68,10 +77,13 @@ struct Solid { // a collision shape, in metres
 // One of the bodies a build is made of. The first is the main one.
 struct BodyPlan {
 	bool main = true;
-	Cell joint;            // the pivot or rotor it turns on
+	bool primary = true;   // collides with everything; else only with the ground
+	Cell joint;            // the servo or hinge it turns on
 	int parent = 0;        // the body that one is on
 	Joint kind = Joint::kNone;
-	Point hinge, axis;     // metres, and the way its +y points
+	Point hinge, axis;     // metres, and what it turns around
+	float low = 0, high = 0; // a hinge's limits (radians from how it is built); a servo has none
+	bool large = false;    // a large servo or hinge: twice as strong
 	float volume = 0;      // of its parts, m^3
 	int parts = 0;
 };
@@ -87,13 +99,29 @@ public:
 	enum class Refusal { kNone, kTaken, kTooFar, kTooMany, kNoSuchPart };
 	Refusal why_not(const Cell &at, int shape, int turn) const;
 
+	// Where a part could go without going into another, and what it goes into: those parts.
+	std::vector<Cell> in_the_way(const Cell &at, int shape, int turn) const;
+
 	std::size_t count() const { return m_parts.size(); }
 	// The same for the same parts, however they got there (but for a chance of 1 in 2^64). Costs nothing to ask.
 	std::uint64_t fingerprint() const { return m_print; }
 	const Part *part(const Cell &at) const;
 	const std::unordered_map<Cell, Part, CellHash> &parts() const { return m_parts; }
-	// The part that has this cell, if any.
+	// The part that has this cell, if any: one of them, if it is shared.
 	bool find(const Cell &cell, Cell &at) const;
+	// All parts in this cell.
+	template <class F>
+	void each_in(const Cell &cell, F f) const {
+		const auto first = m_cells.find(cell);
+		if (first == m_cells.end()) {
+			return;
+		}
+		f(first->second);
+		const auto [from, to] = m_more.equal_range(cell);
+		for (auto it = from; it != to; ++it) {
+			f(it->second);
+		}
+	}
 	void bounds(Cell &low, Cell &high) const; // high: the last cells
 
 	// Changes between begin() and end() are one step to undo.
@@ -101,6 +129,9 @@ public:
 	bool place(const Cell &at, const Part &part);
 	bool remove(const Cell &at);
 	bool set_paint(const Cell &at, int paint, std::uint32_t color);
+	bool set_flags(const Cell &at, std::uint8_t flags);
+	// Moves the parts of one body onto another (0: the main one). How many.
+	int move_to_body(bool from_joint, const Cell &from, bool to_joint, const Cell &to);
 	const Step &end(int most_undo);
 	void move(const Cell &by); // everything; not undoable
 	void clear();
@@ -117,6 +148,9 @@ public:
 	std::vector<Cell> parts_in(const Cell &low, const Cell &high) const;
 	// Faces (part, paint) that can be seen from outside, without looking through openings.
 	std::vector<std::pair<Cell, int>> outer_faces() const;
+	// The faces (part, paint) of one flat side: those in the same plane as this one that touch it,
+	// or one that does.
+	std::vector<std::pair<Cell, int>> plane_faces(const Cell &part, int paint) const;
 
 	std::vector<BodyPlan> bodies() const;
 	// The part of the picture in one chunk, or of one body, in as few triangles as possible.
@@ -148,6 +182,7 @@ private:
 
 	std::unordered_map<Cell, Part, CellHash> m_parts;
 	std::unordered_map<Cell, Cell, CellHash> m_cells; // cell -> its part
+	std::unordered_multimap<Cell, Cell, CellHash> m_more; // the others where a cell is shared
 	std::uint64_t m_print = 0; // of all parts together, kept up to date by whatever changes m_parts
 	mutable Cell m_low, m_high;
 	mutable bool m_bounds_known = true;

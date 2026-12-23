@@ -352,7 +352,7 @@ func _test_together(port: int) -> void:
 		_world.player.spawn(made.frame() * Vector3(1.0, 0.25, 2.0))   # in it: then Maker is the nearest
 		await get_tree().create_timer(2.5).timeout
 		_check(made.holder == Net.member, "the one in the van doesn't hold it")
-		_world.vehicles._set_used(made, 1 if made.is_pivot(1) else 2, 1)
+		_world.vehicles._set_used(made, 1 if made.info(1).joint == TestVan.DOOR_PIVOT else 2, 1)
 		_world.physics_world.apply_impulse(made.bodies[0], _world.physics_world.get_upright(_world.player.feet_position()) * Vector3(9000.0, 3000.0, 0.0))
 		var at_first: PackedFloat64Array = made.get_place()
 		await get_tree().create_timer(3.5).timeout

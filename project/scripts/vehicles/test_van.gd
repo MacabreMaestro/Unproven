@@ -1,7 +1,7 @@
 class_name TestVan
 extends RefCounted
-## A small van for the tests, 2 x 2.6 x 4 m: to walk in through a door on a pivot, with a rotor on
-## the roof.
+## A small van for the tests, 2 x 2.6 x 4 m: to walk in through a door on a servo, with a bar on a
+## servo on the roof.
 
 const DOOR_PIVOT := Vector3i(2, 1, 19)
 const ROTOR := Vector3i(5, 13, 10)
@@ -24,11 +24,11 @@ static func build_in(build: UnpBuild) -> void:
 				put.call(x, y, 0)   # a windscreen above it
 			if x == 1 or x == 8 or y == 11:
 				put.call(x, y, 19)
-	build.place(DOOR_PIVOT, PartCatalog.number_of(&"pivot"), 0, false, Vector3i.ZERO, 0xF0C23C)
+	build.place(DOOR_PIVOT, PartCatalog.number_of(&"servo"), 0, false, Vector3i.ZERO, 0xF0C23C)
 	for x in range(2, 8):
 		for y in range(1, 11):
 			if Vector3i(x, y, 19) != DOOR_PIVOT:
 				build.place(Vector3i(x, y, 19), block, 0, true, DOOR_PIVOT, 0xC23B2E)
-	build.place(ROTOR, PartCatalog.number_of(&"rotor"), 0, false, Vector3i.ZERO, 0xF0C23C)
+	build.place(ROTOR, PartCatalog.number_of(&"servo"), 0, false, Vector3i.ZERO, 0xF0C23C)
 	for x in range(1, 10):
 		build.place(Vector3i(x, 14, 10), block, 0, true, ROTOR, 0x2F5FA8)

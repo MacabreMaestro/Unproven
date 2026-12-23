@@ -1,6 +1,7 @@
 #include "core/building/build.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <tuple>
 
@@ -11,7 +12,7 @@ namespace unp::building {
 namespace {
 
 constexpr std::uint8_t kMagic[4] = { 'U', 'N', 'P', 'B' };
-constexpr std::uint8_t kFormat = 1;
+constexpr std::uint8_t kFormat = 2;   // 1: before servos and hinges, read as described in legacy()
 
 struct Writer {
 	std::vector<std::uint8_t> bytes;
@@ -102,6 +103,98 @@ void read_paint(Reader &in, Part &part, F color) {
 	}
 }
 
+// Parts of the first format that are no more, and what they are now. Long blocks and plates
+// are blocks, wide wedges and long pipes are as many short ones in a row (parts can be dragged out
+// now), pivots and rotors are servos, the old pyramids are corners.
+struct Legacy {
+	int shape = -1;
+	Cell size{ 1, 1, 1 }; // as it was
+	int split = -1;       // -2: into blocks; 0..2: into pieces one long along this axis of it
+	bool joint = false;   // all colours as its first one
+};
+
+Legacy legacy(const std::string &name) {
+	Legacy out;
+	const struct {
+		const char *old, *now;
+		Cell size;
+		int split;
+	} known[] = {
+		{ "block_1x2", "block", { 1, 1, 2 }, -2 }, { "block_1x4", "block", { 1, 1, 4 }, -2 },
+		{ "plate_2x2", "block", { 2, 1, 2 }, -2 }, { "plate_4x4", "block", { 4, 1, 4 }, -2 },
+		{ "block_2x2x2", "block", { 2, 2, 2 }, -2 }, { "block_4x4x4", "block", { 4, 4, 4 }, -2 },
+		{ "wedge_2x1", "wedge", { 2, 1, 1 }, 0 }, { "wedge_4x1", "wedge", { 4, 1, 1 }, 0 },
+		{ "pipe_small_1x4", "pipe_small", { 1, 1, 4 }, 2 }, { "pipe_large_1x4", "pipe_large", { 1, 1, 4 }, 2 },
+		{ "pyramid", "corner", { 1, 1, 1 }, -1 }, { "inverted_pyramid", "inverse_pyramid", { 1, 1, 1 }, -1 },
+		{ "pivot", "servo", { 1, 1, 1 }, -1 }, { "rotor", "servo", { 1, 1, 1 }, -1 },
+	};
+	for (const auto &one : known) {
+		if (name == one.old) {
+			out.shape = find_shape(one.now);
+			out.size = one.size;
+			out.split = one.split;
+			out.joint = out.shape == find_shape("servo");
+			return out;
+		}
+	}
+	out.shape = find_shape(name);
+	return out;
+}
+
+Cell turned_cell(int turn, const Cell &c) {
+	const Point p = turn_point(turn, { float(c.x), float(c.y), float(c.z) });
+	return { int(std::lround(p.x)), int(std::lround(p.y)), int(std::lround(p.z)) };
+}
+
+// The parts an old one is now, each at its place: as (place, part).
+std::vector<std::pair<Cell, Part>> from_legacy(const Legacy &old, const Cell &at, const Part &was) {
+	std::vector<std::pair<Cell, Part>> out;
+	Part now = was;
+	now.shape = std::uint16_t(old.shape);
+	if (old.joint) {
+		now.paint.fill(was.paint[0]);
+	}
+	if (old.split == -1) {
+		out.push_back({ at, now });
+		return out;
+	}
+	// Where its box went: what was at 0 is moved by `shift` (parts.cpp).
+	const Cell far = turned_cell(was.turn, old.size);
+	const Cell shift{ std::max(0, -far.x), std::max(0, -far.y), std::max(0, -far.z) };
+	const auto low_of = [&](const Cell &low, const Cell &high) { // of a box of the old part, turned
+		const Cell a = turned_cell(was.turn, low), b = turned_cell(was.turn, high);
+		return Cell{ std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z) } + shift;
+	};
+	if (old.split == -2) {
+		// Blocks: each side's colour as that side of the old one had it (its faces were the six sides in order).
+		std::array<std::uint32_t, kSides> side_color{};
+		for (int side = 0; side < kSides; ++side) {
+			const Cell way = turned_cell(was.turn, side_step(side));
+			const int axis = way.x ? 0 : way.y ? 1 : 2;
+			side_color[std::size_t(axis * 2 + (way[axis] > 0 ? 1 : 0))] = was.paint[std::size_t(side)];
+		}
+		now.turn = 0;
+		for (int side = 0; side < kSides; ++side) {
+			now.paint[std::size_t(side)] = side_color[std::size_t(side)];
+		}
+		for (int x = 0; x < old.size.x; ++x) {
+			for (int y = 0; y < old.size.y; ++y) {
+				for (int z = 0; z < old.size.z; ++z) {
+					out.push_back({ at + low_of({ x, y, z }, { x + 1, y + 1, z + 1 }), now });
+				}
+			}
+		}
+		return out;
+	}
+	for (int i = 0; i < old.size[old.split]; ++i) {
+		Cell low, high = old.size;
+		low[old.split] = i;
+		high[old.split] = i + 1;
+		out.push_back({ at + low_of(low, high), now });
+	}
+	return out;
+}
+
 } // namespace
 
 // Parts sorted by kind and place, each place as the way from the one before: that packs well.
@@ -158,17 +251,21 @@ std::vector<std::uint8_t> Build::to_bytes() const {
 		out.cell(at - before);
 		out.number(part->on_joint ? 1 + joints[{ part->joint.x, part->joint.y, part->joint.z }] : 0);
 		write_paint(out, *part, [&](std::uint32_t c) { return colors[c]; });
+		if (part->form().joint != Joint::kNone) {
+			out.number(part->flags);
+		}
 		before = at;
 	}
 	return out.bytes;
 }
 
 bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
-	if (size < 5 || !std::equal(kMagic, kMagic + 4, data) || data[4] != kFormat) {
+	if (size < 5 || !std::equal(kMagic, kMagic + 4, data) || data[4] < 1 || data[4] > kFormat) {
 		return false;
 	}
+	const bool old = data[4] == 1;
 	Reader in{ data, size, 5 };
-	std::vector<int> names;
+	std::vector<Legacy> names;
 	std::vector<std::uint32_t> colors;
 	std::vector<Cell> joints;
 	const std::uint32_t name_count = in.number();
@@ -177,9 +274,10 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 		if (!in.good || length > 64 || in.at + length > in.size) {
 			return false;
 		}
-		names.push_back(find_shape(std::string(reinterpret_cast<const char *>(data + in.at), length)));
+		const std::string name(reinterpret_cast<const char *>(data + in.at), length);
+		names.push_back(old ? legacy(name) : Legacy{ find_shape(name) });
 		in.at += length;
-		if (names.back() < 0) {
+		if (names.back().shape < 0) {
 			return false; // from a newer version
 		}
 	}
@@ -208,20 +306,29 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 		if (!in.good || shape >= names.size() || turn >= std::uint32_t(kTurns) || joint > joints.size()) {
 			return false;
 		}
+		const Legacy &kind = names[shape];
 		Part part;
-		part.shape = std::uint16_t(names[shape]);
+		part.shape = std::uint16_t(kind.shape);
 		part.turn = std::uint8_t(turn);
 		part.on_joint = joint > 0;
 		if (joint > 0) {
 			part.joint = joints[joint - 1];
 		}
 		read_paint(in, part, color);
-		if (!in.good || read.why_not(at, part.shape, part.turn) != Refusal::kNone) {
+		if (!old && part.form().joint != Joint::kNone) {
+			part.flags = std::uint8_t(in.number() & Part::kPrimary);
+		}
+		if (!in.good) {
 			return false;
 		}
-		read.put(at, part);
+		for (const auto &[where, piece] : old ? from_legacy(kind, at, part) : std::vector<std::pair<Cell, Part>>{ { at, part } }) {
+			if (read.why_not(where, piece.shape, piece.turn) != Refusal::kNone) {
+				return false;
+			}
+			read.put(where, piece);
+		}
 	}
-	if (!in.good) {
+	if (!in.good || read.m_parts.size() > kMostParts) {
 		return false;
 	}
 	*this = std::move(read);
@@ -243,6 +350,9 @@ std::vector<std::uint8_t> Build::step_to_bytes(const Step &step) {
 				out.cell(change.after.joint - change.at);
 			}
 			write_paint(out, change.after, [](std::uint32_t c) { return c; });
+			if (change.after.form().joint != Joint::kNone) {
+				out.number(change.after.flags);
+			}
 		}
 	}
 	return out.bytes;
@@ -276,6 +386,9 @@ bool Build::take_step(const std::uint8_t *data, std::size_t size, Step &done) {
 				change.after.joint = at + in.cell();
 			}
 			read_paint(in, change.after, [](std::uint32_t c) { return c & 0xFFFFFF; });
+			if (change.after.form().joint != Joint::kNone) {
+				change.after.flags = std::uint8_t(in.number() & Part::kPrimary);
+			}
 		}
 		if (!in.good) {
 			return false;
@@ -299,8 +412,7 @@ bool Build::take_step(const std::uint8_t *data, std::size_t size, Step &done) {
 			take_away(change.at);
 		}
 		if (change.has) {
-			const Cell size_of = change.after.turned().size;
-			for (const Cell &other : parts_in(change.at, change.at + size_of - Cell{ 1, 1, 1 })) {
+			for (const Cell &other : in_the_way(change.at, change.after.shape, change.after.turn)) {
 				take_away(other);
 			}
 			if (why_not(change.at, change.after.shape, change.after.turn) == Refusal::kNone) {

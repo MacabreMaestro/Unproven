@@ -3,39 +3,48 @@ extends Node3D
 ## One vehicle in the world: its main body, and what moves on it. Made from the parts (bytes of a
 ## UnpBuild) by UnpBakedVehicle, which leaves one mesh and one collision shape for each body:
 ##
-##   main    everything that isn't built on a joint
-##   pivot   built on a pivot: a body of its own on a hinge, opened and closed with "use"
-##   rotor   built on a rotor: only seen, it touches nothing. "Use" at its hub starts and stops it
+##   main    everything that isn't built on a servo or a hinge
+##   servo   built on a servo's head: turned to an angle, or spun
+##   hinge   built on a hinge's top: swung between its limits
+##
+## A servo or hinge goes where its input says (logic, from a knob, a dial or another joint), or else
+## opens and closes with "use". Its settings (speed, strength, free spin) and the knobs' values come
+## with the vehicle and are the same for everyone.
 ##
 ## The physics moves it (UnpPhysicsWorld); this draws it where it is between two steps, like the
 ## character, so that nobody sees the two shake against each other. Vehicles makes and keeps them.
 
-const OPEN_ANGLE := PI * 0.5
-const BLOCKED_AFTER := 1.6       # seconds: a pivot that hasn't come far by then tries the other way
-const ROTOR_SPEED := 22.0        # radians per second
-const HUB := 0.6                 # metres around a rotor's hub where one can use it
+const OPEN_ANGLE := 90.0         # degrees, what "use" opens to
+const BLOCKED_AFTER := 1.6       # seconds: a joint that hasn't come far by then tries the other way
+const MOST_SPEED := 12.0         # radians per second, at speed 100
+const MOST_TORQUE := 3000.0      # N m of a small servo or hinge at strength 100; large ones twice that
 const SEEN_UP_TO := 6000.0       # metres
 const MOST_UNPACKED := 16000000  # bytes
-const COLORS: Array[Color] = [Color(0.36, 0.6, 0.86), Color(0.95, 0.75, 0.25)]   # F3: main, pivots
+const LINK_DEPTH := 16           # links followed from one input, against loops
+const COLORS: Array[Color] = [Color(0.36, 0.6, 0.86), Color(0.95, 0.75, 0.25), Color(0.55, 0.55, 0.58)]   # F3: main, primary, secondary
 
 var id := 0
 var title := ""
 var owner_key := ""                 # Net.own_key() of who made it
 var parts := PackedByteArray()      # pack()
 var place := PackedFloat64Array()   # UnpPhysicsWorld.get_body_place() of the main body, until it is made
-## What is open or turning, for each body: -1, 0 or 1 (the way a pivot is open). Empty: nothing is.
+## What "use" has opened or started, for each body: -1, 0 or 1 (the way it is open). Empty: nothing is.
 var used := PackedInt32Array()
+var settings := {}                  # "x,y,z" of a part -> {setting: value}, as VehicleDesign has them
+var links := {}                     # "x,y,z" of an input -> "x,y,z" of the output it takes
+var knobs := {}                     # "x,y,z" of a knob -> its value now
 var holder := 0                     # the player whose computer says where it is (Vehicles)
-var bodies := PackedInt64Array()    # ids in the physics, -1 for what is only seen; empty until it is made
+var bodies := PackedInt64Array()    # ids in the physics, -1 for one with nothing solid; empty until it is made
 
 var _hinges := PackedInt32Array()
 var _infos: Array[Dictionary] = []
+var _keys: Array[String] = []         # "x,y,z" of the joint of each body ("" for the main one)
+var _controls: Array[Dictionary] = [] # knobs and dials: {key, kind, at, turn, body, node}
 var _nodes: Array[MeshInstance3D] = []
 var _before: Array[Transform3D] = []
 var _now: Array[Transform3D] = []
-var _turned := PackedFloat32Array()   # rotors: how far, and how fast
-var _speeds := PackedFloat32Array()
-var _waits := PackedFloat32Array()    # pivots: seconds since they were told to move, -1: no longer looked at
+var _waits := PackedFloat32Array()    # seconds since "use" moved it, -1: no longer looked at
+var _knob_rest := {}                  # where held knobs are between their steps
 var _baked: UnpBakedVehicle
 var _physics: UnpPhysicsWorld
 
@@ -59,14 +68,37 @@ static func unpack(packed: PackedByteArray) -> PackedByteArray:
 	return packed.slice(4).decompress(size_then, FileAccess.COMPRESSION_ZSTD) if size_then > 0 and size_then <= MOST_UNPACKED else PackedByteArray()
 
 
-## The slow part, on any thread. Null if the parts can't be read.
-static func bake(packed: PackedByteArray) -> UnpBakedVehicle:
+## The slow part, on any thread: {baked, controls}, baked null if the parts can't be read.
+static func bake(packed: PackedByteArray) -> Dictionary:
 	var build := UnpBuild.new()
-	return build.bake(Vehicles.DENSITY) if build.take_bytes(unpack(packed)) else null
+	if not build.take_bytes(unpack(packed)):
+		return {"baked": null, "controls": []}
+	return {"baked": build.bake(Vehicles.DENSITY), "controls": controls_of(build)}
+
+
+## The knobs and dials of a build: [{key, kind, at, turn, joint}], joint "" on the main body.
+static func controls_of(build: UnpBuild) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var knob := PartCatalog.number_of(&"knob")
+	var dial := PartCatalog.number_of(&"dial")
+	if build.get_count() == 0:
+		return out
+	var low := build.get_low()
+	var high := build.get_high()
+	for at: Vector3i in build.get_parts_in(low, high):
+		var part := build.get_part(at)
+		if part.shape == knob or part.shape == dial:
+			out.append({"key": key_of(at), "kind": &"knob" if part.shape == knob else &"dial", "at": at, "turn": int(part.turn),
+				"joint": key_of(part.joint) if part.on_joint else ""})
+	return out
+
+
+static func key_of(cell: Vector3i) -> String:
+	return "%d,%d,%d" % [cell.x, cell.y, cell.z]
 
 
 ## Puts it into the world, cell 0 of the build at `frame` in the scene.
-func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D) -> bool:
+func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, controls: Array = []) -> bool:
 	_physics = physics
 	_baked = baked
 	if int(baked.get_body(0).solids) == 0:
@@ -76,6 +108,7 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D) 
 	_hinges = made.hinges
 	for i in bodies.size():
 		_infos.append(baked.get_body(i))
+		_keys.append("" if i == 0 else key_of(_infos[i].joint))
 		var node := MeshInstance3D.new()
 		node.mesh = _mesh(baked.get_mesh(i))
 		node.material_override = MaterialLibrary.get_material(&"vehicle")
@@ -86,16 +119,15 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D) 
 		_nodes.append(node)
 		_before.append(frame)
 		_now.append(frame)
-	_turned.resize(bodies.size())
-	_speeds.resize(bodies.size())
 	_waits.resize(bodies.size())
 	_waits.fill(-1.0)
 	var wanted := used
 	used = PackedInt32Array()
 	used.resize(bodies.size())
 	for i in mini(wanted.size(), used.size()):
-		if wanted[i] != 0:
-			use(i, wanted[i])
+		used[i] = clampi(wanted[i], -1, 1)
+	_make_controls(controls)
+	_drive(true)
 	_draw_at(1.0)
 	return true
 
@@ -134,20 +166,18 @@ func bounds() -> AABB:
 
 # ------------------------------------------------------------------ what moves on it
 
-func is_pivot(body: int) -> bool:
-	return _hinges[body] >= 0
+## A body on a servo or hinge whose input isn't linked: "use" opens and closes it.
+func is_usable(body: int) -> bool:
+	return body > 0 and body < _hinges.size() and _hinges[body] >= 0 and not links.has(_keys[body])
 
 
-## The rotor one can use at a point of the scene on a body of it, or -1.
-func rotor_at(body: int, at: Vector3) -> int:
-	var here := _now[body].affine_inverse() * at
-	var best := -1
-	var nearest := HUB
-	for i in _infos.size():
-		if _infos[i].kind == &"rotor" and _infos[i].parent == body and here.distance_to(_infos[i].hinge) < nearest:
-			nearest = here.distance_to(_infos[i].hinge)
-			best = i
-	return best
+## "Open", "Start" and so on: what "use" does to it now.
+func use_text(body: int) -> String:
+	if not is_usable(body):
+		return ""
+	if _setting(_keys[body], &"spin", false):
+		return "Start" if used[body] == 0 else "Stop"
+	return "Open" if used[body] == 0 else "Close"
 
 
 ## `state`: 0 = closed or standing still, 1 or -1 = open (that way) or turning.
@@ -155,16 +185,16 @@ func use(body: int, state: int) -> void:
 	if body <= 0 or body >= used.size():
 		return
 	used[body] = clampi(state, -1, 1)
-	if is_pivot(body):
-		_waits[body] = 0.0
-		_physics.set_hinge(_hinges[body], used[body] * OPEN_ANGLE)
+	_waits[body] = 0.0 if state != 0 else -1.0
+	_drive(true)
 
 
+## Degrees from how it was built (servos: as far round as it went).
 func angle_of(body: int) -> float:
-	return _physics.get_hinge_angle(_hinges[body])
+	return -rad_to_deg(_physics.get_hinge_angle(_hinges[body])) if body > 0 and body < _hinges.size() and _hinges[body] >= 0 else 0.0
 
 
-## Pivots that were to open and can't, each once.
+## Joints that "use" opened and can't move, each once.
 func take_blocked(delta: float) -> PackedInt32Array:
 	var out := PackedInt32Array()
 	for i in _waits.size():
@@ -173,9 +203,142 @@ func take_blocked(delta: float) -> PackedInt32Array:
 		_waits[i] += delta
 		if _waits[i] > BLOCKED_AFTER:
 			_waits[i] = -1.0
-			if used[i] != 0 and absf(angle_of(i)) < OPEN_ANGLE * 0.4:
+			if used[i] != 0 and not _setting(_keys[i], &"spin", false) and absf(angle_of(i)) < OPEN_ANGLE * 0.4:
 				out.append(i)
 	return out
+
+
+## Whether "use" may open it the other way (a hinge only where its limits allow).
+func opens_both_ways(body: int) -> bool:
+	return _infos[body].kind == &"servo" or (float(_infos[body].low) < -0.1 and float(_infos[body].high) > 0.1)
+
+
+func _setting(key: String, name: StringName, otherwise: Variant) -> Variant:
+	var of: Variant = settings.get(key)
+	return of.get(name, otherwise) if of is Dictionary else otherwise
+
+
+## What an output gives: a knob its value, a dial what goes into it, a servo or hinge its angle.
+func value_of(key: String, depth := 0) -> float:
+	if knobs.has(key):
+		return float(knobs[key])
+	var body := _keys.find(key)
+	if body > 0:
+		return angle_of(body)
+	if depth < LINK_DEPTH and links.has(key):
+		return value_of(links[key], depth + 1)
+	return 0.0
+
+
+## Sets each servo and hinge going where it should. Only what changed goes to the physics.
+func _drive(_all_of_them := false) -> void:
+	for i in range(1, bodies.size()):
+		if _hinges[i] < 0:
+			continue
+		var key := _keys[i]
+		var spin: bool = _setting(key, &"spin", false)
+		var speed := clampf(float(_setting(key, &"speed", 30.0)), 0.0, 100.0) * 0.01 * MOST_SPEED
+		var torque := clampf(float(_setting(key, &"strength", 50.0)), 0.0, 100.0) * 0.01 * MOST_TORQUE * (2.0 if _infos[i].large else 1.0)
+		var value := 0.0
+		if links.has(key):
+			value = value_of(links[key])
+		elif spin:
+			value = used[i] * 50.0
+		else:
+			value = used[i] * OPEN_ANGLE
+		if spin:   # 0..100 of its speed, the other way below 0
+			_physics.set_hinge_drive(_hinges[i], true, -clampf(value, -100.0, 100.0) * 0.01 * MOST_SPEED, MOST_SPEED, torque)
+		else:      # degrees; clockwise looking at its head
+			var low := rad_to_deg(float(_infos[i].low))
+			var high := rad_to_deg(float(_infos[i].high))
+			var wanted := -value
+			if high > low:
+				wanted = clampf(wanted, low, high)
+			_physics.set_hinge_drive(_hinges[i], false, deg_to_rad(wanted), speed, torque)
+
+
+# ------------------------------------------------------------------ knobs and dials
+
+func _make_controls(controls: Array) -> void:
+	for control: Dictionary in controls:
+		var body := maxi(_keys.find(control.joint), 0) if not String(control.joint).is_empty() else 0
+		var one := control.duplicate()
+		one.body = body
+		if control.kind == &"knob" and not knobs.has(control.key):
+			knobs[control.key] = clampf(float(_setting(control.key, &"start", 0.0)), knob_range(control.key).x, knob_range(control.key).y)
+		var node := MeshInstance3D.new()
+		node.mesh = PartVisuals.moving_mesh(control.kind)
+		node.material_override = MaterialLibrary.get_material(&"vehicle")
+		node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		node.visibility_range_end = 400.0
+		_nodes[body].add_child(node)
+		var still := MeshInstance3D.new()
+		still.mesh = PartVisuals.still_mesh(control.kind)
+		still.material_override = node.material_override
+		still.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		still.visibility_range_end = 400.0
+		still.transform = PartVisuals.frame_of(control.at, control.turn)
+		_nodes[body].add_child(still)
+		one.node = node
+		_controls.append(one)
+	_turn_controls()
+
+
+## [lowest, highest] of a knob's or dial's value.
+func knob_range(key: String) -> Vector2:
+	var low := float(_setting(key, &"min", 0.0))
+	var high := float(_setting(key, &"max", 100.0))
+	return Vector2(minf(low, high), maxf(low, high))
+
+
+## The knob at a point of the scene on one of its bodies, "" if none is there.
+func knob_at(body: int, at: Vector3) -> String:
+	var here := _now[body].affine_inverse() * at
+	var best := ""
+	var nearest := UnpBuild.get_grid() * 0.9
+	for control: Dictionary in _controls:
+		if control.kind == &"knob" and control.body == body:
+			var middle := (Vector3(control.at) + Vector3(0.5, 0.5, 0.5)) * UnpBuild.get_grid()
+			if here.distance_to(middle) < nearest:
+				nearest = here.distance_to(middle)
+				best = control.key
+	return best
+
+
+## Turns a knob `way` (1 up, -1 down): held, by its sensitivity per second for `delta`; pressed
+## (delta 0), by one step. Its new value.
+func turn_knob(key: String, way: float, delta: float) -> float:
+	var step := maxf(absf(float(_setting(key, &"step", 1.0))), 0.0001)
+	var span := knob_range(key)
+	var now := float(knobs.get(key, 0.0))
+	var by := signf(way) * step if delta <= 0.0 else way * float(_setting(key, &"sensitivity", 50.0)) * delta
+	var next := clampf(now + by, span.x, span.y)
+	if delta > 0.0:
+		_knob_rest[key] = float(_knob_rest.get(key, now)) + by
+		next = clampf(snappedf(_knob_rest[key], step), span.x, span.y)
+	set_knob(key, next)
+	return next
+
+
+func set_knob(key: String, value: float) -> void:
+	if not is_finite(value) or float(knobs.get(key, NAN)) == value:
+		return
+	knobs[key] = value
+	_drive()
+	_turn_controls()
+
+
+func let_go_of_knob(key: String) -> void:
+	_knob_rest.erase(key)
+
+
+func _turn_controls() -> void:
+	for control: Dictionary in _controls:
+		var key: String = control.key
+		var value := float(knobs.get(key, 0.0)) if control.kind == &"knob" else (value_of(links[key]) if links.has(key) else 0.0)
+		var span := knob_range(key)
+		var share := 0.5 if span.y <= span.x else (value - span.x) / (span.y - span.x)
+		(control.node as MeshInstance3D).transform = PartVisuals.frame_of(control.at, control.turn) * PartVisuals.turned_by(control.kind, share)
 
 
 # ------------------------------------------------------------------ drawing
@@ -196,13 +359,12 @@ func shift(move: Transform3D) -> void:
 	_draw_at(Engine.get_physics_interpolation_fraction())
 
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	if not is_made():
 		return
-	for i in bodies.size():
-		if _infos[i].kind == &"rotor":
-			_speeds[i] = move_toward(_speeds[i], used[i] * ROTOR_SPEED, delta * ROTOR_SPEED * 0.4)
-			_turned[i] = fposmod(_turned[i] + _speeds[i] * delta, TAU)
+	if not links.is_empty():   # what follows other joints, and dials, as those move
+		_drive()
+		_turn_controls()
 	_draw_at(Engine.get_physics_interpolation_fraction())
 
 
@@ -211,23 +373,24 @@ func _draw_at(share: float) -> void:
 		var at: Transform3D
 		if bodies[i] >= 0:
 			at = _now[i] if _before[i] == _now[i] else _before[i].interpolate_with(_now[i], share)
-		else:   # on what carries it, which comes before it
-			var hinge: Vector3 = _infos[i].hinge
-			at = _nodes[_infos[i].parent].global_transform * Transform3D(Basis((_infos[i].axis as Vector3).normalized(), _turned[i]), hinge) \
-				* Transform3D(Basis(), -hinge)
+		else:   # nothing solid: it goes with what carries it, which comes before it
+			at = _nodes[_infos[i].parent].global_transform
 		if _nodes[i].global_transform != at:
 			_nodes[i].global_transform = at
 
 
-## F3: the shapes the physics has, without what is only seen.
+## F3: the shapes the physics has. Primary bodies, which touch everything, are shown; secondary
+## ones touch only the ground and are grey.
 func set_collider_view(on: bool) -> void:
 	for i in _nodes.size():
 		_nodes[i].visible = not on or bodies[i] >= 0
 		_nodes[i].mesh = _mesh(_baked.get_collider_mesh(i) if on else _baked.get_mesh(i))
+		for child in _nodes[i].get_children():
+			(child as Node3D).visible = not on
 		if on:
 			var flat := ShaderMaterial.new()
 			flat.shader = preload("res://assets/shaders/collider.gdshader")
-			flat.set_shader_parameter(&"color", COLORS[mini(i, 1)])
+			flat.set_shader_parameter(&"color", COLORS[0 if i == 0 else (1 if _infos[i].primary else 2)])
 			_nodes[i].material_override = flat
 		else:
 			_nodes[i].material_override = MaterialLibrary.get_material(&"vehicle")

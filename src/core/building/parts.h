@@ -63,7 +63,7 @@ struct Face {
 	int paint = 0;               // which of the part's colours it has
 	int side = -1;               // the side of the part's box it lies on, or -1
 	bool whole = false;          // a rectangle of whole cells on that side
-	bool moving = false;         // of a pivot: the half that turns
+	bool moving = false;         // of a servo or hinge: the half that turns
 };
 
 // A convex piece of a part, for collisions.
@@ -79,7 +79,16 @@ struct Piece {
 	bool moving = false;
 };
 
-enum class Joint { kNone, kPivot, kRotor };
+// A convex piece as far as what else may go there is concerned: its corners, the ways its faces
+// look and its edges run.
+struct Hull {
+	std::vector<Point> points, normals, edges;
+};
+// Whether two such have something in common, more than touching. Places in cells.
+bool overlap(const Hull &a, const Point &at_a, const Hull &b, const Point &at_b);
+
+// What turns on a servo (around an axis through its head, without end) or a hinge (between limits).
+enum class Joint { kNone, kServo, kHinge };
 
 // A part turned one of the 24 ways, with the low corner of its box at 0.
 struct Turned {
@@ -88,18 +97,26 @@ struct Turned {
 	std::vector<Piece> pieces;
 	std::array<std::vector<bool>, kSides> covers; // per side and cell on it: hides what is behind
 	int run_axis = -1;                            // parts in a row along it can be one piece
+	Point joint_point, joint_axis;                // of a servo or hinge: what its moving half turns around
+	std::vector<Hull> hulls;                      // where nothing else may be
 	bool covers_at(int side, const Cell &cell) const;
 };
 
 struct Shape {
 	std::string name;
 	bool solid = false;  // fills its box
-	Joint joint = Joint::kNone; // its +y half is the root of a body of its own, turning around y
+	// Takes up its whole box for what else may go there, however it looks (thin pipes, servos).
+	bool boxed = false;
+	// To the physics a box, whatever it looks like (servos, hinges, controls).
+	bool box_collision = false;
+	Joint joint = Joint::kNone; // its moving half is the root of a body of its own
+	float low = 0, high = 0;    // radians a hinge turns from how it is built; a servo has no end
 	float volume = 0;    // cells
 	int paints = 1;
 	std::array<Turned, kTurns> turned;
 	// The turn that is this part's mirror image across an axis, and which paint becomes which.
 	struct Mirror {
+		int shape = -1; // the part it becomes (most are their own mirror image)
 		int turn = -1;
 		std::array<int, kPaints> paint{};
 	};

@@ -40,7 +40,7 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("spawn_block", "position", "half_extents", "rotation", "density", "friction", "restitution"),
 			&UnpPhysicsWorld::spawn_block);
 	ClassDB::bind_method(D_METHOD("spawn_vehicle", "vehicle", "frame"), &UnpPhysicsWorld::spawn_vehicle);
-	ClassDB::bind_method(D_METHOD("set_hinge", "hinge", "angle"), &UnpPhysicsWorld::set_hinge);
+	ClassDB::bind_method(D_METHOD("set_hinge_drive", "hinge", "spin", "value", "speed", "torque"), &UnpPhysicsWorld::set_hinge_drive);
 	ClassDB::bind_method(D_METHOD("get_hinge_angle", "hinge"), &UnpPhysicsWorld::get_hinge_angle);
 	ClassDB::bind_method(D_METHOD("is_box_free", "frame", "half_extents"), &UnpPhysicsWorld::is_box_free);
 	ClassDB::bind_method(D_METHOD("set_vehicle_place", "bodies", "place", "velocity", "angular_velocity", "awake", "share"), &UnpPhysicsWorld::set_vehicle_place, DEFVAL(1.0));
@@ -270,11 +270,12 @@ Dictionary UnpPhysicsWorld::spawn_vehicle(const Ref<UnpBakedVehicle> &vehicle, c
 	PackedInt64Array bodies;
 	PackedInt32Array hinges;
 	for (const UnpBakedVehicle::Body &part : vehicle->bodies()) {
-		const JPH::BodyID id = m_world->create_hull(part.shape, in.position, turn, part.mass, 0.6f);
+		const JPH::BodyID id = m_world->create_hull(part.shape, in.position, turn, part.mass, 0.6f, !part.plan.main && !part.plan.primary);
 		int hinge = -1;
 		if (!part.plan.main && !id.IsInvalid()) {
 			const unp::building::Point &at = part.plan.hinge, &axis = part.plan.axis;
-			hinge = m_world->create_hinge(to_body_id(bodies[part.plan.parent]), id, in.position + turn * JPH::Vec3(at.x, at.y, at.z), turn * JPH::Vec3(axis.x, axis.y, axis.z));
+			hinge = m_world->create_hinge(to_body_id(bodies[part.plan.parent]), id, in.position + turn * JPH::Vec3(at.x, at.y, at.z), turn * JPH::Vec3(axis.x, axis.y, axis.z),
+					part.plan.low, part.plan.high);
 		}
 		bodies.push_back(from_body_id(id));
 		hinges.push_back(hinge);
@@ -284,9 +285,9 @@ Dictionary UnpPhysicsWorld::spawn_vehicle(const Ref<UnpBakedVehicle> &vehicle, c
 	return out;
 }
 
-void UnpPhysicsWorld::set_hinge(int hinge, double angle) {
+void UnpPhysicsWorld::set_hinge_drive(int hinge, bool spin, double value, double speed, double torque) {
 	if (m_world) {
-		m_world->set_hinge(hinge, float(angle));
+		m_world->set_hinge_drive(hinge, spin, float(value), float(speed), float(torque));
 	}
 }
 

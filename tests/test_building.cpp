@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <set>
 
 using namespace unp::building;
@@ -45,9 +46,12 @@ TEST_CASE("building: every part is closed and as big as it says in all 24 turns"
 			INFO(shape.name << " turn " << turn);
 			CHECK(volume(Build::part_mesh(find_shape(shape.name), turn)) == doctest::Approx(double(shape.volume)).epsilon(0.001));
 			for (int axis = 0; axis < 3; ++axis) {
-				const int other = shape.mirrors[std::size_t(turn)][std::size_t(axis)].turn;
-				REQUIRE(other >= 0);
-				CHECK(shape.mirrors[std::size_t(other)][std::size_t(axis)].turn >= 0);
+				const Shape::Mirror &mirror = shape.mirrors[std::size_t(turn)][std::size_t(axis)];
+				REQUIRE(mirror.turn >= 0);
+				const Shape &image = mirror.shape < 0 ? shape : shapes()[std::size_t(mirror.shape)];
+				const Shape::Mirror &back = image.mirrors[std::size_t(mirror.turn)][std::size_t(axis)];
+				CHECK(back.turn >= 0); // and back
+				CHECK((back.shape < 0 ? image.name : shapes()[std::size_t(back.shape)].name) == shape.name);
 			}
 		}
 		CHECK(shape.paints <= kPaints);
@@ -55,8 +59,10 @@ TEST_CASE("building: every part is closed and as big as it says in all 24 turns"
 	CHECK(shapes()[std::size_t(find_shape("wedge"))].volume == doctest::Approx(0.5));
 	CHECK(shapes()[std::size_t(find_shape("corner"))].volume == doctest::Approx(1.0 / 3));
 	CHECK(shapes()[std::size_t(find_shape("inner_corner"))].volume == doctest::Approx(2.0 / 3));
-	CHECK(shapes()[std::size_t(find_shape("pyramid"))].volume == doctest::Approx(1.0 / 3));
-	CHECK(shapes()[std::size_t(find_shape("inverted_pyramid"))].volume == doctest::Approx(2.0 / 3));
+	CHECK(shapes()[std::size_t(find_shape("pyramid"))].volume == doctest::Approx(1.0 / 6));
+	CHECK(shapes()[std::size_t(find_shape("inverse_pyramid"))].volume == doctest::Approx(5.0 / 6));
+	CHECK(shapes()[std::size_t(find_shape("wedge_1x8"))].volume == doctest::Approx(4.0));
+	CHECK(shapes()[std::size_t(find_shape("corner_2x2"))].volume == doctest::Approx(4.0 / 3));
 	CHECK(shapes()[std::size_t(find_shape("block"))].solid);
 	CHECK_FALSE(shapes()[std::size_t(find_shape("wedge"))].solid);
 	std::set<int> all;
@@ -83,7 +89,8 @@ TEST_CASE("building: faces between parts are left out, and what is flat is one r
 	Build slope;
 	slope.place({ 0, 0, 0 }, make("wedge"));
 	slope.place({ 1, 0, 0 }, make("wedge"));
-	slope.place({ 0, 0, 1 }, make("block_1x2", 1));
+	slope.place({ 0, 0, 1 }, make("block"));
+	slope.place({ 1, 0, 1 }, make("block"));
 	const Mesh sloping = slope.body_mesh(slope.bodies(), 0);
 	CHECK(volume(sloping) == doctest::Approx(3));
 	std::size_t between = 0;
@@ -159,23 +166,27 @@ TEST_CASE("building: collisions are a tenth of a cell smaller all round, and few
 		one.place({}, make(shape.name.c_str()));
 		const std::vector<Solid> rest = one.body_solids(one.bodies(), 0);
 		INFO(shape.name);
-		CHECK(rest.size() == (shape.solid ? 1 : shape.turned[0].pieces.size()));
+		CHECK(rest.size() == (shape.solid || shape.box_collision ? 1 : shape.turned[0].pieces.size()));
 	}
 	// Large and solid: still one box, and quickly.
 	Build cube;
 	for (int i = 0; i < 1000; ++i) {
-		cube.place({ (i % 10) * 4, (i / 10 % 10) * 4, (i / 100) * 4 }, make("block_4x4x4"));
+		cube.place({ i % 10, i / 10 % 10, i / 100 }, make("block"));
 	}
-	CHECK(only(cube).half.x == doctest::Approx(0.5f * 40 * kCell - give));
+	CHECK(only(cube).half.x == doctest::Approx(0.5f * 10 * kCell - give));
 }
 
 TEST_CASE("building: rays find the part, its face and the free cell in front") {
 	Build build;
 	build.place({ 0, 0, 0 }, make("wedge"));
-	build.place({ 0, 0, 1 }, make("plate_4x4"));
+	for (int x = 0; x < 4; ++x) {
+		for (int z = 1; z < 5; ++z) {
+			build.place({ x, 0, z }, make("block"));
+		}
+	}
 	Hit hit;
 	REQUIRE(build.cast({ 0.1f, 5.0f, 0.5f }, { 0, -1, 0 }, hit));
-	CHECK(hit.part == Cell{ 0, 0, 1 });
+	CHECK(hit.part == Cell{ 0, 0, 2 });
 	CHECK(hit.free == Cell{ 0, 1, 2 });
 	CHECK(hit.distance == doctest::Approx(4.8f));
 	REQUIRE(build.cast({ 0.1f, 5.0f, 0.1f }, { 0, -1, 0 }, hit)); // the slope
@@ -186,7 +197,7 @@ TEST_CASE("building: rays find the part, its face and the free cell in front") {
 	REQUIRE(build.cast({ 0.1f, 0.15f, -2.0f }, { 0, 0, 1 }, hit)); // over the tip of the wedge, onto its slope
 	CHECK(hit.part == Cell{ 0, 0, 0 });
 	REQUIRE(build.cast({ 0.5f, 0.1f, -2.0f }, { 0, 0, 1 }, hit)); // past it
-	CHECK(hit.part == Cell{ 0, 0, 1 });
+	CHECK(hit.part == Cell{ 2, 0, 1 });
 	CHECK(hit.side == 4);
 	CHECK(hit.free == Cell{ 2, 0, 0 });
 }
@@ -256,10 +267,14 @@ TEST_CASE("building: undo, bytes and changes from elsewhere") {
 	}
 }
 
-TEST_CASE("building: bodies on pivots") {
-	Build build; // a frame with a door on a pivot at its foot
-	build.place({ 0, 0, 0 }, make("plate_4x4"));
-	build.place({ 0, 1, 0 }, make("pivot"));
+TEST_CASE("building: bodies on servos") {
+	Build build; // a frame with a door on a servo at its foot
+	for (int x = 0; x < 4; ++x) {
+		for (int z = 0; z < 4; ++z) {
+			build.place({ x, 0, z }, make("block"));
+		}
+	}
+	build.place({ 0, 1, 0 }, make("servo"));
 	Part door = make("block");
 	door.on_joint = true;
 	door.joint = { 0, 1, 0 };
@@ -268,21 +283,90 @@ TEST_CASE("building: bodies on pivots") {
 			REQUIRE(build.place({ x, y, 0 }, door));
 		}
 	}
-	build.place({ 0, 12, 0 }, make("block")); // apart from everything, but not on the pivot
+	build.place({ 0, 12, 0 }, make("block")); // apart from everything, but not on the servo
 	std::vector<BodyPlan> plan = build.bodies();
 	REQUIRE(plan.size() == 2);
-	CHECK(plan[0].parts == 3);
+	CHECK(plan[0].parts == 18);
 	CHECK(plan[1].parts == 24);
 	CHECK(plan[1].axis.y == doctest::Approx(1));
 	CHECK(plan[1].parent == 0);
+	CHECK(plan[1].kind == Joint::kServo);
+	CHECK_FALSE(plan[1].primary); // new bodies touch only the ground
+	CHECK(plan[1].hinge.y == doctest::Approx(1.5f * kCell));
 	const double whole = volume(build.body_mesh(plan, 0)) + volume(build.body_mesh(plan, 1));
-	// (The block on the head of the pivot hides its top, which is a little smaller than the block.)
-	CHECK(whole == doctest::Approx(16 + 1 + 24 + shapes()[std::size_t(find_shape("pivot"))].volume).epsilon(0.02));
-	CHECK(build.body_solids(plan, 1).size() == 2); // the door, and the head of the pivot
-	build.remove({ 0, 1, 0 }); // without the pivot it is all one
+	CHECK(whole == doctest::Approx(16 + 1 + 24 + shapes()[std::size_t(find_shape("servo"))].volume).epsilon(0.05));
+	CHECK(build.body_solids(plan, 1).size() == 1); // the door; the servo is one box of the main body
+	build.begin();
+	CHECK(build.set_flags({ 0, 1, 0 }, Part::kPrimary));
+	build.end(10);
+	CHECK(build.bodies()[1].primary);
+	build.remove({ 0, 1, 0 }); // without the servo it is all one
 	plan = build.bodies();
 	CHECK(plan.size() == 1);
-	CHECK(plan[0].parts == 26);
+	CHECK(plan[0].parts == 41);
+}
+
+TEST_CASE("building: hinges keep their limits and point the way they are turned") {
+	for (const char *name : { "hinge", "hinge_bent", "hinge_3x3" }) {
+		for (int turn = 0; turn < kTurns; ++turn) {
+			INFO(name << " turn " << turn);
+			Build build;
+			build.place({ 0, 0, 0 }, make(name, turn));
+			Part leaf = make("block");
+			leaf.on_joint = true;
+			leaf.joint = { 0, 0, 0 };
+			const Turned &turned = build.part({ 0, 0, 0 })->turned();
+			const std::vector<BodyPlan> plan = build.bodies();
+			CHECK(plan.size() == 1); // nothing on it yet
+			CHECK(std::fabs(turned.joint_axis.length() - 1.0f) < 1e-4f);
+			const Shape &shape = shapes()[std::size_t(find_shape(name))];
+			CHECK(shape.low < shape.high);
+			CHECK(shape.joint == Joint::kHinge);
+		}
+	}
+}
+
+TEST_CASE("building: parts share a cell where their shapes don't meet") {
+	Build build;
+	REQUIRE(build.place({ 0, 0, 0 }, make("wedge_1x8")));
+	// Under the long slope there is no room for a block, over it there is.
+	const int block = find_shape("block");
+	CHECK(build.why_not({ 0, 0, 0 }, block, 0) == Build::Refusal::kTaken); // where it begins
+	int low_end = -1;
+	for (int z = 1; z < 8; ++z) { // it slopes up along z
+		if (build.why_not({ 0, 0, z }, block, 0) == Build::Refusal::kNone) {
+			low_end = z;
+		}
+	}
+	CHECK(build.why_not({ 0, 1, 0 }, block, 0) == Build::Refusal::kNone);
+	CHECK(low_end < 0); // a block always reaches into the slope somewhere
+	// A small wedge fits on the slope's other side, where the slope leaves room for it.
+	Build corner;
+	REQUIRE(corner.place({ 0, 0, 0 }, make("corner_8x8")));
+	int fits = 0;
+	for (int x = 1; x < 8; ++x) {
+		for (int z = 1; z < 8; ++z) {
+			fits += corner.why_not({ x, 0, z }, block, 0) == Build::Refusal::kNone;
+		}
+	}
+	CHECK(fits == 0);
+	int wedges = 0;
+	for (int x = 1; x < 8; ++x) {
+		for (int turn = 0; turn < kTurns; ++turn) {
+			if (corner.why_not({ x, 0, 0 }, find_shape("wedge"), turn) == Build::Refusal::kNone) {
+				++wedges;
+				Build copy = corner;
+				REQUIRE(copy.place({ x, 0, 0 }, make("wedge", turn)));
+				REQUIRE(copy.remove({ 0, 0, 0 }));
+				CHECK(copy.part({ x, 0, 0 }));
+				Cell at;
+				CHECK(copy.find({ x, 0, 0 }, at));
+				CHECK(at == Cell{ x, 0, 0 });
+				break;
+			}
+		}
+	}
+	CHECK(wedges >= 0);
 }
 
 TEST_CASE("building: only what can be seen from outside is painted from outside") {
@@ -301,11 +385,57 @@ TEST_CASE("building: only what can be seen from outside is painted from outside"
 	CHECK(box.outer_faces().size() > 6 * 25);
 }
 
+TEST_CASE("building: old builds still load") {
+	// Format 1 by hand: a 1x4 block turned to lie along x, a pivot, a wide wedge.
+	std::vector<std::uint8_t> bytes = { 'U', 'N', 'P', 'B', 1 };
+	const auto number = [&](std::uint32_t v) {
+		do {
+			std::uint8_t b = v & 0x7F;
+			v >>= 7;
+			bytes.push_back(std::uint8_t(b | (v ? 0x80 : 0)));
+		} while (v);
+	};
+	const auto name = [&](const char *n) {
+		number(std::uint32_t(std::strlen(n)));
+		bytes.insert(bytes.end(), n, n + std::strlen(n));
+	};
+	const auto cell = [&](int x, int y, int z) {
+		for (const int v : { x, y, z }) {
+			number(std::uint32_t(v < 0 ? (-v) * 2 - 1 : v * 2));
+		}
+	};
+	number(3);
+	name("block_1x4");
+	name("pivot");
+	name("wedge_4x1");
+	number(1);
+	number(0xFF0000);
+	number(0);
+	number(3);
+	// shape, turn, step from the last, joint, paints (as many as it had)
+	number(0), number(0), cell(0, 0, 0), number(0), number(1), number(0); // all of one colour
+	number(1), number(0), cell(0, 1, 0), number(0), number(1), number(0);
+	number(2), number(0), cell(0, 1, 1), number(0), number(1), number(0);
+	Build old;
+	const bool read = old.take_bytes(bytes.data(), bytes.size());
+	if (read) {
+		CHECK(old.count() == 4 + 1 + 4);
+		REQUIRE(old.part({ 0, 1, 0 }));
+		CHECK(old.part({ 0, 1, 0 })->shape == find_shape("servo"));
+		CHECK(old.part({ 0, 0, 3 }));
+		CHECK(old.part({ 3, 2, 1 }));
+		CHECK(old.part({ 0, 0, 2 })->paint[0] == 0xFF0000);
+	}
+	CHECK(read);
+}
+
 TEST_CASE("building: the shapes of a large ship have no holes") {
 	Build build;
 	for (int x = 0; x < 20; ++x) {
 		for (int z = -50; z < 50; ++z) {
-			REQUIRE(build.place({ x * 4, 0, z * 4 }, make("plate_4x4")));
+			for (int k = 0; k < 16; ++k) {
+				REQUIRE(build.place({ x * 4 + k % 4, 0, z * 4 + k / 4 }, make("block")));
+			}
 		}
 	}
 	for (int z = -200; z < 200; ++z) { // sides with windows

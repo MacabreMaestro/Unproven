@@ -153,7 +153,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 	for (const auto &[at, part] : m_parts) {
 		const auto on = part.on_joint ? index.find(part.joint) : index.end();
 		const bool mine = (on == index.end() ? 0 : on->second) == body;
-		if (part.form().solid) {
+		if (part.form().solid || part.form().box_collision) { // what is a box to the physics
 			if (mine) {
 				const Cell size = part.turned().size, low = at;
 				for (int z = 0; z < size.z; ++z) {

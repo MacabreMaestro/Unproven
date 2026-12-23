@@ -326,6 +326,9 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 		Kind.VEHICLE_USED:
 			if data.size() == 7:
 				return vehicles.take_used(data.decode_s32(0), data.decode_u16(4), data.decode_s8(6))
+			if data.size() == 14:   # a knob
+				var key := "%d,%d,%d" % [data.decode_s16(4), data.decode_s16(6), data.decode_s16(8)]
+				return vehicles.take_knob(data.decode_s32(0), key, data.decode_float(10))
 		Kind.VEHICLE_MOVES: return vehicles.take_moves(from, data)
 		Kind.VEHICLE_HOLDERS:
 			if from == Net.host_member and Net.role == Net.Role.GUEST and data.size() % 8 == 0:
@@ -467,6 +470,17 @@ func tell_vehicle_used(id: int, body: int, state: int) -> void:
 	data.encode_s32(0, id)
 	data.encode_u16(4, body)
 	data.encode_s8(6, state)
+	_tell(Kind.VEHICLE_USED, data)
+
+
+func tell_vehicle_knob(id: int, key: String, value: float) -> void:
+	var cell := key.split(",")
+	var data := PackedByteArray()
+	data.resize(14)
+	data.encode_s32(0, id)
+	for i in 3:
+		data.encode_s16(4 + i * 2, int(cell[i]))
+	data.encode_float(10, value)
 	_tell(Kind.VEHICLE_USED, data)
 
 

@@ -34,9 +34,8 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, double density) {
 		body.mesh = build.body_mesh(plan, int(i));
 		// Parents come first (Build::bodies()).
 		const int parent = plan[i].parent;
-		const bool solid = plan[i].main || (plan[i].kind == unp::building::Joint::kPivot && carrier[std::size_t(parent)] == parent);
-		carrier[i] = solid ? int(i) : carrier[std::size_t(parent)];
-		if (solid) {
+		carrier[i] = int(i);
+		{
 			std::vector<unp::physics::HullPart> parts;
 			for (const unp::building::Solid &from : build.body_solids(plan, int(i))) {
 				unp::physics::HullPart part;
@@ -67,10 +66,16 @@ Dictionary UnpBakedVehicle::get_body(int index) const {
 	Dictionary out;
 	ERR_FAIL_INDEX_V(index, int(m_bodies.size()), out);
 	const Body &body = m_bodies[std::size_t(index)];
-	out["kind"] = body.plan.main ? StringName("main") : body.plan.kind == unp::building::Joint::kPivot ? StringName("pivot") : StringName("rotor");
+	out["kind"] = body.plan.main ? StringName("main") : body.plan.kind == unp::building::Joint::kServo ? StringName("servo") : StringName("hinge");
 	out["parent"] = body.plan.parent;
 	out["hinge"] = from_point(body.plan.hinge);
 	out["axis"] = from_point(body.plan.axis);
+	out["low"] = body.plan.low;
+	out["high"] = body.plan.high;
+	out["large"] = body.plan.large;
+	out["primary"] = body.plan.main || body.plan.primary;
+	out["joint"] = Vector3i(body.plan.joint.x, body.plan.joint.y, body.plan.joint.z);
+	out["key"] = unp::building::body_key(!body.plan.main, body.plan.joint);
 	out["mass"] = body.mass;
 	out["solids"] = body.shape != nullptr ? body.solids : 0;
 	out["parts"] = body.plan.parts;

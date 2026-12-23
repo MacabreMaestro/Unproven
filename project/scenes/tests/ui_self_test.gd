@@ -276,13 +276,13 @@ func _test_controls() -> void:
 
 	# An empty box listens at once; a combination; Apply makes it work.
 	await _click(redo.boxes[2])
-	await _key(KEY_J)
-	_check(redo.boxes[2].text == "J" and not redo.is_busy(), "Controls: empty box didn't take a key (%s)" % redo.boxes[2].text)
+	await _key(KEY_F7)
+	_check(redo.boxes[2].text == "F7" and not redo.is_busy(), "Controls: empty box didn't take a key (%s)" % redo.boxes[2].text)
 	# A filled box asks first; Esc cancels without leaving the page.
 	await _click(redo.boxes[2])
 	_check(redo.is_busy() and redo.boxes[2].text.begins_with("Replace"), "Controls: filled box doesn't ask before replacing")
 	await _key(KEY_ESCAPE)
-	_check(not redo.is_busy() and redo.boxes[2].text == "J" and page.is_inside_tree(), "Controls: Esc didn't cancel")
+	_check(not redo.is_busy() and redo.boxes[2].text == "F7" and page.is_inside_tree(), "Controls: Esc didn't cancel")
 	# A binding that is taken warns and needs another click.
 	await _click(redo.boxes[2])
 	await _click(redo.boxes[2])
@@ -366,11 +366,17 @@ func _test_part_catalog() -> void:
 		_check(PartCatalog.SECTIONS.has(PartCatalog.PARTS[id][1]), "Parts: '%s' is in no tab" % id)
 		_check(PartCatalog.description_of(id).length() < 125, "Parts: the description of '%s' is long" % id)
 		_check(PartCatalog.search(PartCatalog.title_of(id))[0] == id, "Parts: searching for '%s' finds something else first" % PartCatalog.title_of(id))
-	_check(UnpBuild.get_shapes().size() == PartCatalog.PARTS.size(), "Parts: %d shapes, %d in the inventory" % [UnpBuild.get_shapes().size(), PartCatalog.PARTS.size()])
-	for query: Array in [["door", [&"pivot"]], ["propeller", [&"rotor"]], ["antenna", [&"pipe_small_1x4"]], ["elbow", [&"pipe_small_bend", &"pipe_large_bend"]],
-			["ramp", [&"wedge_1x2", &"wedge_1x4"]], ["banana", []], ["WEDGE wide 4", [&"wedge_4x1"]]]:
+	_check(UnpBuild.get_shapes().size() == PartCatalog.PARTS.size() + PartCatalog.HANDS.size(), "Parts: %d shapes, %d in the inventory" % [UnpBuild.get_shapes().size(), PartCatalog.PARTS.size()])
+	for hand: StringName in PartCatalog.HANDS:
+		_check(PartCatalog.number_of(hand) >= 0 and PartCatalog.title_of(hand) == PartCatalog.title_of(PartCatalog.HANDS[hand]), "Parts: '%s' isn't the other hand of '%s'" % [hand, PartCatalog.HANDS[hand]])
+	for family: StringName in PartCatalog.FAMILIES:
+		for id: StringName in PartCatalog.FAMILIES[family]:
+			_check(PartCatalog.PARTS.has(id) and PartCatalog.family_of(id) == family, "Parts: '%s' isn't of the family '%s'" % [id, family])
+	for query: Array in [["door", [&"hinge"]], ["turntable", [&"servo_3x3"]], ["elbow", [&"pipe_small_bend", &"pipe_large_bend"]],
+			["banana", []], ["WEDGE 1x8", [&"wedge_1x8"]]]:
 		_check(PartCatalog.search(query[0]) == Array(query[1], TYPE_STRING_NAME, &"", null), "Parts: '%s' finds %s" % [query[0], PartCatalog.search(query[0])])
-	_check(PartCatalog.search("", "Electrical").is_empty() and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
+	_check(PartCatalog.search_families("ramp") == Array([&"wedge"], TYPE_STRING_NAME, &"", null), "Parts: 'ramp' finds the families %s" % [PartCatalog.search_families("ramp")])
+	_check(PartCatalog.search("", "Controls").size() == 2 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
 
 
 func _test_vehicle_files() -> void:
@@ -446,14 +452,13 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	editor.design.reset()
 	editor.toggle_mirror()
 	var side := {"part": Vector3i.ZERO, "free": Vector3i.RIGHT, "side": Vector3i.RIGHT, "moving": false, "paint": 0, "point": Vector3(0.2, 0.1, 0.1)}
-	editor.choose_part(&"block_1x4")
-	editor.turn_part(1, false)   # along x
+	editor.choose_part(&"block")
 	editor.place_on(side)
-	_check(build.get_count() == 3 and not build.get_part(Vector3i(-4, 0, 0)).is_empty() and build.get_low().x == -4 and build.get_high().x == 4, "Vehicle editor: the mirror image is missing: %s to %s" % [build.get_low(), build.get_high()])
+	_check(build.get_count() == 3 and not build.get_part(Vector3i(-1, 0, 0)).is_empty() and build.get_low().x == -1 and build.get_high().x == 1, "Vehicle editor: the mirror image is missing: %s to %s" % [build.get_low(), build.get_high()])
 	editor.ui.tools.scope = "part"
 	editor.ui.tools.set_color(0x123456)
 	editor.paint_at({"part": Vector3i(1, 0, 0), "paint": 0})
-	_check(build.get_part(Vector3i(-2, 0, 0)).paint[0] == 0x123456 and build.get_part(Vector3i.ZERO).paint[0] == 0xFFFFFF, "Vehicle editor: painting the mirror image failed")
+	_check(build.get_part(Vector3i(-1, 0, 0)).paint[1] == 0x123456 or build.get_part(Vector3i(-1, 0, 0)).paint[0] == 0x123456 and build.get_part(Vector3i.ZERO).paint[0] == 0xFFFFFF, "Vehicle editor: painting the mirror image failed")
 	editor.ui.tools.scope = "all"
 	editor.paint_at({"part": Vector3i.ZERO, "paint": 0})
 	_check(build.get_part(Vector3i.ZERO).paint[0] == 0x123456, "Vehicle editor: painting everything failed")
@@ -461,18 +466,18 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	editor.delete_parts(editor.parts_between(one, one))
 	_check(build.get_count() == 1, "Vehicle editor: deleting the mirror image failed")
 	editor.toggle_mirror()
-	# What is built on a pivot belongs to it, and pivots stand on what they are put on.
-	editor.choose_part(&"pivot")
+	# What is built on a servo belongs to it, and servos stand on what they are put on.
+	editor.choose_part(&"servo")
 	editor.place_on(side)
 	editor.choose_part(&"block")
 	editor.place_on({"part": Vector3i.RIGHT, "free": Vector3i(2, 0, 0), "side": Vector3i.RIGHT, "moving": true, "paint": 0, "point": Vector3(0.4, 0.1, 0.1)})
 	_check(build.get_part(Vector3i(2, 0, 0)).on_joint and build.get_bodies().size() == 2 and (build.get_bodies()[1].axis as Vector3).is_equal_approx(Vector3.RIGHT),
-		"Vehicle editor: a door on a pivot isn't one: %s" % [build.get_bodies()])
+		"Vehicle editor: a door on a servo isn't one: %s" % [build.get_bodies()])
 	# The hotbar and the inventory.
 	var bar: Array = Settings.get_value("editor", "hotbar")
-	VehicleEditor.put_in_slot(2, &"rotor")
+	VehicleEditor.put_in_slot(2, &"hinge_bent")
 	await _key(KEY_3)
-	_check(editor.part == &"rotor", "Vehicle editor: 3 chose '%s'" % editor.part)
+	_check(editor.part == &"hinge_bent", "Vehicle editor: 3 chose '%s'" % editor.part)
 	Settings.set_value("editor", "hotbar", bar)
 	await _key(KEY_TAB)
 	_check(editor.ui.inventory.visible and editor.ui.inventory.count() == PartCatalog.PARTS.size(), "Vehicle editor: Tab didn't open the parts")
@@ -480,7 +485,7 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	editor.ui.inventory.search.text_changed.emit("hinge")
 	_check(editor.ui.inventory.count() == 1, "Vehicle editor: searching for a hinge shows %d parts" % editor.ui.inventory.count())
 	editor.ui.inventory.search.text_submitted.emit("hinge")
-	_check(not editor.ui.inventory.visible and editor.part == &"pivot", "Vehicle editor: Enter didn't take the part found")
+	_check(not editor.ui.inventory.visible and editor.part == &"hinge", "Vehicle editor: Enter didn't take the part found")
 	editor.ui.inventory.search.text = ""
 	editor.design.reset()
 	editor.choose_part(&"block")

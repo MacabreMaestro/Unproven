@@ -519,14 +519,15 @@ TEST_CASE("hull: a door on a hinge opens, holds and closes; taking the car away 
 			world.step(1.0f / 60.0f);
 		}
 	};
+	world.set_hinge_drive(hinge, false, 0.0f, 3.0f, 4000.0f);
 	run(120);
 	CHECK(std::fabs(world.hinge_angle(hinge)) < 0.03f);
-	world.set_hinge(hinge, -1.5f);
+	world.set_hinge_drive(hinge, false, -1.5f, 3.0f, 4000.0f);
 	run(150);
 	CHECK(world.hinge_angle(hinge) == doctest::Approx(-1.5f).epsilon(0.05));
 	run(120);
 	CHECK(world.get_active_body_count() == 0); // an open door lets everything sleep
-	world.set_hinge(hinge, 0.0f);
+	world.set_hinge_drive(hinge, false, 0.0f, 3.0f, 4000.0f);
 	run(150);
 	CHECK(std::fabs(world.hinge_angle(hinge)) < 0.05f);
 	CHECK(world.is_free(JPH::RVec3(1.5, 1.2, 3), JPH::Quat::sIdentity(), JPH::Vec3(0.5f, 0.5f, 0.5f)));
@@ -535,6 +536,54 @@ TEST_CASE("hull: a door on a hinge opens, holds and closes; taking the car away 
 	run(10);
 	CHECK(world.hinge_angle(hinge) == 0.0f);
 	CHECK(world.is_valid(door));
+}
+
+TEST_CASE("hinge: a servo turns round more than once, spins, and a hinge stops at its limits") {
+	using namespace unp::physics;
+	PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50));
+	const auto run = [&](int steps) {
+		for (int i = 0; i < steps; ++i) {
+			world.step(1.0f / 60.0f);
+		}
+	};
+	const JPH::BodyID base = world.create_hull(make_hull({ plank(JPH::Vec3(-1, 0, -1), JPH::Vec3(1, 0.4f, 1)) }), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 2000.0f, 0.6f);
+	const JPH::BodyID arm = world.create_hull(make_hull({ plank(JPH::Vec3(-0.1f, 0.45f, -0.1f), JPH::Vec3(0.9f, 0.6f, 0.1f)) }), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 20.0f, 0.6f);
+	const int servo = world.create_hinge(base, arm, JPH::RVec3(0, 0.5, 0), JPH::Vec3(0, 1, 0));
+	REQUIRE(servo >= 0);
+	const float target = 2.0f * 6.2831853f + 1.0f;
+	world.set_hinge_drive(servo, false, target, 6.0f, 2000.0f);
+	run(300);
+	CHECK(world.hinge_angle(servo) == doctest::Approx(target).epsilon(0.02));
+	world.set_hinge_drive(servo, true, -4.0f, 6.0f, 2000.0f);
+	run(60);
+	const float before = world.hinge_angle(servo);
+	run(60);
+	CHECK(world.hinge_angle(servo) - before == doctest::Approx(-4.0f).epsilon(0.05));
+	// Without strength it holds nothing.
+	world.set_hinge_drive(servo, false, 0.0f, 6.0f, 0.0f);
+	run(5);
+
+	const JPH::BodyID flap = world.create_hull(make_hull({ plank(JPH::Vec3(-0.9f, 0.45f, 1.0f), JPH::Vec3(0.9f, 0.55f, 2.0f)) }), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 20.0f, 0.6f);
+	const int hinge = world.create_hinge(base, flap, JPH::RVec3(0, 0.52, 1.0), JPH::Vec3(1, 0, 0), -1.0f, 1.0f);
+	REQUIRE(hinge >= 0);
+	world.set_hinge_drive(hinge, false, -3.0f, 4.0f, 3000.0f);
+	run(180);
+	CHECK(world.hinge_angle(hinge) == doctest::Approx(-1.0f).epsilon(0.08));
+}
+
+TEST_CASE("hull: one that touches only the ground falls through other bodies onto it") {
+	using namespace unp::physics;
+	PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50));
+	const JPH::BodyID table = world.create_hull(make_hull({ plank(JPH::Vec3(-1, 0, -1), JPH::Vec3(1, 1, 1)) }), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 500.0f, 0.6f);
+	const JPH::BodyID ghost = world.create_hull(make_hull({ plank(JPH::Vec3(-0.2f, 0, -0.2f), JPH::Vec3(0.2f, 0.2f, 0.2f)) }), JPH::RVec3(0, 2.0, 0), JPH::Quat::sIdentity(), 5.0f, 0.6f, true);
+	for (int i = 0; i < 240; ++i) {
+		world.step(1.0f / 60.0f);
+	}
+	CHECK(world.get_position(ghost).GetY() < 0.3);
+	CHECK(world.get_position(ghost).GetY() > -0.2);
+	CHECK(world.is_valid(table));
 }
 
 TEST_CASE("hull: made in a hillside, it rises to the surface and stays there") {
