@@ -1,5 +1,5 @@
 extends Node3D
-## The playable world, built from a save slot's world map: the player, workbenches, the
+## The playable world, built from a save slot's world map: the player, vehicle editors, the
 ## weather, day and night, photo mode, HUD, pause menu and saving. Opened through Game.play_slot(); run
 ## directly (F6, --goto=play) it makes a throwaway default world that is only kept if you save it.
 ##
@@ -11,7 +11,7 @@ extends Node3D
 ##
 ## Automated check:
 ##   godot --headless --path project res://scenes/world/world.tscn -- --smoke-test --default-settings
-## walks the player, uses the workbench, runs a storm, saves + reloads, pauses; prints "WORLD SMOKE TEST PASS".
+## walks the player, uses the vehicle editor, runs a storm, saves + reloads, pauses; prints "WORLD SMOKE TEST PASS".
 ## Dev flags: `--storm-now` starts the world mid-storm; `--pause-now` opens the pause menu.
 
 const STORMY := {"cloud": 1.0, "rain": 1.0, "wind": 0.8}   # Weather.choices
@@ -25,7 +25,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var forests: Forests = $Forests
 @onready var player: Player = $Player
 @onready var reach: Reach = $Reach
-@onready var workbenches: Workbenches = $Workbenches
+@onready var editor_stations: EditorStations = $EditorStations
 @onready var vehicles: Vehicles = $Vehicles
 @onready var vehicle_editor: VehicleEditor = $VehicleEditor
 @onready var weather: Weather = $Weather
@@ -131,7 +131,10 @@ func _ready() -> void:
 	Game.wanted_elsewhere.connect(_on_wanted_elsewhere)
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
-	workbenches.opened.connect(func(i: int) -> void: vehicle_editor.open(player, hud, workbenches.area_of.bind(i), vehicles, shared.building))
+	editor_stations.opened.connect(func(i: int) -> void:
+		vehicle_editor.open(player, hud, editor_stations.area_of.bind(i), vehicles, shared.building)
+		_hold_still(vehicle_editor.is_open()))
+	vehicle_editor.closed.connect(_hold_still.bind(false))
 	if not shared.is_ready:
 		Net.enter()   # now the state of the world comes
 	if not made.host.is_empty():
@@ -251,7 +254,13 @@ func start_position() -> Vector3:
 
 func _spawn_new() -> void:
 	player.spawn(start_position(), 0.0, deg_to_rad(-8.0))
-	workbenches.add_before(player.feet_position(), Vector3.FORWARD * 3.0)
+	editor_stations.add_before(player.feet_position(), Vector3.FORWARD * 3.0)
+
+
+## While the vehicle editor is open nothing in the world moves by itself where it can be seen.
+func _hold_still(on: bool) -> void:
+	view.set_still(on)
+	weather_effects.set_still(on)
 
 
 func _process(delta: float) -> void:
@@ -415,8 +424,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		collider_view.toggle()
 		get_viewport().set_input_as_handled()
 	elif InputActions.triggered(event, &"toggle_controls_hint") and not photo_mode.active:
-		Settings.set_value("interface", "show_controls_hint",
-			not bool(Settings.get_value("interface", "show_controls_hint")))
+		hud.toggle_hint()
 		get_viewport().set_input_as_handled()
 
 
@@ -436,7 +444,7 @@ func collect_state() -> Dictionary:
 			"waypoints": waypoints.serialize(),
 		},
 		"weather": weather.serialize(),
-		"workbenches": workbenches.serialize(),
+		"editors": editor_stations.serialize(),
 		"vehicles": vehicles.serialize(),
 		"cleared": forests.serialize(),
 		"players": shared.all_places(),
@@ -507,7 +515,7 @@ func restore(state: Dictionary) -> void:
 	weather.time_of_day = time_of_day
 	if state.get("weather") is Dictionary:
 		weather.deserialize(state.weather, Net.role != Net.Role.GUEST)
-	workbenches.deserialize(state.get("workbenches"))
+	editor_stations.deserialize(state.get("editors", state.get("vehicle editors")))
 	forests.deserialize(state.get("cleared"))
 	vehicles.deserialize(state.get("vehicles"))
 	if state.get("players") is Dictionary:
@@ -519,7 +527,7 @@ func go_back_to(state: Dictionary) -> void:
 	play_time = float(state.get("play_time", play_time))
 	follow_clock(int(state.get("day", day)), clampf(float(state.get("time_of_day", time_of_day)), 0.0, 1.0),
 		state.get("time_held") == true, float(state.get("clock", clock)), true)
-	workbenches.deserialize(state.get("workbenches"))
+	editor_stations.deserialize(state.get("editors", state.get("vehicle editors")))
 	forests.deserialize(state.get("cleared"))
 	vehicles.deserialize(state.get("vehicles"))
 	if state.get("players") is Dictionary:
@@ -660,39 +668,39 @@ func _physics_frames(count: int) -> void:
 		await get_tree().process_frame
 
 
-func _check_workbench(failures: PackedStringArray) -> void:
-	if workbenches.count() != 1:
-		failures.append("a new world has %d workbenches" % workbenches.count())
+func _check_editor_station(failures: PackedStringArray) -> void:
+	if editor_stations.count() != 1:
+		failures.append("a new world has %d vehicle editors" % editor_stations.count())
 		return
-	var bench := workbenches.position_of(0)
+	var bench := editor_stations.position_of(0)
 	var far := player.feet_position().distance_to(bench)
-	if far < 1.0 or far > 5.0 or absf(physics_world.get_height_above_ground(bench) - Workbenches.SIZE * 0.5) > 0.6:
-		failures.append("the workbench is %.1f m away, %.2f m over the ground" % [far, physics_world.get_height_above_ground(bench)])
+	if far < 1.0 or far > 5.0 or absf(physics_world.get_height_above_ground(bench) - EditorStations.SIZE * 0.5) > 0.6:
+		failures.append("the vehicle editor is %.1f m away, %.2f m over the ground" % [far, physics_world.get_height_above_ground(bench)])
 	if reach.find(player.eye_position(), bench - player.eye_position()) >= 0:
-		failures.append("the workbench can be used from %.1f m away" % far)
+		failures.append("the vehicle editor can be used from %.1f m away" % far)
 	var start := player.feet_position()
 	player.spawn(physics_world.put_on_ground(bench + (start - bench).normalized() * 1.1, 0.05))
 	var found := reach.find(player.eye_position(), bench - player.eye_position())
 	if found < 0:
-		failures.append("the workbench can't be used from right beside it")
+		failures.append("the vehicle editor can't be used from right beside it")
 	else:
 		reach.use(found)
 		if not vehicle_editor.is_open() or player.active:
-			failures.append("using the workbench didn't open the vehicle editor")
+			failures.append("using the vehicle editor didn't open the vehicle editor")
 		vehicle_editor.close()
 		if vehicle_editor.is_open() or not player.active or not hud.visible:
 			failures.append("closing the vehicle editor didn't give the controls back")
 	player.spawn(start)
 
 
-## A vehicle made at the workbench: it stands, one walks in, its door opens, it is saved and removed.
+## A vehicle made at the vehicle editor: it stands, one walks in, its door opens, it is saved and removed.
 func _check_vehicles(failures: PackedStringArray) -> void:
 	var start := player.feet_position()
 	var build := UnpBuild.new()
 	build.begin()
 	TestVan.build_in(build)
 	build.end(1)
-	var area := workbenches.area_of(0)
+	var area := editor_stations.area_of(0)
 	var problem: String = await vehicles.spawn("Van", build.to_bytes(), func() -> Transform3D: return area * Transform3D(Basis(), Vector3(-1.0, 0.2, -4.0)),
 		func() -> Vector3: return area * Vector3(0.0, 0.5, 0.5))
 	if not problem.is_empty() or vehicles.count() != 1:
@@ -757,8 +765,8 @@ func _run_smoke_test() -> void:
 	if absf(physics_world.get_height_above_ground(feet)) > 0.15:
 		failures.append("player feet %.2f m off the terrain" % physics_world.get_height_above_ground(feet))
 
-	# 2. The workbench stands in front of them, can only be used from close by, and opens the editor.
-	_check_workbench(failures)
+	# 2. The vehicle editor stands in front of them, can only be used from close by, and opens the editor.
+	_check_editor_station(failures)
 
 	await _check_vehicles(failures)
 
@@ -791,7 +799,7 @@ func _run_smoke_test() -> void:
 		failures.append("closing the map didn't give the controls back")
 
 	# 4. Save (creates a slot for this throwaway world), wipe, reload: same world comes back.
-	var benches_before := workbenches.serialize()
+	var benches_before := editor_stations.serialize()
 	var storm_before := weather.serialize()
 	if not save_game():
 		failures.append("save failed")
@@ -804,10 +812,10 @@ func _run_smoke_test() -> void:
 			failures.append("reloaded map differs from the saved one")
 		if WorldConfig.sanitize(data.config) != WorldConfig.sanitize(config):
 			failures.append("reloaded config differs")
-		workbenches.clear()
+		editor_stations.clear()
 		restore(data.state)
-		if workbenches.count() != 1 or absf(workbenches.serialize()[0][0] - benches_before[0][0]) + absf(workbenches.serialize()[0][1] - benches_before[0][1]) > 0.001:
-			failures.append("reload restored workbenches at %s, not %s" % [workbenches.serialize(), benches_before])
+		if editor_stations.count() != 1 or absf(editor_stations.serialize()[0][0] - benches_before[0][0]) + absf(editor_stations.serialize()[0][1] - benches_before[0][1]) > 0.001:
+			failures.append("reload restored vehicle editors at %s, not %s" % [editor_stations.serialize(), benches_before])
 		if weather.choices != storm_before.choices or weather.here.rain < 0.3:
 			failures.append("reload changed the weather settings")
 	# Autosaves sit beside the save, and only the newest are kept.

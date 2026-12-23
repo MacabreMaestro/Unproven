@@ -71,7 +71,9 @@ var _spray: GPUParticles3D
 var _leaves: FallingLeaves
 var _effects := true   # Settings graphics.effects
 var _wetness := 0.0
-var _frozen := false
+var _frozen := false              # photo mode or the vehicle editor
+var _photo_frozen := false
+var _still := false
 var _breeze := BREEZE             # follows the wind smoothly, for the plants
 var _gust_offset := Vector2.ZERO  # how far the gusts have rolled
 var _wave := Vector4(1.0, 0.0, 0.0, 0.0)   # see _roll_waves()
@@ -376,8 +378,19 @@ func _update_ground_map(camera_at: Vector3, upright: Basis, zoom: float) -> void
 
 ## Stops rain, dust and the gusts in mid-air (photo mode). The camera can still move through them.
 func set_frozen(on: bool) -> void:
-	_frozen = on
-	_spray.speed_scale = 0.0 if on else 1.0
+	_photo_frozen = on
+	_freeze()
+
+
+## The same while the vehicle editor is open, so that its picture of the world stays as it is.
+func set_still(on: bool) -> void:
+	_still = on
+	_freeze()
+
+
+func _freeze() -> void:
+	_frozen = _photo_frozen or _still
+	_spray.speed_scale = 0.0 if _frozen else 1.0
 
 
 ## The scene's origin moved (WorldView.origin_shifted): start everything again around the camera.

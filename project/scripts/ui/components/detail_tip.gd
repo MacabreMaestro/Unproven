@@ -1,0 +1,60 @@
+class_name DetailTip
+extends PanelContainer
+## A small label for what the player looks at or points at: a short line, and if there is one a
+## longer explanation under it. Shown just below the crosshair or the mouse, or above it where there
+## is no room below. Slightly see-through, white text.
+
+const GAP := 30.0                  # pixels from the point
+
+var _title := Label.new()
+var _detail := Label.new()
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_level = true
+	visible = false
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.03, 0.04, 0.06, 0.62)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 6
+	style.content_margin_bottom = 7
+	add_theme_stylebox_override(&"panel", style)
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override(&"separation", 2)
+	add_child(column)
+	for label: Label in [_title, _detail]:
+		label.add_theme_color_override(&"font_color", Color.WHITE)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		column.add_child(label)
+	_title.add_theme_font_size_override(&"font_size", 19)
+	_detail.add_theme_font_size_override(&"font_size", 15)
+	_detail.add_theme_color_override(&"font_color", Color(1, 1, 1, 0.8))
+	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail.custom_minimum_size.x = 0
+
+
+## `at`: the point on the screen (the crosshair: the middle of the screen). "" hides it.
+func show_tip(title: String, detail := "", at := Vector2(-1, -1)) -> void:
+	if title.is_empty():
+		visible = false
+		return
+	if _title.text != title or _detail.text != detail:
+		_title.text = title
+		_detail.text = detail
+		_detail.visible = not detail.is_empty()
+		_detail.custom_minimum_size.x = 340.0 if detail.length() > 48 else 0.0
+		reset_size()
+	var screen := get_viewport_rect().size
+	var point := screen * 0.5 if at.x < 0.0 else at
+	var below := point.y + GAP + size.y < screen.y - 8.0
+	var wanted := Vector2(point.x - size.x * 0.5, point.y + GAP if below else point.y - GAP - size.y)
+	global_position = wanted.clamp(Vector2(8, 8), (screen - size - Vector2(8, 8)).max(Vector2(8, 8))).round()
+	visible = true
+
+
+func hide_tip() -> void:
+	visible = false

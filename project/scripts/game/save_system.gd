@@ -2,7 +2,7 @@ class_name SaveSystem
 extends RefCounted
 ## World saves: one folder per world under `root` (user://saves/<slot>/):
 ##   meta.json   name, mode, size, seed, created / last played, play time (Load page reads only this)
-##   world.json  { format, config (WorldConfig), state (player, workbenches, weather, time, ...; positions in world metres),
+##   world.json  { format, config (WorldConfig), state (player, vehicle editors, weather, time, ...; positions in world metres),
 ##               share (WorldShare: {} unless it was opened to others) }
 ##   map.bin/png the world map the 3D world is built from (MapFile)
 ##   turns/<turn>-<token>/  world.json as that turn of a shared world ended (WorldShare)

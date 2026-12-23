@@ -1,58 +1,66 @@
 class_name VehicleEditor
 extends CanvasLayer
-## Where vehicles are built, opened at a workbench (World). It covers the world, which goes on
-## behind it; the character stands still meanwhile. Everything here happens only on this computer,
-## so it costs a shared world nothing, and the vehicle on the workbench is the same in every world
-## and on every server (VehicleLibrary.current()). Players who build together (SharedBuild) tell
-## only one another; at somebody else's vehicle `design` is a copy of theirs.
+## Where vehicles are built, opened at a vehicle editor (World). It covers the world, which isn't
+## drawn meanwhile apart from the editor's own picture of it; the character stands still and the
+## physics goes on. Everything here happens only on this computer, so it costs a shared world
+## nothing, and what is in the editor is the same in every world and on every server
+## (VehicleLibrary.current()). Players who build together (SharedBuild) tell only one another; at
+## somebody else's vehicle `design` is a copy of theirs.
+##
+## Nothing is saved to a vehicle's file unless the player saves it: what is in the editor is kept
+## apart (VehicleLibrary.keep_current()), and leaving or starting another one asks first.
 ##
 ## This is the tools and the files. The parts are in UnpBuild (C++, VehicleDesign.build), what is
-## drawn in EditorStage, the camera in EditorCamera, buttons and panels in VehicleEditorUi.
-## Nothing here uses the physics; spawn() hands the parts to Vehicles.
+## drawn in EditorStage, the camera in EditorCamera, buttons and panels in VehicleEditorUi, drags
+## in EditorDrag, the select tool's box and clipboard in BuildSelection.
 
 signal closed
 
-enum Tool {BUILD, DELETE, PAINT, MOVE}
+## What a click does. Placing is what happens when no other tool is chosen; the mirror is only a
+## menu (EditorToolPanel.MIRROR) and leaves placing on.
+enum Tool {PLACE, DELETE, PAINT, LOGIC, TUNE, BODIES, SELECT, MOVE}
 
-const TAP := 0.25            # seconds: the delete key held longer only lends the tool
-const SAVE_AFTER := 2.0      # seconds without a change, then a saved vehicle saves itself
 const SLOTS := 10
 ## Which way these parts point: they turn to stand on what they are put on.
-const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_3x3": Vector3i.UP,
-	&"dial": Vector3i.UP, &"knob": Vector3i.UP, &"pipe_small": Vector3i.BACK, &"pipe_large": Vector3i.BACK}
+const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_bent": Vector3i.UP,
+	&"hinge_3x3": Vector3i.UP, &"dial": Vector3i.UP, &"knob": Vector3i.UP, &"pipe_small": Vector3i.BACK,
+	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK}
+## The key of each tool (and of the mirror's menu).
+const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
+	Tool.BODIES: &"editor_bodies", Tool.SELECT: &"editor_select", Tool.MOVE: &"editor_move_tool", EditorToolPanel.MIRROR: &"editor_mirror"}
+const GHOST_FILL := 0.4
+const PRIMARY := 1                 # Part::kPrimary (C++): the body on this servo or hinge collides with everything
+const MAIN_BODY := Color(0.78, 0.8, 0.84)
 
 var design: VehicleDesign
 var stage: EditorStage
 var view := EditorCamera.new()
 var ui: VehicleEditorUi
-var tool := Tool.BUILD
+var tool := Tool.PLACE
+var mirror_menu := false           # the mirror's menu is open (placing goes on)
 var part := &"block"
+var sharing: SharedBuild           # building together, or null
+var selection := BuildSelection.new()
 
 var _player: Player
 var _hud: Control
-var _area_frame: Callable          # () -> Transform3D: the area of this workbench in the scene
-var _vehicles: Vehicles            # of the world around the workbench, or null
-var sharing: SharedBuild           # building together, or null
+var _area_frame: Callable          # () -> Transform3D: the area of this vehicle editor in the scene
+var _vehicles: Vehicles            # of the world around the vehicle editor, or null
 var _spawning := false
 var _dialog: Control               # a question or the list of vehicles over the editor
 
-var _tool_before := Tool.BUILD
 var _turn := 0                     # how the part is turned (0..23)
 var _turned_by_hand := false       # else POINTING parts turn by themselves
-var _aim := {}                     # UnpBuild.cast() under the mouse
-var _delete_key := false           # the key is down
-var _delete_held := 0.0
-var _delete_used := false          # something was deleted while it was
-var _drag_from: Variant = null     # the part where deleting began (UnpBuild.get_part())
-var _drag_to: Variant = null
-var _arrow := -1                   # dragged with the move tool
-var _arrow_start := 0.0
-var _shift_start := Vector3i.ZERO
+var _aim := {}                     # UnpBuild.cast() under the mouse (or the floor of an empty editor)
+var _press := {}                   # what the mouse went down on, while it is held; see _press_*()
+var _pasting := false              # the clipboard follows the mouse
+var _merging := {}                 # the body whose parts go to the next one clicked
+var _tuned: Variant = null         # the cell of the part whose options are shown
 var _place := Vector3.ZERO         # cell 0 in the area as shown, metres
 var _to_draw := {}                 # chunks that have changed since the last frame
-var _save_in := INF
+var _bodies: Array = []            # UnpBuild.get_bodies(), [] when it has to be found again
 var _backed_up := -INF             # when (seconds)
-var _reminded := false
+var _parts_changed := false        # what goes by all parts is found again in the next frame
 
 
 func _ready() -> void:
@@ -82,6 +90,7 @@ func open(player: Player, hud: Control, area_frame := Callable(), vehicles: Vehi
 		ui = VehicleEditorUi.new(self)
 		add_child(ui)
 		stage = ui.stage
+		ui.logic_view.to_screen = _seen_at
 	sharing = shared_build
 	if sharing:
 		sharing.set_editing(true)
@@ -98,8 +107,8 @@ func open(player: Player, hud: Control, area_frame := Callable(), vehicles: Vehi
 	visible = true
 	set_process(true)
 	_use(VehicleLibrary.current())
-	get_tree().root.disable_3d = true   # the world isn't drawn behind it
-	set_tool(Tool.BUILD)
+	get_tree().root.disable_3d = true   # the world is drawn only in the editor's own picture
+	set_tool(Tool.PLACE)
 	_show_settings()
 	ui.show_sharing()
 	UI.push_focus_scope(ui)
@@ -132,6 +141,22 @@ func close() -> void:
 	_player.active = true
 	_player.update_mouse_mode()
 	closed.emit()
+
+
+## Leaves, asking first what to do with changes that aren't saved. Not saving keeps them in the
+## editor all the same.
+func ask_close() -> void:
+	if _is_busy():
+		return
+	if is_visiting() or not design.unsaved:
+		close()
+		return
+	_dialog = UiDialog.ask(ui, "Save before leaving?", "%s has changes that aren't saved. They stay in the editor either way." % _called(),
+		{"Save": func() -> void: save(close), "Don't Save": close})
+
+
+func _called() -> String:
+	return "This vehicle" if design.name.is_empty() else design.name
 
 
 func _update_mouse() -> void:
@@ -182,6 +207,14 @@ func _may_change() -> bool:
 	return not design.locked
 
 
+## Options and links aren't shared with those who build along: they belong to the owner.
+func _may_change_extras() -> bool:
+	if is_visiting():
+		ui.say("Options and links can only be changed on your own vehicle.")
+		return false
+	return _may_change()
+
+
 # ------------------------------------------------------------------ the vehicle
 
 ## Shows this one from now on. Null: none, the editor closes.
@@ -189,55 +222,117 @@ func _use(which: VehicleDesign) -> void:
 	if design:
 		design.changed.disconnect(_on_changed)
 		design.replaced.disconnect(_on_replaced)
+		design.extras_changed.disconnect(_on_extras_changed)
 	design = which
 	if design:
 		view.design = design
+		ui.logic_view.design = design
 		design.changed.connect(_on_changed)
 		design.replaced.connect(_on_replaced)
+		design.extras_changed.connect(_on_extras_changed)
 		_on_replaced()
 
 
 func _on_changed(chunks: Array) -> void:
 	for chunk: Vector3i in chunks:   # drawn once per frame, however many steps come in
 		_to_draw[chunk] = true
-	if is_visiting():
-		pass   # its owner sees to the files
-	elif design.file.is_empty():
-		if not _reminded:
-			_reminded = true
-			ui.say("Not saved yet: %s saves it. From then on it saves itself." % InputActions.text(&"quick_save"))
-	else:
-		_back_up()
-		_save_in = SAVE_AFTER
-	_refresh()
+	_after_parts_changed()
 
 
 func _on_replaced() -> void:
 	_to_draw.clear()
-	stage.show_all(design.build)
+	_bodies = []
+	_show_vehicle()
 	design.fixed = design.middle()
 	_place = Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID
-	_save_in = INF
 	_backed_up = -INF
-	_reminded = false
-	_drag_from = null
+	_press = {}
+	_pasting = false
+	_merging = {}
+	selection.clear()
+	_set_tuned(null)
+	ui.tools.mirror_at = design.build.get_low() + design.build.get_high() + Vector3i.ONE if design.build.get_count() > 0 else Vector3i.ONE
+	ui.tools.show_mirror()
 	view.show_all()
+	_after_parts_changed()
+
+
+## Many changes can come in one frame (from others too): what goes by all parts waits for the next one.
+func _after_parts_changed() -> void:
+	_bodies = []
+	_parts_changed = true
 	_refresh()
+
+
+func _catch_up() -> void:
+	_parts_changed = false
+	if tool == Tool.LOGIC:
+		ui.logic_view.refresh()
+	if _tuned != null and design.id_at(_tuned).is_empty():
+		_set_tuned(null)
+	_show_turns()
+
+
+func _on_extras_changed() -> void:
+	_refresh()
+
+
+func _bodies_now() -> Array:
+	if _bodies.is_empty() and design.build.get_count() > 0:
+		_bodies = design.build.get_bodies()
+	return _bodies
+
+
+## A colour of its own for each body (the bodies tool), the main one grey: key -> Color.
+func _body_colors() -> Dictionary:
+	var out := {}
+	var number := 0
+	for body: Dictionary in _bodies_now():
+		if StringName(body.kind) == &"main":
+			out[float(body.key)] = MAIN_BODY
+		else:
+			out[float(body.key)] = body_color(number)
+			number += 1
+	return out
+
+
+## The colour of the n-th body after the main one: a hue of its own (golden angle), also among many.
+static func body_color(number: int) -> Color:
+	var hue := fposmod(0.07 + number * 0.618034, 1.0)
+	var saturation: float = [0.75, 0.55, 0.9][number % 3]
+	var value: float = [0.95, 0.78, 0.62][(number / 3) % 3]
+	return Color.from_hsv(hue, saturation, value)
+
+
+func _show_vehicle() -> void:
+	stage.show_all(design.build, _body_colors() if tool == Tool.BODIES else {})
 
 
 func _draw_changes() -> void:
 	if not _to_draw.is_empty():
-		stage.show_chunks(design.build, _to_draw.keys())
+		stage.show_chunks(design.build, _to_draw.keys(), _body_colors() if tool == Tool.BODIES else {})
 		_to_draw.clear()
 
 
-## Keeps how the saved vehicle was before it is changed.
-func _back_up() -> void:
+## Keeps how the saved vehicle was before it is saved over.
+func _back_up(file: String) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
-	if now - _backed_up > VehicleLibrary.BACKUP_EVERY:
+	if not file.is_empty() and now - _backed_up > VehicleLibrary.BACKUP_EVERY:
 		_backed_up = now
-		VehicleLibrary.back_up(design.file)
+		VehicleLibrary.back_up(file)
 
+
+func undo() -> void:
+	if _may_change():
+		design.undo()
+
+
+func redo() -> void:
+	if _may_change():
+		design.redo()
+
+
+# ------------------------------------------------------------------ placing
 
 ## Where the chosen part would go for what is under the mouse: {at, shape, turn, on_joint, joint}.
 func target_for(aim: Dictionary) -> Dictionary:
@@ -251,15 +346,15 @@ func target_for(aim: Dictionary) -> Dictionary:
 			at[axis] -= size[axis] - 1
 		elif side[axis] == 0 and size[axis] > 1:   # its middle where the mouse is
 			at[axis] = roundi(aim.point[axis] / VehicleDesign.GRID - size[axis] * 0.5)
-	var on: Dictionary = design.build.get_part(aim.part)
-	return {"at": at, "shape": shape, "turn": turn,
-		"on_joint": true if aim.moving else on.on_joint, "joint": aim.part if aim.moving else on.joint}
+	var on: Dictionary = {} if aim.get("floor", false) else design.build.get_part(aim.part)
+	var on_joint: bool = aim.moving or bool(on.get("on_joint", false))
+	return {"at": at, "shape": shape, "turn": turn, "on_joint": on_joint, "joint": aim.part if aim.moving else on.get("joint", Vector3i.ZERO)}
 
 
 func _turn_for(side: Vector3i) -> int:
-	if _turned_by_hand or not POINTING.has(part):
+	if _turned_by_hand or not POINTING.has(PartCatalog.HANDS.get(part, part)):
 		return _turn
-	return UnpBuild.turn_toward(POINTING[part], side, _turn)
+	return UnpBuild.turn_toward(POINTING[PartCatalog.HANDS.get(part, part)], side, _turn)
 
 
 ## The same part on the other sides of the mirrors, itself first. Parts are {at, shape, turn, …}.
@@ -272,6 +367,7 @@ func mirrored(one: Dictionary) -> Array[Dictionary]:
 		for other: Dictionary in out.duplicate():
 			var image: Dictionary = other.duplicate()
 			image.at[axis] = tools.mirror_at[axis] - other.at[axis] - UnpBuild.get_shape_size(other.shape, other.turn)[axis]
+			image.shape = UnpBuild.get_mirrored_shape(other.shape, other.turn, axis)
 			image.turn = UnpBuild.get_mirrored_turn(other.shape, other.turn, axis)
 			if image.has("paint_at"):
 				image.paint_at = UnpBuild.get_mirrored_paint(other.shape, other.turn, axis, other.paint_at)
@@ -282,19 +378,55 @@ func mirrored(one: Dictionary) -> Array[Dictionary]:
 	return out
 
 
+## The parts (with their mirror images) that can go where they are, and whether any can't.
+func _placeable(parts: Array[Dictionary]) -> Array:
+	var out: Array[Dictionary] = []
+	var refused: Array[Dictionary] = []
+	var taken := {}
+	for one in parts:
+		for image in mirrored(one):
+			if taken.has(image.at):
+				continue
+			taken[image.at] = true
+			if design.build.why_not(image.at, image.shape, image.turn).is_empty():
+				out.append(image)
+			else:
+				refused.append(image)
+	return [out, refused]
+
+
+## Places parts that fit (_placeable()) in one step, in the paint chosen.
+func _place_parts(parts: Array[Dictionary]) -> void:
+	var color := ui.tools.color
+	design.edit(func(build: UnpBuild) -> void:
+		for one in parts:
+			var joint: Dictionary = build.get_part(one.joint) if one.on_joint else {}
+			var on_joint: bool = not joint.is_empty() and joint.at == one.joint and UnpBuild.is_joint(joint.shape)
+			build.place(one.at, one.shape, one.turn, on_joint, one.joint, color))
+
+
+## One part where a click on `aim` puts it, with its mirror images.
 func place_on(aim: Dictionary) -> void:
 	if aim.is_empty():
 		return
-	var target := target_for(aim)
-	var problem := design.build.why_not(target.at, target.shape, target.turn)
-	if not problem.is_empty():
-		ui.say(problem)
-		return
-	design.edit(func(build: UnpBuild) -> void:
-		for one in mirrored(target):
-			var joint: Dictionary = build.get_part(one.joint) if one.on_joint else {}
-			var on_joint: bool = not joint.is_empty() and joint.at == one.joint and UnpBuild.is_joint(joint.shape)
-			build.place(one.at, one.shape, one.turn, on_joint, one.joint, 0xFFFFFF))
+	var found := _placeable([target_for(aim)])
+	if found[0].is_empty():
+		var problem := design.build.why_not(found[1][0].at, found[1][0].shape, found[1][0].turn) if not found[1].is_empty() else ""
+		ui.say(problem if not problem.is_empty() else "There is no room for this part here.")
+	else:
+		_place_parts(found[0])
+
+
+## What is under the mouse, or for an empty vehicle the floor of the area: there it can begin.
+func _find_aim(point: Vector2) -> Dictionary:
+	var ray := _ray(point)
+	var hit := design.build.cast(ray[0], ray[1])
+	if not hit.is_empty() or design.build.get_count() > 0 or ray[1].y >= -0.01:
+		return hit
+	var at: Vector3 = ray[0] + ray[1] * (-ray[0].y / ray[1].y)
+	var cell := Vector3i((at / VehicleDesign.GRID).floor())
+	return {"part": Vector3i(cell.x, -1, cell.z), "free": Vector3i(cell.x, 0, cell.z), "front": Vector3i(cell.x, 0, cell.z),
+		"side": Vector3i.UP, "paint": 0, "moving": false, "point": at, "normal": Vector3.UP, "distance": ray[0].distance_to(at), "floor": true}
 
 
 ## The parts in the box two of them span (or just the one), with their mirror images.
@@ -322,54 +454,94 @@ func _box_of(from: Dictionary, to: Dictionary) -> Array[Vector3i]:
 func delete_parts(parts: Array[Dictionary]) -> void:
 	if parts.is_empty():
 		return
-	if parts.size() >= design.build.get_count():
-		ui.say("One part has to stay, so there is something to build on.")
-		return
 	design.edit(func(build: UnpBuild) -> void:
 		for one in parts:
 			build.remove(one.at))
 
 
+# ------------------------------------------------------------------ paint
+
 func paint_at(aim: Dictionary) -> void:
-	if not aim.is_empty():
+	if not aim.is_empty() and not aim.get("floor", false):
 		design.edit(_paint.bind(design.build.get_part(aim.part), aim.paint))
 
 
 func _paint(build: UnpBuild, one: Dictionary, paint: int) -> void:
 	var color := ui.tools.color
-	var scope := ui.tools.scope
-	match scope:
+	match ui.tools.scope:
 		"outside":
 			build.paint_outside(color)
 		"all":
 			build.paint_all(color)
 		"same":
 			build.replace_color(one.paint[paint], color)
+		"plane":
+			for face: Array in build.get_plane_faces(one.at, paint):
+				var there := build.get_part(face[0])
+				for image in mirrored({"at": there.at, "shape": there.shape, "turn": there.turn, "paint_at": face[1]}):
+					_paint_face(build, image)
 		_:
 			one["paint_at"] = paint
 			for image in mirrored(one):
-				var there := build.get_part(image.at)
-				if there.is_empty() or there.at != image.at or there.shape != image.shape or (there.turn != image.turn and scope == "face"):
-					continue
-				for i in there.paint.size():
-					if scope == "part" or i == image.paint_at:
-						build.set_paint(image.at, i, color)
+				_paint_face(build, image)
 
 
+## One face of a part, if that part is there as it should be (the mirror image of another).
+func _paint_face(build: UnpBuild, image: Dictionary) -> void:
+	var there := build.get_part(image.at)
+	if not there.is_empty() and there.at == image.at and there.shape == image.shape and image.paint_at >= 0 and image.paint_at < (there.paint as PackedInt32Array).size():
+		build.set_paint(image.at, image.paint_at, ui.tools.color)
+
+
+## The colour of the face under the mouse becomes the paint.
+func pick_color() -> void:
+	if _aim.is_empty() or _aim.get("floor", false):
+		return
+	var paints: PackedInt32Array = design.build.get_part(_aim.part).paint
+	if _aim.paint >= 0 and _aim.paint < paints.size():
+		ui.tools.set_color(paints[_aim.paint])
+		ui.tools.keep_color()
+		ui.say("Color #%06X" % paints[_aim.paint])
+
+
+# ------------------------------------------------------------------ turning parts
+
+## J, K and L: a quarter round x, y or z (of the vehicle); Shift the other way.
 func turn_part(axis: int, back: bool) -> void:
+	if tool == Tool.SELECT and _pasting:
+		selection.turn_clipboard(axis, back)
+		return
 	if not _aim.is_empty():   # from how it is shown
 		_turn = _turn_for(_aim.side)
-	_turn = UnpBuild.turn_around(_turn, axis, back)
+	var way: Vector3 = [Vector3.RIGHT, Vector3.UP, Vector3.BACK][axis]
+	_turn = BuildSelection.turned(_turn, Basis(way, PI / 2 * (-1.0 if back else 1.0)))
 	_turned_by_hand = true
 
 
+## U, I and O: the part (or what is pasted) mirrored along x, y or z. A part that isn't its own mirror
+## image becomes its other hand.
+func flip_part(axis: int) -> void:
+	if tool == Tool.SELECT and _pasting:
+		selection.mirror_clipboard(axis)
+		return
+	if not _aim.is_empty():
+		_turn = _turn_for(_aim.side)
+	var shape := PartCatalog.number_of(part)
+	var other := PartCatalog.id_of(UnpBuild.get_mirrored_shape(shape, _turn, axis))
+	_turn = UnpBuild.get_mirrored_turn(shape, _turn, axis)
+	if not other.is_empty():
+		part = other
+	_turned_by_hand = true
+	refresh_tools()
+
+
 func choose_part(id: StringName) -> void:
-	if not PartCatalog.PARTS.has(id):
+	if not PartCatalog.PARTS.has(id) and not PartCatalog.HANDS.has(id):
 		return
 	if id != part:
 		part = id
 		_turned_by_hand = false
-	set_tool(Tool.BUILD)
+	set_tool(Tool.PLACE)
 
 
 func choose_slot(number: int) -> void:
@@ -378,6 +550,7 @@ func choose_slot(number: int) -> void:
 		ui.say("This slot is empty. %s opens the parts." % InputActions.text(&"editor_inventory"))
 	else:
 		choose_part(id)
+		ui.show_readout(id)
 
 
 static func put_in_slot(number: int, id: StringName) -> void:
@@ -387,27 +560,201 @@ static func put_in_slot(number: int, id: StringName) -> void:
 	Settings.set_value("editor", "hotbar", bar)
 
 
+# ------------------------------------------------------------------ tools
+
 func set_tool(to: Tool) -> void:
+	var was := tool
 	tool = to
-	_drag_from = null
-	_arrow = -1
+	mirror_menu = false
+	_press = {}
+	_pasting = false
+	_merging = {}
+	ui.logic_view.cancel()
+	_tuned = null
+	ui.part_panel.close()
+	if was != to and (was == Tool.BODIES or to == Tool.BODIES):
+		_show_vehicle()
+	stage.set_see_through(to == Tool.LOGIC)
+	ui.logic_view.visible = to == Tool.LOGIC
+	if to == Tool.LOGIC:
+		ui.logic_view.refresh()
+	stage.set_active_body(-1.0)
+	if to != Tool.PLACE:
+		ui.close_panels()
+	_show_turns()
 	refresh_tools()
 
 
-func toggle_mirror() -> void:
-	if ui.tools.has_mirror():
-		ui.tools.set_mirror([false, false, false])
+## A tool's button or key: it is chosen, or if it is in use put away (back to placing). Only one
+## menu is open at a time.
+func toggle_tool(which: int) -> void:
+	if which == EditorToolPanel.MIRROR:
+		var open_it := not mirror_menu
+		set_tool(Tool.PLACE)
+		mirror_menu = open_it
+		if open_it:
+			ui.close_panels()
+		refresh_tools()
+		return
+	set_tool(Tool.PLACE if tool == which and not mirror_menu else which as Tool)
+
+
+## The settings or the people at the top right are opened: no tool menu beside them.
+func close_tool_menus() -> void:
+	if tool != Tool.PLACE and tool != Tool.DELETE or mirror_menu:
+		set_tool(Tool.PLACE)
+
+
+## The part whose options the panel on the left shows, or null.
+func _set_tuned(cell: Variant) -> void:
+	_tuned = cell
+	if cell == null:
+		if tool == Tool.TUNE:
+			ui.part_panel.close()
 	else:
-		ui.tools.mirror_at = design.build.get_low() + design.build.get_high() + Vector3i.ONE
-		ui.tools.set_mirror([true, false, false])
-	refresh_tools()
+		ui.part_panel.show_part(design, cell)
+
+
+## From the tune panel: a part's option, also for its mirror images.
+func change_setting(cell: Vector3i, setting: StringName, value: Variant) -> void:
+	if not _may_change_extras():
+		ui.part_panel.show_part(design, cell)
+		return
+	var id := design.id_at(cell)
+	var one := design.build.get_part(cell)
+	for image in mirrored({"at": cell, "shape": one.shape, "turn": one.turn}):
+		if design.id_at(image.at) == id or PartCatalog.family_of(design.id_at(image.at)) == PartCatalog.family_of(id):
+			design.set_setting(image.at, setting, value)
+
+
+func set_primary(body: Dictionary, on: bool) -> void:
+	if not _may_change():
+		return
+	var joint: Vector3i = body.joint
+	var flags := int(design.build.get_part(joint).get("flags", 0))
+	design.edit(func(build: UnpBuild) -> void:
+		build.set_flags(joint, (flags | PRIMARY) if on else (flags & ~PRIMARY)))
+	ui.say("Body is primary: it collides with everything." if on else "Body is secondary: it collides only with the ground.")
+
+
+func begin_merge(body: Dictionary) -> void:
+	if not _may_change():
+		return
+	_merging = body
+	ui.say("Click the body its parts should belong to. Esc stops.")
+
+
+func _merge_into(target: Dictionary) -> void:
+	var from := _merging
+	_merging = {}
+	if target.is_empty() or float(target.key) == float(from.key):
+		ui.say("Choose another body to merge into.")
+		return
+	var into_main := StringName(target.kind) == &"main"
+	design.edit(func(build: UnpBuild) -> void:
+		build.move_to_body(true, from.joint, not into_main, Vector3i.ZERO if into_main else target.joint))
+	ui.say("Merged into the main body." if into_main else "Merged.")
+	ui.part_panel.close()
+
+
+# ------------------------------------------------------------------ the clipboard
+
+## From the select menu or the keys: &"copy", &"cut", &"paste", &"delete", &"clear".
+func use_clipboard(action: StringName) -> void:
+	if tool != Tool.SELECT:
+		set_tool(Tool.SELECT)
+	match action:
+		&"copy", &"cut":
+			if selection.is_empty():
+				ui.say("Select parts first.")
+				return
+			if not selection.copy(design):
+				ui.say("Nothing to copy here." if selection.parts_in(design).is_empty() else "Too many parts: at most %d at once." % BuildSelection.MOST)
+				return
+			ui.tools.set_can_paste(true)
+			if action == &"cut" and _may_change():
+				_delete_selection()
+			ui.say("Cut %d parts." % selection.clipboard.size() if action == &"cut" else "Copied %d parts." % selection.clipboard.size())
+		&"paste":
+			if selection.clipboard.is_empty():
+				ui.say("Nothing is copied yet.")
+				return
+			_pasting = true
+			refresh_tools()
+		&"delete":
+			if _may_change():
+				_delete_selection()
+		&"clear":
+			selection.clear()
+
+
+func _delete_selection() -> void:
+	var parts := selection.parts_in(design)
+	if parts.is_empty():
+		return
+	design.edit(func(build: UnpBuild) -> void:
+		for one in parts:
+			build.remove(one.at))
+
+
+## Where the clipboard goes for what is under the mouse: its low corner, so it sits on the face.
+func _paste_at(aim: Dictionary) -> Vector3i:
+	var at: Vector3i = aim.free
+	var size := selection.clip_size
+	var side: Vector3i = aim.side
+	for axis in 3:
+		if side[axis] < 0:
+			at[axis] -= size[axis] - 1
+		elif side[axis] == 0:
+			at[axis] -= size[axis] / 2
+	return at
+
+
+func _paste(aim: Dictionary) -> void:
+	if aim.is_empty() or not _may_change():
+		return
+	var at := _paste_at(aim)
+	var parts := selection.pasted_at(at)
+	var target := {} if aim.get("floor", false) else design.build.get_part(aim.part)
+	for one in parts:   # what doesn't ride on a copied joint goes on what it is pasted on
+		if not one.on_joint and (aim.moving or bool(target.get("on_joint", false))):
+			one.on_joint = true
+			one.joint = aim.part if aim.moving else target.joint
+	var found := _placeable(parts)
+	if found[0].is_empty():
+		ui.say("There is no room for this here.")
+		return
+	var placed: Array[Dictionary] = found[0]
+	design.edit(func(build: UnpBuild) -> void:
+		for one in placed:
+			var joint: Dictionary = build.get_part(one.joint) if one.on_joint else {}
+			var on_joint: bool = not joint.is_empty() and joint.at == one.joint and UnpBuild.is_joint(joint.shape)
+			if build.place(one.at, one.shape, one.turn, on_joint, one.joint, 0xFFFFFF):
+				var paints: PackedInt32Array = one.paint
+				for i in paints.size():
+					build.set_paint(one.at, i, paints[i])
+				if int(one.flags) != 0:
+					build.set_flags(one.at, int(one.flags)))
+	if not is_visiting():   # options and links come along on one's own vehicle
+		for key: String in selection.clip_settings:
+			var cell := VehicleDesign.cell_of(key) + at
+			for setting: StringName in selection.clip_settings[key]:
+				if not design.id_at(cell).is_empty():
+					design.set_setting(cell, setting, selection.clip_settings[key][setting])
+		for key: String in selection.clip_links:
+			design.link(VehicleDesign.cell_of(key) + at, VehicleDesign.cell_of(selection.clip_links[key]) + at)
+	if not found[1].is_empty():
+		ui.say("%d parts had no room and were left out." % found[1].size())
 
 
 # ------------------------------------------------------------------ into the world
 
-## Makes the vehicle in the world where it stands at the workbench, and leaves the editor.
+## Makes the vehicle in the world where it stands at the vehicle editor, and leaves the editor.
 func spawn() -> void:
 	if _is_busy() or _vehicles == null or not _area_frame.is_valid() or not _may_change():
+		return
+	if design.build.get_count() == 0:
+		ui.say("There is nothing to spawn yet.")
 		return
 	_spawning = true
 	_stop_moving()
@@ -424,7 +771,7 @@ func spawn() -> void:
 	var cell := Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID
 	var problem: String = await _vehicles.spawn(design.name, design.build.to_bytes(),
 		func() -> Transform3D: return area.call() * Transform3D(Basis(), cell),
-		func() -> Vector3: return area.call() * Vector3(0.0, 0.5, VehicleDesign.FRONT * 0.5))
+		func() -> Vector3: return area.call() * Vector3(0.0, 0.5, VehicleDesign.FRONT * 0.5), design.extras())
 	screen.end(&"vehicle")
 	_spawning = false
 	if problem.is_empty():
@@ -439,23 +786,18 @@ func spawn() -> void:
 # ------------------------------------------------------------------ new, save, load
 
 func ask_new() -> void:
-	if is_visiting():
+	if is_visiting() or _is_busy():
 		return
 	_leave_vehicle("Start a new vehicle?", func() -> void: design.reset())
 
 
-## Does it at once, or asks first what to do with a vehicle that was never saved.
+## Does it at once, or asks first what to do with changes that aren't saved.
 func _leave_vehicle(title: String, action: Callable) -> void:
-	if not design.file.is_empty():
-		_take_thumbnail()
-		if design.unsaved and VehicleLibrary.save(design) != OK:
-			ui.say("Saving this vehicle failed, so it stays here.")
-			return
 	if not design.unsaved:
 		action.call()
 		return
-	_dialog = UiDialog.ask(ui, title, "The vehicle on the workbench hasn't been saved.",
-		{"Save first": func() -> void: save(action), "Don't save": action})
+	_dialog = UiDialog.ask(ui, title, "%s has changes that aren't saved." % _called(),
+		{"Save First": func() -> void: save(action), "Don't Save": action})
 
 
 ## Saves; a vehicle without a name gets one first. `then` runs once it is saved.
@@ -463,30 +805,30 @@ func save(then := Callable()) -> void:
 	if is_visiting():
 		save_as()
 	elif design.file.is_empty():
-		_ask_name("Save vehicle", design.name, then)
+		_ask_name("Save Vehicle", design.name, then)
 	else:
 		_write(then)
 
 
-## Goes on with a copy under another name; the one so far stays as it is now.
+## Goes on with a copy under another name; the file so far stays as it was last saved.
 func save_as() -> void:
 	if is_visiting():
 		if _may_change():
 			_save_copy()
 		return
-	if not design.file.is_empty() and design.unsaved:
-		VehicleLibrary.save(design)
-	_ask_name("Save as a new vehicle", design.name, Callable())
+	_ask_name("Save As", design.name, Callable())
 
 
 ## A copy of somebody else's vehicle among the own ones.
 func _save_copy() -> void:
-	_dialog = UiDialog.ask_text(ui, "Save a copy", "What is it called?", design.name, "Save", func(entered: String) -> String:
-		var problem := _why_not_called(entered)
-		if not problem.is_empty():
-			return problem
+	_dialog = UiDialog.ask_text(ui, "Save a Copy", "What is it called?", design.name, "Save", func(entered: String) -> String:
+		var chosen := Storage.clean_name(entered)
+		if chosen.is_empty():
+			return "Enter a name."
+		if not VehicleLibrary.find(chosen).is_empty():
+			return "Another vehicle already has this name."
 		var copy := VehicleDesign.new()
-		copy.name = Storage.clean_name(entered)
+		copy.name = chosen
 		if not copy.take_parts(design.build.to_bytes()) or VehicleLibrary.save(copy) != OK:
 			return "Saving failed."
 		_take_thumbnail(copy)
@@ -494,26 +836,28 @@ func _save_copy() -> void:
 		return "")
 
 
-func _why_not_called(entered: String) -> String:
-	var chosen := Storage.clean_name(entered)
-	if chosen.is_empty():
-		return "Enter a name."
-	return "" if VehicleLibrary.find(chosen).is_empty() else "Another vehicle already has this name."
-
-
+## A name for the vehicle. One that another vehicle has is refused once; saving again with it
+## replaces that vehicle.
 func _ask_name(title: String, text: String, then: Callable) -> void:
+	var warned := {"name": ""}
 	_dialog = UiDialog.ask_text(ui, title, "What is it called?", text, "Save", func(entered: String) -> String:
-		var problem := _why_not_called(entered)
-		if not problem.is_empty():
-			return problem
-		design.name = Storage.clean_name(entered)
-		design.file = ""
+		var chosen := Storage.clean_name(entered)
+		if chosen.is_empty():
+			return "Enter a name."
+		var existing := VehicleLibrary.find(chosen)
+		if not existing.is_empty() and existing != design.file and warned.name != chosen:
+			warned.name = chosen
+			return "A vehicle called %s already exists. Press Save again to replace it." % chosen
+		if not existing.is_empty() and existing != design.file:
+			VehicleLibrary.back_up(existing)
+		design.name = chosen
+		design.file = existing
 		_write(then)
 		return "")
 
 
 func _write(then: Callable) -> void:
-	_save_in = INF
+	_back_up(design.file)
 	var err := VehicleLibrary.save(design)
 	if err != OK:
 		ui.say("Saving failed (%s)" % error_string(err))
@@ -526,20 +870,26 @@ func _write(then: Callable) -> void:
 		then.call()
 
 
-## A picture of the vehicle that is shown, for the file of `of` (or its own).
+## A picture of the vehicle, for the file of `of` (or its own).
 func _take_thumbnail(of: VehicleDesign = null) -> void:
-	var file := (of if of else design).file
-	if file.is_empty():
+	var which := of if of else design
+	if which == null or which.file.is_empty() or which.build.get_count() == 0:
 		return
-	_draw_changes()
-	var path := VehicleLibrary.thumbnail_path(file)
-	var image := await EditorStage.take_picture(get_parent(), stage.get_meshes(), design.bounds(), stage.get_plain_material())
+	var meshes: Array[Mesh] = []
+	for chunk: Vector3i in which.build.get_chunks():
+		var arrays := which.build.get_chunk_mesh(chunk)
+		if not arrays.is_empty():
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			meshes.append(mesh)
+	var path := VehicleLibrary.thumbnail_path(which.file)
+	var image := await EditorStage.take_picture(get_parent(), meshes, which.bounds())
 	if image and DirAccess.make_dir_recursive_absolute(path.get_base_dir()) == OK:
 		image.save_webp(path, true, 0.85)
 
 
 func ask_load() -> void:
-	if is_visiting():
+	if is_visiting() or _is_busy():
 		return
 	var picker := VehiclePicker.new()
 	picker.chosen.connect(func(file: String) -> void:
@@ -554,11 +904,10 @@ func ask_load() -> void:
 			else:
 				ui.say("This backup can't be read.")))
 	picker.deleted.connect(func(file: String) -> void:
-		if design.file == file:   # what is on the workbench stays, as one that was never saved
+		if design.file == file:   # what is in the editor stays, as a vehicle that was never saved
 			design.file = ""
 			design.name = ""
 			design.unsaved = true
-			_save_in = INF
 			_refresh())
 	_dialog = picker
 	ui.add_child(picker)
@@ -595,33 +944,28 @@ func _take(event: InputEvent) -> void:
 		view.take_motion(event.screen_relative, get_window().size.y)
 	elif event.is_action_released(&"editor_look") or event.is_action_released(&"editor_orbit") or event.is_action_released(&"editor_pan"):
 		view.end(get_viewport())
-	elif event.is_action_released(&"editor_place"):
+	elif event.is_action_released(&"editor_place") or event.is_action_released(&"editor_pick_color"):
 		_release()
-	elif event.is_action_released(&"editor_delete"):
-		if _delete_key and tool == Tool.DELETE and (_delete_used or _delete_held > TAP):
-			set_tool(_tool_before)
-		_delete_key = false
 	elif InputActions.is_escape(event):
 		_go_back()
 	elif _take_camera(event) or _take_tool(event) or _take_part(event):
 		pass
 	elif InputActions.triggered(event, &"undo", true):
-		if _may_change():
-			design.undo()
+		undo()
 	elif InputActions.triggered(event, &"redo", true):
-		if _may_change():
-			design.redo()
+		redo()
 	elif InputActions.triggered(event, &"quick_save"):
 		save()
 	elif InputActions.triggered(event, &"editor_spawn"):
 		spawn()
+	elif InputActions.triggered(event, &"toggle_controls_hint"):
+		ui.hints.toggle()
 
 
 func _take_camera(event: InputEvent) -> bool:
 	for entry: Array in [[&"editor_pan", "pan"], [&"editor_orbit", "orbit"], [&"editor_look", "look"]]:
 		if InputActions.triggered(event, entry[0]):
-			_drag_from = null
-			_arrow = -1
+			_press = {}
 			view.begin(entry[1], get_viewport())
 			return true
 	if InputActions.triggered(event, &"editor_zoom_in"):
@@ -636,35 +980,36 @@ func _take_camera(event: InputEvent) -> bool:
 
 
 func _take_tool(event: InputEvent) -> bool:
-	if InputActions.triggered(event, &"editor_delete"):
-		if tool == Tool.DELETE:
-			set_tool(Tool.BUILD)
+	if InputActions.triggered(event, &"editor_pick_color"):   # Ctrl + click
+		_aim = _find_aim(_mouse())
+		if tool == Tool.SELECT and not _pasting:
+			if not _aim.is_empty() and not _aim.get("floor", false):
+				selection.choose(design.build.get_part(_aim.part))
 		else:
-			_tool_before = tool
-			set_tool(Tool.DELETE)
-			_delete_key = true
-			_delete_held = 0.0
-			_delete_used = false
-	elif InputActions.triggered(event, &"editor_place"):
-		_press(event)
-	elif InputActions.triggered(event, &"editor_paint"):
-		set_tool(Tool.PAINT if tool != Tool.PAINT else Tool.BUILD)
-	elif InputActions.triggered(event, &"editor_move_tool"):
-		set_tool(Tool.MOVE if tool != Tool.MOVE else Tool.BUILD)
-	elif InputActions.triggered(event, &"editor_mirror"):
-		toggle_mirror()
-	else:
-		return false
-	return true
+			pick_color()
+		return true
+	if InputActions.triggered(event, &"editor_place"):
+		_on_press(event)
+		return true
+	for which: int in KEYS:
+		if InputActions.triggered(event, KEYS[which]):
+			toggle_tool(which)
+			return true
+	for entry: Array in [[&"editor_copy", &"copy"], [&"editor_cut", &"cut"], [&"editor_paste", &"paste"], [&"editor_clear_selection", &"delete"]]:
+		if InputActions.triggered(event, entry[0]):
+			use_clipboard(entry[1])
+			return true
+	return false
 
 
 func _take_part(event: InputEvent) -> bool:
-	var axis := 0
-	for action: StringName in [&"editor_rotate_x", &"editor_rotate_y", &"editor_rotate_z"]:
-		if InputActions.triggered(event, action):
+	for axis in 3:
+		if InputActions.triggered(event, [&"editor_rotate_x", &"editor_rotate_y", &"editor_rotate_z"][axis]):
 			turn_part(axis, (event as InputEventWithModifiers).shift_pressed)
 			return true
-		axis += 1
+		if InputActions.triggered(event, [&"editor_flip_x", &"editor_flip_y", &"editor_flip_z"][axis]):
+			flip_part(axis)
+			return true
 	for i in SLOTS:
 		if InputActions.triggered(event, StringName("editor_slot_%d" % (i + 1))):
 			choose_slot(i)
@@ -678,12 +1023,20 @@ func _go_back() -> void:
 		show_inventory(false)
 	elif ui.settings_panel.visible or ui.people.visible:
 		ui.close_panels()
-	elif _drag_from != null:
-		_drag_from = null
-	elif tool != Tool.BUILD:
-		set_tool(Tool.BUILD)
+	elif not _press.is_empty():
+		_press = {}
+		ui.logic_view.cancel()
+	elif _pasting or not _merging.is_empty():
+		_pasting = false
+		_merging = {}
+		refresh_tools()
+	elif ui.part_panel.visible:
+		_set_tuned(null)
+		ui.part_panel.close()
+	elif tool != Tool.PLACE or mirror_menu:
+		set_tool(Tool.PLACE)
 	else:
-		close()
+		ask_close()
 
 
 func show_inventory(on: bool) -> void:
@@ -697,53 +1050,145 @@ func show_inventory(on: bool) -> void:
 		UI.clear_focus()
 
 
-func _press(event: InputEvent) -> void:
+func _mouse() -> Vector2:
+	return get_viewport().get_mouse_position()
+
+
+## The mouse went down on the stage. What it is on is kept in `_press` until it comes up.
+func _on_press(event: InputEvent) -> void:
 	# Where it was clicked; with a key, where the mouse is.
-	var point: Vector2 = (event as InputEventMouse).position if event is InputEventMouse else get_viewport().get_mouse_position()
+	var point: Vector2 = (event as InputEventMouse).position if event is InputEventMouse else _mouse()
+	var modifiers := event as InputEventWithModifiers
 	UI.clear_focus()
 	_aim = _find_aim(point)
-	if tool != Tool.MOVE and not _aim.is_empty() and not _may_change():
+	var plane := ui.tools.moving_plane if mirror_menu else -1
+	if plane >= 0 and _arrow_under(point, _plane_point(plane), plane) >= 0:
+		_press = {"plane": plane, "start": _along(point, _plane_point(plane), plane), "at": ui.tools.mirror_at[plane]}
 		return
 	match tool:
-		Tool.BUILD:
-			place_on(_aim)
-		Tool.PAINT:
-			if not (event as InputEventWithModifiers).ctrl_pressed:
-				paint_at(_aim)
-			elif not _aim.is_empty():
-				ui.tools.set_color(design.build.get_part(_aim.part).paint[_aim.paint])
+		Tool.PLACE:
+			if not _aim.is_empty() and _may_change():
+				_press = {"target": target_for(_aim), "side": _aim.side, "point": _aim.point, "mouse": point}
 		Tool.DELETE:
-			if not _aim.is_empty():
-				_drag_from = design.build.get_part(_aim.part)
-				_drag_to = _drag_from
+			if not _aim.is_empty() and not _aim.get("floor", false) and _may_change():
+				_press = {"from": design.build.get_part(_aim.part)}
+				_press.to = _press.from
+		Tool.PAINT:
+			if _may_change():
+				paint_at(_aim)
+		Tool.LOGIC:
+			if ui.logic_view.press(point):
+				if is_visiting():
+					ui.logic_view.cancel()
+					_may_change_extras()
+				else:
+					_press = {"logic": true}
+		Tool.TUNE:
+			if not _aim.is_empty() and not _aim.get("floor", false):
+				_set_tuned(design.build.get_part(_aim.part).at)
+		Tool.BODIES:
+			_press_body()
+		Tool.SELECT:
+			_press_select(point, modifiers)
 		Tool.MOVE:
-			_arrow = _arrow_under(point)
-			if _arrow >= 0:
-				_shift_start = design.shift
-				_arrow_start = _along_arrow(point)
+			var arrow := _arrow_under(point, _arrows_at())
+			if arrow >= 0:
+				_press = {"arrow": arrow, "start": _along(point, _arrows_at(), arrow), "shift": design.shift}
+
+
+func _press_body() -> void:
+	if _aim.is_empty() or _aim.get("floor", false):
+		return
+	var key := _body_key_of(_aim)
+	var number := 0
+	for body: Dictionary in _bodies_now():
+		if float(body.key) == key:
+			if not _merging.is_empty():
+				_merge_into(body)
+			else:
+				ui.part_panel.show_body(body, number, MAIN_BODY if number == 0 else body_color(number - 1), design.locked)
+			return
+		number += 1
+
+
+## The body of what the mouse is on: the moving side of a joint for its head.
+func _body_key_of(aim: Dictionary) -> float:
+	if aim.moving:
+		return UnpBuild.get_body_key(true, aim.part)
+	var one := design.build.get_part(aim.part)
+	return UnpBuild.get_body_key(bool(one.get("on_joint", false)), one.get("joint", Vector3i.ZERO))
+
+
+func _press_select(point: Vector2, modifiers: InputEventWithModifiers) -> void:
+	if _pasting:
+		_paste(_aim)
+		return
+	var handle := _handle_under(point)
+	if handle >= 0:
+		_press = {"handle": handle, "low": selection.low, "high": selection.high, "mouse": point}
+		return
+	if _aim.is_empty() or _aim.get("floor", false):
+		selection.clear()
+		return
+	var one := design.build.get_part(_aim.part)
+	if modifiers and modifiers.shift_pressed:
+		selection.take_in(one)
+	else:
+		_press = {"from": one, "to": one, "select": true}
 
 
 func _release() -> void:
-	if _drag_from != null and tool == Tool.DELETE:
-		_delete_used = true
-		delete_parts(parts_between(_drag_from, _drag_to))
-	_drag_from = null
-	_arrow = -1
+	var point := _mouse()
+	if _press.has("target"):
+		var found := _placeable(_dragged(point))
+		if found[0].is_empty() and not found[1].is_empty():
+			var first: Dictionary = found[1][0]
+			var problem := design.build.why_not(first.at, first.shape, first.turn)
+			ui.say(problem if not problem.is_empty() else "There is no room for this part here.")
+		elif not found[0].is_empty():
+			_place_parts(found[0])
+			if not found[1].is_empty():
+				ui.say("%d %s had no room and %s left out." % [found[1].size(), "part" if found[1].size() == 1 else "parts", "was" if found[1].size() == 1 else "were"])
+	elif _press.has("select"):
+		var box := _box_of(_press.from, _press.to)
+		selection.low = box[0]
+		selection.high = box[1]
+	elif _press.has("from"):
+		delete_parts(parts_between(_press.from, _press.to))
+	elif _press.has("logic"):
+		ui.logic_view.release(point)
+	_press = {}
+	ui.show_size(design)
 
 
-# ------------------------------------------------------------------ the move tool
+## The parts the drag that began with `_press` makes now (EditorDrag).
+func _dragged(point: Vector2) -> Array[Dictionary]:
+	var ray := _ray(point)
+	return EditorDrag.parts(_press.target, _press.side, _press.point, ray, _to_screen, point, _press.mouse,
+		Input.is_key_pressed(KEY_SHIFT))
+
+
+# ------------------------------------------------------------------ arrows: moving the vehicle, mirror planes
 
 func _arrows_at() -> Vector3:
 	return design.bounds().get_center()
 
 
-## Which arrow is under a point of the screen: 0..2, or -1.
-func _arrow_under(point: Vector2) -> int:
-	var at := _arrows_at()
+## Where the arrow of a mirror plane is: on the plane, in the middle of the vehicle.
+func _plane_point(axis: int) -> Vector3:
+	var at := design.bounds().get_center()
+	at[axis] = ui.tools.mirror_at[axis] * 0.5 * VehicleDesign.GRID
+	return at
+
+
+## Which arrow (at `at`) is under a point of the screen: 0..2, or -1. `only`: just that one.
+func _arrow_under(point: Vector2, at: Vector3, only := -1) -> int:
 	var length := stage.arrow_length(at)
 	var best := -1
 	var nearest := 22.0
 	for axis in 3:
+		if only >= 0 and axis != only:
+			continue
 		var tip := Vector3.ZERO
 		tip[axis] = length
 		var on_line := Geometry2D.get_closest_point_to_segment(point, _to_screen(at + tip * 0.15), _to_screen(at + tip))
@@ -753,22 +1198,39 @@ func _arrow_under(point: Vector2) -> int:
 	return best
 
 
-## How far along the dragged arrow's line the mouse is, in the area (metres).
-func _along_arrow(point: Vector2) -> float:
+## How far along a line (through `at`, along `axis`) the mouse is, in the area (metres).
+func _along(point: Vector2, at: Vector3, axis: int) -> float:
 	var ray := _ray(point)
-	var line := _arrows_at() + _place
+	var line := at + _place
 	var way := Vector3.ZERO
-	way[_arrow] = 1.0
+	way[axis] = 1.0
 	var points := Geometry3D.get_closest_points_between_segments(line - way * 400.0, line + way * 400.0, ray[0] + _place, ray[0] + _place + ray[1] * 800.0)
-	return points[0][_arrow]
+	return points[0][axis]
 
 
 func _drag_arrow(point: Vector2) -> void:
-	var wanted := _shift_start
-	wanted[_arrow] += roundi((_along_arrow(point) - _arrow_start) / VehicleDesign.GRID)
+	var axis: int = _press.arrow
+	var wanted: Vector3i = _press.shift
+	wanted[axis] += roundi((_along(point, _arrows_at(), axis) - _press.start) / VehicleDesign.GRID)
 	if wanted != design.shift:
 		design.move_by(wanted - design.shift)
 		_after_moving()
+
+
+func _drag_plane(point: Vector2) -> void:
+	var axis: int = _press.plane
+	var cells := roundi((_along(point, _plane_point(axis), axis) - _press.start) / VehicleDesign.GRID)
+	var wanted: int = _press.at + cells * 2
+	# Within the area, and half a block past its edge at most.
+	var half := VehicleDesign.AREA / 2
+	var place := design.place_in_area(is_centred())
+	var low: int = [-half, 0, -VehicleDesign.AREA][axis] - place[axis]
+	var high: int = [half, VehicleDesign.AREA, 0][axis] - place[axis]
+	wanted = clampi(wanted, low * 2 - 1, high * 2 + 1)
+	if wanted != ui.tools.mirror_at[axis]:
+		ui.tools.mirror_at[axis] = wanted
+		ui.tools.show_mirror()
+		_show_mirror()
 
 
 func _after_moving() -> void:
@@ -777,8 +1239,6 @@ func _after_moving() -> void:
 	var now := Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID
 	view.shift(_place - now)
 	_place = now
-	if not design.file.is_empty():
-		_save_in = SAVE_AFTER
 	ui.tools.say_where(design.shift)
 	_refresh()
 
@@ -789,42 +1249,83 @@ func put_in_the_middle() -> void:
 	_after_moving()
 
 
+## Which handle of the selection is under a point of the screen, or -1.
+func _handle_under(point: Vector2) -> int:
+	if selection.is_empty():
+		return -1
+	var box := AABB(Vector3(selection.low) * VehicleDesign.GRID, Vector3(selection.high - selection.low) * VehicleDesign.GRID)
+	var best := -1
+	var nearest := 18.0
+	for i in BuildSelection.HANDLES.size():
+		var at := BuildSelection.handle_point(box, i)
+		var distance := _to_screen(at).distance_to(point)
+		if distance < nearest:
+			nearest = distance
+			best = i
+	return best
+
+
+func _drag_handle(point: Vector2) -> void:
+	var handle: int = _press.handle
+	var low: Vector3i = _press.low
+	var high: Vector3i = _press.high
+	var box := AABB(Vector3(low) * VehicleDesign.GRID, Vector3(high - low) * VehicleDesign.GRID)
+	var from := BuildSelection.handle_point(box, handle)
+	var cells := Vector3i.ZERO
+	if handle < 6:   # along its axis
+		var axis := handle / 2
+		cells[axis] = roundi((_along(point, from, axis) - _along(_press.mouse, from, axis)) / VehicleDesign.GRID)
+	else:   # the whole box, on the plane that faces the camera most
+		var ray := _ray(point)
+		var start := _ray(_press.mouse)
+		var normal := Vector3.UP if absf(ray[1].y) > 0.5 else (Vector3.RIGHT if absf(ray[1].x) > absf(ray[1].z) else Vector3.BACK)
+		var plane := Plane(normal, from)
+		var a: Variant = plane.intersects_ray(start[0], start[1])
+		var b: Variant = plane.intersects_ray(ray[0], ray[1])
+		if a != null and b != null:
+			cells = Vector3i((((b as Vector3) - (a as Vector3)) / VehicleDesign.GRID).round())
+	selection.moved(handle, low, high, cells)
+
+
 # ------------------------------------------------------------------ every frame
 
 func _stop_moving() -> void:
 	view.end(get_viewport())
-	_drag_from = null
-	_arrow = -1
-	if _delete_key:
-		_delete_key = false
-		set_tool(_tool_before)
+	_press = {}
+	if ui:
+		ui.logic_view.cancel()
 
 
 func _process(delta: float) -> void:
 	var playing := _takes_input()
 	if not playing:
 		_stop_moving()
-	_delete_held += delta
-	_save_in -= delta
-	if _save_in <= 0.0:
-		_save_in = INF
-		if VehicleLibrary.save(design) != OK:
-			ui.say("Saving failed. Is the disk full?")
-		_refresh()
-	# Ctrl+S and the like don't move anything, nor does typing in the search.
+	# Ctrl+S and the like don't move anything, nor does typing in a field.
 	view.step(delta, playing and not Input.is_key_pressed(KEY_CTRL) and get_viewport().gui_get_focus_owner() == null)
-	if _arrow < 0:
+	view.area_offset = _place
+	if not _press.has("arrow"):
 		_place = _place.lerp(Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID, 1.0 - exp(-delta * 10.0))
+	if _parts_changed:
+		_catch_up()
 	_draw_changes()
 	stage.camera.transform = view.get_transform()
 	if sharing:
 		sharing.camera = stage.camera.transform
 		stage.show_others(sharing.looks, delta)
 	stage.place(_place, _area_frame.call() if _area_frame.is_valid() else Transform3D.IDENTITY)
-	var point := get_viewport().get_mouse_position()
-	_aim = _find_aim(point) if playing and view.gesture.is_empty() and get_viewport().gui_get_hovered_control() == null else {}
-	if _arrow >= 0:
+	var point := _mouse()
+	var over_ui := get_viewport().gui_get_hovered_control() != null
+	_aim = _find_aim(point) if playing and view.gesture.is_empty() and (not over_ui or not _press.is_empty()) else {}
+	if _press.has("arrow"):
 		_drag_arrow(point)
+	elif _press.has("plane"):
+		_drag_plane(point)
+	elif _press.has("handle"):
+		_drag_handle(point)
+	elif _press.has("from") and not _aim.is_empty() and not _aim.get("floor", false):
+		_press.to = design.build.get_part(_aim.part)
+	if tool == Tool.LOGIC:
+		ui.logic_view.step(point)
 	_show_aim(point)
 
 
@@ -840,43 +1341,104 @@ func _to_screen(at: Vector3) -> Vector2:
 	return stage.camera.unproject_position(stage.frame.global_transform * at) / Vector2(stage.size) * get_viewport().get_visible_rect().size
 
 
-func _find_aim(point: Vector2) -> Dictionary:
-	var ray := _ray(point)
-	return design.build.cast(ray[0], ray[1])
+## For the logic view: [pixels, in front of the camera, how large (0.55..1)].
+func _seen_at(at: Vector3) -> Array:
+	var point := stage.frame.global_transform * at
+	var seen := not stage.camera.is_position_behind(point)
+	var away := stage.camera.global_position.distance_to(point)
+	return [_to_screen(at), seen, clampf(2.4 / maxf(away, 0.01), 0.55, 1.0)]
 
 
 func _show_aim(point: Vector2) -> void:
 	var marked: Array[Dictionary] = []
-	var color := EditorStage.GHOST
-	var fill := 0.35
+	var refused: Array[Dictionary] = []
+	var color := Color.hex((ui.tools.color << 8) | 0xFF)
+	var fill := GHOST_FILL
+	var edges := true
 	var box: Array[Vector3i] = [Vector3i.ZERO, Vector3i.ZERO]
-	if tool == Tool.DELETE:
-		color = EditorStage.DELETE
-		fill = 0.6
-		if _drag_from != null:
-			if not _aim.is_empty():
-				_drag_to = design.build.get_part(_aim.part)
-			marked = parts_between(_drag_from, _drag_to)
-			if _drag_to.at != _drag_from.at:
-				box = _box_of(_drag_from, _drag_to)
-		elif not _aim.is_empty():
-			var one := design.build.get_part(_aim.part)
-			marked = parts_between(one, one)
-	elif tool == Tool.BUILD and not _aim.is_empty():
-		var target := target_for(_aim)
-		if not design.build.why_not(target.at, target.shape, target.turn).is_empty():
-			color = EditorStage.REFUSED
-		marked = mirrored(target)
-	elif tool == Tool.PAINT and not _aim.is_empty():
-		color = Color.hex((ui.tools.color << 8) | 0xFF)
-		fill = 0.0
-		marked = [design.build.get_part(_aim.part)]
-	stage.show_parts(marked, color, fill)
-	stage.show_box(box[0], box[1])
+	var box_color := EditorStage.DELETE
+	var active_body := -1.0
+	match tool:
+		Tool.PLACE:
+			var parts: Array[Dictionary] = []
+			if _press.has("target"):
+				parts = _dragged(point)
+			elif not _aim.is_empty():
+				parts = [target_for(_aim)]
+			if not parts.is_empty():
+				var found := _placeable(parts)
+				marked = found[0]
+				refused = found[1]
+				if _press.has("target") and parts.size() > 1:
+					var span := _span(parts)
+					ui.show_size(design, span[1] - span[0], marked.size())
+				if _bodies_now().size() > 1:
+					active_body = UnpBuild.get_body_key(parts[0].on_joint, parts[0].joint)
+		Tool.DELETE:
+			color = EditorStage.DELETE
+			fill = 0.55
+			edges = false
+			if _press.has("from"):
+				marked = parts_between(_press.from, _press.to)
+				if _press.to.at != _press.from.at:
+					box = _box_of(_press.from, _press.to)
+					ui.show_size(design, box[1] - box[0], marked.size())
+			elif not _aim.is_empty() and not _aim.get("floor", false):
+				var one := design.build.get_part(_aim.part)
+				marked = parts_between(one, one)
+		Tool.PAINT, Tool.TUNE, Tool.BODIES:
+			fill = 0.0
+			if tool == Tool.TUNE and _tuned != null:
+				marked = [design.build.get_part(_tuned)]
+				color = Color.WHITE
+			elif not _aim.is_empty() and not _aim.get("floor", false):
+				marked = [design.build.get_part(_aim.part)]
+				if tool != Tool.PAINT:
+					color = Color.WHITE
+		Tool.SELECT:
+			if _pasting:
+				if not _aim.is_empty():
+					var found := _placeable(selection.pasted_at(_paste_at(_aim)))
+					marked = found[0]
+					refused = found[1]
+				fill = 0.3
+				color = EditorStage.SELECTION
+			elif _press.has("select"):
+				box = _box_of(_press.from, _press.to)
+				box_color = EditorStage.SELECTION
+				ui.show_size(design, box[1] - box[0], -1 if box[1] == box[0] else design.build.get_parts_in(box[0], box[1] - Vector3i.ONE).size())
+			elif not _aim.is_empty() and not _aim.get("floor", false) and _handle_under(point) < 0:
+				marked = [design.build.get_part(_aim.part)]
+				color = EditorStage.SELECTION
+				fill = 0.0
+	for one in refused:
+		one.refused = true
+	stage.show_parts(marked + refused, color, fill, edges)
+	stage.show_box(box[0], box[1], box_color)
+	var lit := -1
+	if tool == Tool.SELECT and not _pasting:
+		lit = _press.get("handle", _handle_under(point))
+		stage.show_selection(selection.low, selection.high, lit)
+	else:
+		stage.show_selection(Vector3i.ZERO, Vector3i.ZERO)
 	if tool == Tool.MOVE:
-		stage.show_arrows(true, _arrows_at(), _arrow if _arrow >= 0 else _arrow_under(point))
+		stage.show_arrows(true, _arrows_at(), _press.get("arrow", _arrow_under(point, _arrows_at())))
+	elif mirror_menu and ui.tools.moving_plane >= 0:
+		var axis := ui.tools.moving_plane
+		stage.show_arrows(true, _plane_point(axis), axis if _press.has("plane") or _arrow_under(point, _plane_point(axis), axis) >= 0 else -1, axis)
 	else:
 		stage.show_arrows(false)
+	stage.set_active_body(active_body)
+
+
+## The cells some parts span: [low, high (the first one outside)].
+static func _span(parts: Array[Dictionary]) -> Array[Vector3i]:
+	var low := Vector3i.ONE * (1 << 30)
+	var high := -low
+	for one in parts:
+		low = low.min(one.at)
+		high = high.max(one.at + UnpBuild.get_shape_size(one.shape, one.turn))
+	return [low, high]
 
 
 # ------------------------------------------------------------------ what the interface shows
@@ -891,15 +1453,37 @@ func _show_mirror() -> void:
 	for axis in 3:
 		if ui.tools.mirror[axis]:
 			planes[axis] = ui.tools.mirror_at[axis] * 0.5 * VehicleDesign.GRID
-	stage.show_mirror(planes, design.bounds())
+	stage.show_mirror(planes, design.bounds(), ui.tools.moving_plane if mirror_menu else -1)
+
+
+## Which way servos and hinges turn (Settings "editor", "orientation_arrows").
+func _show_turns() -> void:
+	var joints: Array = []
+	if bool(Settings.get_value("editor", "orientation_arrows")) and tool != Tool.LOGIC:
+		for body: Dictionary in _bodies_now():
+			if StringName(body.kind) == &"main":
+				continue
+			var axis: Vector3 = (body.axis as Vector3).normalized()
+			var up := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
+			var servo := StringName(body.kind) == &"servo"
+			# The physics turns by radians the right-hand way; the angles count the other way round.
+			joints.append({"point": body.hinge, "axis": axis, "up": up, "radius": 0.32 if body.large else 0.14,
+				"low": -1e9 if servo else -rad_to_deg(float(body.high)), "high": 1e9 if servo else -rad_to_deg(float(body.low))})
+	stage.show_turns(joints)
 
 
 func refresh_tools() -> void:
-	ui.show_tool(tool, part, design.shift)
+	if ui == null or design == null:
+		return
+	ui.show_tool(tool, mirror_menu, part, design.shift)
+	ui.show_hints(tool, _pasting)
 	_show_mirror()
 
 
 func _show_settings() -> void:
 	stage.set_background(str(Settings.get_value("editor", "background")), _player.camera if _area_frame.is_valid() else null)
+	stage.set_grid(bool(Settings.get_value("editor", "grid")))
+	ui.tools.set_color(int(Settings.get_value("editor", "paint")))
 	ui.show_settings()
+	_show_turns()
 	refresh_tools()

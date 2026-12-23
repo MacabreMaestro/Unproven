@@ -278,9 +278,9 @@ static func _create(material_name: StringName) -> Material:
 			var m := ShaderMaterial.new()
 			m.shader = TREE_FAR_SHADER
 			return m
-		&"workbench":
+		&"editor_station":
 			var m := StandardMaterial3D.new()
-			m.albedo_color = Workbenches.COLOR
+			m.albedo_color = EditorStations.COLOR
 			m.roughness = 0.75
 			return m
 		&"vehicle":   # its colours are in the corners of its mesh

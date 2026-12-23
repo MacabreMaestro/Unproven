@@ -1,7 +1,7 @@
 class_name WorldMapScreen
 extends CanvasLayer
 ## The map of the world, opened with "world_map" (M) while playing: a globe or unrolled flat, with
-## an arrow for every player, pointing where they look, a sign for every workbench and the
+## an arrow for every player, pointing where they look, a sign for every vehicle editor and the
 ## player's waypoints (Waypoints), all MapMarkers: hovering one names it and shows its coordinates.
 ## Drag with the left button to move the map; the right button opens a menu to teleport there,
 ## place a waypoint, remove the one under the mouse or clear them all. The world runs on behind it.
@@ -11,7 +11,7 @@ extends CanvasLayer
 const AHEAD := 0.4           # km ahead of somebody, to see which way is forward on the map
 
 @export var physics_world: UnpPhysicsWorld
-@export var workbenches: Workbenches
+@export var editor_stations: EditorStations
 var player: Player
 var shared: SharedWorld
 var map: UnpWorldMap
@@ -157,7 +157,7 @@ func _make_markers() -> void:
 	_markers.add(_me_marker)
 
 
-## Keeps the markers in step with the world: players coming and going, workbenches, waypoints.
+## Keeps the markers in step with the world: players coming and going, vehicle editors, waypoints.
 func _update_markers() -> void:
 	_me_marker.color = Net.color_of(Net.member)
 	_me_marker.heading = _heading(_my_place(), player.yaw)
@@ -188,22 +188,22 @@ func _update_markers() -> void:
 		if not present.has(who):
 			_markers.remove(_others[who])
 			_others.erase(who)
-	# Workbenches.
-	var benches := workbenches.get_places()
-	var pins := _markers.markers_of(&"workbench")
+	# EditorStations.
+	var benches := editor_stations.get_places()
+	var pins := _markers.markers_of(&"editor_station")
 	for i in range(benches.size(), pins.size()):
 		_markers.remove(pins[i])
 	for i in range(pins.size(), benches.size()):
 		var pin := MapMarker.Pin.new()
-		pin.kind = &"workbench"
-		pin.title = "Workbench"
-		pin.color = Workbenches.COLOR
+		pin.kind = &"editor_station"
+		pin.title = "Vehicle Editor"
+		pin.color = EditorStations.COLOR
 		pin.data = i
 		pin.where = func() -> Variant:
-			var all := workbenches.get_places()
+			var all := editor_stations.get_places()
 			return _direction(all[i]) if i < all.size() else null
 		pin.coords = func() -> String:
-			var all := workbenches.get_places()
+			var all := editor_stations.get_places()
 			return place_text(_direction(all[i]), float(all[i][1])) if i < all.size() else ""
 		_markers.add(pin)
 	# Waypoints, numbered in order.

@@ -1,6 +1,6 @@
-class_name Workbenches
+class_name EditorStations
 extends Node3D
-## The workbenches of this world, where vehicles are built (for now a green cube each). A new world
+## The vehicle editors of this world, where vehicles are built (for now a green cube each). A new world
 ## starts with one in front of the character; they are saved with the world and stand where they are.
 ##
 ## Multiplayer: the host sends where they are. What someone builds at one is their own business: the
@@ -59,7 +59,7 @@ func _add(place: Array) -> void:
 	var node := MeshInstance3D.new()
 	node.mesh = BoxMesh.new()
 	(node.mesh as BoxMesh).size = Vector3.ONE * SIZE
-	node.material_override = MaterialLibrary.get_material(&"workbench")
+	node.material_override = MaterialLibrary.get_material(&"editor_station")
 	add_child(node)
 	_benches.append({"place": place, "body": -1, "node": node})
 	_make_solid()
@@ -80,7 +80,7 @@ func _make_solid() -> void:
 		var away := physics_world.get_distance_to_paths(at, AHEAD) - SIZE
 		if bench.body < 0 and away < SOLID_FROM:
 			bench.body = physics_world.add_static_box(at, Vector3.ONE * SIZE * 0.5)
-			reach.add(bench.body, func() -> void: opened.emit(i), "Open the vehicle workbench")
+			reach.add(bench.body, func() -> void: opened.emit(i), "Open the vehicle editor")
 		elif bench.body >= 0 and away > SOLID_UNTIL:
 			_let_go(bench)
 
@@ -108,7 +108,7 @@ func position_of(index: int) -> Vector3:
 
 
 ## Where things are built at one, in the scene: the middle of the area's near edge, -z away from it
-## (VehicleDesign). Level with the bottom of the workbench.
+## (VehicleDesign). Level with the bottom of the vehicle editor.
 func area_of(index: int) -> Transform3D:
 	var at := position_of(index)
 	var turn := Basis(physics_world.get_upright(at))
@@ -146,7 +146,7 @@ func deserialize(places: Variant) -> void:
 ## F3: flat colours, and only those that are solid.
 func set_collider_view(on: bool) -> void:
 	_collider_view = on
-	var material := MaterialLibrary.get_material(&"workbench")
+	var material := MaterialLibrary.get_material(&"editor_station")
 	if on:
 		material = ShaderMaterial.new()
 		(material as ShaderMaterial).shader = preload("res://assets/shaders/collider.gdshader")

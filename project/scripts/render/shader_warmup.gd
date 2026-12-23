@@ -11,7 +11,7 @@ extends Node3D
 ## Put it in front of the camera; it frees itself after FRAMES frames.
 
 const FRAMES := 6
-const MATERIALS: Array[StringName] = [&"vehicle", &"player", &"workbench", &"reef", &"mist", &"rain", &"lightning", &"inland_water_turned"]
+const MATERIALS: Array[StringName] = [&"vehicle", &"player", &"editor_station", &"reef", &"mist", &"rain", &"lightning", &"inland_water_turned"]
 
 var _left := FRAMES
 

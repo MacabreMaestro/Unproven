@@ -1,7 +1,7 @@
 class_name MapMarker
 extends Control
 ## One sign on a map (MapMarkers): a place on the planet, a name and coordinates for the tooltip,
-## and a look. The kinds below cover players (Arrow), fixed things such as workbenches (Pin) and
+## and a look. The kinds below cover players (Arrow), fixed things such as vehicle editors (Pin) and
 ## waypoints (Drop); a new kind is a new subclass that draws itself and says where its point is.
 ##
 ##   marker.where  = func() -> Variant: returns the direction on the planet (Vector3), or null
@@ -9,9 +9,9 @@ extends Control
 ##
 ## The marker's own position is set by MapMarkers so that `tip_offset()` lands on the place.
 
-## What sort of thing it marks (for menus and lookups): &"player", &"workbench", &"waypoint", ...
+## What sort of thing it marks (for menus and lookups): &"player", &"editor_station", &"waypoint", ...
 var kind: StringName
-## Shown above the coordinates when hovered: "You", "Workbench", "Waypoint 2".
+## Shown above the coordinates when hovered: "You", "Vehicle editor", "Waypoint 2".
 var title := ""
 ## Whatever the owner needs to find what it marks again (a waypoint's index, a member id).
 var data: Variant = null

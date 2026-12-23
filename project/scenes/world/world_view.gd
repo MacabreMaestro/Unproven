@@ -96,6 +96,8 @@ var under_by := 0.0
 ## Altitude of the camera above the sea (m).
 var altitude := 0.0
 var altitude_above_ground := 0.0
+var still := false                # the vehicle editor is open: what moves by itself in the shaders stays where it is
+var _still_time := 0.0
 
 var _surface: UnpWorldSurface
 var _map: UnpWorldMap
@@ -474,7 +476,7 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	var rs := RenderingServer
 	lighting.set_storm_level(weather.look.gloom() * (1.0 - smoothstep(ABOVE_WEATHER.x, ABOVE_WEATHER.y, altitude)))
 	lighting.set_screen_effects(above_ground < EFFECTS_UP_TO)
-	rs.global_shader_parameter_set(&"world_state", Vector4(weather.sea_time(), maxf(weather.sea_state, 0.0), lighting.shadow_strength(), lighting.direct_light()))
+	rs.global_shader_parameter_set(&"world_state", Vector4(_still_time if still else weather.sea_time(), maxf(weather.sea_state, 0.0), lighting.shadow_strength(), lighting.direct_light()))
 	var horizon := lighting.horizon_color
 	rs.global_shader_parameter_set(&"world_view", Vector4(at.x, at.y, at.z, altitude))
 	rs.global_shader_parameter_set(&"world_place",
@@ -696,3 +698,11 @@ func _build_globe() -> void:
 	_globe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_globe.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(_globe)
+
+
+## Holds the waves, the water and everything else that moves by itself in the shaders where they are
+## (the vehicle editor draws the world only when something changes). The weather goes on.
+func set_still(on: bool) -> void:
+	if on and not still:
+		_still_time = weather.sea_time()
+	still = on

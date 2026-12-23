@@ -8,10 +8,12 @@ const TURN := 0.0045         # radians per pixel
 const LIMIT := 1.55          # radians up and down
 const SLOW := 0.2            # flying slowly
 const FOV := 60.0            # degrees
+const PAST_EDGE := 10.0      # metres it can go past the building area
 
 var design: VehicleDesign
 var gesture := ""            # "look", "orbit", "pan" while a button is held
 var turn := Vector2(-0.45, 2.53)   # up and down, around
+var area_offset := Vector3.ZERO    # where the vehicle's cell 0 is in the area (metres), VehicleEditor
 
 var _at := Vector3.ZERO      # where it is going
 var _shown_at := Vector3.ZERO
@@ -92,6 +94,16 @@ func step(delta: float, flying: bool) -> void:
 		var way := Vector3(Input.get_axis(&"editor_left", &"editor_right"), 0.0, Input.get_axis(&"editor_forward", &"editor_back"))
 		var speed := clampf(design.bounds().size.length() * 0.6, 3.0, 25.0) * (SLOW if Input.is_action_pressed(&"editor_slow") else 1.0)
 		_at += (_basis() * way + Vector3.UP * Input.get_axis(&"editor_down", &"editor_up")).limit_length() * delta * speed
-	var limit := Vector3.ONE * VehicleDesign.AREA * VehicleDesign.GRID * 1.5
-	_at = _at.clamp(-limit, limit)
+	_at = (_at + area_offset).clamp(area_low(), area_high()) - area_offset
 	_shown_at = _shown_at.lerp(_at, 1.0 - exp(-delta * 16.0))
+
+
+## How far the camera may go, in the area's frame (VehicleDesign): its box, and a little past it.
+static func area_low() -> Vector3:
+	var side := VehicleDesign.AREA * VehicleDesign.GRID
+	return Vector3(-side * 0.5, 0.0, -side) - Vector3.ONE * PAST_EDGE
+
+
+static func area_high() -> Vector3:
+	var side := VehicleDesign.AREA * VehicleDesign.GRID
+	return Vector3(side * 0.5, side, 0.0) + Vector3.ONE * PAST_EDGE

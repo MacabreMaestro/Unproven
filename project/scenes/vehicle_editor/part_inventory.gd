@@ -1,7 +1,8 @@
 class_name PartInventory
 extends PanelContainer
 ## All parts there are: tabs by kind, a search, a grid to choose from or drag into the hotbar, and
-## on the right what the part under the mouse is.
+## on the right what the part under the mouse is. The grid has one of each part; the mouse on it
+## shows its other sizes (PartVariants), which are chosen and dragged the same way.
 
 signal chosen(id: StringName)
 
@@ -18,6 +19,7 @@ var _picture := TextureRect.new()
 var _title := Label.new()
 var _text := Label.new()
 var _facts := Label.new()
+var _variants: PartVariants
 
 
 func _init(icons: PartIcons) -> void:
@@ -38,6 +40,13 @@ func _init(icons: PartIcons) -> void:
 		var found := PartCatalog.search(search.text, _section())
 		if not found.is_empty():
 			chosen.emit(found[0]))
+	_variants = PartVariants.new(icons)
+	_variants.hovered.connect(describe)
+	_variants.chosen.connect(func(id: StringName) -> void: chosen.emit(id))
+	add_child(_variants)
+	visibility_changed.connect(func() -> void:
+		if not visible:
+			_variants.hide_now())
 	left.add_child(search)
 	_tabs.focus_mode = Control.FOCUS_NONE
 	for section in PartCatalog.SECTIONS:
@@ -76,7 +85,7 @@ func _init(icons: PartIcons) -> void:
 	right.add_child(_facts)
 	var hint := Label.new()
 	hint.theme_type_variation = &"Caption"
-	hint.text = "Click to select.\nDrag to a slot below to add it to the hotbar."
+	hint.text = "Click to select. Hold the mouse on a part for its other sizes.\nDrag to a slot below to add it to the hotbar."
 	hint.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 	right.add_child(hint)
 	refresh()
@@ -91,11 +100,15 @@ func refresh() -> void:
 	for child in _grid.get_children():
 		_grid.remove_child(child)
 		child.queue_free()
-	var found := PartCatalog.search(search.text, _section())
+	_variants.hide_now()
+	var found := PartCatalog.search_families(search.text, _section())
 	for id in found:
 		var slot := PartSlot.new(_icons, SLOT_SIDE)
 		slot.set_part(id)
-		slot.hovered.connect(describe)
+		slot.hovered.connect(func(which: StringName) -> void:
+			describe(which)
+			if not _variants.is_for(slot):
+				_variants.show_for(which, slot, false))
 		slot.pressed.connect(func() -> void: chosen.emit(id))
 		_grid.add_child(slot)
 	_nothing.visible = found.is_empty()

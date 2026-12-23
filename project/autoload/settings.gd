@@ -18,11 +18,14 @@ const DEFAULTS := {
 	"graphics": {"quality": "ultra", "view_distance": 120.0, "ground_detail": 2, "object_distance": 250.0, "tree_distance": 3.0, "shadows": "high", "photo_height": 0,
 		"effects": true, "falling_leaves": 2},   # particle effects: blowing dust and snow, spray, puffs, smoke   # km, m, km: read by WorldView and Forests
 	"audio": {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 1.0},   # keys = audio bus names
+	# color_vision: ColorVision.CHOICES. The hints of the keys stay until F4 hides them.
 	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false, "show_waypoints": true,
-		"show_controls_hint": true},
-	# The vehicle editor. background: "light", "dark" or "world"; hotbar: part ids (PartCatalog), "" = empty.
-	"editor": {"background": "light", "auto_centre": true, "undo_steps": 100, "gallery": true,
-		"hotbar": ["block", "wedge", "corner", "inner_corner", "pyramid", "inverse_pyramid", "pipe_small", "pipe_large", "servo", "hinge"]},
+		"show_controls_hint": true, "show_editor_hint": true, "show_vehicles_on_map": true, "color_vision": "standard"},
+	# The vehicle editor. background: "light", "dark" or "world"; hotbar: part ids (PartCatalog), "" = empty;
+	# colors: the player's own paints (0xRRGGBB), -1 = an empty place; paint: what new parts are painted.
+	"editor": {"background": "light", "auto_centre": true, "undo_steps": 100, "gallery": true, "grid": false, "orientation_arrows": true,
+		"hotbar": ["block", "wedge", "corner", "inner_corner", "pyramid", "inverse_pyramid", "pipe_small", "pipe_large", "servo", "hinge"],
+		"colors": [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1], "paint": 0xFFFFFF},
 	# Read directly by gameplay code (player, world); live changes arrive through `changed`.
 	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0,
 		"autosave_minutes": 5, "autosave_keep": 10, "pause_on_focus_loss": true},

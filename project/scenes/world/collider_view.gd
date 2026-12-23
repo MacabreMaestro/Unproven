@@ -2,14 +2,14 @@ class_name ColliderView
 extends Node
 ## F3: shows only what physics works with, in flat colours, and nothing else. The ground is dark, and
 ## light in the squares that are solid at this moment: under what moves and where it is going. The
-## character is a cylinder, trees and workbenches are boxes while they are solid, icebergs and the
+## character is a cylinder, trees and vehicle editors are boxes while they are solid, icebergs and the
 ## roofs of sea caves their hulls while they are solid, vehicles the shapes they collide with
 ## (a little smaller than what one sees). Grass, stones, the sea, clouds, rain, dust, lightning,
 ## prints, shadows, fog and screen effects are all off, so it is also a quick way to see what those cost.
 
 @export var view: WorldView
 @export var player: Player
-@export var workbenches: Workbenches
+@export var editor_stations: EditorStations
 @export var forests: Forests
 @export var vehicles: Vehicles
 @export var icebergs: IcebergField
@@ -36,7 +36,7 @@ func set_on(value: bool) -> void:
 		node.process_mode = Node.PROCESS_MODE_DISABLED if on else Node.PROCESS_MODE_INHERIT
 		if node is Node3D:
 			(node as Node3D).visible = not on
-	workbenches.set_collider_view(on)
+	editor_stations.set_collider_view(on)
 	vehicles.set_collider_view(on)
 	player.set_collider_view(on)
 	icebergs.set_collider_view(on)

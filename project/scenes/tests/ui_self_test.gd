@@ -350,9 +350,12 @@ func _test_vehicles() -> void:
 	await _test_editor_tools(editor)
 	await _test_editor_files(editor)
 	await _key(KEY_ESCAPE)
+	_check(editor.is_open() and editor._is_busy(), "Vehicle editor: Esc left changes that aren't saved without asking")
+	_answer(editor._dialog, "Don't Save")
+	await get_tree().process_frame
 	_check(not editor.is_open() and player.active and hud.visible and not get_tree().root.disable_3d, "Vehicle editor: Esc didn't give everything back")
 	VehicleLibrary._current = null
-	_check(VehicleLibrary.current().build.get_count() == 2 and VehicleLibrary.current().unsaved, "Vehicle editor: the workbench forgot its vehicle")
+	_check(VehicleLibrary.current().build.get_count() == 2 and VehicleLibrary.current().unsaved, "Vehicle editor: the vehicle editor forgot its vehicle")
 	Game.set_state(state)
 	editor.queue_free()
 	hud.queue_free()
@@ -431,15 +434,15 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	_check(build.get_count() == 1, "Vehicle editor: Ctrl+Z didn't undo")
 	await _key(KEY_Y, false, true)
 	_check(build.get_count() == 2, "Vehicle editor: Ctrl+Y didn't redo")
-	# The delete key: tapped it stays, tapped again it goes, held it only lends the tool.
-	for entry: Array in [[0.0, VehicleEditor.Tool.DELETE], [0.0, VehicleEditor.Tool.BUILD], [1.0, VehicleEditor.Tool.BUILD]]:
-		_delete_key(true)
-		Input.flush_buffered_events()
-		editor._delete_held = entry[0]
-		_delete_key(false)
-		Input.flush_buffered_events()
-		_check(editor.tool == entry[1], "Vehicle editor: delete key held for %.0f s leaves tool %d" % [entry[0], editor.tool])
-	# Deleting a box of them; the last part stays.
+	# A tool's key chooses it and puts it away again; only one menu is open.
+	for entry: Array in [[KEY_X, VehicleEditor.Tool.DELETE], [KEY_X, VehicleEditor.Tool.PLACE], [KEY_C, VehicleEditor.Tool.PAINT],
+			[KEY_V, VehicleEditor.Tool.SELECT], [KEY_H, VehicleEditor.Tool.PLACE]]:
+		await _key(entry[0])
+		_check(editor.tool == entry[1], "Vehicle editor: key %s leaves tool %d" % [OS.get_keycode_string(entry[0]), editor.tool])
+	_check(editor.mirror_menu and not editor.ui.tools._pages[VehicleEditor.Tool.SELECT].visible, "Vehicle editor: the mirror menu didn't take the place of the others")
+	await _key(KEY_H)
+	_check(not editor.mirror_menu, "Vehicle editor: H didn't close the mirror menu")
+	# Deleting a box of them, and everything: an empty editor still takes a part.
 	editor.design.edit(func(b: UnpBuild) -> void:
 		for x in 5:
 			for z in 5:
@@ -447,25 +450,49 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	editor.delete_parts(editor.parts_between(build.get_part(Vector3i(1, 2, 1)), build.get_part(Vector3i(3, 2, 2))))
 	_check(build.get_count() == 27 - 6, "Vehicle editor: a box of 6 left %d of 27" % build.get_count())
 	editor.delete_parts(editor.parts_between(build.get_part(Vector3i.ZERO), build.get_part(Vector3i(4, 2, 4))))
-	_check(build.get_count() == 21, "Vehicle editor: everything could be deleted")
+	_check(build.get_count() == 0, "Vehicle editor: %d parts left after deleting all" % build.get_count())
+	editor.place_on({"part": Vector3i(3, -1, 2), "free": Vector3i(3, 0, 2), "side": Vector3i.UP, "moving": false, "paint": 0, "point": Vector3(0.7, 0.0, 0.5), "floor": true})
+	_check(build.get_count() == 1 and not build.get_part(Vector3i(3, 0, 2)).is_empty(), "Vehicle editor: nothing could be put in an empty editor")
+	# Dragging: a line of blocks, a line of wedges up their slope, pyramids with inverse ones between.
+	editor.design.reset()
+	var start := {"at": Vector3i.UP, "shape": PartCatalog.number_of(&"block"), "turn": 0, "on_joint": false, "joint": Vector3i.ZERO}
+	var line := EditorDrag.parts(start, Vector3i.UP, Vector3(0.1, 0.2, 0.1), [Vector3(0.9, 1.0, 0.1), Vector3(0, -1, 0)], editor._to_screen, Vector2(500, 0), Vector2.ZERO, false)
+	_check(line.size() == 5 and line[-1].at == Vector3i(4, 1, 0), "Vehicle editor: a dragged line is %s" % [line.map(func(p: Dictionary) -> Vector3i: return p.at)])
+	var wedge := start.duplicate()
+	wedge.shape = PartCatalog.number_of(&"wedge_1x2")
+	var screen := func(at: Vector3) -> Vector2: return Vector2(at.z, -at.y) * 100.0
+	# Seen from the side (z right, y up), two steps up the slope from the middle of the first wedge.
+	var slope := EditorDrag.parts(wedge, Vector3i.UP, Vector3.ZERO, [Vector3.ZERO, Vector3.DOWN], screen, Vector2(100, -70), Vector2(20, -30), false)
+	_check(slope.size() == 3 and slope[1].at - slope[0].at == Vector3i(0, 1, 2), "Vehicle editor: wedges dragged up their slope are %s" % [slope.map(func(p: Dictionary) -> Vector3i: return p.at)])
+	var pyramid := start.duplicate()
+	pyramid.shape = PartCatalog.number_of(&"pyramid")
+	var flat := func(at: Vector3) -> Vector2: return Vector2(at.x - at.y, at.z) * 100.0
+	var tips := EditorDrag.parts(pyramid, Vector3i.UP, Vector3.ZERO, [Vector3.ZERO, Vector3.DOWN], flat, Vector2(100, 10), Vector2(-20, 10), false)
+	var inverse := tips.filter(func(p: Dictionary) -> bool: return p.shape == PartCatalog.number_of(&"inverse_pyramid"))
+	_check(tips.size() == 7 and inverse.size() == 3 and inverse[0].at == Vector3i(0, 0, 0), "Vehicle editor: a line of pyramids is %s" % [tips.map(func(p: Dictionary) -> Array: return [p.at, p.shape])])
 	# Mirror: placing, painting and deleting happen on both sides.
 	editor.design.reset()
-	editor.toggle_mirror()
+	editor.ui.tools.mirror_at = Vector3i.ONE
+	editor.ui.tools.set_mirror([true, false, false])
 	var side := {"part": Vector3i.ZERO, "free": Vector3i.RIGHT, "side": Vector3i.RIGHT, "moving": false, "paint": 0, "point": Vector3(0.2, 0.1, 0.1)}
 	editor.choose_part(&"block")
 	editor.place_on(side)
 	_check(build.get_count() == 3 and not build.get_part(Vector3i(-1, 0, 0)).is_empty() and build.get_low().x == -1 and build.get_high().x == 1, "Vehicle editor: the mirror image is missing: %s to %s" % [build.get_low(), build.get_high()])
-	editor.ui.tools.scope = "part"
+	editor.ui.tools.scope = "face"
 	editor.ui.tools.set_color(0x123456)
 	editor.paint_at({"part": Vector3i(1, 0, 0), "paint": 0})
-	_check(build.get_part(Vector3i(-1, 0, 0)).paint[1] == 0x123456 or build.get_part(Vector3i(-1, 0, 0)).paint[0] == 0x123456 and build.get_part(Vector3i.ZERO).paint[0] == 0xFFFFFF, "Vehicle editor: painting the mirror image failed")
+	_check(Array(build.get_part(Vector3i(-1, 0, 0)).paint).has(0x123456) and not Array(build.get_part(Vector3i.ZERO).paint).has(0x123456), "Vehicle editor: painting the mirror image failed")
+	editor.ui.tools.set_color(0x654321)
+	editor.place_on({"part": Vector3i(1, 0, 0), "free": Vector3i(1, 1, 0), "side": Vector3i.UP, "moving": false, "paint": 0, "point": Vector3(0.3, 0.2, 0.1)})
+	_check(build.get_part(Vector3i(1, 1, 0)).paint[0] == 0x654321, "Vehicle editor: a new part isn't in the paint chosen")
+	editor.design.undo()
 	editor.ui.tools.scope = "all"
 	editor.paint_at({"part": Vector3i.ZERO, "paint": 0})
-	_check(build.get_part(Vector3i.ZERO).paint[0] == 0x123456, "Vehicle editor: painting everything failed")
+	_check(build.get_part(Vector3i.ZERO).paint[0] == 0x654321, "Vehicle editor: painting everything failed")
 	var one := build.get_part(Vector3i(1, 0, 0))
 	editor.delete_parts(editor.parts_between(one, one))
 	_check(build.get_count() == 1, "Vehicle editor: deleting the mirror image failed")
-	editor.toggle_mirror()
+	editor.ui.tools.set_mirror([false, false, false])
 	# What is built on a servo belongs to it, and servos stand on what they are put on.
 	editor.choose_part(&"servo")
 	editor.place_on(side)
@@ -480,7 +507,7 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	_check(editor.part == &"hinge_bent", "Vehicle editor: 3 chose '%s'" % editor.part)
 	Settings.set_value("editor", "hotbar", bar)
 	await _key(KEY_TAB)
-	_check(editor.ui.inventory.visible and editor.ui.inventory.count() == PartCatalog.PARTS.size(), "Vehicle editor: Tab didn't open the parts")
+	_check(editor.ui.inventory.visible and editor.ui.inventory.count() == PartCatalog.search_families("").size(), "Vehicle editor: Tab didn't open the parts")
 	editor.ui.inventory.search.text = "hinge"
 	editor.ui.inventory.search.text_changed.emit("hinge")
 	_check(editor.ui.inventory.count() == 1, "Vehicle editor: searching for a hinge shows %d parts" % editor.ui.inventory.count())
@@ -504,13 +531,13 @@ func _test_editor_files(editor: VehicleEditor) -> void:
 	ask.field.text_submitted.emit("Tower")
 	await get_tree().process_frame
 	_check(not editor._is_busy() and not editor.design.unsaved and VehicleLibrary.list().size() == 2, "Vehicle editor: saving with a name failed")
-	# From then on it saves itself, and keeps how it was before.
+	# Its file changes only when it is saved, and keeps how it was before.
 	editor.place_on({"part": Vector3i.UP, "free": Vector3i(0, 2, 0), "side": Vector3i.UP, "moving": false, "paint": 0, "point": Vector3(0.1, 0.4, 0.1)})
-	_check(editor.design.unsaved and VehicleLibrary.list_backups(editor.design.file).size() == 1, "Vehicle editor: no backup before a change")
-	editor._save_in = 0.0
 	await get_tree().process_frame
-	await get_tree().process_frame
-	_check(not editor.design.unsaved and VehicleLibrary.read_meta(VehicleLibrary.path_of(editor.design.file)).parts == 3, "Vehicle editor: it didn't save itself")
+	_check(editor.design.unsaved and VehicleLibrary.read_meta(VehicleLibrary.path_of(editor.design.file)).parts == 2, "Vehicle editor: it saved itself")
+	editor.save()
+	_check(not editor.design.unsaved and VehicleLibrary.read_meta(VehicleLibrary.path_of(editor.design.file)).parts == 3
+		and VehicleLibrary.list_backups(editor.design.file).size() == 1, "Vehicle editor: saving didn't keep a backup")
 	editor.ask_load()
 	await get_tree().process_frame
 	var picker := editor._dialog as VehiclePicker
@@ -532,10 +559,13 @@ func _test_editor_files(editor: VehicleEditor) -> void:
 	_check(not editor._is_busy() and editor.is_open(), "Vehicle editor: Esc in a question didn't just close the question")
 
 
-func _delete_key(pressed: bool) -> void:
-	var event := InputActions.to_event("key:%d" % KEY_X) as InputEventKey
-	event.pressed = pressed
-	Input.parse_input_event(event)
+## Presses the button of a question that says `text`.
+func _answer(dialog: Node, text: String) -> void:
+	for button in dialog.find_children("*", "Button", true, false):
+		if (button as Button).text == text:
+			(button as Button).pressed.emit()
+			return
+	_check(false, "No button '%s' in the question" % text)
 
 
 func _clear_vehicles() -> void:

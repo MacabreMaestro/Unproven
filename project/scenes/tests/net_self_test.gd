@@ -111,7 +111,7 @@ func _join(port: int, password := "storm") -> String:
 
 ## The same world, with the same things standing in it.
 func _same_world(theirs: Variant, when: String) -> void:
-	_check(theirs == _world.workbenches.serialize() and _world.workbenches.count() == 1, "%s: the workbench is at %s for them, not %s" % [when, theirs, _world.workbenches.serialize()])
+	_check(theirs == _world.editor_stations.serialize() and _world.editor_stations.count() == 1, "%s: the vehicle editor is at %s for them, not %s" % [when, theirs, _world.editor_stations.serialize()])
 
 
 func _sent_bytes() -> int:
@@ -142,13 +142,13 @@ func _until_put_out() -> String:
 	return reason[0]
 
 
-## Makes a van in front of the workbench, `right` metres beside its middle. Returns its id, 0 if it couldn't be made.
+## Makes a van in front of the vehicle editor, `right` metres beside its middle. Returns its id, 0 if it couldn't be made.
 func _make_van(title: String, right: float) -> int:
 	var build := UnpBuild.new()
 	build.begin()
 	TestVan.build_in(build)
 	build.end(1)
-	var area: Transform3D = _world.workbenches.area_of(0) * Transform3D(Basis(), Vector3(right - 1.0, 0.3, -4.0))
+	var area: Transform3D = _world.editor_stations.area_of(0) * Transform3D(Basis(), Vector3(right - 1.0, 0.3, -4.0))
 	var problem: String = await _world.vehicles.spawn(title, build.to_bytes(), func() -> Transform3D: return area, func() -> Vector3: return area * Vector3(0.0, 0.0, 5.0))
 	_check(problem.is_empty(), "%s wasn't made: %s" % [title, problem])
 	for vehicle: Vehicle in _world.vehicles.all():
@@ -210,7 +210,7 @@ func _build_wildly(seed_of: int) -> void:
 func _build_as_maker(ada: int) -> void:
 	var editor: VehicleEditor = _world.vehicle_editor
 	var building: SharedBuild = _world.shared.building
-	_world.workbenches.opened.emit(0)
+	_world.editor_stations.opened.emit(0)
 	editor.design.edit(func(build: UnpBuild) -> void:   # more than fits into one message
 		for i in 9000:
 			build.place(Vector3i(i % 30, 10 + i / 900, i / 30 % 30), 0, 0, false, Vector3i.ZERO, randi() & 0xFFFFFF))
@@ -244,7 +244,7 @@ func _build_as_ada() -> void:
 	var editor: VehicleEditor = _world.vehicle_editor
 	var building: SharedBuild = _world.shared.building
 	await _hear("m_edits")
-	_world.workbenches.opened.emit(0)
+	_world.editor_stations.opened.emit(0)
 	var own := editor.design
 	own.edit(func(build: UnpBuild) -> void: build.place(Vector3i(1, 0, 0), 0, 0, false, Vector3i.ZERO, 0xFF0000))
 	await _until(func() -> bool: return not building.invitations.is_empty(), "Ada wasn't invited")
@@ -265,7 +265,7 @@ func _build_as_ada() -> void:
 	editor.close()
 	_say("a_away")
 	theirs = await _hear("m_print_2")
-	_world.workbenches.opened.emit(0)
+	_world.editor_stations.opened.emit(0)
 	_check(not editor.is_visiting() and building.visit.get("state") == "away", "Ada didn't come back to her own vehicle first")
 	building.join(building.visit.host)
 	await _until(func() -> bool: return editor.is_visiting(), "Ada can't go back")
@@ -291,6 +291,7 @@ func _run_maker(port: int) -> void:
 		return
 	for who in ["a", "b"]:
 		_pids[who] = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"),
+			"--log-file", ProjectSettings.globalize_path("user://test_net_%s.log" % who),   # what went wrong for them
 			"res://scenes/tests/net_self_test.tscn", "--", "--default-settings", "--role=" + who, "--port=%d" % port,
 			"--own-port=%d" % (port + (1 if who == "a" else 2))])
 	if await _until(func() -> bool: return Net.others().size() == 2, "the others didn't join", 90.0):
@@ -417,7 +418,7 @@ func _test_together(port: int) -> void:
 
 	# Leaving: a persistent world goes to Ben.
 	await Net.leave()
-	_check(Net.role == Net.Role.ALONE and _world.workbenches.count() == 1, "leaving didn't leave the world as it was")
+	_check(Net.role == Net.Role.ALONE and _world.editor_stations.count() == 1, "leaving didn't leave the world as it was")
 	_check(not _has_ball(3), "Maker left with the ball")
 	var copy := SaveSystem.load_world(_world.slot)
 	_check(not WorldShare.why_not(copy.share).is_empty() and copy.share.admin, "Maker's copy could be opened: %s" % copy.share)
@@ -464,7 +465,7 @@ func _run_ada(port: int) -> void:
 	Net.join_progress.connect(func(text: String, _part: float) -> void: how[0] = text)
 	await _join(port)
 	_check(how[0].begins_with("Creating"), "the map was sent instead of made from the seed")
-	_say("a_there", _world.workbenches.serialize())
+	_say("a_there", _world.editor_stations.serialize())
 	await _hear("walk")
 	var physics: UnpPhysicsWorld = _world.physics_world
 	var before: Vector3 = _world.player.feet_position()
@@ -499,7 +500,7 @@ func _run_ada(port: int) -> void:
 
 func _run_ben(port: int) -> void:
 	await _join(port)
-	_say("b_there", _world.workbenches.serialize())
+	_say("b_there", _world.editor_stations.serialize())
 	await _hear("weather", 90.0)
 	await get_tree().create_timer(1.0).timeout
 	_say("b_weather", {"time": _world.time_of_day, "cloud": _world.weather.here.cloud, "fog": _world.weather.here.fog, "own": _world.weather.choices.size(), "vehicles": _vehicles()})
@@ -524,7 +525,7 @@ func _run_ben(port: int) -> void:
 	_check(Net.role == Net.Role.GUEST, "Ben isn't a guest of Ada's")
 	_say("b_followed")
 	await _hear("ada_gone")
-	_say("b_still_there", _world.workbenches.serialize())
+	_say("b_still_there", _world.editor_stations.serialize())
 	_say("b_vehicles", _vehicles())
 	await _hear("m_left")
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Maker left and Ben isn't the host")

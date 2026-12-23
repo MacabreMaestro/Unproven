@@ -4,11 +4,12 @@ extends RefCounted
 ##   <root>/<name>.build               the vehicle
 ##   <root>/thumbnails/<name>.webp     its picture
 ##   <root>/backups/<name>/<when>.build   how it was before, the newest MOST_BACKUPS
-##   <root>/workbench                  what is on the workbench and was never saved, or which one it is
-## They belong to the player, not to a world or a server: every workbench everywhere shows the same.
+##   <root>/editor                 what is in the editor now, with which saved vehicle it is (if any)
+## They belong to the player, not to a world or a server: every editor everywhere shows the same.
+## A vehicle's file is only written when the player saves it; the editor keeps its own copy.
 ##
-## A file: MAGIC, a line of JSON about it (name, saved, parts, size, shift) that lists can read by
-## itself, then the parts, packed (UnpBuild.to_bytes()).
+## A file: MAGIC, a line of JSON about it (name, saved, parts, size, shift, settings, links of its
+## parts) that lists can read by itself, then the parts, packed (UnpBuild.to_bytes()).
 
 const MAGIC := 0x42504E55          # "UNPB"
 const MOST_BACKUPS := 10
@@ -93,7 +94,7 @@ static func delete(file: String) -> Error:
 
 # ------------------------------------------------------------------ files
 
-static func write_file(path: String, design: VehicleDesign) -> Error:
+static func write_file(path: String, design: VehicleDesign, extra_meta := {}) -> Error:
 	var err := DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	if err != OK:
 		return err
@@ -103,8 +104,12 @@ static func write_file(path: String, design: VehicleDesign) -> Error:
 	if file == null:
 		return FileAccess.get_open_error()
 	file.store_32(MAGIC)
-	file.store_pascal_string(JSON.stringify({"name": design.name, "saved": Storage.now(), "parts": design.build.get_count(),
-		"size": [size.x, size.y, size.z], "shift": [design.shift.x, design.shift.y, design.shift.z], "unsaved": design.unsaved}))
+	design.prune_extras()
+	var meta := {"name": design.name, "saved": Storage.now(), "parts": design.build.get_count(),
+		"size": [size.x, size.y, size.z], "shift": [design.shift.x, design.shift.y, design.shift.z], "unsaved": design.unsaved,
+		"settings": design.settings, "links": design.links}
+	meta.merge(extra_meta)
+	file.store_pascal_string(JSON.stringify(meta))
 	file.store_32(parts.size())
 	file.store_buffer(parts.compress(FileAccess.COMPRESSION_ZSTD))
 	err = file.get_error()
@@ -131,14 +136,18 @@ static func _read_into(design: VehicleDesign, path: String, name_of_file: String
 		return false
 	var parts := file.get_buffer(file.get_length() - file.get_position()).decompress(size, FileAccess.COMPRESSION_ZSTD)
 	var shift: Variant = meta.get("shift")
-	var before := [design.name, design.file, design.shift]
+	var before := [design.name, design.file, design.shift, design.settings, design.links]
 	design.name = str(meta.get("name", ""))
 	design.file = name_of_file
 	design.shift = Vector3i(int(shift[0]), int(shift[1]), int(shift[2])) if shift is Array and shift.size() == 3 else Vector3i.ZERO
+	design.settings = Vehicles._clean_settings(meta.get("settings"))
+	design.links = Vehicles._clean_links(meta.get("links"))
 	if not design.take_parts(parts):
 		design.name = before[0]
 		design.file = before[1]
 		design.shift = before[2]
+		design.settings = before[3]
+		design.links = before[4]
 		return false
 	return true
 
@@ -180,39 +189,35 @@ static func load_backup(design: VehicleDesign, file: String, backup: String) -> 
 # ------------------------------------------------------------------ the one being worked on
 
 static func _current_path() -> String:
-	return root.path_join("workbench")
+	return root.path_join("editor")
 
 
 static func current() -> VehicleDesign:
 	if _current == null:
 		_convert_old()
 		_current = VehicleDesign.new()
-		var said := read_meta(_current_path())
-		if not said.is_empty():
-			var of_file := str(said.get("of", ""))
-			if of_file.is_empty() or not load_into(_current, of_file):
-				if _read_into(_current, _current_path(), ""):
-					_current.unsaved = _current.build.get_count() > 1
+		var path := _current_path()
+		if not FileAccess.file_exists(path) and FileAccess.file_exists(root.path_join("workbench")):
+			path = root.path_join("workbench")   # as versions up to 0.1.53 called it
+		var said := read_meta(path)
+		var of_file := str(said.get("of", ""))
+		if said.has("parts") and _read_into(_current, path, ""):   # its own copy, saved or not
+			_current.file = of_file if FileAccess.file_exists(path_of(of_file)) else ""
+			_current.unsaved = bool(said.get("unsaved", false)) or (_current.file.is_empty() and _current.build.get_count() > 0)
+		elif not of_file.is_empty():   # up to 0.1.53: only which saved one it is
+			load_into(_current, of_file)
 	return _current
 
 
-## Keeps it, saved as a vehicle or not.
+## Keeps what is in the editor, saved as a vehicle or not, without writing the vehicle's own file.
 static func keep_current() -> void:
 	if _current == null:
 		return
-	var err := OK
-	if _current.file.is_empty():
-		err = write_file(_current_path(), _current)
-	else:   # it is saved: only which one it is
-		if _current.unsaved:
-			err = save(_current)
-		var file := FileAccess.open(_current_path(), FileAccess.WRITE)
-		if file:
-			file.store_32(MAGIC)
-			file.store_pascal_string(JSON.stringify({"of": _current.file}))
-			file.store_32(0)
+	var err := write_file(_current_path(), _current, {"of": _current.file})
 	if err != OK:
-		push_error("Keeping the vehicle on the workbench failed: %s" % error_string(err))
+		push_error("Keeping the vehicle in the editor failed: %s" % error_string(err))
+	elif FileAccess.file_exists(root.path_join("workbench")):
+		DirAccess.remove_absolute(root.path_join("workbench"))
 
 
 ## Tests: forgets it, here and on disk.
@@ -236,7 +241,7 @@ static func _convert_old() -> void:
 			all_there = write_file(path_of(design.file), design) == OK and all_there
 		else:
 			all_there = false
-	var bench := old_root + "_workbench.json"
+	var bench := old_root + "_workbench.json"   # as versions up to 0.1.46 called it
 	if FileAccess.file_exists(bench):
 		var design := VehicleDesign.new()
 		if not FileAccess.file_exists(_current_path()) and _take_old(design, Storage.read_json(bench)):

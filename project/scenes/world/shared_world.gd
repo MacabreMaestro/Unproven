@@ -12,7 +12,7 @@ extends Node3D
 ##   VEHICLE_GONE, VEHICLE_USED   removed; opened, closed, started or stopped
 ##   VEHICLE_HOLDERS   the host: whose word counts for where each vehicle is
 ##   VEHICLE_MOVES     where the vehicles someone holds are, 15 times a second while they move
-##   EDITING  somebody has gone to a workbench, or left it
+##   EDITING  somebody has gone to a vehicle editor, or left it
 ##   BUILD, BUILD_LOOK   between players who build one vehicle together (SharedBuild), to one of them each
 ##
 ## The host checks and passes on what guests send (receive() returning true).

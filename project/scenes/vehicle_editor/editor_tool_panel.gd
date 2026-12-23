@@ -1,53 +1,111 @@
 class_name EditorToolPanel
-extends PanelContainer
-## What can be set for the tool in use, beside the bar of tools: colours, where the vehicle stands,
-## the mirror. The editor reads the variables here.
+extends HBoxContainer
+## The tools on the right of the vehicle editor: a bar of buttons, and beside it the menu of the
+## tool in use (only one at a time). The editor reads the variables here and is told through the
+## signals; nothing here changes the vehicle.
+##
+## Tools without a menu: placing (none chosen) and Delete. The mirror's planes stay on while its
+## menu is closed.
 
-signal changed
+signal tool_chosen(tool: int)      # VehicleEditor.Tool, or MIRROR
+signal changed                     # the mirror, the paint
 signal centre_wanted
+signal clipboard_wanted(action: StringName)   # &"copy", &"cut", &"paste", &"delete", &"clear"
+signal plane_moving(axis: int)     # the mirror plane that is dragged with its arrow, -1: none
 
-const SCOPES: Array = [["face", "One face"], ["part", "Whole part"], ["outside", "All outer faces"], ["same", "Everything in that color"], ["all", "Everything"]]
+const MIRROR := 100                # as a tool: only the menu
+## [tool, icon, name, action, what it is for]
+const BUTTONS: Array = [
+	[1, "delete", "Delete", &"editor_delete", "Click or drag over parts to delete them."],
+	[2, "paint", "Paint", &"editor_paint", "Paint faces, planes or the whole vehicle."],
+	[3, "logic", "Logic", &"editor_logic", "Link controls to servos and hinges."],
+	[4, "tune", "Tune", &"editor_tune", "Part options: speed, strength, ranges."],
+	[5, "bodies", "Bodies", &"editor_bodies", "Physics bodies: see, merge, primary or secondary."],
+	[6, "select", "Select", &"editor_select", "Select, copy, cut and paste parts."],
+	[7, "move", "Move", &"editor_move_tool", "Where the vehicle spawns in front of the editor."],
+	[MIRROR, "mirror", "Mirror", &"editor_mirror", "Build both sides at once."],
+]
 const SWATCHES: Array[int] = [0xFFFFFF, 0xC4C8CE, 0x7C828C, 0x3A3F48, 0x15181D, 0x7A2E22, 0xC23B2E, 0xE67E30, 0xF0C23C, 0x8FBF4A,
 	0x3F7D44, 0x2B5C57, 0x55A5C8, 0x2F5FA8, 0x27365F, 0x6B4C9A, 0xC77BA6, 0x8A6242, 0xC9A877, 0x5A6440]
+const OWN_COLORS := 10
+const SCOPES: Array = [["face", "Face"], ["plane", "Plane"], ["outside", "Outer Faces"], ["same", "Same Color"], ["all", "Everything"]]
 
-var color := 0xC23B2E
+var color := 0xFFFFFF              # what is painted, and what new parts are
 var scope := "face"
 var mirror: Array[bool] = [false, false, false]
-var mirror_at := Vector3i.ZERO     # in half cells
+var mirror_at := Vector3i.ZERO     # in half cells: odd = through the middle of a cell
+var moving_plane := -1
 
+var _buttons := {}                 # tool -> Button
+var _menu := PanelContainer.new()
 var _title := Label.new()
-var _paint := VBoxContainer.new()
-var _mirror := VBoxContainer.new()
-var _move := VBoxContainer.new()
-var _picker := ColorPickerButton.new()
+var _pages := {}                   # tool -> Control
 var _swatches: Array[Button] = []
-var _scopes: Array[Button] = []
+var _own: Array[Button] = []
+var _own_chosen := -1
+var _picker := ColorPicker.new()
+var _mix := Button.new()
+var _scopes := {}                  # scope -> Button
 var _axes: Array[CheckBox] = []
+var _centred: Array[Button] = []
+var _movers: Array[Button] = []
 var _where := Label.new()
+var _paste: Button
 
 
 func _init() -> void:
-	theme_type_variation = &"TextBlock"
+	add_theme_constant_override(&"separation", 12)
+	alignment = BoxContainer.ALIGNMENT_END
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu.theme_type_variation = &"TextBlock"
+	_menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_menu.visible = false
+	add_child(_menu)
 	var column := VBoxContainer.new()
-	column.custom_minimum_size = Vector2(290, 0)
+	column.custom_minimum_size = Vector2(320, 0)
 	column.add_theme_constant_override(&"separation", 10)
-	add_child(column)
-	_title.text = ""
+	_menu.add_child(column)
+	_title.theme_type_variation = &"Heading"
 	column.add_child(_title)
-	for page: VBoxContainer in [_paint, _mirror, _move]:
+	for entry: Array in BUTTONS:
+		var page := VBoxContainer.new()
 		page.add_theme_constant_override(&"separation", 8)
+		page.visible = false
 		column.add_child(page)
-	_build_paint()
-	_build_mirror()
-	_build_move()
+		_pages[entry[0]] = page
+	_build_paint(_pages[2])
+	_build_hint(_pages[3], "Drag from an output (right) to an input (left) to link them. Click a linked input to undo its link.\n\nAn input takes one link; an output can feed any number.")
+	_build_hint(_pages[4], "Click a part to see its options on the left.")
+	_build_hint(_pages[5], "Each body has its own color. Click one to see it on the left, set it primary or secondary, or merge it into another.")
+	_build_select(_pages[6])
+	_build_move(_pages[7])
+	_build_mirror(_pages[MIRROR])
+	var bar := VBoxContainer.new()
+	bar.add_theme_constant_override(&"separation", 8)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	add_child(bar)
+	for entry: Array in BUTTONS:
+		var button := _round_button(entry[1], "%s (%s)\n%s" % [entry[2], InputActions.text(entry[3]), entry[4]])
+		button.toggle_mode = true
+		button.pressed.connect(func() -> void: tool_chosen.emit(entry[0]))
+		bar.add_child(button)
+		_buttons[entry[0]] = button
+	set_color(int(Settings.get_value("editor", "paint")))
 
 
-func show_for(painting: bool, moving: bool) -> void:
-	_paint.visible = painting
-	_move.visible = moving
-	_mirror.visible = not painting and not moving and has_mirror()
-	visible = painting or moving or has_mirror()
-	_title.text = "Color" if painting else "Move Vehicle" if moving else "Mirror"
+## Shows the tool in use (VehicleEditor.Tool) and its menu; `mirror_menu`: the mirror's instead.
+func show_tool(tool: int, mirror_menu: bool) -> void:
+	var shown := MIRROR if mirror_menu else tool
+	for kind: int in _buttons:
+		(_buttons[kind] as Button).set_pressed_no_signal(kind == shown or (kind == MIRROR and has_mirror()))
+	for kind: int in _pages:
+		(_pages[kind] as Control).visible = kind == shown
+	_menu.visible = _pages.has(shown) and shown != 1   # Delete has no menu
+	for entry: Array in BUTTONS:
+		if entry[0] == shown:
+			_title.text = entry[2]
+	if shown != MIRROR and moving_plane >= 0:
+		_move_plane(-1)
 
 
 func has_mirror() -> bool:
@@ -55,10 +113,23 @@ func has_mirror() -> bool:
 
 
 func set_color(to: int) -> void:
-	color = to
-	_picker.color = Color.hex((to << 8) | 0xFF)
+	color = to & 0xFFFFFF
+	_picker.color = Color.hex((color << 8) | 0xFF)
+	_mark_color()
+
+
+func _mark_color() -> void:
 	for i in _swatches.size():
-		_swatches[i].button_pressed = SWATCHES[i] == to
+		_swatches[i].set_pressed_no_signal(SWATCHES[i] == color)
+	var own := _own_colors()
+	for i in _own.size():
+		_own[i].set_pressed_no_signal(i == _own_chosen and own[i] == color)
+
+
+## The paint is kept for the next time (and new parts are painted with it).
+func keep_color() -> void:
+	if int(Settings.get_value("editor", "paint")) != color:
+		Settings.set_value("editor", "paint", color)
 
 
 func say_where(shift: Vector3i) -> void:
@@ -66,95 +137,310 @@ func say_where(shift: Vector3i) -> void:
 	_where.text = "Side  %+.1f m\nHeight  %+.1f m\nDistance  %+.1f m" % [metres.x, metres.y, -metres.z]
 
 
-func _build_paint() -> void:
-	var grid := GridContainer.new()
-	grid.columns = 5
-	_paint.add_child(grid)
-	for value in SWATCHES:
-		var swatch := Button.new()
-		swatch.toggle_mode = true
-		swatch.focus_mode = Control.FOCUS_NONE
-		swatch.custom_minimum_size = Vector2(52, 36)
-		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"]:
-			var box := StyleBoxFlat.new()
-			box.bg_color = Color.hex((value << 8) | 0xFF)
-			box.set_corner_radius_all(4)
-			box.set_border_width_all(0 if state == &"normal" else 3)
-			box.border_color = UI.palette.highlight if state.contains("pressed") else UI.palette.accent
-			swatch.add_theme_stylebox_override(state, box)
-		swatch.pressed.connect(set_color.bind(value))
-		grid.add_child(swatch)
-		_swatches.append(swatch)
-	_picker.text = "Custom Color"
-	_picker.focus_mode = Control.FOCUS_NONE
-	_picker.edit_alpha = false
-	_picker.custom_minimum_size.y = 40
-	_picker.color_changed.connect(func(c: Color) -> void:
-		color = c.to_rgba32() >> 8
-		for i in _swatches.size():
-			_swatches[i].button_pressed = SWATCHES[i] == color)
-	_paint.add_child(_picker)
-	var group := ButtonGroup.new()
-	for entry: Array in SCOPES:
-		var choice := CheckBox.new()
-		choice.text = entry[1]
-		choice.button_group = group
-		choice.focus_mode = Control.FOCUS_NONE
-		choice.button_pressed = entry[0] == scope
-		choice.add_theme_font_size_override(&"font_size", 18)
-		choice.pressed.connect(func() -> void: scope = entry[0])
-		_paint.add_child(choice)
-		_scopes.append(choice)
-	var hint := Label.new()
-	hint.theme_type_variation = &"Caption"
-	hint.text = "Ctrl + click picks the color of a face."
-	_paint.add_child(hint)
-	set_color(color)
-
-
-func _build_mirror() -> void:
-	for axis in 3:
-		var row := HBoxContainer.new()
-		_mirror.add_child(row)
-		var check := CheckBox.new()
-		check.text = ["Left and right", "Up and down", "Front and back"][axis]
-		check.focus_mode = Control.FOCUS_NONE
-		check.add_theme_font_size_override(&"font_size", 18)
-		check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		check.toggled.connect(func(on: bool) -> void:
-			mirror[axis] = on
-			changed.emit())
-		row.add_child(check)
-		_axes.append(check)
-		for step: int in [-1, 1]:
-			var nudge := Button.new()
-			nudge.theme_type_variation = &"SmallButton"
-			nudge.focus_mode = Control.FOCUS_NONE
-			nudge.text = "−" if step < 0 else "+"
-			nudge.tooltip_text = "Move this mirror plane by half a block"
-			nudge.pressed.connect(func() -> void:
-				mirror_at[axis] += step
-				changed.emit())
-			row.add_child(nudge)
-
-
 func set_mirror(to: Array[bool]) -> void:
 	mirror = to.duplicate()
 	for axis in 3:
 		_axes[axis].set_pressed_no_signal(mirror[axis])
+	_show_mirror()
 
 
-func _build_move() -> void:
+## Pasting can be done now (something is copied).
+func set_can_paste(on: bool) -> void:
+	_paste.disabled = not on
+
+
+# ------------------------------------------------------------------ paint
+
+static func _own_colors() -> Array:
+	var out: Array = (Settings.get_value("editor", "colors") as Array).duplicate()
+	out.resize(OWN_COLORS)
+	for i in out.size():
+		out[i] = int(out[i]) if out[i] != null else -1
+	return out
+
+
+func _build_paint(page: VBoxContainer) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 10
+	grid.add_theme_constant_override(&"h_separation", 4)
+	grid.add_theme_constant_override(&"v_separation", 4)
+	page.add_child(grid)
+	for value in SWATCHES:
+		var swatch := _swatch(value)
+		swatch.pressed.connect(func() -> void:
+			_own_chosen = -1
+			set_color(value)
+			keep_color()
+			changed.emit())
+		grid.add_child(swatch)
+		_swatches.append(swatch)
+	var own_title := Label.new()
+	own_title.theme_type_variation = &"Caption"
+	own_title.text = "Your colors: click an empty place to keep the current color there."
+	own_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(own_title)
+	var own_row := GridContainer.new()
+	own_row.columns = 10
+	own_row.add_theme_constant_override(&"h_separation", 4)
+	page.add_child(own_row)
+	for i in OWN_COLORS:
+		var slot := _swatch(-1)
+		slot.pressed.connect(func() -> void: _use_own(i))
+		own_row.add_child(slot)
+		_own.append(slot)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 6)
+	page.add_child(row)
+	_mix.text = "Mix Color"
+	_mix.theme_type_variation = &"SmallButton"
+	_mix.toggle_mode = true
+	_mix.focus_mode = Control.FOCUS_NONE
+	_mix.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mix.toggled.connect(func(on: bool) -> void: _picker.visible = on)
+	row.add_child(_mix)
+	var keep := Button.new()
+	keep.text = "Keep in Slot"
+	keep.theme_type_variation = &"SmallButton"
+	keep.focus_mode = Control.FOCUS_NONE
+	keep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	keep.tooltip_text = "Keeps the current color in the chosen place of your colors, or in the first empty one."
+	keep.pressed.connect(_keep_own)
+	row.add_child(keep)
+	_picker.picker_shape = ColorPicker.SHAPE_HSV_WHEEL
+	_picker.color_mode = ColorPicker.MODE_RGB
+	_picker.edit_alpha = false
+	_picker.can_add_swatches = false
+	_picker.presets_visible = false
+	_picker.sampler_visible = false
+	_picker.color_modes_visible = false
+	_picker.sliders_visible = true
+	_picker.hex_visible = true
+	_picker.visible = false
+	_picker.custom_minimum_size.x = 300
+	_picker.color_changed.connect(func(c: Color) -> void:
+		color = c.to_rgba32() >> 8
+		_mark_color()
+		changed.emit())
+	_picker.mouse_exited.connect(keep_color)
+	page.add_child(_picker)
+	var scopes := GridContainer.new()
+	scopes.columns = 2
+	scopes.add_theme_constant_override(&"h_separation", 6)
+	scopes.add_theme_constant_override(&"v_separation", 6)
+	page.add_child(scopes)
+	var group := ButtonGroup.new()
+	for entry: Array in SCOPES:
+		var choice := Button.new()
+		choice.text = entry[1]
+		choice.theme_type_variation = &"SmallButton"
+		choice.toggle_mode = true
+		choice.button_group = group
+		choice.focus_mode = Control.FOCUS_NONE
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		choice.button_pressed = entry[0] == scope
+		choice.tooltip_text = {"face": "One face of one part.", "plane": "Faces of joined parts that lie in one flat plane.",
+			"outside": "Every face on the outside of the vehicle.", "same": "Every face in the color of the one clicked.",
+			"all": "Every face of every part."}[entry[0]]
+		choice.pressed.connect(func() -> void: scope = entry[0])
+		scopes.add_child(choice)
+		_scopes[entry[0]] = choice
 	var hint := Label.new()
 	hint.theme_type_variation = &"Caption"
+	hint.text = "Ctrl + click takes the color of a face."
+	page.add_child(hint)
+	_show_own()
+
+
+func _swatch(value: int) -> Button:
+	var swatch := Button.new()
+	swatch.toggle_mode = true
+	swatch.focus_mode = Control.FOCUS_NONE
+	swatch.custom_minimum_size = Vector2(28, 28)
+	_paint_swatch(swatch, value)
+	return swatch
+
+
+func _paint_swatch(swatch: Button, value: int) -> void:
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color.hex((value << 8) | 0xFF) if value >= 0 else Color(UI.palette.surface, 0.4)
+		box.set_corner_radius_all(4)
+		box.set_border_width_all(1 if state == &"normal" else 3)
+		box.border_color = Color(UI.palette.border, 0.6) if state == &"normal" else UI.palette.highlight if state.contains("pressed") else UI.palette.accent
+		if value < 0 and state == &"normal":
+			box.border_color = Color(UI.palette.border, 0.9)
+		swatch.add_theme_stylebox_override(state, box)
+	swatch.tooltip_text = "#%06X" % value if value >= 0 else "Empty"
+
+
+func _show_own() -> void:
+	var own := _own_colors()
+	for i in _own.size():
+		_paint_swatch(_own[i], own[i])
+	_mark_color()
+
+
+func _use_own(i: int) -> void:
+	var own := _own_colors()
+	if own[i] < 0:   # an empty place keeps the current colour
+		own[i] = color
+		Settings.set_value("editor", "colors", own)
+	_own_chosen = i
+	set_color(own[i])
+	keep_color()
+	_show_own()
+	changed.emit()
+
+
+func _keep_own() -> void:
+	var own := _own_colors()
+	var place := _own_chosen if _own_chosen >= 0 else own.find(-1)
+	if place < 0:
+		place = 0
+	own[place] = color
+	_own_chosen = place
+	Settings.set_value("editor", "colors", own)
+	keep_color()
+	_show_own()
+
+
+# ------------------------------------------------------------------ the others
+
+func _build_hint(page: VBoxContainer, text: String) -> void:
+	var hint := Label.new()
+	hint.theme_type_variation = &"Body"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.text = "Drag an arrow to set where the vehicle spawns."
-	_move.add_child(hint)
+	hint.text = text
+	page.add_child(hint)
+
+
+func _build_select(page: VBoxContainer) -> void:
+	_build_hint(page, "Drag over parts to select them. Ctrl + click selects one part; Shift + click adds a part or leaves it out. Drag the handles to change the box, the middle one to move it.")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override(&"h_separation", 6)
+	grid.add_theme_constant_override(&"v_separation", 6)
+	page.add_child(grid)
+	for entry: Array in [[&"copy", "Copy", &"editor_copy"], [&"cut", "Cut", &"editor_cut"], [&"paste", "Paste", &"editor_paste"],
+			[&"delete", "Delete", &"editor_clear_selection"], [&"clear", "Select None", &""]]:
+		var button := Button.new()
+		button.text = entry[1]
+		button.theme_type_variation = &"SmallButton"
+		button.focus_mode = Control.FOCUS_NONE
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if entry[2] != &"":
+			button.tooltip_text = InputActions.text(entry[2])
+		button.pressed.connect(func() -> void: clipboard_wanted.emit(entry[0]))
+		grid.add_child(button)
+		if entry[0] == &"paste":
+			_paste = button
+	_paste.disabled = true
+	var keys := Label.new()
+	keys.theme_type_variation = &"Caption"
+	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	keys.text = "While pasting: %s / %s / %s turn it, %s / %s / %s mirror it, Esc stops." % [InputActions.text(&"editor_rotate_x"),
+		InputActions.text(&"editor_rotate_y"), InputActions.text(&"editor_rotate_z"), InputActions.text(&"editor_flip_x"),
+		InputActions.text(&"editor_flip_y"), InputActions.text(&"editor_flip_z")]
+	page.add_child(keys)
+
+
+func _build_move(page: VBoxContainer) -> void:
+	_build_hint(page, "Drag an arrow to set where the vehicle spawns.")
 	_where.theme_type_variation = &"Body"
-	_move.add_child(_where)
+	page.add_child(_where)
 	var back := Button.new()
 	back.theme_type_variation = &"SmallButton"
 	back.focus_mode = Control.FOCUS_NONE
 	back.text = "Recenter"
 	back.pressed.connect(func() -> void: centre_wanted.emit())
-	_move.add_child(back)
+	page.add_child(back)
+
+
+func _build_mirror(page: VBoxContainer) -> void:
+	for axis in 3:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override(&"separation", 4)
+		page.add_child(row)
+		var check := CheckBox.new()
+		check.text = ["Left and Right", "Up and Down", "Front and Back"][axis]
+		check.focus_mode = Control.FOCUS_NONE
+		check.add_theme_font_size_override(&"font_size", 18)
+		check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		check.toggled.connect(func(on: bool) -> void:
+			mirror[axis] = on
+			if not on and moving_plane == axis:
+				_move_plane(-1)
+			_show_mirror()
+			changed.emit())
+		row.add_child(check)
+		_axes.append(check)
+		var centred := _small("Center", "On: the plane goes through the middle of a block. Off: between two blocks.")
+		centred.toggle_mode = true
+		centred.button_pressed = true
+		centred.toggled.connect(func(on: bool) -> void:
+			if (posmod(mirror_at[axis], 2) == 1) != on:
+				mirror_at[axis] += 1
+			changed.emit())
+		row.add_child(centred)
+		_centred.append(centred)
+		for step: int in [-1, 1]:
+			var nudge := _small("−" if step < 0 else "+", "Moves this plane by one block")
+			nudge.pressed.connect(func() -> void:
+				mirror_at[axis] += step * 2
+				changed.emit())
+			row.add_child(nudge)
+		var mover := _small("Move", "Drag the arrow on the plane to move it")
+		mover.toggle_mode = true
+		mover.toggled.connect(func(on: bool) -> void: _move_plane(axis if on else -1))
+		row.add_child(mover)
+		_movers.append(mover)
+	_build_hint(page, "The planes stay on when this menu is closed.")
+	_show_mirror()
+
+
+func _move_plane(axis: int) -> void:
+	moving_plane = axis
+	for i in _movers.size():
+		_movers[i].set_pressed_no_signal(i == axis)
+	plane_moving.emit(axis)
+
+
+## Puts the buttons right after the planes changed.
+func _show_mirror() -> void:
+	for axis in 3:
+		_centred[axis].set_pressed_no_signal(posmod(mirror_at[axis], 2) == 1)
+		_centred[axis].disabled = not mirror[axis]
+		_movers[axis].disabled = not mirror[axis]
+
+
+## The editor moved the planes (a new vehicle, an arrow).
+func show_mirror() -> void:
+	for axis in 3:
+		_axes[axis].set_pressed_no_signal(mirror[axis])
+	_show_mirror()
+
+
+func _small(text: String, tip: String) -> Button:
+	var button := Button.new()
+	button.theme_type_variation = &"SmallButton"
+	button.focus_mode = Control.FOCUS_NONE
+	button.text = text
+	button.tooltip_text = tip
+	return button
+
+
+func _round_button(icon: String, tip: String) -> Button:
+	var button := Button.new()
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2.ONE * 54
+	button.icon = UiIcons.get_icon(icon, UI.palette.text, 28)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.tooltip_text = tip
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = UI.palette.surface if state == &"normal" else UI.palette.surface_hover
+		box.border_color = UI.palette.highlight if state.contains("pressed") else UI.palette.border if state == &"normal" else UI.palette.accent
+		box.set_border_width_all(2)
+		box.set_corner_radius_all(8)
+		button.add_theme_stylebox_override(state, box)
+	return button

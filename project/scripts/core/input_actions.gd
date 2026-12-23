@@ -75,7 +75,7 @@ const GROUPS := {
 		&"editor_flip_x": ["Mirror part along x", "key:U"],
 		&"editor_flip_y": ["Mirror part along y", "key:I"],
 		&"editor_flip_z": ["Mirror part along z", "key:O"],
-		&"editor_delete": ["Delete tool: tap, or hold for a moment", "key:X"],
+		&"editor_delete": ["Delete tool", "key:X"],
 		&"editor_paint": ["Paint tool", "key:C"],
 		&"editor_logic": ["Logic tool", "key:G"],
 		&"editor_tune": ["Tune tool (part settings)", "key:T"],

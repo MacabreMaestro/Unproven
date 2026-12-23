@@ -1,13 +1,13 @@
 class_name Hud
 extends Control
 ## In-game HUD, built from the UI template (palette + theme variations), all mouse-transparent:
-## crosshair, what can be used, controls hint, toasts. The weather is for looking at, or in GameSettings.
+## crosshair, what can be used (a DetailTip under the crosshair), the keys (KeyHints, bottom left),
+## toasts. The weather is for looking at, or in GameSettings.
 
-var _hint: PanelContainer
-var _hint_label: Label
+var _hint := KeyHints.new("show_controls_hint")
 var _toast: Label
 var _toast_tween: Tween
-var _usable: Label
+var _usable := DetailTip.new()
 var _crosshair: Control
 
 
@@ -15,20 +15,30 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_crosshair()
-	_build_hint()
+	add_child(_hint)
+	_refresh_hint()
 	_build_toast()
-	_build_usable()
-	Settings.changed.connect(func(section: String, key: String, value: Variant) -> void:
-		if section == "interface" and key == "show_controls_hint":
-			_hint.visible = bool(value)
-		elif section == "controls":
+	add_child(_usable)
+	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
+		if section == "controls":
 			_refresh_hint())
+	visibility_changed.connect(func() -> void:
+		if not is_visible_in_tree():
+			_usable.hide_tip())
 
 
-## Names what the character can use right now ("" = nothing).
-func show_usable(text: String) -> void:
-	_usable.text = "" if text.is_empty() else "%s: %s" % [InputActions.text(&"use"), text]
+## Names what the character can use right now ("" = nothing), with more about it under that.
+func show_usable(text: String, detail := "") -> void:
+	if text.is_empty() or not is_visible_in_tree():
+		_usable.hide_tip()
+	else:
+		_usable.show_tip("%s: %s" % [InputActions.text(&"use"), text], detail)
 	_crosshair.modulate.a = 0.45 if text.is_empty() else 1.0
+
+
+## F4: the keys in the corner.
+func toggle_hint() -> void:
+	_hint.toggle()
 
 
 func show_toast(text: String, seconds := 2.5) -> void:
@@ -72,41 +82,21 @@ func _build_crosshair() -> void:
 		_crosshair.add_child(bar)
 
 
-func _build_hint() -> void:
-	_hint = PanelContainer.new()
-	_hint.theme_type_variation = &"TextBlock"
-	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_anchor(_hint, Vector2(0, 0), Rect2(28, 28, 0, 0), Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_END)
-	_hint_label = Label.new()
-	_hint_label.theme_type_variation = &"Caption"
-	_hint.add_child(_hint_label)
-	_refresh_hint()
-	_hint.visible = bool(Settings.get_value("interface", "show_controls_hint"))
-	add_child(_hint)
-
-
 ## The controls as they are bound right now.
 func _refresh_hint() -> void:
 	var key := InputActions.text
 	var move: Array = [&"move_forward", &"move_left", &"move_back", &"move_right"].map(
 		func(a: StringName) -> String: return InputActions.text(a))
-	_hint_label.text = "\n".join([
-		"%s: Move  ·  %s: Jump  ·  %s: Sprint  ·  %s: Crouch  ·  %s: Zoom  ·  %s: Camera view" % [" ".join(move), key.call(&"jump"), key.call(&"sprint"), key.call(&"crouch"), InputActions.text(&"zoom", true), key.call(&"camera_view")],
-		"%s: Use workbench  ·  %s: Photo mode  ·  %s: Map  ·  %s: Game settings  ·  %s: Save  ·  Esc: Pause" % [key.call(&"use"), key.call(&"photo_mode"), key.call(&"world_map"), key.call(&"game_settings"), key.call(&"quick_save")],
-		"%s: Performance  ·  %s: Graphs  ·  %s: Collider view  ·  %s: Toggle this overlay" % [key.call(&"toggle_performance"),
-			key.call(&"toggle_performance_graphs"), key.call(&"toggle_collider_view"), key.call(&"toggle_controls_hint")],
+	_hint.set_hints([
+		[" ".join(move), "Move"],
+		["%s / %s / %s" % [key.call(&"jump"), key.call(&"sprint"), key.call(&"crouch")], "Jump, sprint, crouch"],
+		["%s / %s" % [InputActions.text(&"zoom", true), key.call(&"camera_view")], "Zoom, camera view"],
+		[key.call(&"use"), "Use (editor, doors, controls)"],
+		["%s / %s" % [key.call(&"return_vehicle"), key.call(&"clear_vehicle")], "Vehicle you look at: back to the editor, clear"],
+		["%s / %s / %s" % [key.call(&"world_map"), key.call(&"photo_mode"), key.call(&"game_settings")], "Map, photo mode, game settings"],
+		["%s / Esc" % key.call(&"quick_save"), "Save, pause"],
+		["%s / %s / %s" % [key.call(&"toggle_performance"), key.call(&"toggle_performance_graphs"), key.call(&"toggle_collider_view")], "Performance, graphs, collider view"],
 	])
-
-
-func _build_usable() -> void:
-	_usable = Label.new()
-	_usable.theme_type_variation = &"Body"
-	_usable.add_theme_color_override(&"font_shadow_color", Color(0, 0, 0, 0.7))
-	_usable.add_theme_constant_override(&"shadow_offset_x", 1)
-	_usable.add_theme_constant_override(&"shadow_offset_y", 2)
-	_anchor(_usable, Vector2(0.5, 0.5), Rect2(0, 36, 0, 0), Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_END)
-	_usable.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(_usable)
 
 
 func _build_toast() -> void:

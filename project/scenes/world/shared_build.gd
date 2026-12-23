@@ -4,7 +4,7 @@ extends Node
 ##
 ## The player whose vehicle it is (the owner) invites others. They only watch until the owner
 ## unlocks it; then they can change it, save a copy and spawn it. They have a design of their own
-## for this (`visit.design`); what is on their own workbench stays as it is.
+## for this (`visit.design`); what is on their own vehicle editor stays as it is.
 ##
 ## Changes travel as steps (VehicleDesign.stepped). The owner puts everyone's steps in order and
 ## tells all guests. A guest's own step counts for them at once; when the owner's step comes in
@@ -126,7 +126,7 @@ func why_not_invite(who: int) -> String:
 	if guests.has(who):
 		return "Already invited"
 	if not editing.has(who):
-		return "Not at a workbench"
+		return "Not at a vehicle editor"
 	if _now() - float(_refused.get(who, -INF)) < ASK_AGAIN:
 		return "Said no just now"
 	return ""

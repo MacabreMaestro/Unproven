@@ -1,0 +1,134 @@
+class_name EditorPartPanel
+extends PanelContainer
+## The panel on the left of the vehicle editor: the options of one part (the tune tool), or one
+## body (the bodies tool). It shows what it is given and tells the editor what was changed.
+
+signal setting_changed(cell: Vector3i, setting: StringName, value: Variant)
+signal primary_changed(body: Dictionary, on: bool)
+signal merge_wanted(body: Dictionary)
+
+var _title := Label.new()
+var _text := Label.new()
+var _rows := VBoxContainer.new()
+
+
+func _init() -> void:
+	theme_type_variation = &"TextBlock"
+	visible = false
+	var column := VBoxContainer.new()
+	column.custom_minimum_size = Vector2(340, 0)
+	column.add_theme_constant_override(&"separation", 10)
+	add_child(column)
+	_title.theme_type_variation = &"Heading"
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_title)
+	_text.theme_type_variation = &"Caption"
+	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_text)
+	_rows.add_theme_constant_override(&"separation", 8)
+	column.add_child(_rows)
+
+
+func _clear() -> void:
+	for row in _rows.get_children():
+		_rows.remove_child(row)
+		row.queue_free()
+
+
+## The options of the part that begins at `cell`.
+func show_part(design: VehicleDesign, cell: Vector3i) -> void:
+	_clear()
+	var id := design.id_at(cell)
+	visible = not id.is_empty()
+	if not visible:
+		return
+	_title.text = PartCatalog.title_of(id)
+	var ports: Array = VehicleDesign.PORTS.get(id, ["", ""])
+	var lines: PackedStringArray = []
+	if not (ports[0] as String).is_empty():
+		lines.append("Takes: %s" % ports[0])
+	if not (ports[1] as String).is_empty():
+		lines.append("Gives: %s" % ports[1])
+	if not VehicleDesign.PART_SETTINGS.has(id):
+		lines.append("This part has no options.")
+	_text.text = "\n".join(lines)
+	for entry: Array in VehicleDesign.PART_SETTINGS.get(id, []):
+		var setting: StringName = entry[0]
+		var value: Variant = design.get_setting(cell, setting)
+		if entry.size() == 3:   # a switch
+			var check := CheckButton.new()
+			check.text = entry[1]
+			check.focus_mode = Control.FOCUS_NONE
+			check.button_pressed = bool(value)
+			check.disabled = design.locked
+			check.toggled.connect(func(on: bool) -> void: setting_changed.emit(cell, setting, on))
+			_rows.add_child(check)
+			continue
+		var label := Label.new()
+		label.theme_type_variation = &"Body"
+		_rows.add_child(label)
+		if float(entry[3]) == 0.0 and float(entry[4]) == 100.0:   # a share: a slider
+			var slider := HSlider.new()
+			slider.min_value = entry[3]
+			slider.max_value = entry[4]
+			slider.step = entry[5]
+			slider.value = float(value)
+			slider.focus_mode = Control.FOCUS_NONE
+			slider.custom_minimum_size.y = 28
+			slider.editable = not design.locked
+			label.text = "%s: %d" % [entry[1], roundi(float(value))]
+			slider.value_changed.connect(func(to: float) -> void:
+				label.text = "%s: %d" % [entry[1], roundi(to)]
+				setting_changed.emit(cell, setting, to))
+			_rows.add_child(slider)
+		else:
+			label.text = entry[1]
+			var number := SpinBox.new()
+			number.min_value = entry[3]
+			number.max_value = entry[4]
+			number.step = entry[5]
+			number.value = float(value)
+			number.editable = not design.locked
+			number.select_all_on_focus = true
+			number.value_changed.connect(func(to: float) -> void: setting_changed.emit(cell, setting, to))
+			_rows.add_child(number)
+
+
+## A body (UnpBuild.get_bodies()), with its number among them and its colour.
+func show_body(body: Dictionary, number: int, color: Color, locked: bool) -> void:
+	_clear()
+	visible = true
+	var main := StringName(body.kind) == &"main"
+	_title.text = "Main Body" if main else "Body %d" % number
+	_title.add_theme_color_override(&"font_color", color.lightened(0.25))
+	var lines: PackedStringArray = []
+	if main:
+		lines.append("Everything that isn't on a servo or hinge. It is always primary.")
+	else:
+		lines.append("On the %s at %s." % ["servo" if StringName(body.kind) == &"servo" else "hinge", str(body.joint)])
+	lines.append("%d %s, %.2f m³." % [int(body.parts), "part" if int(body.parts) == 1 else "parts", float(body.volume)])
+	lines.append("Primary bodies collide with everything and show in the collider view (%s). Secondary bodies collide only with the ground." % InputActions.text(&"toggle_collider_view"))
+	_text.text = "\n".join(lines)
+	if main:
+		return
+	var primary := CheckButton.new()
+	primary.text = "Primary"
+	primary.focus_mode = Control.FOCUS_NONE
+	primary.button_pressed = bool(body.primary)
+	primary.disabled = locked
+	primary.toggled.connect(func(on: bool) -> void: primary_changed.emit(body, on))
+	_rows.add_child(primary)
+	var merge := Button.new()
+	merge.text = "Merge Into Another Body"
+	merge.theme_type_variation = &"SmallButton"
+	merge.focus_mode = Control.FOCUS_NONE
+	merge.disabled = locked
+	merge.tooltip_text = "Then click the body its parts should belong to."
+	merge.pressed.connect(func() -> void: merge_wanted.emit(body))
+	_rows.add_child(merge)
+
+
+func close() -> void:
+	_clear()
+	visible = false
+	_title.remove_theme_color_override(&"font_color")

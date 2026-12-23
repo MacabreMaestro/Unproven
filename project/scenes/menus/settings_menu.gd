@@ -241,7 +241,7 @@ func _build_accessibility(page: VBoxContainer) -> void:
 		scales.map(func(s: float) -> String: return "%d%%" % roundi(s * 100.0)),
 		"Scales all menus and text.")
 	_add_choice(page, "Vehicle editor background", "editor", "background", ["light", "dark", "world"], ["Light", "Dark", "World"],
-		"What is behind the vehicle you are building: a plain color, or the workbench and the land around it. Also in the editor itself, behind the gear.")
+		"What is behind the vehicle you are building: a plain color, or the editor and the land around it. Also in the editor itself, behind the gear.")
 
 
 # ------------------------------------------------------------------ draft / footer
