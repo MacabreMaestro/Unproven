@@ -10,7 +10,8 @@ extends Node3D
 ## and deep the burnt crater is and how many sparks fly. Bolts grow down from the cloud in a
 ## fraction of a second, then flash a few times.
 
-const SEEN_UP_TO := 6000.0          # m: further strikes only light up the sky
+const SEEN_UP_TO := 2000.0          # m: further strikes only light up the sky, no bolt is drawn
+const AFTERGLOW_SECONDS := 1.6      # the bolt lingers faintly, as if burnt into the eye
 const EFFECTS_UP_TO := 600.0        # m: sparks, smoke and the flash on the ground
 const GROW_SECONDS := 0.12
 const MARK_SIZE := 10.0             # m across, for a strike of middling size
@@ -255,7 +256,11 @@ func _show_bolt(arrays: Array, record: Dictionary, at: Vector3) -> void:
 	for i in rng.randi_range(2, 4):
 		tween.tween_method(func(v: float) -> void: material.set_shader_parameter(&"strength", v), 3.0, 0.6, rng.randf_range(0.06, 0.12))
 		tween.tween_interval(rng.randf_range(0.02, 0.07))
-	tween.tween_method(func(v: float) -> void: material.set_shader_parameter(&"strength", v), 0.6, 0.0, 0.15)
+	tween.tween_method(func(v: float) -> void: material.set_shader_parameter(&"strength", v), 0.6, 0.12, 0.1)
+	# The afterimage: a faint, cooler trace of the bolt that dies away.
+	tween.tween_method(func(v: float) -> void:
+		material.set_shader_parameter(&"strength", 0.12 * v * v)
+		material.set_shader_parameter(&"color", Color(1.0, 1.0, 1.0).lerp(Color(0.72, 0.68, 1.0), 1.0 - v)), 1.0, 0.0, AFTERGLOW_SECONDS)
 	tween.tween_callback(bolt.queue_free)
 
 

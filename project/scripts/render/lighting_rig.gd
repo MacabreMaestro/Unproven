@@ -563,12 +563,16 @@ func flash(strength := 1.0) -> void:
 		_flash_tween.kill()
 	environment.tonemap_exposure = _exposure
 	_flash_tween = create_tween()
-	for i in _rng.randi_range(1, 3):
+	var flickers := _rng.randi_range(1, 3)
+	for i in flickers:
 		var peak := _rng.randf_range(2.5, 5.0) * strength
+		var last := i == flickers - 1
 		_flash_tween.tween_property(_lightning_light, "light_energy", peak, 0.03)
 		_flash_tween.parallel().tween_property(environment, "tonemap_exposure", _exposure * (1.0 + 0.25 * strength), 0.03)
 		_flash_tween.tween_property(_lightning_light, "light_energy", 0.0, _rng.randf_range(0.08, 0.18))
-		_flash_tween.parallel().tween_property(environment, "tonemap_exposure", _exposure, 0.15)
+		# After the last, the eye takes a moment to settle: a slow, faint return.
+		_flash_tween.parallel().tween_property(environment, "tonemap_exposure", _exposure, 0.9 if last else 0.15) \
+				.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
 		_flash_tween.tween_interval(_rng.randf_range(0.04, 0.12))
 
 
