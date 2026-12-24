@@ -23,6 +23,7 @@ enum class Brush {
 	Grassland,  // biomes
 	Desert,
 	Arctic,
+	Jungle,
 	Smooth,     // evens out coasts, biome borders and ruggedness
 	River,      // a line for a river to follow, one pixel wide; the rest only on land too
 	Lake,
@@ -64,7 +65,7 @@ private:
 	static constexpr std::size_t kMaxStepFloats = 48u * 1024u * 1024u; // ~190 MB over all steps
 
 	struct Layers {
-		std::vector<float> shape, arctic, desert, rugged;
+		std::vector<float> shape, arctic, desert, rugged, jungle;
 		std::vector<std::uint8_t> features;
 	};
 	// The layers inside one rectangle, as they were on the other side of an undo / redo.

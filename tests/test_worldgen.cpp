@@ -158,8 +158,9 @@ TEST_CASE("world map: biomes have their share of the land, ice at the poles, wit
 		const MapStats stats = map.stats();
 		CHECK(stats.arctic_fraction == doctest::Approx(0.25f).epsilon(0.15));
 		CHECK(stats.desert_fraction == doctest::Approx(0.25f).epsilon(0.15));
+		CHECK(stats.jungle_fraction == doctest::Approx(0.1f).epsilon(0.3));
 		const int res = map.resolution();
-		double arctic_y = 0.0, arctic = 0.0, desert_y = 0.0, desert_s = 0.0, desert = 0.0;
+		double arctic_y = 0.0, arctic = 0.0, desert_y = 0.0, desert_s = 0.0, desert = 0.0, jungle_y = 0.0, jungle = 0.0;
 		float steepest = 0.0f;
 		for (int y = 0; y < res; ++y) {
 			for (int x = 0; x < res; ++x) {
@@ -171,7 +172,13 @@ TEST_CASE("world map: biomes have their share of the land, ice at the poles, wit
 				desert += land * map.desert()[i];
 				desert_y += land * double(map.desert()[i]) * std::fabs(north);
 				desert_s += land * double(map.desert()[i]) * north;
-				CHECK(map.arctic()[i] + map.desert()[i] <= 1.0001f);
+				jungle += land * map.jungle()[i];
+				jungle_y += land * double(map.jungle()[i]) * std::fabs(north);
+				CHECK(map.arctic()[i] + map.desert()[i] + map.jungle()[i] <= 1.0001f);
+				if (map.jungle()[i] > 0.05f) {
+					CHECK(map.arctic()[i] < 0.01f); // never beside the ice
+					CHECK(map.desert()[i] < 0.01f); // nor a desert
+				}
 				if (y > 0) {
 					steepest = std::max(steepest, std::fabs(map.arctic()[i] - map.arctic()[i - res]));
 				}
@@ -182,6 +189,7 @@ TEST_CASE("world map: biomes have their share of the land, ice at the poles, wit
 		}
 		CHECK(arctic_y / arctic > desert_y / desert + 0.25);
 		CHECK(desert_s / desert < 0.05); // mostly in the south
+		CHECK(jungle_y / jungle < 0.3);  // in the tropics
 		CHECK(steepest < 0.6f);
 	}
 	WorldMapSettings all;
@@ -201,8 +209,14 @@ TEST_CASE("world map: pack and unpack restore it exactly") {
 	CHECK(copy.arctic() == map.arctic());
 	CHECK(copy.desert() == map.desert());
 	CHECK(copy.rugged() == map.rugged());
+	CHECK(copy.jungle() == map.jungle());
 	CHECK(copy.elevation() == map.elevation());
 	CHECK_FALSE(copy.unpack(bytes.data(), bytes.size() - 1));
+	// Maps saved before there was jungle load with none.
+	const std::vector<std::uint8_t> old(bytes.begin(), bytes.begin() + std::ptrdiff_t(map.pixel_count() * WorldMap::kOldBytesPerPixel));
+	REQUIRE(copy.unpack(old.data(), old.size()));
+	CHECK(copy.desert() == map.desert());
+	CHECK(std::all_of(copy.jungle().begin(), copy.jungle().end(), [](float j) { return j == 0.0f; }));
 }
 
 TEST_CASE("map painter: brushes, undo, redo, ocean rules") {
@@ -234,6 +248,10 @@ TEST_CASE("map painter: brushes, undo, redo, ocean rules") {
 	CHECK(highest > flat + 0.2f);
 	REQUIRE(stroke(Brush::Desert, 120, 128, 140, 128, 20));
 	CHECK(map.desert()[128 * 256 + 130] > 0.95f);
+	REQUIRE(stroke(Brush::Jungle, 145, 128, 155, 128, 8));
+	CHECK(map.jungle()[128 * 256 + 150] > 0.95f);
+	CHECK(map.desert()[128 * 256 + 150] < 0.05f);
+	CHECK(map.desert()[128 * 256 + 130] > 0.95f); // left as it was
 	const std::vector<std::uint8_t> painted = map.pack();
 
 	// Loading what was saved gives the same heights as deriving them again.
@@ -246,7 +264,7 @@ TEST_CASE("map painter: brushes, undo, redo, ocean rules") {
 	while (painter.undo(map)) {
 		++undone;
 	}
-	CHECK(undone == 3);
+	CHECK(undone == 4);
 	CHECK(map.pack() == blank);
 	CHECK_FALSE(map.painted());
 	while (painter.redo(map)) {

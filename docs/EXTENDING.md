@@ -79,7 +79,7 @@ Project Settings → Application → Config → **Name** (and `accent_word` on `
 Game modes are `WorldConfig.PRESETS` (`scripts/game/world_config.gd`): label, description, the world parameters they set and the gameplay switches they imply (read in the world with `WorldConfig.preset_flag(config, "storms")`). A new world setting goes into `WorldConfig.create()` and `sanitize()` (so old saves get a default), a row in `scenes/menus/new_world_page.gd` (`_add_row` with a title, control and description), and is read from `config` in `world.gd`. The config is saved in each world's `world.json`.
 
 ## Change world generation
-A map is four layers: `shape` (signed distance to the coast), `arctic` and `desert` weights (grassland is the rest) and `rugged` (0 plains, about 0.4 hills, 1 tall mountains). Elevation is always derived from them plus the seed, so generated and painted maps follow the same rules.
+A map is five layers: `shape` (signed distance to the coast), `arctic`, `desert` and `jungle` weights (grassland is the rest) and `rugged` (0 plains, about 0.4 hills, 1 tall mountains). Jungle was added last and is saved after the others, so maps saved before it still load (with none). Elevation is always derived from them plus the seed, so generated and painted maps follow the same rules.
 
 * `world_generator.cpp` fills the layers from a seed: continents, islands, coastline and sea level, biomes, ruggedness.
 * `relief.cpp` shapes the ground (`shape_ground`: one formula for map and 3D world), derives elevation (mountain ridges, cliffs, beaches, sea floor) and fills enclosed seas.

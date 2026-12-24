@@ -265,7 +265,7 @@ PackedFloat64Array UnpWorldSurface::get_crowns(double x, double z, double radius
 	for (int bz = int(std::floor((z - radius) / kBlock)); bz <= int(std::floor((z + radius) / kBlock)); ++bz) {
 		for (int bx = int(std::floor((x - radius) / kBlock)); bx <= int(std::floor((x + radius) / kBlock)); ++bx) {
 			for (const unp::worldgen::TreeItem &tree : tree_block(bx, bz)) {
-				if (tree.kind == TreeKind::Cactus || tree.kind == TreeKind::Palm || tree.kind == TreeKind::DryBush) {
+				if (tree.kind == TreeKind::Cactus || tree.kind == TreeKind::Palm || tree.kind == TreeKind::DryBush || tree.kind == TreeKind::Fern) {
 					continue;
 				}
 				const double tx = bx * kBlock + tree.x;

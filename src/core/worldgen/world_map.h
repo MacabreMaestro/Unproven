@@ -2,15 +2,16 @@
 // The world map: what the whole world is built from. The world is a sphere; the map is a square
 // image of it, cut open and laid flat (net.h), with the north pole in the middle.
 //
-// It is stored as layers. Four are the source (generated from a seed, or painted):
+// It is stored as layers. Five are the source (generated from a seed, or painted):
 //   shape    signed distance to the coast: > 0 land, < 0 ocean (clamped, see kShapeRange)
-//   arctic   0..1 } biome weights; grassland is what is left, 1 - arctic - desert. They blend
-//   desert   0..1 } gradually, so biomes never meet at a hard edge.
+//   arctic   0..1 } biome weights; grassland is what is left, 1 - arctic - desert - jungle.
+//   desert   0..1 } They blend gradually, so biomes never meet at a hard edge.
+//   jungle   0..1 }
 //   rugged   0 plains .. ~0.4 hills .. 1 tall mountains
 // What was drawn by hand on top of that is kept in `features`: where rivers, lakes and volcanoes
 // are wanted, or none at all. They take shape on the real ground when the world is made (waters.h,
 // world_surface.h).
-// The last, elevation, is always derived from the first four and the seed (relief.h), like the
+// The last, elevation, is always derived from the others and the seed (relief.h), like the
 // ground itself (world_surface.h), so generated and painted maps follow the same rules.
 //
 // Coordinates: pixel (0, 0) is the corner at -x, -z. Map kilometres have their origin in the
@@ -31,7 +32,8 @@ struct WorldMapSettings {
 	float size_km = 400.0f;         // around the world, along its equator
 	float water_fraction = 0.7f;    // share of the map under water
 	float arctic_fraction = 0.25f;  // share of the land that is arctic (both poles)
-	float desert_fraction = 0.25f;  // share of the land that is desert (mostly south of the equator); rest is grassland
+	float desert_fraction = 0.25f;  // share of the land that is desert (mostly south of the equator)
+	float jungle_fraction = 0.1f;   // share of the land that is jungle (hot, wet, near water); the rest is grassland
 	int continent_count = 0;        // 0 = automatic from size and seed
 	float island_amount = 1.0f;     // 0 = no islands, 1 = normal, 2 = many
 	bool blank = false;             // open ocean only: a canvas to paint on
@@ -46,6 +48,7 @@ struct MapStats {
 	float land_fraction = 0.0f;     // of the map
 	float arctic_fraction = 0.0f;   // of the land
 	float desert_fraction = 0.0f;
+	float jungle_fraction = 0.0f;
 };
 
 // Drawn by hand, per pixel. kBare: no river, lake or volcano here.
@@ -80,12 +83,14 @@ public:
 	std::vector<float> &shape() { return m_shape; }
 	std::vector<float> &arctic() { return m_arctic; }
 	std::vector<float> &desert() { return m_desert; }
+	std::vector<float> &jungle() { return m_jungle; }
 	std::vector<float> &rugged() { return m_rugged; }
 	std::vector<float> &elevation() { return m_elevation; }
 	std::vector<std::uint8_t> &features() { return m_features; }
 	const std::vector<float> &shape() const { return m_shape; }
 	const std::vector<float> &arctic() const { return m_arctic; }
 	const std::vector<float> &desert() const { return m_desert; }
+	const std::vector<float> &jungle() const { return m_jungle; }
 	const std::vector<float> &rugged() const { return m_rugged; }
 	const std::vector<float> &elevation() const { return m_elevation; }
 	const std::vector<std::uint8_t> &features() const { return m_features; }
@@ -116,8 +121,10 @@ public:
 	static std::vector<std::uint8_t> unrolled(const std::vector<std::uint8_t> &rgba, int resolution, int width);
 
 	// The source layers as 16-bit values, for saving. They are always kept rounded to 16 bits
-	// (quantize()), so a saved map loads back exactly; elevation is derived again.
-	static constexpr std::size_t kBytesPerPixel = 9;
+	// (quantize()), so a saved map loads back exactly; elevation is derived again. Jungle comes
+	// last: maps saved before it (kOldBytesPerPixel) load with none.
+	static constexpr std::size_t kBytesPerPixel = 11;
+	static constexpr std::size_t kOldBytesPerPixel = 9;
 	std::vector<std::uint8_t> pack() const;
 	bool unpack(const std::uint8_t *bytes, std::size_t size);
 	void quantize();
@@ -134,7 +141,7 @@ private:
 
 	WorldMapSettings m_settings;
 	bool m_painted = false;
-	std::vector<float> m_shape, m_arctic, m_desert, m_rugged, m_elevation;
+	std::vector<float> m_shape, m_arctic, m_desert, m_jungle, m_rugged, m_elevation;
 	std::vector<std::uint8_t> m_features;
 };
 

@@ -7,9 +7,9 @@ extends RefCounted
 ## around the branch, or for leaves on their face; UV2 = how far out on its branch, height; COLOR = light inside the crown, a
 ## number for each lump of leaves, a number for each face.
 
-enum Kind { SPRUCE, PINE, OAK, BIRCH, MAPLE, GNARLY, CACTUS, BUSH, DRY_BUSH, PALM }
+enum Kind { SPRUCE, PINE, OAK, BIRCH, MAPLE, GNARLY, CACTUS, BUSH, DRY_BUSH, PALM, JUNGLE, FERN }
 
-const VARIANTS: Array[int] = [3, 3, 4, 3, 4, 4, 8, 3, 2, 2]   # as in forest.h
+const VARIANTS: Array[int] = [3, 3, 4, 3, 4, 4, 8, 3, 2, 2, 4, 3]   # as in forest.h
 
 var _wood := SurfaceTool.new()
 var _leaves := SurfaceTool.new()
@@ -27,7 +27,7 @@ static func create(kind: Kind, variant: int) -> ArrayMesh:
 
 
 static func is_bush(kind: Kind) -> bool:
-	return kind == Kind.BUSH or kind == Kind.DRY_BUSH
+	return kind == Kind.BUSH or kind == Kind.DRY_BUSH or kind == Kind.FERN
 
 
 func _grow(kind: Kind, variant: int) -> ArrayMesh:
@@ -45,6 +45,8 @@ func _grow(kind: Kind, variant: int) -> ArrayMesh:
 		Kind.BUSH: _bush(variant)
 		Kind.DRY_BUSH: _dry_bush()
 		Kind.PALM: _palm(variant)
+		Kind.JUNGLE: _jungle(variant)
+		Kind.FERN: _fern(variant)
 	var bush := is_bush(kind)
 	_wood.set_material(MaterialLibrary.get_material(&"bush_wood" if bush else &"tree_wood"))
 	var mesh := _wood.commit()
@@ -449,3 +451,103 @@ func _dry_bush() -> void:
 			var start := middle.lerp(tip, 0.25 * k)
 			var end := start + (out + _any(0.9)).normalized() * _rng.randf_range(0.16, 0.3)
 			_branch(PackedVector3Array([start, end]), PackedFloat32Array([0.006, 0.0015]), 3, 0.5, 1.0)
+
+
+## A tall, straight trunk on buttress roots, high limbs that spread into a wide, flat crown, and
+## lianas hanging from them with a few leaves along them.
+func _jungle(variant: int) -> void:
+	_crown = Vector3(0.0, 0.82, 0.0)
+	_crown_size = 0.4
+	var lean := Vector3(_rng.randf_range(-0.03, 0.03), 0.0, _rng.randf_range(-0.03, 0.03))
+	var fork: float = [0.64, 0.7, 0.5, 0.58][variant]   # where the limbs begin
+	var spread: float = [0.32, 0.27, 0.26, 0.2][variant]
+	var top := Vector3(0.0, fork + 0.1, 0.0) + lean
+	_branch(PackedVector3Array([Vector3.ZERO, Vector3(0.0, 0.08, 0.0), Vector3(0.0, fork * 0.55, 0.0) + lean * 0.5, top]),
+		PackedFloat32Array([0.026, 0.019, 0.015, 0.01]), 6)
+	# Buttress roots: thin fins that flare out from the foot, their edge curving in, a face on
+	# either side.
+	var fins := 4 + variant % 2
+	for i in fins:
+		var angle := TAU * (i + _rng.randf_range(-0.2, 0.2)) / fins
+		var out := Vector3(cos(angle), 0.0, sin(angle))
+		var reach := _rng.randf_range(0.045, 0.065)
+		var tall := _rng.randf_range(0.06, 0.09)
+		var edge := PackedVector3Array([out * 0.016 + Vector3.UP * tall, out * (0.016 + reach * 0.3) + Vector3.UP * tall * 0.38,
+			out * (0.016 + reach * 0.65) + Vector3.UP * tall * 0.12, out * (0.016 + reach) + Vector3.DOWN * 0.01])
+		var low := out * 0.012 + Vector3.DOWN * 0.01
+		for way: float in [-1.0, 1.0]:
+			var side := out.cross(Vector3.UP) * 0.003 * way
+			for k in edge.size() - 1:
+				_face(_wood, low + side * 1.5, edge[k] + side, edge[k + 1] + side, -side * 10.0, 0.0, Vector3.ZERO, Vector3(0.0, 0.1, 0.05))
+	var ends: Array[Vector3] = []
+	var limbs := 5 + variant % 3
+	for i in limbs:
+		var t := float(i) / (limbs - 1)
+		var angle := i * 2.4 + _rng.randf_range(-0.3, 0.3)
+		var from := Vector3(0.0, lerpf(fork - 0.04, fork + 0.08, t), 0.0) + lean
+		var reach := spread * _rng.randf_range(0.75, 1.1)
+		var at := Vector3(cos(angle) * reach, fork + _rng.randf_range(0.1, 0.18), sin(angle) * reach) + lean
+		var bend := from.lerp(at, 0.5) + Vector3.UP * 0.02 + _any(0.012)
+		_branch(PackedVector3Array([from, bend, at]), PackedFloat32Array([0.009, 0.006, 0.003]), 4, 0.0, 0.7)
+		# Leaves all along the limb, so from above the crown hides it.
+		var size := _rng.randf_range(0.13, 0.16)
+		_lump(at + Vector3.UP * 0.01, size, Vector3(1.3, 0.6, 1.3), 1, 0.22)
+		_lump(bend + Vector3.UP * 0.035, size * 0.75, Vector3(1.3, 0.6, 1.3), 0, 0.2)
+		_lump(at + Vector3(cos(angle + 1.2), 0.3, sin(angle + 1.2)) * size * 0.9, size * 0.6, Vector3(1.3, 0.55, 1.3), 0, 0.18)
+		ends.append(from.lerp(at, _rng.randf_range(0.45, 0.85)))
+	_lump(top + Vector3.UP * 0.08, 0.16, Vector3(1.3, 0.55, 1.3), 1, 0.2)
+	# Lianas: some hang in a loop between two limbs, the rest down from one, leafy along the way.
+	var vines: int = [4, 3, 4, 6][variant]
+	for i in vines:
+		var from := ends[i % ends.size()] + _any(0.03) * Vector3(1.0, 0.0, 1.0)
+		var line := PackedVector3Array([from])
+		if i % 2 == 1 and ends.size() > 1:
+			var to := ends[(i + 2) % ends.size()]
+			var sag := _rng.randf_range(0.1, 0.22)
+			for k in range(1, 6):
+				var t := k / 5.0
+				line.append(from.lerp(to, t) + Vector3.DOWN * sag * 4.0 * t * (1.0 - t))
+		else:
+			var length := _rng.randf_range(0.2, 0.5)
+			var swing := Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0)) * 0.02
+			for k in range(1, 5):
+				var t := k / 4.0
+				var point := from + Vector3.DOWN * length * t + swing * sin(t * PI) + _any(0.006) * Vector3(1.0, 0.0, 1.0)
+				point.y = maxf(point.y, 0.06)
+				line.append(point)
+		var radii := PackedFloat32Array()
+		for k in line.size():
+			radii.append(0.0022)
+		_branch(line, radii, 3, 0.9, 1.0)
+		for k in range(1, line.size()):
+			if _rng.randf() < 0.7:
+				_lump(line[k] + _any(0.008), _rng.randf_range(0.018, 0.032), Vector3(0.9, 1.4, 0.9), 0, 0.3)
+
+
+## Fronds that arch out from one foot, close to the ground.
+func _fern(variant: int) -> void:
+	_crown = Vector3(0.0, 0.3, 0.0)
+	_crown_size = 0.6
+	_has_leaves = true
+	var fronds := 9 + variant * 2
+	const STEPS := 5
+	for i in fronds:
+		var t := float(i) / (fronds - 1)
+		var angle := i * 2.4 + _rng.randf_range(-0.2, 0.2)
+		var way := Vector3(cos(angle), lerpf(1.0, 3.5, t), sin(angle)).normalized()
+		var length := _rng.randf_range(0.75, 1.0)
+		var droop := lerpf(0.9, 0.35, t)
+		var aside := way.cross(Vector3.UP).normalized()
+		var number := _rng.randf()
+		var spine := PackedVector3Array()
+		for k in STEPS + 1:
+			var s := float(k) / STEPS
+			var point := Vector3.UP * 0.02 + way * length * s + Vector3.DOWN * droop * length * s * s
+			point.y = maxf(point.y, 0.02)
+			spine.append(point)
+		for k in STEPS:
+			var s := (k + 0.5) / STEPS
+			var reach := 0.14 * (0.4 + 1.5 * s * (1.1 - s))
+			for hand: float in [-1.0, 1.0]:
+				var tip := spine[k + 1] + (spine[k + 1] - spine[k]) * 0.4 + aside * hand * reach + Vector3.DOWN * reach * 0.3
+				_face(_leaves, spine[k], spine[k + 1], tip, spine[k] - Vector3.UP, number, Vector3(s, s, s + 0.15))

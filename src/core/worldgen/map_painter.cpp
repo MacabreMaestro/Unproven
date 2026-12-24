@@ -110,7 +110,7 @@ void MapPainter::begin_stroke(WorldMap &map, Brush brush) {
 	m_grid = SphereGrid::get(map.resolution());
 	m_brush = brush;
 	m_edge_seed = Rng(map.settings().seed ^ 0x3C6EF372FE94F82Aull).next_u32();
-	m_before = { map.shape(), map.arctic(), map.desert(), map.rugged(), map.features() };
+	m_before = { map.shape(), map.arctic(), map.desert(), map.rugged(), map.jungle(), map.features() };
 	m_line_x = m_line_y = -1;
 	if (brush >= Brush::River && m_fresh.empty()) {
 		m_fresh.assign(map.pixel_count(), 0);
@@ -121,7 +121,7 @@ void MapPainter::begin_stroke(WorldMap &map, Brush brush) {
 	if (brush == Brush::Smooth) {
 		const int res = map.resolution();
 		m_target = { blurred(m_before.shape, res, kSmoothRadius), blurred(m_before.arctic, res, kSmoothRadius),
-			blurred(m_before.desert, res, kSmoothRadius), blurred(m_before.rugged, res, kSmoothRadius) };
+			blurred(m_before.desert, res, kSmoothRadius), blurred(m_before.rugged, res, kSmoothRadius), blurred(m_before.jungle, res, kSmoothRadius) };
 	}
 }
 
@@ -186,21 +186,23 @@ void MapPainter::apply(WorldMap &map, std::size_t i, float d, float radius, floa
 	}
 	m_mask[i] = amount;
 	const auto blend = [amount](float from, float to) { return from + (to - from) * amount; };
-	const auto biome = [&](float arctic, float desert) {
+	const auto biome = [&](float arctic, float desert, float jungle) {
 		map.arctic()[i] = blend(m_before.arctic[i], arctic);
 		map.desert()[i] = blend(m_before.desert[i], desert);
+		map.jungle()[i] = blend(m_before.jungle[i], jungle);
 	};
 	switch (m_brush) {
 		case Brush::Plains: map.rugged()[i] = blend(m_before.rugged[i], 0.03f); break;
 		case Brush::Hills: map.rugged()[i] = blend(m_before.rugged[i], 0.4f); break;
 		case Brush::Mountains: map.rugged()[i] = blend(m_before.rugged[i], 1.0f); break;
-		case Brush::Grassland: biome(0.0f, 0.0f); break;
-		case Brush::Desert: biome(0.0f, 1.0f); break;
-		case Brush::Arctic: biome(1.0f, 0.0f); break;
+		case Brush::Grassland: biome(0.0f, 0.0f, 0.0f); break;
+		case Brush::Desert: biome(0.0f, 1.0f, 0.0f); break;
+		case Brush::Arctic: biome(1.0f, 0.0f, 0.0f); break;
+		case Brush::Jungle: biome(0.0f, 0.0f, 1.0f); break;
 		case Brush::Smooth:
 			map.shape()[i] = blend(m_before.shape[i], m_target.shape[i]);
 			map.rugged()[i] = blend(m_before.rugged[i], m_target.rugged[i]);
-			biome(m_target.arctic[i], m_target.desert[i]);
+			biome(m_target.arctic[i], m_target.desert[i], m_target.jungle[i]);
 			break;
 		default: break;
 	}
@@ -248,7 +250,8 @@ bool MapPainter::end_stroke(WorldMap &map) {
 		for (int x = 0; x < res; ++x) {
 			const std::size_t i = std::size_t(y) * res + x;
 			if (map.shape()[i] != m_before.shape[i] || map.arctic()[i] != m_before.arctic[i] ||
-					map.desert()[i] != m_before.desert[i] || map.rugged()[i] != m_before.rugged[i] || map.features()[i] != m_before.features[i]) {
+					map.desert()[i] != m_before.desert[i] || map.rugged()[i] != m_before.rugged[i] || map.jungle()[i] != m_before.jungle[i] ||
+					map.features()[i] != m_before.features[i]) {
 				touch(map, i);
 				step.x0 = std::min(step.x0, x);
 				step.y0 = std::min(step.y0, y);
@@ -270,16 +273,17 @@ bool MapPainter::end_stroke(WorldMap &map) {
 		cut(m_before.arctic, step.layers.arctic);
 		cut(m_before.desert, step.layers.desert);
 		cut(m_before.rugged, step.layers.rugged);
+		cut(m_before.jungle, step.layers.jungle);
 		cut(m_before.features, step.layers.features);
 		map.set_painted(true);
 		m_undo.push_back(std::move(step));
 		m_redo.clear();
 		std::size_t floats = 0;
 		for (const Step &s : m_undo) {
-			floats += s.layers.shape.size() * 4;
+			floats += s.layers.shape.size() * 5;
 		}
 		while (m_undo.size() > 1 && (m_undo.size() > kMaxSteps || floats > kMaxStepFloats)) {
-			floats -= m_undo.front().layers.shape.size() * 4;
+			floats -= m_undo.front().layers.shape.size() * 5;
 			m_undo.erase(m_undo.begin());
 		}
 	}
@@ -301,6 +305,7 @@ void MapPainter::swap_step(WorldMap &map, Step &step) {
 	swap_layer(map.arctic(), step.layers.arctic);
 	swap_layer(map.desert(), step.layers.desert);
 	swap_layer(map.rugged(), step.layers.rugged);
+	swap_layer(map.jungle(), step.layers.jungle);
 	const std::vector<std::uint8_t> drawn = map.features();
 	swap_layer(map.features(), step.layers.features);
 	for (int y = step.y0; y < step.y1; ++y) {

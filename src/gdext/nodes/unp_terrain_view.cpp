@@ -153,6 +153,9 @@ void UnpTerrainView::upload(const unp::worldgen::ChunkMesh &data) {
 	PackedByteArray materials;
 	materials.resize(count * 4);
 	std::memcpy(materials.ptrw(), data.materials.data(), data.materials.size());
+	PackedByteArray more;
+	more.resize(count * 4);
+	std::memcpy(more.ptrw(), data.more.data(), data.more.size());
 
 	Array arrays;
 	arrays.resize(Mesh::ARRAY_MAX);
@@ -160,6 +163,7 @@ void UnpTerrainView::upload(const unp::worldgen::ChunkMesh &data) {
 	arrays[Mesh::ARRAY_INDEX] = m_indices;
 	arrays[Mesh::ARRAY_CUSTOM0] = morph;
 	arrays[Mesh::ARRAY_CUSTOM1] = materials;
+	arrays[Mesh::ARRAY_CUSTOM2] = more;
 
 	Tile tile;
 	tile.lowest = data.lowest;
@@ -167,7 +171,8 @@ void UnpTerrainView::upload(const unp::worldgen::ChunkMesh &data) {
 	tile.mesh.instantiate();
 	tile.mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, TypedArray<Array>(), Dictionary(),
 			BitField<Mesh::ArrayFormat>((int64_t(Mesh::ARRAY_CUSTOM_RGBA_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT) |
-					(int64_t(Mesh::ARRAY_CUSTOM_RGBA8_UNORM) << Mesh::ARRAY_FORMAT_CUSTOM1_SHIFT)));
+					(int64_t(Mesh::ARRAY_CUSTOM_RGBA8_UNORM) << Mesh::ARRAY_FORMAT_CUSTOM1_SHIFT) |
+					(int64_t(Mesh::ARRAY_CUSTOM_RGBA8_UNORM) << Mesh::ARRAY_FORMAT_CUSTOM2_SHIFT)));
 	tile.mesh->surface_set_material(0, m_material);
 
 	RenderingServer *rs = RenderingServer::get_singleton();

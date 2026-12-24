@@ -17,6 +17,7 @@ unp::worldgen::WorldMapSettings read_settings(const Dictionary &d) {
 	s.water_fraction = float(d.get("water_fraction", s.water_fraction));
 	s.arctic_fraction = float(d.get("arctic_fraction", s.arctic_fraction));
 	s.desert_fraction = float(d.get("desert_fraction", s.desert_fraction));
+	s.jungle_fraction = float(d.get("jungle_fraction", s.jungle_fraction));
 	s.continent_count = int(d.get("continents", s.continent_count));
 	s.island_amount = float(d.get("islands", s.island_amount));
 	s.blank = bool(d.get("blank", s.blank));
@@ -76,6 +77,7 @@ void UnpWorldMap::_bind_methods() {
 	BIND_ENUM_CONSTANT(BRUSH_GRASSLAND);
 	BIND_ENUM_CONSTANT(BRUSH_DESERT);
 	BIND_ENUM_CONSTANT(BRUSH_ARCTIC);
+	BIND_ENUM_CONSTANT(BRUSH_JUNGLE);
 	BIND_ENUM_CONSTANT(BRUSH_SMOOTH);
 	BIND_ENUM_CONSTANT(BRUSH_RIVER);
 	BIND_ENUM_CONSTANT(BRUSH_LAKE);
@@ -100,6 +102,7 @@ Dictionary UnpWorldMap::get_settings() const {
 	d["water_fraction"] = s.water_fraction;
 	d["arctic_fraction"] = s.arctic_fraction;
 	d["desert_fraction"] = s.desert_fraction;
+	d["jungle_fraction"] = s.jungle_fraction;
 	d["continents"] = s.continent_count;
 	d["islands"] = s.island_amount;
 	d["blank"] = s.blank;
@@ -133,9 +136,13 @@ String UnpWorldMap::get_biome_name(const Vector2 &position_km) const {
 	const double v = double(position_km.y) * 1000.0 / m_map.side() + 0.5;
 	const float arctic = unp::worldgen::sample_field(m_map.arctic(), res, u, v);
 	const float desert = unp::worldgen::sample_field(m_map.desert(), res, u, v);
-	const float grass = 1.0f - arctic - desert;
-	if (arctic > grass && arctic >= desert) {
+	const float jungle = unp::worldgen::sample_field(m_map.jungle(), res, u, v);
+	const float grass = 1.0f - arctic - desert - jungle;
+	if (arctic > grass && arctic >= desert && arctic >= jungle) {
 		return "Arctic";
+	}
+	if (jungle > grass && jungle >= desert) {
+		return "Jungle";
 	}
 	return desert > grass ? "Desert" : "Grassland";
 }
@@ -188,6 +195,7 @@ Dictionary UnpWorldMap::get_stats() const {
 	out["land_fraction"] = stats.land_fraction;
 	out["arctic_fraction"] = stats.arctic_fraction;
 	out["desert_fraction"] = stats.desert_fraction;
+	out["jungle_fraction"] = stats.jungle_fraction;
 	return out;
 }
 

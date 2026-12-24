@@ -790,7 +790,7 @@ func _test_map_editor() -> void:
 	# Biome shares always add up to 100%.
 	page.set_biome_share(60.0, "arctic")
 	var config: Dictionary = page.config
-	var total: float = page._biomes.arctic.value + page._biomes.grass.value + page._biomes.desert.value
+	var total: float = page._biomes.arctic.value + page._biomes.grass.value + page._biomes.desert.value + page._biomes.jungle.value
 	_check(is_equal_approx(config.arctic_fraction, 0.6) and absf(total - 100.0) < 1.5, "Editor: biome shares add up to %.1f%%" % total)
 	await _wait_for_map(page)
 	_check(absf(draft.map.get_stats().arctic_fraction - 0.6) < 0.05, "Editor: map has %.2f arctic, not 0.6" % draft.map.get_stats().arctic_fraction)

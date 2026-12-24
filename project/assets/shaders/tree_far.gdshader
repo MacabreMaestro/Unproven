@@ -21,8 +21,8 @@ uniform vec4 wave = vec4(1.0, 0.0, 0.0, 0.2);
 // under the woods stands in for it (terrain.gdshader, tree_shadow_reach).
 uniform float shadow_reach = 160.0;
 
-const vec2 TILES = vec2(12.0, 9.0);
-const float ROWS_EACH = 3.0;     // rows of one look
+const vec2 TILES = vec2(12.0, 12.0);
+const float ROWS_EACH = 4.0;     // rows of one look
 const float TILE_SIZE = 1.2;     // of the model's height, a picture's side (Forests)
 const float WAVE_LENGTH = 38.0;  // metres, as in plant.gdshaderinc
 

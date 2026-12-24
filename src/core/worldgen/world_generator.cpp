@@ -387,7 +387,8 @@ std::vector<Bump> make_shape(WorldMap &map, const SphereGrid &grid, Rng &rng) {
 
 // 4. Biomes by climate. Arctic at both poles (reaching further on high and inland ground), desert
 //    in dry belts either side of the equator, by far the widest in the south, broken up by wetter
-//    and drier regions; grassland everywhere else. Each biome gets its exact share of the land.
+//    and drier regions; jungle where it is hottest and wettest, most of all near the sea (so warm
+//    islands are often jungle); grassland everywhere else. Each biome gets its exact share of the land.
 void make_biomes(WorldMap &map, const SphereGrid &grid, const std::vector<float> &coast, Rng &rng) {
 	const WorldMapSettings &s = map.settings();
 	const int res = s.resolution;
@@ -433,6 +434,44 @@ void make_biomes(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 	const float dry_edge = s.desert_fraction <= 0.0f ? 10.0f : (s.desert_fraction >= 1.0f ? -10.0f : quantile(land_only(dry), 1.0f - s.desert_fraction));
 	for (std::size_t i = 0; i < dry.size(); ++i) {
 		map.desert()[i] = std::min(smoothstep(dry_edge - 2.0f * kBlend, dry_edge + 2.0f * kBlend, dry[i]), 1.0f - map.arctic()[i]);
+	}
+	// Jungle takes its share from what is left: the wettest of the warm land. Its own seed comes
+	// from the others, so adding it changed nothing else about the map.
+	if (s.jungle_fraction <= 0.0f) {
+		return;
+	}
+	const std::uint32_t jungle_seed = moisture_seed ^ 0x6A09E667u;
+	std::vector<float> lush(map.pixel_count());
+	std::vector<float> allowed(map.pixel_count()); // never near the ice, and grassland between it and a desert
+	parallel_rows(res, [&](int begin, int end) {
+		for (std::size_t i = std::size_t(begin) * res; i < std::size_t(end) * res; ++i) {
+			const Dir &d = grid.directions[i];
+			const float waves = 3.0f * rich;
+			const float near_sea = std::exp(-std::max(0.0f, coast[i]) / 0.02f);
+			// How dry the climate made it, before it was kept from the ice.
+			const float climate = dry[i] + 3.0f * smoothstep(cold_edge - 0.25f, cold_edge, cold[i]);
+			allowed[i] = (1.0f - smoothstep(cold_edge - 0.3f, cold_edge - 0.12f, cold[i])) * (1.0f - smoothstep(dry_edge - 0.32f, dry_edge - 0.12f, climate));
+			lush[i] = -climate - 2.2f * cold[i] + 0.45f * near_sea + 0.25f * gradient_fbm3(jungle_seed, d.x * waves, d.y * waves, d.z * waves, 3);
+		}
+	});
+	// The wettest of the warm land where it may grow, as much as its share of all the land.
+	std::vector<float> open;
+	double land = 0.0;
+	for (std::size_t i = 0; i < lush.size(); ++i) {
+		if (map.shape()[i] > 0.0f) {
+			land += 1.0;
+			if (map.arctic()[i] + map.desert()[i] < 0.5f && allowed[i] > 0.5f) {
+				open.push_back(lush[i]);
+			}
+		}
+	}
+	if (open.empty()) {
+		return;
+	}
+	const double wanted = double(s.jungle_fraction) * land / double(open.size());
+	const float lush_edge = wanted >= 1.0 ? -100.0f : quantile(open, float(1.0 - wanted));
+	for (std::size_t i = 0; i < lush.size(); ++i) {
+		map.jungle()[i] = std::min(smoothstep(lush_edge - 2.0f * kBlend, lush_edge + 2.0f * kBlend, lush[i]) * allowed[i], std::max(0.0f, 1.0f - map.arctic()[i] - map.desert()[i]));
 	}
 }
 

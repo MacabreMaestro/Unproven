@@ -29,6 +29,7 @@ const TOOLS := {
 	UnpWorldMap.BRUSH_GRASSLAND: ["Grassland", Color("7ea052"), "Turns land into grassland. The land keeps its shape."],
 	UnpWorldMap.BRUSH_DESERT: ["Desert", Color("d6a05c"), "Turns land into desert. Mountains in a desert stay low and never have snow."],
 	UnpWorldMap.BRUSH_ARCTIC: ["Arctic", Color("d6dee0"), "Turns land into arctic."],
+	UnpWorldMap.BRUSH_JUNGLE: ["Jungle", Color("2f6a2a"), "Turns land into jungle: thick, tall trees with vines, ferns and palms on dark green ground."],
 	UnpWorldMap.BRUSH_RIVER: ["River", Color("4a9be0"), "Draw where a river should run. It finds its own bed along the line, downhill to the sea."],
 	UnpWorldMap.BRUSH_LAKE: ["Lake", Color("6fb6e8"), "Draw a lake. Its shore follows the land; hills in it stay islands."],
 	UnpWorldMap.BRUSH_VOLCANO: ["Volcano", Color("c0492e"), "Each area becomes a volcano with its crater in the top of the mountain beneath it. Volcanoes can only be painted on mountains; small areas give a crater that fills much of the summit, large areas a broader mountain with a medium crater."],
@@ -37,7 +38,7 @@ const TOOLS := {
 }
 const TERRAIN_TOOLS := [UnpWorldMap.BRUSH_LAND, UnpWorldMap.BRUSH_OCEAN, UnpWorldMap.BRUSH_SMOOTH,
 	UnpWorldMap.BRUSH_PLAINS, UnpWorldMap.BRUSH_HILLS, UnpWorldMap.BRUSH_MOUNTAINS]
-const BIOME_TOOLS := [UnpWorldMap.BRUSH_GRASSLAND, UnpWorldMap.BRUSH_DESERT, UnpWorldMap.BRUSH_ARCTIC]
+const BIOME_TOOLS := [UnpWorldMap.BRUSH_GRASSLAND, UnpWorldMap.BRUSH_DESERT, UnpWorldMap.BRUSH_ARCTIC, UnpWorldMap.BRUSH_JUNGLE]
 
 const DETAIL_TOOLS := [UnpWorldMap.BRUSH_RIVER, UnpWorldMap.BRUSH_LAKE, UnpWorldMap.BRUSH_VOLCANO, UnpWorldMap.BRUSH_BARE]
 
@@ -64,7 +65,7 @@ var _seed_new: UiButton
 var _generate: UiButton
 var _blank: UiButton
 var _water: HSlider
-var _biomes := {}             # "arctic" | "grass" | "desert" -> HSlider (percent of land)
+var _biomes := {}             # "arctic" | "grass" | "desert" | "jungle" -> HSlider (percent of land)
 var _readouts := {}           # HSlider -> Label
 var _continents: OptionButton
 var _islands: OptionButton
@@ -373,7 +374,8 @@ func _build_generate(page: VBoxContainer) -> void:
 		_settings_changed())
 	for biome: Array in [["arctic", "Arctic", "Share of the land that is arctic. The other biomes make room."],
 			["grass", "Grassland", "Share of the land that is grassland and hills. The other biomes make room."],
-			["desert", "Desert", "Share of the land that is desert. The other biomes make room."]]:
+			["desert", "Desert", "Share of the land that is desert. The other biomes make room."],
+			["jungle", "Jungle", "Share of the land that is jungle, in the hottest and wettest places, most of all near the sea. Only such land can be jungle, so a world may have less than this. The other biomes make room."]]:
 		var slider := _add_slider(page, biome[1], 0.0, 100.0, biome[2])
 		slider.value_changed.connect(set_biome_share.bind(biome[0]))
 		_biomes[biome[0]] = slider
@@ -410,10 +412,10 @@ func _build_generate(page: VBoxContainer) -> void:
 	page.add_child(buttons)
 
 
-## The three biome shares always add up to 100%: the other two keep their proportion.
+## The four biome shares always add up to 100%: the other three keep their proportion.
 func set_biome_share(percent: float, biome: String) -> void:
-	var shares := {"arctic": float(config.arctic_fraction), "desert": float(config.desert_fraction)}
-	shares["grass"] = maxf(0.0, 1.0 - shares.arctic - shares.desert)
+	var shares := {"arctic": float(config.arctic_fraction), "desert": float(config.desert_fraction), "jungle": float(config.jungle_fraction)}
+	shares["grass"] = maxf(0.0, 1.0 - shares.arctic - shares.desert - shares.jungle)
 	var wanted := clampf(percent / 100.0, 0.0, 1.0)
 	var others: float = 1.0 - shares[biome]
 	for other: String in shares:
@@ -422,6 +424,7 @@ func set_biome_share(percent: float, biome: String) -> void:
 	shares[biome] = wanted
 	config.arctic_fraction = snappedf(shares.arctic, 0.0001)
 	config.desert_fraction = minf(snappedf(shares.desert, 0.0001), 1.0 - config.arctic_fraction)
+	config.jungle_fraction = minf(snappedf(shares.jungle, 0.0001), 1.0 - config.arctic_fraction - config.desert_fraction)
 	_show_biomes()
 	_settings_changed()
 
@@ -477,7 +480,8 @@ func _show_settings() -> void:
 func _show_biomes() -> void:
 	_set_slider(_biomes.arctic, config.arctic_fraction * 100.0)
 	_set_slider(_biomes.desert, config.desert_fraction * 100.0)
-	_set_slider(_biomes.grass, maxf(0.0, 1.0 - config.arctic_fraction - config.desert_fraction) * 100.0)
+	_set_slider(_biomes.jungle, config.jungle_fraction * 100.0)
+	_set_slider(_biomes.grass, maxf(0.0, 1.0 - config.arctic_fraction - config.desert_fraction - config.jungle_fraction) * 100.0)
 
 
 # ------------------------------------------------------------------ paint tab
@@ -691,11 +695,12 @@ func _show_map() -> void:
 	var stats := draft.map.get_stats()
 	var arctic: float = stats.arctic_fraction
 	var desert: float = stats.desert_fraction
+	var jungle: float = stats.jungle_fraction
 	_stats = "%s  ·  Continents: %d  ·  Islands: %d  ·  Water: %d%%" % [WorldConfig.format_size(draft.map.get_size_km()),
 		stats.continents, stats.islands, roundi(100.0 - stats.land_fraction * 100.0)]
 	if stats.land_fraction > 0.0:
-		_stats += "  ·  Arctic: %d%%  ·  Grassland: %d%%  ·  Desert: %d%%" % [
-			roundi(arctic * 100.0), roundi((1.0 - arctic - desert) * 100.0), roundi(desert * 100.0)]
+		_stats += "  ·  Arctic: %d%%  ·  Grassland: %d%%  ·  Desert: %d%%  ·  Jungle: %d%%" % [
+			roundi(arctic * 100.0), roundi((1.0 - arctic - desert - jungle) * 100.0), roundi(desert * 100.0), roundi(jungle * 100.0)]
 	_status.text = _stats
 	_refresh_marker(stats.land_fraction > 0.0)
 	_refresh()

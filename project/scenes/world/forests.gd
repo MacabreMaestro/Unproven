@@ -224,7 +224,7 @@ func _season_at(position: Vector3) -> Vector4:
 ## picture (tree_far.gdshader): their colours, or the directions their faces look. So from afar a tree looks like what it turns into close up.
 func _take_pictures(models: Array[Mesh], directions: bool) -> Texture2D:
 	const COLUMNS := 12   # tree_far.gdshader: TILES
-	const ROWS_EACH := 3
+	const ROWS_EACH := 4   # tree_far.gdshader: ROWS_EACH
 	const ROWS := ROWS_EACH * 3
 	var stage := SubViewport.new()
 	stage.size = Vector2i(COLUMNS, ROWS) * PICTURE_SIZE

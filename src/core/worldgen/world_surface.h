@@ -29,6 +29,7 @@ struct SurfacePoint {
 	float rock = 0.0f;
 	float desert = 0.0f;
 	float arctic = 0.0f;
+	float jungle = 0.0f;
 	float cliff = 0.0f; // at a sheer coast: no beach sand here
 	float crest = 0.0f;  // metres: where cliffs end at the top here (the rock's layers follow it)
 	float rugged = 0.0f; // how mountainous the country around is
@@ -86,6 +87,7 @@ private:
 	struct Layers {
 		float shape, arctic, desert, rugged;
 		float out; // metres from the coast, at sea
+		float jungle;
 	};
 	// Waves across the map for noise about this many metres long.
 	struct Cells {

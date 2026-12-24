@@ -1455,6 +1455,7 @@ void Waters::carve(double x, double z, float uneven, float finest, SurfacePoint 
 		p.frozen = 1.0f;
 		p.arctic = 1.0f;
 		p.desert = 0.0f;
+		p.jungle = 0.0f;
 		p.rock = 0.0f;
 		p.cliff = 1.0f; // flat, without rock: the shader shows lake ice
 		p.ice = 1.0f;   // nothing grows there

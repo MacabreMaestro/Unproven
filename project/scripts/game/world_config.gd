@@ -37,6 +37,7 @@ const MAP_DEFAULTS := {
 	"water_fraction": 0.7,
 	"arctic_fraction": 0.25,
 	"desert_fraction": 0.25,
+	"jungle_fraction": 0.1,
 	"continents": 0,
 	"islands": 1.0,
 	"blank": false,
@@ -200,6 +201,7 @@ static func sanitize(config: Dictionary) -> Dictionary:
 	out.water_fraction = clampf(float(out.water_fraction), 0.4, 0.95)
 	out.arctic_fraction = clampf(float(out.arctic_fraction), 0.0, 1.0)
 	out.desert_fraction = clampf(float(out.desert_fraction), 0.0, 1.0 - out.arctic_fraction)
+	out.jungle_fraction = clampf(float(out.jungle_fraction), 0.0, 1.0 - out.arctic_fraction - out.desert_fraction)
 	out.continents = clampi(int(out.continents), 0, MAX_CONTINENTS)
 	out.islands = clampf(float(out.islands), 0.0, 3.0)
 	out.blank = bool(out.blank)

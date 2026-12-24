@@ -29,6 +29,7 @@ struct BiomeColors {
 
 constexpr BiomeColors kGrassland{ { 206, 192, 142 }, { 126, 160, 82 }, { 70, 112, 60 }, { 122, 114, 102 } };
 constexpr BiomeColors kDesert{ { 230, 200, 144 }, { 214, 160, 92 }, { 194, 128, 74 }, { 156, 92, 62 } };
+constexpr BiomeColors kJungle{ { 196, 186, 134 }, { 62, 116, 48 }, { 40, 86, 40 }, { 104, 100, 86 } };
 constexpr BiomeColors kArctic{ { 176, 184, 184 }, { 214, 222, 224 }, { 188, 200, 204 }, { 126, 136, 146 } };
 constexpr Rgb kSnow{ 246, 249, 252 };
 
@@ -46,6 +47,7 @@ WorldMapSettings WorldMapSettings::sanitized() const {
 	s.water_fraction = std::clamp(s.water_fraction, 0.4f, 0.95f);
 	s.arctic_fraction = std::clamp(s.arctic_fraction, 0.0f, 1.0f);
 	s.desert_fraction = std::clamp(s.desert_fraction, 0.0f, 1.0f - s.arctic_fraction);
+	s.jungle_fraction = std::clamp(s.jungle_fraction, 0.0f, 1.0f - s.arctic_fraction - s.desert_fraction);
 	s.continent_count = std::clamp(s.continent_count, 0, WorldMap::kMaxContinents);
 	s.island_amount = std::clamp(s.island_amount, 0.0f, 3.0f);
 	return s;
@@ -56,6 +58,7 @@ WorldMap::WorldMap(const WorldMapSettings &settings) : m_settings(settings.sanit
 	m_shape.assign(total, -1.0f);
 	m_arctic.assign(total, 0.0f);
 	m_desert.assign(total, 0.0f);
+	m_jungle.assign(total, 0.0f);
 	m_rugged.assign(total, 0.0f);
 	m_elevation.assign(total, -1.0f);
 	m_features.assign(total, 0);
@@ -135,14 +138,17 @@ MapStats WorldMap::stats() const {
 	if (land > 0) {
 		double arctic = 0.0;
 		double desert = 0.0;
+		double jungle = 0.0;
 		for (std::size_t i = 0; i < total; ++i) {
 			if (m_elevation[i] > 0.0f) {
 				arctic += m_arctic[i];
 				desert += m_desert[i];
+				jungle += m_jungle[i];
 			}
 		}
 		stats.arctic_fraction = float(arctic / double(land));
 		stats.desert_fraction = float(desert / double(land));
+		stats.jungle_fraction = float(jungle / double(land));
 	}
 	return stats;
 }
@@ -183,12 +189,14 @@ void WorldMap::color_part(int x0, int y0, int x1, int y1, std::uint8_t *rgba) co
 				const float dunes = desert * smoothstep(0.07f, 0.2f, m_rugged[i]);
 				const float hilly = std::max(smoothstep(60.0f, 260.0f, height), 0.7f * dunes);
 				const float rocky = smoothstep(600.0f, 1500.0f, height);
-				const float grass = std::max(0.0f, 1.0f - arctic - desert);
+				const float jungle = m_jungle[i];
+				const float grass = std::max(0.0f, 1.0f - arctic - desert - jungle);
 				const Rgb g = land_color(kGrassland, shore, hilly, rocky);
 				const Rgb d = land_color(kDesert, shore, hilly, rocky);
 				const Rgb a = land_color(kArctic, shore, hilly, rocky);
-				c = { g.r * grass + d.r * desert + a.r * arctic, g.g * grass + d.g * desert + a.g * arctic,
-					g.b * grass + d.b * desert + a.b * arctic };
+				const Rgb j = land_color(kJungle, shore, hilly, rocky);
+				c = { g.r * grass + d.r * desert + a.r * arctic + j.r * jungle, g.g * grass + d.g * desert + a.g * arctic + j.g * jungle,
+					g.b * grass + d.b * desert + a.b * arctic + j.b * jungle };
 				// Snowcaps, lower down in the arctic and never in the desert.
 				const float snow_line = 0.60f - 0.31f * arctic;
 				c = mix(c, kSnow, smoothstep(snow_line, snow_line + 0.12f, e) * (1.0f - desert));
@@ -216,12 +224,12 @@ void WorldMap::color_part(int x0, int y0, int x1, int y1, std::uint8_t *rgba) co
 std::vector<std::uint8_t> WorldMap::to_ground() const {
 	std::vector<std::uint8_t> out(pixel_count() * 4, 0);
 	const int res = resolution();
-	const Rgb grass{ 72, 87, 38 }, desert{ 186, 138, 84 }, snow{ 195, 206, 219 }, rock{ 82, 79, 77 }, red_rock{ 108, 78, 60 }, sand{ 165, 148, 108 };
+	const Rgb grass{ 72, 87, 38 }, jungle{ 34, 62, 24 }, desert{ 186, 138, 84 }, snow{ 195, 206, 219 }, rock{ 82, 79, 77 }, red_rock{ 108, 78, 60 }, sand{ 165, 148, 108 };
 	parallel_rows(res, [&](int begin, int end) {
 		for (std::size_t i = std::size_t(begin) * res; i < std::size_t(end) * res; ++i) {
 			const float coast = m_shape[i] * kShapeRange;
 			const float height = m_elevation[i] * kMaxLandMeters;
-			Rgb c = mix(mix(grass, desert, m_desert[i]), snow, m_arctic[i]);
+			Rgb c = mix(mix(mix(grass, jungle, std::min(m_jungle[i] / std::max(1.0f - m_desert[i], 1e-3f), 1.0f)), desert, m_desert[i]), snow, m_arctic[i]);
 			c = mix(c, sand, (1.0f - smoothstep(1.5f, 5.0f, height)) * (1.0f - m_arctic[i]));
 			c = mix(c, mix(rock, red_rock, m_desert[i]), 0.75f * smoothstep(0.45f, 0.7f, m_rugged[i]));
 			const float snow_line = 900.0f + 4000.0f * m_desert[i];
@@ -309,7 +317,7 @@ void round_layer(std::vector<float> &layer, int res, float lo, float steps) {
 
 void WorldMap::quantize() {
 	quantize_shape();
-	for (std::vector<float> *layer : { &m_arctic, &m_desert, &m_rugged }) {
+	for (std::vector<float> *layer : { &m_arctic, &m_desert, &m_jungle, &m_rugged }) {
 		round_layer(*layer, resolution(), 0.0f, 65535.0f);
 	}
 }
@@ -332,11 +340,12 @@ std::vector<std::uint8_t> WorldMap::pack() const {
 	put(m_desert, 65535.0f);
 	put(m_rugged, 65535.0f);
 	out.insert(out.end(), m_features.begin(), m_features.end());
+	put(m_jungle, 65535.0f);
 	return out;
 }
 
 bool WorldMap::unpack(const std::uint8_t *bytes, std::size_t size) {
-	if (empty() || size != pixel_count() * kBytesPerPixel) {
+	if (empty() || (size != pixel_count() * kBytesPerPixel && size != pixel_count() * kOldBytesPerPixel)) {
 		return false;
 	}
 	const auto take = [&bytes](std::vector<float> &layer, float steps, bool is_signed) {
@@ -353,6 +362,11 @@ bool WorldMap::unpack(const std::uint8_t *bytes, std::size_t size) {
 	for (std::uint8_t &f : m_features) {
 		f = *bytes < std::uint8_t(Feature::Count) ? *bytes : 0;
 		++bytes;
+	}
+	if (size == pixel_count() * kBytesPerPixel) {
+		take(m_jungle, 65535.0f, false);
+	} else {
+		std::fill(m_jungle.begin(), m_jungle.end(), 0.0f);
 	}
 	derive_elevation(*this, ReliefNoise(m_settings));
 	return true;
