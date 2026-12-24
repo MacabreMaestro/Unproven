@@ -211,7 +211,6 @@ func _may_change() -> bool:
 	return not design.locked
 
 
-## Options and links aren't shared with those who build along: they belong to the owner.
 func _may_change_extras() -> bool:
 	return _may_change()
 
@@ -801,7 +800,7 @@ func use_clipboard(action: StringName) -> void:
 			if selection.is_empty():
 				ui.say("Select parts first.")
 				return
-			if not selection.copy(design):
+			if not selection.copy(design, action == &"cut" and _may_change()):
 				ui.say("Nothing to copy here." if selection.parts_in(design).is_empty() else "Too many parts: at most %d at once." % BuildSelection.MOST)
 				return
 			ui.tools.set_can_paste(true)
@@ -889,14 +888,24 @@ func _paste(aim: Dictionary) -> void:
 					build.set_paint(one.at, i, paints[i])
 				if int(one.flags) != 0:
 					build.set_flags(one.at, int(one.flags)))
-	if not is_visiting():   # options and links come along on one's own vehicle
-		for key: String in selection.clip_settings:
-			var cell := VehicleDesign.cell_of(key) + at
-			for setting: StringName in selection.clip_settings[key]:
-				if not design.id_at(cell).is_empty():
-					design.set_setting(cell, setting, selection.clip_settings[key][setting])
-		for key: String in selection.clip_links:
-			design.link(VehicleDesign.cell_of(key) + at, VehicleDesign.cell_of(selection.clip_links[key]) + at)
+	for key: String in selection.clip_settings:   # options and links come along
+		var cell := VehicleDesign.cell_of(key) + at
+		for setting: StringName in selection.clip_settings[key]:
+			if not design.id_at(cell).is_empty():
+				design.set_setting(cell, setting, selection.clip_settings[key][setting])
+	var links := {}
+	for key: String in selection.clip_links:
+		links[LogicKeys.moved(key, at)] = LogicKeys.moved(selection.clip_links[key], at)
+	for key: String in selection.links_in:   # what was cut takes and gives as before, once
+		links[LogicKeys.moved(key, at)] = selection.links_in[key]
+	for key: String in selection.links_out:
+		links[key] = LogicKeys.moved(selection.links_out[key], at)
+	selection.links_in = {}
+	selection.links_out = {}
+	var keys := links.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool: return LogicKeys.slot(a) < LogicKeys.slot(b))   # a processor's inputs in order
+	for key: String in keys:
+		design.apply_extra(["link", key, links[key]])
 	if refused > 0:
 		ui.say("%d parts had no room and were left out." % refused)
 	else:

@@ -1,0 +1,104 @@
+class_name LogicKeys
+extends RefCounted
+## How logic links name the ends they join, for the editor, files, other players and the vehicles
+## in the world alike. VehicleDesign.links maps an input to the output it takes:
+##
+##   "x,y,z"            the one input or output of the part that begins in that cell
+##   "x,y,z/in/N"       input N (from 1) of a processor: it has as many as are linked, one after another
+##   "x,y,z/out/Name"   the output of a processor of that name, as its code names it (output("Name", …))
+##
+## A processor's inputs are named after what is linked to them: a knob or a dial by its name (set
+## with the tune tool), a servo as "Servo angle", a hinge as "Hinge angle", an output of another
+## processor by that output's name. The same name twice becomes "Name 2", "Name 3".
+
+const MOST_INPUTS := 64
+const MOST_NAME := 32                # characters of a name
+const MOST_CODE := 20000             # characters of a program (as the C++ takes)
+const PROCESSOR := &"processor"
+## Parts the player names with the tune tool; the others are called what they are.
+const NAMED: Array[StringName] = [&"knob", &"dial", &"processor"]
+## The program of a new processor.
+const DEFAULT_CODE := "# Runs every frame. input(1) is the first input linked to this processor;\n# input(\"Name\") takes an input by the name of what is linked to it.\noutput(\"Output\", input(1) * 1.8)\n"
+
+
+## "x,y,z" of the part, whatever the key is.
+static func part(key: String) -> String:
+	var slash := key.find("/")
+	return key if slash < 0 else key.substr(0, slash)
+
+
+static func suffix(key: String) -> String:
+	var slash := key.find("/")
+	return "" if slash < 0 else key.substr(slash)
+
+
+static func cell(key: String) -> Vector3i:
+	var numbers := part(key).split(",")
+	return Vector3i(int(numbers[0]), int(numbers[1]), int(numbers[2])) if numbers.size() == 3 else Vector3i.ZERO
+
+
+static func key_of(at: Vector3i) -> String:
+	return "%d,%d,%d" % [at.x, at.y, at.z]
+
+
+## The same end of a part that moved by `by` cells (pasting).
+static func moved(key: String, by: Vector3i) -> String:
+	return key_of(cell(key) + by) + suffix(key)
+
+
+static func input(at: Vector3i, slot: int) -> String:
+	return "%s/in/%d" % [key_of(at), slot]
+
+
+static func output(at: Vector3i, name: String) -> String:
+	return "%s/out/%s" % [key_of(at), name]
+
+
+## The number of a processor's input (from 1), 0 for any other key.
+static func slot(key: String) -> int:
+	var tail := suffix(key)
+	return tail.substr(4).to_int() if tail.begins_with("/in/") else 0
+
+
+## The name of a processor's output, "" for any other key.
+static func output_name(key: String) -> String:
+	var tail := suffix(key)
+	return tail.substr(5) if tail.begins_with("/out/") else ""
+
+
+## Whether a key has one of the three forms (not whether there is such a part).
+static func is_valid(key: String) -> bool:
+	var numbers := part(key).split(",")
+	if numbers.size() != 3 or not (numbers[0].is_valid_int() and numbers[1].is_valid_int() and numbers[2].is_valid_int()):
+		return false
+	var tail := suffix(key)
+	if tail.is_empty():
+		return true
+	if tail.begins_with("/in/"):
+		var number := tail.substr(4)
+		return number.is_valid_int() and number.to_int() >= 1 and number.to_int() <= MOST_INPUTS
+	if tail.begins_with("/out/"):
+		var name := tail.substr(5)
+		return not name.is_empty() and name.length() <= MOST_NAME
+	return false
+
+
+## A name as the player may give it: one line, at most MOST_NAME characters, no quotes or slashes
+## (it is used in code, as input("Name")).
+static func clean_name(text: String) -> String:
+	var out := ""
+	for character in text.strip_edges():
+		if character.unicode_at(0) >= 32 and not character in ["\"", "\\", "/"]:
+			out += character
+	return out.substr(0, MOST_NAME).strip_edges()
+
+
+## The names of inputs as they are linked: the same name twice becomes "Name 2", "Name 3".
+static func unique(names: PackedStringArray) -> PackedStringArray:
+	var out := PackedStringArray()
+	var seen := {}
+	for name in names:
+		var count: int = seen.get(name, 0) + 1
+		seen[name] = count
+		out.append(name if count == 1 else "%s %d" % [name, count])
+	return out

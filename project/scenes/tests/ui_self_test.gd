@@ -347,6 +347,7 @@ func _test_vehicles() -> void:
 	_test_export()
 	_test_part_catalog()
 	_test_vehicle_files()
+	_test_logic()
 	var player := Player.new()
 	var hud := Control.new()
 	add_child(hud)
@@ -434,6 +435,63 @@ func _test_vehicle_files() -> void:
 	# Vehicles of older versions.
 	var old := VehicleDesign.new()
 	_check(VehicleLibrary._take_old(old, {"format": 1, "parts": {"block": [0, 0, 0, 1, 0, 0, 1, 1, 0]}}) and old.build.get_count() == 3, "Vehicles: an old one can't be read")
+
+
+## Names, links to and from processors, and processors running in a vehicle.
+func _test_logic() -> void:
+	var design := VehicleDesign.new()
+	var knob := Vector3i(0, 1, 0)
+	var chip := Vector3i(2, 1, 0)
+	var servo := Vector3i(4, 1, 0)
+	var key := VehicleDesign.key_of
+	design.edit(func(build: UnpBuild) -> void:
+		build.place(knob, PartCatalog.number_of(&"knob"), 0, 0, 0, 0)
+		build.place(chip, PartCatalog.number_of(&"processor"), 0, 0, 0, 0)
+		build.place(servo, PartCatalog.number_of(&"servo"), 0, 0, 0, 0))
+	_check(design.name_of(knob) == "Knob" and design.name_of(chip) == "Processor", "Logic: default names")
+	design.set_setting(knob, &"name", "  Thr\"ott/le ")
+	_check(design.name_of(knob) == "Throttle", "Logic: a name isn't cleaned: %s" % design.name_of(knob))
+	design.set_setting(servo, &"name", "Nope")
+	_check(not design.settings.get(key.call(servo), {}).has(&"name"), "Logic: a servo got a name")
+	_check(design.apply_extra(["link", LogicKeys.input(chip, 1), key.call(knob)]), "Logic: a knob can't be linked to a processor")
+	_check(not design.apply_extra(["link", LogicKeys.input(chip, 3), key.call(knob)]), "Logic: a processor's inputs can have gaps")
+	_check(design.apply_extra(["link", LogicKeys.input(chip, 2), key.call(servo)]), "Logic: a servo's angle can't go to a processor")
+	_check(design.input_names(chip) == PackedStringArray(["Throttle", "Servo angle"]), "Logic: input names %s" % design.input_names(chip))
+	_check(design.outputs_of(chip) == PackedStringArray(["Output"]), "Logic: a new processor's outputs: %s" % design.outputs_of(chip))
+	_check(design.apply_extra(["link", key.call(servo), LogicKeys.output(chip, "Output")]), "Logic: a processor can't drive a servo")
+	_check(not design.apply_extra(["link", key.call(knob), key.call(servo)]), "Logic: a knob took an input")
+	_check(not design.apply_extra(["link", key.call(chip), key.call(knob)]), "Logic: a processor took a link without an input number")
+	design.link(LogicKeys.cell(LogicKeys.input(chip, 1)), null)   # not this way: the plain key isn't an input
+	design.apply_extra(["link", LogicKeys.input(chip, 1), ""])
+	_check(design.processor_inputs(chip) == PackedStringArray([key.call(servo)]), "Logic: the inputs after an unlinked one didn't move up: %s" % design.processor_inputs(chip))
+	design.set_setting(chip, &"code", "output(\"Other\", 1)")
+	design.prune_extras()
+	_check(not design.links.has(key.call(servo)) and design.links.has(LogicKeys.input(chip, 1)), "Logic: a link from an output the code no longer has stayed: %s" % design.links)
+	# Copy and cut: a cut keeps the links to the rest, a copy doesn't; turning keeps which input.
+	design.links = {}
+	design.apply_extra(["link", LogicKeys.input(chip, 1), key.call(knob)])
+	design.apply_extra(["link", key.call(servo), LogicKeys.output(chip, "Other")])
+	var selection := BuildSelection.new()
+	selection.low = Vector3i(0, 0, 0)
+	selection.high = Vector3i(3, 3, 3)
+	selection.copy(design)
+	_check(selection.clip_links.size() == 1 and selection.links_out.is_empty(), "Logic: copying kept links to the rest: %s" % [selection.links_out])
+	selection.copy(design, true)
+	_check(LogicKeys.output_name(selection.links_out.get(key.call(servo), "")) == "Other", "Logic: cutting lost a link to the rest: %s" % [selection.links_out])
+	selection.turn_clipboard(1, false)
+	_check(selection.clip_links.keys().size() == 1 and LogicKeys.slot(selection.clip_links.keys()[0]) == 1, "Logic: turning lost which input: %s" % [selection.clip_links])
+	# Running: each processor after those it takes from, whatever order the links are in.
+	var second := Vector3i(6, 1, 0)
+	var vehicle := Vehicle.new()
+	vehicle.links = {LogicKeys.input(second, 1): LogicKeys.output(chip, "Twice"), LogicKeys.input(chip, 1): key.call(knob)}
+	vehicle.settings = {key.call(chip): {&"code": "output(\"Twice\", input(\"Throttle\") * 2)"}, key.call(knob): {&"name": "Throttle"}}
+	vehicle.knobs = {key.call(knob): 10.0}
+	vehicle._controls = [{"key": key.call(knob), "kind": &"knob"}]
+	vehicle._make_processors()
+	vehicle._run_processors(0.02)
+	_check(is_equal_approx(vehicle.value_of(LogicKeys.output(second, "Output")), 36.0), "Logic: processors gave %s, not 36" % vehicle.value_of(LogicKeys.output(second, "Output")))
+	_check(vehicle.tip_of(key.call(knob)) == ["Throttle", 10.0], "Logic: the tip of a knob: %s" % [vehicle.tip_of(key.call(knob))])
+	vehicle.free()
 
 
 func _test_editor_tools(editor: VehicleEditor) -> void:

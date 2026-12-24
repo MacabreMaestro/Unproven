@@ -7,9 +7,10 @@ extends Node3D
 ##   servo   built on a servo's head: turned to an angle, or spun
 ##   hinge   built on a hinge's top: swung between its limits
 ##
-## A servo or hinge goes where its input says (logic, from a knob, a dial or another joint), or else
-## opens and closes with "use". Its settings (speed, strength, free spin) and the knobs' values come
-## with the vehicle and are the same for everyone.
+## A servo or hinge goes where its input says (logic, from a knob, a dial, another joint or a
+## processor), or else opens and closes with "use". Its settings (speed, strength, free spin) and the
+## knobs' values come with the vehicle and are the same for everyone. Processors run their programs
+## (UnpProgram, compiled once here) every frame, each after those it takes from.
 ##
 ## The physics moves it (UnpPhysicsWorld); this draws it where it is between two steps, like the
 ## character, so that nobody sees the two shake against each other. Vehicles makes and keeps them.
@@ -31,7 +32,7 @@ var place := PackedFloat64Array()   # UnpPhysicsWorld.get_body_place() of the ma
 ## What "use" has opened or started, for each body: -1, 0 or 1 (the way it is open). Empty: nothing is.
 var used := PackedInt32Array()
 var settings := {}                  # "x,y,z" of a part -> {setting: value}, as VehicleDesign has them
-var links := {}                     # "x,y,z" of an input -> "x,y,z" of the output it takes
+var links := {}                     # an input -> the output it takes (LogicKeys)
 var knobs := {}                     # "x,y,z" of a knob -> its value now
 var holder := 0                     # the player whose computer says where it is (Vehicles)
 var bodies := PackedInt64Array()    # ids in the physics, -1 for one with nothing solid; empty until it is made
@@ -45,6 +46,9 @@ var _before: Array[Transform3D] = []
 var _now: Array[Transform3D] = []
 var _waits := PackedFloat32Array()    # seconds since "use" moved it, -1: no longer looked at
 var _knob_rest := {}                  # where held knobs are between their steps
+var _processors: Array[Dictionary] = [] # {key, program, inputs (what they take), outputs (names)}, in the order they run
+var _outputs := {}                    # "x,y,z/out/Name" of a processor -> what it gives now
+var _inputs := PackedFloat64Array()   # reused for every processor's inputs
 var _baked: UnpBakedVehicle
 var _physics: UnpPhysicsWorld
 
@@ -127,6 +131,7 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, 
 	for i in mini(wanted.size(), used.size()):
 		used[i] = clampi(wanted[i], -1, 1)
 	_make_controls(controls)
+	_make_processors()
 	_drive(true)
 	_draw_at(1.0)
 	return true
@@ -227,8 +232,11 @@ func _setting(key: String, name: StringName, otherwise: Variant) -> Variant:
 	return of.get(name, otherwise) if of is Dictionary else otherwise
 
 
-## What an output gives: a knob its value, a dial what goes into it, a servo or hinge its angle.
+## What an output gives: a knob its value, a dial what goes into it, a servo or hinge its angle, a
+## processor's output what its program last gave.
 func value_of(key: String, depth := 0) -> float:
+	if _outputs.has(key):
+		return float(_outputs[key])
 	if knobs.has(key):
 		return float(knobs[key])
 	var body := _keys.find(key)
@@ -264,6 +272,91 @@ func _drive(_all_of_them := false) -> void:
 			if high > low:
 				wanted = clampf(wanted, low, high)
 			_physics.set_hinge_drive(_hinges[i], false, deg_to_rad(wanted), speed, torque)
+
+
+# ------------------------------------------------------------------ processors
+
+## The processors that are linked to anything, each with its program compiled for the inputs it has.
+func _make_processors() -> void:
+	var found := {}
+	for to: String in links:
+		for key: String in [to, links[to]]:
+			if not LogicKeys.suffix(key).is_empty():
+				found[LogicKeys.part(key)] = true
+	var made := {}
+	for key: String in found:
+		var at := LogicKeys.cell(key)
+		var inputs := PackedStringArray()
+		var names := PackedStringArray()
+		while inputs.size() < LogicKeys.MOST_INPUTS and links.has(LogicKeys.input(at, inputs.size() + 1)):
+			var from: String = links[LogicKeys.input(at, inputs.size() + 1)]
+			inputs.append(from)
+			names.append(_source_name(from))
+		var program := UnpProgram.new()
+		var code: Variant = _setting(key, &"code", LogicKeys.DEFAULT_CODE)
+		program.compile(code if code is String else "", LogicKeys.unique(names))
+		var outputs := program.get_outputs()
+		for name in outputs:
+			_outputs[LogicKeys.output(at, name)] = 0.0
+		made[key] = {"key": key, "program": program, "inputs": inputs, "outputs": outputs}
+	# Each after the processors it takes from (when they don't take from each other in a ring).
+	var done := {}
+	var order := func(own: Callable, key: String) -> void:
+		done[key] = true
+		for from: String in made[key].inputs:
+			var source := LogicKeys.part(from)
+			if made.has(source) and not done.has(source):
+				own.call(own, source)
+		_processors.append(made[key])
+	for key: String in made:
+		if not done.has(key):
+			order.call(order, key)
+
+
+func _run_processors(delta: float) -> void:
+	for processor in _processors:
+		var inputs: PackedStringArray = processor.inputs
+		_inputs.resize(inputs.size())
+		for i in inputs.size():
+			_inputs[i] = value_of(inputs[i])
+		var program: UnpProgram = processor.program
+		if not program.is_compiled():
+			continue
+		program.run(_inputs, delta)
+		var values := program.get_output_values()
+		var outputs: PackedStringArray = processor.outputs
+		var at := LogicKeys.cell(processor.key)
+		for i in mini(values.size(), outputs.size()):
+			_outputs[LogicKeys.output(at, outputs[i])] = values[i]
+
+
+## What an output is called where a processor takes it (VehicleDesign.source_name(), from what is here).
+func _source_name(key: String) -> String:
+	var output := LogicKeys.output_name(key)
+	if not output.is_empty():
+		return output
+	for control in _controls:
+		if control.key == key:
+			var name: Variant = _setting(key, &"name", "")
+			return name if name is String and not name.is_empty() else PartCatalog.title_of(control.kind)
+	var body := _keys.find(key)
+	if body > 0:
+		return VehicleDesign.joint_input_name(_infos[body].kind == &"servo")
+	return "Nothing"
+
+
+## For the in-game tip of a part: [name, value] of a knob, dial or processor, [what it is given,
+## where it is] of a servo or hinge, [] for anything else.
+func tip_of(key: String) -> Array:
+	for control in _controls:
+		if control.key == key:
+			var name: Variant = _setting(key, &"name", "")
+			var value := float(knobs.get(key, 0.0)) if control.kind == &"knob" else (value_of(links[key]) if links.has(key) else 0.0)
+			return [name if name is String and not name.is_empty() else PartCatalog.title_of(control.kind), value]
+	var body := _keys.find(key)
+	if body > 0 and _hinges[body] >= 0:
+		return [value_of(links[key]) if links.has(key) else float(used[body]) * OPEN_ANGLE, angle_of(body)]
+	return []
 
 
 # ------------------------------------------------------------------ knobs and dials
@@ -371,9 +464,11 @@ func shift(move: Transform3D) -> void:
 	_draw_at(Engine.get_physics_interpolation_fraction())
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not is_made():
 		return
+	if not _processors.is_empty():
+		_run_processors(delta)
 	if not links.is_empty():   # what follows other joints, and dials, as those move
 		_drive()
 		_turn_controls()

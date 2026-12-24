@@ -412,9 +412,9 @@ func take(said: Dictionary) -> bool:
 
 
 ## "x,y,z" of a part.
+## A key of settings ("x,y,z"), or either end of a link (LogicKeys).
 static func _is_key(key: String) -> bool:
-	var numbers := key.split(",")
-	return key.length() <= 24 and numbers.size() == 3 and numbers[0].is_valid_int() and numbers[1].is_valid_int() and numbers[2].is_valid_int()
+	return key.length() <= 24 + LogicKeys.MOST_NAME and LogicKeys.is_valid(key)
 
 
 ## Settings as somebody sent them, without what doesn't belong there.
@@ -425,11 +425,12 @@ static func _clean_settings(said: Variant) -> Dictionary:
 	for key: Variant in said:
 		if out.size() >= MOST_EXTRAS:
 			break
-		if key is String and _is_key(key) and said[key] is Dictionary:
+		if key is String and _is_key(key) and LogicKeys.suffix(key).is_empty() and said[key] is Dictionary:
 			var one := {}
 			for name: Variant in said[key]:
 				var value: Variant = said[key][name]
-				if name is String and name.length() < 24 and (value is bool or ((value is float or value is int) and is_finite(value))):
+				var text: bool = (name == "name" and value is String and value.length() <= LogicKeys.MOST_NAME) or (name == "code" and value is String and value.length() <= LogicKeys.MOST_CODE)
+				if (name is String or name is StringName) and name.length() < 24 and (text or value is bool or ((value is float or value is int) and is_finite(value))):
 					one[StringName(name)] = value
 			out[key] = one
 	return out

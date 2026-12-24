@@ -7,8 +7,10 @@ extends RefCounted
 ## The area: AREA cells each way, its near edge FRONT metres in front of the editor, its bottom level
 ## with it. Its frame has x to the right and -z away from the editor, 0 at the middle of the near edge.
 ##
-## Settings and links are keyed by the cell a part begins in ("x,y,z"). They aren't undone with the
-## parts; what belongs to parts that are gone is dropped when the vehicle is saved or spawned.
+## Settings and links are keyed by the cell a part begins in ("x,y,z"; links to and from processors
+## have more, LogicKeys). They aren't undone with the parts; what belongs to parts that are gone is
+## dropped when the vehicle is saved or spawned. Knobs, dials and processors also have a name
+## (setting &"name"), and processors their program (setting &"code").
 
 const GRID := 0.2          # metres
 const AREA := 500          # cells
@@ -29,7 +31,8 @@ var unsaved := false                 # changed since it was last saved (or begun
 var shift := Vector3i.ZERO           # moved by the move tool
 var fixed := Vector3i.ZERO           # where it stands if it isn't centred by itself
 var settings := {}                   # "x,y,z" -> {setting: value}: speeds, ranges (PART_SETTINGS)
-var links := {}                      # "x,y,z" of an input -> "x,y,z" of the output it takes
+var links := {}                      # an input -> the output it takes (LogicKeys)
+var _outputs_seen := {}              # code -> the outputs it names (outputs_of())
 ## What can be set for a part: id -> [[setting, label, default, lowest, highest, step]], a bool for a switch.
 const PART_SETTINGS := {
 	&"servo": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0], [&"spin", "Free spin", false]],
@@ -48,7 +51,8 @@ const PART_SETTINGS := {
 const PORTS := {&"servo": ["Angle (degrees), or speed with free spin", "Angle"], &"servo_3x3": ["Angle (degrees), or speed with free spin", "Angle"],
 	&"hinge": ["Angle (degrees)", "Angle"], &"hinge_bent": ["Angle (degrees)", "Angle"], &"hinge_3x3": ["Angle (degrees)", "Angle"],
 	&"hinge_half": ["Angle (degrees)", "Angle"], &"hinge_bent_half": ["Angle (degrees)", "Angle"],
-	&"dial": ["Value", "Value"], &"knob": ["", "Value"]}
+	&"dial": ["Value", "Value"], &"knob": ["", "Value"],
+	&"processor": ["As many inputs as are linked, named after what is linked", "The outputs its code names"]}
 
 
 func _init() -> void:
@@ -165,8 +169,7 @@ static func key_of(cell: Vector3i) -> String:
 
 
 static func cell_of(key: String) -> Vector3i:
-	var numbers := key.split(",")
-	return Vector3i(int(numbers[0]), int(numbers[1]), int(numbers[2])) if numbers.size() == 3 else Vector3i.ZERO
+	return LogicKeys.cell(key)
 
 
 ## The id of the part that begins at a cell, &"" if none does.
@@ -179,7 +182,12 @@ func get_setting(cell: Vector3i, setting: StringName) -> Variant:
 	var of: Dictionary = settings.get(key_of(cell), {})
 	if of.has(setting):
 		return of[setting]
-	for entry: Array in PART_SETTINGS.get(id_at(cell), []):
+	var id := id_at(cell)
+	if setting == &"name" and id in LogicKeys.NAMED:
+		return PartCatalog.title_of(id)
+	if setting == &"code" and id == LogicKeys.PROCESSOR:
+		return LogicKeys.DEFAULT_CODE
+	for entry: Array in PART_SETTINGS.get(id, []):
 		if entry[0] == setting:
 			return entry[2]
 	return null
@@ -215,11 +223,13 @@ func apply_extra(op: Array, quiet := false) -> bool:
 		op = ["set", key, op[2], value]
 	elif op[0] == "link" and op.size() == 3 and op[2] is String:
 		var from: String = op[2]
-		if not PORTS.has(id) or (PORTS[id][0] as String).is_empty():
+		if not _takes(key):
 			return false
 		if from.is_empty():
-			links.erase(key)
-		elif _is_key(from) and from != key and PORTS.has(id_at(cell_of(from))):
+			if not links.has(key):
+				return false
+			_unlink(key)
+		elif _gives(from) and LogicKeys.part(from) != LogicKeys.part(key):
 			links[key] = from
 		else:
 			return false
@@ -242,20 +252,113 @@ func take_extras(its_settings: Variant, its_links: Variant) -> void:
 				for setting: Variant in its_settings[key]:
 					if setting is String or setting is StringName:
 						apply_extra(["set", key, String(setting), its_settings[key][setting]], true)
-	if its_links is Dictionary:
-		for key: Variant in its_links:
-			if key is String and its_links[key] is String:
-				apply_extra(["link", key, its_links[key]], true)
+	if its_links is Dictionary:   # a processor's inputs in order: each must follow the one before
+		var keys: Array = its_links.keys().filter(func(key: Variant) -> bool: return key is String and its_links[key] is String)
+		keys.sort_custom(func(a: String, b: String) -> bool: return LogicKeys.slot(a) < LogicKeys.slot(b))
+		for key: String in keys:
+			apply_extra(["link", key, its_links[key]], true)
 	extras_changed.emit()
 
 
 static func _is_key(key: String) -> bool:
-	var numbers := key.split(",")
-	return numbers.size() == 3 and numbers[0].is_valid_int() and numbers[1].is_valid_int() and numbers[2].is_valid_int()
+	return LogicKeys.is_valid(key)
+
+
+## Whether `key` is an input that can take a link: a part's one input, or a processor's input that
+## is linked or the next one.
+func _takes(key: String) -> bool:
+	if not LogicKeys.is_valid(key):
+		return false
+	var id := id_at(cell_of(key))
+	var slot := LogicKeys.slot(key)
+	if id == LogicKeys.PROCESSOR:
+		return slot >= 1 and slot <= processor_inputs(cell_of(key)).size() + 1
+	return slot == 0 and LogicKeys.suffix(key).is_empty() and PORTS.has(id) and not (PORTS[id][0] as String).is_empty()
+
+
+## Whether `key` is an output: a part's one output, or a named output of a processor.
+func _gives(key: String) -> bool:
+	if not LogicKeys.is_valid(key):
+		return false
+	var id := id_at(cell_of(key))
+	if id == LogicKeys.PROCESSOR:
+		return not LogicKeys.output_name(key).is_empty()
+	return LogicKeys.suffix(key).is_empty() and PORTS.has(id) and not (PORTS[id][1] as String).is_empty()
+
+
+## Unlinks an input; a processor's inputs after it move up one, so there are no gaps.
+func _unlink(key: String) -> void:
+	links.erase(key)
+	var slot := LogicKeys.slot(key)
+	if slot == 0:
+		return
+	var at := cell_of(key)
+	var number := slot + 1
+	while links.has(LogicKeys.input(at, number)):
+		links[LogicKeys.input(at, number - 1)] = links[LogicKeys.input(at, number)]
+		links.erase(LogicKeys.input(at, number))
+		number += 1
+
+
+## What is linked to a processor's inputs, in order: the outputs they take.
+func processor_inputs(at: Vector3i) -> PackedStringArray:
+	var out := PackedStringArray()
+	while out.size() < LogicKeys.MOST_INPUTS and links.has(LogicKeys.input(at, out.size() + 1)):
+		out.append(links[LogicKeys.input(at, out.size() + 1)])
+	return out
+
+
+## The names of a processor's inputs, in order (LogicKeys).
+func input_names(at: Vector3i) -> PackedStringArray:
+	var names := PackedStringArray()
+	for from in processor_inputs(at):
+		names.append(source_name(from))
+	return LogicKeys.unique(names)
+
+
+## What an output is called where it is taken.
+func source_name(key: String) -> String:
+	var output := LogicKeys.output_name(key)
+	if not output.is_empty():
+		return output
+	var at := cell_of(key)
+	var id := id_at(at)
+	if id in LogicKeys.NAMED:
+		return name_of(at)
+	return joint_input_name(PartCatalog.family_of(id) == &"servo") if not id.is_empty() else "Nothing"
+
+
+static func joint_input_name(servo: bool) -> String:
+	return "Servo angle" if servo else "Hinge angle"
+
+
+## The name of a part: its own for knobs, dials and processors, else what it is.
+func name_of(at: Vector3i) -> String:
+	var id := id_at(at)
+	if id in LogicKeys.NAMED:
+		return str(get_setting(at, &"name"))
+	return PartCatalog.title_of(id)
+
+
+## The outputs a processor's code names, in order; none if the code has a mistake.
+func outputs_of(at: Vector3i) -> PackedStringArray:
+	var code := str(get_setting(at, &"code"))
+	if not _outputs_seen.has(code):
+		if _outputs_seen.size() > 64:
+			_outputs_seen.clear()
+		var program := UnpProgram.new()
+		program.compile(code, PackedStringArray())
+		_outputs_seen[code] = program.get_outputs()
+	return _outputs_seen[code]
 
 
 ## `value` for a setting of a part with this id, within its range; null if there is no such setting.
 static func _fitted(id: StringName, setting: StringName, value: Variant) -> Variant:
+	if setting == &"name" and id in LogicKeys.NAMED:
+		var name := LogicKeys.clean_name(value) if value is String else ""
+		return name if not name.is_empty() else null
+	if setting == &"code" and id == LogicKeys.PROCESSOR:
+		return value if value is String and value.length() <= LogicKeys.MOST_CODE else null
 	for entry: Array in PART_SETTINGS.get(id, []):
 		if entry[0] != setting:
 			continue
@@ -270,12 +373,18 @@ static func _fitted(id: StringName, setting: StringName, value: Variant) -> Vari
 ## Drops what belongs to parts that are no longer there, or to parts that have nothing to set.
 func prune_extras() -> void:
 	for key: String in settings.keys():
-		if not PART_SETTINGS.has(id_at(cell_of(key))):
+		var id := id_at(cell_of(key))
+		if not PART_SETTINGS.has(id) and not id in LogicKeys.NAMED:
 			settings.erase(key)
-	for key: String in links.keys():
-		var to := id_at(cell_of(key))
-		var from := id_at(cell_of(links[key]))
-		if not PORTS.has(to) or (PORTS[to][0] as String).is_empty() or not PORTS.has(from) or key == links[key]:
+	var gone := links.keys().filter(func(key: String) -> bool:
+		var from: String = links[key]
+		var output := LogicKeys.output_name(from)
+		return not _gives(from) or LogicKeys.part(from) == LogicKeys.part(key) or (not output.is_empty() and not output in outputs_of(cell_of(from))))
+	gone.sort_custom(func(a: String, b: String) -> bool: return LogicKeys.slot(a) > LogicKeys.slot(b))   # the last first: the others move up
+	for key: String in gone:
+		_unlink(key)
+	for key: String in links.keys():   # inputs of parts that are no longer there, or not after one another
+		if not _takes(key):
 			links.erase(key)
 
 

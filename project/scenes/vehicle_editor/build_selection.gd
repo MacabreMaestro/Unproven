@@ -7,6 +7,8 @@ extends RefCounted
 ## The clipboard keeps parts as they are, with their settings and the links among them, its cells
 ## counted from its own low corner. Pasting turns and mirrors it as a whole. What is pasted is made
 ## of new bodies, joined to nothing (VehicleEditor merges them on), which hold together as they did.
+## What was cut also keeps its links to parts that stay (the first time it is pasted); what was
+## copied doesn't.
 
 ## The handles, in the order EditorStage draws them: the sides -x, +x, -y, +y, -z, +z, then the
 ## arrows along x, y and z (from the middle; ARROWS is the first of them).
@@ -21,7 +23,9 @@ var high := Vector3i.ZERO          # == low: nothing chosen
 var clipboard: Array[Dictionary] = []
 var clip_size := Vector3i.ZERO
 var clip_settings := {}            # "x,y,z" (from the low corner) -> {setting: value}
-var clip_links := {}               # the same, input -> output
+var clip_links := {}               # the same, input -> output (LogicKeys), both in the clipboard
+var links_in := {}                 # cut: input in the clipboard -> output that stays (as it is in the vehicle)
+var links_out := {}                # cut: input that stays -> output in the clipboard
 
 
 func is_empty() -> bool:
@@ -115,8 +119,8 @@ func parts_in(design: VehicleDesign) -> Array[Dictionary]:
 	return out
 
 
-## Copies what is in the box. False if nothing is.
-func copy(design: VehicleDesign) -> bool:
+## Copies what is in the box (`cut`: with its links to the rest). False if nothing is.
+func copy(design: VehicleDesign, cut := false) -> bool:
 	var parts := parts_in(design)
 	if parts.is_empty() or parts.size() > MOST:
 		return false
@@ -128,6 +132,8 @@ func copy(design: VehicleDesign) -> bool:
 	clipboard.clear()
 	clip_settings = {}
 	clip_links = {}
+	links_in = {}
+	links_out = {}
 	var inside := {}
 	for part in parts:
 		inside[part.at] = true
@@ -138,10 +144,16 @@ func copy(design: VehicleDesign) -> bool:
 		var key := VehicleDesign.key_of(part.at)
 		if design.settings.has(key):
 			clip_settings[VehicleDesign.key_of(part.at - from)] = (design.settings[key] as Dictionary).duplicate()
-		if design.links.has(key):
-			var source := VehicleDesign.cell_of(design.links[key])
-			if inside.has(source):
-				clip_links[VehicleDesign.key_of(part.at - from)] = VehicleDesign.key_of(source - from)
+	for input: String in design.links:
+		var output: String = design.links[input]
+		var takes := inside.has(LogicKeys.cell(input))
+		var gives := inside.has(LogicKeys.cell(output))
+		if takes and gives:
+			clip_links[LogicKeys.moved(input, -from)] = LogicKeys.moved(output, -from)
+		elif takes and cut:
+			links_in[LogicKeys.moved(input, -from)] = output
+		elif gives and cut:
+			links_out[input] = LogicKeys.moved(output, -from)
 	clip_size = to - from
 	return true
 
@@ -201,7 +213,9 @@ func _transform(cells: Callable, change: Callable) -> void:
 		new_at[part.at] = box[0]
 		from = from.min(box[0])
 	var settings := {}
-	var links := {}
+	var moved_key := func(key: String) -> Variant:   # null: not a part of the clipboard
+		var to: Variant = new_at.get(LogicKeys.cell(key))
+		return null if to == null else LogicKeys.key_of(Vector3i(to - from)) + LogicKeys.suffix(key)
 	for part in clipboard:
 		var one: Dictionary = part.duplicate()
 		change.call(one)
@@ -210,14 +224,27 @@ func _transform(cells: Callable, change: Callable) -> void:
 		var key := VehicleDesign.key_of(part.at)
 		if clip_settings.has(key):
 			settings[VehicleDesign.key_of(one.at)] = clip_settings[key]
+	var links := {}
 	for key: String in clip_links:
-		var to: Variant = new_at.get(VehicleDesign.cell_of(key))
-		var source: Variant = new_at.get(VehicleDesign.cell_of(clip_links[key]))
-		if to != null and source != null:
-			links[VehicleDesign.key_of(Vector3i(to - from))] = VehicleDesign.key_of(Vector3i(source - from))
+		var input: Variant = moved_key.call(key)
+		var output: Variant = moved_key.call(clip_links[key])
+		if input != null and output != null:
+			links[input] = output
+	var inward := {}
+	for key: String in links_in:
+		var input: Variant = moved_key.call(key)
+		if input != null:
+			inward[input] = links_in[key]
+	var outward := {}
+	for key: String in links_out:
+		var output: Variant = moved_key.call(links_out[key])
+		if output != null:
+			outward[key] = output
 	clipboard = moved
 	clip_settings = settings
 	clip_links = links
+	links_in = inward
+	links_out = outward
 	var size := Vector3i.ZERO
 	for part in clipboard:
 		size = size.max(part.at + UnpBuild.get_shape_size(part.shape, part.turn))
