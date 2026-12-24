@@ -422,6 +422,8 @@ func _build_tools() -> void:
 	tools.grow_vertical = Control.GROW_DIRECTION_BOTH
 	tools.tool_chosen.connect(_editor.toggle_tool)
 	tools.changed.connect(_editor.refresh_tools)
+	tools.changed.connect(func() -> void: icons.set_tint(tools.color))
+	icons.set_tint(tools.color)
 	tools.centre_wanted.connect(_editor.put_in_the_middle)
 	tools.clipboard_wanted.connect(_editor.use_clipboard)
 	tools.plane_moving.connect(func(_axis: int) -> void: _editor.refresh_tools())

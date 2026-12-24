@@ -338,8 +338,9 @@ func _show_overview() -> void:
 		_overview_line("None linked. Link outputs of knobs, dials, servos, hinges or other processors to it with the logic tool.", true)
 	for i in names.size():
 		var from := design.processor_inputs(cell)[i]
-		var where := design.name_of(LogicKeys.cell(from))
-		_overview_line("%d.  %s   (from the %s at %s)%s" % [i + 1, names[i], where, LogicKeys.part(from), "" if names[i] in used else "   not used by the code"], not names[i] in used)
+		var at := LogicKeys.cell(from)
+		var what := LogicPorts.describe(design.id_at(at), LogicKeys.suffix(from), design.setting_of(at))
+		_overview_line("%d.  %s %s%s" % [i + 1, names[i], what, "" if names[i] in used else "   not used by the code"], not names[i] in used)
 	_overview_heading("Outputs")
 	var outputs := _program.get_outputs() if _program.is_compiled() else design.outputs_of(cell)
 	if outputs.is_empty():

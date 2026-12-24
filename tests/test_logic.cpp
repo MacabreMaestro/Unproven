@@ -126,3 +126,13 @@ TEST_CASE("a program that doesn't end is stopped") {
 	CHECK(state.outputs[1] == 0.0);
 	CHECK_FALSE(program.run(state, nullptr, 0, 0.02)); // and every time, without harm
 }
+
+TEST_CASE("colours as one number") {
+	CHECK(run("output(\"a\", rgb(255, 128, 0))")[0] == 255128000.0);
+	CHECK(run("output(\"a\", rgb(300, -4, 7.6))")[0] == 255000008.0); // each kept to 0..255
+	CHECK(run("output(\"a\", red(255128007))")[0] == 255.0);
+	CHECK(run("output(\"a\", green(255128007))")[0] == 128.0);
+	CHECK(run("output(\"a\", blue(255128007))")[0] == 7.0);
+	CHECK(run("output(\"a\", blue(999))")[0] == 255.0); // more than 255 counts as 255
+	CHECK(run("output(\"a\", red(-5))")[0] == 0.0);
+}

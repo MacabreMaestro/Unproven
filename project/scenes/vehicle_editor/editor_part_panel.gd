@@ -9,9 +9,8 @@ signal primary_changed(body: Dictionary, on: bool)
 signal processor_wanted(cell: Vector3i)
 
 ## More about some options, shown when the mouse is on them: setting -> text.
-const TIPS := {&"color": "Three digits: red, green and blue, each 0 to 9. 999 is white, 900 red, 990 yellow, 0 off.",
-	&"glow": "How brightly its marks and pointer glow while its Light input isn't linked: 0 is dark.",
-	&"reach": "How far its light reaches.", &"angle": "How wide a spotlight's beam is, edge to edge."}
+const TIPS := {&"reach": "How far its light reaches.", &"angle": "How wide a spotlight's beam is, edge to edge.",
+	&"brightness": "How bright it is at full colour (255255255); darker colours give less light."}
 
 var _title := Label.new()
 var _text := Label.new()
@@ -61,6 +60,7 @@ func _process(_delta: float) -> void:
 var report_shown := false          # the vehicle report is what it shows
 var _values := {}                  # setting -> [its control, the label of its value or null, its entry in PART_SETTINGS]
 var _shown_count := -1             # sliders shown, for a slider panel
+var _shown_three := -1             # 1 if a switch shown has three positions, 0 if two
 
 
 ## The values of the part's options as they are now (others build along), unless one is being
@@ -99,6 +99,7 @@ func _clear() -> void:
 	report_shown = false
 	_values = {}
 	_shown_count = -1
+	_shown_three = -1
 	for row in _rows.get_children():
 		_rows.remove_child(row)
 		row.queue_free()
@@ -117,7 +118,7 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 	var locked := design.locked
 	if id in LogicKeys.NAMED:   # as the logic tool, other processors and the tips in the world show it
 		_section("Name")
-		_rows.add_child(_name_field(design, cell, &"name", LogicKeys.MOST_NAME, locked))
+		_rows.add_child(_name_field(design, cell, &"name", VehicleDesign.most_name(id), locked))
 	if LogicPorts.has_ports(id):
 		_section("Inputs and Outputs")
 		_add_ports(design, cell, id)
@@ -137,6 +138,8 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 
 ## Whether what is shown no longer fits the part (a slider panel's count changed): then show it again.
 func needs_again(design: VehicleDesign, cell: Vector3i) -> bool:
+	if _shown_three >= 0 and design.id_at(cell) == &"switch":
+		return int(design.get_setting(cell, &"three") == true) != _shown_three
 	return _shown_count >= 0 and design.id_at(cell) == &"slider" and LogicPorts.slider_count(design.setting_of(cell)) != _shown_count
 
 
@@ -235,27 +238,11 @@ func _add_ports(design: VehicleDesign, cell: Vector3i, id: StringName) -> void:
 		_rows.add_child(row)
 
 
-## A processor's tag, its button to its own page, and whether its code works.
-func _add_processor(design: VehicleDesign, cell: Vector3i, locked: bool) -> void:
+## A processor's button to its own page, and whether its code works.
+func _add_processor(design: VehicleDesign, cell: Vector3i, _locked: bool) -> void:
 	var program := UnpProgram.new()
 	if not program.compile(str(design.get_setting(cell, &"code")), design.input_names(cell)):
 		_rows.add_child(_note("Its code has a mistake on line %d: it gives nothing until that is fixed." % program.get_error_line()))
-	var tag := LineEdit.new()
-	tag.text = str(design.get_setting(cell, &"tag"))
-	tag.max_length = VehicleDesign.MOST_TAG
-	tag.placeholder_text = "None"
-	tag.editable = not locked
-	var give := func() -> void:
-		var clean := VehicleDesign.clean_tag(tag.text)
-		tag.text = clean
-		if clean != str(design.get_setting(cell, &"tag")):
-			setting_changed.emit(cell, &"tag", clean)
-	tag.text_submitted.connect(func(_text: String) -> void:
-		give.call()
-		tag.release_focus())
-	tag.focus_exited.connect(give)
-	_values[&"tag"] = [tag, null, []]
-	_row("Tag", tag, "Up to %d letters or digits, shown small on its top." % VehicleDesign.MOST_TAG)
 	var open := Button.new()
 	open.text = "Edit Processor"
 	open.theme_type_variation = &"SmallButton"
@@ -298,12 +285,18 @@ func _add_setting(design: VehicleDesign, cell: Vector3i, entry: Array, locked: b
 		_rows.add_child(check)
 		_values[setting] = [check, null, entry]
 		return
-	if float(entry[3]) == 0.0 and float(entry[4]) == 100.0:   # a share
+	var position := design.id_at(cell) == &"switch" and setting == &"start"   # 0 to 1, or 2 with three positions
+	if position:
+		_shown_three = int(design.get_setting(cell, &"three") == true)
+	if (float(entry[3]) == 0.0 and float(entry[4]) == 100.0) or position:   # a share, or a switch's position
 		var box := HBoxContainer.new()
 		var slider := HSlider.new()
 		slider.min_value = entry[3]
-		slider.max_value = entry[4]
+		slider.max_value = (2.0 if _shown_three == 1 else 1.0) if position else entry[4]
 		slider.step = entry[5]
+		if position:
+			slider.tick_count = int(slider.max_value) + 1
+			slider.ticks_on_borders = true
 		slider.value = float(value)
 		slider.focus_mode = Control.FOCUS_NONE
 		slider.custom_minimum_size = Vector2(110, 28)

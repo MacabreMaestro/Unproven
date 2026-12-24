@@ -498,7 +498,7 @@ func arrow_length(at: Vector3) -> float:
 
 
 ## Logic parts as they will look at spawn (ControlLook): [{kind, at, turn, settings (of the part),
-## shares (where what moves is, 0..1), glow, lit (a light's colour), pins, name, tag}].
+## shares (where what moves is, 0..1), pins, name}].
 func show_controls(controls: Array) -> void:
 	var key := str(controls)
 	if key == _controls_key:
@@ -512,14 +512,12 @@ func show_controls(controls: Array) -> void:
 		var setting := func(name: StringName, otherwise: Variant) -> Variant:
 			var given: Variant = VehicleDesign.default_of(id, name)
 			return own.get(name, otherwise if given == null else given)
-		var look := ControlLook.make(id, control.at, control.turn, setting)
+		var look := ControlLook.make(id, control.at, control.turn, setting, 400.0, true)
 		var shares: Array = control.get("shares", [])
 		for i in shares.size():
 			look.show_share(float(shares[i]), i)
-		look.show_glow(float(control.get("glow", 0.0)))
-		look.show_lit(control.get("lit", Color.BLACK))
 		look.show_pins(int(control.get("pins", 0)))
-		look.show_name(str(control.get("name", "")), str(control.get("tag", "")))
+		look.show_name(str(control.get("name", "")))
 		_controls.add_child(look)
 	request_draw()
 

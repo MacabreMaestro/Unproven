@@ -543,7 +543,7 @@ static func _clean_settings(said: Variant) -> Dictionary:
 			for name: Variant in said[key]:
 				var value: Variant = said[key][name]
 				var text: bool = (String(name) in ["name", "name_2", "name_3"] and value is String and value.length() <= LogicKeys.MOST_NAME) or \
-					(name == "code" and value is String and value.length() <= LogicKeys.MOST_CODE) or (name == "tag" and value is String and value.length() <= VehicleDesign.MOST_TAG)
+					(name == "code" and value is String and value.length() <= LogicKeys.MOST_CODE)
 				if (name is String or name is StringName) and name.length() < 24 and (text or value is bool or ((value is float or value is int) and is_finite(value))):
 					one[StringName(name)] = value
 			out[key] = one

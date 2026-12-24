@@ -12,10 +12,11 @@ extends RefCounted
 ##   Number     any number                     round      light grey
 ##   Switch     on above 0.5, off below        square     orange
 ##   Fraction   0 to 1                         half full  violet
-##   Colour     red, green and blue in one     triangle   pink
+##   Colour     red, green and blue in one     triangle   teal
 ##
-## A colour is a number of three digits, each 0 to 9: red, green, blue. 900 is red, 90 green, 9 blue,
-## 999 white, 990 yellow, 0 black (off); red * 100 + green * 10 + blue in a processor.
+## A colour is one number, RRRGGGBBB: red, green and blue, each 0 to 255, three digits each.
+## 255255255 is white, 255000000 red, 255128000 orange, 0 black (off). In a processor
+## rgb(red, green, blue) makes one, red(c), green(c) and blue(c) take it apart.
 ##
 ## Colours kept for what comes later: yellow for electricity, blue for fluids, green for shafts.
 
@@ -23,8 +24,8 @@ enum Kind { NUMBER, SWITCH, FRACTION, COLOUR }
 
 const KIND_NAMES: Array[String] = ["Number", "Switch", "Fraction", "Colour"]
 const KIND_TEXTS: Array[String] = ["any number", "on above 0.5, off below it", "a fraction from 0 to 1",
-	"a colour: three digits, red, green and blue, each 0 to 9 (999 is white)"]
-const KIND_COLORS: Array[Color] = [Color(0.86, 0.88, 0.92), Color(1.0, 0.6, 0.18), Color(0.69, 0.5, 1.0), Color(1.0, 0.43, 0.76)]
+	"a colour, RRRGGGBBB: red, green and blue, each 0 to 255 (255255255 is white, 0 is off)"]
+const KIND_COLORS: Array[Color] = [Color(0.86, 0.88, 0.92), Color(1.0, 0.6, 0.18), Color(0.69, 0.5, 1.0), Color(0.3, 0.84, 0.78)]
 const SHAFT_COLOR := Color(0.38, 0.8, 0.42)        # kept for shafts
 const ELECTRIC_COLOR := Color(1.0, 0.84, 0.25)     # and for electricity
 const FLUID_COLOR := Color(0.25, 0.55, 1.0)        # and for fluids
@@ -49,18 +50,19 @@ static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 	match id:
 		&"dial":
 			out.append(_port("in", "", "Value", Kind.NUMBER, "What it shows, between its lowest and highest."))
-			out.append(_port("in", "/in/Light", "Light", Kind.FRACTION, "How brightly its marks and pointer glow: 0 is dark, 1 is full."))
+			out.append(_port("in", "/in/Light", "Backlight", Kind.COLOUR, "The colour its face lights up in: RRRGGGBBB, each 0 to 255. Dark while not linked or 0."))
 			out.append(_port("out", "", "Value", Kind.NUMBER, "What it shows."))
 		&"knob":
 			out.append(_port("in", "", "Set", Kind.FRACTION, "Turns it when this changes: 0 to its lowest, 1 to its highest. Players can still turn it."))
-			out.append(_port("in", "/in/Light", "Light", Kind.FRACTION, "How brightly its marks and line glow: 0 is dark, 1 is full."))
 			out.append(_port("out", "", "Value", Kind.NUMBER, "Its value, between its lowest and highest."))
 		&"switch":
 			var three: bool = setting.call(&"three", false) == true
+			out.append(_port("in", "", "Set", Kind.NUMBER if three else Kind.SWITCH,
+				("Flips it to 0, 1 or 2 when this changes." if three else "Flips it on (above 0.5) or off when this changes.") + " Players can still flip it."))
 			out.append(_port("out", "", "Position", Kind.NUMBER if three else Kind.SWITCH, "0, 1 or 2." if three else "0 (off) or 1 (on)."))
 		&"light":
-			out.append(_port("in", "", "Colour", Kind.COLOUR, "Its colour while linked, as three digits: 999 white, 900 red, 0 off."))
-			out.append(_port("in", "/in/On", "On", Kind.SWITCH, "Lit above 0.5, dark below. Not linked: always lit."))
+			out.append(_port("in", "", "Colour", Kind.COLOUR, "Its colour and brightness: RRRGGGBBB, each 0 to 255 (255255255 white, 255000000 red). Dark while not linked or 0."))
+			out.append(_port("in", "/in/On", "On", Kind.SWITCH, "Lit above 0.5, dark below. Not linked: on."))
 		&"slider":
 			for i in slider_count(setting):
 				var name := slider_name(setting, i)
@@ -109,6 +111,33 @@ static func source_name(id: StringName, suffix: String, setting: Callable) -> St
 	return "Nothing"
 
 
+## What an output gives, for those who take it: "(Knob, Value, 0 to 100)". `setting` as for of().
+static func describe(id: StringName, suffix: String, setting: Callable) -> String:
+	var title := PartCatalog.title_of(id)
+	if LogicKeys.is_processor(id):
+		return "(%s, %s)" % [title, suffix.substr(5) if suffix.begins_with("/out/") else "Nothing"]
+	var port := find(id, setting, "out", suffix)
+	if port.is_empty():
+		return "(%s)" % title
+	var span := ""
+	match id:
+		&"knob", &"dial", &"slider":
+			var i := maxi(slider_of(suffix), 0) if id == &"slider" else 0
+			var low := float(setting.call(slider_setting(&"min", i), 0.0))
+			var high := float(setting.call(slider_setting(&"max", i), 100.0))
+			span = "%s to %s" % [_short(minf(low, high)), _short(maxf(low, high))]
+		&"switch":
+			span = "0 to 2" if setting.call(&"three", false) == true else "0 or 1"
+		_:
+			if id in JOINTS:
+				span = "degrees"
+	return "(%s, %s%s)" % [title, port.name, ", " + span if not span.is_empty() else ""]
+
+
+static func _short(value: float) -> String:
+	return str(int(value)) if is_equal_approx(value, roundf(value)) else String.num(value, 2)
+
+
 # ------------------------------------------------------------------ sliders
 
 static func slider_count(setting: Callable) -> int:
@@ -142,15 +171,17 @@ static func slider_name(setting: Callable, i: int) -> String:
 
 # ------------------------------------------------------------------ colours
 
-## The colour of a number of three digits (red, green, blue, each 0 to 9); black below 0.5.
+const MOST_COLOUR := 255255255
+
+## The colour of a number RRRGGGBBB (each 0 to 255; more counts as 255); black below 0.5.
 @warning_ignore("integer_division")
 static func color_of(value: float) -> Color:
 	if not is_finite(value):
 		return Color.BLACK
-	var number := clampi(roundi(value), 0, 999)
-	return Color((number / 100) / 9.0, ((number / 10) % 10) / 9.0, (number % 10) / 9.0)
+	var number := clampi(roundi(value), 0, MOST_COLOUR)
+	return Color(mini(number / 1000000, 255) / 255.0, mini((number / 1000) % 1000, 255) / 255.0, mini(number % 1000, 255) / 255.0)
 
 
-## The number of a colour, the nearest of the thousand.
+## The number of a colour.
 static func number_of(color: Color) -> int:
-	return roundi(clampf(color.r, 0, 1) * 9) * 100 + roundi(clampf(color.g, 0, 1) * 9) * 10 + roundi(clampf(color.b, 0, 1) * 9)
+	return roundi(clampf(color.r, 0, 1) * 255) * 1000000 + roundi(clampf(color.g, 0, 1) * 255) * 1000 + roundi(clampf(color.b, 0, 1) * 255)

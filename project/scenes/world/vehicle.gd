@@ -369,7 +369,7 @@ func tip_of(key: String) -> String:
 				shown.append("%s %s" % [LogicPorts.slider_name(_setting_of(key), i), _number(float(knobs.get(values[i], 0.0)))])
 			return ", ".join(shown)
 		if control.key == key and control.kind == &"light":
-			return "%s: %s" % [_name_of(key, "Light"), ("lit (%03d)" % LogicPorts.number_of(_light_color(key))) if _is_lit(key) and _light_color(key) != Color.BLACK else "dark"]
+			return "%s: %s" % [_name_of(key, "Light"), ("lit (%d)" % LogicPorts.number_of(_light_color(key))) if _is_lit(key) else "dark"]
 		if control.key == key and not LogicKeys.is_processor(control.kind):
 			var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
 			if control.kind == &"switch" and knob_range(key).y < 1.5:
@@ -469,7 +469,7 @@ func _make_controls(controls: Array) -> void:
 			while inputs < LogicKeys.MOST_INPUTS and links.has(LogicKeys.input(control.at, inputs + 1)):
 				inputs += 1
 			look.show_pins(inputs)
-			look.show_name(_name_of(key, PartCatalog.title_of(control.kind)), str(_setting(key, &"tag", "")))
+			look.show_name(_name_of(key, PartCatalog.title_of(control.kind)))
 		_nodes[body].add_child(look)
 		one.look = look
 		_controls.append(one)
@@ -589,12 +589,13 @@ func let_go_of_knob(key: String) -> void:
 	_knob_rest.erase(key)
 
 
-## Knobs and sliders whose "Set" input changed move to where it says, 0 to their lowest and 1 to their
-## highest, as if a player moved them: in between, players can move them. What they are given when
-## the vehicle is made only counts from when it changes.
+## Knobs, sliders and switches whose "Set" input changed move to where it says, as if a player moved
+## them (in between, players can): a knob or slider 0 to its lowest and 1 to its highest, a switch on
+## above 0.5 (with three positions, to the nearest). What they are given when the vehicle is made only
+## counts from when it changes.
 func _follow_sets() -> void:
 	for control: Dictionary in _controls:
-		if control.kind != &"knob" and control.kind != &"slider":
+		if control.kind != &"knob" and control.kind != &"slider" and control.kind != &"switch":
 			continue
 		for value_key in _values_of(control.key):
 			var input: String = control.key + (LogicPorts.slider_suffix("in", LogicPorts.slider_of(LogicKeys.suffix(value_key))) if control.kind == &"slider" else "")
@@ -605,7 +606,10 @@ func _follow_sets() -> void:
 				continue
 			if _sets.has(input) and absf(given - float(_sets[input])) > 0.000001:
 				var span := knob_range(value_key)
-				set_knob(value_key, lerpf(span.x, span.y, clampf(given, 0.0, 1.0)))
+				if control.kind == &"switch":
+					set_knob(value_key, clampf(roundf(given), span.x, span.y) if span.y > 1.5 else (1.0 if given > 0.5 else 0.0))
+				else:
+					set_knob(value_key, lerpf(span.x, span.y, clampf(given, 0.0, 1.0)))
 			_sets[input] = given
 
 
@@ -618,9 +622,9 @@ func _turn_controls() -> void:
 				var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
 				var span := knob_range(key)
 				look.show_share(0.5 if span.y <= span.x else (value - span.x) / (span.y - span.x))
-				if control.kind != &"switch":
+				if control.kind == &"dial":
 					var light := LogicKeys.named_input(control.at, "Light")
-					look.show_glow(value_of(links[light]) if links.has(light) else float(_setting_of(key).call(&"glow", 0.0)) * 0.01)
+					look.show_backlight(LogicPorts.color_of(value_of(links[light])) if links.has(light) else Color.BLACK)
 			&"slider":
 				var values := _values_of(key)
 				for i in values.size():
@@ -630,13 +634,14 @@ func _turn_controls() -> void:
 				look.show_lit(_light_color(key) if _is_lit(key) else Color.BLACK)
 
 
+## A light's colour, black (dark) while its Colour input isn't linked.
 func _light_color(key: String) -> Color:
-	return LogicPorts.color_of(value_of(links[key]) if links.has(key) else float(_setting_of(key).call(&"color", 999.0)))
+	return LogicPorts.color_of(value_of(links[key])) if links.has(key) else Color.BLACK
 
 
 func _is_lit(key: String) -> bool:
 	var on := LogicKeys.named_input(LogicKeys.cell(key), "On")
-	return not links.has(on) or value_of(links[on]) > 0.5
+	return _light_color(key).get_luminance() > 0.001 and (not links.has(on) or value_of(links[on]) > 0.5)
 
 
 # ------------------------------------------------------------------ drawing

@@ -65,6 +65,10 @@ enum Function : int {
 	kTime,
 	kDt,
 	kInputs,
+	kRgb,
+	kRed,
+	kGreen,
+	kBlue,
 };
 
 const std::vector<FunctionInfo> kFunctions = {
@@ -93,11 +97,21 @@ const std::vector<FunctionInfo> kFunctions = {
 	{ "time", 0, 0, "time()", "Seconds since the vehicle was spawned." },
 	{ "dt", 0, 0, "dt()", "Seconds since the last run (one frame)." },
 	{ "inputs", 0, 0, "inputs()", "How many inputs the processor has." },
+	{ "rgb", 3, 3, "rgb(red, green, blue)", "A colour for lights and backlights: each 0 to 255, as one number RRRGGGBBB." },
+	{ "red", 1, 1, "red(colour)", "The red of a colour RRRGGGBBB, 0 to 255." },
+	{ "green", 1, 1, "green(colour)", "The green of a colour RRRGGGBBB, 0 to 255." },
+	{ "blue", 1, 1, "blue(colour)", "The blue of a colour RRRGGGBBB, 0 to 255." },
 };
 
 constexpr double kDegree = 3.14159265358979323846 / 180.0;
 
 double finite(double value) { return std::isfinite(value) ? value : 0.0; }
+
+// One part (0 to 255) of a colour RRRGGGBBB: `place` 1e6 for red, 1e3 for green, 1 for blue.
+double colour_part(double colour, double place) {
+	const double whole = std::clamp(std::round(finite(colour)), 0.0, 999999999.0);
+	return std::min(std::fmod(std::floor(whole / place), 1000.0), 255.0);
+}
 
 struct Token {
 	enum Kind { kEnd, kNumber, kName, kText, kSymbol } kind = kEnd;
@@ -780,6 +794,14 @@ bool Program::run(State &state, const double *inputs, int input_count, double dt
 					case kTime: out = state.time; break;
 					case kDt: out = dt; break;
 					case kInputs: out = double(input_count); break;
+					case kRgb: {
+						const auto part = [](double v) { return std::clamp(std::round(finite(v)), 0.0, 255.0); };
+						out = part(a[0]) * 1e6 + part(a[1]) * 1e3 + part(a[2]);
+						break;
+					}
+					case kRed: out = colour_part(a[0], 1e6); break;
+					case kGreen: out = colour_part(a[0], 1e3); break;
+					case kBlue: out = colour_part(a[0], 1.0); break;
 					default: break;
 				}
 				top -= count;

@@ -468,21 +468,25 @@ func _test_ports() -> void:
 	_check(design.is_unusual(key.call(lamp)) and not design.is_unusual(LogicKeys.named_input(lamp, "On")), "Ports: a switch as a colour isn't marked")
 	design.apply_extra(["link", key.call(lamp), second])
 	_check(not design.is_unusual(key.call(lamp)), "Ports: a number as a colour is marked")
-	_check(not design.apply_extra(["link", LogicKeys.named_input(flip, "Light"), second]) and not design.apply_extra(["link", key.call(flip), second]),
-		"Ports: a switch took an input")
+	_check(not design.apply_extra(["link", LogicKeys.named_input(flip, "Light"), second]) and design.apply_extra(["link", key.call(flip), second]),
+		"Ports: a switch's inputs")
+	design.apply_extra(["link", key.call(flip), ""])
 	_check(design.apply_extra(["link", LogicKeys.input(chip, 1), second]) and design.apply_extra(["link", LogicKeys.named_input(lamp, "On"), LogicKeys.output(chip, "Output")]),
 		"Ports: a large processor's links")
 	design.apply_extra(["link", LogicKeys.named_input(dial, "Light"), key.call(flip)])
 	design.apply_extra(["link", LogicKeys.named_input(dial, "Light"), ""])
 	_check(design.links.has(LogicKeys.input(chip, 1)), "Ports: unlinking a named input moved a processor's inputs")
-	design.set_setting(chip, &"tag", " a-12bc ")
-	_check(design.get_setting(chip, &"tag") == "A12B", "Ports: a tag isn't cleaned: %s" % design.get_setting(chip, &"tag"))
-	_check(LogicPorts.color_of(900) == Color(1, 0, 0) and LogicPorts.color_of(-5) == Color.BLACK and LogicPorts.number_of(Color.WHITE) == 999 and
-		LogicPorts.number_of(LogicPorts.color_of(359)) == 359, "Ports: colours as numbers")
+	design.set_setting(chip, &"name", "Autopilot Unit Long")
+	_check(design.get_setting(chip, &"name") == "Autopilot Unit L", "Ports: a 2x2 processor's name: %s" % design.get_setting(chip, &"name"))
+	_check(ControlLook._two_rows("Autopilot Unit L", 8) == "Autopilot\nUnit L" or ControlLook._two_rows("Autopilot Unit L", 8) == "Autopilo\nt Unit L",
+		"Ports: a long name in two rows: %s" % ControlLook._two_rows("Autopilot Unit L", 8))
+	_check(ControlLook._two_rows("Pump Left", 8) == "Pump\nLeft", "Ports: two rows split between words: %s" % ControlLook._two_rows("Pump Left", 8))
+	_check(LogicPorts.color_of(255000000) == Color(1, 0, 0) and LogicPorts.color_of(-5) == Color.BLACK and LogicPorts.number_of(Color.WHITE) == 255255255 and
+		LogicPorts.number_of(LogicPorts.color_of(128064032)) == 128064032 and LogicPorts.color_of(999) == Color(0, 0, 1), "Ports: colours as numbers")
 	# A vehicle: a slider moved by what it is given, only when that changes.
 	var vehicle := Vehicle.new()
 	vehicle.settings = design.extras().settings
-	vehicle.links = {key.call(panel): key.call(flip)}
+	vehicle.links = {key.call(panel): key.call(flip), key.call(flip): second}
 	var controls: Array[Dictionary] = [{"key": key.call(panel), "kind": &"slider", "at": panel, "turn": 0, "body_id": 0},
 		{"key": key.call(flip), "kind": &"switch", "at": flip, "turn": 0, "body_id": 0}]
 	vehicle._infos = [{"id": 0}]
@@ -497,6 +501,9 @@ func _test_ports() -> void:
 	_check(vehicle.tip_of(key.call(panel)) == "Slider 1 100, Pitch 0", "Ports: a slider panel's tip: %s" % vehicle.tip_of(key.call(panel)))
 	vehicle.turn_knob(second, 1.0, 0.0)
 	_check(is_equal_approx(vehicle.value_of(second), 5.0), "Ports: a slider's step: %s" % vehicle.value_of(second))
+	vehicle.set_knob(second, 0.2)
+	vehicle._follow_sets()
+	_check(is_equal_approx(vehicle.value_of(key.call(flip)), 0.0), "Ports: a switch didn't follow its Set input: %s" % vehicle.knobs)
 	vehicle._nodes[0].free()
 	vehicle.free()
 

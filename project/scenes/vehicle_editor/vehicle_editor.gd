@@ -712,7 +712,7 @@ func change_setting(cell: Vector3i, setting: StringName, value: Variant) -> void
 	if not _may_change_extras():
 		ui.part_panel.show_part(design, cell)
 		return
-	if setting == &"name" or setting == &"tag" or setting in VehicleDesign.SLIDER_NAMES:   # names and tags are each part's own
+	if setting == &"name" or setting in VehicleDesign.SLIDER_NAMES:   # names are each part's own
 		design.set_setting(cell, setting, value)
 		return
 	var id := design.id_at(cell)
@@ -1843,8 +1843,8 @@ func _show_mirror() -> void:
 	stage.show_mirror(planes, design.bounds(), ui.tools.moving_plane if mirror_menu else -1)
 
 
-## Knobs and switches at their value at spawn, dials at 0 (what they show while nothing is linked
-## to them).
+## Knobs, switches and sliders at their value at spawn, dials at 0 and dark, lights dark (as while
+## nothing is linked to them).
 func _show_controls() -> void:
 	var controls: Array = []
 	for control: Dictionary in Vehicle.controls_of(design.build):
@@ -1857,17 +1857,15 @@ func _show_controls() -> void:
 				shown.shares = [clampf(roundf(float(setting.call(&"start", 0.0))), 0.0, last) / last]
 			&"knob", &"dial":
 				shown.shares = [_share_at_spawn(setting, &"min", &"max", &"start") if control.kind == &"knob" else 0.0]
-				shown.glow = 0.0 if design.links.has(LogicKeys.named_input(at, "Light")) else float(setting.call(&"glow", 0.0)) * 0.01
 			&"slider":
 				shown.shares = []
 				for i in LogicPorts.slider_count(setting):
 					shown.shares.append(_share_at_spawn(setting, LogicPorts.slider_setting(&"min", i), LogicPorts.slider_setting(&"max", i), LogicPorts.slider_setting(&"start", i)))
-			&"light":   # lit as when it isn't linked
-				shown.lit = LogicPorts.color_of(float(setting.call(&"color", 999.0)))
+			&"light":
+				pass
 			_:          # a processor
 				shown.pins = design.processor_inputs(at).size()
 				shown.name = design.name_of(at)
-				shown.tag = str(setting.call(&"tag", ""))
 		controls.append(shown)
 	stage.show_controls(controls)
 

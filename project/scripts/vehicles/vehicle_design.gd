@@ -44,12 +44,10 @@ const PART_SETTINGS := {
 	&"hinge_bent_half": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
 	&"knob": [[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01],
 		[&"start", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01], [&"step", "Step", 1.0, 0.01, 1000.0, 0.01],
-		[&"sensitivity", "Sensitivity (per second held)", 50.0, 0.1, 10000.0, 0.1], [&"glow", "Backlight (not linked)", 0.0, 0.0, 100.0, 1.0]],
-	&"dial": [[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01],
-		[&"glow", "Backlight (not linked)", 0.0, 0.0, 100.0, 1.0]],
+		[&"sensitivity", "Sensitivity (per second held)", 50.0, 0.1, 10000.0, 0.1]],
+	&"dial": [[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01]],
 	&"switch": [[&"three", "Three positions", false], [&"start", "Position at spawn", 0.0, 0.0, 2.0, 1.0]],
-	&"light": [[&"color", "Colour (not linked)", 999.0, 0.0, 999.0, 1.0],
-		[&"brightness", "Brightness", 50.0, 0.0, 100.0, 1.0], [&"reach", "Reach (metres)", 10.0, 1.0, 40.0, 0.5],
+	&"light": [[&"brightness", "Brightness", 50.0, 0.0, 100.0, 1.0], [&"reach", "Reach (metres)", 10.0, 1.0, 40.0, 0.5],
 		[&"spot", "Spotlight", false], [&"angle", "Spotlight width (°)", 40.0, 5.0, 80.0, 1.0]],
 	# Each slider has its own name (&"name", &"name_2", &"name_3": SLIDER_NAMES), lowest, highest and start.
 	&"slider": [[&"count", "Sliders", 3.0, 1.0, 3.0, 1.0], [&"sensitivity", "Speed (held)", 50.0, 1.0, 100.0, 1.0],
@@ -61,7 +59,9 @@ const PART_SETTINGS := {
 		[&"start_3", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01]],
 }
 const SLIDER_NAMES: Array[StringName] = [&"name", &"name_2", &"name_3"]
-const MOST_TAG := 4                  # characters of a processor's tag (setting &"tag")
+## Characters of a processor's name, which its top shows: as many as fit across it at one size, in
+## two rows on a 2x2.
+const PROCESSOR_NAMES := {&"processor": 4, &"processor_1x2": 8, &"processor_2x2": 16}
 
 
 func _init() -> void:
@@ -199,8 +199,6 @@ func get_setting(cell: Vector3i, setting: StringName) -> Variant:
 	if LogicKeys.is_processor(id):
 		if setting == &"code":
 			return LogicKeys.DEFAULT_CODE
-		if setting == &"tag":
-			return ""
 	for entry: Array in PART_SETTINGS.get(id, []):
 		if entry[0] == setting:
 			return entry[2]
@@ -391,12 +389,10 @@ func outputs_of(at: Vector3i) -> PackedStringArray:
 ## `value` for a setting of a part with this id, within its range; null if there is no such setting.
 static func _fitted(id: StringName, setting: StringName, value: Variant) -> Variant:
 	if (setting == &"name" and id in LogicKeys.NAMED) or (id == &"slider" and setting in SLIDER_NAMES):
-		var name := LogicKeys.clean_name(value) if value is String else ""
+		var name := LogicKeys.clean_name(value).substr(0, most_name(id)).strip_edges() if value is String else ""
 		return name if not name.is_empty() else null
 	if setting == &"code" and LogicKeys.is_processor(id):
 		return value if value is String and value.length() <= LogicKeys.MOST_CODE else null
-	if setting == &"tag" and LogicKeys.is_processor(id):
-		return clean_tag(value) if value is String else null
 	for entry: Array in PART_SETTINGS.get(id, []):
 		if entry[0] != setting:
 			continue
@@ -408,13 +404,9 @@ static func _fitted(id: StringName, setting: StringName, value: Variant) -> Vari
 	return null
 
 
-## A processor's tag as it may be: up to MOST_TAG letters and digits, in capitals.
-static func clean_tag(text: String) -> String:
-	var out := ""
-	for character in text.to_upper():
-		if (character >= "A" and character <= "Z") or (character >= "0" and character <= "9"):
-			out += character
-	return out.substr(0, MOST_TAG)
+## How long the name of a part of kind `id` may be.
+static func most_name(id: StringName) -> int:
+	return PROCESSOR_NAMES.get(id, LogicKeys.MOST_NAME)
 
 
 ## Drops what belongs to parts that are no longer there, or to parts that have nothing to set.

@@ -1,27 +1,31 @@
 class_name ControlLook
 extends Node3D
 ## What a knob, dial, switch, slider panel, light or processor shows besides its shape, the same in
-## the vehicle editor (EditorStage, as at spawn) and in the world (Vehicle, as it is): what moves on
-## it, its marks, the backlight of a dial or knob, a light's bulb and the light it gives, a
-## processor's pins (one for each input linked), name and tag. PartVisuals has the meshes. It stands
-## at the part's frame on what carries it.
+## the vehicle editor (EditorStage, as at spawn), its part pictures (PartIcons) and the world
+## (Vehicle, as it is): what moves on it, its marks, a dial's face that lights up, a light's bulb and
+## the light it gives, a processor's pins (one for each input linked) and name. PartVisuals has the
+## meshes. It stands at the part's frame on what carries it.
+##
+## `flat` (the editor and its pictures): drawn without lights, as the editor draws parts
+## (control_flat.gdshader), and a light gives none.
 
 const KINDS: Array[StringName] = [&"knob", &"dial", &"switch", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
-const LIGHT_ENERGY := 3.0          # at brightness 100
+const LIGHT_ENERGY := 3.0          # at brightness 100, white
 const LIGHT_FADES_FROM := 90.0     # metres: a light's light fades out beyond this
 const LABEL_SEEN_UP_TO := 25.0     # metres
 const LABEL_COLOR := Color(0.93, 0.94, 0.96)
-const NAME_FILL := 0.86            # of a processor's top the longest name may take, across
-const NAME_HIGH := 0.3             # and of it along, the most
+const NAME_ACROSS := 0.82          # of a processor's top across (less its edges) its name may take
+const NAME_EDGES := 0.28           # cells of the top that aren't flat (parts.cpp)
 
-static var _glow_material: ShaderMaterial
+static var _materials := {}        # &"glow", &"flat" -> ShaderMaterial
 
 var kind: StringName
+var _flat := false
 var _moving: Array[MeshInstance3D] = []
 var _still: MeshInstance3D
+var _face: MeshInstance3D          # a dial's, which lights up
 var _lamp: Light3D
 var _name: Label3D
-var _tag: Label3D
 var _size := Vector3i.ONE          # cells, of the part as it is built (not turned)
 var _count := 1                    # sliders shown
 var _seen_up_to := 400.0
@@ -33,9 +37,10 @@ static func is_dressed(id: StringName) -> bool:
 
 ## The look of a part of kind `id` that begins at `at`, turned by `turn`. `setting`: (setting,
 ## otherwise) -> its value, as LogicPorts asks for them.
-static func make(id: StringName, at: Vector3i, turn: int, setting: Callable, seen_up_to := 400.0) -> ControlLook:
+static func make(id: StringName, at: Vector3i, turn: int, setting: Callable, seen_up_to := 400.0, flat := false) -> ControlLook:
 	var look := ControlLook.new()
 	look.kind = id
+	look._flat = flat
 	look._seen_up_to = seen_up_to
 	look.transform = PartVisuals.frame_of(at, turn)
 	look._size = UnpBuild.get_shape_size(PartCatalog.number_of(id), 0)
@@ -43,23 +48,32 @@ static func make(id: StringName, at: Vector3i, turn: int, setting: Callable, see
 	return look
 
 
+static func _material(flat: bool) -> ShaderMaterial:
+	var name := &"flat" if flat else &"glow"
+	if not _materials.has(name):
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://assets/shaders/control_flat.gdshader") if flat else preload("res://assets/shaders/control_glow.gdshader")
+		_materials[name] = material
+	return _materials[name]
+
+
 func _dress(setting: Callable) -> void:
-	if _glow_material == null:
-		_glow_material = ShaderMaterial.new()
-		_glow_material.shader = preload("res://assets/shaders/control_glow.gdshader")
+	var own := _material(_flat)
 	if LogicKeys.is_processor(kind):
-		_still = _mesh(ArrayMesh.new(), null)   # its pins: show_pins()
-		_name = _label(48)
-		_tag = _label(32)
+		_still = _mesh(ArrayMesh.new(), own if _flat else MaterialLibrary.get_material(&"vehicle"))   # its pins: show_pins()
+		_name = _label()
 		return
 	if kind == &"slider":
 		_count = LogicPorts.slider_count(setting)
 	for i in _count:
-		_moving.append(_mesh(PartVisuals.moving_mesh(kind), _glow_material))
+		_moving.append(_mesh(PartVisuals.moving_mesh(kind), own))
 	var still := PartVisuals.still_mesh(kind, _count)
 	if still.get_surface_count() > 0:
-		_still = _mesh(still, null)
-	if kind == &"light":
+		var material: Material = PartVisuals.marks_material(kind, _flat) if PartVisuals.has_marks(kind) else (own if _flat else MaterialLibrary.get_material(&"vehicle"))
+		_still = _mesh(still, material)
+	if kind == &"dial":
+		_face = _mesh(PartVisuals.face_mesh(), own)
+	if kind == &"light" and not _flat:
 		var spot: bool = setting.call(&"spot", false) == true
 		_lamp = SpotLight3D.new() if spot else OmniLight3D.new()
 		_lamp.position = PartVisuals.BULB_AT * UnpBuild.get_grid()
@@ -85,23 +99,30 @@ func _dress(setting: Callable) -> void:
 func _mesh(mesh: Mesh, material: Material) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
-	node.material_override = material   # null: those of the mesh
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if material == null else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	node.material_override = material
+	# Small things close to their part: their shadows would only flicker on it.
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	node.visibility_range_end = _seen_up_to
 	add_child(node)
 	return node
 
 
-func _label(size: int) -> Label3D:
+func _label() -> Label3D:
 	var label := Label3D.new()
-	label.font_size = size
-	label.outline_size = maxi(4, roundi(size / 6.0))
+	label.font_size = 48
+	label.outline_size = 10
 	label.modulate = LABEL_COLOR
 	label.outline_modulate = Color(0.04, 0.045, 0.05)
-	label.shaded = true
+	label.shaded = not _flat
 	label.double_sided = false
-	label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+	# Drawn as see-through, outline first: opaque, the outline and the letters lie in one plane and
+	# hide each other by chance (short names lost their outline).
+	label.alpha_cut = Label3D.ALPHA_CUT_DISABLED
+	label.render_priority = 1
+	label.outline_render_priority = 0
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.visibility_range_end = minf(LABEL_SEEN_UP_TO, _seen_up_to)
 	label.visible = false
 	add_child(label)
@@ -120,31 +141,34 @@ func show_share(share: float, i := 0) -> void:
 		_moving[i].transform = turned
 
 
-## A dial's or knob's backlight, 0 (dark) to 1.
-func show_glow(amount: float) -> void:
-	if kind != &"dial" and kind != &"knob":
-		return
-	amount = clampf(amount, 0.0, 1.0) if is_finite(amount) else 0.0
-	_set_parameter(_moving[0], &"glow", amount)
-	_set_parameter(_still, &"glow", amount)
-
-
 static func _set_parameter(node: GeometryInstance3D, name: StringName, value: Variant) -> void:
 	if node != null and node.get_instance_shader_parameter(name) != value:   # null until it is set
 		node.set_instance_shader_parameter(name, value)
 
 
-## A light lit in `color`, or dark (black).
-func show_lit(color: Color) -> void:
-	if _lamp == null:
-		return
+static func _glow(node: GeometryInstance3D, color: Color) -> bool:
 	var lit := color.get_luminance() > 0.001
 	var linear := color.srgb_to_linear()
-	_set_parameter(_moving[0], &"glow", 1.0 if lit else 0.0)
-	_set_parameter(_moving[0], &"glow_color", Vector3(linear.r, linear.g, linear.b))
-	_lamp.visible = lit
-	if lit and _lamp.light_color != color:
-		_lamp.light_color = color
+	_set_parameter(node, &"glow", 1.0 if lit else 0.0)
+	_set_parameter(node, &"glow_color", Vector3(linear.r, linear.g, linear.b))
+	return lit
+
+
+## A dial's face lit in `color`, or not lit (black).
+func show_backlight(color: Color) -> void:
+	if _face != null:
+		_glow(_face, color)
+
+
+## A light lit in `color`, or dark (black).
+func show_lit(color: Color) -> void:
+	if kind != &"light" or _moving.is_empty():
+		return
+	var lit := _glow(_moving[0], color)
+	if _lamp != null:
+		_lamp.visible = lit
+		if lit and _lamp.light_color != color:
+			_lamp.light_color = color
 
 
 ## A processor's pins: one for each of `count` inputs, shared out round its sides from the front.
@@ -164,30 +188,45 @@ func show_pins(count: int) -> void:
 	_still.mesh = PartVisuals.pins_mesh(Vector2i(_size.x, _size.z), PackedInt32Array([pins[0], pins[1], pins[2], pins[3]]))
 
 
-## A processor's name across its top, and its tag in a corner ("" for none).
-func show_name(text: String, tag: String) -> void:
+## How many letters a processor's top has room for in a row, and how many rows.
+static func name_room(size: Vector3i) -> Vector2i:
+	var longer := maxi(size.x, size.z)
+	return Vector2i(4 * longer, 2 if mini(size.x, size.z) >= 2 else 1)
+
+
+## A processor's name across its top, all names in letters of one size for its size: as long as a
+## row has room for, centred; on a 2x2 a longer one in two rows, split between words if it can.
+func show_name(text: String) -> void:
 	if _name == null:
 		return
+	var room := name_room(_size)
+	text = text.strip_edges().substr(0, room.x * room.y)
+	_name.visible = not text.is_empty()
+	if not _name.visible:
+		return
+	if text.length() > room.x:
+		text = _two_rows(text, room.x)
+	_name.text = text
 	var grid := UnpBuild.get_grid()
 	var top := 0.5 + 0.004   # cells: just over its top (parts.cpp)
 	var across := float(maxi(_size.x, _size.z))   # the name goes along the longer side
-	var along := float(mini(_size.x, _size.z))
 	var turned := Basis(Vector3.UP, PI * 0.5) if _size.z > _size.x else Basis()
-	var flat := turned * Basis(Vector3.RIGHT, -PI * 0.5)   # lying on the top, read from +z (or +x)
-	for label: Label3D in [_name, _tag]:
-		label.basis = flat
-	_name.text = text
-	_name.visible = not text.is_empty()
-	if _name.visible:   # as large as fits
-		var font := _name.font if _name.font != null else ThemeDB.fallback_font
-		var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, _name.font_size)
-		var fits := minf((across - 0.28) * NAME_FILL * grid / maxf(size.x, 1.0), along * NAME_HIGH * grid / maxf(size.y, 1.0))
-		_name.pixel_size = fits
-		_name.position = Vector3(_size.x * 0.5, top, _size.z * 0.5) * grid
-	_tag.text = tag
-	_tag.visible = not tag.is_empty()
-	if _tag.visible:   # small, in the corner to the right of the name and below it
-		_tag.pixel_size = along * 0.11 * grid / float(_tag.font_size)
-		_tag.position = Vector3(_size.x - 0.2, top, 0.2 if _size.z > _size.x else _size.z - 0.2) * grid
-		_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_tag.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_name.basis = turned * Basis(Vector3.RIGHT, -PI * 0.5)   # lying on the top, read from +z (or +x)
+	var font := _name.font if _name.font != null else ThemeDB.fallback_font
+	var widest := font.get_string_size("W".repeat(room.x), HORIZONTAL_ALIGNMENT_LEFT, -1, _name.font_size).x
+	_name.pixel_size = (across - NAME_EDGES) * NAME_ACROSS * grid / maxf(widest, 1.0)
+	_name.position = Vector3(_size.x * 0.5, top, _size.z * 0.5) * grid
+
+
+## `text` in two rows of at most `most` letters: at the space nearest the middle that lets both fit,
+## else cut.
+static func _two_rows(text: String, most: int) -> String:
+	var best := -1
+	var middle := text.length() >> 1
+	for i in text.length():
+		if text[i] == " " and i <= most and text.length() - i - 1 <= most:
+			if best < 0 or absi(i - middle) < absi(best - middle):
+				best = i
+	if best >= 0:
+		return text.substr(0, best) + "\n" + text.substr(best + 1)
+	return text.substr(0, most) + "\n" + text.substr(most)
