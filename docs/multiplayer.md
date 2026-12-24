@@ -89,7 +89,7 @@ A shared world has an id of its own (names may be the same), a number of the pre
 * All players need the same version of the game.
 
 ## Not there (yet)
-* Chat, a choice of looks.
+* A choice of looks. Voice chat has been tried only through the test (a tone from one copy heard at another), not yet with real microphones between two computers.
 * Bans that outlast a session.
 * Players bumping into each other. Another player on a moving vehicle is shown 0.14 s behind it.
 * Pushing a vehicle that another player holds: their computer decides.

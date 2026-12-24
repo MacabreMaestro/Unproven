@@ -92,7 +92,7 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.54)
+## What exists today (v0.1.55)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |
@@ -115,6 +115,9 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 | `UnpWorldSurface` (C++ resource) | `src/gdext/resources/unp_world_surface.*` | The ground of a world map: height and materials anywhere |
 | `UnpWeather` (C++ resource) | `src/gdext/resources/unp_weather.*` | The weather anywhere at any time: a pure function of map, seed and moment (clock, time of day, the weather players have set around them) |
 | `UnpTerrainView` (C++ node) | `src/gdext/nodes/unp_terrain_view.*` | Draws ground and scatter around a camera |
+| `UnpProgram` (C++ resource) | `src/gdext/resources/unp_program.*`, `src/core/logic/program.*` | The language of processors: compiles a program once, runs it every frame with a step budget (no loops that hang, division by zero gives 0) |
+| Chat, voice, name tags | `project/scenes/world/chat.gd`, `voice.gd`, `name_tags.gd` | Text chat (Local within 50 m, Global, System), push-to-talk voice to those nearby, names and Local chat over players drawn flat over the view. Server options (WorldShare): `global_chat`, `overhead` |
+| Translations | `tools/extract_text.py` → `project/locale/unproven.pot` | The template of all text for translators |
 | `UnpInfo` (C++ singleton) | `src/gdext/singletons/unp_info.*` | Core/Jolt version, build type, precision |
 | `UnpPhysicsWorld` (C++ node) | `src/gdext/nodes/unp_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, blocks with materials, ground and sea, raycasts, wind, impulses, characters |
 | CI | `.github/workflows/ci.yml` | Windows build + unit tests + headless benchmark, UI and world tests on push/PR |
