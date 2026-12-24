@@ -93,7 +93,7 @@ func _make_solid() -> void:
 		if station.body < 0 and away < SOLID_FROM:
 			station.body = physics_world.add_static_box(at, Vector3.ONE * SIZE * 0.5)
 			reach.add(station.body, func() -> void: opened.emit(i), "Open the vehicle editor",
-				"Press %s to return the vehicle in the zone to the editor" % InputActions.text(&"return_vehicle"))
+				"%s: return the vehicle in the zone to the editor" % InputActions.text(&"return_vehicle"))
 		elif station.body >= 0 and away > SOLID_UNTIL:
 			_let_go(station)
 

@@ -6,6 +6,7 @@ extends PanelContainer
 ## slightly see-through, white text.
 
 const GAP := 24.0                  # pixels from the point
+const WIDEST := 360.0              # pixels of a line of the explanation, broken between words
 
 var _title := Label.new()
 var _detail := Label.new()
@@ -35,8 +36,27 @@ func _init() -> void:
 	_title.add_theme_font_size_override(&"font_size", 17)
 	_detail.add_theme_font_size_override(&"font_size", 14)
 	_detail.add_theme_color_override(&"font_color", Color(1, 1, 1, 0.8))
-	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail.custom_minimum_size.x = 0
+
+
+## The explanation in lines of at most WIDEST pixels. Broken here, not by the label: a label that
+## breaks its own lines asks its container for a height before it knows its width, and the tip
+## would be as tall as the screen.
+func _broken(text: String) -> String:
+	if text.is_empty():
+		return ""
+	var font := _detail.get_theme_font(&"font")
+	var font_size := _detail.get_theme_font_size(&"font_size")
+	var lines := PackedStringArray()
+	var line := ""
+	for word in text.split(" ", false):
+		var longer := word if line.is_empty() else line + " " + word
+		if not line.is_empty() and font.get_string_size(longer, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > WIDEST:
+			lines.append(line)
+			line = word
+		else:
+			line = longer
+	lines.append(line)
+	return "\n".join(lines)
 
 
 ## `at`: the point on the screen (the crosshair: the middle of the screen). "" hides it.
@@ -46,11 +66,11 @@ func show_tip(title: String, detail := "", at := Vector2(-1, -1)) -> void:
 		return
 	if not UI.tooltips:
 		detail = ""
-	if _title.text != title or _detail.text != detail:
+	var lines := _broken(detail)
+	if _title.text != title or _detail.text != lines:
 		_title.text = title
-		_detail.text = detail
+		_detail.text = lines
 		_detail.visible = not detail.is_empty()
-		_detail.custom_minimum_size.x = 300.0 if detail.length() > 56 else 0.0
 		reset_size()
 	var screen := get_viewport_rect().size
 	var point := screen * 0.5 if at.x < 0.0 else at
