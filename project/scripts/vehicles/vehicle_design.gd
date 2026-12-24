@@ -36,6 +36,8 @@ const PART_SETTINGS := {
 	&"hinge": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
 	&"hinge_bent": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
 	&"hinge_3x3": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
+	&"hinge_half": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
+	&"hinge_bent_half": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
 	&"knob": [[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01],
 		[&"start", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01], [&"step", "Step", 1.0, 0.01, 1000.0, 0.01],
 		[&"sensitivity", "Sensitivity (per second held)", 50.0, 0.1, 10000.0, 0.1]],
@@ -44,6 +46,7 @@ const PART_SETTINGS := {
 ## What parts take and give for logic: id -> [takes, gives].
 const PORTS := {&"servo": ["Angle (degrees), or speed with free spin", "Angle"], &"servo_3x3": ["Angle (degrees), or speed with free spin", "Angle"],
 	&"hinge": ["Angle (degrees)", "Angle"], &"hinge_bent": ["Angle (degrees)", "Angle"], &"hinge_3x3": ["Angle (degrees)", "Angle"],
+	&"hinge_half": ["Angle (degrees)", "Angle"], &"hinge_bent_half": ["Angle (degrees)", "Angle"],
 	&"dial": ["Value", "Value"], &"knob": ["", "Value"]}
 
 
@@ -54,7 +57,7 @@ func _init() -> void:
 func _begin() -> void:
 	build.clear()
 	build.begin()
-	build.place(Vector3i.ZERO, PartCatalog.number_of(&"block"), 0, false, Vector3i.ZERO, 0xFFFFFF)
+	build.place(Vector3i.ZERO, PartCatalog.number_of(&"block"), 0, 0, 0, 0xFFFFFF)
 	build.end(1)
 	build.forget_steps()
 	settings = {}

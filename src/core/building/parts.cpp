@@ -303,6 +303,8 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 				face.normal = plane.normal;
 				face.side = plane.side;
 				face.moving = piece.moving;
+				// The editor's grid: not on what is round or sunk inside a boxed part, nor on what turns.
+				face.grid = !options.boxed || (plane.side >= 0 && !piece.moving);
 				base.faces.push_back(face);
 				const Body &body = bodies[i];
 				keys.push_back(body.group >= 0 && !(body.ends_apart && plane.side >= 0) ? std::pair<int, int>{ 1, body.group } : std::pair<int, int>{ 2, int(base.faces.size()) });
@@ -518,33 +520,43 @@ Shape servo() {
 	return make("servo", { 1, 1, 1 }, { foot, head }, -1, options);
 }
 
+// The rim around an octagonal hollow `half` from the middle of a square `side` wide, from y0 to y1:
+// eight pieces, one on each flat of the octagon and one in each corner.
+std::vector<Body> rim(float side, float half, float y0, float y1, int group) {
+	const float c = side * 0.5f, h = half, k = half * kEighth, s = side;
+	const std::vector<std::vector<std::pair<float, float>>> outlines = { // (x, z)
+		{ { c + h, c - k }, { s, c - k }, { s, c + k }, { c + h, c + k } },
+		{ { c - k, c + h }, { c + k, c + h }, { c + k, s }, { c - k, s } },
+		{ { 0, c - k }, { c - h, c - k }, { c - h, c + k }, { 0, c + k } },
+		{ { c - k, 0 }, { c + k, 0 }, { c + k, c - h }, { c - k, c - h } },
+		{ { c + h, c + k }, { s, c + k }, { s, s }, { c + k, s }, { c + k, c + h } },
+		{ { c - k, c + h }, { c - k, s }, { 0, s }, { 0, c + k }, { c - h, c + k } },
+		{ { 0, 0 }, { c - k, 0 }, { c - k, c - h }, { c - h, c - k }, { 0, c - k } },
+		{ { c + k, 0 }, { s, 0 }, { s, c - k }, { c + h, c - k }, { c + k, c - h } },
+	};
+	std::vector<Body> out;
+	for (const auto &outline : outlines) {
+		Body piece;
+		for (const auto &[x, z] : outline) {
+			piece.points.push_back({ x, y0, z });
+			piece.points.push_back({ x, y1, z });
+		}
+		piece.group = group;
+		out.push_back(piece);
+	}
+	return out;
+}
+
 // Three by three: a thin head two blocks across, sunk into the top of the foot.
 Shape large_servo() {
 	std::vector<Body> bodies;
 	Body slab{ box(0, 0, 0, 3, 0.5f, 3) };
 	slab.group = 0;
 	bodies.push_back(slab);
-	// The rim around the hollow the head turns in, in eight pieces.
-	constexpr float c = 1.5f, h = 1.05f, k = 1.05f * kEighth;
-	const std::vector<std::vector<std::pair<float, float>>> rim = {
-		{ { c + h, c - k }, { 3, c - k }, { 3, c + k }, { c + h, c + k } },
-		{ { c - k, c + h }, { c + k, c + h }, { c + k, 3 }, { c - k, 3 } },
-		{ { 0, c - k }, { c - h, c - k }, { c - h, c + k }, { 0, c + k } },
-		{ { c - k, 0 }, { c + k, 0 }, { c + k, c - h }, { c - k, c - h } },
-		{ { c + h, c + k }, { 3, c + k }, { 3, 3 }, { c + k, 3 }, { c + k, c + h } },
-		{ { c - k, c + h }, { c - k, 3 }, { 0, 3 }, { 0, c + k }, { c - h, c + k } },
-		{ { 0, 0 }, { c - k, 0 }, { c - k, c - h }, { c - h, c - k }, { 0, c - k } },
-		{ { c + k, 0 }, { 3, 0 }, { 3, c - k }, { c + h, c - k }, { c + k, c - h } },
-	};
-	for (const auto &outline : rim) {
-		Body piece;
-		for (const auto &[x, z] : outline) {
-			piece.points.push_back({ x, 0.5f, z });
-			piece.points.push_back({ x, 1.0f, z });
-		}
-		piece.group = 0;
+	for (const Body &piece : rim(3, 1.05f, 0.5f, 1.0f, 0)) { // around the hollow the head turns in
 		bodies.push_back(piece);
 	}
+	constexpr float c = 1.5f;
 	Body head{ upright_octagon(c, c, 1.0f, 0.5f, 1.0f) };
 	head.group = 1;
 	head.moving = true;
@@ -558,41 +570,66 @@ Shape large_servo() {
 }
 
 // Two leaves on a pin along x, the top one turning. Their edges are cut at 45 degrees, so that the
-// top one meets the bottom one flat when it is turned all the way, and never goes through it.
-Shape hinge(bool bent) {
-	Body base{ along_x(0, 1, { { 0, 0 }, { 1, 0 }, { 0.8f, 0.2f }, { 0.2f, 0.2f } }) };
-	const std::vector<std::pair<float, float>> plate = { { 0.4f, 0.2f }, { 0.6f, 0.2f }, { 0.7f, 0.3f }, { 0.7f, 0.7f }, { 0.3f, 0.7f }, { 0.3f, 0.3f } };
+// top one meets the bottom one flat when it is turned all the way, and never goes through it. The
+// plates at the ends that hold the pin are flat on the foot and round toward the pin.
+//
+// `half`: it turns only toward +z (bent: from there up), and a cover closes the other side, so that
+// the hinge is flush there. The side plates then reach to the cover.
+Shape hinge(bool bent, bool half) {
+	const std::vector<std::pair<float, float>> plate = half ? std::vector<std::pair<float, float>>{ { 0.2f, 0.2f }, { 0.7f, 0.2f }, { 0.7f, 0.5f }, { 0.6f, 0.7f }, { 0.2f, 0.8f } }
+														  : std::vector<std::pair<float, float>>{ { 0.3f, 0.2f }, { 0.7f, 0.2f }, { 0.7f, 0.5f }, { 0.6f, 0.7f }, { 0.4f, 0.7f }, { 0.3f, 0.5f } };
+	Body base{ along_x(0, 1, { { half ? 0.2f : 0.0f, 0 }, { 1, 0 }, { 0.8f, 0.2f }, { 0.2f, 0.2f } }) };
 	Body left{ along_x(0, 0.1f, plate) }, right{ along_x(0.9f, 1, plate) };
 	Body pin{ octagon_along_x(0.1f, 0.9f, 0.5f, 0.5f, 0.15f) }, knuckle{ box(0.1f, 0.5f, 0.4f, 0.9f, 0.8f, 0.6f) };
 	Body head{ along_x(0, 1, { { 0.2f, 0.8f }, { 0.8f, 0.8f }, { 1, 1 }, { 0, 1 } }) };
-	base.group = left.group = right.group = 0;
-	pin.group = knuckle.group = 1;
-	head.group = 2;
+	base.group = 0;
+	left.group = right.group = 1;
+	pin.group = knuckle.group = 2;
+	head.group = 3;
 	for (Body *moving : { &pin, &knuckle, &head }) {
 		moving->moving = true;
 		if (bent) {
 			moving->points = folded(moving->points);
 		}
 	}
+	std::vector<Body> bodies{ base, left, right, pin, knuckle, head };
+	if (half) {
+		Body cover{ along_x(0, 1, { { 0, 0 }, { 0.2f, 0 }, { 0.2f, 0.8f }, { 0, 1 } }) }; // under the edge of the top leaf
+		cover.group = 4;
+		bodies.push_back(cover);
+	}
 	Options options;
 	options.joint = Joint::kHinge;
 	options.point = { 0.5f, 0.5f, 0.5f };
 	options.axis = { 1, 0, 0 };
-	options.low = bent ? -2.0f * kQuarter : -kQuarter;
-	options.high = bent ? 0.0f : kQuarter;
+	if (half) {
+		options.low = bent ? -kQuarter : 0.0f;
+		options.high = bent ? 0.0f : kQuarter;
+	} else {
+		options.low = bent ? -2.0f * kQuarter : -kQuarter;
+		options.high = bent ? 0.0f : kQuarter;
+	}
 	options.boxed = options.box_collision = true;
-	return make(bent ? "hinge_bent" : "hinge", { 1, 1, 1 }, { base, left, right, pin, knuckle, head }, -1, options);
+	return make(std::string(bent ? "hinge_bent" : "hinge") + (half ? "_half" : ""), { 1, 1, 1 }, bodies, -1, options);
 }
 
-// Three by three: a strip of three on one side turns on a pin, the other two rows stay.
+// Three by three: a strip of three on one side turns on a pin, the other two rows stay. Each third
+// of both can be painted alone.
 Shape large_hinge() {
-	Body base{ along_x(0, 3, { { 0, 0 }, { 1.5f, 0 }, { 2, 0.5f }, { 1.5f, 1 }, { 0, 1 } }) };
-	Body strip{ along_x(0, 3, { { 2, 0.5f }, { 2.5f, 0 }, { 3, 0 }, { 3, 1 }, { 2.5f, 1 } }) };
+	std::vector<Body> bodies;
+	for (int i = 0; i < 3; ++i) {
+		const float x0 = float(i), x1 = float(i + 1);
+		Body base{ along_x(x0, x1, { { 0, 0 }, { 1.5f, 0 }, { 2, 0.5f }, { 1.5f, 1 }, { 0, 1 } }) };
+		Body strip{ along_x(x0, x1, { { 2, 0.5f }, { 2.5f, 0 }, { 3, 0 }, { 3, 1 }, { 2.5f, 1 } }) };
+		base.group = i;
+		strip.group = 3 + i;
+		strip.moving = true;
+		bodies.push_back(base);
+		bodies.push_back(strip);
+	}
 	Body pin{ octagon_along_x(0, 3, 0.5f, 2, 0.25f) };
-	base.group = 0;
-	strip.group = 1;
-	strip.moving = true;
-	pin.group = 2;
+	pin.group = 6;
+	bodies.push_back(pin);
 	Options options;
 	options.joint = Joint::kHinge;
 	options.point = { 1.5f, 0.5f, 2 };
@@ -600,22 +637,34 @@ Shape large_hinge() {
 	options.low = -kQuarter;
 	options.high = kQuarter;
 	options.boxed = options.box_collision = true;
-	return make("hinge_3x3", { 3, 1, 3 }, { base, strip, pin }, -1, options);
+	return make("hinge_3x3", { 3, 1, 3 }, bodies, -1, options);
 }
 
-// A block with a shallow hollow on top, for a pointer (drawn by the game, not here).
+// A block with a shallow round (octagonal) hollow on top, for a pointer (drawn by the game, not here).
 Shape dial() {
 	Body face{ box(0, 0, 0, 1, 0.8f, 1) };
 	face.group = 1;
 	std::vector<Body> bodies{ face };
-	for (const std::vector<Point> &rim : { box(0, 0.8f, 0, 0.1f, 1, 1), box(0.9f, 0.8f, 0, 1, 1, 1), box(0.1f, 0.8f, 0, 0.9f, 1, 0.1f), box(0.1f, 0.8f, 0.9f, 0.9f, 1, 1) }) {
-		Body piece{ rim };
-		piece.group = 0;
+	for (const Body &piece : rim(1, 0.4f, 0.8f, 1, 0)) {
 		bodies.push_back(piece);
 	}
 	Options options;
 	options.boxed = options.box_collision = true;
 	return make("dial", { 1, 1, 1 }, bodies, -1, options);
+}
+
+// A processor: a chip on a housing, on a flat foot with a plate at the back. The foot's underside
+// and the back are plain faces to paint.
+Shape processor() {
+	Body foot{ box(0, 0, 0, 1, 0.2f, 1) }, back{ box(0, 0.2f, 0.85f, 1, 1, 1) };
+	Body housing{ box(0.1f, 0.2f, 0.1f, 0.9f, 0.62f, 0.85f) }, chip{ box(0.28f, 0.62f, 0.2f, 0.72f, 0.74f, 0.68f) };
+	foot.group = 0;
+	back.group = 1;
+	housing.group = 2;
+	chip.group = 3;
+	Options options;
+	options.boxed = options.box_collision = true;
+	return make("processor", { 1, 1, 1 }, { foot, back, housing, chip }, -1, options);
 }
 
 // The mirror images of one part, found among the turns of `to` (itself, or its other hand).
@@ -689,13 +738,17 @@ std::vector<Shape> make_all() {
 	}
 	out.push_back(servo());
 	out.push_back(large_servo());
-	out.push_back(hinge(false));
-	out.push_back(hinge(true));
+	out.push_back(hinge(false, false));
+	out.push_back(hinge(true, false));
 	out.push_back(large_hinge());
 	out.push_back(dial());
 	Options knob;
 	knob.boxed = knob.box_collision = true;
 	out.push_back(make("knob", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob));
+	// New parts go last, so that the numbers of the others stay as they were.
+	out.push_back(hinge(false, true));
+	out.push_back(hinge(true, true));
+	out.push_back(processor());
 	for (std::size_t i = 0; i < out.size(); ++i) {
 		find_mirrors(out[i], int(i), out[i], int(i));
 	}

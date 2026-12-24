@@ -12,6 +12,7 @@ void vertex() {
 	editing_at = VERTEX / cell;
 	editing_normal = NORMAL;
 	editing_body = UV2.x;
+	editing_grid = UV2.y;
 }
 
 void fragment() {

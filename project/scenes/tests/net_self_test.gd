@@ -197,7 +197,7 @@ func _build_wildly(seed_of: int) -> void:
 					var at := Vector3i(chance.randi_range(0, 7), chance.randi_range(1, 4), chance.randi_range(0, 7))
 					var there := build.get_part(at)
 					if there.is_empty():
-						build.place(at, chance.randi_range(0, UnpBuild.get_shapes().size() - 1), chance.randi_range(0, 23), false, Vector3i.ZERO, chance.randi() & 0xFFFFFF)
+						build.place(at, chance.randi_range(0, UnpBuild.get_shapes().size() - 1), chance.randi_range(0, 23), 0, 0, chance.randi() & 0xFFFFFF)
 					elif k % 2 == 0:
 						build.remove(there.at)
 					else:
@@ -213,7 +213,7 @@ func _build_as_maker(ada: int) -> void:
 	_world.editor_stations.opened.emit(0)
 	editor.design.edit(func(build: UnpBuild) -> void:   # more than fits into one message
 		for i in 9000:
-			build.place(Vector3i(i % 30, 10 + i / 900, i / 30 % 30), 0, 0, false, Vector3i.ZERO, randi() & 0xFFFFFF))
+			build.place(Vector3i(i % 30, 10 + i / 900, i / 30 % 30), 0, 0, 0, 0, randi() & 0xFFFFFF))
 	_say("m_edits")
 	await _until(func() -> bool: return building.why_not_invite(ada).is_empty(), "Maker can't invite Ada: " + building.why_not_invite(ada))
 	building.invite(ada)
@@ -246,7 +246,7 @@ func _build_as_ada() -> void:
 	await _hear("m_edits")
 	_world.editor_stations.opened.emit(0)
 	var own := editor.design
-	own.edit(func(build: UnpBuild) -> void: build.place(Vector3i(1, 0, 0), 0, 0, false, Vector3i.ZERO, 0xFF0000))
+	own.edit(func(build: UnpBuild) -> void: build.place(Vector3i(1, 0, 0), 0, 0, 0, 0, 0xFF0000))
 	await _until(func() -> bool: return not building.invitations.is_empty(), "Ada wasn't invited")
 	if building.invitations.is_empty():
 		return

@@ -38,7 +38,7 @@ var bodies := PackedInt64Array()    # ids in the physics, -1 for one with nothin
 
 var _hinges := PackedInt32Array()
 var _infos: Array[Dictionary] = []
-var _keys: Array[String] = []         # "x,y,z" of the joint of each body ("" for the main one)
+var _keys: Array[String] = []         # "x,y,z" of the joint of each body ("" for the main one, "loose:<id>" for loose ones)
 var _controls: Array[Dictionary] = [] # knobs and dials: {key, kind, at, turn, body, node}
 var _nodes: Array[MeshInstance3D] = []
 var _before: Array[Transform3D] = []
@@ -76,7 +76,7 @@ static func bake(packed: PackedByteArray) -> Dictionary:
 	return {"baked": build.bake(Vehicles.DENSITY), "controls": controls_of(build)}
 
 
-## The knobs and dials of a build: [{key, kind, at, turn, joint}], joint "" on the main body.
+## The knobs and dials of a build: [{key, kind, at, turn, body_id}], body_id 0 on the main body.
 static func controls_of(build: UnpBuild) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var knob := PartCatalog.number_of(&"knob")
@@ -89,7 +89,7 @@ static func controls_of(build: UnpBuild) -> Array[Dictionary]:
 		var part := build.get_part(at)
 		if part.shape == knob or part.shape == dial:
 			out.append({"key": key_of(at), "kind": &"knob" if part.shape == knob else &"dial", "at": at, "turn": int(part.turn),
-				"joint": key_of(part.joint) if part.on_joint else ""})
+				"body_id": int(part.body)})
 	return out
 
 
@@ -108,7 +108,7 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, 
 	_hinges = made.hinges
 	for i in bodies.size():
 		_infos.append(baked.get_body(i))
-		_keys.append("" if i == 0 else key_of(_infos[i].joint))
+		_keys.append("" if i == 0 else ("loose:%d" % int(_infos[i].id)) if _infos[i].kind == &"loose" else key_of(_infos[i].joint))
 		var node := MeshInstance3D.new()
 		node.mesh = _mesh(baked.get_mesh(i))
 		node.material_override = MaterialLibrary.get_material(&"vehicle")
@@ -270,7 +270,10 @@ func _drive(_all_of_them := false) -> void:
 
 func _make_controls(controls: Array) -> void:
 	for control: Dictionary in controls:
-		var body := maxi(_keys.find(control.joint), 0) if not String(control.joint).is_empty() else 0
+		var body := 0
+		for i in _infos.size():
+			if int(_infos[i].id) == int(control.get("body_id", 0)):
+				body = i
 		var one := control.duplicate()
 		one.body = body
 		if control.kind == &"knob" and not knobs.has(control.key):

@@ -390,7 +390,7 @@ func _test_part_catalog() -> void:
 			["banana", []], ["WEDGE 1x8", [&"wedge_1x8"]]]:
 		_check(PartCatalog.search(query[0]) == Array(query[1], TYPE_STRING_NAME, &"", null), "Parts: '%s' finds %s" % [query[0], PartCatalog.search(query[0])])
 	_check(PartCatalog.search_families("ramp") == Array([&"wedge"], TYPE_STRING_NAME, &"", null), "Parts: 'ramp' finds the families %s" % [PartCatalog.search_families("ramp")])
-	_check(PartCatalog.search("", "Controls").size() == 2 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
+	_check(PartCatalog.search("", "Controls").size() == 3 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
 
 
 func _test_vehicle_files() -> void:
@@ -401,7 +401,7 @@ func _test_vehicle_files() -> void:
 	rng.seed = 5
 	design.edit(func(build: UnpBuild) -> void:
 		for i in 3000:
-			build.place(Vector3i(rng.randi() % 40, rng.randi() % 20, rng.randi() % 60), rng.randi() % PartCatalog.PARTS.size(), rng.randi() % 24, false, Vector3i.ZERO, rng.randi() % 5))
+			build.place(Vector3i(rng.randi() % 40, rng.randi() % 20, rng.randi() % 60), rng.randi() % PartCatalog.PARTS.size(), rng.randi() % 24, 0, 0, rng.randi() % 5))
 	var bytes := design.build.to_bytes()
 	design.name = "Test Car"
 	design.shift = Vector3i(3, 4, -5)
@@ -426,7 +426,7 @@ func _test_vehicle_files() -> void:
 	VehicleLibrary.back_up(file)
 	VehicleLibrary.back_up(file)
 	_check(VehicleLibrary.list_backups(file).size() == 1, "Vehicles: %d backups of one state" % VehicleLibrary.list_backups(file).size())
-	loaded.edit(func(build: UnpBuild) -> void: build.place(Vector3i(0, 60, 0), block, 0, false, Vector3i.ZERO, 0))
+	loaded.edit(func(build: UnpBuild) -> void: build.place(Vector3i(0, 60, 0), block, 0, 0, 0, 0))
 	OS.delay_msec(5)
 	VehicleLibrary.save(loaded)
 	_check(VehicleLibrary.load_backup(loaded, file, VehicleLibrary.list_backups(file)[0].file) and loaded.build.to_bytes() == bytes
@@ -457,7 +457,7 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	editor.design.edit(func(b: UnpBuild) -> void:
 		for x in 5:
 			for z in 5:
-				b.place(Vector3i(x, 2, z), 0, 0, false, Vector3i.ZERO, 0xFFFFFF))
+				b.place(Vector3i(x, 2, z), 0, 0, 0, 0, 0xFFFFFF))
 	editor.delete_parts(editor.parts_between(build.get_part(Vector3i(1, 2, 1)), build.get_part(Vector3i(3, 2, 2))))
 	_check(build.get_count() == 27 - 6, "Vehicle editor: a box of 6 left %d of 27" % build.get_count())
 	editor.delete_parts(editor.parts_between(build.get_part(Vector3i.ZERO), build.get_part(Vector3i(4, 2, 4))))
@@ -466,7 +466,7 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	_check(build.get_count() == 1 and not build.get_part(Vector3i(3, 0, 2)).is_empty(), "Vehicle editor: nothing could be put in an empty editor")
 	# Dragging: a line of blocks, a line of wedges up their slope, pyramids with inverse ones between.
 	editor.design.reset()
-	var start := {"at": Vector3i.UP, "shape": PartCatalog.number_of(&"block"), "turn": 0, "on_joint": false, "joint": Vector3i.ZERO}
+	var start := {"at": Vector3i.UP, "shape": PartCatalog.number_of(&"block"), "turn": 0, "body": 0}
 	var line := EditorDrag.parts(start, Vector3i.UP, Vector3(0.1, 0.2, 0.1), [Vector3(0.9, 1.0, 0.1), Vector3(0, -1, 0)], editor._to_screen, Vector2(500, 0), Vector2.ZERO, false)
 	_check(line.size() == 5 and line[-1].at == Vector3i(4, 1, 0), "Vehicle editor: a dragged line is %s" % [line.map(func(p: Dictionary) -> Vector3i: return p.at)])
 	var wedge := start.duplicate()
@@ -509,7 +509,7 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	editor.place_on(side)
 	editor.choose_part(&"block")
 	editor.place_on({"part": Vector3i.RIGHT, "free": Vector3i(2, 0, 0), "side": Vector3i.RIGHT, "moving": true, "paint": 0, "point": Vector3(0.4, 0.1, 0.1)})
-	_check(build.get_part(Vector3i(2, 0, 0)).on_joint and build.get_bodies().size() == 2 and (build.get_bodies()[1].axis as Vector3).is_equal_approx(Vector3.RIGHT),
+	_check(int(build.get_part(Vector3i(2, 0, 0)).body) == int(build.get_part(Vector3i.RIGHT).head) and build.get_bodies().size() == 2 and (build.get_bodies()[1].axis as Vector3).is_equal_approx(Vector3.RIGHT),
 		"Vehicle editor: a door on a servo isn't one: %s" % [build.get_bodies()])
 	# The hotbar and the inventory.
 	var bar: Array = Settings.get_value("editor", "hotbar")

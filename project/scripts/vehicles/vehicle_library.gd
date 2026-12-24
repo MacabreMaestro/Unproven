@@ -249,7 +249,7 @@ static func _take_old(design: VehicleDesign, data: Dictionary) -> bool:
 	design.build.clear()
 	design.build.begin()
 	for i in range(0, cells.size() - 2, 3):
-		design.build.place(Vector3i(int(cells[i]), int(cells[i + 1]), int(cells[i + 2])), PartCatalog.number_of(&"block"), 0, false, Vector3i.ZERO, 0xFFFFFF)
+		design.build.place(Vector3i(int(cells[i]), int(cells[i + 1]), int(cells[i + 2])), PartCatalog.number_of(&"block"), 0, 0, 0, 0xFFFFFF)
 	design.build.end(1)
 	design.build.forget_steps()
 	return design.build.get_count() > 0

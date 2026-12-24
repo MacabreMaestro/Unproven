@@ -7,7 +7,8 @@ extends Control
 ## many of them stays readable.
 
 const ACCENTS := {&"knob": Color(0.98, 0.72, 0.25), &"dial": Color(0.3, 0.8, 0.75), &"servo": Color(0.4, 0.62, 1.0),
-	&"servo_3x3": Color(0.4, 0.62, 1.0), &"hinge": Color(0.72, 0.52, 1.0), &"hinge_bent": Color(0.72, 0.52, 1.0), &"hinge_3x3": Color(0.72, 0.52, 1.0)}
+	&"servo_3x3": Color(0.4, 0.62, 1.0), &"hinge": Color(0.72, 0.52, 1.0), &"hinge_bent": Color(0.72, 0.52, 1.0), &"hinge_3x3": Color(0.72, 0.52, 1.0),
+	&"hinge_half": Color(0.72, 0.52, 1.0), &"hinge_bent_half": Color(0.72, 0.52, 1.0)}
 const OFF := Color(0.62, 0.65, 0.7)
 const WIDTH := 104.0               # pixels of a tag up close
 const HEIGHT := 30.0

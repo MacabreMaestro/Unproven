@@ -432,7 +432,7 @@ func _build_settings() -> void:
 	_add_switch(column, "Keep vehicle centered", "auto_centre",
 		"On: the vehicle stays centered in front of the vehicle editor, just above the ground.\nOff: it stays in place as parts are added.",
 		func() -> void: _editor.design.fixed = _editor.design.middle())
-	_add_switch(column, "Show grid", "grid", "Thin lines on the borders of the blocks, on flat faces.")
+	_add_switch(column, "Show grid", "grid", "Thin lines on the borders of the cells, on flat and sloping faces.")
 	_add_switch(column, "Orientation arrows", "orientation_arrows",
 		"Arrows on servos and hinges for the way they turn: one color for a positive angle (clockwise, right, up), another for a negative one. Settings, Accessibility sets the colors.")
 	var steps := Label.new()
@@ -448,7 +448,7 @@ func _build_settings() -> void:
 	_shown_settings.append(func() -> void:
 		var value := int(Settings.get_value("editor", "undo_steps"))
 		slider.set_value_no_signal(value)
-		steps.text = "Steps that can be undone: %d" % value)
+		steps.text = "Undo Steps: %d" % value)
 	column.add_child(slider)
 
 

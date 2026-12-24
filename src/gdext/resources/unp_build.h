@@ -32,7 +32,9 @@ public:
 	static bool is_joint(int shape);
 	// {joint: &"servo", &"hinge" or &"", boxed, solid, low, high (radians a hinge turns)}
 	static Dictionary get_shape_info(int shape);
-	static double get_body_key(bool on_joint, const Vector3i &joint);
+	static double get_body_key(int64_t body);
+	// What the turning half of a servo or hinge turns around in this turn: [point, axis], in cells.
+	static Array get_joint_line(int shape, int turn);
 	static int turn_around(int turn, int axis, bool back);
 	static Basis get_turn_basis(int turn); // what a turn does to a part (about its own corner)
 	// `turn` if it turns the direction `from` toward `to`, else the first one that does.
@@ -57,11 +59,15 @@ public:
 	// Everything between begin() and end() is one step for undo(). end(), undo(), redo() and
 	// take_step() return the chunks to draw again.
 	void begin();
-	bool place(const Vector3i &cell, int shape, int turn, bool on_joint, const Vector3i &joint, int color);
+	// `body`: what it belongs to (0 the main one); `head`: a joint's turning half, 0 for a new body.
+	bool place(const Vector3i &cell, int shape, int turn, int64_t body, int64_t head, int color);
 	bool remove(const Vector3i &at);
 	bool set_paint(const Vector3i &at, int paint, int color);
 	bool set_flags(const Vector3i &at, int flags);
-	int move_to_body(bool from_joint, const Vector3i &from, bool to_joint, const Vector3i &to);
+	int merge_bodies(int64_t a, int64_t b);
+	String why_not_merge(int64_t a, int64_t b) const;
+	int64_t new_body() const;
+	Array get_part_mesh(const Vector3i &at) const; // one part with its colours, its low corner at 0
 	Array get_plane_faces(const Vector3i &at, int paint) const; // [[part, paint], ...]
 	TypedArray<Vector3i> get_parts_at(const Vector3i &cell) const;
 	TypedArray<Vector3i> get_in_the_way(const Vector3i &cell, int shape, int turn) const;

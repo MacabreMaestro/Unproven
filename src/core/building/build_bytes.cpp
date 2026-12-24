@@ -4,6 +4,7 @@
 #include <cmath>
 #include <map>
 #include <tuple>
+#include <unordered_set>
 
 // Builds and changes to them as bytes, for files and other players. Whatever comes in is checked:
 // it may be damaged, or made up.
@@ -12,7 +13,7 @@ namespace unp::building {
 namespace {
 
 constexpr std::uint8_t kMagic[4] = { 'U', 'N', 'P', 'B' };
-constexpr std::uint8_t kFormat = 2;   // 1: before servos and hinges, read as described in legacy()
+constexpr std::uint8_t kFormat = 3;   // 1: before servos and hinges (legacy()); 2: bodies by the cell of their joint
 
 struct Writer {
 	std::vector<std::uint8_t> bytes;
@@ -211,9 +212,8 @@ std::vector<std::uint8_t> Build::to_bytes() const {
 	});
 	std::map<std::uint16_t, std::uint32_t> names;
 	std::map<std::uint32_t, std::uint32_t> colors;
-	std::map<std::tuple<int, int, int>, std::uint32_t> joints;
-	std::vector<std::uint32_t> color_list;
-	std::vector<Cell> joint_list;
+	std::map<std::uint32_t, std::uint32_t> bodies{ { 0u, 0u } };
+	std::vector<std::uint32_t> color_list, body_list;
 	std::vector<std::uint16_t> name_list;
 	for (const auto &[at, part] : sorted) {
 		if (names.emplace(part->shape, std::uint32_t(names.size())).second) {
@@ -225,8 +225,10 @@ std::vector<std::uint8_t> Build::to_bytes() const {
 				color_list.push_back(c);
 			}
 		}
-		if (part->on_joint && joints.emplace(std::make_tuple(part->joint.x, part->joint.y, part->joint.z), std::uint32_t(joints.size())).second) {
-			joint_list.push_back(part->joint);
+		for (const std::uint32_t body : { part->body, part->is_joint() ? part->head : 0u }) {
+			if (bodies.emplace(body, std::uint32_t(bodies.size())).second) {
+				body_list.push_back(body);
+			}
 		}
 	}
 	out.number(std::uint32_t(name_list.size()));
@@ -239,9 +241,9 @@ std::vector<std::uint8_t> Build::to_bytes() const {
 	for (const std::uint32_t c : color_list) {
 		out.number(c);
 	}
-	out.number(std::uint32_t(joint_list.size()));
-	for (const Cell &c : joint_list) {
-		out.cell(c);
+	out.number(std::uint32_t(body_list.size())); // the numbers of the bodies other than the main one
+	for (const std::uint32_t body : body_list) {
+		out.number(body);
 	}
 	out.number(std::uint32_t(sorted.size()));
 	Cell before;
@@ -249,9 +251,10 @@ std::vector<std::uint8_t> Build::to_bytes() const {
 		out.number(names[part->shape]);
 		out.number(part->turn);
 		out.cell(at - before);
-		out.number(part->on_joint ? 1 + joints[{ part->joint.x, part->joint.y, part->joint.z }] : 0);
+		out.number(bodies[part->body]);
 		write_paint(out, *part, [&](std::uint32_t c) { return colors[c]; });
-		if (part->form().joint != Joint::kNone) {
+		if (part->is_joint()) {
+			out.number(bodies[part->head]);
 			out.number(part->flags);
 		}
 		before = at;
@@ -263,11 +266,13 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 	if (size < 5 || !std::equal(kMagic, kMagic + 4, data) || data[4] < 1 || data[4] > kFormat) {
 		return false;
 	}
-	const bool old = data[4] == 1;
+	const int format = data[4];
+	const bool old = format == 1;
 	Reader in{ data, size, 5 };
 	std::vector<Legacy> names;
 	std::vector<std::uint32_t> colors;
-	std::vector<Cell> joints;
+	std::vector<Cell> joints;          // before format 3
+	std::vector<std::uint32_t> bodies{ 0u }; // from format 3
 	const std::uint32_t name_count = in.number();
 	for (std::uint32_t i = 0; in.good && i < name_count; ++i) {
 		const std::uint32_t length = in.number();
@@ -286,8 +291,14 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 		colors.push_back(in.number() & 0xFFFFFF);
 	}
 	const std::uint32_t joint_count = in.number();
-	for (std::uint32_t i = 0; in.good && i < joint_count; ++i) {
-		joints.push_back(in.cell());
+	for (std::uint32_t i = 0; in.good && i < joint_count && i <= kMostParts; ++i) {
+		if (format >= 3) {
+			const std::uint32_t body = in.number();
+			in.good &= body != 0;
+			bodies.push_back(body);
+		} else {
+			joints.push_back(in.cell());
+		}
 	}
 	const std::uint32_t count = in.number();
 	if (!in.good || count > kMostParts) {
@@ -299,34 +310,57 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 	};
 	Build read;
 	Cell at;
+	std::vector<std::pair<Cell, Part>> pending;
 	for (std::uint32_t i = 0; i < count; ++i) {
 		const std::uint32_t shape = in.number(), turn = in.number();
 		at = at + in.cell();
-		const std::uint32_t joint = in.number();
-		if (!in.good || shape >= names.size() || turn >= std::uint32_t(kTurns) || joint > joints.size()) {
+		const std::uint32_t body = in.number();
+		if (!in.good || shape >= names.size() || turn >= std::uint32_t(kTurns) || (format >= 3 ? body >= bodies.size() : body > joints.size())) {
 			return false;
 		}
 		const Legacy &kind = names[shape];
 		Part part;
 		part.shape = std::uint16_t(kind.shape);
 		part.turn = std::uint8_t(turn);
-		part.on_joint = joint > 0;
-		if (joint > 0) {
-			part.joint = joints[joint - 1];
-		}
+		part.body = format >= 3 ? bodies[body] : body > 0 ? legacy_body(joints[body - 1]) : 0u;
 		read_paint(in, part, color);
-		if (!old && part.form().joint != Joint::kNone) {
-			part.flags = std::uint8_t(in.number() & Part::kPrimary);
+		if (part.is_joint()) {
+			if (format >= 3) {
+				const std::uint32_t head = in.number();
+				in.good &= head > 0 && head < bodies.size();
+				part.head = in.good ? bodies[head] : 1u;
+			} else {
+				part.head = legacy_body(at); // what was on it named it by its cell
+			}
+			if (!old) {
+				part.flags = std::uint8_t(in.number() & Part::kPrimary);
+			}
 		}
 		if (!in.good) {
 			return false;
 		}
-		for (const auto &[where, piece] : old ? from_legacy(kind, at, part) : std::vector<std::pair<Cell, Part>>{ { at, part } }) {
-			if (read.why_not(where, piece.shape, piece.turn) != Refusal::kNone) {
-				return false;
-			}
-			read.put(where, piece);
+		for (const auto &one : old ? from_legacy(kind, at, part) : std::vector<std::pair<Cell, Part>>{ { at, part } }) {
+			pending.push_back(one);
 		}
+	}
+	if (format < 3) { // parts on a joint that was taken away were of the main body
+		std::unordered_set<std::uint32_t> heads;
+		for (const auto &[where, piece] : pending) {
+			if (piece.is_joint()) {
+				heads.insert(piece.head);
+			}
+		}
+		for (auto &[where, piece] : pending) {
+			if (!heads.count(piece.body)) {
+				piece.body = 0;
+			}
+		}
+	}
+	for (const auto &[where, piece] : pending) {
+		if (read.why_not(where, piece.shape, piece.turn) != Refusal::kNone) {
+			return false;
+		}
+		read.put(where, piece);
 	}
 	if (!in.good || read.m_parts.size() > kMostParts) {
 		return false;
@@ -345,12 +379,10 @@ std::vector<std::uint8_t> Build::step_to_bytes(const Step &step) {
 		out.number(change.has ? 1u + std::uint32_t(change.after.shape) : 0u);
 		if (change.has) {
 			out.number(change.after.turn);
-			out.number(change.after.on_joint ? 1 : 0);
-			if (change.after.on_joint) {
-				out.cell(change.after.joint - change.at);
-			}
+			out.number(change.after.body);
 			write_paint(out, change.after, [](std::uint32_t c) { return c; });
-			if (change.after.form().joint != Joint::kNone) {
+			if (change.after.is_joint()) {
+				out.number(change.after.head);
 				out.number(change.after.flags);
 			}
 		}
@@ -381,12 +413,11 @@ bool Build::take_step(const std::uint8_t *data, std::size_t size, Step &done) {
 			}
 			change.after.shape = std::uint16_t(shape - 1);
 			change.after.turn = std::uint8_t(turn);
-			change.after.on_joint = in.number() == 1;
-			if (change.after.on_joint) {
-				change.after.joint = at + in.cell();
-			}
+			change.after.body = in.number();
 			read_paint(in, change.after, [](std::uint32_t c) { return c & 0xFFFFFF; });
-			if (change.after.form().joint != Joint::kNone) {
+			if (change.after.is_joint()) {
+				change.after.head = in.number();
+				in.good &= change.after.head != 0;
 				change.after.flags = std::uint8_t(in.number() & Part::kPrimary);
 			}
 		}

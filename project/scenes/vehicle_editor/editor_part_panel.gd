@@ -102,16 +102,22 @@ func show_body(body: Dictionary, number: int, color: Color, locked: bool) -> voi
 	_title.text = "Main Body" if main else "Body %d" % number
 	_title.add_theme_color_override(&"font_color", color.lightened(0.25))
 	var lines: PackedStringArray = []
+	var loose := StringName(body.kind) == &"loose"
 	if main:
 		lines.append("Everything that isn't on a servo or hinge. It is always primary.")
+	elif loose:
+		lines.append("Not joined to the vehicle: merge it into another body to join it. Until then it is free, and always primary.")
 	else:
 		lines.append("On the %s at %s." % ["servo" if StringName(body.kind) == &"servo" else "hinge", str(body.joint)])
+		if not (body.get("also", []) as Array).is_empty():
+			lines.append("Also held by %d more on the same line, which turn freely." % (body.also as Array).size())
 	lines.append("%d %s, %.2f m³." % [int(body.parts), "part" if int(body.parts) == 1 else "parts", float(body.volume)])
 	lines.append("Primary bodies collide with everything and show in the collider view (%s). Secondary bodies collide only with the ground." % InputActions.text(&"toggle_collider_view"))
 	_text.text = "\n".join(lines)
 	if main:
 		return
 	var primary := CheckButton.new()
+	primary.visible = not loose
 	primary.text = "Primary"
 	primary.focus_mode = Control.FOCUS_NONE
 	primary.button_pressed = bool(body.primary)

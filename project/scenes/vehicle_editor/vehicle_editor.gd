@@ -23,7 +23,7 @@ enum Tool {PLACE, DELETE, PAINT, LOGIC, TUNE, BODIES, SELECT, MOVE}
 const SLOTS := 10
 ## Which way these parts point: they turn to stand on what they are put on.
 const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_bent": Vector3i.UP,
-	&"hinge_3x3": Vector3i.UP, &"dial": Vector3i.UP, &"knob": Vector3i.UP, &"pipe_small": Vector3i.BACK,
+	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"knob": Vector3i.UP, &"pipe_small": Vector3i.BACK,
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK}
 ## The key of each tool (and of the mirror's menu).
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
@@ -334,7 +334,8 @@ func redo() -> void:
 
 # ------------------------------------------------------------------ placing
 
-## Where the chosen part would go for what is under the mouse: {at, shape, turn, on_joint, joint}.
+## Where the chosen part would go for what is under the mouse: {at, shape, turn, body}, `body` the
+## one it is put on (the turning half of a joint, if that is what is under the mouse).
 func target_for(aim: Dictionary) -> Dictionary:
 	var shape := PartCatalog.number_of(part)
 	var side: Vector3i = aim.side
@@ -347,8 +348,8 @@ func target_for(aim: Dictionary) -> Dictionary:
 		elif side[axis] == 0 and size[axis] > 1:   # its middle where the mouse is
 			at[axis] = roundi(aim.point[axis] / VehicleDesign.GRID - size[axis] * 0.5)
 	var on: Dictionary = {} if aim.get("floor", false) else design.build.get_part(aim.part)
-	var on_joint: bool = aim.moving or bool(on.get("on_joint", false))
-	return {"at": at, "shape": shape, "turn": turn, "on_joint": on_joint, "joint": aim.part if aim.moving else on.get("joint", Vector3i.ZERO)}
+	var body := int(on.get("head", 0)) if aim.moving else int(on.get("body", 0))
+	return {"at": at, "shape": shape, "turn": turn, "body": body}
 
 
 func _turn_for(side: Vector3i) -> int:
@@ -358,7 +359,8 @@ func _turn_for(side: Vector3i) -> int:
 
 
 ## The same part on the other sides of the mirrors, itself first. Parts are {at, shape, turn, …}.
-func mirrored(one: Dictionary) -> Array[Dictionary]:
+## `all`: also images that fall where one already is, so that the n-th is always the same mirror.
+func mirrored(one: Dictionary, all := false) -> Array[Dictionary]:
 	var out: Array[Dictionary] = [one]
 	var tools := ui.tools
 	for axis in 3:
@@ -371,11 +373,29 @@ func mirrored(one: Dictionary) -> Array[Dictionary]:
 			image.turn = UnpBuild.get_mirrored_turn(other.shape, other.turn, axis)
 			if image.has("paint_at"):
 				image.paint_at = UnpBuild.get_mirrored_paint(other.shape, other.turn, axis, other.paint_at)
-			if image.get("on_joint", false):
-				image.joint[axis] = tools.mirror_at[axis] - other.joint[axis] - 1
-			if not out.any(func(known: Dictionary) -> bool: return known.at == image.at):
+			if int(image.get("body", 0)) != 0:
+				image.body = _mirrored_body(int(other.body), axis)
+			if all or not out.any(func(known: Dictionary) -> bool: return known.at == image.at):
 				out.append(image)
 	return out
+
+
+## The body on the other side of a mirror: the turning half of the joint that is the mirror image
+## of this body's joint, if there is one; else the same body.
+func _mirrored_body(body: int, axis: int) -> int:
+	for plan: Dictionary in design.build.get_bodies():
+		if int(plan.id) != body or plan.kind == &"loose" or plan.kind == &"main":
+			continue
+		var joint := design.build.get_part(plan.joint)
+		if joint.is_empty():
+			break
+		var at: Vector3i = joint.at
+		at[axis] = ui.tools.mirror_at[axis] - joint.at[axis] - UnpBuild.get_shape_size(joint.shape, joint.turn)[axis]
+		var other := design.build.get_part(at)
+		if not other.is_empty() and other.at == at and UnpBuild.is_joint(other.shape):
+			return int(other.head)
+		break
+	return body
 
 
 ## The parts (with their mirror images) that can go where they are, and whether any can't.
@@ -400,9 +420,7 @@ func _place_parts(parts: Array[Dictionary]) -> void:
 	var color := ui.tools.color
 	design.edit(func(build: UnpBuild) -> void:
 		for one in parts:
-			var joint: Dictionary = build.get_part(one.joint) if one.on_joint else {}
-			var on_joint: bool = not joint.is_empty() and joint.at == one.joint and UnpBuild.is_joint(joint.shape)
-			build.place(one.at, one.shape, one.turn, on_joint, one.joint, color))
+			build.place(one.at, one.shape, one.turn, int(one.get("body", 0)), 0, color))
 
 
 ## One part where a click on `aim` puts it, with its mirror images.
@@ -647,13 +665,16 @@ func begin_merge(body: Dictionary) -> void:
 func _merge_into(target: Dictionary) -> void:
 	var from := _merging
 	_merging = {}
-	if target.is_empty() or float(target.key) == float(from.key):
+	if target.is_empty():
 		ui.say("Choose another body to merge into.")
 		return
-	var into_main := StringName(target.kind) == &"main"
+	var why := design.build.why_not_merge(int(from.id), int(target.id))
+	if not why.is_empty():
+		ui.say(why)
+		return
 	design.edit(func(build: UnpBuild) -> void:
-		build.move_to_body(true, from.joint, not into_main, Vector3i.ZERO if into_main else target.joint))
-	ui.say("Merged into the main body." if into_main else "Merged.")
+		build.merge_bodies(int(from.id), int(target.id)))
+	ui.say("Merged into the main body." if StringName(target.kind) == &"main" else "Merged.")
 	ui.part_panel.close()
 
 
@@ -714,22 +735,41 @@ func _paste(aim: Dictionary) -> void:
 	if aim.is_empty() or not _may_change():
 		return
 	var at := _paste_at(aim)
-	var parts := selection.pasted_at(at)
-	var target := {} if aim.get("floor", false) else design.build.get_part(aim.part)
-	for one in parts:   # what doesn't ride on a copied joint goes on what it is pasted on
-		if not one.on_joint and (aim.moving or bool(target.get("on_joint", false))):
-			one.on_joint = true
-			one.joint = aim.part if aim.moving else target.joint
-	var found := _placeable(parts)
-	if found[0].is_empty():
+	# Each copy (the pasted one and its mirror images) is of new bodies of its own, joined to nothing.
+	var copies: Array = []
+	for one in selection.pasted_at(at):
+		var images := mirrored(one, true)
+		copies.resize(images.size())
+		for k in images.size():
+			if copies[k] == null:
+				copies[k] = []
+			copies[k].append(images[k])
+	var placed: Array[Dictionary] = []
+	var refused := 0
+	var taken := {}
+	for copy: Array in copies:
+		var renamed := {}
+		for one: Dictionary in copy:
+			for which: String in ["body", "head"]:
+				var was := int(one.get(which, 0))
+				if which == "head" and was == 0:
+					continue
+				if not renamed.has(was):
+					renamed[was] = design.build.new_body()
+				one[which] = renamed[was]
+			if taken.has(one.at):
+				continue
+			taken[one.at] = true
+			if design.build.why_not(one.at, one.shape, one.turn).is_empty():
+				placed.append(one)
+			else:
+				refused += 1
+	if placed.is_empty():
 		ui.say("There is no room for this here.")
 		return
-	var placed: Array[Dictionary] = found[0]
 	design.edit(func(build: UnpBuild) -> void:
 		for one in placed:
-			var joint: Dictionary = build.get_part(one.joint) if one.on_joint else {}
-			var on_joint: bool = not joint.is_empty() and joint.at == one.joint and UnpBuild.is_joint(joint.shape)
-			if build.place(one.at, one.shape, one.turn, on_joint, one.joint, 0xFFFFFF):
+			if build.place(one.at, one.shape, one.turn, int(one.body), int(one.get("head", 0)), 0xFFFFFF):
 				var paints: PackedInt32Array = one.paint
 				for i in paints.size():
 					build.set_paint(one.at, i, paints[i])
@@ -743,8 +783,10 @@ func _paste(aim: Dictionary) -> void:
 					design.set_setting(cell, setting, selection.clip_settings[key][setting])
 		for key: String in selection.clip_links:
 			design.link(VehicleDesign.cell_of(key) + at, VehicleDesign.cell_of(selection.clip_links[key]) + at)
-	if not found[1].is_empty():
-		ui.say("%d parts had no room and were left out." % found[1].size())
+	if refused > 0:
+		ui.say("%d parts had no room and were left out." % refused)
+	else:
+		ui.say("Pasted as separate bodies. Use Merge on the Bodies tool to join them to the vehicle.")
 
 
 # ------------------------------------------------------------------ into the world
@@ -1119,10 +1161,10 @@ func _on_press(event: InputEvent) -> void:
 func _press_body() -> void:
 	if _aim.is_empty() or _aim.get("floor", false):
 		return
-	var key := _body_key_of(_aim)
+	var id := _body_of(_aim)
 	var number := 0
 	for body: Dictionary in _bodies_now():
-		if float(body.key) == key:
+		if int(body.id) == id:
 			if not _merging.is_empty():
 				_merge_into(body)
 			else:
@@ -1132,11 +1174,9 @@ func _press_body() -> void:
 
 
 ## The body of what the mouse is on: the moving side of a joint for its head.
-func _body_key_of(aim: Dictionary) -> float:
-	if aim.moving:
-		return UnpBuild.get_body_key(true, aim.part)
+func _body_of(aim: Dictionary) -> int:
 	var one := design.build.get_part(aim.part)
-	return UnpBuild.get_body_key(bool(one.get("on_joint", false)), one.get("joint", Vector3i.ZERO))
+	return int(one.get("head", 0)) if aim.moving else int(one.get("body", 0))
 
 
 func _press_select(point: Vector2, modifiers: InputEventWithModifiers) -> void:
@@ -1393,7 +1433,7 @@ func _show_aim(point: Vector2) -> void:
 					var span := _span(parts)
 					ui.show_size(design, span[1] - span[0], marked.size())
 				if _bodies_now().size() > 1:
-					active_body = UnpBuild.get_body_key(parts[0].on_joint, parts[0].joint)
+					active_body = UnpBuild.get_body_key(int(parts[0].get("body", 0)))
 		Tool.DELETE:
 			color = EditorStage.DELETE
 			fill = 0.55

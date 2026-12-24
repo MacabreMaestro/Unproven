@@ -14,8 +14,10 @@
 // Cells are whole numbers; metres = cell * kCell, the low corner of a cell. -z is ahead. A part is
 // known by the cell at the low corner of its box.
 //
-// A build is one body, however its parts are spread out. Only a servo or a hinge begins another:
-// what is built on its turning half belongs to that body and moves with it.
+// Every part belongs to a body, by its number: 0 is the main one. A servo or a hinge joins two: its
+// foot is of one, its turning half of another. What is built on that half is of the other body
+// and moves with it. A body that no joint holds is loose: pasted parts, or what was on a joint that
+// is gone. Bodies are joined with merge_bodies().
 //
 // Parts may share a cell where their shapes don't meet: two wedges make a block.
 namespace unp::building {
@@ -27,12 +29,15 @@ struct Part {
 	std::uint16_t shape = 0;
 	std::uint8_t turn = 0;
 	std::uint8_t flags = 0; // only for servos and hinges
-	bool on_joint = false; // else it belongs to the main body
-	Cell joint;            // the servo or hinge whose turning half it is on
+	std::uint32_t body = 0; // the body it (a joint: its foot) belongs to; 0 the main one
+	std::uint32_t head = 0; // a servo or hinge: the body of its turning half, never 0
 	std::array<std::uint32_t, kPaints> paint; // 0xRRGGBB
 	Part() { paint.fill(kWhite); }
+	bool is_joint() const { return form().joint != Joint::kNone; }
+	// The body of one half: the turning one, or the rest.
+	std::uint32_t body_of(bool moving) const { return moving && is_joint() ? head : body; }
 	bool operator==(const Part &o) const {
-		return shape == o.shape && turn == o.turn && flags == o.flags && on_joint == o.on_joint && (!on_joint || joint == o.joint) &&
+		return shape == o.shape && turn == o.turn && flags == o.flags && body == o.body && (!is_joint() || head == o.head) &&
 				std::equal(paint.begin(), paint.begin() + form().paints, o.paint.begin()); // the rest isn't used
 	}
 	const Shape &form() const { return shapes()[shape]; }
@@ -62,11 +67,15 @@ struct Mesh {
 	std::vector<Point> normals;
 	std::vector<std::uint32_t> colors;
 	std::vector<float> bodies;  // which body each point is of: body_key()
+	std::vector<float> grid;    // 1 where the editor may draw the lines of the grid (not on round things)
 	std::vector<std::int32_t> indices;
 };
 
-// A number for the body on a joint (0: the main body), the same wherever it is asked for. Exact in a float.
-float body_key(bool on_joint, const Cell &joint);
+// A number for a body (0: the main one) that the picture carries, the same wherever it is asked for.
+// Exact in a float.
+float body_key(std::uint32_t body);
+// The number old files (before bodies had numbers) give the body on the joint at this cell.
+std::uint32_t legacy_body(const Cell &joint);
 
 struct Solid { // a collision shape, in metres
 	bool box = true;
@@ -74,11 +83,19 @@ struct Solid { // a collision shape, in metres
 	std::vector<Point> points; // or the corners of something convex
 };
 
-// One of the bodies a build is made of. The first is the main one.
+// One of the bodies a build is made of. The first is the main one; parents come before what hangs on them.
 struct BodyPlan {
+	std::uint32_t id = 0;  // Part::body
 	bool main = true;
+	bool loose = false;    // held by no joint: on its own in the world
 	bool primary = true;   // collides with everything; else only with the ground
-	Cell joint;            // the servo or hinge it turns on
+	Cell joint;            // the servo or hinge it turns on (not for the main one or a loose one)
+	struct Guide {         // another joint on the same line that holds it to its parent: it only guides it
+		Cell joint;
+		Point hinge, axis;
+		float low = 0, high = 0;
+	};
+	std::vector<Guide> also;
 	int parent = 0;        // the body that one is on
 	Joint kind = Joint::kNone;
 	Point hinge, axis;     // metres, and what it turns around
@@ -98,6 +115,10 @@ public:
 
 	enum class Refusal { kNone, kTaken, kTooFar, kTooMany, kNoSuchPart };
 	Refusal why_not(const Cell &at, int shape, int turn) const;
+	// Why two bodies can't become one: they are the same, one turns on a joint of the other, they are
+	// held to one body by joints that don't turn around one line, or they would close a loop.
+	enum class MergeRefusal { kNone, kSame, kNoSuchBody, kOwnJoint, kNotInLine, kLoop };
+	MergeRefusal why_not_merge(std::uint32_t a, std::uint32_t b) const;
 
 	// Where a part could go without going into another, and what it goes into: those parts.
 	std::vector<Cell> in_the_way(const Cell &at, int shape, int turn) const;
@@ -130,8 +151,11 @@ public:
 	bool remove(const Cell &at);
 	bool set_paint(const Cell &at, int paint, std::uint32_t color);
 	bool set_flags(const Cell &at, std::uint8_t flags);
-	// Moves the parts of one body onto another (0: the main one). How many.
-	int move_to_body(bool from_joint, const Cell &from, bool to_joint, const Cell &to);
+	// Two bodies become one, the main one if either is (why_not_merge()). How many parts changed.
+	int merge_bodies(std::uint32_t a, std::uint32_t b);
+	// A number for a new body that no part has.
+	std::uint32_t new_body() const;
+	bool has_body(std::uint32_t body) const;
 	const Step &end(int most_undo);
 	void move(const Cell &by); // everything; not undoable
 	void clear();
@@ -188,6 +212,7 @@ private:
 	mutable bool m_bounds_known = true;
 	Step m_step;
 	std::vector<Step> m_done, m_undone;
+	mutable std::uint64_t m_seed = 0x2545F4914F6CDD1Dull; // for new_body()
 };
 
 } // namespace unp::building

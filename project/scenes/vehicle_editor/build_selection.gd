@@ -5,7 +5,8 @@ extends RefCounted
 ## and one in the middle, which moves the whole box.
 ##
 ## The clipboard keeps parts as they are, with their settings and the links among them, its cells
-## counted from its own low corner. Pasting turns and mirrors it as a whole.
+## counted from its own low corner. Pasting turns and mirrors it as a whole. What is pasted is made
+## of new bodies, joined to nothing (VehicleEditor merges them on), which hold together as they did.
 
 ## The handles, in the order EditorStage draws them: the sides -x, +x, -y, +y, -z, +z, then the middle.
 const HANDLES: Array[Vector3i] = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.DOWN, Vector3i.UP, Vector3i.FORWARD, Vector3i.BACK, Vector3i.ZERO]
@@ -13,7 +14,7 @@ const MOST := 4096                 # parts copied at once
 
 var low := Vector3i.ZERO
 var high := Vector3i.ZERO          # == low: nothing chosen
-## [{at, shape, turn, paint, flags, on_joint, joint}]: `at` and `joint` from the clipboard's low corner.
+## [{at, shape, turn, paint, flags, body, head}]: `at` from the clipboard's low corner, the bodies as they were.
 var clipboard: Array[Dictionary] = []
 var clip_size := Vector3i.ZERO
 var clip_settings := {}            # "x,y,z" (from the low corner) -> {setting: value}
@@ -116,9 +117,6 @@ func copy(design: VehicleDesign) -> bool:
 	for part in parts:
 		var one: Dictionary = part.duplicate()
 		one.at = part.at - from
-		# A part on a joint that is copied too stays on it; otherwise it goes on what it is pasted on.
-		one.on_joint = part.on_joint and inside.has(part.joint)
-		one.joint = (part.joint - from) if one.on_joint else Vector3i.ZERO
 		clipboard.append(one)
 		var key := VehicleDesign.key_of(part.at)
 		if design.settings.has(key):
@@ -191,8 +189,6 @@ func _transform(cells: Callable, change: Callable) -> void:
 		var one: Dictionary = part.duplicate()
 		change.call(one)
 		one.at = Vector3i((new_at[part.at] as Vector3) - from)
-		if one.on_joint:
-			one.joint = Vector3i((new_at.get(part.joint, Vector3(part.joint)) as Vector3) - from)
 		moved.append(one)
 		var key := VehicleDesign.key_of(part.at)
 		if clip_settings.has(key):
@@ -211,13 +207,12 @@ func _transform(cells: Callable, change: Callable) -> void:
 	clip_size = size
 
 
-## The clipboard's parts where they would go with its low corner at `at`.
+## The clipboard's parts where they would go with its low corner at `at` (with the bodies they
+## had: VehicleEditor gives them new ones).
 func pasted_at(at: Vector3i) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for part in clipboard:
 		var one: Dictionary = part.duplicate()
 		one.at = at + part.at
-		if one.on_joint:
-			one.joint = at + part.joint
 		out.append(one)
 	return out

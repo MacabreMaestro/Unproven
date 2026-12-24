@@ -137,11 +137,7 @@ std::vector<Point> corners(const std::vector<Side> &sides) {
 
 std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int body) const {
 	std::vector<Solid> out;
-	const BodyPlan &which = plan[std::size_t(body)];
-	std::unordered_map<Cell, int, CellHash> index;
-	for (std::size_t i = 1; i < plan.size(); ++i) {
-		index[plan[i].joint] = int(i);
-	}
+	const std::uint32_t id = plan[std::size_t(body)].id;
 
 	std::unordered_set<Cell, CellHash> solid;
 	struct Wedged { // a convex piece of a part
@@ -151,8 +147,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 	};
 	std::vector<Wedged> pieces;
 	for (const auto &[at, part] : m_parts) {
-		const auto on = part.on_joint ? index.find(part.joint) : index.end();
-		const bool mine = (on == index.end() ? 0 : on->second) == body;
+		const bool mine = part.body == id;
 		if (part.form().solid || part.form().box_collision) { // what is a box to the physics
 			if (mine) {
 				const Cell size = part.turned().size, low = at;
@@ -166,10 +161,8 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			}
 			continue;
 		}
-		const bool root = !which.main && at == which.joint;
-		const bool has_body = part.form().joint != Joint::kNone && index.count(at);
 		for (const Piece &piece : part.turned().pieces) {
-			if (piece.moving && has_body ? root : mine) {
+			if (piece.moving && part.is_joint() ? part.head == id : mine) {
 				pieces.push_back({ at, &part, &piece });
 			}
 		}

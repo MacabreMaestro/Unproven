@@ -136,8 +136,9 @@ std::uint64_t print_of(const Cell &at, const Part &part) {
 	};
 	for (int axis = 0; axis < 3; ++axis) {
 		take(std::uint32_t(at[axis]));
-		take(part.on_joint ? std::uint32_t(part.joint[axis]) : 0x80000000u);
 	}
+	take(part.body);
+	take(part.is_joint() ? part.head : 0x80000000u);
 	take(std::uint32_t(part.shape) << 16 | std::uint32_t(part.flags) << 8 | part.turn);
 	for (int i = 0; i < part.form().paints; ++i) {
 		take(part.paint[std::size_t(i)]);
@@ -202,9 +203,13 @@ void Build::apply(const Cell &at, const Part *now) {
 	}
 }
 
-bool Build::place(const Cell &at, const Part &part) {
-	if (why_not(at, part.shape, part.turn) != Refusal::kNone) {
+bool Build::place(const Cell &at, const Part &given) {
+	if (why_not(at, given.shape, given.turn) != Refusal::kNone) {
 		return false;
+	}
+	Part part = given;
+	if (part.is_joint() && (part.head == 0 || part.head == part.body)) { // a joint's turning half is a body of its own
+		part.head = new_body();
 	}
 	put(at, part);
 	Change change;
@@ -266,10 +271,99 @@ bool Build::set_flags(const Cell &at, std::uint8_t flags) {
 	return true;
 }
 
-int Build::move_to_body(bool from_joint, const Cell &from, bool to_joint, const Cell &to) {
+bool Build::has_body(std::uint32_t body) const {
+	return body == 0 || std::any_of(m_parts.begin(), m_parts.end(), [body](const auto &one) {
+		return one.second.body == body || (one.second.is_joint() && one.second.head == body);
+	});
+}
+
+std::uint32_t Build::new_body() const {
+	for (;;) {
+		m_seed ^= m_seed << 13;
+		m_seed ^= m_seed >> 7;
+		m_seed ^= m_seed << 17;
+		const std::uint32_t body = std::uint32_t(m_seed >> 33) | 1u; // 31 bits, never 0
+		if (!has_body(body)) {
+			return body;
+		}
+	}
+}
+
+namespace {
+
+// The line a joint turns around, in cells: a point on it and its way.
+void joint_line(const Cell &at, const Part &part, Point &point, Point &way) {
+	point = Point{ float(at.x), float(at.y), float(at.z) } + part.turned().joint_point;
+	way = part.turned().joint_axis.normalized();
+}
+
+bool same_line(const Point &p, const Point &u, const Point &q, const Point &v) {
+	return u.cross(v).length() < 1e-3f && (q - p).cross(u).length() < 1e-3f;
+}
+
+} // namespace
+
+Build::MergeRefusal Build::why_not_merge(std::uint32_t a, std::uint32_t b) const {
+	if (a == b) {
+		return MergeRefusal::kSame;
+	}
+	if (!has_body(a) || !has_body(b)) {
+		return MergeRefusal::kNoSuchBody;
+	}
+	const auto merged = [a, b](std::uint32_t body) { return body == a ? b : body; };
+	// The joints between each two bodies, as they would be.
+	std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::pair<Cell, const Part *>>> between;
+	std::vector<std::pair<Cell, const Part *>> joints;
+	for (const auto &[at, part] : m_parts) {
+		if (part.is_joint()) {
+			joints.push_back({ at, &part });
+		}
+	}
+	std::sort(joints.begin(), joints.end(), [](const auto &p, const auto &q) { return std::tie(p.first.x, p.first.y, p.first.z) < std::tie(q.first.x, q.first.y, q.first.z); });
+	for (const auto &[at, part] : joints) {
+		const std::uint32_t foot = merged(part->body), turning = merged(part->head);
+		if (foot == turning) {
+			return MergeRefusal::kOwnJoint;
+		}
+		between[{ std::min(foot, turning), std::max(foot, turning) }].push_back({ at, part });
+	}
+	std::map<std::uint32_t, std::uint32_t> root; // which bodies are joined, to find loops
+	const auto find = [&root](std::uint32_t body) {
+		while (root.count(body) && root[body] != body) {
+			body = root[body];
+		}
+		return body;
+	};
+	for (const auto &[pair, list] : between) {
+		Point p, u;
+		joint_line(list[0].first, *list[0].second, p, u);
+		for (std::size_t i = 1; i < list.size(); ++i) {
+			Point q, v;
+			joint_line(list[i].first, *list[i].second, q, v);
+			if (!same_line(p, u, q, v)) {
+				return MergeRefusal::kNotInLine;
+			}
+		}
+		const std::uint32_t x = find(pair.first), y = find(pair.second);
+		if (x == y) {
+			return MergeRefusal::kLoop;
+		}
+		root[x] = y;
+		root.emplace(y, y);
+	}
+	return MergeRefusal::kNone;
+}
+
+int Build::merge_bodies(std::uint32_t a, std::uint32_t b) {
+	if (why_not_merge(a, b) != MergeRefusal::kNone) {
+		return 0;
+	}
+	if (a == 0) { // the main one stays
+		std::swap(a, b);
+	}
 	std::vector<Cell> moved;
 	for (const auto &[at, part] : m_parts) {
-		if (part.on_joint == from_joint && (!from_joint || part.joint == from)) {
+		if (part.body == a || (part.is_joint() && part.head == a)) {
 			moved.push_back(at);
 		}
 	}
@@ -280,8 +374,12 @@ int Build::move_to_body(bool from_joint, const Cell &from, bool to_joint, const 
 		change.had = change.has = true;
 		change.before = part;
 		m_print -= print_of(at, part);
-		part.on_joint = to_joint;
-		part.joint = to_joint ? to : Cell{};
+		if (part.body == a) {
+			part.body = b;
+		}
+		if (part.is_joint() && part.head == a) {
+			part.head = b;
+		}
 		m_print += print_of(at, part);
 		change.after = part;
 		m_step.push_back(change);
@@ -370,7 +468,6 @@ void Build::move(const Cell &by) {
 	forget_steps();
 	for (const auto &[at, part] : old) {
 		Part moved = part;
-		moved.joint = part.joint + by;
 		put(at + by, moved);
 	}
 	m_bounds_known = false;
@@ -573,77 +670,116 @@ std::vector<std::pair<Cell, int>> Build::outer_faces() const {
 // ------------------------------------------------------------------ bodies
 
 std::vector<BodyPlan> Build::bodies() const {
-	std::vector<BodyPlan> out(1);
-	std::unordered_map<Cell, int, CellHash> index;
-	std::vector<Cell> joints;
+	// Every body there is: the main one, those of parts, those of the turning halves of joints.
+	std::set<std::uint32_t> ids;
+	std::vector<std::pair<Cell, const Part *>> joints;
 	for (const auto &[at, part] : m_parts) {
-		if (part.on_joint && index.emplace(part.joint, 0).second) {
-			joints.push_back(part.joint);
+		if (part.body != 0) {
+			ids.insert(part.body);
+		}
+		if (part.is_joint() && part.head != 0) {
+			ids.insert(part.head);
+			joints.push_back({ at, &part });
 		}
 	}
-	std::sort(joints.begin(), joints.end(), [](const Cell &a, const Cell &b) { return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z); });
-	for (const Cell &joint : joints) { // one that was taken away leaves its parts to the main body
-		const Part *root = part(joint);
-		if (!root || root->form().joint == Joint::kNone) {
-			continue;
-		}
+	std::sort(joints.begin(), joints.end(), [](const auto &p, const auto &q) { return std::tie(p.first.x, p.first.y, p.first.z) < std::tie(q.first.x, q.first.y, q.first.z); });
+	std::vector<BodyPlan> all(1);
+	std::unordered_map<std::uint32_t, int> index{ { 0u, 0 } };
+	for (const std::uint32_t id : ids) {
 		BodyPlan body;
+		body.id = id;
 		body.main = false;
-		body.primary = (root->flags & Part::kPrimary) != 0;
-		body.joint = joint;
-		body.kind = root->form().joint;
-		body.axis = root->turned().joint_axis;
-		body.hinge = (to_point(joint) + root->turned().joint_point) * kCell;
-		body.low = root->form().low;
-		body.high = root->form().high;
-		body.large = root->turned().size.x * root->turned().size.y * root->turned().size.z > 1;
-		index[joint] = int(out.size());
-		out.push_back(body);
+		index[id] = int(all.size());
+		all.push_back(body);
 	}
-	for (std::size_t i = 1; i < out.size(); ++i) {
-		const Part &root = m_parts.at(out[i].joint);
-		const int parent = root.on_joint ? index[root.joint] : 0;
-		out[i].parent = parent == int(i) ? 0 : parent;
-	}
-	for (std::size_t i = 1; i < out.size(); ++i) { // going round in circles leads back to the main body
-		int at = int(i);
-		for (std::size_t n = 0; n <= out.size() && at != 0; ++n) {
-			at = out[std::size_t(at)].parent;
+	std::vector<std::vector<int>> holds(all.size()); // the joints whose foot is on each body
+	std::vector<bool> held(all.size(), false);
+	for (std::size_t j = 0; j < joints.size(); ++j) {
+		const Part &part = *joints[j].second;
+		if (part.head != part.body) {
+			holds[std::size_t(index[part.body])].push_back(int(j));
+			held[std::size_t(index[part.head])] = true;
 		}
-		if (at != 0) {
-			out[i].parent = 0;
+	}
+	// From the main body and the loose ones, whatever hangs on them, parents first.
+	std::vector<int> order, parent_of(all.size(), -1);
+	std::vector<bool> seen(all.size(), false);
+	std::deque<int> next;
+	const auto start = [&](int body) {
+		if (!seen[std::size_t(body)]) {
+			seen[std::size_t(body)] = true;
+			all[std::size_t(body)].loose = body != 0;
+			next.push_back(body);
+		}
+	};
+	const auto spread = [&]() {
+		while (!next.empty()) {
+			const int at = next.front();
+			next.pop_front();
+			order.push_back(at);
+			for (const int j : holds[std::size_t(at)]) {
+				const Cell &cell = joints[std::size_t(j)].first;
+				const Part &part = *joints[std::size_t(j)].second;
+				BodyPlan &body = all[std::size_t(index[part.head])];
+				if (seen[std::size_t(index[part.head])]) {
+					if (parent_of[std::size_t(index[part.head])] == at) {
+						body.also.push_back({ cell, (to_point(cell) + part.turned().joint_point) * kCell, part.turned().joint_axis, part.form().low, part.form().high });
+					}
+					continue;
+				}
+				seen[std::size_t(index[part.head])] = true;
+				parent_of[std::size_t(index[part.head])] = at;
+				body.primary = (part.flags & Part::kPrimary) != 0;
+				body.joint = cell;
+				body.kind = part.form().joint;
+				body.axis = part.turned().joint_axis;
+				body.hinge = (to_point(cell) + part.turned().joint_point) * kCell;
+				body.low = part.form().low;
+				body.high = part.form().high;
+				body.large = part.turned().size.x * part.turned().size.y * part.turned().size.z > 1;
+				next.push_back(index[part.head]);
+			}
+		}
+	};
+	start(0);
+	spread();
+	for (std::size_t i = 1; i < all.size(); ++i) {
+		if (!held[i]) {
+			start(int(i));
+			spread();
+		}
+	}
+	for (std::size_t i = 1; i < all.size(); ++i) { // held only in a loop of joints: loose
+		if (!seen[i]) {
+			start(int(i));
+			spread();
 		}
 	}
 	for (const auto &[at, part] : m_parts) {
-		BodyPlan &body = out[std::size_t(part.on_joint ? index[part.joint] : 0)];
+		BodyPlan &body = all[std::size_t(index[part.body])];
 		body.volume += part.form().volume * kCell * kCell * kCell;
 		body.parts += 1;
 	}
-	// Parents before what hangs on them.
-	std::vector<int> depth(out.size(), 0), order(out.size()), place(out.size());
-	for (std::size_t i = 0; i < out.size(); ++i) {
-		order[i] = int(i);
-		for (int at = int(i); at != 0; at = out[std::size_t(at)].parent) {
-			++depth[i];
-		}
-	}
-	std::stable_sort(order.begin(), order.end(), [&depth](int a, int b) { return depth[std::size_t(a)] < depth[std::size_t(b)]; });
+	std::vector<int> place(all.size());
 	for (std::size_t i = 0; i < order.size(); ++i) {
 		place[std::size_t(order[i])] = int(i);
 	}
-	std::vector<BodyPlan> sorted;
+	std::vector<BodyPlan> out;
 	for (const int from : order) {
-		sorted.push_back(out[std::size_t(from)]);
-		sorted.back().parent = place[std::size_t(sorted.back().parent)];
+		out.push_back(all[std::size_t(from)]);
+		const int parent = parent_of[std::size_t(from)];
+		out.back().parent = parent < 0 ? 0 : place[std::size_t(parent)];
+		if (out.back().loose) {
+			out.back().kind = Joint::kNone;
+		}
 	}
-	return sorted;
+	return out;
 }
 
-// The body a half of a part belongs to, told apart by the joint it hangs on. The turning half of a
-// pivot that nothing is built on counts as part of the pivot.
-bool Build::same_body(const Cell &a_at, const Part &a, bool a_moving, const Cell &b_at, const Part &b, bool b_moving) const {
-	const bool a_joint = a_moving || a.on_joint, b_joint = b_moving || b.on_joint;
-	return a_joint == b_joint && (!a_joint || (a_moving ? a_at : a.joint) == (b_moving ? b_at : b.joint));
+// Whether two halves of parts are of one body. The turning half of a joint that nothing is built
+// on is a body of its own all the same.
+bool Build::same_body(const Cell &, const Part &a, bool a_moving, const Cell &, const Part &b, bool b_moving) const {
+	return a.body_of(a_moving) == b.body_of(b_moving);
 }
 
 // ------------------------------------------------------------------ the picture
@@ -702,7 +838,7 @@ void Build::draw(const Cell &at, const Part &part, int moving, const Cell *low, 
 			continue;
 		}
 		const std::uint32_t color = part.paint[std::size_t(face.paint)];
-		const float body = face.moving ? body_key(true, at) : body_key(part.on_joint, part.joint);
+		const float body = body_key(part.body_of(face.moving));
 		if (face.whole) {
 			const int axis = face.side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
 			each_under(at, turned.size, face.side, face.points, [&](const Cell &c) {
@@ -730,6 +866,7 @@ void Build::draw(const Cell &at, const Part &part, int moving, const Cell *low, 
 			out.mesh.normals.push_back(face.normal);
 			out.mesh.colors.push_back(color);
 			out.mesh.bodies.push_back(body);
+			out.mesh.grid.push_back(face.grid ? 1.0f : 0.0f);
 		}
 		for (std::int32_t i = 2; i < std::int32_t(face.points.size()); ++i) { // Godot: clockwise
 			out.mesh.indices.insert(out.mesh.indices.end(), { first, first + i, first + i - 1 });
@@ -788,6 +925,7 @@ Mesh Build::finish(const Drawn &drawn) {
 				mesh.normals.push_back(normal);
 				mesh.colors.push_back(color);
 				mesh.bodies.push_back(body);
+				mesh.grid.push_back(1.0f);
 			}
 			if (side % 2) {
 				mesh.indices.insert(mesh.indices.end(), { first, first + 2, first + 1, first, first + 3, first + 2 });
@@ -810,22 +948,12 @@ Mesh Build::chunk_mesh(const Cell &chunk) const {
 }
 
 Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body) const {
-	const BodyPlan &which = plan[std::size_t(body)];
-	std::unordered_map<Cell, int, CellHash> index;
-	for (std::size_t i = 1; i < plan.size(); ++i) {
-		index[plan[i].joint] = int(i);
-	}
+	const std::uint32_t id = plan[std::size_t(body)].id;
 	Drawn drawn;
 	for (const auto &[at, part] : m_parts) {
-		const auto on = part.on_joint ? index.find(part.joint) : index.end();
-		const bool mine = (on == index.end() ? 0 : on->second) == body;
-		const bool root = !which.main && at == which.joint;
-		const bool has_body = part.form().joint != Joint::kNone && index.count(at);
-		if (mine) {
-			draw(at, part, has_body ? 0 : 2, nullptr, nullptr, drawn);
-		}
-		if (root) {
-			draw(at, part, 1, nullptr, nullptr, drawn);
+		const bool foot = part.body == id, turning = part.is_joint() && part.head == id;
+		if (foot || turning) {
+			draw(at, part, !part.is_joint() || (foot && turning) ? 2 : turning ? 1 : 0, nullptr, nullptr, drawn);
 		}
 	}
 	return finish(drawn);
@@ -840,13 +968,23 @@ Mesh Build::part_mesh(int shape, int turn) {
 	return one.body_mesh(one.bodies(), 0);
 }
 
-float body_key(bool on_joint, const Cell &joint) {
-	if (!on_joint) {
+float body_key(std::uint32_t body) {
+	if (body == 0) {
 		return 0.0f;
 	}
-	std::uint32_t h = std::uint32_t(joint.x) * 73856093u ^ std::uint32_t(joint.y) * 19349663u ^ std::uint32_t(joint.z) * 83492791u;
+	std::uint32_t h = body * 0x9E3779B1u;
+	h ^= h >> 15;
+	h *= 0x85EBCA77u;
 	h ^= h >> 13;
 	return float((h & 0xFFFFFu) | 1u); // whole numbers up to 2^20, never 0
+}
+
+std::uint32_t legacy_body(const Cell &joint) {
+	std::uint32_t h = std::uint32_t(joint.x) * 73856093u ^ std::uint32_t(joint.y) * 19349663u ^ std::uint32_t(joint.z) * 83492791u;
+	h ^= h >> 13;
+	h *= 0xC2B2AE35u;
+	h ^= h >> 16;
+	return (h & 0x7FFFFFFFu) | 1u;
 }
 
 // ------------------------------------------------------------------ painting a whole side

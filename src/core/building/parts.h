@@ -54,7 +54,7 @@ inline Cell side_step(int side) {
 }
 
 constexpr int kTurns = 24;   // ways to put a box on a grid
-constexpr int kPaints = 8;   // faces of one part that can have a colour of their own, at most
+constexpr int kPaints = 12;  // faces of one part that can have a colour of their own, at most
 
 // A flat side of a part.
 struct Face {
@@ -64,6 +64,7 @@ struct Face {
 	int side = -1;               // the side of the part's box it lies on, or -1
 	bool whole = false;          // a rectangle of whole cells on that side
 	bool moving = false;         // of a servo or hinge: the half that turns
+	bool grid = true;            // the editor may draw the grid on it (not on round things inside a box)
 };
 
 // A convex piece of a part, for collisions.

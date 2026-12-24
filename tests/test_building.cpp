@@ -114,7 +114,12 @@ TEST_CASE("building: faces between parts are left out, and what is flat is one r
 			}
 		}
 	}
-	CHECK(sum == doctest::Approx(volume(big.body_mesh(big.bodies(), 0))).epsilon(0.001));
+	const std::vector<BodyPlan> plan = big.bodies(); // the turning halves of joints are bodies of their own
+	double bodies = 0;
+	for (std::size_t i = 0; i < plan.size(); ++i) {
+		bodies += volume(big.body_mesh(plan, int(i)));
+	}
+	CHECK(sum == doctest::Approx(bodies).epsilon(0.001));
 }
 
 TEST_CASE("building: collisions are a tenth of a cell smaller all round, and few") {
@@ -214,8 +219,7 @@ TEST_CASE("building: undo, bytes and changes from elsewhere") {
 		build.begin();
 		for (int k = 0; k < 5; ++k) {
 			Part part = make(shapes()[std::size_t(std::rand()) % shapes().size()].name.c_str(), std::rand() % kTurns);
-			part.on_joint = std::rand() % 4 == 0;
-			part.joint = { std::rand() % 3, 0, 0 };
+			part.body = std::rand() % 4 == 0 ? std::uint32_t(std::rand() % 3 + 1) : 0u;
 			const Cell at{ std::rand() % 30 - 15, std::rand() % 30 - 15, std::rand() % 30 - 15 };
 			part.paint.fill(std::uint32_t(std::rand()) & 0xFFFFFF);
 			const int what = std::rand() % 4;
@@ -276,8 +280,8 @@ TEST_CASE("building: bodies on servos") {
 	}
 	build.place({ 0, 1, 0 }, make("servo"));
 	Part door = make("block");
-	door.on_joint = true;
-	door.joint = { 0, 1, 0 };
+	door.body = build.part({ 0, 1, 0 })->head;
+	CHECK(door.body != 0);
 	for (int x = 0; x < 4; ++x) {
 		for (int y = 2; y < 8; ++y) {
 			REQUIRE(build.place({ x, y, 0 }, door));
@@ -300,24 +304,55 @@ TEST_CASE("building: bodies on servos") {
 	CHECK(build.set_flags({ 0, 1, 0 }, Part::kPrimary));
 	build.end(10);
 	CHECK(build.bodies()[1].primary);
-	build.remove({ 0, 1, 0 }); // without the servo it is all one
+	build.remove({ 0, 1, 0 }); // without the servo the door is loose
 	plan = build.bodies();
-	CHECK(plan.size() == 1);
-	CHECK(plan[0].parts == 41);
+	REQUIRE(plan.size() == 2);
+	CHECK(plan[0].parts == 17);
+	CHECK(plan[1].loose);
+	CHECK(plan[1].parts == 24);
+	CHECK(build.why_not_merge(plan[1].id, 0) == Build::MergeRefusal::kNone);
+	build.begin();
+	CHECK(build.merge_bodies(plan[1].id, 0) == 24);
+	build.end(10);
+	CHECK(build.bodies().size() == 1);
+}
+
+TEST_CASE("building: which bodies can be merged") {
+	Build build;
+	build.place({ 0, 0, 0 }, make("block"));
+	build.place({ 0, 1, 0 }, make("hinge"));          // turns around x through (0.5, 1.5, 0.5)
+	build.place({ 3, 1, 0 }, make("hinge"));          // the same line
+	build.place({ 0, 1, 3 }, make("hinge"));          // another line
+	const std::uint32_t a = build.part({ 0, 1, 0 })->head, b = build.part({ 3, 1, 0 })->head, c = build.part({ 0, 1, 3 })->head;
+	CHECK(build.why_not_merge(a, a) == Build::MergeRefusal::kSame);
+	CHECK(build.why_not_merge(a, 0) == Build::MergeRefusal::kOwnJoint); // a head onto its own foot
+	CHECK(build.why_not_merge(a, 77) == Build::MergeRefusal::kNoSuchBody);
+	CHECK(build.why_not_merge(a, c) == Build::MergeRefusal::kNotInLine);
+	REQUIRE(build.why_not_merge(a, b) == Build::MergeRefusal::kNone); // a door on two hinges
+	build.begin();
+	build.merge_bodies(a, b);
+	build.end(10);
+	const std::vector<BodyPlan> plan = build.bodies();
+	REQUIRE(plan.size() == 3);
+	int door = plan[1].id == b ? 1 : 2;
+	CHECK(plan[std::size_t(door)].also.size() == 1);
+	// A loop through two bodies: c's head would hang on the main body twice over.
+	Part on = make("hinge");
+	on.body = b;
+	REQUIRE(build.place({ 0, 2, 3 }, on));
+	const std::uint32_t d = build.part({ 0, 2, 3 })->head;
+	CHECK(build.why_not_merge(d, c) != Build::MergeRefusal::kNone);
 }
 
 TEST_CASE("building: hinges keep their limits and point the way they are turned") {
-	for (const char *name : { "hinge", "hinge_bent", "hinge_3x3" }) {
+	for (const char *name : { "hinge", "hinge_bent", "hinge_3x3", "hinge_half", "hinge_bent_half" }) {
 		for (int turn = 0; turn < kTurns; ++turn) {
 			INFO(name << " turn " << turn);
 			Build build;
 			build.place({ 0, 0, 0 }, make(name, turn));
-			Part leaf = make("block");
-			leaf.on_joint = true;
-			leaf.joint = { 0, 0, 0 };
 			const Turned &turned = build.part({ 0, 0, 0 })->turned();
 			const std::vector<BodyPlan> plan = build.bodies();
-			CHECK(plan.size() == 1); // nothing on it yet
+			CHECK(plan.size() == 2); // the main body, and the turning half with nothing on it yet
 			CHECK(std::fabs(turned.joint_axis.length() - 1.0f) < 1e-4f);
 			const Shape &shape = shapes()[std::size_t(find_shape(name))];
 			CHECK(shape.low < shape.high);

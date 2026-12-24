@@ -24,7 +24,7 @@ const DEFAULTS := {
 		"vehicle_tip_shown": false},
 	# The vehicle editor. background: "light", "dark" or "world"; hotbar: part ids (PartCatalog), "" = empty;
 	# colors: the player's own paints (0xRRGGBB), -1 = an empty place; paint: what new parts are painted.
-	"editor": {"background": "light", "auto_centre": true, "undo_steps": 100, "gallery": true, "grid": false, "orientation_arrows": true,
+	"editor": {"background": "light", "auto_centre": true, "undo_steps": 100, "gallery": true, "grid": true, "orientation_arrows": true,
 		"hotbar": ["block", "wedge", "corner", "inner_corner", "pyramid", "inverse_pyramid", "pipe_small", "pipe_large", "servo", "hinge"],
 		"colors": [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1], "paint": 0xFFFFFF},
 	# Read directly by gameplay code (player, world); live changes arrive through `changed`.
