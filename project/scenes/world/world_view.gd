@@ -93,6 +93,9 @@ var underwater := false
 ## How far it is under the surface, of the sea or a lake (m).
 var _water_kind := &"sea"         # what the camera is in or over
 var under_by := 0.0
+## Height (as `altitude`) of the water's surface around the camera, -1e6 if there is none: the sea's
+## over land that is not below it, a lake's or river's over them.
+var water_top := -1e6
 ## Altitude of the camera above the sea (m).
 var altitude := 0.0
 var altitude_above_ground := 0.0
@@ -321,6 +324,8 @@ func _process(delta: float) -> void:
 	var water_here := physics_world.get_water(at)
 	var below_surface := float(water_here.get("level", -1e6)) - altitude
 	under_by = maxf(0.0, below_surface)
+	var ground_height := altitude - ground_below
+	water_top = float(water_here.level) if water_here.has("level") else (0.0 if ground_height > -2.0 else -1e6)
 	_water_kind = water_here.get("kind", &"sea")
 	# A little either way before it counts: a camera right at the surface doesn't flicker in and out.
 	underwater = below_surface > (-UNDER_MARGIN if underwater else UNDER_MARGIN)

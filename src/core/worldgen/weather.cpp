@@ -275,8 +275,14 @@ WeatherSample Weather::at(const std::vector<Storm> &storms, double x, double z, 
 		// edges meet, that way turns round: the wind is still in between.
 		const float edge = smoothstep(0.0f, 0.04f, float(0.5 - std::max(std::fabs(u), std::fabs(v))));
 		const float along = usual * edge * (0.75f + 1.1f * changing_noise(7, u, v, net_cells(m_side / 110000.0), clock, 2100.0)) * (turned ? -1.0f : 1.0f);
-		out.wind_x = along * std::cos(m_heading) + blow(0) + push_x;
-		out.wind_z = along * std::sin(m_heading) + blow(1) + push_z;
+		// Spells: for a while it dies down to nothing over a stretch of country some tens of
+		// kilometres wide, or blows harder, and within that it differs a little from place to place.
+		// Storms blow whatever the spell.
+		const float spell = changing_noise(17, u, v, net_cells(m_side / 26000.0), clock, 1500.0);
+		const float patches = changing_noise(18, u, v, net_cells(m_side / 7000.0), clock, 700.0);
+		const float lull = smoothstep(-0.6f, 0.2f, spell) * (0.8f + 0.5f * std::max(spell, 0.0f)) * (0.85f + 0.3f * patches);
+		out.wind_x = (along * std::cos(m_heading) + blow(0)) * lull + push_x;
+		out.wind_z = (along * std::sin(m_heading) + blow(1)) * lull + push_z;
 
 		// Fog lies in patches: over damp land in the morning, at sea at any time, less at noon.
 		// Wind blows it away.

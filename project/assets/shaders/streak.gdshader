@@ -8,13 +8,18 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabl
 // further along the view than it is fills that cone exactly as the normal view is filled: as many
 // particles, as big and as quick to the eye, on Z times as much weather. So zooming in on rain or
 // snow looks like rain or snow far away, not a few huge or racing drops. Dust and snow drawn
-// further away are kept as high above the ground there as they are where they are.
+// further away are kept as high above the ground there as they are where they are. That is done
+// from `zoom_eye` along `zoom_forward` when they are given (WeatherEffects: they stay as they were
+// while the world stands still, so turning the camera then doesn't sweep the particles around),
+// else from the camera.
 
 #include "res://assets/shaders/particle_ground.gdshaderinc"
 
 uniform vec4 tint : source_color = vec4(0.7, 0.76, 0.84, 0.28);
 uniform float width = 0.012;        // metres
 uniform float zoom = 1.0;           // how much the camera magnifies
+uniform vec3 zoom_eye = vec3(0.0);
+uniform vec3 zoom_forward = vec3(0.0);   // none: the camera's
 uniform float near_fade = 0.5;      // metres: nothing thick right before the eyes
 uniform float round_ = 0.0;         // 1: soft dots (snow, dust) instead of streaks
 uniform float hugs_ground = 0.0;    // 1: dust and snow (see above)
@@ -27,8 +32,9 @@ void vertex() {
 	vec3 centre = MODEL_MATRIX[3].xyz;
 	float behind = 0.0;
 	if (zoom > 1.001) {
-		vec3 forward = -INV_VIEW_MATRIX[2].xyz;
-		float ahead = dot(centre - CAMERA_POSITION_WORLD, forward);
+		bool given = dot(zoom_forward, zoom_forward) > 0.5;
+		vec3 forward = given ? zoom_forward : -INV_VIEW_MATRIX[2].xyz;
+		float ahead = dot(centre - (given ? zoom_eye : CAMERA_POSITION_WORLD), forward);
 		behind = step(ahead, 0.0);
 		vec3 drawn = centre + forward * max(ahead, 0.0) * (zoom - 1.0);
 		if (hugs_ground > 0.5) {

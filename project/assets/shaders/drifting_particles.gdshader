@@ -24,6 +24,7 @@ uniform float rise = 0.0;              // dust and snow: share of the box's heig
 uniform float far_after = 0.0;         // metres; > 0: smaller and slower with distance (see above)
 uniform float frozen = 0.0;            // 1: everything hangs in the air
 uniform float ceiling_ = 1e9;           // none higher than this over the camera: the water's surface
+uniform float floor_ = -1e9;           // none lower than this over the camera: the wind's, the water's surface
 uniform float length_ = 0.5;           // metres the streak of a particle is long at most
 
 float random(uint seed) {
@@ -111,5 +112,5 @@ void process() {
 	// Fade at the edges of a ball inside the box, so nothing pops in or out; dust only at the
 	// sides, as it keeps to the ground.
 	float edge = rise > 0.0 ? length(local.xz / half_size.xz) : length(local / half_size);
-	COLOR.a = (1.0 - smoothstep(0.7, 0.98, edge)) * step(local.y, ceiling_);
+	COLOR.a = (1.0 - smoothstep(0.7, 0.98, edge)) * step(local.y, ceiling_) * smoothstep(floor_, floor_ + 1.5, local.y);
 }

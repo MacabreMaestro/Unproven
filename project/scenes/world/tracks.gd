@@ -10,8 +10,8 @@ extends Node
 ## sprinting, smoothly in between), feet are put down alternately beside the line of the walk and
 ## point the way the body faces (so walking backwards or sideways looks like it), turn by at most
 ## STEP_TURN per step, and a closing step brings the feet together when the walk stops. Prints
-## fill in again over time: well over an hour in still air, minutes in a strong wind (blown sand and
-## snow). A print sinks in over a moment (SINKS_IN) as the foot comes down, and fills in slowly.
+## fill in again over time: in about three minutes in still air, in under a minute in a strong wind
+## (blown sand and snow). A print sinks in over a moment (SINKS_IN) as the foot comes down, and fills in slowly.
 ## Blocks that slide or tumble over the ground leave scrapes, and pale scratches on rock (blue),
 ## the harder the faster and steeper they hit. A foot that lands on a stone leaves nothing (it stood
 ## on the stone), and one that pushes off in a sprint kicks grains of the ground's own colour out
@@ -23,12 +23,15 @@ extends Node
 ## The map comes in three sizes around the same middle (Layer): a fine one for what is around the
 ## feet, a coarser one, and one for the trail behind, which reaches as far as Settings' "Object
 ## distance" shows things (read_reach()). Every print is also kept as a note (_kept) until it has
-## filled in, so one that leaves a map is drawn again when the player comes back to it. Cost: they are only drawn on frames when something
+## filled in, so one that leaves a nearer map is drawn again when the player comes back to it; once
+## its ground is beyond the widest map it is forgotten (_forget_far). Cost: they are only drawn on frames when something
 ## changes (a print, a strip coming in, the wind filling everything in by one step), 8 bits a
 ## channel; their size follows the graphics quality.
 ##
 ## Multiplayer: purely local. Every machine stamps the prints of the players and blocks it sees.
-## Later: the feet of the real character model, and other characters, call put_foot().
+## A foot is one kind of mark (press()): skis or wheels can leave theirs the same way, with a picture
+## of their own, and they fill in and are forgotten as prints are. Later: the feet of the real character model, and other characters,
+## call put_foot().
 
 const FAR_SIZES: Array[float] = [256.0, 512.0, 1024.0]   # metres the widest map covers; ORIGIN_STEP (4096) is a multiple of all of them
 const MIDDLE_SIZE := 64.0
@@ -45,8 +48,8 @@ const BRUSH_WITHIN := 0.5      # metres above the bottom
 const SPRINTING := 6.0         # m/s: from here on a foot kicks up what it stands on
 const TOE_OUT := 0.1           # radians each foot points outward
 const STEP_TURN := 0.6         # radians a foot can point away from the one before
-const LONGEST := 6000.0        # seconds a print lasts in still air
-const SHORTEST := 500.0        # and in a gale: long enough to see where one just walked
+const LONGEST := 180.0         # seconds a print lasts in still air
+const SHORTEST := 45.0         # and in a gale: long enough to see where one just walked
 const SINKS_IN := 0.3          # seconds a print takes to press in
 
 @export var physics_world: UnpPhysicsWorld
@@ -73,8 +76,9 @@ var _fade_due := 0.0           # steps of 1/255 the wind has filled in and that 
 var _centre := Vector2.INF     # flat place the maps are around, metres
 var _pending: Array = []       # [texture, flat place, angle, size, depth, scratch, slope]
 var _sinking: Array = []       # prints still pressing in: [stamp, seconds so far]
-var _kept := {}                # square -> Array of [stamp, real place, _filled when it was made]
-var _kept_order: Array[Vector2i] = []   # the square of every kept print, oldest first from _kept_from on
+var _kept := {}                # square -> Array of notes: [stamp, real place, _filled when it was made, square]
+var _kept_order: Array[Array] = []   # every note, oldest first from _kept_from on
+var _forgot_at := Vector2.INF  # real place around which _forget_far last looked
 var _kept_from := 0
 var _filled := 0.0             # how much depth the wind has taken off everything so far
 # The walk (see _footsteps)
@@ -179,6 +183,7 @@ func _update(delta: float) -> void:
 	_unwrap = Vector2(place[0], place[2]) - flat
 	_follow(flat)
 	_kick.light = weather.lighting.cloud_color / 0.62 if weather and weather.lighting else Vector3.ONE
+	_forget_far()
 	_fill_in(delta)
 	_footsteps(feet, flat, delta)
 	_keep_pending()
@@ -200,9 +205,19 @@ func _update(delta: float) -> void:
 ## Puts down one foot: a print at a flat place (wrapped every 4096 m) pointing at `angle` radians
 ## on the map. `depth` 0..1; a sprint presses deeper at the toe.
 func put_foot(flat: Vector2, angle: float, left: bool, depth := 0.9, length := 1.0) -> void:
-	var stamp := [_feet[1 if left else 0], flat, angle + PI * 0.5, FOOT_SIZE * Vector2(1.0, length), depth, 0.0, _slope_at(flat)]
+	press(_feet[1 if left else 0], flat, angle + PI * 0.5, FOOT_SIZE * Vector2(1.0, length), depth, 0.0, SINKS_IN)
+
+
+## Presses a mark into the ground at a flat place: `picture` (red the dent, green the rim; see
+## _make_foot) `size` metres across, turned `angle` radians, `depth` and `scratch` (on rock) 0..1.
+## It presses in over `sinking` seconds, or at once.
+func press(picture: Texture2D, flat: Vector2, angle: float, size: Vector2, depth: float, scratch := 0.0, sinking := 0.0) -> void:
+	var stamp := [picture, flat, angle, size, depth, scratch, _slope_at(flat)]
+	if sinking <= 0.0:
+		_pending.append(stamp)
+		return
 	_keep(stamp)   # as it will be: drawn again whole if it comes back onto a map
-	_sinking.append([stamp, 0.0])
+	_sinking.append([stamp, 0.0, sinking])
 
 
 ## Draws a little more of each print that is still pressing in (drawing adds up).
@@ -210,14 +225,15 @@ func _sink(delta: float) -> void:
 	var still: Array = []
 	for one: Array in _sinking:
 		var before: float = one[1]
-		var after := minf(before + delta, SINKS_IN)
-		var share := (after - before) / SINKS_IN
+		var takes: float = one[2]
+		var after := minf(before + delta, takes)
+		var share := (after - before) / takes
 		var piece: Array = one[0].duplicate()
 		piece[4] *= share
 		piece[5] *= share
 		_pending.append(piece)
 		one[1] = after
-		if after < SINKS_IN:
+		if after < takes:
 			still.append(one)
 	_sinking = still
 
@@ -295,7 +311,7 @@ func _keep_pending() -> void:
 	while _kept_order.size() - _kept_from > MOST_KEPT:
 		_drop_oldest()
 	# One at a time is enough to keep up: nothing lasts longer than what came after it, by much.
-	if _kept_from < _kept_order.size() and _left_of(_kept[_kept_order[_kept_from]][0]) <= 0.0:
+	if _kept_from < _kept_order.size() and _left_of(_kept_order[_kept_from]) <= 0.0:
 		_drop_oldest()
 	if _kept_from > 4096:
 		_kept_order = _kept_order.slice(_kept_from)
@@ -307,16 +323,38 @@ func _keep(stamp: Array) -> void:
 	var square := Vector2i((real / KEPT_CELL).floor())
 	if not _kept.has(square):
 		_kept[square] = []
-	_kept[square].append([stamp, real, _filled])
-	_kept_order.append(square)
+	var note := [stamp, real, _filled, square]
+	_kept[square].append(note)
+	_kept_order.append(note)
 
 
 func _drop_oldest() -> void:
-	var square := _kept_order[_kept_from]
+	var note := _kept_order[_kept_from]
 	_kept_from += 1
-	_kept[square].pop_front()
-	if _kept[square].is_empty():
+	var square: Vector2i = note[3]
+	if not _kept.has(square):
+		return   # forgotten already
+	var notes: Array = _kept[square]
+	if not notes.is_empty() and is_same(notes[0], note):
+		notes.pop_front()
+	else:
+		notes.erase(note)
+	if notes.is_empty():
 		_kept.erase(square)
+
+
+## Forgets the prints on ground beyond the widest map: out there small things aren't shown, and
+## coming back they are gone. Looks again each time the player has gone a square further.
+func _forget_far() -> void:
+	var real := _centre + _unwrap
+	if real.distance_to(_forgot_at) < KEPT_CELL:
+		return
+	_forgot_at = real
+	var reach := _layers[0].size * 0.5 + KEPT_CELL
+	for square: Vector2i in _kept.keys():
+		var middle := (Vector2(square) + Vector2(0.5, 0.5)) * KEPT_CELL
+		if maxf(absf(middle.x - real.x), absf(middle.y - real.y)) > reach:
+			_kept.erase(square)   # their notes stay in _kept_order until their turn, and are passed over
 
 
 ## Depth (or scratch) a kept print still has.

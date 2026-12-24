@@ -439,6 +439,7 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 	float windiest = 0.0f;
 	double rain_desert = 0.0, rain_sea = 0.0, wind_land = 0.0, wind_sea = 0.0;
 	int deserts = 0, seas = 0, lands = 0;
+	int calm = 0, breezy = 0;
 	for (int i = 0; i < 3000; ++i) {
 		const double x = (double(rng.uniform()) - 0.5) * side;
 		const double z = (double(rng.uniform()) - 0.5) * side;
@@ -454,6 +455,8 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 		foggy_mornings += a.fog > 0.15f ? 1 : 0;
 		foggy_noons += weather.sample(x, z, { now.clock, 0.5, {} }).fog > 0.15f ? 1 : 0;
 		windiest = std::max(windiest, speed);
+		calm += speed < 0.85f ? 1 : 0;   // about 3 km/h
+		breezy += speed > 6.0f ? 1 : 0;
 		const std::size_t pixel = std::size_t((z / side + 0.5) * 512) * 512 + std::size_t((x / side + 0.5) * 512);
 		if (map.shape()[pixel] < 0.0f) {
 			rain_sea += a.rain;
@@ -502,12 +505,15 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 		CHECK(std::hypot(copy.wind_x + turned.wind_x, copy.wind_z + turned.wind_z) < 0.2f);
 	}
 	MESSAGE("raining in " << wet / 30.0 << "% of places, clear in " << dry / 30.0 << "%, fog in " << foggy_mornings / 30.0 << "% in the morning, "
-						  << foggy_noons / 30.0 << "% at noon, strongest wind " << windiest << " m/s");
+						  << foggy_noons / 30.0 << "% at noon, strongest wind " << windiest << " m/s, calm in " << calm / 30.0 << "%, over 6 m/s in " << breezy / 30.0 << "%");
 	MESSAGE("rain in deserts " << rain_desert / deserts << ", at sea " << rain_sea / seas << "; wind on land " << wind_land / lands << ", at sea " << wind_sea / seas);
 	CHECK(wet > 120);
 	CHECK(wet < 900);
 	CHECK(dry > 600);
 	CHECK(windiest > 15.0f);
+	CHECK(calm > 60);     // spells without wind
+	CHECK(calm < 900);
+	CHECK(breezy > 300);
 	CHECK(foggy_mornings > 120);
 	CHECK(foggy_mornings < 900);
 	CHECK(foggy_noons < foggy_mornings);

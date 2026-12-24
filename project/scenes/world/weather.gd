@@ -97,8 +97,6 @@ const SEA_TURN_TIME := 90.0   # seconds for the waves to take a new way
 var core := UnpWeather.new()
 ## The ground, for what stands on it where lightning strikes (trees). Set by World.
 var surface: UnpWorldSurface
-## Shown instead of the real weather while photo mode wants it: null or Conditions.
-var look_override: Conditions = null
 ## Recent lightning strikes, oldest first (see strike()).
 var strikes: Array[Dictionary] = []
 
@@ -366,8 +364,8 @@ func _camera_place() -> Vector3:
 func _process(delta: float) -> void:
 	if not core.is_created():
 		return
-	var real := look_override if look_override else conditions_at(_camera_place())
-	var t := 1.0 if look_override else 1.0 - exp(-delta * 3.0)
+	var real := conditions_at(_camera_place())
+	var t := 1.0 - exp(-delta * 3.0)
 	var now := look.values()
 	var next := real.values()
 	for i in now.size():

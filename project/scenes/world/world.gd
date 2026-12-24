@@ -965,7 +965,7 @@ func _run_smoke_test() -> void:
 	if not photo_mode.frozen or physics_world.simulating:
 		failures.append("photo mode didn't pause the world")
 	photo_mode.set_frozen(false)
-	photo_mode.set_options({"follow_time": false, "time": 0.0, "weather": "Storm", "panel": false, "follow": false})
+	photo_mode.set_options({"follow_time": false, "time": 0.0, "panel": false, "follow": false})
 	photo_mode.fly(Vector3(500, 200, -300))
 	await _physics_frames(3)
 	if get_viewport().get_camera_3d() != photo_mode.camera or hud.visible \
@@ -985,12 +985,12 @@ func _run_smoke_test() -> void:
 		failures.append("after photo mode the body is gone in third person")
 	player.third_person = false
 	if get_viewport().get_camera_3d() != player.camera or not hud.visible or not player.active \
-			or absf(lighting.time_of_day - clock) > 0.05 or weather.look_override:
+			or absf(lighting.time_of_day - clock) > 0.05:
 		failures.append("leaving photo mode didn't restore everything")
 	photo_mode.enter()
 	await _physics_frames(2)
 	var kept := photo_mode.get_options()
-	if lighting.time_of_day > 0.01 or weather.look.rain < 0.99 or kept.panel or kept.follow or kept.weather != "Storm":
+	if lighting.time_of_day > 0.01 or kept.panel or kept.follow:
 		failures.append("photo mode forgot its panel (%s)" % kept)
 	photo_mode.set_options({})
 	photo_mode.fly(Vector3(30, 20, 0))

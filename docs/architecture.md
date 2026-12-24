@@ -71,7 +71,7 @@ From space the planet is a globe with the map on it once, whatever the world's s
 | `volcanoes.gd` | Smoke plumes bent by the wind, the crater's glow, and close up boulders and steam. The ground draws the black, cracked rock and magma (`terrain.gdshader`, nearest four volcanoes) |
 | `iceberg_field.gd` | Icebergs at sea in cold water: drawn far, solid only near something moving; F3 shows only the solid ones |
 | `lightning.gd` | Draws strikes from `Weather.strikes` (from storm clouds, also without rain; the last leap goes to the tallest thing within 90 m). Each has a size from its seed: a straight bolt or a branching tree, broken up to about 1 m (worked out on a thread), and a crater, sparks and smoke to match. The scorch mark fades in 5 minutes |
-| `tracks.gd` | Footprints and slide marks in sand and snow: a depth map around the camera that the terrain shader shades as dents, filled in faster the windier it is (100 minutes in still air). Prints press in over 0.3 s. Every print is also noted, so a trail is there again when one comes back. Puffs have the ground's colour (`WorldView.ground_color`). Visual only |
+| `tracks.gd` | Footprints and slide marks in sand and snow: a depth map around the camera that the terrain shader shades as dents, filled in faster the windier it is (3 minutes in still air, under one in a gale). Prints press in over 0.3 s. Every print is also noted, so a trail is there again when one comes back, until its ground is beyond the widest map (about the "Object distance"). Marks go through `press()`, so skis and wheels can use the same system. Puffs have the ground's colour (`WorldView.ground_color`). Visual only |
 | `scripts/game/camera_zoom.gd` | `CameraZoom`: smooth zoom for any camera (player, later camera parts and screens) |
 | `scripts/render/moon_surface.gd` | `MoonSurface`: the moon's cratered texture, generated once |
 | `chat.gd`, `name_tags.gd`, `voice.gd` | `Chat` (Local, Global and System tabs over the key hints), `NameTags` (names, Local chat, typing dots and a speaker over other players, drawn flat over the view), `Voice` (push to talk, played at the speaker) |
@@ -93,7 +93,7 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.63)
+## What exists today (v0.1.64)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

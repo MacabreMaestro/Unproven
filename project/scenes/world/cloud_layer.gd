@@ -75,7 +75,6 @@ var _whole_age := INF
 var _drift := Vector2.ZERO   # m/s
 var _jumps := 0              # Weather.jumps the pictures know of
 var _blown := 0.0            # how much clouds go by the wind players have set (cloud_cover.gdshaderinc)
-var _shown: Weather.Conditions = null   # what the pictures show instead of the real weather
 
 
 ## The shapes of the clouds of a world. Takes a while; made on a worker.
@@ -293,24 +292,6 @@ func _update_pictures(place: PackedFloat64Array, altitude: float, weather: Weath
 		_take_pictures()
 		return
 	_whole_age += delta
-	var replaced := weather.look_override
-	if replaced:
-		if replaced != _shown:
-			var image := Image.create_empty(4, 4, true, Image.FORMAT_RGBA8)
-			image.fill(Color(replaced.cloud, replaced.rain, replaced.storm, replaced.tower))
-			for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture, whole_globe_texture]:
-				texture.set_image(image)
-			var air := Image.create_empty(4, 4, false, Image.FORMAT_RGBAH)
-			air.fill(Color(replaced.fog, weather.ground_level() + 18.0 + 97.0 * replaced.fog, replaced.wind.x, replaced.wind.y))
-			for texture in _air_textures:
-				texture.set_image(air)
-			_foggy = [replaced.fog > 0.0, replaced.fog > 0.0]
-			_shown = replaced
-		return
-	if _shown:   # the real weather again, at once
-		_shown = null
-		_times = [-INF, -INF]
-		_whole_age = INF
 	if _job >= 0:
 		return   # never wait for it: a frame that comes late is worse than clouds that do
 	_restart = lost
@@ -354,7 +335,7 @@ func _take_pictures() -> void:
 	if _job >= 0:
 		WorkerThreadPool.wait_for_task_completion(_job)
 		_job = -1
-	if _shown or _result.is_empty():
+	if _result.is_empty():
 		return
 	var older: ImageTexture = _weather_textures[0]
 	var near: Image = _result.near

@@ -16,9 +16,10 @@ extends Node3D
 ## Under water, in whatever kind, the same boxes hold dark specks that drift with the current and
 ## sink slowly to the bottom, so swimming feels like moving.
 ##
-## The wind shows as faint white streaks going with it, longer and more of them the harder it
-## blows (none in still air). They hang in the air around the camera, as many at every height: near
-## the ground their box is lifted so that little of it is under the ground.
+## The wind shows as faint white streaks going with it, longer, wider, clearer and more of them the
+## harder it blows; in a breeze they fade away, and below about 3 km/h there are none. They hang in
+## the air around the camera, as many at every height: near the ground their box is lifted so that
+## little of it is under the ground, and none are under water.
 ##
 ## Quality: the number of particles (QUALITY_SHARE), and no spray or dust on the lowest setting.
 
@@ -28,7 +29,8 @@ const RAIN_SHINE := 2.6             # times as bright as the sky: drops gather i
 const SAND_COLOR := Color(0.8, 0.68, 0.5, 0.75)
 const SNOW_COLOR := Color(0.95, 0.97, 1.0, 0.75)
 const DUST_COLOR := Color(0.62, 0.58, 0.5, 0.3)
-const WIND_COLOR := Color(1.0, 1.0, 1.0, 0.13)
+const WIND_COLOR := Color(1.0, 1.0, 1.0, 0.085)
+const WIND_FROM := 0.85             # m/s (about 3 km/h): no streaks in less wind
 const WIND_LIFT := 12.0             # m: the wind's box is lifted by up to this much near the ground
 enum Grain { STREAK, ON_GROUND, FLOATING }
 const SPECK_COLOR := Color(0.035, 0.05, 0.045, 0.75)
@@ -73,6 +75,7 @@ var _wetness := 0.0
 var _frozen := false              # photo mode or the vehicle editor
 var _photo_frozen := false
 var _still := false
+var _zoom_view := [Vector3.ZERO, Vector3.FORWARD, 1.0]   # eye, forward, zoom: kept while frozen (streak.gdshader)
 var _breeze := BREEZE             # follows the wind smoothly, for the plants
 var _gust_offset := Vector2.ZERO  # how far the gusts have rolled
 var _wave := Vector4(1.0, 0.0, 0.0, 0.0)   # see _roll_waves()
@@ -199,7 +202,9 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	var place := physics_world.to_world(camera.global_position)
 	var wind := look.wind * UnpWeather.gust(place[0], place[2], weather.clock)
 	var upright := physics_world.get_upright(camera.global_position)
-	var zoom := view.zoom
+	if not _frozen:
+		_zoom_view = [camera.global_position, -camera.global_basis.z, view.zoom]
+	var zoom: float = _zoom_view[2]
 	var sky := lighting.cloud_color / 0.62 if lighting else Vector3.ONE
 	var shown := not view.underwater
 
@@ -229,17 +234,22 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	# A little slower than the wind; in a light wind it hugs the ground, in a gale it is blown up.
 	var blow := upright * Vector3(wind.x * 0.8, -0.25 - 0.35 * _ground_kind.b, wind.y * 0.8)
 	# The wind's streaks, in the air around the camera.
-	var streaks := smoothstep(1.0, 8.0, speed) * lerpf(0.5, 1.0, _quality_scale) * (1.0 - smoothstep(0.3, 0.7, look.rain))
+	var streaks := smoothstep(WIND_FROM, 6.0, speed) * lerpf(0.5, 1.0, _quality_scale) * (1.0 - smoothstep(0.3, 0.7, look.rain))
 	if not shown or _lowest or not _effects:
 		streaks = 0.0
-	var stretch := lerpf(0.35, 1.0, smoothstep(2.0, 20.0, speed))
+	var stretch := lerpf(0.25, 1.0, smoothstep(WIND_FROM, 20.0, speed))
+	var clear := smoothstep(WIND_FROM, 12.0, speed)   # in a breeze faint, in a gale as WIND_COLOR
 	if dust > 0.01:
 		_update_ground_map(camera.global_position, upright, zoom)
 	for layer: String in ["dust", "dust_fine"]:
 		_drive(layer, camera, upright, blow, dust, color, sky, zoom, 0.9 + speed * 0.06, lerpf(0.08, 0.6, smoothstep(10.0, 28.0, speed)))
 	var air := upright * Vector3(wind.x, 0.0, wind.y)
+	var lift := clampf(WIND_LIFT - view.altitude_above_ground, 0.0, WIND_LIFT)
 	(_layers["wind"][1] as ShaderMaterial).set_shader_parameter(&"length_", float(LAYERS["wind"][2]) * stretch)
-	_drive("wind", camera, upright, air, streaks, WIND_COLOR, sky, zoom, 0.8, 0.0, clampf(WIND_LIFT - view.altitude_above_ground, 0.0, WIND_LIFT))
+	(_layers["wind"][1] as ShaderMaterial).set_shader_parameter(&"floor_", view.water_top - view.altitude - lift)
+	(_layers["wind"][2] as ShaderMaterial).set_shader_parameter(&"width", float(LAYERS["wind"][3]) * lerpf(0.4, 1.0, clear))
+	var wind_color := Color(WIND_COLOR, WIND_COLOR.a * lerpf(0.15, 1.0, clear))
+	_drive("wind", camera, upright, air, streaks, wind_color, sky, zoom, 0.8, 0.0, lift)
 	# What floats in the water, up to its surface.
 	var specks := 0.0 if shown or not _effects else lerpf(0.5, 1.0, _quality_scale)
 	var flow: Vector2 = physics_world.get_water(camera.global_position).get("flow", Vector2.ZERO) if specks > 0.0 else Vector2.ZERO
@@ -315,6 +325,8 @@ func _drive(layer: String, camera: Camera3D, upright: Basis, velocity: Vector3, 
 	var lit := Color(color.r * sky.x, color.g * sky.y, color.b * sky.z, color.a * LAYERS[layer][4])
 	draw.set_shader_parameter(&"tint", lit)
 	draw.set_shader_parameter(&"zoom", maxf(zoom, 1.0))
+	draw.set_shader_parameter(&"zoom_eye", _zoom_view[0])
+	draw.set_shader_parameter(&"zoom_forward", _zoom_view[1])
 	if rise > 0.0:
 		draw.set_shader_parameter(&"box_centre", centre)
 		draw.set_shader_parameter(&"box_basis", upright)
@@ -392,7 +404,8 @@ func _freeze() -> void:
 
 
 ## The scene's origin moved (WorldView.origin_shifted): start everything again around the camera.
-func shift(_move: Transform3D) -> void:
+func shift(move: Transform3D) -> void:
+	_zoom_view[0] = move * (_zoom_view[0] as Vector3)
 	_ground_live = {}
 	_ground_row = -1
 	for layer: String in _layers:

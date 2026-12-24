@@ -5,10 +5,11 @@ extends Node
 ## keys change where it is relative to them; "photo_detach" lets go, and it flies on its own.
 ## Opening it pauses the world; "photo_freeze" lets it run on and stops it again.
 ##
-## Its panel ("photo_panel") sets the time of day, weather, filter and more. Those only change what
-## you see while photo mode is on, and are remembered until the game is closed.
+## Its panel ("photo_panel") sets the time of day, filter, field of view and more. Those only change
+## what you see while photo mode is on, and are remembered until the game is closed.
 ##
-## Panel shown: the mouse is free, hold "photo_look" to look around. Hidden: the mouse looks.
+## Panel shown: the mouse is free, hold "photo_look" to look around. Hidden: the mouse looks. The
+## mouse wheel zooms (the field of view) unless it is over the panel.
 
 signal toggled(on: bool)
 
@@ -22,11 +23,7 @@ const HIGHEST := 35.0e6           # far enough to see the whole planet
 const CALM_SPEED_UP_TO := 2000.0  # above this altitude it flies faster the higher it is
 const PICTURES := "user://pictures"
 const RENDER_FRAMES := 24        # frames a larger picture is drawn for: light and shadows settle
-## Weather: [label, cloud, rain, storm, height of its clouds, wind in m/s, fog] (Weather.Conditions).
-## The first leaves it as it is.
-const WEATHER: Array[Array] = [["World weather"], ["Clear", 0.08, 0.0, 0.0, 0.0, 2.0, 0.0], ["Cloudy", 0.65, 0.0, 0.0, 0.0, 4.0, 0.0],
-	["Morning mist", 0.3, 0.0, 0.0, 0.0, 1.0, 0.35], ["Fog", 0.8, 0.0, 0.0, 0.0, 1.0, 0.8],
-	["Rain", 1.0, 0.5, 0.35, 0.3, 7.0, 0.0], ["Storm", 1.0, 1.0, 0.9, 1.0, 20.0, 0.0]]
+const ZOOM_STEP := 1.1            # the field of view, narrower or wider for each step of the wheel
 ## Filters: name -> shader parameters (photo_filter.gdshader). Anything left out is neutral.
 const FILTERS := {
 	"None": {},
@@ -173,6 +170,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		(_controls.follow as CheckButton).button_pressed = detached
 	elif InputActions.triggered(event, &"photo_teleport"):
 		bring_character()
+	elif event is InputEventMouseButton and event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+		var fov := _controls.fov as HSlider   # it sets the camera's
+		fov.value = clampf(fov.value * (1.0 / ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else ZOOM_STEP), fov.min_value, fov.max_value)
 	elif event is InputEventMouseMotion and (not _panel.visible or _looking):
 		var turn := player.mouse_turn(event, camera.fov)
 		_yaw = wrapf(_yaw + turn.x, -PI, PI)
@@ -356,14 +356,6 @@ func _update_interface() -> void:
 
 # ------------------------------------------------------------------ what the panel changes
 
-func set_weather(index: int) -> void:
-	var entry: Array = WEATHER[index]
-	if entry.size() == 1:
-		weather.look_override = null
-		return
-	weather.look_override = Weather.Conditions.from(PackedFloat32Array([entry[1], entry[2], entry[3], entry[4], entry[5] * 0.8, entry[5] * 0.6, entry[6]]))
-
-
 func set_filter(filter_name: String) -> void:
 	var material := _filter.material as ShaderMaterial
 	for parameter: String in _NEUTRAL:
@@ -389,7 +381,6 @@ func get_options() -> Dictionary:
 	return {
 		"follow_time": (_controls.follow_time as CheckButton).button_pressed,
 		"time": (_controls.time as HSlider).value,
-		"weather": WEATHER[(_controls.weather as OptionButton).selected][0],
 		"filter": (_controls.filter as OptionButton).get_item_text((_controls.filter as OptionButton).selected),
 		"exposure": (_controls.exposure as HSlider).value,
 		"fov": (_controls.fov as HSlider).value,
@@ -404,8 +395,6 @@ func set_options(options: Dictionary) -> void:
 	(_controls.time as HSlider).set_value_no_signal(float(options.get("time", lighting.time_of_day * 24.0)))
 	(_controls.time as HSlider).value_changed.emit((_controls.time as HSlider).value)
 	(_controls.follow_time as CheckButton).set_pressed_no_signal(bool(options.get("follow_time", true)))
-	var weathers := WEATHER.map(func(w: Array) -> String: return w[0])
-	(_controls.weather as OptionButton).select(maxi(0, weathers.find(options.get("weather", ""))))
 	(_controls.filter as OptionButton).select(maxi(0, FILTERS.keys().find(options.get("filter", ""))))
 	(_controls.exposure as HSlider).value = float(options.get("exposure", 0.0))
 	(_controls.fov as HSlider).value = float(options.get("fov", Settings.get_value("gameplay", "fov")))
@@ -424,7 +413,6 @@ func _apply_options() -> void:
 	if time_override < 0.0:
 		(_controls.time as HSlider).set_value_no_signal(lighting.time_of_day * 24.0)
 		(_controls.time_text as Callable).call()
-	set_weather((_controls.weather as OptionButton).selected)
 	set_filter(FILTERS.keys()[(_controls.filter as OptionButton).selected])
 	lighting.set_exposure(pow(2.0, (_controls.exposure as HSlider).value))
 	camera.fov = (_controls.fov as HSlider).value
@@ -435,7 +423,6 @@ func _apply_options() -> void:
 ## Back to how the world really is. The panel keeps its settings.
 func _stop_effects() -> void:
 	time_override = -1.0
-	set_weather(0)
 	set_filter("None")
 	lighting.set_exposure(1.0)
 	set_frozen(false)
@@ -471,7 +458,6 @@ func _build_panel() -> void:
 		func(v: float) -> void:
 			time_override = v / 24.0 if active else -1.0
 			follow.set_pressed_no_signal(false))
-	_add_choice(column, "weather", "Weather", WEATHER.map(func(w: Array) -> String: return w[0]), set_weather)
 	_add_choice(column, "filter", "Filter", FILTERS.keys(), func(index: int) -> void: set_filter(FILTERS.keys()[index]))
 	_add_slider(column, "exposure", "Brightness", -2.0, 2.0, 0.1,
 		func(v: float) -> String: return "%+.1f" % v,
