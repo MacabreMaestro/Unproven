@@ -27,6 +27,7 @@ uniform sampler2D depth_texture : hint_depth_texture, filter_nearest, repeat_dis
 varying vec3 world_pos;
 varying vec2 flat_at;
 varying float crest;          // the waves' pattern here (sea_waves), where they are drawn
+varying float drawn;          // how much of the waves is drawn here: 1 close by, 0 where it is flat
 varying float floor_depth;
 
 void vertex() {
@@ -40,6 +41,7 @@ void vertex() {
 	float height = 0.0;
 	crest = 0.0;
 	float calm = 1.0 - smoothstep(0.55, 1.0, away / waves_to);
+	drawn = calm;
 	if (calm > 0.0) {
 		// The coarsest squares there may be this far out (each level reaches lod_range times its
 		// cell): the same waves on both sides of a seam between levels.
@@ -73,13 +75,14 @@ void fragment() {
 	facet = normalize(mix(facet, up, blur));
 	vec3 world_normal = facet;
 	// Patches for the foam, drifting with the waves (whole turns of 4096 m in the sea's hour).
-	float patches = 0.6 * sea_foam_patches(flat_at, 1024.0) + 0.4 * sea_foam_patches(flat_at, 256.0) - 0.5;
+	float patches = sea_cap_patches(flat_at);
 	float far_share = smoothstep(far_from, far_to, away);
 	bool below = in_water && !FRONT_FACING;
 	NORMAL = normalize((VIEW_MATRIX * vec4(below ? -world_normal : world_normal, 0.0)).xyz);
 	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	ALBEDO = vec3(0.0);
 	ROUGHNESS = mix(0.08, 0.25, max(max(storm, far_share), blur));
+	float rough = mix(storm, sea_roughness_at(sea_air, flat_at), far_share);
 	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.01, 1.0);
 	if (below) {
 		// Straight up you look out; at a flat angle the surface mirrors the deep.
@@ -109,7 +112,11 @@ void fragment() {
 		float fine = mix(sea_foam_patches(flat_at, 2048.0), 0.5, blur);
 		float caps = smoothstep(0.15, 0.45, storm) * smoothstep(tops, tops + 0.35, crest + patches * 0.45);
 		caps *= smoothstep(0.4, 0.75, fine + patches * 0.3 + caps * 0.15);
-		foam = max(foam, caps * mix(0.6, 0.85, storm) * (1.0 - far_share));
+		// Where the waves are no longer drawn: the flecks seen from afar, gathered in the same
+		// patches, as in the far sea it turns into (sea_far).
+		float flecks = drawn < 1.0 ? min(sea_specks(flat_at, pixel, rough) * clamp(1.0 + 1.8 * patches, 0.15, 1.8), 1.0) : 0.0;
+		caps = mix(flecks, caps * mix(0.6, 0.85, storm), drawn);
+		foam = max(foam, caps * (1.0 - far_share));
 		// The sky in the surface: little looking down, most of it at a flat angle, so the facets
 		// turned away from the eye shine pale and the ones turned toward it are dark water. That
 		// is what makes waves show from afar. A grey sky in a storm, as many clouds as there are.
@@ -119,21 +126,22 @@ void fragment() {
 		float rise = max(dot(way, up), 0.0);
 		vec3 sky = mix(world_zenith_color, world_horizon_color, exp(-rise * 4.0));
 		sky = mix(sky, world_horizon_color * vec3(0.72, 0.74, 0.76), smoothstep(0.2, 0.9, storm) * 0.6);
-		float mirror = (0.02 + 0.6 * pow(1.0 - clamp(dot(world_normal, eye), 0.0, 1.0), 5.0)) * (1.0 - foam);
+		float mirror = (0.03 + 0.7 * pow(1.0 - clamp(dot(world_normal, eye), 0.0, 1.0), 5.0)) * (1.0 - foam);
 		float body = 1.0 - foam;
 		float cover = 1.0 - clear * body * (1.0 - mirror);
 		vec3 light = color * (1.0 - clear) * body * (1.0 - mirror) + sky * mirror + foam * vec3(0.8, 0.85, 0.87) * daylight * 1.2;
-		vec3 far_sea = far_share > 0.0 ? sea_far(up, eye, flat_at, pixel, mix(storm, sea_roughness_at(sea_air, flat_at), far_share)) : vec3(0.0);
+		vec3 far_sea = far_share > 0.0 ? sea_far(up, eye, flat_at, pixel, rough, patches) : vec3(0.0);
 		EMISSION = mix(light / max(cover, 0.01), far_sea, far_share);
 		// The sun (or the moon) glinting off the facets that turn it toward the eye: one path of
-		// light on still water, broken into sparkles on rough, none where foam or clouds hide it.
+		// light on still water, broken into sparkles over a wider stretch on rough, none where foam
+		// or clouds hide it. Further out the far sea's glitter takes over (sea_far).
 		vec3 mirrored_sun = reflect(-eye, normalize(mix(world_normal, up, far_share * 0.6)));
-		float sharp = mix(6000.0, 900.0, sqrt(storm));
+		float sharp = mix(6000.0, 300.0, sqrt(storm));
 		float glint = pow(max(dot(mirrored_sun, world_sun_direction), 0.0), sharp) * mix(1.0, 0.4, storm) * pow(sharp / 900.0, 0.25);
 		// Rough water breaks it into sparkles, not whole facets; far off they blend to a sheen.
 		float sparkle = smoothstep(0.62, 0.82, wrapped_noise(flat_at + world_state.x * SEA_DRIFT * vec2(3.0, -2.0), 8192.0));
 		glint *= mix(1.0, mix(sparkle * 1.3, 0.5, blur), smoothstep(0.05, 0.3, storm));
-		EMISSION += vec3(1.0, 0.94, 0.82) * glint * world_state.w * (1.0 - foam) * 5.0 / max(mix(cover, 1.0, far_share), 0.05);
+		EMISSION += vec3(1.0, 0.94, 0.82) * glint * world_state.w * (1.0 - foam) * (1.0 - far_share) * 5.0 / max(cover, 0.05);
 		ALPHA = mix(cover, 1.0, far_share);
 		SPECULAR = 0.0;
 	}

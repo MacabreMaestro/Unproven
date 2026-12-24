@@ -90,9 +90,12 @@ inline double band_share(int band, double storm) {
 	}
 }
 
-// Metres the pattern (about -0.7..1.6) is multiplied by out at sea, at this `storm`.
+// Metres the pattern (about -0.7..1.6) is multiplied by out at sea, at this `storm`: small waves
+// even in a calm, growing with the wind, twice as big again in a gale (sea.gdshaderinc).
 inline double sea_scale(double storm) {
-	return 0.06 + 6.5 * std::pow(std::clamp(storm, 0.0, 1.0), 1.7);
+	const double s = std::clamp(storm, 0.0, 1.0);
+	const double t = std::clamp((s - 0.45) / 0.35, 0.0, 1.0);
+	return std::min(0.2 + 6.5 * std::pow(s, 1.7) * (1.0 + t * t * (3.0 - 2.0 * t)), 9.0);
 }
 
 // How big the waves are over water this deep: none on the beach, at most a little under half the

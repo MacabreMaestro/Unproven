@@ -241,6 +241,7 @@ static func _create(material_name: StringName) -> Material:
 		&"water_far":
 			var m := ShaderMaterial.new()
 			m.shader = WATER_FAR_SHADER
+			_add_waves(m)   # its whitecaps gather where the near sea's do
 			return m
 		&"grass", &"shrub", &"pebble":
 			var m := ShaderMaterial.new()

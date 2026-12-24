@@ -33,7 +33,7 @@ const WIND_COLOR := Color(1.0, 1.0, 1.0, 0.085)
 const WIND_FROM := 0.85             # m/s (about 3 km/h): no streaks in less wind
 const WIND_LIFT := 12.0             # m: the wind's box is lifted by up to this much near the ground
 enum Grain { STREAK, ON_GROUND, FLOATING }
-const SPECK_COLOR := Color(0.035, 0.05, 0.045, 0.75)
+const SPECK_COLOR := Color(0.035, 0.05, 0.045, 0.38)
 const SPECK_DRIFT := Vector3(0.1, -0.09, 0.06)   # m/s: they sink; the flow of a river comes on top
 ## name: amount, half size of the box, streak length, width, colour's alpha share, near fade, what
 ## they are, metres after which a particle seems twice as far away (0: never)
@@ -50,6 +50,8 @@ const QUALITY_SHARE: Array[float] = [0.3, 0.55, 0.8, 1.0]   # of the particles, 
 const GROUND_SAMPLES := 32          # the ground picture for dust: samples across
 const GROUND_ROWS_EACH_FRAME := 8   # made a few rows at a time
 const SPRAY_AMOUNT := 900          # at the worst; fewer in a lesser wind (amount_ratio)
+const SPRAY_FROM := 0.4             # sea_state: from here on, when the whitecaps are many (water.gdshader)
+const SPRAY_COLOR := Color(0.72, 0.77, 0.8, 0.3)   # lit by the sky
 const SPRAY_REACH := 80.0           # m
 const BOLT_SECONDS := 0.28
 const BREEZE := Vector2(1.3, 0.55)  # m/s, even on a calm day
@@ -166,7 +168,12 @@ func _build_layers() -> void:
 func _build_spray() -> void:
 	var drop := QuadMesh.new()
 	drop.size = Vector2.ONE
-	drop.material = MaterialLibrary.get_material(&"mist")
+	# Its own copy: lit by the sky, and none right before the eyes, where a drop would be a blot.
+	var look := MaterialLibrary.get_material(&"mist").duplicate() as StandardMaterial3D
+	look.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	look.distance_fade_min_distance = 3.0
+	look.distance_fade_max_distance = 10.0
+	drop.material = look
 	_spray = GPUParticles3D.new()
 	_spray.name = "Spray"
 	_spray.amount = SPRAY_AMOUNT
@@ -218,6 +225,8 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	rain *= 1.0 - smoothstep(CLOUD_BASE, CLOUD_BASE + maxf((CLOUD_TOP - CLOUD_BASE) * 0.8 * look.rain, 1.0), view.altitude)
 	var wet_light := (sky * lerpf(1.0, RAIN_SHINE, smoothstep(0.1, 0.6, look.rain))).max(Vector3.ONE * 0.09)   # at night a glint
 	for layer: String in ["rain", "rain_fine"]:
+		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"floor_", view.water_top - view.altitude)   # none into the water
+		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"floor_fade", 0.15)
 		_drive(layer, camera, upright, fall, rain, RAIN_COLOR, wet_light, zoom, 0.0, 0.0)
 
 	# Dust or snow along the ground in the wind: none in a breeze, plenty in a gale, and the
@@ -258,9 +267,11 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 		_drive(layer, camera, upright, upright * (SPECK_DRIFT + Vector3(flow.x, 0.0, flow.y)), specks, SPECK_COLOR, sky, zoom, 0.1, 0.0)
 	_collider.visible = rain > 0.01 or dust > 0.01   # it costs a pass of its own
 
-	_spray.emitting = weather.sea_state > 0.25 and view.altitude < SPRAY_REACH and not view.underwater and not _lowest and _effects
+	_spray.emitting = weather.sea_state > SPRAY_FROM and view.altitude < SPRAY_REACH and not view.underwater and not _lowest and _effects
 	# The higher the waves and the stronger the wind, the more is torn off them.
-	_spray.amount_ratio = lerpf(0.12, 1.0, smoothstep(0.25, 1.0, weather.sea_state))
+	_spray.amount_ratio = lerpf(0.12, 1.0, smoothstep(SPRAY_FROM, 1.0, weather.sea_state))
+	var drop_look := (_spray.draw_pass_1 as QuadMesh).material as StandardMaterial3D
+	drop_look.albedo_color = Color(SPRAY_COLOR.r * sky.x, SPRAY_COLOR.g * sky.y, SPRAY_COLOR.b * sky.z, SPRAY_COLOR.a)
 	if view.surface() and _leaves._surface == null:
 		_leaves.setup(view.surface(), physics_world)
 	if not _frozen:   # frozen, they hang where they are

@@ -1,6 +1,7 @@
 shader_type particles;
 // Spray blown off the waves near the camera in a storm (WeatherEffects). Drops only appear on the
-// crests of high waves, so there is none on land or in shallow water.
+// crests of high waves, so there is none on land or in shallow water, and they fade out before
+// they could fall back below where they came from (into the sea).
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/sea.gdshaderinc"
@@ -23,11 +24,11 @@ void start() {
 	float depth = sea_depth(at);
 	float up = sea_waves(at, 1.0);
 	// Only where a crest breaks: off the tops of the highest waves, more of them the rougher it is.
-	float size = depth > 3.0 && up > mix(0.55, 0.32, world_state.y) ? 0.6 + random(seed + 3u) : 0.0;
+	float size = depth > 3.0 && up > mix(0.55, 0.32, world_state.y) ? 0.35 + 0.6 * random(seed + 3u) : 0.0;
 	TRANSFORM = mat4(1.0);
 	TRANSFORM[3].xyz = bend(at, up * sea_strength(depth) + 0.1);
 	VELOCITY = vec3(wind.x * 0.55, 1.6 + 1.6 * random(seed + 2u), wind.y * 0.55);
-	CUSTOM = vec4(size, 0.0, 0.0, 0.0);   // size, age 0..1
+	CUSTOM = vec4(size, 0.0, TRANSFORM[3].y, 0.0);   // size, age 0..1, height it started at
 	COLOR.a = 0.0;
 }
 
@@ -35,9 +36,10 @@ void process() {
 	CUSTOM.y += DELTA / LIFETIME;
 	VELOCITY.y -= 4.5 * DELTA;
 	VELOCITY.xz = mix(VELOCITY.xz, wind * 0.8, DELTA);
-	float size = max(CUSTOM.x * mix(0.5, 2.2, CUSTOM.y), 0.0001);
+	float size = max(CUSTOM.x * mix(0.5, 2.0, CUSTOM.y), 0.0001);
 	TRANSFORM[0].xyz = vec3(size, 0.0, 0.0);
 	TRANSFORM[1].xyz = vec3(0.0, size, 0.0);
 	TRANSFORM[2].xyz = vec3(0.0, 0.0, size);
-	COLOR.a = smoothstep(0.0, 0.1, CUSTOM.y) * (1.0 - smoothstep(0.3, 1.0, CUSTOM.y));
+	float above = TRANSFORM[3].y - CUSTOM.z;   // metres over where it came off the crest
+	COLOR.a = smoothstep(0.0, 0.1, CUSTOM.y) * (1.0 - smoothstep(0.3, 1.0, CUSTOM.y)) * smoothstep(-0.1, 0.4, above);
 }

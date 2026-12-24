@@ -1,9 +1,11 @@
 shader_type spatial;
 render_mode shadows_disabled, ambient_light_disabled, specular_disabled;
-// The sea far from the camera: a plain surface in one colour with the sky in it and flecks of white
-// (sea_far). Nothing of what lies below shows, so it costs next to nothing.
+// The sea far from the camera: a plain surface in one colour with the sky and the sun's glitter in
+// it and flecks of white (sea_far), gathered where the near sea's whitecaps are. Nothing of what
+// lies below shows, so it costs next to nothing.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
+#include "res://assets/shaders/sea.gdshaderinc"
 
 uniform sampler2D sea_air : filter_linear, repeat_disable;   // the wind around (sea_roughness_at)
 
@@ -29,6 +31,6 @@ void fragment() {
 	SPECULAR = 0.0;
 	vec3 up = up_at(world_pos);
 	vec3 eye = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
-	EMISSION = sea_far(up, eye, flat_place, length(fwidth(world_pos)), sea_roughness_at(sea_air, flat_place));
+	EMISSION = sea_far(up, eye, flat_place, length(fwidth(world_pos)), sea_roughness_at(sea_air, flat_place), sea_cap_patches(flat_place));
 	FOG = world_haze_at(world_pos);
 }

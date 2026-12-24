@@ -22,7 +22,7 @@ float sea_band(float band, float storm) {
 float sea_strength(float depth) {
 	float storm = clamp(world_state.y, 0.0, 1.0);
 	float shore = clamp((depth - 0.3) / 1.2, 0.0, 1.0);
-	float scale = 0.06 + 6.5 * pow(storm, 1.7);
+	float scale = min(0.2 + 6.5 * pow(storm, 1.7) * (1.0 + smoothstep(0.45, 0.8, storm)), 9.0);   // sea_scale() in waves.h
 	return shore * min(scale * (0.6 + 0.4 * smoothstep(6.0, 60.0, depth)), 0.05 + 0.3 * depth);
 }
 
@@ -67,4 +67,11 @@ float sea_foam_patches(vec2 flat_at, float cells) {
 	float a = sea_turned < 1.0 ? wrapped_noise(flat_at - foam_drift.xy * t, cells) : 0.0;
 	float b = sea_turned > 0.0 ? wrapped_noise(flat_at - foam_drift.zw * t, cells) : 0.0;
 	return mix(a, b, sea_turned);
+}
+
+// Where whitecaps gather: the large foam patches (above) less 0.5, about -0.5..0.5. Close up they
+// break the crests into caps (water.gdshader); further away, where single crests aren't drawn, the
+// flecks seen from afar gather in the same places (sea_far), so the one turns into the other.
+float sea_cap_patches(vec2 flat_at) {
+	return 0.6 * sea_foam_patches(flat_at, 1024.0) + 0.4 * sea_foam_patches(flat_at, 256.0) - 0.5;
 }
