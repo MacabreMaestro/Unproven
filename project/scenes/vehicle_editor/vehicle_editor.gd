@@ -47,6 +47,7 @@ var selection := BuildSelection.new()
 var _player: Player
 var _hud: Control
 var _area_frame: Callable          # () -> Transform3D: the area of this vehicle editor in the scene
+var station := -1                  # which vehicle editor of the world this is (EditorStations), -1: none
 var _vehicles: Vehicles            # of the world around the vehicle editor, or null
 var _spawning := false
 var _dialog: Control               # a question or the list of vehicles over the editor
@@ -136,6 +137,7 @@ func close() -> void:
 		sharing.visit_began.disconnect(_begin_visit)
 		sharing.visit_ended.disconnect(_end_visit)
 		sharing.set_editing(false)
+	ui.chat.set_sharing(null)
 	_stop_moving()
 	_use(null)
 	ui.clear()
@@ -723,7 +725,7 @@ func set_primary(body: Dictionary, on: bool) -> void:
 	var flags := int(design.build.get_part(joint).get("flags", 0))
 	design.edit(func(build: UnpBuild) -> void:
 		build.set_flags(joint, (flags | PRIMARY) if on else (flags & ~PRIMARY)))
-	ui.say("Body is primary: it collides with everything." if on else "Body is secondary: it collides only with the ground.")
+	ui.say("Body is primary: it collides with everything." if on else "Body is secondary: it collides with nothing.")
 
 
 ## The chosen body's parts go to `target` (or the target's to the main body, if the chosen one is
@@ -735,9 +737,16 @@ func _merge_into(target: Dictionary) -> bool:
 		ui.say(why)
 		return false
 	_merging = {}
-	design.edit(func(build: UnpBuild) -> void:
-		build.merge_bodies(int(from.id), int(target.id)))
 	var into_main := StringName(target.kind) == &"main" or StringName(from.kind) == &"main"
+	design.edit(func(build: UnpBuild) -> void:
+		build.merge_bodies(int(from.id), int(target.id))
+		if into_main:
+			return
+		# Primary or secondary as the body chosen first is (a loose one counts as primary).
+		for body: Dictionary in build.get_bodies():
+			if int(body.id) == int(target.id) and StringName(body.kind) in [&"servo", &"hinge"]:
+				var flags := int(build.get_part(body.joint).get("flags", 0))
+				build.set_flags(body.joint, (flags | PRIMARY) if bool(from.primary) else (flags & ~PRIMARY)))
 	ui.say("Merged into the main body." if into_main else "Merged.")
 	ui.part_panel.close()
 	return true
@@ -963,7 +972,7 @@ func spawn() -> void:
 	var spawning := func() -> String:
 		return await _vehicles.spawn(design.name, bytes,
 			func() -> Transform3D: return area.call() * Transform3D(Basis(), cell),
-			func() -> Vector3: return area.call() * Vector3(0.0, 0.5, VehicleDesign.FRONT * 0.5), design.extras())
+			func() -> Dictionary: return EditorStations.stand_at(area.call()), design.extras().merged({"editor": station}))
 	if _vehicles.is_baked(bytes):   # spawned before as it is: no waiting, no loading screen
 		var said: String = await spawning.call()
 		_spawning = false
@@ -1220,6 +1229,8 @@ func _take(event: InputEvent) -> void:
 		spawn()
 	elif InputActions.triggered(event, &"toggle_controls_hint"):
 		ui.hints.toggle()
+	elif InputActions.triggered(event, &"editor_chat"):
+		ui.chat.start_typing()
 
 
 func _take_camera(event: InputEvent) -> bool:

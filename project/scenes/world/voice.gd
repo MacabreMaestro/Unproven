@@ -10,6 +10,9 @@ extends Node
 ## the players near the one who talks (SharedWorld). Each other player has a sound in the scene at
 ## their head that plays what comes (AudioStreamGenerator, bus "Voice"); their name tag shows a
 ## speaker meanwhile.
+##
+## In a vehicle editor shared with others (SharedBuild) there is a voice channel of its own:
+## "editor_talk" (Z, held) talks to those who build along, wherever they are, and only they hear it.
 
 const RATE := 16000                # samples a second, sent
 const PACKET := 0.04               # seconds of sound in one message
@@ -22,6 +25,8 @@ const OUT_BUS := &"Voice"
 
 var player: Player
 var shared: SharedWorld
+## Set by the vehicle editor while others build along: the editor channel (SharedBuild.talk).
+var building: SharedBuild
 
 var _capture: AudioEffectCapture
 var _mic: AudioStreamPlayer
@@ -34,6 +39,7 @@ var _out := PackedByteArray()
 var _silent_for := 0.0             # seconds the open microphone gave nothing
 var _told_silent := false
 var _voices := {}                  # member -> {node: AudioStreamPlayer3D, playback, last: seconds}
+var _editor_voices := {}           # the same in the editor channel, not placed in the scene
 var _budgets := {}                 # host: member -> [second, bytes]
 static var _decoded := PackedFloat32Array()
 
@@ -62,8 +68,10 @@ static func is_on() -> bool:
 # ------------------------------------------------------------------ talking
 
 func _process(delta: float) -> void:
+	var held := Input.is_action_pressed(&"editor_talk", true) and get_viewport().gui_get_focus_owner() == null if building \
+		else player != null and player.active and Input.is_action_pressed(&"voice_talk")
 	var wants := Net.is_online() and is_on() and player != null and Game.state == Game.State.IN_GAME \
-		and not Game.is_transitioning() and player.active and Input.is_action_pressed(&"voice_talk")
+		and not Game.is_transitioning() and held
 	if wants:
 		_close_in = 0.0
 		if not _open:
@@ -138,7 +146,9 @@ func feed(frames: PackedVector2Array) -> void:
 
 
 func _send() -> void:
-	if shared:
+	if building:
+		building.talk(_out)
+	elif shared:
 		shared.talk(_out)
 	_out = PackedByteArray()
 
@@ -178,6 +188,35 @@ func take(from: int, data: PackedByteArray) -> void:
 		node.play()
 		voice = {"node": node, "playback": node.get_stream_playback(), "last": -INF}
 		_voices[from] = voice
+	other.talking = true
+	_play(voice, data)
+
+
+## Sound from `from` in the editor channel (SharedBuild.heard): heard as it is, wherever they are.
+func take_editor(from: int, data: PackedByteArray) -> void:
+	if not is_on() or data.is_empty():
+		return
+	var voice: Dictionary = _editor_voices.get(from, {})
+	if voice.is_empty() or not is_instance_valid(voice.node):
+		var node := AudioStreamPlayer.new()
+		var stream := AudioStreamGenerator.new()
+		stream.mix_rate = RATE
+		stream.buffer_length = 1.0
+		node.stream = stream
+		node.bus = OUT_BUS if AudioServer.get_bus_index(OUT_BUS) >= 0 else &"Master"
+		add_child(node)
+		node.play()
+		voice = {"node": node, "playback": node.get_stream_playback(), "last": -INF}
+		_editor_voices[from] = voice
+	_play(voice, data)
+
+
+## Whether `who` talks in the editor channel now.
+func is_talking_in_editor(who: int) -> bool:
+	return _editor_voices.has(who) and Time.get_ticks_msec() / 1000.0 - float(_editor_voices[who].last) < TALKING_FOR
+
+
+func _play(voice: Dictionary, data: PackedByteArray) -> void:
 	var playback: AudioStreamGeneratorPlayback = voice.playback
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - float(voice.last) > TALKING_FOR:   # after a pause: a little silence first
@@ -185,7 +224,6 @@ func take(from: int, data: PackedByteArray) -> void:
 		for i in room:
 			playback.push_frame(Vector2.ZERO)
 	voice.last = now
-	other.talking = true
 	var frames := PackedVector2Array()
 	frames.resize(mini(data.size(), playback.get_frames_available()))
 	for i in frames.size():
@@ -220,4 +258,8 @@ func may_pass(who: int, size: int) -> bool:
 
 func player_left(who: int) -> void:
 	_voices.erase(who)
+	if _editor_voices.has(who):
+		if is_instance_valid(_editor_voices[who].node):
+			(_editor_voices[who].node as Node).queue_free()
+		_editor_voices.erase(who)
 	_budgets.erase(who)

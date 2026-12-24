@@ -22,7 +22,7 @@ const MOST_TORQUE := 3000.0      # N m of a small servo or hinge at strength 100
 const SEEN_UP_TO := 6000.0       # metres
 const MOST_UNPACKED := 16000000  # bytes
 const LINK_DEPTH := 16           # links followed from one input, against loops
-const COLORS: Array[Color] = [Color(0.36, 0.6, 0.86), Color(0.95, 0.75, 0.25), Color(0.55, 0.55, 0.58)]   # F3: main, primary, secondary
+const COLORS: Array[Color] = [Color(0.36, 0.6, 0.86), Color(0.95, 0.75, 0.25)]   # F3: main, the others
 
 var id := 0
 var title := ""
@@ -35,6 +35,8 @@ var settings := {}                  # "x,y,z" of a part -> {setting: value}, as 
 var links := {}                     # an input -> the output it takes (LogicKeys)
 var knobs := {}                     # "x,y,z" of a knob -> its value now
 var holder := 0                     # the player whose computer says where it is (Vehicles)
+var locked := true                  # only who made it (or the host) may clear it or take it back to an editor
+var editor := -1                    # the vehicle editor it was spawned from (EditorStations), -1: not known
 var bodies := PackedInt64Array()    # ids in the physics, -1 for one with nothing solid; empty until it is made
 
 var _hinges := PackedInt32Array()
@@ -383,12 +385,47 @@ static func _number(value: float) -> String:
 	return "0" if absf(value) < 0.05 else ("%.1f" % value).trim_suffix(".0")
 
 
-## "x,y,z" of the part at a point on one of its bodies (a hit of a ray going `way`), "" if none.
-func part_at(body: int, at: Vector3, way: Vector3) -> String:
+## Where a ray from `from` to `to` (in the scene) first meets a secondary body, which the physics'
+## rays don't find: {hit, body_id, position, distance} as UnpPhysicsWorld.raycast gives it, or {}.
+func cast_ghosts(from: Vector3, to: Vector3) -> Dictionary:
+	var best := {}
+	var length := from.distance_to(to)
+	for i in range(1, bodies.size()):
+		if bodies[i] < 0 or not _infos[i].get("ghost", false) or not _cells_ready():
+			continue
+		var into := _now[i].affine_inverse()
+		var start := into * from
+		var way := into.basis * (to - from).normalized()
+		var gone := 0.0
+		for tries in 12:   # past parts of other bodies, which aren't here in this body's frame
+			var hit := _cells.cast(start, way)
+			if hit.is_empty() or gone + float(hit.distance) > length:
+				break
+			var part := _cells.get_part(hit.part)
+			var of := int(part.get("head", 0)) if hit.moving else int(part.get("body", 0))
+			if of == int(_infos[i].id):
+				var distance := gone + float(hit.distance)
+				if best.is_empty() or distance < float(best.distance):
+					best = {"hit": true, "body_id": bodies[i], "position": _now[i] * (hit.point as Vector3), "distance": distance}
+				break
+			gone += float(hit.distance) + 0.01
+			start = (hit.point as Vector3) + way * 0.01
+	return best
+
+
+func _cells_ready() -> bool:
 	if _cells == null:
 		_cells = UnpBuild.new()
 		if not _cells.take_bytes(unpack(parts)):
-			return ""
+			_cells = null
+			return false
+	return true
+
+
+## "x,y,z" of the part at a point on one of its bodies (a hit of a ray going `way`), "" if none.
+func part_at(body: int, at: Vector3, way: Vector3) -> String:
+	if not _cells_ready():
+		return ""
 	var here := _now[body].affine_inverse() * (at + way.normalized() * 0.02)   # just inside what was hit
 	var part := _cells.get_part(Vector3i((here / UnpBuild.get_grid()).floor()))
 	return key_of(part.at) if not part.is_empty() else ""
@@ -546,18 +583,18 @@ func _draw_at(share: float) -> void:
 			_nodes[i].global_transform = at
 
 
-## F3: the shapes the physics has. Primary bodies, which touch everything, are shown; secondary
-## ones touch only the ground and are grey.
+## F3: the shapes the physics has. Secondary bodies have none (they touch nothing), so they aren't
+## there.
 func set_collider_view(on: bool) -> void:
 	for i in _nodes.size():
-		_nodes[i].visible = not on or bodies[i] >= 0
+		_nodes[i].visible = not on or int(_infos[i].solids) > 0
 		_nodes[i].mesh = _mesh(_baked.get_collider_mesh(i) if on else _baked.get_mesh(i))
 		for child in _nodes[i].get_children():
 			(child as Node3D).visible = not on
 		if on:
 			var flat := ShaderMaterial.new()
 			flat.shader = preload("res://assets/shaders/collider.gdshader")
-			flat.set_shader_parameter(&"color", COLORS[0 if i == 0 else (1 if _infos[i].primary else 2)])
+			flat.set_shader_parameter(&"color", COLORS[0 if i == 0 else 1])
 			_nodes[i].material_override = flat
 		else:
 			_nodes[i].material_override = MaterialLibrary.get_material(&"vehicle")

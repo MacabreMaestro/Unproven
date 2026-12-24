@@ -15,6 +15,7 @@ const CHEST := 0.8       # share of the height of the eyes
 @export var player: Player
 @export var hud: Hud
 
+var cast: Callable       # (from, to) -> a hit as UnpPhysicsWorld.raycast gives it; Vehicles.raycast, which also finds secondary bodies
 var _usable := {}        # body id -> [does, use, detail]
 var _aimed := -1         # body id, -1 = nothing
 var _aimed_at := Vector3.ZERO
@@ -40,7 +41,8 @@ func find(eye: Vector3, direction: Vector3) -> int:
 	if _usable.is_empty():
 		return -1
 	var chest := player.feet_position().lerp(player.eye_position(), CHEST)
-	var hit := physics_world.raycast(eye, eye + direction.normalized() * RADIUS * 2.0)
+	var to := eye + direction.normalized() * RADIUS * 2.0
+	var hit: Dictionary = cast.call(eye, to) if cast.is_valid() else physics_world.raycast(eye, to)
 	if not hit.hit or not _usable.has(hit.body_id) or chest.distance_to(hit.position) > RADIUS:
 		return -1
 	_aimed_at = hit.position

@@ -572,18 +572,23 @@ TEST_CASE("hinge: a servo turns round more than once, spins, and a hinge stops a
 	CHECK(world.hinge_angle(hinge) == doctest::Approx(-1.0f).epsilon(0.08));
 }
 
-TEST_CASE("hull: one that touches only the ground falls through other bodies onto it") {
+TEST_CASE("ghost: it touches nothing, no ray finds it, and it turns on a hinge with its weight") {
 	using namespace unp::physics;
 	PhysicsWorld world;
 	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50));
-	const JPH::BodyID table = world.create_hull(make_hull({ plank(JPH::Vec3(-1, 0, -1), JPH::Vec3(1, 1, 1)) }), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 500.0f, 0.6f);
-	const JPH::BodyID ghost = world.create_hull(make_hull({ plank(JPH::Vec3(-0.2f, 0, -0.2f), JPH::Vec3(0.2f, 0.2f, 0.2f)) }), JPH::RVec3(0, 2.0, 0), JPH::Quat::sIdentity(), 5.0f, 0.6f, true);
+	const JPH::BodyID base = world.create_hull(make_hull({ plank(JPH::Vec3(-1, 0, -1), JPH::Vec3(1, 0.4f, 1)) }), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 2000.0f, 0.6f);
+	// An arm out to the side, on a hinge about z at the top of the base: it falls down past the ground.
+	const JPH::BodyID arm = world.create_ghost(JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 20.0f, JPH::Vec3(2.0f, 0.5f, 0.0f), JPH::Vec3(1.0f, 0.1f, 0.1f));
+	REQUIRE_FALSE(arm.IsInvalid());
+	REQUIRE(world.create_hinge(base, arm, JPH::RVec3(1.0, 0.52, 0), JPH::Vec3(0, 0, 1), 0.0f, 0.0f) >= 0);
+	const JPH::BodyID free = world.create_ghost(JPH::RVec3(5, 2.0, 5), JPH::Quat::sIdentity(), 5.0f, JPH::Vec3::sZero(), JPH::Vec3::sReplicate(0.2f));
 	for (int i = 0; i < 240; ++i) {
 		world.step(1.0f / 60.0f);
 	}
-	CHECK(world.get_position(ghost).GetY() < 0.3);
-	CHECK(world.get_position(ghost).GetY() > -0.2);
-	CHECK(world.is_valid(table));
+	CHECK(world.get_position(free).GetY() < -1.0); // through the ground
+	CHECK_FALSE(world.cast_ray(JPH::RVec3(5, 10, 5), JPH::Vec3(0, -1, 0), 30.0f).body == free);
+	CHECK(world.is_free(JPH::RVec3(2.0, 0.52, 0), JPH::Quat::sIdentity(), JPH::Vec3(0.3f, 0.3f, 0.3f))); // where the arm was
+	CHECK(world.is_valid(base));
 }
 
 TEST_CASE("hull: made in a hillside, it rises to the surface and stays there") {

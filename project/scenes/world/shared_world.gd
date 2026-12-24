@@ -16,10 +16,11 @@ extends Node3D
 ##   BUILD, BUILD_LOOK   between players who build one vehicle together (SharedBuild), to one of them each
 ##   CHAT     a line of text chat (Chat)
 ##   VOICE    sound from someone's microphone (Voice); the host passes it only to those near
+##   BUILD_TALK   chat and voice of those who build together, a channel of their own (SharedBuild)
 ##
 ## The host checks and passes on what guests send (receive() returning true).
 
-enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT, VOICE }
+enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT, VOICE, BUILD_TALK }
 
 const MOST_BYTES := 65536          # in one message
 const PLAYER_EVERY := 1.0 / 15.0
@@ -69,6 +70,7 @@ var _strides := {}         # member -> [last flat place, metres since the last p
 func _ready() -> void:
 	process_priority = 106   # after WorldView: the scene's origin may have moved
 	building.hud = hud
+	building.voice = voice
 	add_child(building)
 	voice.player = player
 	voice.shared = self
@@ -342,6 +344,8 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 		Kind.VEHICLE_USED:
 			if data.size() == 7:
 				return vehicles.take_used(data.decode_s32(0), data.decode_u16(4), data.decode_s8(6))
+			if data.size() == 5:    # locked or unlocked
+				return vehicles.take_locked(data.decode_s32(0), data[4] != 0, _keys.get(from, ""))
 			if data.size() == 14:   # a knob
 				var key := "%d,%d,%d" % [data.decode_s16(4), data.decode_s16(6), data.decode_s16(8)]
 				return vehicles.take_knob(data.decode_s32(0), key, data.decode_float(10))
@@ -352,6 +356,7 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 		Kind.EDITING: return building.take_editing(from, data)
 		Kind.BUILD: building.receive(from, data)
 		Kind.BUILD_LOOK: building.take_look(from, data)
+		Kind.BUILD_TALK: building.take_talk(from, data)
 		Kind.CHAT: return hud.chat.take(from, data)
 		Kind.VOICE:
 			if Net.role == Net.Role.HOST and voice.may_pass(from, data.size()):
@@ -380,7 +385,7 @@ func _pass_voice(from: int, data: PackedByteArray) -> void:
 
 ## Host: whether guests may send this to one player only, without the host looking at it.
 func is_private(kind: int) -> bool:
-	return kind == Kind.BUILD or kind == Kind.BUILD_LOOK
+	return kind == Kind.BUILD or kind == Kind.BUILD_LOOK or kind == Kind.BUILD_TALK
 
 
 ## Host: whether a player should hear now of someone's movement. Those far away hear it once a second.
@@ -524,6 +529,14 @@ func tell_vehicle_knob(id: int, key: String, value: float) -> void:
 	_tell(Kind.VEHICLE_USED, data)
 
 
+func tell_vehicle_locked(id: int, on: bool) -> void:
+	var data := PackedByteArray()
+	data.resize(5)
+	data.encode_s32(0, id)
+	data[4] = 1 if on else 0
+	_tell(Kind.VEHICLE_USED, data)
+
+
 func tell_vehicle_holders(said: PackedInt32Array) -> void:
 	_tell(Kind.VEHICLE_HOLDERS, said.to_byte_array())
 
@@ -552,7 +565,7 @@ func _receive_vehicle_gone(from: int, data: PackedByteArray) -> bool:
 	if vehicle == null:
 		return false
 	var key: String = _keys.get(from, "")
-	if Net.role == Net.Role.HOST and vehicle.owner_key != key and not (share.get("admins", []) as Array).has(key):
+	if Net.role == Net.Role.HOST and vehicle.locked and vehicle.owner_key != key and not (share.get("admins", []) as Array).has(key):
 		return false
 	vehicles.remove(vehicle.id, false)
 	return true

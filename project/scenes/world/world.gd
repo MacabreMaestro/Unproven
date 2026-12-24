@@ -134,6 +134,8 @@ func _ready() -> void:
 	pause_menu.leave_requested.connect(leave)
 	editor_stations.opened.connect(_open_editor)
 	vehicles.return_asked.connect(_return_vehicle)
+	reach.cast = vehicles.raycast
+	map_screen.return_asked.connect(_return_from_map)
 	vehicle_editor.closed.connect(_hold_still.bind(false))
 	if not shared.is_ready:
 		Net.enter()   # now the state of the world comes
@@ -255,10 +257,12 @@ func start_position() -> Vector3:
 func _spawn_new() -> void:
 	player.spawn(start_position(), 0.0, deg_to_rad(-8.0))
 	editor_stations.add_before(player.feet_position(), Vector3.FORWARD * 3.0)
+	_stand_at_editor(0)   # at its screen, out of the area where vehicles are made
 
 
 ## While the vehicle editor is open nothing in the world moves by itself where it can be seen.
 func _open_editor(index: int) -> void:
+	vehicle_editor.station = index
 	vehicle_editor.open(player, hud, editor_stations.area_of.bind(index), vehicles, shared.building)
 	_hold_still(vehicle_editor.is_open())
 
@@ -272,15 +276,52 @@ func _return_vehicle(vehicle: Vehicle) -> void:
 	if index < 0:
 		hud.show_toast("Vehicles go back to a vehicle editor only from its building area", 3.0)
 		return
+	_bring_back(vehicle, index)
+
+
+## From the map: a vehicle goes back into the vehicle editor it was spawned from, however far away
+## (or the nearest, if that isn't known), and the player goes there, in front of its screen.
+func _return_from_map(vehicle: Vehicle) -> void:
+	if not vehicle.is_made() or vehicle_editor.is_open() or editor_stations.count() == 0:
+		return
+	if not vehicles.may_remove(vehicle):
+		hud.show_toast("This vehicle is locked: only who made it, or the host, can take it back", 3.0)
+		return
+	var index := vehicle.editor
+	if index < 0 or index >= editor_stations.count():
+		var middle := vehicle.frame() * vehicle.bounds().get_center()
+		index = 0
+		for i in editor_stations.count():
+			if editor_stations.position_of(i).distance_to(middle) < editor_stations.position_of(index).distance_to(middle):
+				index = i
+	map_screen.close()
+	_stand_at_editor(index)
+	for i in 180:   # a few seconds at most, for the ground there
+		if is_loaded():
+			break
+		await get_tree().process_frame
+	if is_instance_valid(vehicle) and vehicle.is_made() and not vehicle_editor.is_open():
+		_bring_back(vehicle, index)
+
+
+func _bring_back(vehicle: Vehicle, index: int) -> void:
 	var id := vehicle.id
 	_open_editor(index)
 	vehicle_editor.take_back(vehicle.title, Vehicle.unpack(vehicle.parts), {"settings": vehicle.settings, "links": vehicle.links},
 		vehicle.owner_key == Net.own_key(), func() -> void:
 			vehicles.remove(id)
-			var front := editor_stations.front_of(index)
-			var feet: Vector3 = physics_world.put_on_ground(front.feet, 0.05)
-			var look: Vector3 = Basis(physics_world.get_upright(feet)).inverse() * (front.look as Vector3)
-			player.spawn(feet, atan2(-look.x, -look.z), 0.0))
+			_stand_at_editor(index))
+
+
+## Puts the player in front of the screen of a vehicle editor, looking at it (so that it can be
+## used at once).
+func _stand_at_editor(index: int) -> void:
+	var front := editor_stations.front_of(index)
+	var feet: Vector3 = physics_world.put_on_ground(front.feet, 0.05)
+	var up := Basis(physics_world.get_upright(feet))
+	var screen := editor_stations.position_of(index) + up.y * 0.1
+	var to := up.inverse() * (screen - (feet + up.y * Player.EYE_HEIGHT))
+	player.spawn(feet, player.yaw_toward(front.look, feet), atan2(to.y, Vector2(to.x, to.z).length()))
 
 
 func _hold_still(on: bool) -> void:
@@ -700,15 +741,19 @@ func _check_editor_station(failures: PackedStringArray) -> void:
 		return
 	var bench := editor_stations.position_of(0)
 	var far := player.feet_position().distance_to(bench)
-	if far < 1.0 or far > 5.0 or absf(physics_world.get_height_above_ground(bench) - EditorStations.SIZE * 0.5) > 0.6:
+	# A new world starts at its screen, out of its building area.
+	if far < 0.6 or far > 2.0 or absf(physics_world.get_height_above_ground(bench) - EditorStations.SIZE * 0.5) > 0.6:
 		failures.append("the vehicle editor is %.1f m away, %.2f m over the ground" % [far, physics_world.get_height_above_ground(bench)])
-	if reach.find(player.eye_position(), bench - player.eye_position()) >= 0:
-		failures.append("the vehicle editor can be used from %.1f m away" % far)
+	if editor_stations.area_holding(player.feet_position(), 0.0) >= 0:
+		failures.append("a new world starts in the building area of the vehicle editor")
 	var start := player.feet_position()
-	player.spawn(physics_world.put_on_ground(bench + (start - bench).normalized() * 1.1, 0.05))
+	player.spawn(physics_world.put_on_ground(bench + (start - bench).normalized() * 4.0, 0.05))
+	if reach.find(player.eye_position(), bench - player.eye_position()) >= 0:
+		failures.append("the vehicle editor can be used from 4 m away")
+	player.spawn(start)
 	var found := reach.find(player.eye_position(), bench - player.eye_position())
 	if found < 0:
-		failures.append("the vehicle editor can't be used from right beside it")
+		failures.append("the vehicle editor can't be used from in front of its screen")
 	else:
 		reach.use(found)
 		if not vehicle_editor.is_open() or player.active:
@@ -728,7 +773,7 @@ func _check_vehicles(failures: PackedStringArray) -> void:
 	build.end(1)
 	var area := editor_stations.area_of(0)
 	var problem: String = await vehicles.spawn("Van", build.to_bytes(), func() -> Transform3D: return area * Transform3D(Basis(), Vector3(-1.0, 0.2, -4.0)),
-		func() -> Vector3: return area * Vector3(0.0, 0.5, 0.5))
+		func() -> Dictionary: return EditorStations.stand_at(area))
 	if not problem.is_empty() or vehicles.count() != 1:
 		failures.append("the van wasn't made: %s" % problem)
 		return

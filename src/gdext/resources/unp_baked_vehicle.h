@@ -25,16 +25,22 @@ public:
 	struct Body {
 		unp::building::BodyPlan plan;
 		unp::building::Mesh mesh;
-		JPH::RefConst<JPH::Shape> shape; // null: nothing solid, its weight is on the body it is on
+		JPH::RefConst<JPH::Shape> shape; // null: nothing solid
 		int solids = 0;
 		float mass = 0.0f;
+		// Turns on its joint but touches nothing: a secondary body, or one with nothing solid. Its
+		// weight is spread over the box of its parts (metres, in the build's frame). Not computed are
+		// its collision shapes: it has none. A loose body with nothing solid instead goes with the
+		// body it is on, which carries its weight.
+		bool ghost = false;
+		JPH::Vec3 middle = JPH::Vec3::sZero(), half = JPH::Vec3::sZero();
 	};
 	void bake(const unp::building::Build &build, double density);
 	const std::vector<Body> &bodies() const { return m_bodies; }
 
 	int get_body_count() const { return int(m_bodies.size()); }
 	// {kind: &"main", &"servo" or &"hinge", parent, hinge, axis, low, high, large, primary, key, mass,
-	//  solids (0: nothing solid), parts}
+	//  solids (0: nothing solid, no collision shape), ghost, parts}
 	Dictionary get_body(int body) const;
 	Array get_mesh(int body) const;          // for ArrayMesh
 	Array get_collider_mesh(int body) const; // the same for what the physics has

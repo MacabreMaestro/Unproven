@@ -25,6 +25,8 @@ signal changed                       # who builds with whom
 signal visit_began                   # `visit.design` can be shown
 signal visit_ended(reason: String)
 signal notice(text: String)
+signal said(from: int, text: String)               # in the editor chat of those who build together
+signal heard(from: int, sound: PackedByteArray)    # voice in the same: Voice, mu-law
 
 ## Owner to guest: INVITE [title], OUT [] (removed, or not invited any more),
 ##   STATE [number, steps seen from them, another vehicle?, title, unlocked, who is here, parts],
@@ -40,8 +42,10 @@ const MOST_TOGETHER := 6_000_000     # bytes of one message
 const LOOK_EVERY := 1.0 / 15.0
 const ASK_AGAIN := 60.0              # seconds after somebody said no
 const EXTRAS_EVERY := 0.1            # seconds: options and links are told at most this often
+const MOST_SOUND := 4000             # bytes of voice in one message
 
 var hud: Hud
+var voice: Voice                     # its editor channel is used while others build along (EditorChat)
 ## Set by the editor: whether it is open, and where its camera is in the vehicle's frame.
 var is_editing := false
 var camera := Transform3D.IDENTITY
@@ -448,6 +452,41 @@ func take_look(from: int, data: PackedByteArray) -> void:
 	var turn := Vector2(data.decode_half(13), data.decode_half(15))
 	if at.is_finite() and turn.is_finite() and at.length() < 1000.0:
 		looks[from] = {"at": Transform3D(Basis.from_euler(Vector3(turn.x, turn.y, 0.0)), at), "heard": _now()}
+
+
+# ------------------------------------------------------------------ talking while building together
+
+## Those who build together have a chat and a voice channel of their own, which nobody else hears
+## (SharedWorld Kind.BUILD_TALK: [0 a line of text / 1 sound, whose vehicle it is, bytes]).
+func say(text: String) -> void:
+	_talk_to_all(0, text.to_utf8_buffer(), false)
+
+
+func talk(sound: PackedByteArray) -> void:
+	_talk_to_all(1, sound, true)
+
+
+func _talk_to_all(kind: int, bytes: PackedByteArray, fast: bool) -> void:
+	var data := PackedByteArray([kind, _room()])
+	data.append_array(bytes)
+	for who in companions():
+		Net.send_to(who, SharedWorld.Kind.BUILD_TALK, data, fast)
+
+
+## Whose vehicle the ones here build at.
+func _room() -> int:
+	return visit.host if is_visiting() else Net.member
+
+
+func take_talk(from: int, data: PackedByteArray) -> void:
+	if data.size() < 3 or data[1] != _room() or not is_editing or not companions().has(from):
+		return
+	if data[0] == 0:
+		var text := Chat.clean(data.slice(2).get_string_from_utf8())
+		if not text.is_empty():
+			said.emit(from, text)
+	elif data[0] == 1 and data.size() <= 2 + MOST_SOUND:
+		heard.emit(from, data.slice(2))
 
 
 func player_left(who: int) -> void:

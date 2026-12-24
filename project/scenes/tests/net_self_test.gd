@@ -150,7 +150,7 @@ func _make_van(title: String, right: float) -> int:
 	TestVan.build_in(build)
 	build.end(1)
 	var area: Transform3D = _world.editor_stations.area_of(0) * Transform3D(Basis(), Vector3(right - 1.0, 0.3, -4.0))
-	var problem: String = await _world.vehicles.spawn(title, build.to_bytes(), func() -> Transform3D: return area, func() -> Vector3: return area * Vector3(0.0, 0.0, 5.0))
+	var problem: String = await _world.vehicles.spawn(title, build.to_bytes(), func() -> Transform3D: return area, func() -> Dictionary: return {"feet": area * Vector3(0.0, 0.0, 5.0), "look": area.basis.z})
 	_check(problem.is_empty(), "%s wasn't made: %s" % [title, problem])
 	for vehicle: Vehicle in _world.vehicles.all():
 		if vehicle.title == title:

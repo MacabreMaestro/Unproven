@@ -63,7 +63,7 @@ From space the planet is a globe with the map on it once, whatever the world's s
 | `shared_build.gd` | Building one vehicle together, between the editors of the players who do |
 | `vehicles.gd`, `vehicle.gd` | The vehicles in this world: making, using, removing, saving, keeping them the same for everyone |
 | `weather.gd` | The world's weather around player and camera, what the player has set by hand (it forms around them only), wind and waves (C++ forces on all bodies), lightning strikes |
-| `world_map.gd` | The map (M): globe or flat (MapView, dragged with the left button), an arrow per player in their colour (`Net.color_of`), pins for vehicle editors, a badge per vehicle and per body apart from it, coordinates, the right-click menu for waypoints |
+| `world_map.gd` | The map (M): globe or flat (MapView, dragged with the left button), an arrow per player in their colour (`Net.color_of`), pins for vehicle editors, a badge per vehicle and per body apart from it, coordinates, the right-click menu for waypoints, left-click menus on a waypoint (remove it or all) and on a vehicle (back to its editor, clear, lock) |
 | `waypoints.gd` | `Waypoints`: numbered teardrops placed on the map (up to 20), drawn over the world where they are, held at the screen's edge or on the horizon, with the distance; #1 or the one looked at is clear. Each player's own, saved with the player |
 | `game_settings.gd` | The panel with this world's settings (N): environment (weather, time of day), server options, facts |
 | `weather_effects.gd` | Near the camera: rain and blowing dust or snow in a box that moves with the camera (world-space motion, fine layer close by for density), spray, wet terrain, plants in the wind |
@@ -93,7 +93,7 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.56)
+## What exists today (v0.1.57)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

@@ -90,12 +90,6 @@ struct BodyPlan {
 	bool loose = false;    // held by no joint: on its own in the world
 	bool primary = true;   // collides with everything; else only with the ground
 	Cell joint;            // the servo or hinge it turns on (not for the main one or a loose one)
-	struct Guide {         // another joint on the same line that holds it to its parent: it only guides it
-		Cell joint;
-		Point hinge, axis;
-		float low = 0, high = 0;
-	};
-	std::vector<Guide> also;
 	int parent = 0;        // the body that one is on
 	Joint kind = Joint::kNone;
 	Point hinge, axis;     // metres, and what it turns around
@@ -115,9 +109,10 @@ public:
 
 	enum class Refusal { kNone, kTaken, kTooFar, kTooMany, kNoSuchPart };
 	Refusal why_not(const Cell &at, int shape, int turn) const;
-	// Why two bodies can't become one: they are the same, one turns on a joint of the other, they are
-	// held to one body by joints that don't turn around one line, or they would close a loop.
-	enum class MergeRefusal { kNone, kSame, kNoSuchBody, kOwnJoint, kNotInLine, kLoop };
+	// Why two bodies can't become one: they are the same, one turns on a joint of the other, or joints
+	// already join them some other way (one body would hang on two joints, or on itself). So every
+	// servo and hinge always turns a body of its own.
+	enum class MergeRefusal { kNone, kSame, kNoSuchBody, kOwnJoint, kLoop };
 	MergeRefusal why_not_merge(std::uint32_t a, std::uint32_t b) const;
 
 	// Where a part could go without going into another, and what it goes into: those parts.

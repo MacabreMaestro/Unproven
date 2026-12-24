@@ -194,12 +194,10 @@ func show_body(body: Dictionary, number: int, color: Color, locked: bool) -> voi
 		lines.append("Not joined to the vehicle: merge it into another body to join it. Until then it is free, and always primary.")
 	else:
 		lines.append("On the %s at %s." % ["servo" if StringName(body.kind) == &"servo" else "hinge", str(body.joint)])
-		if not (body.get("also", []) as Array).is_empty():
-			lines.append("Also held by %d more on the same line, which turn freely." % (body.also as Array).size())
 	lines.append("%d %s, %.2f m³." % [int(body.parts), "part" if int(body.parts) == 1 else "parts", float(body.volume)])
-	lines.append("Primary bodies collide with everything and show in the collider view (%s). Secondary bodies collide only with the ground." % InputActions.text(&"toggle_collider_view"))
+	lines.append("Primary bodies collide with everything and show in the collider view (%s). Secondary bodies collide with nothing and have no collision shape." % InputActions.text(&"toggle_collider_view"))
 	if not locked:
-		lines.append("Click another body to merge the two.")
+		lines.append("Click another body to merge the two. The merged body is primary or secondary as this one is.")
 	_text.text = "\n".join(lines)
 	if main:
 		return

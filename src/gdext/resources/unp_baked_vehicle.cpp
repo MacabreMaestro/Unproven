@@ -35,7 +35,8 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, double density) {
 		// Parents come first (Build::bodies()).
 		const int parent = plan[i].parent;
 		carrier[i] = int(i);
-		{
+		const bool turns = !plan[i].main && !plan[i].loose;
+		if (!turns || plan[i].primary) {
 			std::vector<unp::physics::HullPart> parts;
 			for (const unp::building::Solid &from : build.body_solids(plan, int(i))) {
 				unp::physics::HullPart part;
@@ -48,10 +49,21 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, double density) {
 				parts.push_back(std::move(part));
 			}
 			body.shape = unp::physics::make_hull(parts);
-			body.solids = int(parts.size());
-			if (body.shape == nullptr && i > 0) {
-				carrier[i] = carrier[std::size_t(parent)];
+			body.solids = body.shape != nullptr ? int(parts.size()) : 0;
+		}
+		if (turns && body.shape == nullptr) {
+			body.ghost = true;
+			JPH::AABox box;
+			for (const unp::building::Point &p : body.mesh.points) {
+				box.Encapsulate(to_vec3(p));
 			}
+			if (!box.IsValid()) {
+				box = JPH::AABox(to_vec3(plan[i].hinge), 0.05f);
+			}
+			body.middle = box.GetCenter();
+			body.half = box.GetExtent();
+		} else if (body.shape == nullptr && i > 0) {
+			carrier[i] = carrier[std::size_t(parent)];
 		}
 		m_bodies[std::size_t(carrier[i])].mass += float(density) * plan[i].volume;
 	}
@@ -78,7 +90,8 @@ Dictionary UnpBakedVehicle::get_body(int index) const {
 	out["joint"] = Vector3i(body.plan.joint.x, body.plan.joint.y, body.plan.joint.z);
 	out["key"] = unp::building::body_key(body.plan.id);
 	out["mass"] = body.mass;
-	out["solids"] = body.shape != nullptr ? body.solids : 0;
+	out["solids"] = body.solids;
+	out["ghost"] = body.ghost;
 	out["parts"] = body.plan.parts;
 	return out;
 }

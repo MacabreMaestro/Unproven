@@ -73,9 +73,11 @@ public:
 	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
 			JPH::QuatArg rotation, const BodyMaterial &material);
 	// Something big made of many parts, like a vehicle. Walked on, driven into the ground it rises out
-	// of it wherever it is too deep, not only at its middle. `ground_only`: touches nothing else.
-	JPH::BodyID create_hull(const JPH::RefConst<JPH::Shape> &shape, JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, float friction,
-			bool ground_only = false);
+	// of it wherever it is too deep, not only at its middle.
+	JPH::BodyID create_hull(const JPH::RefConst<JPH::Shape> &shape, JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, float friction);
+	// Something that only turns on a joint: it weighs `mass`, spread over a box (`middle`, `half`, in its
+	// own frame), but has no shape: it touches nothing, and rays and water don't find it.
+	JPH::BodyID create_ghost(JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, JPH::Vec3Arg middle, JPH::Vec3Arg half);
 	// Holds `moving` to `base` so that it can only turn around `axis` through `point`: without end,
 	// or with low < high from -pi to pi, between those (radians from how it is now). Goes with either
 	// of the bodies. -1 if it can't be made. Held where it is until set_hinge_drive().

@@ -5,13 +5,18 @@ extends CanvasLayer
 ## vehicle (and its other bodies, where they are away from it; "show_vehicles_on_map") and the
 ## player's waypoints (Waypoints), all MapMarkers: hovering one names it and shows its coordinates.
 ## Drag with the left button to move the map; the right button opens a menu to teleport there,
-## place a waypoint, remove the one under the mouse or clear them all. The world runs on behind it.
+## place a waypoint, remove the one under the mouse or clear them all. A click with the left button
+## on a waypoint opens a menu to remove it or all of them, on any body of a vehicle one to take it
+## back to its vehicle editor, clear it, or (one's own) lock or unlock it. The world runs on behind it.
 ##
 ## Everyone's arrow has the same colour on every machine (Net.color_of); one's own has a golden rim.
 
 const AHEAD := 0.4           # km ahead of somebody, to see which way is forward on the map
 const BODIES_APART := 20.0   # pixels: a vehicle's other bodies nearer to its main one than this aren't shown
 const VEHICLE_COLOR := Color(0.45, 0.72, 1.0)
+
+## "Return to Editor" in a vehicle's menu.
+signal return_asked(vehicle: Vehicle)
 
 @export var physics_world: UnpPhysicsWorld
 @export var editor_stations: EditorStations
@@ -307,6 +312,44 @@ func _open_menu(local: Vector2) -> void:
 	_markers.open_menu(local, entries)
 
 
+## A left click: on a waypoint or a vehicle, its own small menu.
+func _on_clicked(local: Vector2) -> void:
+	var over := _markers.hovered()
+	if over == null:
+		return
+	if over.kind == &"waypoint":
+		_markers.open_menu(local, [
+			["Remove Waypoint %d" % (int(over.data) + 1), func() -> void: waypoints.remove(int(over.data))],
+			["Clear All Waypoints", func() -> void: waypoints.clear()],
+		])
+	elif over.kind == &"vehicle" and vehicles:
+		var vehicle := vehicles.get_vehicle(int(over.data[0]))
+		if vehicle == null or not vehicle.is_made():
+			return
+		var may := vehicles.may_remove(vehicle)
+		var entries: Array = [
+			["Return to Editor", func() -> void: return_asked.emit(vehicle), not may],
+			["Clear Vehicle", _ask_clear.bind(vehicle), not may],
+		]
+		if vehicles.is_own(vehicle):
+			entries.append([])
+			if vehicle.locked:
+				entries.append(["Unlock Vehicle", func() -> void: vehicles.set_locked(vehicle, false)])
+			else:
+				entries.append(["Lock Vehicle", func() -> void: vehicles.set_locked(vehicle, true)])
+		elif not may:
+			entries.append(["Locked by its owner", Callable(), true])
+		_markers.open_menu(local, entries)
+
+
+func _ask_clear(vehicle: Vehicle) -> void:
+	var title := "“%s”" % vehicle.title if not vehicle.title.is_empty() else "this vehicle"
+	UiDialog.ask(_root, "Clear Vehicle?", "This removes %s from the world. It can't be undone; a saved copy in the vehicle editor stays." % title,
+		{"Clear Vehicle": func() -> void:
+			if is_instance_valid(vehicle) and vehicles.may_remove(vehicle):
+				vehicles.remove(vehicle.id)})
+
+
 ## Where the menu was opened: on a marker its place, else the map's place there. World metres x, z.
 func _menu_target() -> Variant:
 	var over := _markers.menu_marker()
@@ -378,6 +421,7 @@ func _build() -> void:
 	_view.world_controls = true
 	_view.show_axis = true
 	_view.menu_requested.connect(_open_menu)
+	_view.clicked.connect(_on_clicked)
 	_view.max_zoom = 64.0
 	_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_view)

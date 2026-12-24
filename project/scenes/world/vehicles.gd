@@ -19,6 +19,7 @@ const MOVES_EVERY := 1.0 / 15.0  # seconds
 const PLACES_EVERY := 2.0        # seconds: also of those that stand still
 const MOST_MOVES := 20           # vehicles in one message
 const MOVE_BYTES := 45           # for each
+const IN_THE_WAY := 0.4          # metres around the place of a new one in which a player is moved away
 const LOOKS := 12.0              # metres from which one can clear one or take it back
 const TURNS_FROM := 3.0          # metres from which one can turn a knob
 const HOLD_AFTER := 0.3          # seconds: a knob held this long keeps turning
@@ -81,8 +82,8 @@ func _exit_tree() -> void:
 
 # ------------------------------------------------------------------ making one
 
-## Makes a vehicle from its parts (UnpBuild.to_bytes()). `frame_now` says where its cell 0 goes in the scene; `aside` is
-## where the player goes if they stand in its place. Takes a moment. Returns what is wrong, or "".
+## Makes a vehicle from its parts (UnpBuild.to_bytes()). `frame_now` says where its cell 0 goes in the scene; `aside` gives
+## {feet, look}: where the player goes if they stand in its place, and the way they then look. Takes a moment. Returns what is wrong, or "".
 ## `extras`: {settings, links} of its parts, as VehicleDesign has them.
 func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, aside: Callable, extras := {}) -> String:
 	var parts := Vehicle.pack(build_bytes)
@@ -102,11 +103,12 @@ func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, asi
 	var bounds := baked.get_bounds()
 	var middle := frame * Transform3D(Basis(), bounds.get_center())
 	var half := bounds.size * 0.5
+	# Only someone it would be made on top of is moved: to the screen of the vehicle editor.
 	var near := (middle.affine_inverse() * (player.feet_position() + Vector3.UP * 0.9)).abs()
-	if near.x < half.x + 0.5 and near.y < half.y + 1.0 and near.z < half.z + 0.5:
-		var to := physics_world.put_on_ground(aside.call(), 0.05)
-		var way := middle.origin - to   # turned toward it (forward is -z turned by the yaw)
-		player.spawn(to, atan2(-way.x, -way.z) if Vector2(way.x, way.z).length() > 0.1 else player.yaw, player.pitch)
+	if near.x < half.x + IN_THE_WAY and near.y < half.y + 1.0 and near.z < half.z + IN_THE_WAY:
+		var stand: Dictionary = aside.call()
+		var to := physics_world.put_on_ground(stand.feet, 0.05)
+		player.spawn(to, player.yaw_toward(stand.look, to), player.pitch)
 	# The one made last from the same vehicle makes way for the new one.
 	for other: Vehicle in _all.values():
 		if other.is_made() and other.title == title and other.owner_key == Net.own_key() and _overlaps(other, middle, half):
@@ -125,6 +127,7 @@ func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, asi
 	vehicle.parts = parts
 	vehicle.settings = _clean_settings(extras.get("settings"))
 	vehicle.links = _clean_links(extras.get("links"))
+	vehicle.editor = int(extras.get("editor", -1))
 	vehicle.holder = Net.member
 	_all[vehicle.id] = vehicle
 	add_child(vehicle)
@@ -206,10 +209,30 @@ func aimed_at() -> Vehicle:
 	return aim.get("vehicle")
 
 
+## What a ray from `from` to `to` meets first, as UnpPhysicsWorld.raycast says it: also the
+## secondary bodies of vehicles, which touch nothing and which the physics' rays don't find.
+func raycast(from: Vector3, to: Vector3) -> Dictionary:
+	var hit := physics_world.raycast(from, to)
+	var reach := float(hit.distance) if hit.hit else from.distance_to(to)
+	for vehicle: Vehicle in _all.values():
+		if not vehicle.is_made():
+			continue
+		# Far from the ray, whichever way its parts have turned: nothing to look for.
+		var middle := vehicle.frame() * vehicle.bounds().get_center()
+		var end := from + (to - from).normalized() * reach
+		if middle.distance_to(Geometry3D.get_closest_point_to_segment(middle, from, end)) > vehicle.bounds().size.length():
+			continue
+		var ghost := vehicle.cast_ghosts(from, to)
+		if not ghost.is_empty() and float(ghost.distance) < reach:
+			hit = ghost
+			reach = float(ghost.distance)
+	return hit
+
+
 ## What the character looks at on a vehicle: {vehicle, body, point}, or {} for nothing.
 func _aim(metres: float) -> Dictionary:
 	var eye := player.eye_position()
-	var hit := physics_world.raycast(eye, eye + player.look_direction() * metres)
+	var hit := raycast(eye, eye + player.look_direction() * metres)
 	if hit.hit:
 		for vehicle: Vehicle in _all.values():
 			var body := vehicle.bodies.find(hit.body_id)
@@ -227,8 +250,30 @@ func aimed_knob() -> Dictionary:
 	return {} if key.is_empty() else {"vehicle": aim.vehicle, "key": key}
 
 
+## Whether this player may clear a vehicle or take it back to an editor: their own, one its owner
+## has unlocked, or any if they are the host or an admin.
 func may_remove(vehicle: Vehicle) -> bool:
-	return vehicle.owner_key == Net.own_key() or Net.is_authority() or shared.share.get("admin", false) == true
+	return is_own(vehicle) or not vehicle.locked or Net.is_authority() or shared.share.get("admin", false) == true
+
+
+func is_own(vehicle: Vehicle) -> bool:
+	return vehicle.owner_key == Net.own_key()
+
+
+## Only who made it locks or unlocks it.
+func set_locked(vehicle: Vehicle, on: bool) -> void:
+	if is_own(vehicle) and vehicle.locked != on:
+		vehicle.locked = on
+		shared.tell_vehicle_locked(vehicle.id, on)
+
+
+## A vehicle locked or unlocked by `by` (Net.own_key() of who said it): only its owner may.
+func take_locked(id: int, on: bool, by: String) -> bool:
+	var vehicle: Vehicle = _all.get(id)
+	if vehicle == null or (Net.role == Net.Role.HOST and by != vehicle.owner_key):
+		return false
+	vehicle.locked = on
+	return true
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -256,7 +301,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	var title := "this vehicle" if vehicle.title.is_empty() else "“%s”" % vehicle.title
 	if not may_remove(vehicle):
-		hud.show_toast("Only who made %s, or the host, can %s it" % [title, "clear" if clear else "take back"])
+		hud.show_toast("%s is locked: only who made it, or the host, can %s it" % ["This vehicle" if title == "this vehicle" else title, "clear" if clear else "take back"])
 	elif clear:
 		remove(vehicle.id)
 		hud.show_toast("Cleared %s" % title, 2.0)
@@ -411,7 +456,8 @@ func deserialize(saved: Variant) -> void:
 
 func _describe(vehicle: Vehicle) -> Dictionary:
 	return {"id": vehicle.id, "name": vehicle.title, "owner": vehicle.owner_key, "parts": vehicle.parts,
-		"place": vehicle.get_place(), "used": vehicle.used, "settings": vehicle.settings, "links": vehicle.links, "knobs": vehicle.knobs}
+		"place": vehicle.get_place(), "used": vehicle.used, "settings": vehicle.settings, "links": vehicle.links, "knobs": vehicle.knobs,
+		"locked": vehicle.locked, "editor": vehicle.editor}
 
 
 # ------------------------------------------------------------------ told by others
@@ -434,6 +480,8 @@ func take(said: Dictionary) -> bool:
 	vehicle.used = used
 	vehicle.settings = _clean_settings(said.get("settings"))
 	vehicle.links = _clean_links(said.get("links"))
+	vehicle.locked = said.get("locked", true) != false
+	vehicle.editor = clampi(int(said.get("editor")), -1, 1000) if said.get("editor") is int or said.get("editor") is float else -1
 	var knobs: Variant = said.get("knobs")
 	if knobs is Dictionary:
 		for key: Variant in knobs:

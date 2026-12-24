@@ -295,7 +295,7 @@ TEST_CASE("building: bodies on servos") {
 	CHECK(plan[1].axis.y == doctest::Approx(1));
 	CHECK(plan[1].parent == 0);
 	CHECK(plan[1].kind == Joint::kServo);
-	CHECK_FALSE(plan[1].primary); // new bodies touch only the ground
+	CHECK_FALSE(plan[1].primary); // new bodies touch nothing
 	CHECK(plan[1].hinge.y == doctest::Approx(1.5f * kCell));
 	const double whole = volume(build.body_mesh(plan, 0)) + volume(build.body_mesh(plan, 1));
 	CHECK(whole == doctest::Approx(16 + 1 + 24 + shapes()[std::size_t(find_shape("servo"))].volume).epsilon(0.05));
@@ -327,21 +327,23 @@ TEST_CASE("building: which bodies can be merged") {
 	CHECK(build.why_not_merge(a, a) == Build::MergeRefusal::kSame);
 	CHECK(build.why_not_merge(a, 0) == Build::MergeRefusal::kOwnJoint); // a head onto its own foot
 	CHECK(build.why_not_merge(a, 77) == Build::MergeRefusal::kNoSuchBody);
-	CHECK(build.why_not_merge(a, c) == Build::MergeRefusal::kNotInLine);
-	REQUIRE(build.why_not_merge(a, b) == Build::MergeRefusal::kNone); // a door on two hinges
-	build.begin();
-	build.merge_bodies(a, b);
-	build.end(10);
-	const std::vector<BodyPlan> plan = build.bodies();
-	REQUIRE(plan.size() == 3);
-	int door = plan[1].id == b ? 1 : 2;
-	CHECK(plan[std::size_t(door)].also.size() == 1);
-	// A loop through two bodies: c's head would hang on the main body twice over.
+	// Every joint turns a body of its own: two heads, also on one line, never become one.
+	CHECK(build.why_not_merge(a, b) == Build::MergeRefusal::kLoop);
+	CHECK(build.why_not_merge(a, c) == Build::MergeRefusal::kLoop);
+	// A loose body may join any of them.
+	build.place({ 6, 0, 0 }, make("block"));
+	Part loose = make("block");
+	loose.body = build.new_body();
+	REQUIRE(build.place({ 9, 0, 0 }, loose));
+	CHECK(build.why_not_merge(loose.body, a) == Build::MergeRefusal::kNone);
+	CHECK(build.why_not_merge(a, loose.body) == Build::MergeRefusal::kNone);
+	// Nor may a head deeper down join what it hangs on.
 	Part on = make("hinge");
 	on.body = b;
-	REQUIRE(build.place({ 0, 2, 3 }, on));
-	const std::uint32_t d = build.part({ 0, 2, 3 })->head;
-	CHECK(build.why_not_merge(d, c) != Build::MergeRefusal::kNone);
+	REQUIRE(build.place({ 3, 2, 0 }, on));
+	const std::uint32_t d = build.part({ 3, 2, 0 })->head;
+	CHECK(build.why_not_merge(d, 0) == Build::MergeRefusal::kLoop);
+	CHECK(build.why_not_merge(d, b) == Build::MergeRefusal::kOwnJoint);
 }
 
 TEST_CASE("building: hinges keep their limits and point the way they are turned") {

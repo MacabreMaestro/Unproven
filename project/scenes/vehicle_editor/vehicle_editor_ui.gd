@@ -16,6 +16,7 @@ var part_panel := EditorPartPanel.new()
 var logic_view := EditorLogicView.new()
 var settings_panel := PanelContainer.new()
 var people := EditorPeoplePanel.new()
+var chat := EditorChat.new()          # of those who build together
 var hints := KeyHints.new("show_editor_hint")
 
 var _editor: VehicleEditor
@@ -65,6 +66,8 @@ func _init(editor: VehicleEditor) -> void:
 	people.visible = false
 	add_child(people)
 	_put_top_right(people)
+	add_child(chat)
+	chat.place_in_corner()
 	_question.theme_type_variation = &"TitleBlock"
 	_question.visible = false
 	add_child(_question)
@@ -231,6 +234,8 @@ func close_panels() -> void:
 func show_sharing() -> void:
 	var sharing := _editor.sharing
 	people.sharing = sharing
+	chat.set_sharing(sharing if _editor.visible else null)
+	chat.refresh()
 	if people.visible:
 		people.refresh()
 	_question.visible = false

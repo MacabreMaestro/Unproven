@@ -13,6 +13,8 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 
 #include <algorithm>
@@ -109,12 +111,25 @@ JPH::RefConst<JPH::Shape> make_hull(const std::vector<HullPart> &parts) {
 	return out.HasError() ? nullptr : out.Get();
 }
 
-JPH::BodyID PhysicsWorld::create_hull(const JPH::RefConst<JPH::Shape> &shape, JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, float friction,
-		bool ground_only) {
+JPH::BodyID PhysicsWorld::create_ghost(JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, JPH::Vec3Arg middle, JPH::Vec3Arg half) {
+	// A speck at its middle, only so that Jolt has a centre of mass; the layer keeps it from everything.
+	JPH::RotatedTranslatedShapeSettings speck(middle, JPH::Quat::sIdentity(), new JPH::SphereShapeSettings(0.01f));
+	const JPH::ShapeSettings::ShapeResult made = speck.Create();
+	if (made.HasError()) {
+		return JPH::BodyID();
+	}
+	JPH::BodyCreationSettings bcs(made.Get(), position, rotation, JPH::EMotionType::Dynamic, Layers::GHOST);
+	bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+	bcs.mMassPropertiesOverride.SetMassAndInertiaOfSolidBox(JPH::Vec3::sMax(half * 2.0f, JPH::Vec3::sReplicate(0.05f)), 1.0f);
+	bcs.mMassPropertiesOverride.ScaleToMass(std::max(mass, 1.0f));
+	return m_system->GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
+}
+
+JPH::BodyID PhysicsWorld::create_hull(const JPH::RefConst<JPH::Shape> &shape, JPH::RVec3Arg position, JPH::QuatArg rotation, float mass, float friction) {
 	if (shape == nullptr) {
 		return JPH::BodyID();
 	}
-	JPH::BodyCreationSettings bcs(shape, position, rotation, JPH::EMotionType::Dynamic, ground_only ? Layers::GROUND_ONLY : Layers::MOVING);
+	JPH::BodyCreationSettings bcs(shape, position, rotation, JPH::EMotionType::Dynamic, Layers::MOVING);
 	bcs.mFriction = friction;
 	bcs.mRestitution = 0.0f;
 	bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
@@ -238,7 +253,8 @@ bool PhysicsWorld::is_free(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec
 	box.SetEmbedded();
 	JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> found;
 	const JPH::SpecifiedBroadPhaseLayerFilter moving(BroadPhaseLayers::MOVING);
-	m_system->GetNarrowPhaseQuery().CollideShape(&box, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sRotationTranslation(rotation, middle), {}, middle, found, moving);
+	const NotGhostFilter solid;
+	m_system->GetNarrowPhaseQuery().CollideShape(&box, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sRotationTranslation(rotation, middle), {}, middle, found, moving, solid);
 	return !found.HadHit();
 }
 
@@ -378,6 +394,9 @@ void PhysicsWorld::prepare_bodies(float dt) {
 		const JPH::Vec3 gravity = gravity_at(at);
 		// Jolt itself pulls straight down; this is what is missing to the planet's centre.
 		body.AddForce((gravity - m_system->GetGravity()) / body.GetMotionProperties()->GetInverseMass());
+		if (body.GetObjectLayer() == Layers::GHOST) { // touches neither ground nor water
+			continue;
+		}
 		const Place place = m_chart.place(to_planet(at));
 		const JPH::Vec3 velocity = body.GetLinearVelocity();
 		lock.ReleaseLock(); // adding ground tiles locks bodies itself
@@ -400,7 +419,7 @@ void PhysicsWorld::prepare_bodies(float dt) {
 void PhysicsWorld::raise_buried() {
 	JPH::BodyInterface &bodies = m_system->GetBodyInterface();
 	for (const JPH::BodyID &id : m_active) {
-		if (!bodies.IsAdded(id) || bodies.GetMotionType(id) != JPH::EMotionType::Dynamic) {
+		if (!bodies.IsAdded(id) || bodies.GetMotionType(id) != JPH::EMotionType::Dynamic || bodies.GetObjectLayer(id) == Layers::GHOST) {
 			continue;
 		}
 		const JPH::RVec3 at = bodies.GetCenterOfMassPosition(id);
@@ -483,7 +502,8 @@ RayHit PhysicsWorld::cast_ray(JPH::RVec3Arg origin, JPH::Vec3Arg direction, floa
 	const JPH::RRayCast ray(origin, dir);
 	JPH::RayCastResult result;
 	const IgnoreBodyFilter body_filter(ignore);
-	if (!m_system->GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, body_filter)) {
+	const NotGhostFilter solid;
+	if (!m_system->GetNarrowPhaseQuery().CastRay(ray, result, {}, solid, body_filter)) {
 		return out;
 	}
 	out.hit = true;

@@ -153,10 +153,15 @@ func area_holding(at: Vector3, margin := 2.0) -> int:
 	return best
 
 
-## Where one stands in front of it, between it and its area: {feet, look} (the way to the area).
+## Where one stands to use it: in front of its screen, between it and its area, looking at the
+## screen. {feet, look}.
 func front_of(index: int) -> Dictionary:
-	var area := area_of(index)
-	return {"feet": area * Vector3(0.0, 0.5, VehicleDesign.FRONT * 0.5), "look": -area.basis.z}
+	return stand_at(area_of(index))
+
+
+## The same for the area of one, given as area_of gives it.
+static func stand_at(area: Transform3D) -> Dictionary:
+	return {"feet": area * Vector3(0.0, 0.5, VehicleDesign.FRONT * 0.5), "look": area.basis.z}
 
 
 func clear() -> void:

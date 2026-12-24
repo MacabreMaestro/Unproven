@@ -12,6 +12,8 @@ signal hovered(at: Vector3)
 signal unhovered
 ## With world_controls: the menu was asked for at this local position.
 signal menu_requested(local: Vector2)
+## "map_drag" pressed and let go again without moving the map: a click there.
+signal clicked(local: Vector2)
 ## The rivers, lakes and volcanoes on show are now those of the map as it is.
 signal details_shown
 
@@ -20,6 +22,7 @@ const DETAILS_WAIT := 0.35        # seconds without a change before looking for 
 const GLOBE_RADIUS := 0.43        # of the shorter side, at zoom 1
 const AXIS := 1.09                # the axis reaches this many radii from the middle, as in the shader
 const SPIN := 0.06                # radians per second
+const CLICK_MOVE := 5.0           # pixels the mouse may move between press and release of a click
 const REST := 4.0                 # seconds the globe stands still after the last input
 
 ## Off: a plain picture that ignores the mouse.
@@ -72,6 +75,7 @@ var _centre := Vector2(0.0, 0.3)   # longitude, latitude in the middle of the vi
 var _mouse: Variant = null         # local position while over the map
 var _pressing := false
 var _turning := false
+var _click_moved := 0.0            # pixels moved since "map_drag" was pressed
 var _picture: ColorRect
 var _material: ShaderMaterial
 var _marks: ColorRect              # brush and start marker, over everything
@@ -249,6 +253,7 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 	elif event is InputEventMouseMotion:
 		if _turning:
+			_click_moved += event.relative.length()
 			var moved: Vector2 = event.relative / _scale()
 			_centre.x = wrapf(_centre.x - moved.x / (1.0 if flat else maxf(cos(_centre.y), 0.25)), -PI, PI)
 			_centre.y += moved.y
@@ -280,8 +285,11 @@ func _use_controls(event: InputEvent, at: Vector2) -> bool:
 			menu_requested.emit(at)
 		elif InputActions.triggered(event, &"map_drag") and inside:
 			_turning = true
+			_click_moved = 0.0
 		elif event.is_action_released(&"map_drag") and _turning:
 			_turning = false
+			if _click_moved < CLICK_MOVE and inside:
+				clicked.emit(at)
 		elif InputActions.triggered(event, &"map_zoom_in") and inside:
 			_zoom_at(at, 1.25)
 		elif InputActions.triggered(event, &"map_zoom_out") and inside:

@@ -92,6 +92,8 @@ const GROUPS := {
 		&"editor_inventory": ["Parts inventory", "key:Tab"],
 		&"editor_spawn": ["Spawn vehicle", "key:Enter"],
 		&"editor_save": ["Save (vehicle, or the program on a processor's page)", "ctrl+key:S"],
+		&"editor_chat": ["Type in the editor chat (when building with others)", "key:Y"],
+		&"editor_talk": ["Talk to those building with you (hold)", "key:Z"],
 		&"editor_slot_1": ["Hotbar slot 1", "key:1"],
 		&"editor_slot_2": ["Hotbar slot 2", "key:2"],
 		&"editor_slot_3": ["Hotbar slot 3", "key:3"],

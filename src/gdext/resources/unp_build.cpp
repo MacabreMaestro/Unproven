@@ -302,9 +302,8 @@ String UnpBuild::why_not_merge(int64_t a, int64_t b) const {
 	switch (m_build.why_not_merge(std::uint32_t(a), std::uint32_t(b))) {
 		case Build::MergeRefusal::kNone: return "";
 		case Build::MergeRefusal::kSame: return "That is the same body.";
-		case Build::MergeRefusal::kOwnJoint: return "A joint's turning part can't join the body its foot is on.";
-		case Build::MergeRefusal::kNotInLine: return "Both bodies hang on joints that don't turn around one line.";
-		case Build::MergeRefusal::kLoop: return "The joints between them would close a loop.";
+		case Build::MergeRefusal::kOwnJoint: return "A joint's turning part can't be the same body as its base.";
+		case Build::MergeRefusal::kLoop: return "These bodies are already joined by joints: one would hang on two joints.";
 		default: return "There is no such body.";
 	}
 }
@@ -546,11 +545,6 @@ TypedArray<Dictionary> UnpBuild::get_bodies() const {
 		one["kind"] = body.main ? StringName("main") : body.loose ? StringName("loose") : body.kind == unp::building::Joint::kServo ? StringName("servo") : StringName("hinge");
 		one["primary"] = body.main || body.loose || body.primary;
 		one["key"] = unp::building::body_key(body.id);
-		TypedArray<Vector3i> also;
-		for (const unp::building::BodyPlan::Guide &guide : body.also) {
-			also.push_back(from_cell(guide.joint));
-		}
-		one["also"] = also;
 		one["low"] = body.low;
 		one["high"] = body.high;
 		one["large"] = body.large;

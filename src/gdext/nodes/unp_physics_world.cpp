@@ -270,16 +270,14 @@ Dictionary UnpPhysicsWorld::spawn_vehicle(const Ref<UnpBakedVehicle> &vehicle, c
 	PackedInt64Array bodies;
 	PackedInt32Array hinges;
 	for (const UnpBakedVehicle::Body &part : vehicle->bodies()) {
-		const JPH::BodyID id = m_world->create_hull(part.shape, in.position, turn, part.mass, 0.6f, !part.plan.main && !part.plan.primary);
+		const JPH::BodyID id = part.ghost ? m_world->create_ghost(in.position, turn, part.mass, part.middle, part.half)
+										  : m_world->create_hull(part.shape, in.position, turn, part.mass, 0.6f);
 		int hinge = -1;
 		if (!part.plan.main && !part.plan.loose && !id.IsInvalid()) {
 			const auto join = [&](const unp::building::Point &at, const unp::building::Point &axis, float low, float high) {
 				return m_world->create_hinge(to_body_id(bodies[part.plan.parent]), id, in.position + turn * JPH::Vec3(at.x, at.y, at.z), turn * JPH::Vec3(axis.x, axis.y, axis.z), low, high);
 			};
 			hinge = join(part.plan.hinge, part.plan.axis, part.plan.low, part.plan.high);
-			for (const unp::building::BodyPlan::Guide &guide : part.plan.also) { // more joints on its line: free, they only hold it
-				join(guide.hinge, guide.axis, guide.low, guide.high);
-			}
 		}
 		bodies.push_back(from_body_id(id));
 		hinges.push_back(hinge);

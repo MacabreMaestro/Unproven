@@ -102,6 +102,12 @@ func spawn(feet: Vector3, look_yaw := 0.0, look_pitch := 0.0) -> void:
 	_place_camera(feet)
 
 
+## The yaw that looks along `look` (in the scene) for one standing at `at`.
+func yaw_toward(look: Vector3, at: Vector3) -> float:
+	var local := Basis(physics_world.get_upright(at)).inverse() * look
+	return atan2(-local.x, -local.z) if Vector2(local.x, local.z).length() > 0.01 else yaw
+
+
 func feet_position() -> Vector3:
 	return _curr_feet
 

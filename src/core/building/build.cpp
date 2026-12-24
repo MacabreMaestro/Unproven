@@ -289,20 +289,6 @@ std::uint32_t Build::new_body() const {
 	}
 }
 
-namespace {
-
-// The line a joint turns around, in cells: a point on it and its way.
-void joint_line(const Cell &at, const Part &part, Point &point, Point &way) {
-	point = Point{ float(at.x), float(at.y), float(at.z) } + part.turned().joint_point;
-	way = part.turned().joint_axis.normalized();
-}
-
-bool same_line(const Point &p, const Point &u, const Point &q, const Point &v) {
-	return u.cross(v).length() < 1e-3f && (q - p).cross(u).length() < 1e-3f;
-}
-
-} // namespace
-
 Build::MergeRefusal Build::why_not_merge(std::uint32_t a, std::uint32_t b) const {
 	if (a == b) {
 		return MergeRefusal::kSame;
@@ -311,40 +297,25 @@ Build::MergeRefusal Build::why_not_merge(std::uint32_t a, std::uint32_t b) const
 		return MergeRefusal::kNoSuchBody;
 	}
 	const auto merged = [a, b](std::uint32_t body) { return body == a ? b : body; };
-	// The joints between each two bodies, as they would be.
-	std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::pair<Cell, const Part *>>> between;
-	std::vector<std::pair<Cell, const Part *>> joints;
+	std::vector<std::pair<std::uint32_t, std::uint32_t>> joints; // foot, turning half: as they would be
 	for (const auto &[at, part] : m_parts) {
 		if (part.is_joint()) {
-			joints.push_back({ at, &part });
+			const std::uint32_t foot = merged(part.body), turning = merged(part.head);
+			if (foot == turning) {
+				return MergeRefusal::kOwnJoint;
+			}
+			joints.push_back({ foot, turning });
 		}
 	}
-	std::sort(joints.begin(), joints.end(), [](const auto &p, const auto &q) { return std::tie(p.first.x, p.first.y, p.first.z) < std::tie(q.first.x, q.first.y, q.first.z); });
-	for (const auto &[at, part] : joints) {
-		const std::uint32_t foot = merged(part->body), turning = merged(part->head);
-		if (foot == turning) {
-			return MergeRefusal::kOwnJoint;
-		}
-		between[{ std::min(foot, turning), std::max(foot, turning) }].push_back({ at, part });
-	}
-	std::map<std::uint32_t, std::uint32_t> root; // which bodies are joined, to find loops
+	std::unordered_map<std::uint32_t, std::uint32_t> root; // which bodies joints join, to find loops
 	const auto find = [&root](std::uint32_t body) {
-		while (root.count(body) && root[body] != body) {
-			body = root[body];
+		for (auto it = root.find(body); it != root.end() && it->second != body; it = root.find(body)) {
+			body = it->second;
 		}
 		return body;
 	};
-	for (const auto &[pair, list] : between) {
-		Point p, u;
-		joint_line(list[0].first, *list[0].second, p, u);
-		for (std::size_t i = 1; i < list.size(); ++i) {
-			Point q, v;
-			joint_line(list[i].first, *list[i].second, q, v);
-			if (!same_line(p, u, q, v)) {
-				return MergeRefusal::kNotInLine;
-			}
-		}
-		const std::uint32_t x = find(pair.first), y = find(pair.second);
+	for (const auto &[foot, turning] : joints) {
+		const std::uint32_t x = find(foot), y = find(turning);
 		if (x == y) {
 			return MergeRefusal::kLoop;
 		}
@@ -721,10 +692,7 @@ std::vector<BodyPlan> Build::bodies() const {
 				const Cell &cell = joints[std::size_t(j)].first;
 				const Part &part = *joints[std::size_t(j)].second;
 				BodyPlan &body = all[std::size_t(index[part.head])];
-				if (seen[std::size_t(index[part.head])]) {
-					if (parent_of[std::size_t(index[part.head])] == at) {
-						body.also.push_back({ cell, (to_point(cell) + part.turned().joint_point) * kCell, part.turned().joint_axis, part.form().low, part.form().high });
-					}
+				if (seen[std::size_t(index[part.head])]) { // held already (only older files): this one doesn't turn it
 					continue;
 				}
 				seen[std::size_t(index[part.head])] = true;
