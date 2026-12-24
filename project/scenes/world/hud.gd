@@ -8,6 +8,7 @@ var _hint := KeyHints.new("show_controls_hint")
 var _toast: Label
 var _toast_tween: Tween
 var _usable := DetailTip.new()
+var _part_tip := DetailTip.new()   # the part of a vehicle looked at (Vehicles), under the other
 var _crosshair: Control
 
 
@@ -19,12 +20,14 @@ func _ready() -> void:
 	_refresh_hint()
 	_build_toast()
 	add_child(_usable)
+	add_child(_part_tip)
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "controls":
 			_refresh_hint())
 	visibility_changed.connect(func() -> void:
 		if not is_visible_in_tree():
-			_usable.hide_tip())
+			_usable.hide_tip()
+			_part_tip.hide_tip())
 
 
 ## Names what the character can use right now ("" = nothing), with more about it under that.
@@ -34,6 +37,15 @@ func show_usable(text: String, detail := "") -> void:
 	else:
 		_usable.show_tip("%s: %s" % [InputActions.text(&"use"), text], detail)
 	_crosshair.modulate.a = 0.45 if text.is_empty() else 1.0
+
+
+## The name and value of the part of a vehicle looked at ("" = none), under what can be used.
+func show_part_tip(text: String) -> void:
+	if text.is_empty() or not is_visible_in_tree():
+		_part_tip.hide_tip()
+		return
+	var centre := get_viewport_rect().size * 0.5
+	_part_tip.show_tip(text, "", centre + Vector2(0.0, _usable.size.y + 8.0 if _usable.visible else 0.0))
 
 
 ## F4: the keys in the corner.

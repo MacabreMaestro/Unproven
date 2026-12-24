@@ -25,6 +25,8 @@ const KNOB_TOLD_EVERY := 0.1     # seconds, while one is turned
 const CLEARS := 1.2              # metres around it without trees
 const MOST_CLEARINGS := 1000
 const MOST_EXTRAS := 4096        # parts with settings or links on one
+const PART_TIP_FROM := 6.0       # metres from which the tip of a part shows
+const PART_TIP_EVERY := 0.1      # seconds
 
 @export var physics_world: UnpPhysicsWorld
 @export var reach: Reach
@@ -42,6 +44,7 @@ var _holders_in := 0.0
 var _knob := {}                  # the knob being turned: {vehicle, key, way, held}
 var _knob_told_in := 0.0
 var _tip_in := INF               # seconds until it looks again whether the tip about R can be shown
+var _part_tip_in := 0.0          # seconds until it looks again which part is looked at (Settings "interface", "part_tips")
 
 
 func _ready() -> void:
@@ -308,6 +311,10 @@ func _process(delta: float) -> void:
 	_tip_in -= delta
 	if _tip_in <= 0.0:
 		_show_tip()
+	_part_tip_in -= delta
+	if _part_tip_in <= 0.0:
+		_part_tip_in = PART_TIP_EVERY
+		_show_part_tip()
 	for id: int in _baking.keys():
 		if not WorkerThreadPool.is_task_completed(_baking[id].task):
 			continue
@@ -339,6 +346,18 @@ func _show_tip() -> void:
 	Settings.set_value("interface", "vehicle_tip_shown", true)
 	hud.show_toast("%s brings the vehicle you look at back to the vehicle editor, from its building area. %s clears it." %
 		[InputActions.text(&"return_vehicle"), InputActions.text(&"clear_vehicle")], 7.0)
+
+
+## The name and value of the part looked at, under the crosshair.
+func _show_part_tip() -> void:
+	var text := ""
+	if player.active and Game.state == Game.State.IN_GAME and bool(Settings.get_value("interface", "part_tips")) and not _all.is_empty():
+		var aim := _aim(PART_TIP_FROM)
+		if not aim.is_empty():
+			var vehicle: Vehicle = aim.vehicle
+			var key := vehicle.part_at(aim.body, aim.point, player.look_direction())
+			text = vehicle.tip_of(key) if not key.is_empty() else ""
+	hud.show_part_tip(text)
 
 
 func set_collider_view(on: bool) -> void:

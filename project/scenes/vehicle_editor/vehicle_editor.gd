@@ -276,10 +276,12 @@ func _catch_up() -> void:
 	if _tuned != null and design.id_at(_tuned).is_empty():
 		_set_tuned(null)
 	_show_turns()
+	_show_controls()
 
 
 func _on_extras_changed() -> void:
 	_refresh()
+	_show_controls()
 	if _tuned != null and ui.part_panel.visible and not ui.part_panel.report_shown:   # changed by others too
 		ui.part_panel.show_values(design, _tuned)
 
@@ -1737,6 +1739,18 @@ func _show_mirror() -> void:
 		if ui.tools.mirror[axis]:
 			planes[axis] = ui.tools.mirror_at[axis] * 0.5 * VehicleDesign.GRID
 	stage.show_mirror(planes, design.bounds(), ui.tools.moving_plane if mirror_menu else -1)
+
+
+## Knobs at their value at spawn, dials at 0 (what they show while nothing is linked to them).
+func _show_controls() -> void:
+	var controls: Array = []
+	for control: Dictionary in Vehicle.controls_of(design.build):
+		var low := float(design.get_setting(control.at, &"min"))
+		var high := float(design.get_setting(control.at, &"max"))
+		var value := clampf(float(design.get_setting(control.at, &"start")), minf(low, high), maxf(low, high)) if control.kind == &"knob" else 0.0
+		var share := 0.5 if absf(high - low) < 0.000001 else (value - minf(low, high)) / absf(high - low)
+		controls.append({"kind": control.kind, "at": control.at, "turn": control.turn, "share": share})
+	stage.show_controls(controls)
 
 
 ## Which way servos and hinges turn (Settings "editor", "orientation_arrows").

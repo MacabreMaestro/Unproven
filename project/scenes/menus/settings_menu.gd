@@ -243,7 +243,9 @@ func _build_accessibility(page: VBoxContainer) -> void:
 	_add_choice(page, "Colour vision", "interface", "color_vision", ColorVision.CHOICES.keys(), ColorVision.CHOICES.values(),
 		"Which colours stand for right and left, clockwise and counter-clockwise, up and down, and for good and bad: on the vehicle editor's arrows, the axes of the mirror and the select box, and in the menus.")
 	_add_toggle(page, "Tooltips", "interface", "tooltips",
-		"Small tips under the mouse in menus and the vehicle editor, the explanations under what you look at, and the names and values of controls on vehicles. Off: only the key to use something is shown.")
+		"Small tips under the mouse in menus and the vehicle editor, and the explanations under what you look at. Off: only the key to use something is shown.")
+	_add_toggle(page, "Part tips", "interface", "part_tips",
+		"Under the crosshair, when you look at a part of a vehicle: the name and value of a knob, dial or processor, and what a servo or hinge is given and where it is.")
 	_add_choice(page, "Vehicle editor background", "editor", "background", ["light", "dark", "world"], ["Light", "Dark", "World"],
 		"What is behind the vehicle you are building: a plain color, or the editor and the land around it. Also in the editor itself, behind the gear.")
 

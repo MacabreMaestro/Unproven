@@ -55,6 +55,8 @@ var _ghost_turns := Node3D.new()   # the same for the part about to be placed
 var _ghost_turns_key := ""
 var _clashes: Array[MeshInstance3D] = []   # outlines of parts in the ground or in the way
 var _solid := Node3D.new()                # parts drawn whole while the rest is see-through
+var _controls := Node3D.new()             # the caps of knobs and the pointers and marks of dials (PartVisuals)
+var _controls_key := ""
 var _others := {}                  # member -> Node3D: the cameras of those who build along
 var _plain_material := ShaderMaterial.new()
 var _see_through_material := ShaderMaterial.new()
@@ -80,6 +82,7 @@ func _init() -> void:
 	block_material = _plain_material
 	add_child(frame)
 	frame.add_child(_solid)
+	frame.add_child(_controls)
 	camera.fov = EditorCamera.FOV
 	camera.near = 0.02
 	camera.cull_mask = 0xFFFFF & ~SMALL_THINGS
@@ -451,6 +454,31 @@ func show_arrows(shown: bool, at := Vector3.ZERO, lit := -1, only := -1) -> void
 
 func arrow_length(at: Vector3) -> float:
 	return maxf(camera.position.distance_to(at) * 0.17, 0.05)
+
+
+## Knobs and dials as they will be at spawn: [{kind, at, turn, share}] (PartVisuals.turned_by()).
+func show_controls(controls: Array) -> void:
+	var key := str(controls)
+	if key == _controls_key:
+		return
+	_controls_key = key
+	for old in _controls.get_children():
+		old.queue_free()
+	for control: Dictionary in controls:
+		var place := PartVisuals.frame_of(control.at, control.turn)
+		var moving := MeshInstance3D.new()
+		moving.mesh = PartVisuals.moving_mesh(control.kind)
+		moving.material_override = MaterialLibrary.get_material(&"vehicle")
+		moving.transform = place * PartVisuals.turned_by(control.kind, float(control.share))
+		_controls.add_child(moving)
+		var still := PartVisuals.still_mesh(control.kind)
+		if still.get_surface_count() > 0:
+			var marks := MeshInstance3D.new()
+			marks.mesh = still
+			marks.material_override = moving.material_override
+			marks.transform = place
+			_controls.add_child(marks)
+	request_draw()
 
 
 ## Which way servos and hinges turn (Settings "editor", "orientation_arrows"): green for a positive

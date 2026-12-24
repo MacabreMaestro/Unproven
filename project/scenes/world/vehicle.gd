@@ -49,6 +49,7 @@ var _knob_rest := {}                  # where held knobs are between their steps
 var _processors: Array[Dictionary] = [] # {key, program, inputs (what they take), outputs (names)}, in the order they run
 var _outputs := {}                    # "x,y,z/out/Name" of a processor -> what it gives now
 var _inputs := PackedFloat64Array()   # reused for every processor's inputs
+var _cells: UnpBuild                  # the parts, read when first asked which part is where (part_at())
 var _baked: UnpBakedVehicle
 var _physics: UnpPhysicsWorld
 
@@ -345,18 +346,47 @@ func _source_name(key: String) -> String:
 	return "Nothing"
 
 
-## For the in-game tip of a part: [name, value] of a knob, dial or processor, [what it is given,
-## where it is] of a servo or hinge, [] for anything else.
-func tip_of(key: String) -> Array:
+## The tip of a part in the world (Vehicles): a knob's or dial's name and value, a processor's name
+## and what it gives, what a servo or hinge is given and where it is; "" for any other part.
+func tip_of(key: String) -> String:
 	for control in _controls:
 		if control.key == key:
-			var name: Variant = _setting(key, &"name", "")
 			var value := float(knobs.get(key, 0.0)) if control.kind == &"knob" else (value_of(links[key]) if links.has(key) else 0.0)
-			return [name if name is String and not name.is_empty() else PartCatalog.title_of(control.kind), value]
+			return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), _number(value)]
+	for processor in _processors:
+		if processor.key == key:
+			var at := LogicKeys.cell(key)
+			var outputs := PackedStringArray()
+			for name: String in processor.outputs:
+				outputs.append("%s %s" % [name, _number(value_of(LogicKeys.output(at, name)))])
+			return "%s: %s" % [_name_of(key, "Processor"), ", ".join(outputs) if not outputs.is_empty() else "no outputs"]
+	if settings.has(key) and settings[key] is Dictionary and (settings[key] as Dictionary).has(&"code"):   # a processor linked to nothing
+		return _name_of(key, "Processor")
 	var body := _keys.find(key)
 	if body > 0 and _hinges[body] >= 0:
-		return [value_of(links[key]) if links.has(key) else float(used[body]) * OPEN_ANGLE, angle_of(body)]
-	return []
+		var given := value_of(links[key]) if links.has(key) else float(used[body]) * OPEN_ANGLE
+		return "%s: given %s, at %s°" % ["Servo" if _infos[body].kind == &"servo" else "Hinge", _number(given), _number(angle_of(body))]
+	return ""
+
+
+func _name_of(key: String, otherwise: String) -> String:
+	var name: Variant = _setting(key, &"name", "")
+	return name if name is String and not name.is_empty() else otherwise
+
+
+static func _number(value: float) -> String:
+	return "0" if absf(value) < 0.05 else ("%.1f" % value).trim_suffix(".0")
+
+
+## "x,y,z" of the part at a point on one of its bodies (a hit of a ray going `way`), "" if none.
+func part_at(body: int, at: Vector3, way: Vector3) -> String:
+	if _cells == null:
+		_cells = UnpBuild.new()
+		if not _cells.take_bytes(unpack(parts)):
+			return ""
+	var here := _now[body].affine_inverse() * (at + way.normalized() * 0.02)   # just inside what was hit
+	var part := _cells.get_part(Vector3i((here / UnpBuild.get_grid()).floor()))
+	return key_of(part.at) if not part.is_empty() else ""
 
 
 # ------------------------------------------------------------------ knobs and dials

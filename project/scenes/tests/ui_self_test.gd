@@ -490,7 +490,12 @@ func _test_logic() -> void:
 	vehicle._make_processors()
 	vehicle._run_processors(0.02)
 	_check(is_equal_approx(vehicle.value_of(LogicKeys.output(second, "Output")), 36.0), "Logic: processors gave %s, not 36" % vehicle.value_of(LogicKeys.output(second, "Output")))
-	_check(vehicle.tip_of(key.call(knob)) == ["Throttle", 10.0], "Logic: the tip of a knob: %s" % [vehicle.tip_of(key.call(knob))])
+	_check(vehicle.tip_of(key.call(knob)) == "Throttle: 10" and vehicle.tip_of(key.call(chip)) == "Processor: Twice 20", "Logic: the tips: %s, %s" % [vehicle.tip_of(key.call(knob)), vehicle.tip_of(key.call(chip))])
+	# Which part is looked at: a ray hitting the top of the knob from above.
+	vehicle.parts = Vehicle.pack(design.build.to_bytes())
+	vehicle._now = [Transform3D()]
+	var top := (Vector3(knob) + Vector3(0.5, 1.0, 0.5)) * UnpBuild.get_grid()
+	_check(vehicle.part_at(0, top, Vector3.DOWN) == key.call(knob), "Logic: the part looked at was %s, not the knob" % vehicle.part_at(0, top, Vector3.DOWN))
 	vehicle.free()
 	# Saved programs.
 	var was := ProcessorLibrary.root
