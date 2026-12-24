@@ -44,16 +44,24 @@ const PART_SETTINGS := {
 	&"hinge_bent_half": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
 	&"knob": [[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01],
 		[&"start", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01], [&"step", "Step", 1.0, 0.01, 1000.0, 0.01],
-		[&"sensitivity", "Sensitivity (per second held)", 50.0, 0.1, 10000.0, 0.1]],
-	&"dial": [[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01]],
+		[&"sensitivity", "Sensitivity (per second held)", 50.0, 0.1, 10000.0, 0.1], [&"glow", "Backlight (not linked)", 0.0, 0.0, 100.0, 1.0]],
+	&"dial": [[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01],
+		[&"glow", "Backlight (not linked)", 0.0, 0.0, 100.0, 1.0]],
 	&"switch": [[&"three", "Three positions", false], [&"start", "Position at spawn", 0.0, 0.0, 2.0, 1.0]],
+	&"light": [[&"color", "Colour (not linked)", 999.0, 0.0, 999.0, 1.0],
+		[&"brightness", "Brightness", 50.0, 0.0, 100.0, 1.0], [&"reach", "Reach (metres)", 10.0, 1.0, 40.0, 0.5],
+		[&"spot", "Spotlight", false], [&"angle", "Spotlight width (°)", 40.0, 5.0, 80.0, 1.0]],
+	# Each slider has its own name (&"name", &"name_2", &"name_3": SLIDER_NAMES), lowest, highest and start.
+	&"slider": [[&"count", "Sliders", 3.0, 1.0, 3.0, 1.0], [&"sensitivity", "Speed (held)", 50.0, 1.0, 100.0, 1.0],
+		[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01],
+		[&"start", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01],
+		[&"min_2", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max_2", "Highest", 100.0, -100000.0, 100000.0, 0.01],
+		[&"start_2", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01],
+		[&"min_3", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max_3", "Highest", 100.0, -100000.0, 100000.0, 0.01],
+		[&"start_3", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01]],
 }
-## What parts take and give for logic: id -> [takes, gives].
-const PORTS := {&"servo": ["Angle (degrees), or speed with free spin", "Angle"], &"servo_3x3": ["Angle (degrees), or speed with free spin", "Angle"],
-	&"hinge": ["Angle (degrees)", "Angle"], &"hinge_bent": ["Angle (degrees)", "Angle"], &"hinge_3x3": ["Angle (degrees)", "Angle"],
-	&"hinge_half": ["Angle (degrees)", "Angle"], &"hinge_bent_half": ["Angle (degrees)", "Angle"],
-	&"dial": ["Value", "Value"], &"knob": ["", "Value"], &"switch": ["", "Position (0 or 1; 0, 1 or 2 with three)"],
-	&"processor": ["As many inputs as are linked, named after what is linked", "The outputs its code names"]}
+const SLIDER_NAMES: Array[StringName] = [&"name", &"name_2", &"name_3"]
+const MOST_TAG := 4                  # characters of a processor's tag (setting &"tag")
 
 
 func _init() -> void:
@@ -186,8 +194,21 @@ func get_setting(cell: Vector3i, setting: StringName) -> Variant:
 	var id := id_at(cell)
 	if setting == &"name" and id in LogicKeys.NAMED:
 		return PartCatalog.title_of(id)
-	if setting == &"code" and id == LogicKeys.PROCESSOR:
-		return LogicKeys.DEFAULT_CODE
+	if id == &"slider" and setting in SLIDER_NAMES:
+		return "Slider %d" % (SLIDER_NAMES.find(setting) + 1)
+	if LogicKeys.is_processor(id):
+		if setting == &"code":
+			return LogicKeys.DEFAULT_CODE
+		if setting == &"tag":
+			return ""
+	for entry: Array in PART_SETTINGS.get(id, []):
+		if entry[0] == setting:
+			return entry[2]
+	return null
+
+
+## What a setting of a part of kind `id` is until it is set (PART_SETTINGS), null if it has no such.
+static func default_of(id: StringName, setting: StringName) -> Variant:
 	for entry: Array in PART_SETTINGS.get(id, []):
 		if entry[0] == setting:
 			return entry[2]
@@ -265,33 +286,54 @@ static func _is_key(key: String) -> bool:
 	return LogicKeys.is_valid(key)
 
 
-## Whether `key` is an input that can take a link: a part's one input, or a processor's input that
-## is linked or the next one.
+## Whether `key` is an input that can take a link: one of a part's inputs (LogicPorts), or a
+## processor's input that is linked or the next one.
 func _takes(key: String) -> bool:
 	if not LogicKeys.is_valid(key):
 		return false
 	var id := id_at(cell_of(key))
-	var slot := LogicKeys.slot(key)
-	if id == LogicKeys.PROCESSOR:
+	if LogicKeys.is_processor(id):
+		var slot := LogicKeys.slot(key)
 		return slot >= 1 and slot <= processor_inputs(cell_of(key)).size() + 1
-	return slot == 0 and LogicKeys.suffix(key).is_empty() and PORTS.has(id) and not (PORTS[id][0] as String).is_empty()
+	return not LogicPorts.find(id, setting_of(cell_of(key)), "in", LogicKeys.suffix(key)).is_empty()
 
 
-## Whether `key` is an output: a part's one output, or a named output of a processor.
+## Whether `key` is an output: one of a part's outputs (LogicPorts), or a named output of a processor.
 func _gives(key: String) -> bool:
 	if not LogicKeys.is_valid(key):
 		return false
 	var id := id_at(cell_of(key))
-	if id == LogicKeys.PROCESSOR:
+	if LogicKeys.is_processor(id):
 		return not LogicKeys.output_name(key).is_empty()
-	return LogicKeys.suffix(key).is_empty() and PORTS.has(id) and not (PORTS[id][1] as String).is_empty()
+	return not LogicPorts.find(id, setting_of(cell_of(key)), "out", LogicKeys.suffix(key)).is_empty()
+
+
+## (setting, otherwise) -> the setting of the part at `at`, as LogicPorts asks for them.
+func setting_of(at: Vector3i) -> Callable:
+	return func(setting: StringName, otherwise: Variant) -> Variant:
+		var value: Variant = get_setting(at, setting)
+		return otherwise if value == null else value
+
+
+## What kind of value an end gives or takes (LogicPorts.Kind): a processor's are numbers.
+func kind_of(key: String, way: String) -> LogicPorts.Kind:
+	var id := id_at(cell_of(key))
+	if LogicKeys.is_processor(id):
+		return LogicPorts.Kind.NUMBER
+	var port := LogicPorts.find(id, setting_of(cell_of(key)), way, LogicKeys.suffix(key))
+	return port.kind if not port.is_empty() else LogicPorts.Kind.NUMBER
+
+
+## Whether the link into `input` joins kinds that don't go together (LogicPorts.unusual()).
+func is_unusual(input: String) -> bool:
+	return links.has(input) and LogicPorts.unusual(kind_of(links[input], "out"), kind_of(input, "in"))
 
 
 ## Unlinks an input; a processor's inputs after it move up one, so there are no gaps.
 func _unlink(key: String) -> void:
 	links.erase(key)
 	var slot := LogicKeys.slot(key)
-	if slot == 0:
+	if slot == 0 or not LogicKeys.is_processor(id_at(cell_of(key))):
 		return
 	var at := cell_of(key)
 	var number := slot + 1
@@ -319,14 +361,7 @@ func input_names(at: Vector3i) -> PackedStringArray:
 
 ## What an output is called where it is taken.
 func source_name(key: String) -> String:
-	var output := LogicKeys.output_name(key)
-	if not output.is_empty():
-		return output
-	var at := cell_of(key)
-	var id := id_at(at)
-	if id in LogicKeys.NAMED:
-		return name_of(at)
-	return joint_input_name(PartCatalog.family_of(id) == &"servo") if not id.is_empty() else "Nothing"
+	return LogicPorts.source_name(id_at(cell_of(key)), LogicKeys.suffix(key), setting_of(cell_of(key)))
 
 
 static func joint_input_name(servo: bool) -> String:
@@ -355,11 +390,13 @@ func outputs_of(at: Vector3i) -> PackedStringArray:
 
 ## `value` for a setting of a part with this id, within its range; null if there is no such setting.
 static func _fitted(id: StringName, setting: StringName, value: Variant) -> Variant:
-	if setting == &"name" and id in LogicKeys.NAMED:
+	if (setting == &"name" and id in LogicKeys.NAMED) or (id == &"slider" and setting in SLIDER_NAMES):
 		var name := LogicKeys.clean_name(value) if value is String else ""
 		return name if not name.is_empty() else null
-	if setting == &"code" and id == LogicKeys.PROCESSOR:
+	if setting == &"code" and LogicKeys.is_processor(id):
 		return value if value is String and value.length() <= LogicKeys.MOST_CODE else null
+	if setting == &"tag" and LogicKeys.is_processor(id):
+		return clean_tag(value) if value is String else null
 	for entry: Array in PART_SETTINGS.get(id, []):
 		if entry[0] != setting:
 			continue
@@ -369,6 +406,15 @@ static func _fitted(id: StringName, setting: StringName, value: Variant) -> Vari
 			return null
 		return clampf(float(value), float(entry[3]), float(entry[4]))
 	return null
+
+
+## A processor's tag as it may be: up to MOST_TAG letters and digits, in capitals.
+static func clean_tag(text: String) -> String:
+	var out := ""
+	for character in text.to_upper():
+		if (character >= "A" and character <= "Z") or (character >= "0" and character <= "9"):
+			out += character
+	return out.substr(0, MOST_TAG)
 
 
 ## Drops what belongs to parts that are no longer there, or to parts that have nothing to set.

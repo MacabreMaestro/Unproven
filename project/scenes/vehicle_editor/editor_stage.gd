@@ -57,7 +57,7 @@ var _ghost_turns := Node3D.new()   # the same for the part about to be placed
 var _ghost_turns_key := ""
 var _clashes: Array[MeshInstance3D] = []   # outlines of parts in the ground or in the way
 var _solid := Node3D.new()                # parts drawn whole while the rest is see-through
-var _controls := Node3D.new()             # the caps of knobs and the pointers and marks of dials (PartVisuals)
+var _controls := Node3D.new()             # what logic parts show besides their shape (ControlLook)
 var _controls_key := ""
 var _others := {}                  # member -> Node3D: the cameras of those who build along
 var _plain_material := ShaderMaterial.new()
@@ -497,7 +497,8 @@ func arrow_length(at: Vector3) -> float:
 	return maxf(camera.position.distance_to(at) * 0.17, 0.05)
 
 
-## Knobs and dials as they will be at spawn: [{kind, at, turn, share}] (PartVisuals.turned_by()).
+## Logic parts as they will look at spawn (ControlLook): [{kind, at, turn, settings (of the part),
+## shares (where what moves is, 0..1), glow, lit (a light's colour), pins, name, tag}].
 func show_controls(controls: Array) -> void:
 	var key := str(controls)
 	if key == _controls_key:
@@ -506,19 +507,20 @@ func show_controls(controls: Array) -> void:
 	for old in _controls.get_children():
 		old.queue_free()
 	for control: Dictionary in controls:
-		var place := PartVisuals.frame_of(control.at, control.turn)
-		var moving := MeshInstance3D.new()
-		moving.mesh = PartVisuals.moving_mesh(control.kind)
-		moving.material_override = MaterialLibrary.get_material(&"vehicle")
-		moving.transform = place * PartVisuals.turned_by(control.kind, float(control.share))
-		_controls.add_child(moving)
-		var still := PartVisuals.still_mesh(control.kind)
-		if still.get_surface_count() > 0:
-			var marks := MeshInstance3D.new()
-			marks.mesh = still   # with its own material
-			marks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			marks.transform = place
-			_controls.add_child(marks)
+		var own: Dictionary = control.settings
+		var id: StringName = control.kind
+		var setting := func(name: StringName, otherwise: Variant) -> Variant:
+			var given: Variant = VehicleDesign.default_of(id, name)
+			return own.get(name, otherwise if given == null else given)
+		var look := ControlLook.make(id, control.at, control.turn, setting)
+		var shares: Array = control.get("shares", [])
+		for i in shares.size():
+			look.show_share(float(shares[i]), i)
+		look.show_glow(float(control.get("glow", 0.0)))
+		look.show_lit(control.get("lit", Color.BLACK))
+		look.show_pins(int(control.get("pins", 0)))
+		look.show_name(str(control.get("name", "")), str(control.get("tag", "")))
+		_controls.add_child(look)
 	request_draw()
 
 

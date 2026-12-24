@@ -18,7 +18,7 @@ const MIRROR := 100                # as a tool: only the menu
 const BUTTONS: Array = [
 	[1, "delete", "Delete", &"editor_delete", "Click or drag over parts to delete them."],
 	[2, "paint", "Paint", &"editor_paint", "Paint faces, planes or the whole vehicle."],
-	[3, "logic", "Logic", &"editor_logic", "Link controls, processors, servos and hinges."],
+	[3, "logic", "Logic", &"editor_logic", "Link controls, lights, processors, servos and hinges."],
 	[4, "tune", "Tune", &"editor_tune", "Part options: names, speed, strength, ranges, processor code."],
 	[5, "bodies", "Bodies", &"editor_bodies", "Physics bodies: see, merge, primary or secondary."],
 	[6, "select", "Select", &"editor_select", "Select, copy, cut and paste parts."],
@@ -82,7 +82,7 @@ func _init() -> void:
 		column.add_child(page)
 		_pages[entry[0]] = page
 	_build_paint(_pages[2])
-	_build_hint(_pages[3], "Drag from an output (right) to an input (left) to link them. Drag a linked input away to move or drop its link; Ctrl + click a ring to unlink it.\n\nAn input takes one link; an output can feed any number. A processor unfolds its inputs and outputs under the mouse; click its name to keep them open.")
+	_build_hint(_pages[3], "Drag from an output (right) to an input (left) to link them. Drag a linked input away to move or drop its link; Ctrl + click a ring to unlink it.\n\nAn input takes one link; an output can feed any number. Each part unfolds its inputs and outputs under the mouse; click its name to keep them open.\n\nShapes show the kind of value: round for any number, square for on or off, half full for a fraction from 0 to 1, a triangle for a colour. A small sign marks a link between kinds that don't go together.")
 	_build_hint(_pages[4], "Click a part to see its options on the left.")
 	_build_hint(_pages[5], "Each body has its own color. Click one to see it on the left, set it primary or secondary, or merge it into another.")
 	_build_select(_pages[6])

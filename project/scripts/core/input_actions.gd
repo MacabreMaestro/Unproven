@@ -141,7 +141,7 @@ const GROUPS := {
 		&"chat_open": ["Type in chat", "key:Enter"],
 		&"voice_talk": ["Talk to players nearby (hold)", "key:T"],
 	}},
-	"vehicle_controls": {"title": "Vehicle controls", "note": "Turn knobs and other controls you look at. Seats will use the movement keys, Q / E, Ctrl and Shift.", "actions": {
+	"vehicle_controls": {"title": "Vehicle controls", "note": "Turn knobs and move sliders you look at. Seats will use the movement keys, Q / E, Ctrl and Shift.", "actions": {
 		&"vehicle_increase": ["Increase (hold to keep turning)", "mouse:1"],
 		&"vehicle_decrease": ["Decrease (hold to keep turning)", "mouse:2"],
 	}},

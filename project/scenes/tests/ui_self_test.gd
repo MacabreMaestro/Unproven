@@ -348,6 +348,7 @@ func _test_vehicles() -> void:
 	_test_part_catalog()
 	_test_vehicle_files()
 	_test_logic()
+	_test_ports()
 	var player := Player.new()
 	var hud := Control.new()
 	add_child(hud)
@@ -391,7 +392,7 @@ func _test_part_catalog() -> void:
 			["banana", []], ["WEDGE 1x8", [&"wedge_1x8"]]]:
 		_check(PartCatalog.search(query[0]) == Array(query[1], TYPE_STRING_NAME, &"", null), "Parts: '%s' finds %s" % [query[0], PartCatalog.search(query[0])])
 	_check(PartCatalog.search_families("ramp") == Array([&"wedge"], TYPE_STRING_NAME, &"", null), "Parts: 'ramp' finds the families %s" % [PartCatalog.search_families("ramp")])
-	_check(PartCatalog.search("", "Controls").size() == 4 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
+	_check(PartCatalog.search("", "Controls").size() == 8 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
 
 
 func _test_vehicle_files() -> void:
@@ -437,6 +438,69 @@ func _test_vehicle_files() -> void:
 	_check(VehicleLibrary._take_old(old, {"format": 1, "parts": {"block": [0, 0, 0, 1, 0, 0, 1, 1, 0]}}) and old.build.get_count() == 3, "Vehicles: an old one can't be read")
 
 
+## The kinds of ports: named inputs and outputs, slider panels, lights, unusual links, colours, and
+## knobs and sliders moved by their "Set" inputs in a vehicle.
+func _test_ports() -> void:
+	var design := VehicleDesign.new()
+	var panel := Vector3i(0, 1, 0)
+	var lamp := Vector3i(2, 1, 0)
+	var flip := Vector3i(4, 1, 0)
+	var chip := Vector3i(6, 1, 0)
+	var dial := Vector3i(9, 1, 0)
+	var key := VehicleDesign.key_of
+	design.edit(func(build: UnpBuild) -> void:
+		build.place(panel, PartCatalog.number_of(&"slider"), 0, 0, 0, 0)
+		build.place(lamp, PartCatalog.number_of(&"light"), 0, 0, 0, 0)
+		build.place(flip, PartCatalog.number_of(&"switch"), 0, 0, 0, 0)
+		build.place(chip, PartCatalog.number_of(&"processor_2x2"), 0, 0, 0, 0)
+		build.place(dial, PartCatalog.number_of(&"dial"), 0, 0, 0, 0))
+	_check(LogicKeys.is_valid("1,2,3/in/Light") and not LogicKeys.is_valid("1,2,3/in/") and LogicKeys.slot("1,2,3/in/Light") == 0 and
+		LogicKeys.input_name("1,2,3/in/Light") == "Light", "Ports: a named input's key")
+	var second: String = key.call(panel) + "/out/Slider 2"
+	var third: String = key.call(panel) + "/out/Slider 3"
+	_check(design.apply_extra(["link", key.call(dial), third]) and design.source_name(second) == "Slider 2", "Ports: a slider panel's third slider")
+	design.set_setting(panel, &"name_2", "Pitch")
+	design.set_setting(panel, &"count", 2.0)
+	design.prune_extras()
+	_check(design.source_name(second) == "Pitch" and not design.links.has(key.call(dial)), "Ports: a slider no longer there kept its link: %s" % design.links)
+	_check(design.apply_extra(["link", LogicKeys.named_input(lamp, "On"), key.call(flip)]) and design.apply_extra(["link", key.call(lamp), key.call(flip)]),
+		"Ports: a light's inputs")
+	_check(design.is_unusual(key.call(lamp)) and not design.is_unusual(LogicKeys.named_input(lamp, "On")), "Ports: a switch as a colour isn't marked")
+	design.apply_extra(["link", key.call(lamp), second])
+	_check(not design.is_unusual(key.call(lamp)), "Ports: a number as a colour is marked")
+	_check(not design.apply_extra(["link", LogicKeys.named_input(flip, "Light"), second]) and not design.apply_extra(["link", key.call(flip), second]),
+		"Ports: a switch took an input")
+	_check(design.apply_extra(["link", LogicKeys.input(chip, 1), second]) and design.apply_extra(["link", LogicKeys.named_input(lamp, "On"), LogicKeys.output(chip, "Output")]),
+		"Ports: a large processor's links")
+	design.apply_extra(["link", LogicKeys.named_input(dial, "Light"), key.call(flip)])
+	design.apply_extra(["link", LogicKeys.named_input(dial, "Light"), ""])
+	_check(design.links.has(LogicKeys.input(chip, 1)), "Ports: unlinking a named input moved a processor's inputs")
+	design.set_setting(chip, &"tag", " a-12bc ")
+	_check(design.get_setting(chip, &"tag") == "A12B", "Ports: a tag isn't cleaned: %s" % design.get_setting(chip, &"tag"))
+	_check(LogicPorts.color_of(900) == Color(1, 0, 0) and LogicPorts.color_of(-5) == Color.BLACK and LogicPorts.number_of(Color.WHITE) == 999 and
+		LogicPorts.number_of(LogicPorts.color_of(359)) == 359, "Ports: colours as numbers")
+	# A vehicle: a slider moved by what it is given, only when that changes.
+	var vehicle := Vehicle.new()
+	vehicle.settings = design.extras().settings
+	vehicle.links = {key.call(panel): key.call(flip)}
+	var controls: Array[Dictionary] = [{"key": key.call(panel), "kind": &"slider", "at": panel, "turn": 0, "body_id": 0},
+		{"key": key.call(flip), "kind": &"switch", "at": flip, "turn": 0, "body_id": 0}]
+	vehicle._infos = [{"id": 0}]
+	vehicle._nodes = [MeshInstance3D.new()]
+	vehicle._make_controls(controls)
+	vehicle.set_knob(key.call(panel), 30.0)
+	vehicle._follow_sets()
+	_check(is_equal_approx(vehicle.value_of(key.call(panel)), 30.0), "Ports: a slider was moved by what it was given at first")
+	vehicle.set_knob(key.call(flip), 1.0)
+	vehicle._follow_sets()
+	_check(is_equal_approx(vehicle.value_of(key.call(panel)), 100.0) and is_equal_approx(vehicle.value_of(second), 0.0), "Ports: a slider didn't follow its Set input: %s" % vehicle.knobs)
+	_check(vehicle.tip_of(key.call(panel)) == "Slider 1 100, Pitch 0", "Ports: a slider panel's tip: %s" % vehicle.tip_of(key.call(panel)))
+	vehicle.turn_knob(second, 1.0, 0.0)
+	_check(is_equal_approx(vehicle.value_of(second), 5.0), "Ports: a slider's step: %s" % vehicle.value_of(second))
+	vehicle._nodes[0].free()
+	vehicle.free()
+
+
 ## Names, links to and from processors, and processors running in a vehicle.
 func _test_logic() -> void:
 	var design := VehicleDesign.new()
@@ -459,7 +523,7 @@ func _test_logic() -> void:
 	_check(design.input_names(chip) == PackedStringArray(["Throttle", "Servo angle"]), "Logic: input names %s" % design.input_names(chip))
 	_check(design.outputs_of(chip) == PackedStringArray(["Output"]), "Logic: a new processor's outputs: %s" % design.outputs_of(chip))
 	_check(design.apply_extra(["link", key.call(servo), LogicKeys.output(chip, "Output")]), "Logic: a processor can't drive a servo")
-	_check(not design.apply_extra(["link", key.call(knob), key.call(servo)]), "Logic: a knob took an input")
+	_check(design.apply_extra(["link", key.call(knob), key.call(servo)]) and design.apply_extra(["link", key.call(knob), ""]), "Logic: a knob's Set input took no link")
 	_check(not design.apply_extra(["link", key.call(chip), key.call(knob)]), "Logic: a processor took a link without an input number")
 	design.link(LogicKeys.cell(LogicKeys.input(chip, 1)), null)   # not this way: the plain key isn't an input
 	design.apply_extra(["link", LogicKeys.input(chip, 1), ""])
@@ -487,6 +551,7 @@ func _test_logic() -> void:
 	vehicle.settings = {key.call(chip): {&"code": "output(\"Twice\", input(\"Throttle\") * 2)"}, key.call(knob): {&"name": "Throttle"}}
 	vehicle.knobs = {key.call(knob): 10.0}
 	vehicle._controls = [{"key": key.call(knob), "kind": &"knob"}]
+	vehicle._kinds = {key.call(knob): &"knob", key.call(chip): &"processor", key.call(second): &"processor"}
 	vehicle._make_processors()
 	vehicle._run_processors(0.02)
 	_check(is_equal_approx(vehicle.value_of(LogicKeys.output(second, "Output")), 36.0), "Logic: processors gave %s, not 36" % vehicle.value_of(LogicKeys.output(second, "Output")))
@@ -839,7 +904,12 @@ func _test_map_editor() -> void:
 	for k in 4:
 		page.paint_line(peak, peak)
 	var top := draft.map.position_of(peak)
-	_check(draft.map.is_mountain(top), "Editor: painting mountains made no mountain (land %s, %s)" % [draft.map.is_land(top), draft.map.get_biome_name(top)])
+	# Mountains are ridges: the very middle may be a valley in them, so anywhere close by will do.
+	var mountain := false
+	for i in 9:
+		var near := top + (Vector2.ZERO if i == 0 else Vector2.from_angle(i * TAU / 8.0) * 30.0)   # km
+		mountain = mountain or draft.map.is_mountain(near)
+	_check(mountain, "Editor: painting mountains made no mountain (land %s, %s)" % [draft.map.is_land(top), draft.map.get_biome_name(top)])
 	page.select_tool(UnpWorldMap.BRUSH_VOLCANO)
 	page.set_brush_size(4.0)
 	page.paint_line(peak, peak)

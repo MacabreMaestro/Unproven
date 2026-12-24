@@ -7,10 +7,11 @@ extends Node3D
 ##   servo   built on a servo's head: turned to an angle, or spun
 ##   hinge   built on a hinge's top: swung between its limits
 ##
-## A servo or hinge goes where its input says (logic, from a knob, a dial, another joint or a
-## processor), or else opens and closes with "use". Its settings (speed, strength, free spin) and the
-## knobs' values come with the vehicle and are the same for everyone. Processors run their programs
-## (UnpProgram, compiled once here) every frame, each after those it takes from.
+## A servo or hinge goes where its input says (logic, from a knob, a dial, a slider, another joint or
+## a processor), or else opens and closes with "use". Its settings (speed, strength, free spin) and the
+## values of knobs, switches and sliders come with the vehicle and are the same for everyone.
+## Processors run their programs (UnpProgram, compiled once here) every frame, each after those it
+## takes from. Logic parts show what they do with a ControlLook each: pointers, backlights, lights.
 ##
 ## The physics moves it (UnpPhysicsWorld); this draws it where it is between two steps, like the
 ## character, so that nobody sees the two shake against each other. Vehicles makes and keeps them.
@@ -33,7 +34,7 @@ var place := PackedFloat64Array()   # UnpPhysicsWorld.get_body_place() of the ma
 var used := PackedInt32Array()
 var settings := {}                  # "x,y,z" of a part -> {setting: value}, as VehicleDesign has them
 var links := {}                     # an input -> the output it takes (LogicKeys)
-var knobs := {}                     # "x,y,z" of a knob -> its value now
+var knobs := {}                     # the output of a knob, switch or slider ("x,y,z", "x,y,z/out/Slider 2") -> its value now
 var holder := 0                     # the player whose computer says where it is (Vehicles)
 var locked := true                  # only who made it (or the host) may clear it or take it back to an editor
 var editor := -1                    # the vehicle editor it was spawned from (EditorStations), -1: not known
@@ -42,13 +43,14 @@ var bodies := PackedInt64Array()    # ids in the physics, -1 for one with nothin
 var _hinges := PackedInt32Array()
 var _infos: Array[Dictionary] = []
 var _keys: Array[String] = []         # "x,y,z" of the joint of each body ("" for the main one, "loose:<id>" for loose ones)
-var _controls: Array[Dictionary] = [] # knobs and dials: {key, kind, at, turn, body, node}
+var _controls: Array[Dictionary] = [] # logic parts: {key, kind, at, turn, body, look (ControlLook)}
 var _nodes: Array[MeshInstance3D] = []
 var _before: Array[Transform3D] = []
 var _now: Array[Transform3D] = []
 var _waits := PackedFloat32Array()    # seconds since "use" moved it, -1: no longer looked at
 var _knob_rest := {}                  # where held knobs are between their steps
-var _kinds := {}                      # "x,y,z" of a knob, dial or switch -> which
+var _kinds := {}                      # "x,y,z" of a logic part (controls_of()) -> its id
+var _sets := {}                       # an input that moves a knob or slider -> what it was given last
 var _switch_ways := {}                # which way a switch of three positions goes next: 1 or -1
 var _processors: Array[Dictionary] = [] # {key, program, inputs (what they take), outputs (names)}, in the order they run
 var _outputs := {}                    # "x,y,z/out/Name" of a processor -> what it gives now
@@ -85,12 +87,12 @@ static func bake(packed: PackedByteArray) -> Dictionary:
 	return {"baked": build.bake(Vehicles.DENSITY), "controls": controls_of(build)}
 
 
-## The knobs, dials and switches of a build: [{key, kind, at, turn, body_id}], body_id 0 on the
-## main body.
+## The logic parts of a build that show more than their shape (ControlLook): [{key, kind (its id),
+## at, turn, body_id}], body_id 0 on the main body.
 static func controls_of(build: UnpBuild) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var kinds := {}
-	for kind: StringName in [&"knob", &"dial", &"switch"]:
+	for kind: StringName in ControlLook.KINDS:
 		kinds[PartCatalog.number_of(kind)] = kind
 	if build.get_count() == 0:
 		return out
@@ -238,8 +240,17 @@ func _setting(key: String, name: StringName, otherwise: Variant) -> Variant:
 	return of.get(name, otherwise) if of is Dictionary else otherwise
 
 
-## What an output gives: a knob its value, a dial what goes into it, a servo or hinge its angle, a
-## processor's output what its program last gave.
+## (setting, otherwise) -> a setting of the logic part at `key`, what it is until set if it isn't
+## (VehicleDesign.default_of()), as LogicPorts and ControlLook ask for them.
+func _setting_of(key: String) -> Callable:
+	var id: StringName = _kinds.get(key, &"")
+	return func(name: StringName, otherwise: Variant) -> Variant:
+		var given: Variant = VehicleDesign.default_of(id, name)
+		return _setting(key, name, otherwise if given == null else given)
+
+
+## What an output gives: a knob, switch or slider its value, a dial what goes into it, a servo or
+## hinge its angle, a processor's output what its program last gave.
 func value_of(key: String, depth := 0) -> float:
 	if _outputs.has(key):
 		return float(_outputs[key])
@@ -287,7 +298,7 @@ func _make_processors() -> void:
 	var found := {}
 	for to: String in links:
 		for key: String in [to, links[to]]:
-			if not LogicKeys.suffix(key).is_empty():
+			if not LogicKeys.suffix(key).is_empty() and LogicKeys.is_processor(_kinds.get(LogicKeys.part(key), &"")):
 				found[LogicKeys.part(key)] = true
 	var made := {}
 	for key: String in found:
@@ -338,24 +349,28 @@ func _run_processors(delta: float) -> void:
 
 ## What an output is called where a processor takes it (VehicleDesign.source_name(), from what is here).
 func _source_name(key: String) -> String:
-	var output := LogicKeys.output_name(key)
-	if not output.is_empty():
-		return output
-	for control in _controls:
-		if control.key == key:
-			var name: Variant = _setting(key, &"name", "")
-			return name if name is String and not name.is_empty() else PartCatalog.title_of(control.kind)
-	var body := _keys.find(key)
-	if body > 0:
-		return VehicleDesign.joint_input_name(_infos[body].kind == &"servo")
-	return "Nothing"
+	var part := LogicKeys.part(key)
+	var id: StringName = _kinds.get(part, &"")
+	var body := _keys.find(part)
+	if id.is_empty() and body > 0:
+		id = _infos[body].kind   # &"servo" or &"hinge"
+	return LogicPorts.source_name(id, LogicKeys.suffix(key), _setting_of(part))
 
 
-## The tip of a part in the world (Vehicles): a knob's or dial's name and value, a processor's name
-## and what it gives, what a servo or hinge is given and where it is; "" for any other part.
+## The tip of a part in the world (Vehicles): a knob's or dial's name and value, a slider panel's
+## values, whether a light is lit, a processor's name and what it gives, what a servo or hinge is
+## given and where it is; "" for any other part.
 func tip_of(key: String) -> String:
 	for control in _controls:
-		if control.key == key:
+		if control.key == key and control.kind == &"slider":
+			var shown := PackedStringArray()
+			var values := _values_of(key)
+			for i in values.size():
+				shown.append("%s %s" % [LogicPorts.slider_name(_setting_of(key), i), _number(float(knobs.get(values[i], 0.0)))])
+			return ", ".join(shown)
+		if control.key == key and control.kind == &"light":
+			return "%s: %s" % [_name_of(key, "Light"), ("lit (%03d)" % LogicPorts.number_of(_light_color(key))) if _is_lit(key) and _light_color(key) != Color.BLACK else "dark"]
+		if control.key == key and not LogicKeys.is_processor(control.kind):
 			var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
 			if control.kind == &"switch" and knob_range(key).y < 1.5:
 				return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), "on" if value > 0.5 else "off"]
@@ -431,9 +446,11 @@ func part_at(body: int, at: Vector3, way: Vector3) -> String:
 	return key_of(part.at) if not part.is_empty() else ""
 
 
-# ------------------------------------------------------------------ knobs and dials
+# ------------------------------------------------------------------ knobs, dials, sliders, lights
 
 func _make_controls(controls: Array) -> void:
+	for control: Dictionary in controls:
+		_kinds[control.key] = control.kind
 	for control: Dictionary in controls:
 		var body := 0
 		for i in _infos.size():
@@ -441,40 +458,73 @@ func _make_controls(controls: Array) -> void:
 				body = i
 		var one := control.duplicate()
 		one.body = body
-		_kinds[control.key] = control.kind
-		if control.kind != &"dial" and not knobs.has(control.key):   # knobs and switches keep their value here
-			var start := float(_setting(control.key, &"start", 0.0))
-			knobs[control.key] = clampf(roundf(start) if control.kind == &"switch" else start, knob_range(control.key).x, knob_range(control.key).y)
-		var node := MeshInstance3D.new()
-		node.mesh = PartVisuals.moving_mesh(control.kind)
-		node.material_override = MaterialLibrary.get_material(&"vehicle")
-		node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-		node.visibility_range_end = 400.0
-		_nodes[body].add_child(node)
-		var still := MeshInstance3D.new()
-		still.mesh = PartVisuals.still_mesh(control.kind)   # with its own material
-		still.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		still.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-		still.visibility_range_end = 400.0
-		still.transform = PartVisuals.frame_of(control.at, control.turn)
-		_nodes[body].add_child(still)
-		one.node = node
+		var key: String = control.key
+		for value_key in _values_of(key):   # knobs, switches and sliders keep their value here
+			if not knobs.has(value_key):
+				var start := float(_setting_of(key).call(_own(value_key, &"start"), 0.0))
+				knobs[value_key] = clampf(roundf(start) if control.kind == &"switch" else start, knob_range(value_key).x, knob_range(value_key).y)
+		var look := ControlLook.make(control.kind, control.at, control.turn, _setting_of(key))
+		if LogicKeys.is_processor(control.kind):
+			var inputs := 0
+			while inputs < LogicKeys.MOST_INPUTS and links.has(LogicKeys.input(control.at, inputs + 1)):
+				inputs += 1
+			look.show_pins(inputs)
+			look.show_name(_name_of(key, PartCatalog.title_of(control.kind)), str(_setting(key, &"tag", "")))
+		_nodes[body].add_child(look)
+		one.look = look
 		_controls.append(one)
 	_turn_controls()
 
 
-## [lowest, highest] of a knob's or dial's value, or a switch's position.
+## The values a logic part keeps (in `knobs`): a knob's or switch's, each slider's; none for others.
+func _values_of(key: String) -> PackedStringArray:
+	match _kinds.get(key, &""):
+		&"knob", &"switch":
+			return PackedStringArray([key])
+		&"slider":
+			var out := PackedStringArray()
+			for i in LogicPorts.slider_count(_setting_of(key)):
+				out.append(key + LogicPorts.slider_suffix("out", i))
+			return out
+	return PackedStringArray()
+
+
+## The setting of the slider an output is of (&"min" -> &"min_2" for the second), else `name`.
+func _own(key: String, name: StringName) -> StringName:
+	if _kinds.get(LogicKeys.part(key), &"") != &"slider":
+		return name
+	return LogicPorts.slider_setting(name, maxi(LogicPorts.slider_of(LogicKeys.suffix(key)), 0))
+
+
+## [lowest, highest] of the value of a knob, dial or slider (its output), or a switch's position.
 func knob_range(key: String) -> Vector2:
-	if _kinds.get(key) == &"switch":
-		return Vector2(0.0, 2.0 if _setting(key, &"three", false) == true else 1.0)
-	var low := float(_setting(key, &"min", 0.0))
-	var high := float(_setting(key, &"max", 100.0))
+	var part := LogicKeys.part(key)
+	var setting := _setting_of(part)
+	if _kinds.get(part) == &"switch":
+		return Vector2(0.0, 2.0 if setting.call(&"three", false) == true else 1.0)
+	var low := float(setting.call(_own(key, &"min"), 0.0))
+	var high := float(setting.call(_own(key, &"max"), 100.0))
 	return Vector2(minf(low, high), maxf(low, high))
 
 
-## The knob at a point of the scene on one of its bodies, "" if none is there.
+## The knob, or slider of a slider panel, at a point of the scene on one of its bodies: what it gives
+## ("x,y,z", "x,y,z/out/Slider 2"), "" if none is there.
 func knob_at(body: int, at: Vector3) -> String:
-	return _control_at(body, at, &"knob")
+	var knob := _control_at(body, at, &"knob")
+	if not knob.is_empty():
+		return knob
+	var panel := _control_at(body, at, &"slider")
+	if panel.is_empty():
+		return ""
+	# The slider nearest across the panel, from wherever it is looked at.
+	var control: Dictionary = _controls[_controls.find_custom(func(one: Dictionary) -> bool: return one.key == panel)]
+	var here := (PartVisuals.frame_of(control.at, control.turn).affine_inverse() * (_now[body].affine_inverse() * at)) / UnpBuild.get_grid()
+	var count := LogicPorts.slider_count(_setting_of(panel))
+	var best := 0
+	for i in count:
+		if absf(here.x - PartVisuals.slider_x(i, count)) < absf(here.x - PartVisuals.slider_x(best, count)):
+			best = i
+	return panel + LogicPorts.slider_suffix("out", best)
 
 
 ## The switch at a point of the scene on one of its bodies, "" if none is there.
@@ -507,17 +557,22 @@ func _control_at(body: int, at: Vector3, kind: StringName) -> String:
 	return best
 
 
-## Turns a knob `way` (1 up, -1 down): held, by its sensitivity per second for `delta`; pressed
-## (delta 0), by one step. Its new value.
+## Turns a knob or moves a slider `way` (1 up, -1 down): held, by its sensitivity per second for
+## `delta`; pressed (delta 0), by one step. Its new value. A slider's step is a twentieth of its
+## travel, and its speed (sensitivity) a share of its travel a second.
 func turn_knob(key: String, way: float, delta: float) -> float:
-	var step := maxf(absf(float(_setting(key, &"step", 1.0))), 0.0001)
 	var span := knob_range(key)
+	var step := maxf(absf(float(_setting(key, &"step", 1.0))), 0.0001)
+	var speed := float(_setting(key, &"sensitivity", 50.0))
+	if _kinds.get(LogicKeys.part(key)) == &"slider":
+		step = maxf((span.y - span.x) / 20.0, 0.0001)
+		speed = float(_setting_of(LogicKeys.part(key)).call(&"sensitivity", 50.0)) * 0.01 * (span.y - span.x)
 	var now := float(knobs.get(key, 0.0))
-	var by := signf(way) * step if delta <= 0.0 else way * float(_setting(key, &"sensitivity", 50.0)) * delta
+	var by := signf(way) * step if delta <= 0.0 else way * speed * delta
 	var next := clampf(now + by, span.x, span.y)
 	if delta > 0.0:
 		_knob_rest[key] = float(_knob_rest.get(key, now)) + by
-		next = clampf(snappedf(_knob_rest[key], step), span.x, span.y)
+		next = clampf(snappedf(_knob_rest[key], step), span.x, span.y) if _kinds.get(LogicKeys.part(key)) != &"slider" else clampf(_knob_rest[key], span.x, span.y)
 	set_knob(key, next)
 	return next
 
@@ -534,13 +589,54 @@ func let_go_of_knob(key: String) -> void:
 	_knob_rest.erase(key)
 
 
+## Knobs and sliders whose "Set" input changed move to where it says, 0 to their lowest and 1 to their
+## highest, as if a player moved them: in between, players can move them. What they are given when
+## the vehicle is made only counts from when it changes.
+func _follow_sets() -> void:
+	for control: Dictionary in _controls:
+		if control.kind != &"knob" and control.kind != &"slider":
+			continue
+		for value_key in _values_of(control.key):
+			var input: String = control.key + (LogicPorts.slider_suffix("in", LogicPorts.slider_of(LogicKeys.suffix(value_key))) if control.kind == &"slider" else "")
+			if not links.has(input):
+				continue
+			var given := value_of(links[input])
+			if not is_finite(given):
+				continue
+			if _sets.has(input) and absf(given - float(_sets[input])) > 0.000001:
+				var span := knob_range(value_key)
+				set_knob(value_key, lerpf(span.x, span.y, clampf(given, 0.0, 1.0)))
+			_sets[input] = given
+
+
 func _turn_controls() -> void:
 	for control: Dictionary in _controls:
 		var key: String = control.key
-		var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
-		var span := knob_range(key)
-		var share := 0.5 if span.y <= span.x else (value - span.x) / (span.y - span.x)
-		(control.node as MeshInstance3D).transform = PartVisuals.frame_of(control.at, control.turn) * PartVisuals.turned_by(control.kind, share)
+		var look: ControlLook = control.look
+		match control.kind:
+			&"knob", &"dial", &"switch":
+				var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
+				var span := knob_range(key)
+				look.show_share(0.5 if span.y <= span.x else (value - span.x) / (span.y - span.x))
+				if control.kind != &"switch":
+					var light := LogicKeys.named_input(control.at, "Light")
+					look.show_glow(value_of(links[light]) if links.has(light) else float(_setting_of(key).call(&"glow", 0.0)) * 0.01)
+			&"slider":
+				var values := _values_of(key)
+				for i in values.size():
+					var span := knob_range(values[i])
+					look.show_share(0.5 if span.y <= span.x else (float(knobs.get(values[i], 0.0)) - span.x) / (span.y - span.x), i)
+			&"light":
+				look.show_lit(_light_color(key) if _is_lit(key) else Color.BLACK)
+
+
+func _light_color(key: String) -> Color:
+	return LogicPorts.color_of(value_of(links[key]) if links.has(key) else float(_setting_of(key).call(&"color", 999.0)))
+
+
+func _is_lit(key: String) -> bool:
+	var on := LogicKeys.named_input(LogicKeys.cell(key), "On")
+	return not links.has(on) or value_of(links[on]) > 0.5
 
 
 # ------------------------------------------------------------------ drawing
@@ -567,6 +663,7 @@ func _process(delta: float) -> void:
 	if not _processors.is_empty():
 		_run_processors(delta)
 	if not links.is_empty():   # what follows other joints, and dials, as those move
+		_follow_sets()
 		_drive()
 		_turn_controls()
 	_draw_at(Engine.get_physics_interpolation_fraction())

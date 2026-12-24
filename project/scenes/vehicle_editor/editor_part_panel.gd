@@ -8,9 +8,17 @@ signal setting_changed(cell: Vector3i, setting: StringName, value: Variant)
 signal primary_changed(body: Dictionary, on: bool)
 signal processor_wanted(cell: Vector3i)
 
+## More about some options, shown when the mouse is on them: setting -> text.
+const TIPS := {&"color": "Three digits: red, green and blue, each 0 to 9. 999 is white, 900 red, 990 yellow, 0 off.",
+	&"glow": "How brightly its marks and pointer glow while its Light input isn't linked: 0 is dark.",
+	&"reach": "How far its light reaches.", &"angle": "How wide a spotlight's beam is, edge to edge."}
+
 var _title := Label.new()
 var _text := Label.new()
 var _rows := VBoxContainer.new()
+var _scroll := ScrollContainer.new()   # the rows, when they are taller than the room there is
+## What the panel stays above (the key hints): the rows scroll when they would reach it.
+var above: Control
 
 
 func _init() -> void:
@@ -27,11 +35,32 @@ func _init() -> void:
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_text)
 	_rows.add_theme_constant_override(&"separation", 8)
-	column.add_child(_rows)
+	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var room := MarginContainer.new()   # for the scroll bar
+	room.add_theme_constant_override(&"margin_right", 14)
+	room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	room.add_child(_rows)
+	_scroll.add_child(room)
+	column.add_child(_scroll)
+
+
+func _process(_delta: float) -> void:
+	if not visible:
+		return
+	var bottom := get_viewport_rect().size.y - 16.0
+	if above != null and above.is_visible_in_tree() and above.size.y > 1.0:
+		bottom = minf(bottom, above.global_position.y - 12.0)
+	var room := maxf(bottom - _scroll.global_position.y - 14.0, 80.0)
+	var wanted := minf(_rows.get_combined_minimum_size().y, room)
+	if absf(_scroll.custom_minimum_size.y - wanted) > 0.5:
+		_scroll.custom_minimum_size.y = wanted
+		reset_size()
 
 
 var report_shown := false          # the vehicle report is what it shows
-var _values := {}                  # setting -> [its control, its label or null, its entry in PART_SETTINGS]
+var _values := {}                  # setting -> [its control, the label of its value or null, its entry in PART_SETTINGS]
+var _shown_count := -1             # sliders shown, for a slider panel
 
 
 ## The values of the part's options as they are now (others build along), unless one is being
@@ -52,7 +81,7 @@ func show_values(design: VehicleDesign, cell: Vector3i) -> void:
 			var dragged := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and control.get_global_rect().has_point(control.get_global_mouse_position())
 			if not dragged:
 				(control as HSlider).set_value_no_signal(float(value))
-				(shown[1] as Label).text = "%s: %d" % [shown[2][1], roundi(float(value))]
+				(shown[1] as Label).text = str(roundi(float(value)))
 		elif control is SpinBox and not (control as SpinBox).get_line_edit().has_focus():
 			(control as SpinBox).set_value_no_signal(float(value))
 
@@ -69,12 +98,14 @@ func show_text(title: String, lines: PackedStringArray) -> void:
 func _clear() -> void:
 	report_shown = false
 	_values = {}
+	_shown_count = -1
 	for row in _rows.get_children():
 		_rows.remove_child(row)
 		row.queue_free()
 
 
-## The options of the part that begins at `cell`.
+## The options of the part that begins at `cell`, laid out the same for every part: what it is, its
+## name, what it takes and gives, and its options (a slider panel's for each slider in turn).
 func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 	_clear()
 	var id := design.id_at(cell)
@@ -82,101 +113,245 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 	if not visible:
 		return
 	_title.text = PartCatalog.title_of(id)
-	var ports: Array = VehicleDesign.PORTS.get(id, ["", ""])
-	var lines: PackedStringArray = []
-	if not (ports[0] as String).is_empty():
-		lines.append("Takes: %s" % ports[0])
-	if not (ports[1] as String).is_empty():
-		lines.append("Gives: %s" % ports[1])
-	var named := id in LogicKeys.NAMED
-	if not VehicleDesign.PART_SETTINGS.has(id) and not named:
-		lines.append("This part has no options.")
-	if id == LogicKeys.PROCESSOR:
-		_add_processor(design, cell, lines)
-	_text.text = "\n".join(lines)
-	if named:   # its name, as the logic tool, other processors and the tips in the world show it
-		var label := Label.new()
-		label.theme_type_variation = &"Body"
-		label.text = "Name"
-		_rows.add_child(label)
-		var field := LineEdit.new()
-		field.text = design.name_of(cell)
-		field.max_length = LogicKeys.MOST_NAME
-		field.editable = not design.locked
-		var give := func() -> void:
-			var name := LogicKeys.clean_name(field.text)
-			if name.is_empty() or name == design.name_of(cell):
-				field.text = design.name_of(cell)
-			else:
-				setting_changed.emit(cell, &"name", name)
-		field.text_submitted.connect(func(_text: String) -> void:
-			give.call()
-			field.release_focus())
-		field.focus_exited.connect(give)
-		_rows.add_child(field)
-		_values[&"name"] = [field, null, []]
-	if id == LogicKeys.PROCESSOR:
-		var open := Button.new()
-		open.text = "Edit Processor"
-		open.theme_type_variation = &"SmallButton"
-		open.focus_mode = Control.FOCUS_NONE
-		open.tooltip_text = "Its own page: overview, code, saving and loading (or double click the processor)."
-		open.pressed.connect(func() -> void: processor_wanted.emit(cell))
-		_rows.add_child(open)
-	for entry: Array in VehicleDesign.PART_SETTINGS.get(id, []):
-		var setting: StringName = entry[0]
-		var value: Variant = design.get_setting(cell, setting)
-		if entry.size() == 3:   # a switch
-			var check := CheckButton.new()
-			check.text = entry[1]
-			check.focus_mode = Control.FOCUS_NONE
-			check.button_pressed = bool(value)
-			check.disabled = design.locked
-			check.toggled.connect(func(on: bool) -> void: setting_changed.emit(cell, setting, on))
-			_rows.add_child(check)
-			_values[setting] = [check, null, entry]
-			continue
-		var label := Label.new()
-		label.theme_type_variation = &"Body"
-		_rows.add_child(label)
-		if float(entry[3]) == 0.0 and float(entry[4]) == 100.0:   # a share: a slider
-			var slider := HSlider.new()
-			slider.min_value = entry[3]
-			slider.max_value = entry[4]
-			slider.step = entry[5]
-			slider.value = float(value)
-			slider.focus_mode = Control.FOCUS_NONE
-			slider.custom_minimum_size.y = 28
-			slider.editable = not design.locked
-			label.text = "%s: %d" % [entry[1], roundi(float(value))]
-			slider.value_changed.connect(func(to: float) -> void:
-				label.text = "%s: %d" % [entry[1], roundi(to)]
-				setting_changed.emit(cell, setting, to))
-			_rows.add_child(slider)
-			_values[setting] = [slider, label, entry]
+	_text.text = PartCatalog.description_of(id)
+	var locked := design.locked
+	if id in LogicKeys.NAMED:   # as the logic tool, other processors and the tips in the world show it
+		_section("Name")
+		_rows.add_child(_name_field(design, cell, &"name", LogicKeys.MOST_NAME, locked))
+	if LogicPorts.has_ports(id):
+		_section("Inputs and Outputs")
+		_add_ports(design, cell, id)
+	if LogicKeys.is_processor(id):
+		_section("Program")
+		_add_processor(design, cell, locked)
+	var entries: Array = VehicleDesign.PART_SETTINGS.get(id, [])
+	if id == &"slider":
+		_add_sliders(design, cell, entries, locked)
+	elif not entries.is_empty():
+		_section("Options")
+		for entry: Array in entries:
+			_add_setting(design, cell, entry, locked)
+	elif not id in LogicKeys.NAMED and not LogicKeys.is_processor(id):
+		_rows.add_child(_note("This part has no options."))
+
+
+## Whether what is shown no longer fits the part (a slider panel's count changed): then show it again.
+func needs_again(design: VehicleDesign, cell: Vector3i) -> bool:
+	return _shown_count >= 0 and design.id_at(cell) == &"slider" and LogicPorts.slider_count(design.setting_of(cell)) != _shown_count
+
+
+func _section(title: String) -> void:
+	var label := Label.new()
+	label.theme_type_variation = &"Heading"
+	label.text = title
+	label.add_theme_font_size_override(&"font_size", 17)
+	if _rows.get_child_count() > 0:
+		var gap := Control.new()
+		gap.custom_minimum_size.y = 4
+		_rows.add_child(gap)
+	_rows.add_child(label)
+	_rows.add_child(HSeparator.new())
+
+
+func _note(text: String) -> Label:
+	var label := Label.new()
+	label.theme_type_variation = &"Caption"
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.text = text
+	return label
+
+
+## A row: what it is on the left, `control` on the right.
+func _row(text: String, control: Control, tip := "") -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 10)
+	var label := Label.new()
+	label.theme_type_variation = &"Body"
+	label.text = text
+	label.tooltip_text = tip
+	label.mouse_filter = Control.MOUSE_FILTER_PASS if not tip.is_empty() else Control.MOUSE_FILTER_IGNORE
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(label)
+	control.custom_minimum_size.x = maxf(control.custom_minimum_size.x, 150)
+	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(control)
+	_rows.add_child(row)
+	return row
+
+
+## A name (or a slider's name) to type: given when Enter is pressed or the field is left.
+func _name_field(design: VehicleDesign, cell: Vector3i, setting: StringName, longest: int, locked: bool) -> LineEdit:
+	var field := LineEdit.new()
+	field.text = str(design.get_setting(cell, setting))
+	field.max_length = longest
+	field.editable = not locked
+	var give := func() -> void:
+		var name := LogicKeys.clean_name(field.text)
+		if name.is_empty() or name == str(design.get_setting(cell, setting)):
+			field.text = str(design.get_setting(cell, setting))
 		else:
-			label.text = entry[1]
-			var number := SpinBox.new()
-			number.min_value = entry[3]
-			number.max_value = entry[4]
-			number.step = entry[5]
-			number.value = float(value)
-			number.editable = not design.locked
-			number.select_all_on_focus = true
-			number.value_changed.connect(func(to: float) -> void: setting_changed.emit(cell, setting, to))
-			_rows.add_child(number)
-			_values[setting] = [number, label, entry]
+			setting_changed.emit(cell, setting, name)
+	field.text_submitted.connect(func(_text: String) -> void:
+		give.call()
+		field.release_focus())
+	field.focus_exited.connect(give)
+	_values[setting] = [field, null, []]
+	return field
 
 
-## What a processor takes, gives and whether its code works, as lines of the panel.
-func _add_processor(design: VehicleDesign, cell: Vector3i, lines: PackedStringArray) -> void:
-	var names := design.input_names(cell)
-	lines.append("Inputs: %s" % (", ".join(names) if not names.is_empty() else "none linked"))
-	var outputs := design.outputs_of(cell)
-	lines.append("Outputs: %s" % (", ".join(outputs) if not outputs.is_empty() else "none"))
+## What it takes and gives: a mark of each kind (as the logic tool draws it), its name and kind; a
+## processor's linked inputs and the outputs its code names.
+func _add_ports(design: VehicleDesign, cell: Vector3i, id: StringName) -> void:
+	var ports: Array = []
+	if LogicKeys.is_processor(id):
+		for name in design.input_names(cell):
+			ports.append({"way": "in", "name": name, "kind": LogicPorts.Kind.NUMBER, "tip": "Linked to its input."})
+		for name in design.outputs_of(cell):
+			ports.append({"way": "out", "name": name, "kind": LogicPorts.Kind.NUMBER, "tip": "Set by its code with output(\"%s\", …)." % name})
+		if ports.is_empty():
+			_rows.add_child(_note("Nothing linked yet, and no outputs in its code."))
+	else:
+		ports.assign(LogicPorts.of(id, design.setting_of(cell)))
+	for port: Dictionary in ports:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override(&"separation", 8)
+		row.tooltip_text = port.tip
+		var mark := PortMark.new()
+		mark.type = port.kind
+		mark.way = port.way
+		row.add_child(mark)
+		var title := Label.new()
+		title.theme_type_variation = &"Body"
+		title.text = port.name
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(title)
+		var kind := Label.new()
+		kind.theme_type_variation = &"Caption"
+		kind.text = "%s %s" % [LogicPorts.KIND_NAMES[port.kind], "input" if port.way == "in" else "output"]
+		kind.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(kind)
+		_rows.add_child(row)
+
+
+## A processor's tag, its button to its own page, and whether its code works.
+func _add_processor(design: VehicleDesign, cell: Vector3i, locked: bool) -> void:
 	var program := UnpProgram.new()
-	if not program.compile(str(design.get_setting(cell, &"code")), names):
-		lines.append("Its code has a mistake on line %d: it gives nothing until that is fixed." % program.get_error_line())
+	if not program.compile(str(design.get_setting(cell, &"code")), design.input_names(cell)):
+		_rows.add_child(_note("Its code has a mistake on line %d: it gives nothing until that is fixed." % program.get_error_line()))
+	var tag := LineEdit.new()
+	tag.text = str(design.get_setting(cell, &"tag"))
+	tag.max_length = VehicleDesign.MOST_TAG
+	tag.placeholder_text = "None"
+	tag.editable = not locked
+	var give := func() -> void:
+		var clean := VehicleDesign.clean_tag(tag.text)
+		tag.text = clean
+		if clean != str(design.get_setting(cell, &"tag")):
+			setting_changed.emit(cell, &"tag", clean)
+	tag.text_submitted.connect(func(_text: String) -> void:
+		give.call()
+		tag.release_focus())
+	tag.focus_exited.connect(give)
+	_values[&"tag"] = [tag, null, []]
+	_row("Tag", tag, "Up to %d letters or digits, shown small on its top." % VehicleDesign.MOST_TAG)
+	var open := Button.new()
+	open.text = "Edit Processor"
+	open.theme_type_variation = &"SmallButton"
+	open.focus_mode = Control.FOCUS_NONE
+	open.tooltip_text = "Its own page: overview, code, saving and loading (or double click the processor)."
+	open.pressed.connect(func() -> void: processor_wanted.emit(cell))
+	_rows.add_child(open)
+
+
+## A slider panel: how many and how fast, then each slider's name, lowest, highest and start.
+func _add_sliders(design: VehicleDesign, cell: Vector3i, entries: Array, locked: bool) -> void:
+	_shown_count = LogicPorts.slider_count(design.setting_of(cell))
+	_section("Options")
+	for entry: Array in entries:
+		if entry[0] in [&"count", &"sensitivity"]:
+			_add_setting(design, cell, entry, locked)
+	for i in _shown_count:
+		_section("Slider %d" % (i + 1))
+		_row("Name", _name_field(design, cell, VehicleDesign.SLIDER_NAMES[i], LogicKeys.MOST_NAME, locked))
+		for entry: Array in entries:
+			if entry[0] in [LogicPorts.slider_setting(&"min", i), LogicPorts.slider_setting(&"max", i), LogicPorts.slider_setting(&"start", i)]:
+				_add_setting(design, cell, entry, locked)
+
+
+## One of PART_SETTINGS: a check for a switch, a slider with its value for a share (0 to 100), else a
+## number to type or step.
+func _add_setting(design: VehicleDesign, cell: Vector3i, entry: Array, locked: bool) -> void:
+	var setting: StringName = entry[0]
+	var value: Variant = design.get_setting(cell, setting)
+	var tip: String = TIPS.get(setting, "")
+	if setting == &"sensitivity" and design.id_at(cell) == &"slider":
+		tip = "How much of its travel a slider moves in a second while its key is held."
+	if entry.size() == 3:
+		var check := CheckButton.new()
+		check.text = entry[1]
+		check.focus_mode = Control.FOCUS_NONE
+		check.button_pressed = bool(value)
+		check.disabled = locked
+		check.toggled.connect(func(on: bool) -> void: setting_changed.emit(cell, setting, on))
+		_rows.add_child(check)
+		_values[setting] = [check, null, entry]
+		return
+	if float(entry[3]) == 0.0 and float(entry[4]) == 100.0:   # a share
+		var box := HBoxContainer.new()
+		var slider := HSlider.new()
+		slider.min_value = entry[3]
+		slider.max_value = entry[4]
+		slider.step = entry[5]
+		slider.value = float(value)
+		slider.focus_mode = Control.FOCUS_NONE
+		slider.custom_minimum_size = Vector2(110, 28)
+		slider.editable = not locked
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var shown := Label.new()
+		shown.theme_type_variation = &"Body"
+		shown.custom_minimum_size.x = 34
+		shown.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		shown.text = str(roundi(float(value)))
+		slider.value_changed.connect(func(to: float) -> void:
+			shown.text = str(roundi(to))
+			setting_changed.emit(cell, setting, to))
+		box.add_child(slider)
+		box.add_child(shown)
+		_row(entry[1], box, tip)
+		_values[setting] = [slider, shown, entry]
+		return
+	var number := SpinBox.new()
+	number.min_value = entry[3]
+	number.max_value = entry[4]
+	number.step = entry[5]
+	number.value = float(value)
+	number.editable = not locked
+	number.select_all_on_focus = true
+	number.value_changed.connect(func(to: float) -> void: setting_changed.emit(cell, setting, to))
+	_row(entry[1], number, tip)
+	_values[setting] = [number, null, entry]
+
+
+## The mark of a kind of value, as the logic tool draws it: a ring for an input, the shape for an output.
+class PortMark extends Control:
+	var type: LogicPorts.Kind
+	var way := "in"
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(22, 22)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var at := size * 0.5
+		var color := LogicPorts.KIND_COLORS[type]
+		draw_circle(at, 10.0, EditorLogicView.BACK)
+		if way == "out":
+			EditorLogicView.draw_shape(self, at, 6.5, type, color)
+		else:
+			EditorLogicView.draw_shape(self, at, 8.5, type, color)
+			EditorLogicView.draw_shape(self, at, 4.5, type, EditorLogicView.BACK)
 
 
 ## A body (UnpBuild.get_bodies()), with its number among them and its colour.

@@ -61,6 +61,7 @@ func _init(editor: VehicleEditor) -> void:
 	_build_settings()
 	part_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	part_panel.position = Vector2(20, 190)
+	part_panel.above = hints
 	add_child(part_panel)
 	add_child(hints)
 	people.visible = false

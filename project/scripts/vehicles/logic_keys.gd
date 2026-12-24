@@ -3,9 +3,11 @@ extends RefCounted
 ## How logic links name the ends they join, for the editor, files, other players and the vehicles
 ## in the world alike. VehicleDesign.links maps an input to the output it takes:
 ##
-##   "x,y,z"            the one input or output of the part that begins in that cell
+##   "x,y,z"            the first input or output of the part that begins in that cell
 ##   "x,y,z/in/N"       input N (from 1) of a processor: it has as many as are linked, one after another
-##   "x,y,z/out/Name"   the output of a processor of that name, as its code names it (output("Name", …))
+##   "x,y,z/in/Name"    another input of a part, by the name LogicPorts gives it ("Light", "Slider 2")
+##   "x,y,z/out/Name"   the output of a processor of that name, as its code names it (output("Name", …)),
+##                      or another output of a part, by the name LogicPorts gives it ("Slider 2")
 ##
 ## A processor's inputs are named after what is linked to them: a knob or a dial by its name (set
 ## with the tune tool), a servo as "Servo angle", a hinge as "Hinge angle", an output of another
@@ -14,11 +16,16 @@ extends RefCounted
 const MOST_INPUTS := 64
 const MOST_NAME := 32                # characters of a name
 const MOST_CODE := 20000             # characters of a program (as the C++ takes)
-const PROCESSOR := &"processor"
+## The sizes of processor.
+const PROCESSORS: Array[StringName] = [&"processor", &"processor_1x2", &"processor_2x2"]
 ## Parts the player names with the tune tool; the others are called what they are.
-const NAMED: Array[StringName] = [&"knob", &"dial", &"processor", &"switch"]
+const NAMED: Array[StringName] = [&"knob", &"dial", &"processor", &"processor_1x2", &"processor_2x2", &"switch", &"light"]
 ## The program of a new processor.
 const DEFAULT_CODE := "# Runs every frame. input(1) is the first input linked to this processor;\n# input(\"Name\") takes an input by the name of what is linked to it.\noutput(\"Output\", input(1) * 1.8)\n"
+
+
+static func is_processor(id: StringName) -> bool:
+	return id in PROCESSORS
 
 
 ## "x,y,z" of the part, whatever the key is.
@@ -57,7 +64,17 @@ static func output(at: Vector3i, name: String) -> String:
 ## The number of a processor's input (from 1), 0 for any other key.
 static func slot(key: String) -> int:
 	var tail := suffix(key)
-	return tail.substr(4).to_int() if tail.begins_with("/in/") else 0
+	return tail.substr(4).to_int() if tail.begins_with("/in/") and tail.substr(4).is_valid_int() else 0
+
+
+## The name of a part's other input ("Light"), "" for any other key.
+static func input_name(key: String) -> String:
+	var tail := suffix(key)
+	return tail.substr(4) if tail.begins_with("/in/") and not tail.substr(4).is_valid_int() else ""
+
+
+static func named_input(at: Vector3i, name: String) -> String:
+	return "%s/in/%s" % [key_of(at), name]
 
 
 ## The name of a processor's output, "" for any other key.
@@ -76,7 +93,9 @@ static func is_valid(key: String) -> bool:
 		return true
 	if tail.begins_with("/in/"):
 		var number := tail.substr(4)
-		return number.is_valid_int() and number.to_int() >= 1 and number.to_int() <= MOST_INPUTS
+		if not number.is_valid_int():   # a named input
+			return not number.is_empty() and number.length() <= MOST_NAME and not number.contains("/")
+		return number.to_int() >= 1 and number.to_int() <= MOST_INPUTS
 	if tail.begins_with("/out/"):
 		var name := tail.substr(5)
 		return not name.is_empty() and name.length() <= MOST_NAME

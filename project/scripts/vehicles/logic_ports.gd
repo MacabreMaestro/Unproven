@@ -1,0 +1,156 @@
+class_name LogicPorts
+extends RefCounted
+## What each part takes and gives for logic, for the editor, the files and the vehicles in the world
+## alike. A port is {way ("in" or "out"), key (its end of the part, as LogicKeys has it: "" for the
+## first, "/in/Light", "/out/Slider 2"), name, kind, tip}. Processors have as many inputs as are linked
+## and the outputs their code names: VehicleDesign and Vehicle find those.
+##
+## A kind says what a value means, and how the logic tool draws its rings: an input as a ring, an
+## output as a smaller shape inside where a ring would be. Any output may go to any input; a link
+## between kinds that don't go together is marked (unusual()).
+##
+##   Number     any number                     round      light grey
+##   Switch     on above 0.5, off below        square     orange
+##   Fraction   0 to 1                         half full  violet
+##   Colour     red, green and blue in one     triangle   pink
+##
+## A colour is a number of three digits, each 0 to 9: red, green, blue. 900 is red, 90 green, 9 blue,
+## 999 white, 990 yellow, 0 black (off); red * 100 + green * 10 + blue in a processor.
+##
+## Colours kept for what comes later: yellow for electricity, blue for fluids, green for shafts.
+
+enum Kind { NUMBER, SWITCH, FRACTION, COLOUR }
+
+const KIND_NAMES: Array[String] = ["Number", "Switch", "Fraction", "Colour"]
+const KIND_TEXTS: Array[String] = ["any number", "on above 0.5, off below it", "a fraction from 0 to 1",
+	"a colour: three digits, red, green and blue, each 0 to 9 (999 is white)"]
+const KIND_COLORS: Array[Color] = [Color(0.86, 0.88, 0.92), Color(1.0, 0.6, 0.18), Color(0.69, 0.5, 1.0), Color(1.0, 0.43, 0.76)]
+const SHAFT_COLOR := Color(0.38, 0.8, 0.42)        # kept for shafts
+const ELECTRIC_COLOR := Color(1.0, 0.84, 0.25)     # and for electricity
+const FLUID_COLOR := Color(0.25, 0.55, 1.0)        # and for fluids
+const MOST_SLIDERS := 3
+const JOINTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half"]
+## Parts with ports, processors too.
+const PARTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half",
+	&"dial", &"knob", &"switch", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
+
+
+static func has_ports(id: StringName) -> bool:
+	return id in PARTS
+
+
+## The ports of a part that isn't a processor. `setting`: (setting: StringName, otherwise) -> its value.
+static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if id in JOINTS:
+		var servo := id.begins_with("servo")
+		out.append(_port("in", "", "Angle", Kind.NUMBER, "The angle to turn to, in degrees%s." % (" (with free spin: its speed, -100 to 100)" if servo else "")))
+		out.append(_port("out", "", "Angle", Kind.NUMBER, "Where it is now, in degrees."))
+	match id:
+		&"dial":
+			out.append(_port("in", "", "Value", Kind.NUMBER, "What it shows, between its lowest and highest."))
+			out.append(_port("in", "/in/Light", "Light", Kind.FRACTION, "How brightly its marks and pointer glow: 0 is dark, 1 is full."))
+			out.append(_port("out", "", "Value", Kind.NUMBER, "What it shows."))
+		&"knob":
+			out.append(_port("in", "", "Set", Kind.FRACTION, "Turns it when this changes: 0 to its lowest, 1 to its highest. Players can still turn it."))
+			out.append(_port("in", "/in/Light", "Light", Kind.FRACTION, "How brightly its marks and line glow: 0 is dark, 1 is full."))
+			out.append(_port("out", "", "Value", Kind.NUMBER, "Its value, between its lowest and highest."))
+		&"switch":
+			var three: bool = setting.call(&"three", false) == true
+			out.append(_port("out", "", "Position", Kind.NUMBER if three else Kind.SWITCH, "0, 1 or 2." if three else "0 (off) or 1 (on)."))
+		&"light":
+			out.append(_port("in", "", "Colour", Kind.COLOUR, "Its colour while linked, as three digits: 999 white, 900 red, 0 off."))
+			out.append(_port("in", "/in/On", "On", Kind.SWITCH, "Lit above 0.5, dark below. Not linked: always lit."))
+		&"slider":
+			for i in slider_count(setting):
+				var name := slider_name(setting, i)
+				out.append(_port("in", slider_suffix("in", i), name, Kind.FRACTION,
+					"Moves %s when this changes: 0 to its lowest, 1 to its highest. Players can still move it." % name))
+			for i in slider_count(setting):
+				out.append(_port("out", slider_suffix("out", i), slider_name(setting, i), Kind.NUMBER, "Its value, between its lowest and highest."))
+	return out
+
+
+static func _port(way: String, key: String, name: String, kind: Kind, tip: String) -> Dictionary:
+	return {"way": way, "key": key, "name": name, "kind": kind, "tip": tip}
+
+
+## The port of a part (not a processor) at the end `suffix` of its key, {} if it has no such.
+static func find(id: StringName, setting: Callable, way: String, suffix: String) -> Dictionary:
+	for port in of(id, setting):
+		if port.way == way and port.key == suffix:
+			return port
+	return {}
+
+
+## Whether a link from an output of `from` kind to an input of `to` kind is out of the ordinary: a
+## colour taken as anything else, anything else taken as a colour, a fraction or a number as a switch.
+## A number goes anywhere (processors give numbers), and a switch is a fraction too.
+static func unusual(from: Kind, to: Kind) -> bool:
+	if from == to or from == Kind.NUMBER or to == Kind.NUMBER:
+		return false
+	return not (from == Kind.SWITCH and to == Kind.FRACTION)
+
+
+## What an output is called where a processor takes it: a processor's output by its name, a slider
+## by its own, a part named with the tune tool by that name, a servo as "Servo angle", a hinge as
+## "Hinge angle". `suffix`: the end of its key ("", "/out/Name").
+static func source_name(id: StringName, suffix: String, setting: Callable) -> String:
+	if LogicKeys.is_processor(id):
+		return suffix.substr(5) if suffix.begins_with("/out/") and suffix.length() > 5 else "Nothing"
+	if id == &"slider":
+		var i := slider_of(suffix)
+		return slider_name(setting, i) if i >= 0 else "Nothing"
+	if id in LogicKeys.NAMED:
+		var name: Variant = setting.call(&"name", "")
+		return name if name is String and not name.is_empty() else PartCatalog.title_of(id)
+	if id in JOINTS:
+		return "Servo angle" if id.begins_with("servo") else "Hinge angle"
+	return "Nothing"
+
+
+# ------------------------------------------------------------------ sliders
+
+static func slider_count(setting: Callable) -> int:
+	return clampi(roundi(float(setting.call(&"count", MOST_SLIDERS))), 1, MOST_SLIDERS)
+
+
+## The end of a slider panel's key for slider `i` (from 0): "" for the first, "/in/Slider 2" ...
+static func slider_suffix(way: String, i: int) -> String:
+	return "" if i == 0 else "/%s/Slider %d" % [way, i + 1]
+
+
+## Which slider (from 0) an end of a slider panel's key is, -1 if none.
+static func slider_of(suffix: String) -> int:
+	if suffix.is_empty():
+		return 0
+	for i in range(1, MOST_SLIDERS):
+		if suffix == slider_suffix("in", i) or suffix == slider_suffix("out", i):
+			return i
+	return -1
+
+
+## A slider's own setting: &"min" for the first, &"min_2" for the second ...
+static func slider_setting(name: StringName, i: int) -> StringName:
+	return name if i == 0 else StringName("%s_%d" % [name, i + 1])
+
+
+static func slider_name(setting: Callable, i: int) -> String:
+	var name: Variant = setting.call(slider_setting(&"name", i), "")
+	return name if name is String and not name.is_empty() else "Slider %d" % (i + 1)
+
+
+# ------------------------------------------------------------------ colours
+
+## The colour of a number of three digits (red, green, blue, each 0 to 9); black below 0.5.
+@warning_ignore("integer_division")
+static func color_of(value: float) -> Color:
+	if not is_finite(value):
+		return Color.BLACK
+	var number := clampi(roundi(value), 0, 999)
+	return Color((number / 100) / 9.0, ((number / 10) % 10) / 9.0, (number % 10) / 9.0)
+
+
+## The number of a colour, the nearest of the thousand.
+static func number_of(color: Color) -> int:
+	return roundi(clampf(color.r, 0, 1) * 9) * 100 + roundi(clampf(color.g, 0, 1) * 9) * 10 + roundi(clampf(color.b, 0, 1) * 9)

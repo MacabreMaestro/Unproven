@@ -25,7 +25,8 @@ const CLASH_EVERY := 1.0           # seconds between looks for parts in the grou
 const CLASH_MOST := 6000           # parts: more, and they aren't looked for
 ## Which way these parts point: they turn to stand on what they are put on.
 const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_bent": Vector3i.UP,
-	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"knob": Vector3i.UP, &"switch": Vector3i.UP, &"pipe_small": Vector3i.BACK,
+	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"processor_1x2": Vector3i.UP,
+	&"processor_2x2": Vector3i.UP, &"knob": Vector3i.UP, &"switch": Vector3i.UP, &"slider": Vector3i.UP, &"light": Vector3i.UP, &"pipe_small": Vector3i.BACK,
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK}
 ## The key of each tool (and of the mirror's menu).
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
@@ -289,7 +290,10 @@ func _on_extras_changed() -> void:
 	_refresh()
 	_show_controls()
 	if _tuned != null and ui.part_panel.visible and not ui.part_panel.report_shown:   # changed by others too
-		ui.part_panel.show_values(design, _tuned)
+		if ui.part_panel.needs_again(design, _tuned):   # a slider panel's count changed
+			ui.part_panel.show_part(design, _tuned)
+		else:
+			ui.part_panel.show_values(design, _tuned)
 
 
 func _bodies_now() -> Array:
@@ -664,7 +668,7 @@ func _show_editable() -> void:
 	if on and build.get_count() > 0:
 		for at: Vector3i in build.get_parts_in(build.get_low(), build.get_high()):
 			var id := design.id_at(at)
-			var editable := VehicleDesign.PORTS.has(id) if tool == Tool.LOGIC else (VehicleDesign.PART_SETTINGS.has(id) or id in LogicKeys.NAMED)
+			var editable := LogicPorts.has_ports(id) if tool == Tool.LOGIC else (VehicleDesign.PART_SETTINGS.has(id) or id in LogicKeys.NAMED)
 			if editable and build.get_part(at).at == at and cells.size() < EditorStage.MOST_MARKED:
 				cells.append(at)
 	stage.set_see_through(on, build, cells)
@@ -681,12 +685,12 @@ func _set_tuned(cell: Variant) -> void:
 
 ## The processor's own page (ProcessorPage): what it gives back goes onto the part when it closes.
 func open_processor(cell: Vector3i) -> void:
-	if _is_busy() or design.id_at(cell) != LogicKeys.PROCESSOR:
+	if _is_busy() or not LogicKeys.is_processor(design.id_at(cell)):
 		return
 	var page := ProcessorPage.new()
 	page.setup(design, cell, design.locked)
 	page.finished.connect(func(title: String, code: String) -> void:
-		if design.id_at(cell) != LogicKeys.PROCESSOR or not _may_change_extras():
+		if not LogicKeys.is_processor(design.id_at(cell)) or not _may_change_extras():
 			return
 		var unused := page.unused_inputs()   # the code no longer takes them
 		unused.reverse()                     # the last first: the others move up
@@ -708,7 +712,7 @@ func change_setting(cell: Vector3i, setting: StringName, value: Variant) -> void
 	if not _may_change_extras():
 		ui.part_panel.show_part(design, cell)
 		return
-	if setting == &"name":   # names are each part's own
+	if setting == &"name" or setting == &"tag" or setting in VehicleDesign.SLIDER_NAMES:   # names and tags are each part's own
 		design.set_setting(cell, setting, value)
 		return
 	var id := design.id_at(cell)
@@ -1370,7 +1374,7 @@ func _on_press(event: InputEvent) -> void:
 			if not _aim.is_empty() and not _aim.get("floor", false):
 				var at: Vector3i = design.build.get_part(_aim.part).at
 				_set_tuned(at)
-				if event is InputEventMouseButton and (event as InputEventMouseButton).double_click and design.id_at(at) == LogicKeys.PROCESSOR:
+				if event is InputEventMouseButton and (event as InputEventMouseButton).double_click and LogicKeys.is_processor(design.id_at(at)):
 					open_processor(at)
 		Tool.BODIES:
 			_press_body()
@@ -1844,17 +1848,36 @@ func _show_mirror() -> void:
 func _show_controls() -> void:
 	var controls: Array = []
 	for control: Dictionary in Vehicle.controls_of(design.build):
-		if control.kind == &"switch":
-			var last := 2.0 if design.get_setting(control.at, &"three") == true else 1.0
-			controls.append({"kind": control.kind, "at": control.at, "turn": control.turn,
-				"share": clampf(roundf(float(design.get_setting(control.at, &"start"))), 0.0, last) / last})
-			continue
-		var low := float(design.get_setting(control.at, &"min"))
-		var high := float(design.get_setting(control.at, &"max"))
-		var value := clampf(float(design.get_setting(control.at, &"start")), minf(low, high), maxf(low, high)) if control.kind == &"knob" else 0.0
-		var share := 0.5 if absf(high - low) < 0.000001 else (value - minf(low, high)) / absf(high - low)
-		controls.append({"kind": control.kind, "at": control.at, "turn": control.turn, "share": share})
+		var at: Vector3i = control.at
+		var setting := design.setting_of(at)
+		var shown := {"kind": control.kind, "at": at, "turn": control.turn, "settings": design.settings.get(control.key, {}).duplicate()}
+		match control.kind:
+			&"switch":
+				var last := 2.0 if setting.call(&"three", false) == true else 1.0
+				shown.shares = [clampf(roundf(float(setting.call(&"start", 0.0))), 0.0, last) / last]
+			&"knob", &"dial":
+				shown.shares = [_share_at_spawn(setting, &"min", &"max", &"start") if control.kind == &"knob" else 0.0]
+				shown.glow = 0.0 if design.links.has(LogicKeys.named_input(at, "Light")) else float(setting.call(&"glow", 0.0)) * 0.01
+			&"slider":
+				shown.shares = []
+				for i in LogicPorts.slider_count(setting):
+					shown.shares.append(_share_at_spawn(setting, LogicPorts.slider_setting(&"min", i), LogicPorts.slider_setting(&"max", i), LogicPorts.slider_setting(&"start", i)))
+			&"light":   # lit as when it isn't linked
+				shown.lit = LogicPorts.color_of(float(setting.call(&"color", 999.0)))
+			_:          # a processor
+				shown.pins = design.processor_inputs(at).size()
+				shown.name = design.name_of(at)
+				shown.tag = str(setting.call(&"tag", ""))
+		controls.append(shown)
 	stage.show_controls(controls)
+
+
+## Where a knob or slider is at spawn: 0 at its lowest, 1 at its highest.
+static func _share_at_spawn(setting: Callable, low_name: StringName, high_name: StringName, start_name: StringName) -> float:
+	var low := float(setting.call(low_name, 0.0))
+	var high := float(setting.call(high_name, 100.0))
+	var value := clampf(float(setting.call(start_name, 0.0)), minf(low, high), maxf(low, high))
+	return 0.5 if absf(high - low) < 0.000001 else (value - minf(low, high)) / absf(high - low)
 
 
 ## Which way servos and hinges turn (Settings "editor", "orientation_arrows").

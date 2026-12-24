@@ -675,18 +675,36 @@ Shape dial() {
 	return make("dial", { 1, 1, 1 }, bodies, -1, options);
 }
 
-// A processor: a chip on a housing, on a flat foot with a plate at the back. The foot's underside
-// and the back are plain faces to paint.
-Shape processor() {
-	Body foot{ box(0, 0, 0, 1, 0.2f, 1) }, back{ box(0, 0.2f, 0.85f, 1, 1, 1) };
-	Body housing{ box(0.1f, 0.2f, 0.1f, 0.9f, 0.62f, 0.85f) }, chip{ box(0.28f, 0.62f, 0.2f, 0.72f, 0.74f, 0.68f) };
+// A processor `width` by `length` cells: a low chip on a flat foot, its top flat for its name (drawn
+// by the game, as are the pins along its sides). The foot, the chip's sides, its top and the mark of
+// its first corner can each be painted.
+Shape processor(const std::string &name, int width, int length) {
+	const float w = float(width), l = float(length);
+	Body foot{ box(0, 0, 0, w, 0.15f, l) }, chip{ box(0.1f, 0.15f, 0.1f, w - 0.1f, 0.45f, l - 0.1f) };
+	Body top{ box(0.14f, 0.45f, 0.14f, w - 0.14f, 0.5f, l - 0.14f) }, mark{ box(0.2f, 0.5f, 0.2f, 0.27f, 0.51f, 0.27f) };
 	foot.group = 0;
-	back.group = 1;
-	housing.group = 2;
-	chip.group = 3;
+	chip.group = 1;
+	top.group = 2;
+	mark.group = 3;
 	Options options;
 	options.boxed = options.box_collision = true;
-	return make("processor", { 1, 1, 1 }, { foot, back, housing, chip }, -1, options);
+	return make(name, { width, 1, length }, { foot, chip, top, mark }, -1, options);
+}
+
+// A lamp sunk into the top of a block: its bulb is drawn by the game. The hollow can be painted
+// apart from the rest, as a reflector.
+Shape light() {
+	Body base{ box(0, 0, 0, 1, 0.7f, 1) };
+	base.group = 0;
+	base.inside_group = 1;
+	std::vector<Body> bodies{ base };
+	for (Body piece : rim(1, 0.36f, 0.7f, 1, 0)) {
+		piece.inside_group = 1;
+		bodies.push_back(piece);
+	}
+	Options options;
+	options.boxed = options.box_collision = true;
+	return make("light", { 1, 1, 1 }, bodies, -1, options);
 }
 
 // The mirror images of one part, found among the turns of `to` (itself, or its other hand).
@@ -770,8 +788,12 @@ std::vector<Shape> make_all() {
 	// New parts go last, so that the numbers of the others stay as they were.
 	out.push_back(hinge(false, true));
 	out.push_back(hinge(true, true));
-	out.push_back(processor());
+	out.push_back(processor("processor", 1, 1));
 	out.push_back(make("switch", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its lever: PartVisuals
+	out.push_back(processor("processor_1x2", 1, 2));
+	out.push_back(processor("processor_2x2", 2, 2));
+	out.push_back(light());
+	out.push_back(make("slider", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its tracks and knobs: PartVisuals
 	for (std::size_t i = 0; i < out.size(); ++i) {
 		find_mirrors(out[i], int(i), out[i], int(i));
 	}

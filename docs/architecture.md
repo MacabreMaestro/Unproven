@@ -21,7 +21,7 @@
 |---|---|---|
 | Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert / jungle weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, biomes by climate, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo), `map_picture` (the map on screen, redrawn only where it changed) → `UnpWorldMap`; `worldgen/world_surface` (the ground of the whole world as one function) → `UnpWorldSurface`; `terrain_chunk`, `terrain_streamer`, `scatter` → `UnpTerrainView`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); `physics/ground_collision` (solid ground around moving things) | tunnels |
 | Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `UnpPhysicsWorld`; `scenes/world/player.gd` | a real body |
-| Vehicles ([vehicles/](vehicles/README.md)) | Parts, builds, undo, meshes and collision shapes in `src/core/building/` (`UnpBuild`, `UnpBakedVehicle`); files, catalog and logic keys in `scripts/vehicles/`; processor language in `src/core/logic/`; `scenes/vehicle_editor/`; in the world `vehicles.gd`, `vehicle.gd` | [vehicles/roadmap.md](vehicles/roadmap.md): switches and lamps, compiled templates, materials, floating, shafts, engines, aerodynamics, electricity, fluids |
+| Vehicles ([vehicles/](vehicles/README.md)) | Parts, builds, undo, meshes and collision shapes in `src/core/building/` (`UnpBuild`, `UnpBakedVehicle`); files, catalog, logic keys and ports, and the looks of logic parts in `scripts/vehicles/`; processor language in `src/core/logic/`; `scenes/vehicle_editor/`; in the world `vehicles.gd`, `vehicle.gd` | [vehicles/roadmap.md](vehicles/roadmap.md): buttons and seats, compiled templates, materials, floating, shafts, engines, aerodynamics, electricity, fluids |
 | Basic physics | Jolt bodies: boxes with density/friction/restitution, hulls made of many parts, hinges; wind drag (`apply_wind`), impulses | stress and breakage |
 
 ## Scene flow
@@ -93,7 +93,7 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.58)
+## What exists today (v0.1.59)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

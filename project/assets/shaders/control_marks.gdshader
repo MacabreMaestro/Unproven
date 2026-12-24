@@ -14,7 +14,8 @@ uniform float mark_long = 0.07;
 uniform float mark_short = 0.04;
 uniform float mark_half_width = 0.016;
 uniform vec3 mark_color = vec3(0.92, 0.92, 0.9);   // as the vehicle's own colours are (vehicle.gdshader)
-uniform float mark_glow = 0.0;              // how much they light up by themselves
+instance uniform float glow = 0.0;          // how much they light up by themselves (a backlight)
+instance uniform vec3 glow_color = vec3(1.0, 0.86, 0.62);
 
 varying vec3 world_pos;
 
@@ -37,7 +38,7 @@ void fragment() {
 			* smoothstep(mark_outer - length_of - w, mark_outer - length_of + w, along)
 			* (1.0 - smoothstep(mark_outer - w, mark_outer + w, along));
 	ALBEDO = pow(mark_color, vec3(2.2)) * 0.68;
-	EMISSION = ALBEDO * mark_glow;
+	EMISSION = glow_color * clamp(glow, 0.0, 1.0) * 2.5;
 	ROUGHNESS = 0.8;
 	SPECULAR = 0.15;
 	ALPHA = shown;
