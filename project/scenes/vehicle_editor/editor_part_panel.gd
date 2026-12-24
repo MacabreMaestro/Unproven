@@ -117,7 +117,7 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 		_values[&"name"] = [field, null, []]
 	if id == LogicKeys.PROCESSOR:
 		var open := Button.new()
-		open.text = "Open Processor"
+		open.text = "Edit Processor"
 		open.theme_type_variation = &"SmallButton"
 		open.focus_mode = Control.FOCUS_NONE
 		open.tooltip_text = "Its own page: overview, code, saving and loading (or double click the processor)."

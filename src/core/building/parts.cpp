@@ -206,6 +206,7 @@ struct Body { // one convex piece as drawn up below
 	bool moving = false;
 	int group = -1;          // pieces of one group have one colour; -1: every face one of its own
 	bool ends_apart = false; // but its faces on the sides of the box have one each (the ends of a pipe)
+	int inside_group = -1;   // its faces inside the box (on none of its sides) have this group's colour
 };
 
 struct Options {
@@ -214,6 +215,8 @@ struct Options {
 	float low = 0, high = 0; // a hinge's limits, radians
 	bool boxed = false;
 	bool box_collision = false;
+	// A group added since files of format 3: their colour for it is that of `copied_group`.
+	int added_group = -1, copied_group = -1;
 };
 
 std::vector<Point> box(float x0, float y0, float z0, float x1, float y1, float z1) {
@@ -307,7 +310,8 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 				face.grid = !options.boxed || (plane.side >= 0 && !piece.moving);
 				base.faces.push_back(face);
 				const Body &body = bodies[i];
-				keys.push_back(body.group >= 0 && !(body.ends_apart && plane.side >= 0) ? std::pair<int, int>{ 1, body.group } : std::pair<int, int>{ 2, int(base.faces.size()) });
+				const int group = body.inside_group >= 0 && plane.side < 0 ? body.inside_group : body.group;
+				keys.push_back(group >= 0 && !(body.ends_apart && plane.side >= 0) ? std::pair<int, int>{ 1, group } : std::pair<int, int>{ 2, int(base.faces.size()) });
 			}
 		}
 	}
@@ -319,6 +323,16 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		base.faces[i].paint = std::min(int(std::lower_bound(known.begin(), known.end(), keys[i]) - known.begin()), kPaints - 1);
 	}
 	shape.paints = std::max(1, std::min(int(known.size()), kPaints));
+	if (options.added_group >= 0) {
+		const auto index_of = [&](int group) {
+			return int(std::lower_bound(known.begin(), known.end(), std::pair<int, int>{ 1, group }) - known.begin());
+		};
+		// The added group must sort last, so that the older colours keep their places.
+		if (index_of(options.added_group) == shape.paints - 1) {
+			shape.old_paints = shape.paints - 1;
+			shape.copies = index_of(options.copied_group);
+		}
+	}
 	shape.solid = bodies.size() == 1 && full[0] && full[1] && full[2] && full[3] && full[4] && full[5];
 	for (const Piece &piece : base.pieces) { // pyramids from 0 over every plane
 		for (const Piece::Plane &plane : piece.planes) {
@@ -550,10 +564,13 @@ std::vector<Body> rim(float side, float half, float y0, float y1, int group) {
 // Three by three: a thin head two blocks across, sunk into the top of the foot.
 Shape large_servo() {
 	std::vector<Body> bodies;
+	// The floor and walls of the hollow the head turns in have the head's colour.
 	Body slab{ box(0, 0, 0, 3, 0.5f, 3) };
 	slab.group = 0;
+	slab.inside_group = 1;
 	bodies.push_back(slab);
-	for (const Body &piece : rim(3, 1.05f, 0.5f, 1.0f, 0)) { // around the hollow the head turns in
+	for (Body piece : rim(3, 1.05f, 0.5f, 1.0f, 0)) { // around the hollow the head turns in
+		piece.inside_group = 1;
 		bodies.push_back(piece);
 	}
 	constexpr float c = 1.5f;
@@ -583,7 +600,8 @@ Shape hinge(bool bent, bool half) {
 	Body pin{ octagon_along_x(0.1f, 0.9f, 0.5f, 0.5f, 0.15f) }, knuckle{ box(0.1f, 0.5f, 0.4f, 0.9f, 0.8f, 0.6f) };
 	Body head{ along_x(0, 1, { { 0.2f, 0.8f }, { 0.8f, 0.8f }, { 1, 1 }, { 0, 1 } }) };
 	base.group = 0;
-	left.group = right.group = 1;
+	left.group = 1;
+	right.group = 5; // each side plate its own colour (group 5 is newer than the others)
 	pin.group = knuckle.group = 2;
 	head.group = 3;
 	for (Body *moving : { &pin, &knuckle, &head }) {
@@ -602,6 +620,8 @@ Shape hinge(bool bent, bool half) {
 	options.joint = Joint::kHinge;
 	options.point = { 0.5f, 0.5f, 0.5f };
 	options.axis = { 1, 0, 0 };
+	options.added_group = 5;
+	options.copied_group = 1;
 	if (half) {
 		options.low = bent ? -kQuarter : 0.0f;
 		options.high = bent ? 0.0f : kQuarter;
@@ -613,26 +633,28 @@ Shape hinge(bool bent, bool half) {
 	return make(std::string(bent ? "hinge_bent" : "hinge") + (half ? "_half" : ""), { 1, 1, 1 }, bodies, -1, options);
 }
 
-// Three by three: a strip of three on one side turns on a pin, the other two rows stay. Each third
-// of both can be painted alone.
+// Three by three, turning on a pin through the middle of the middle block, as a small hinge does
+// in its own block: so the two side by side turn about one line, and their bodies can be one. The
+// row on one side stays, the row on the other turns; their ends meet at 45 degrees at the pin. Each
+// third of both can be painted alone.
 Shape large_hinge() {
 	std::vector<Body> bodies;
 	for (int i = 0; i < 3; ++i) {
 		const float x0 = float(i), x1 = float(i + 1);
-		Body base{ along_x(x0, x1, { { 0, 0 }, { 1.5f, 0 }, { 2, 0.5f }, { 1.5f, 1 }, { 0, 1 } }) };
-		Body strip{ along_x(x0, x1, { { 2, 0.5f }, { 2.5f, 0 }, { 3, 0 }, { 3, 1 }, { 2.5f, 1 } }) };
+		Body base{ along_x(x0, x1, { { 0, 0 }, { 1, 0 }, { 1.5f, 0.5f }, { 1, 1 }, { 0, 1 } }) };
+		Body strip{ along_x(x0, x1, { { 1.5f, 0.5f }, { 2, 0 }, { 3, 0 }, { 3, 1 }, { 2, 1 } }) };
 		base.group = i;
 		strip.group = 3 + i;
 		strip.moving = true;
 		bodies.push_back(base);
 		bodies.push_back(strip);
 	}
-	Body pin{ octagon_along_x(0, 3, 0.5f, 2, 0.25f) };
+	Body pin{ octagon_along_x(0, 3, 0.5f, 1.5f, 0.25f) };
 	pin.group = 6;
 	bodies.push_back(pin);
 	Options options;
 	options.joint = Joint::kHinge;
-	options.point = { 1.5f, 0.5f, 2 };
+	options.point = { 1.5f, 0.5f, 1.5f };
 	options.axis = { 1, 0, 0 };
 	options.low = -kQuarter;
 	options.high = kQuarter;

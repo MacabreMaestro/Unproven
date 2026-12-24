@@ -253,7 +253,8 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	_spray.amount_ratio = lerpf(0.12, 1.0, smoothstep(0.25, 1.0, weather.sea_state))
 	if view.surface() and _leaves._surface == null:
 		_leaves.setup(view.surface(), physics_world)
-	_leaves.update(camera, _breeze, view.altitude_above_ground, _effects and not _lowest and not view.underwater, delta)
+	if not _frozen:   # frozen, they hang where they are
+		_leaves.update(camera, _breeze, view.altitude_above_ground, _effects and not _lowest and not view.underwater, delta)
 	MaterialLibrary.spray().set_shader_parameter(&"wind", wind)
 
 	var raining := look.rain > 0.08
@@ -387,6 +388,7 @@ func set_still(on: bool) -> void:
 func _freeze() -> void:
 	_frozen = _photo_frozen or _still
 	_spray.speed_scale = 0.0 if _frozen else 1.0
+	_leaves.speed_scale = 0.0 if _frozen else 1.0   # leaves hang in the air
 
 
 ## The scene's origin moved (WorldView.origin_shifted): start everything again around the camera.

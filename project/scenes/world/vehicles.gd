@@ -97,7 +97,9 @@ func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, asi
 	var half := bounds.size * 0.5
 	var near := (middle.affine_inverse() * (player.feet_position() + Vector3.UP * 0.9)).abs()
 	if near.x < half.x + 0.5 and near.y < half.y + 1.0 and near.z < half.z + 0.5:
-		player.spawn(physics_world.put_on_ground(aside.call(), 0.05), player.yaw, player.pitch)
+		var to := physics_world.put_on_ground(aside.call(), 0.05)
+		var way := middle.origin - to   # turned toward it (forward is -z turned by the yaw)
+		player.spawn(to, atan2(-way.x, -way.z) if Vector2(way.x, way.z).length() > 0.1 else player.yaw, player.pitch)
 	# The one made last from the same vehicle makes way for the new one.
 	for other: Vehicle in _all.values():
 		if other.is_made() and other.title == title and other.owner_key == Net.own_key() and _overlaps(other, middle, half):

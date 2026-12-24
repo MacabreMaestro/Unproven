@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <array>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace unp::gdext {
@@ -108,6 +110,8 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("new_body"), &UnpBuild::new_body);
 	ClassDB::bind_method(D_METHOD("get_part_mesh", "at"), &UnpBuild::get_part_mesh);
 	ClassDB::bind_method(D_METHOD("get_plane_faces", "at", "paint"), &UnpBuild::get_plane_faces);
+	ClassDB::bind_method(D_METHOD("get_paint_faces", "which", "color", "most"), &UnpBuild::get_paint_faces);
+	ClassDB::bind_method(D_METHOD("get_face_lines", "faces"), &UnpBuild::get_face_lines);
 	ClassDB::bind_method(D_METHOD("get_parts_at", "cell"), &UnpBuild::get_parts_at);
 	ClassDB::bind_method(D_METHOD("get_in_the_way", "cell", "shape", "turn"), &UnpBuild::get_in_the_way);
 	ClassDB::bind_method(D_METHOD("paint_all", "color"), &UnpBuild::paint_all);
@@ -319,6 +323,86 @@ Array UnpBuild::get_plane_faces(const Vector3i &at, int paint) const {
 	Array out;
 	for (const auto &[part, which] : m_build.plane_faces(to_cell(at), paint)) {
 		out.push_back(Array::make(from_cell(part), which));
+	}
+	return out;
+}
+
+Array UnpBuild::get_paint_faces(const String &which, int color, int most) const {
+	Array out;
+	if (which == "outside") {
+		for (const auto &[part, paint] : m_build.outer_faces()) {
+			if (out.size() >= most) {
+				break;
+			}
+			out.push_back(Array::make(from_cell(part), paint));
+		}
+		return out;
+	}
+	const bool all = which == "all";
+	for (const auto &[at, part] : m_build.parts()) {
+		for (int paint = 0; paint < part.form().paints && out.size() < most; ++paint) {
+			if (all || part.paint[std::size_t(paint)] == (std::uint32_t(color) & 0xFFFFFFu)) {
+				out.push_back(Array::make(from_cell(at), paint));
+			}
+		}
+	}
+	return out;
+}
+
+PackedVector3Array UnpBuild::get_face_lines(const Array &faces) const {
+	// An edge, its ends in thousandths of a cell (smaller first), and the way its face looks.
+	struct Edge {
+		std::array<std::int64_t, 9> key;
+		bool operator==(const Edge &o) const { return key == o.key; }
+	};
+	struct EdgeHash {
+		std::size_t operator()(const Edge &e) const {
+			std::uint64_t h = 1469598103934665603ull;
+			for (const std::int64_t v : e.key) {
+				h = (h ^ std::uint64_t(v)) * 1099511628211ull;
+			}
+			return std::size_t(h);
+		}
+	};
+	std::unordered_map<Edge, int, EdgeHash> count;
+	std::vector<std::pair<Edge, std::array<unp::building::Point, 2>>> order;
+	const auto round = [](float v) { return std::int64_t(std::llround(double(v) * 1000.0)); };
+	for (int64_t i = 0; i < faces.size(); ++i) {
+		const Array face = faces[i];
+		if (face.size() < 2) {
+			continue;
+		}
+		const Vector3i at = face[0];
+		const int paint = face[1];
+		const unp::building::Part *part = m_build.part(to_cell(at));
+		if (!part) {
+			continue;
+		}
+		const unp::building::Point corner{ float(at.x), float(at.y), float(at.z) };
+		for (const unp::building::Face &one : part->form().turned[part->turn].faces) {
+			if (one.paint != paint) {
+				continue;
+			}
+			for (std::size_t k = 0; k < one.points.size(); ++k) {
+				unp::building::Point a = one.points[k] + corner, b = one.points[(k + 1) % one.points.size()] + corner;
+				std::array<std::int64_t, 3> ka{ round(a.x), round(a.y), round(a.z) }, kb{ round(b.x), round(b.y), round(b.z) };
+				if (kb < ka) {
+					std::swap(ka, kb);
+					std::swap(a, b);
+				}
+				Edge edge{ { ka[0], ka[1], ka[2], kb[0], kb[1], kb[2], round(one.normal.x * 0.1f), round(one.normal.y * 0.1f), round(one.normal.z * 0.1f) } };
+				if (++count[edge] == 1) {
+					order.push_back({ edge, { a, b } });
+				}
+			}
+		}
+	}
+	PackedVector3Array out;
+	for (const auto &[edge, ends] : order) {
+		if (count[edge] == 1) {
+			out.push_back(from_point(ends[0]) * unp::building::kCell);
+			out.push_back(from_point(ends[1]) * unp::building::kCell);
+		}
 	}
 	return out;
 }

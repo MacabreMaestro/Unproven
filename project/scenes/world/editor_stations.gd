@@ -50,7 +50,9 @@ func add_before(feet: Vector3, ahead: Vector3) -> void:
 			best_worth = worth
 			best = at
 	var place := physics_world.to_world(best)
-	_add([place[0], _corner_heights(best)[0] + SIZE * 0.5 - 0.02, place[2]])
+	# Its screen (and the building area in front of it) faces the one who put it there.
+	var local := Basis(physics_world.get_upright(best)).inverse() * (best - feet)
+	_add([place[0], _corner_heights(best)[0] + SIZE * 0.5 - 0.02, place[2], atan2(local.x, local.z)])
 
 
 ## Lowest and highest altitude of the ground under one.
@@ -113,6 +115,14 @@ func count() -> int:
 
 
 ## Middle of one, in the scene.
+## Which way one stands: upright, turned about its up by the angle it was put down with (the screen
+## looks along its -z).
+func _turn_of(index: int) -> Basis:
+	var place: Array = _stations[index].place
+	var turn := float(place[3]) if place.size() > 3 else 0.0
+	return Basis(physics_world.get_upright(position_of(index))) * Basis(Vector3.UP, turn)
+
+
 func position_of(index: int) -> Vector3:
 	var place: Array = _stations[index].place
 	return physics_world.from_world(place[0], place[1], place[2])
@@ -122,7 +132,7 @@ func position_of(index: int) -> Vector3:
 ## (VehicleDesign). Level with the bottom of the vehicle editor.
 func area_of(index: int) -> Transform3D:
 	var at := position_of(index)
-	var turn := Basis(physics_world.get_upright(at))
+	var turn := _turn_of(index)
 	return Transform3D(turn, at - turn.y * SIZE * 0.5 - turn.z * (SIZE * 0.5 + VehicleDesign.FRONT))
 
 
@@ -173,7 +183,8 @@ func deserialize(places: Variant) -> void:
 	if not places is Array:
 		return
 	for place: Variant in places.slice(0, 1000):
-		if place is Array and place.size() == 3 and place.all(func(v: Variant) -> bool: return (v is float or v is int) and is_finite(v)):
+		# [x, altitude, z, turn]: older ones have no turn and face north.
+		if place is Array and place.size() in [3, 4] and place.all(func(v: Variant) -> bool: return (v is float or v is int) and is_finite(v)):
 			_add(place)
 
 
@@ -269,4 +280,4 @@ func _put_in_place() -> void:
 		var at := position_of(i)
 		node.visible = camera != null and camera.global_position.distance_to(at) < SEEN_UP_TO and (not _collider_view or _stations[i].body >= 0)
 		if node.visible:
-			node.global_transform = Transform3D(physics_world.get_upright(at), at)
+			node.global_transform = Transform3D(_turn_of(i), at)

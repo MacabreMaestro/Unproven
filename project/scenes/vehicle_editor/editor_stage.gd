@@ -43,6 +43,8 @@ var _environment := Environment.new()
 var _eye := Camera3D.new()         # of the overlay
 var _over := Node3D.new()          # the vehicle's frame in the overlay
 var _ghosts: Array[MeshInstance3D] = []
+var _face_lines: MeshInstance3D      # what the paint tool would paint
+var _face_lines_key := ""
 var _ghost_meshes := {}            # "shape|turn" -> [ArrayMesh, ArrayMesh]: faces, edges
 var _box := MeshInstance3D.new()
 var _selection := Node3D.new()     # the box and its handles
@@ -67,6 +69,8 @@ var _seeing_through := false
 var _dirty := true
 var _drawn_from := Transform3D()
 var _drawn_size := Vector2i.ZERO
+var _still_for := 0.0              # seconds the camera hasn't moved
+var _sharp := true                 # the last picture was drawn at full size
 
 
 func _init() -> void:
@@ -125,13 +129,28 @@ func request_draw() -> void:
 	_dirty = true
 
 
-func _process(_delta: float) -> void:
+## With the real world behind it, a moving camera would draw the whole world every frame (about 10 ms
+## of the graphics card on Ultra). While it moves the picture is drawn smaller and scaled up (FSR,
+## a third of the cost), and once it has stood still for a moment once more at full size.
+const MOVING_SCALE := 0.6
+const SHARP_AFTER := 0.15          # seconds
+
+func _process(delta: float) -> void:
 	_eye.transform = camera.transform
 	_eye.far = camera.far
-	if _dirty or camera.global_transform != _drawn_from or size != _drawn_size:
+	var moved := camera.global_transform != _drawn_from
+	_still_for = 0.0 if moved else _still_for + delta
+	var draw := _dirty or moved or size != _drawn_size
+	var sharp := not _in_world or _still_for >= SHARP_AFTER
+	if not _sharp and sharp:
+		draw = true
+	if draw:
 		_dirty = false
 		_drawn_from = camera.global_transform
 		_drawn_size = size
+		_sharp = sharp
+		scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if sharp else Viewport.SCALING_3D_MODE_FSR
+		scaling_3d_scale = 1.0 if sharp else MOVING_SCALE
 		render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
@@ -362,6 +381,28 @@ func show_parts(parts: Array, color: Color, fill: float, edges := false) -> void
 		lines.visible = edges or parts[i].get("refused", false)
 
 
+## The outline of the faces the paint tool would paint (UnpBuild.get_face_lines()), in its colour.
+## `key` says what they are: the mesh is made again only when it changes.
+func show_face_lines(lines: PackedVector3Array, color: Color, key: String) -> void:
+	if _face_lines == null:
+		_face_lines = MeshInstance3D.new()
+		_face_lines.material_override = _overlay_material(Color.WHITE, 1.0)
+		_over.add_child(_face_lines)
+	_face_lines.visible = not lines.is_empty()
+	if not _face_lines.visible:
+		_face_lines_key = ""
+		return
+	(_face_lines.material_override as StandardMaterial3D).albedo_color = Color(color.lerp(Color.WHITE, 0.25) if color.get_luminance() < 0.2 else color, 1.0)
+	if key == _face_lines_key:
+		return
+	_face_lines_key = key
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, lines.size() - 1, 2):
+		_bar(tool, lines[i], lines[i + 1], 0.006)
+	_face_lines.mesh = tool.commit()
+
+
 ## Red outlines on parts that would be in the ground or in something else ([{at, shape, turn}]).
 func show_clashes(parts: Array) -> void:
 	while _clashes.size() < mini(parts.size(), MOST_MARKED):
@@ -509,8 +550,7 @@ func _fill_turns(holder: Node3D, joints: Array) -> void:
 			arc.mesh = _arc_mesh(joint.axis, joint.up, float(joint.radius), -way)
 			var look := _overlay_material(ColorVision.positive() if way > 0 else ColorVision.negative(), 0.95)
 			look.grow = false
-			look.no_depth_test = true   # seen through the part it is on
-			look.render_priority = 2
+			look.render_priority = 2   # hidden behind what stands in front, like the parts
 			arc.material_override = look
 			arc.position = joint.point
 			holder.add_child(arc)

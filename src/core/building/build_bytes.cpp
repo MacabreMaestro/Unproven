@@ -13,7 +13,8 @@ namespace unp::building {
 namespace {
 
 constexpr std::uint8_t kMagic[4] = { 'U', 'N', 'P', 'B' };
-constexpr std::uint8_t kFormat = 3;   // 1: before servos and hinges (legacy()); 2: bodies by the cell of their joint
+constexpr std::uint8_t kFormat = 4;   // 1: before servos and hinges (legacy()); 2: bodies by the cell of their joint;
+                                      // 3: bodies by number; 4: parts of many colours say how many
 
 struct Writer {
 	std::vector<std::uint8_t> bytes;
@@ -73,7 +74,8 @@ bool one_color(const Part &part) {
 	return std::all_of(part.paint.begin(), part.paint.begin() + n, [&](std::uint32_t c) { return c == part.paint[0]; });
 }
 
-// Colours: 0 = all white, 1 = all the same one, 2 = one each.
+// Colours: 0 = all white, 1 = all the same one, 2 = one each (before format 4: as many as the part
+// had then), 3 = how many, then one each.
 template <class F>
 void write_paint(Writer &out, const Part &part, F color) {
 	const bool one = one_color(part);
@@ -83,7 +85,8 @@ void write_paint(Writer &out, const Part &part, F color) {
 		out.number(1);
 		out.number(color(part.paint[0]));
 	} else {
-		out.number(2);
+		out.number(3);
+		out.number(std::uint32_t(part.form().paints));
 		for (int i = 0; i < part.form().paints; ++i) {
 			out.number(color(part.paint[std::size_t(i)]));
 		}
@@ -95,9 +98,27 @@ void read_paint(Reader &in, Part &part, F color) {
 	const std::uint32_t how = in.number();
 	if (how == 1) {
 		part.paint.fill(color(in.number()));
-	} else if (how == 2) {
-		for (int i = 0; i < part.form().paints; ++i) {
+	} else if (how == 2) { // as many as the part had before format 4
+		const Shape &form = part.form();
+		const int had = form.old_paints > 0 ? form.old_paints : form.paints;
+		for (int i = 0; i < had; ++i) {
 			part.paint[std::size_t(i)] = color(in.number());
+		}
+		for (int i = had; i < form.paints; ++i) {
+			part.paint[std::size_t(i)] = part.paint[std::size_t(form.copies)];
+		}
+	} else if (how == 3) {
+		const std::uint32_t count = in.number();
+		in.good &= count <= std::uint32_t(kPaints);
+		const int paints = part.form().paints;
+		for (std::uint32_t i = 0; in.good && i < count; ++i) {
+			const std::uint32_t c = color(in.number());
+			if (int(i) < paints) {
+				part.paint[i] = c;
+			}
+		}
+		for (int i = int(count); i < paints; ++i) {
+			part.paint[std::size_t(i)] = part.paint[0];
 		}
 	} else {
 		in.good &= how == 0;

@@ -114,12 +114,13 @@ void fragment() {
 	vec3 light = found.rgb / max(found.a, 0.2);   // drawn over black
 	light = min(light, vec3(1.0));
 	float leaf = smoothstep(0.06, 0.3, light.g);
-	// The shadow of a crown has gaps: specks of sunlight on the ground below, which drift a little
-	// as the leaves move. Not on the lowest quality.
+	// The shadow of a crown has gaps: patches of sunlight on the ground below. They are a few shadow
+	// texels across and stand still: finer or moving gaps fall between the shadow map's texels and
+	// its soft-shadow samples, and show as grain that crawls. Not on the lowest quality.
 	if (IN_SHADOW_PASS && leaf > 0.5 && world_quality > 0.5) {
-		vec2 at = uv * 160.0 + traits.z * 977.0 + vec2(sin(world_state.x * 1.3 + traits.z * 9.0), cos(world_state.x * 1.1)) * 0.25 * wave.w;
-		float gaps = 0.6 * wrapped_noise(at, 4096.0) + 0.4 * wrapped_noise(at * 2.3, 4096.0);
-		if (gaps > 0.65) {
+		vec2 at = uv * 34.0 + traits.z * 977.0;
+		float gaps = 0.7 * wrapped_noise(at, 4096.0) + 0.3 * wrapped_noise(at * 1.9, 4096.0);
+		if (gaps > 0.68) {
 			discard;
 		}
 	}

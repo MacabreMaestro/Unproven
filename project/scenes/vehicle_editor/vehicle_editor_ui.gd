@@ -187,7 +187,7 @@ func show_hints(tool: int, pasting: bool) -> void:
 		lines.append_array([["%s / %s / %s" % [key.call(&"editor_look"), key.call(&"editor_orbit"), key.call(&"editor_pan")], "Look, orbit, pan"],
 			[keys, "Fly (%s: slowly)" % key.call(&"editor_slow")]])
 	lines.append_array([
-		["%s / %s / %s" % [key.call(&"undo"), key.call(&"redo"), key.call(&"editor_centre")], "Undo, redo, show all"],
+		["%s / %s / %s" % [key.call(&"undo"), key.call(&"redo"), key.call(&"editor_centre")], "Undo, redo, focus on build"],
 		["%s / Esc" % key.call(&"editor_spawn"), "Spawn, exit"],
 	])
 	hints.set_hints(lines)

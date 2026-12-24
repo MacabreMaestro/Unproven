@@ -114,6 +114,10 @@ struct Shape {
 	float low = 0, high = 0;    // radians a hinge turns from how it is built; a servo has no end
 	float volume = 0;    // cells
 	int paints = 1;
+	// Files before format 4 kept only this many colours of it (0: all of them), and the colour it
+	// gained since takes that of `copies` when such a file is read.
+	int old_paints = 0;
+	int copies = 0;
 	std::array<Turned, kTurns> turned;
 	// The turn that is this part's mirror image across an axis, and which paint becomes which.
 	struct Mirror {

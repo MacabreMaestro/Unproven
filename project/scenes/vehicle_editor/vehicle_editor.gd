@@ -55,6 +55,10 @@ var _turn := 0                     # how the part is turned (0..23)
 var _turned_by_hand := false       # else POINTING parts turn by themselves
 var _aim := {}                     # UnpBuild.cast() under the mouse (or the floor of an empty editor)
 var _press := {}                   # what the mouse went down on, while it is held; see _press_*()
+var _held_mouse := Vector2(-1, -1)  # where the mouse was when the view began to turn during a drag
+var _paint_key := ""                # what _paint_lines were worked out for
+var _paint_lines := PackedVector3Array()
+const MOST_OUTLINED := 6000         # faces the paint tool outlines at most (a whole large vehicle)
 var _pasting := false              # the clipboard follows the mouse
 var _merging := {}                 # the body chosen with the bodies tool: a click on another merges the two
 var _body_parts := {}              # body id -> its parts ({at, shape, turn}), found when first wanted
@@ -985,6 +989,11 @@ func spawn() -> void:
 func take_back(title: String, parts: PackedByteArray, extras: Dictionary, own: bool, then: Callable) -> void:
 	if not visible or is_visiting() or _is_busy():
 		return
+	if _is_same_vehicle(parts, extras):   # what is in the editor already: nothing to lose
+		ui.say("“%s” is back in the editor" % title if not title.is_empty() else "The vehicle is back in the editor")
+		then.call()
+		return
+	# Cancel leaves the vehicle in the world and closes the editor again, as if R had not been pressed.
 	_leave_vehicle("Bring the vehicle back?", func() -> void:
 		var file := VehicleLibrary.find(title) if own else ""
 		if not design.take_vehicle(title, file, Vector3i.ZERO, parts, Vehicles._clean_settings(extras.get("settings")), Vehicles._clean_links(extras.get("links"))):
@@ -996,7 +1005,16 @@ func take_back(title: String, parts: PackedByteArray, extras: Dictionary, own: b
 		VehicleLibrary.keep_current()
 		_refresh()
 		ui.say("“%s” is back in the editor" % title if not title.is_empty() else "The vehicle is back in the editor")
-		then.call())
+		then.call(), close)
+
+
+## The same parts, options and links as the vehicle in the editor.
+func _is_same_vehicle(parts: PackedByteArray, extras: Dictionary) -> bool:
+	var other := UnpBuild.new()
+	if not other.take_bytes(parts) or other.get_fingerprint() != design.build.get_fingerprint():
+		return false
+	var mine := design.extras()
+	return Vehicles._clean_settings(extras.get("settings")) == mine.settings and Vehicles._clean_links(extras.get("links")) == mine.links
 
 
 func ask_new() -> void:
@@ -1005,13 +1023,25 @@ func ask_new() -> void:
 	_leave_vehicle("Start a new vehicle?", func() -> void: design.reset())
 
 
-## Does it at once, or asks first what to do with changes that aren't saved.
-func _leave_vehicle(title: String, action: Callable) -> void:
+## Does it at once, or asks first what to do with changes that aren't saved. `cancelled` runs when
+## the question is closed without an answer.
+func _leave_vehicle(title: String, action: Callable, cancelled := Callable()) -> void:
 	if not design.unsaved:
 		action.call()
 		return
+	var answered := [false]
 	_dialog = UiDialog.ask(ui, title, "%s has changes that aren't saved." % _called(),
-		{"Save First": func() -> void: save(action), "Don't Save": action})
+		{"Save First": func() -> void:
+			answered[0] = true
+			save(action),
+		"Don't Save": func() -> void:
+			answered[0] = true
+			action.call()})
+	if cancelled.is_valid():
+		var check := func() -> void:   # after the button's own action, which runs once it has closed
+			if not answered[0]:
+				cancelled.call()
+		_dialog.closed.connect(func() -> void: check.call_deferred())
 
 
 ## Saves; a vehicle without a name gets one first. `then` runs once it is saved.
@@ -1173,7 +1203,7 @@ func _take(event: InputEvent) -> void:
 		undo()
 	elif InputActions.triggered(event, &"redo", true):
 		redo()
-	elif InputActions.triggered(event, &"quick_save"):
+	elif InputActions.triggered(event, &"quick_save") or InputActions.triggered(event, &"editor_save"):
 		save()
 	elif InputActions.triggered(event, &"editor_spawn"):
 		spawn()
@@ -1184,13 +1214,18 @@ func _take(event: InputEvent) -> void:
 func _take_camera(event: InputEvent) -> bool:
 	for entry: Array in [[&"editor_pan", "pan"], [&"editor_orbit", "orbit"], [&"editor_look", "look"]]:
 		if InputActions.triggered(event, entry[0]):
-			_press = {}
+			# A drag goes on while the view turns: its far end follows the mouse where it was.
+			_held_mouse = _mouse() if not _press.is_empty() else Vector2(-1, -1)
 			view.begin(EditorCamera.gesture_for(entry[1]), get_viewport())
 			return true
+	# The wheel over a menu (the part inventory at the end of its list, say) is never for the view.
+	var over_ui := get_viewport().gui_get_hovered_control() != null
 	if InputActions.triggered(event, &"editor_zoom_in"):
-		view.dash(1.0)
+		if not over_ui:
+			view.dash(1.0)
 	elif InputActions.triggered(event, &"editor_zoom_out"):
-		view.dash(-1.0)
+		if not over_ui:
+			view.dash(-1.0)
 	elif InputActions.triggered(event, &"editor_centre"):
 		view.show_all()
 	else:
@@ -1208,7 +1243,8 @@ func _take_tool(event: InputEvent) -> bool:
 			pick_color()
 		elif tool == Tool.LOGIC and ui.logic_view.unlink_at(_mouse()):
 			_may_change_extras()
-		else:
+		else:   # the part and the colour of the face under the mouse
+			pick_color()
 			pick_part()
 		return true
 	if InputActions.triggered(event, &"editor_place"):
@@ -1274,6 +1310,9 @@ func show_inventory(on: bool) -> void:
 
 
 func _mouse() -> Vector2:
+	if _held_mouse.x >= 0.0 and not view.gesture.is_empty():
+		return _held_mouse
+	_held_mouse = Vector2(-1, -1)
 	return get_viewport().get_mouse_position()
 
 
@@ -1630,6 +1669,7 @@ func _show_aim(point: Vector2) -> void:
 	var box: Array[Vector3i] = [Vector3i.ZERO, Vector3i.ZERO]
 	var box_color := EditorStage.DELETE
 	var active_body := -1.0
+	var face_lines := PackedVector3Array()
 	match tool:
 		Tool.PLACE:
 			var parts: Array[Dictionary] = []
@@ -1667,15 +1707,16 @@ func _show_aim(point: Vector2) -> void:
 			var chosen := int(_merging.id) if not _merging.is_empty() else hovered
 			if chosen >= 0 and _bodies_now().size() > 1:
 				active_body = UnpBuild.get_body_key(chosen)
-		Tool.PAINT, Tool.TUNE:
+		Tool.PAINT:
+			face_lines = _paint_outline()
+		Tool.TUNE:
 			fill = 0.0
-			if tool == Tool.TUNE and _tuned != null:
+			if _tuned != null:
 				marked = [design.build.get_part(_tuned)]
 				color = Color.WHITE
 			elif not _aim.is_empty() and not _aim.get("floor", false):
 				marked = [design.build.get_part(_aim.part)]
-				if tool != Tool.PAINT:
-					color = Color.WHITE
+				color = Color.WHITE
 		Tool.SELECT:
 			if _pasting:
 				if not _aim.is_empty():
@@ -1695,6 +1736,7 @@ func _show_aim(point: Vector2) -> void:
 	for one in refused:
 		one.refused = true
 	stage.show_parts(marked + refused, color, fill, edges)
+	stage.show_face_lines(face_lines, Color.hex((ui.tools.color << 8) | 0xFF), _paint_key)
 	var ghosts: Array[Dictionary] = []
 	if tool == Tool.PLACE:
 		ghosts = marked
@@ -1714,6 +1756,40 @@ func _show_aim(point: Vector2) -> void:
 	else:
 		stage.show_arrows(false)
 	stage.set_active_body(active_body)
+
+
+## The outline of what the paint tool would paint now, as EditorStage.show_face_lines() takes it:
+## one face, a whole flat side, all faces of a colour, all seen from outside, or all. Worked out
+## again only when what is aimed at, the way of painting or the vehicle changes.
+func _paint_outline() -> PackedVector3Array:
+	if _aim.is_empty() or _aim.get("floor", false):
+		_paint_key = ""
+		return PackedVector3Array()
+	var one := design.build.get_part(_aim.part)
+	var paints: PackedInt32Array = one.paint
+	var scope := ui.tools.scope
+	var color: int = paints[_aim.paint] if _aim.paint >= 0 and _aim.paint < paints.size() else 0
+	var key := "%s|%s|%d|%d|%d|%s|%s" % [scope, one.at, _aim.paint, color, design.build.get_fingerprint(), ui.tools.mirror, ui.tools.mirror_at]
+	if key == _paint_key:
+		return _paint_lines
+	_paint_key = key
+	var faces: Array = []
+	match scope:
+		"outside", "all":
+			faces = design.build.get_paint_faces(scope, 0, MOST_OUTLINED)
+		"same":
+			faces = design.build.get_paint_faces("same", color, MOST_OUTLINED)
+		"plane":
+			for face: Array in design.build.get_plane_faces(one.at, _aim.paint):
+				var there := design.build.get_part(face[0])
+				for image in mirrored({"at": there.at, "shape": there.shape, "turn": there.turn, "paint_at": face[1]}):
+					faces.append([image.at, image.paint_at])
+		_:
+			one["paint_at"] = _aim.paint
+			for image in mirrored(one):
+				faces.append([image.at, image.paint_at])
+	_paint_lines = design.build.get_face_lines(faces)
+	return _paint_lines
 
 
 ## The cells some parts span: [low, high (the first one outside)].
@@ -1760,7 +1836,8 @@ func _show_turns() -> void:
 		for body: Dictionary in _bodies_now():
 			if StringName(body.kind) in [&"main", &"loose"]:
 				continue
-			joints.append(_turn_mark(body.hinge, body.axis, StringName(body.kind) == &"servo", float(body.low), float(body.high), bool(body.large)))
+			var turn := int(design.build.get_part(body.joint).get("turn", 0))
+			joints.append(_turn_mark(body.hinge, body.axis, StringName(body.kind) == &"servo", float(body.low), float(body.high), bool(body.large), turn))
 	stage.show_turns(joints)
 
 
@@ -1769,10 +1846,16 @@ func _shows_turns() -> bool:
 
 
 ## The arrows of a joint (EditorStage.show_turns()), its line through `point` (metres) along `axis`.
-## They stand 0.1 m out from the sides of the part.
-static func _turn_mark(point: Vector3, axis: Vector3, servo: bool, low: float, high: float, large: bool) -> Dictionary:
+## They stand 0.1 m out from the sides of the part. A hinge's begin over its head (the part's own up,
+## `turn`), so they never lie along its leaves.
+static func _turn_mark(point: Vector3, axis: Vector3, servo: bool, low: float, high: float, large: bool, turn: int) -> Dictionary:
 	var way := axis.normalized()
 	var up := way.cross(Vector3.UP if absf(way.y) < 0.9 else Vector3.RIGHT).normalized()
+	if not servo:
+		var head := UnpBuild.get_turn_basis(turn) * Vector3.UP
+		head -= way * head.dot(way)
+		if head.length() > 0.5:
+			up = head.normalized()
 	# The physics turns by radians the right-hand way; the angles count the other way round.
 	return {"point": point, "axis": way, "up": up, "radius": (0.3 if large else 0.1) + 0.1,
 		"low": -1e9 if servo else -rad_to_deg(high), "high": 1e9 if servo else -rad_to_deg(low)}
@@ -1789,7 +1872,7 @@ func _show_ghost_turns(parts: Array[Dictionary]) -> void:
 			var info := UnpBuild.get_shape_info(one.shape)
 			var size := UnpBuild.get_shape_size(one.shape, one.turn)
 			joints.append(_turn_mark((Vector3(one.at) + (line[0] as Vector3)) * VehicleDesign.GRID, line[1], info.joint == &"servo",
-				float(info.low), float(info.high), size.x * size.y * size.z > 1))
+				float(info.low), float(info.high), size.x * size.y * size.z > 1, int(one.turn)))
 	stage.show_ghost_turns(joints)
 
 

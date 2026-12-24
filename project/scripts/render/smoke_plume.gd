@@ -115,7 +115,15 @@ static func _texture() -> Texture2D:
 	return _puff_texture
 
 
+## While the vehicle editor is open every plume holds still (World._hold_still()).
+static var frozen := false
+
+
 func _process(delta: float) -> void:
+	var speed := 0.0 if frozen else 1.0
+	if _far.speed_scale != speed:
+		_far.speed_scale = speed
+		_near.speed_scale = speed
 	_check -= delta
 	if _check > 0.0:
 		return

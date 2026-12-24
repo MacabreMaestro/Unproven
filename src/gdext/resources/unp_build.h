@@ -69,6 +69,12 @@ public:
 	int64_t new_body() const;
 	Array get_part_mesh(const Vector3i &at) const; // one part with its colours, its low corner at 0
 	Array get_plane_faces(const Vector3i &at, int paint) const; // [[part, paint], ...]
+	// Faces as painting would change them: "outside" (seen from outside), "same" (of this colour) or
+	// "all", at most `most`: [[part, paint], ...].
+	Array get_paint_faces(const String &which, int color, int most) const;
+	// The outline of faces ([[part, paint], ...]) as pairs of points, metres: edges between faces
+	// of the list that lie side by side the same way are left out.
+	PackedVector3Array get_face_lines(const Array &faces) const;
 	TypedArray<Vector3i> get_parts_at(const Vector3i &cell) const;
 	TypedArray<Vector3i> get_in_the_way(const Vector3i &cell, int shape, int turn) const;
 	// Every face, those that can be seen from outside, or those of one colour. How many changed.

@@ -1,6 +1,6 @@
 class_name ProcessorPage
 extends Control
-## A processor's own page over the vehicle editor (the tune tool: double click, or Open Processor).
+## A processor's own page over the vehicle editor (the tune tool: double click, or Edit Processor).
 ## Three tabs: Overview (its name, its inputs as they are linked, its outputs), Logic (still to
 ## come) and Code (a small code editor with help). Save and Load keep programs in ProcessorLibrary.
 ##
@@ -436,8 +436,13 @@ func _is_changed() -> bool:
 
 func _save() -> void:
 	var title := LogicKeys.clean_name(_name.text)
-	if title.is_empty():
-		_dialog = UiDialog.tell(self, "Name it first", "A program is saved under the name of the processor. Give it one on the Overview tab.")
+	if title.is_empty():   # a name first: the program is saved under the processor's name
+		_dialog = UiDialog.ask_text(self, "Save Program", "What is this processor called?", "", "Save", func(entered: String) -> String:
+			if LogicKeys.clean_name(entered).is_empty():
+				return "Enter a name."
+			_name.text = LogicKeys.clean_name(entered)
+			_save.call_deferred()
+			return "")
 		return
 	if ProcessorLibrary.save(title, _code.text).is_empty():
 		_dialog = UiDialog.tell(self, "Not saved", "The program couldn't be written to your processors.")
@@ -505,6 +510,15 @@ func unused_inputs() -> PackedStringArray:
 		if not names[i] in used:
 			out.append(LogicKeys.input(cell, i + 1))
 	return out if keys.size() == names.size() else PackedStringArray()
+
+
+## Ctrl+S saves even while the code has the keyboard.
+func _input(event: InputEvent) -> void:
+	if is_instance_valid(_dialog) or not is_visible_in_tree():
+		return
+	if event is InputEventKey and InputActions.triggered(event, &"editor_save"):
+		get_viewport().set_input_as_handled()
+		_save()
 
 
 func _unhandled_input(event: InputEvent) -> void:

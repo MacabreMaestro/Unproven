@@ -286,6 +286,7 @@ func _return_vehicle(vehicle: Vehicle) -> void:
 func _hold_still(on: bool) -> void:
 	view.set_still(on)
 	weather_effects.set_still(on)
+	SmokePlume.frozen = on
 
 
 func _process(delta: float) -> void:
