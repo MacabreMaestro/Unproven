@@ -54,6 +54,7 @@ var _turns := Node3D.new()         # which way servos and hinges turn
 var _ghost_turns := Node3D.new()   # the same for the part about to be placed
 var _ghost_turns_key := ""
 var _clashes: Array[MeshInstance3D] = []   # outlines of parts in the ground or in the way
+var _solid := Node3D.new()                # parts drawn whole while the rest is see-through
 var _others := {}                  # member -> Node3D: the cameras of those who build along
 var _plain_material := ShaderMaterial.new()
 var _see_through_material := ShaderMaterial.new()
@@ -78,6 +79,7 @@ func _init() -> void:
 	_depth_material.render_priority = -100   # before everything else of the overlay
 	block_material = _plain_material
 	add_child(frame)
+	frame.add_child(_solid)
 	camera.fov = EditorCamera.FOV
 	camera.near = 0.02
 	camera.cull_mask = 0xFFFFF & ~SMALL_THINGS
@@ -178,11 +180,31 @@ func set_active_body(key: float) -> void:
 	request_draw()
 
 
-## The vehicle can be seen through (the logic tool).
-func set_see_through(on: bool) -> void:
+## The vehicle can be seen through (the logic and tune tools), apart from the parts at `cells`
+## (those that can be linked or tuned), which are drawn whole.
+func set_see_through(on: bool, build: UnpBuild = null, cells: Array[Vector3i] = []) -> void:
 	if on != _seeing_through:
 		_seeing_through = on
 		_set_materials()
+	for old in _solid.get_children():
+		old.queue_free()
+	if not on or build == null:
+		return
+	for at in cells:
+		var arrays := build.get_part_mesh(at)
+		if arrays.is_empty():
+			continue
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		node.material_override = _plain_material
+		var part := build.get_part(at)
+		var size := Vector3(UnpBuild.get_shape_size(part.shape, part.turn)) * VehicleDesign.GRID
+		node.scale = Vector3.ONE * 1.004   # just over the see-through faces in the same place
+		node.position = Vector3(at) * VehicleDesign.GRID - size * 0.002
+		_solid.add_child(node)
+	request_draw()
 
 
 ## Where cell 0 of the vehicle is in the area (metres), and where the area is in the world.
@@ -376,15 +398,26 @@ func show_selection(low: Vector3i, high: Vector3i, lit := -1) -> void:
 	cube.scale = box.size + Vector3.ONE * 0.01
 	cube.position = box.get_center()
 	for i in BuildSelection.HANDLES.size():
-		var handle: MeshInstance3D = _selection.get_child(i + 1)
+		var handle: Node3D = _selection.get_child(i + 1)
 		handle.position = BuildSelection.handle_point(box, i)
+		if i >= BuildSelection.ARROWS:
+			var axis := i - BuildSelection.ARROWS
+			handle.scale = Vector3.ONE * selection_arrow_length(handle.position)
+			for piece: MeshInstance3D in handle.get_children():
+				(piece.material_override as StandardMaterial3D).albedo_color = ColorVision.axis(axis).lightened(0.55) if i == lit else ColorVision.axis(axis)
+			continue
 		handle.scale = Vector3.ONE * handle_size(handle.position) * (1.35 if i == lit else 1.0)
-		(handle.material_override as StandardMaterial3D).albedo_color = Color.WHITE if i == lit else SELECTION.lightened(0.2)
+		((handle as MeshInstance3D).material_override as StandardMaterial3D).albedo_color = Color.WHITE if i == lit else SELECTION.lightened(0.2)
 
 
 ## Half the side of a handle at a point, in metres: the same on the screen however far it is.
 func handle_size(at: Vector3) -> float:
 	return maxf(camera.position.distance_to(at) * HANDLE, 0.004)
+
+
+## How long the arrows that move the selection are, in metres: the same on the screen however far.
+func selection_arrow_length(at: Vector3) -> float:
+	return maxf(camera.position.distance_to(at) * 0.075, 0.03)
 
 
 ## `planes`: for x, y, z where the mirror stands (metres), or null; `lit`: one being moved, or -1.
@@ -591,18 +624,13 @@ func _make_selection() -> void:
 	cube.material_override = _overlay_material(SELECTION, 0.14)
 	_selection.add_child(cube)
 	for i in BuildSelection.HANDLES.size():
+		if i >= BuildSelection.ARROWS:   # small arrows along x, y and z that move the whole box
+			_selection.add_child(_make_arrow(i - BuildSelection.ARROWS))
+			continue
 		var handle := MeshInstance3D.new()
-		if i < 6:
-			var box := BoxMesh.new()
-			box.size = Vector3.ONE * 2.0
-			handle.mesh = box
-		else:
-			var ball := SphereMesh.new()
-			ball.radius = 1.3
-			ball.height = 2.6
-			ball.radial_segments = 12
-			ball.rings = 6
-			handle.mesh = ball
+		var box := BoxMesh.new()
+		box.size = Vector3.ONE * 2.0
+		handle.mesh = box
 		var look := _overlay_material(SELECTION, 1.0)
 		look.grow = false
 		look.no_depth_test = true

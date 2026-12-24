@@ -59,7 +59,7 @@ func _init(editor: VehicleEditor) -> void:
 	_build_tools()
 	_build_settings()
 	part_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	part_panel.position = Vector2(20, 150)
+	part_panel.position = Vector2(20, 190)
 	add_child(part_panel)
 	add_child(hints)
 	people.visible = false
@@ -115,14 +115,18 @@ func show_design(design: VehicleDesign) -> void:
 
 
 ## The size of the vehicle (x, y, z in metres) and how many parts; while dragging, of the drag.
+## The size of the vehicle, or with `count` >= 0 of what is being dragged out: metres, and in
+## brackets blocks (cells).
 func show_size(design: VehicleDesign, dragged := Vector3i.ZERO, count := -1) -> void:
-	if count >= 0:
-		var drag := Vector3(dragged) * VehicleDesign.GRID
-		_size.text = "x %.1f   y %.1f   z %.1f m   (%d)" % [drag.x, drag.y, drag.z, count]
-		return
-	var parts := design.build.get_count()
-	var metres := design.bounds().size if parts > 0 else Vector3.ZERO
-	_size.text = "x %.1f   y %.1f   z %.1f m   (%d %s)" % [metres.x, metres.y, metres.z, parts, "part" if parts == 1 else "parts"]
+	var cells := dragged
+	if count < 0:
+		cells = design.build.get_high() - design.build.get_low() + Vector3i.ONE if design.build.get_count() > 0 else Vector3i.ZERO
+	_size.text = size_text(cells)
+
+
+static func size_text(cells: Vector3i) -> String:
+	var metres := Vector3(cells) * VehicleDesign.GRID
+	return "x %.1f (%d)   y %.1f (%d)   z %.1f (%d) m" % [metres.x, cells.x, metres.y, cells.y, metres.z, cells.z]
 
 
 func show_tool(tool: int, mirror_menu: bool, part: StringName, shift: Vector3i) -> void:
@@ -263,6 +267,23 @@ func _build_texts() -> void:
 	add_child(corner)
 	_size.theme_type_variation = &"Body"
 	corner.add_child(_size)
+	# Over it, shown when the mouse is on it: a click opens the vehicle report.
+	var report := Button.new()
+	report.text = "Vehicle Report"
+	report.focus_mode = Control.FOCUS_NONE
+	report.add_theme_color_override(&"font_outline_color", Color(0, 0, 0, 0.8))
+	report.add_theme_constant_override(&"outline_size", 8)
+	var grey := StyleBoxFlat.new()
+	grey.bg_color = Color(0.08, 0.09, 0.11, 0.78)
+	grey.set_corner_radius_all(6)
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"focus"]:
+		report.add_theme_stylebox_override(state, grey)
+	report.modulate.a = 0.0
+	report.mouse_entered.connect(func() -> void: report.modulate.a = 1.0)
+	report.mouse_exited.connect(func() -> void: report.modulate.a = 0.0)
+	report.pressed.connect(func() -> void: _editor.show_report())
+	report.set_anchors_preset(Control.PRESET_FULL_RECT)
+	corner.add_child(report)
 	_message.add_theme_font_size_override(&"font_size", 24)
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_message.add_theme_color_override(&"font_shadow_color", Color(0, 0, 0, 0.7))
@@ -394,7 +415,6 @@ func _build_tools() -> void:
 	tools.plane_moving.connect(func(_axis: int) -> void: _editor.refresh_tools())
 	part_panel.setting_changed.connect(_editor.change_setting)
 	part_panel.primary_changed.connect(_editor.set_primary)
-	part_panel.merge_wanted.connect(_editor.begin_merge)
 
 
 func _put_top_right(panel: Control) -> void:

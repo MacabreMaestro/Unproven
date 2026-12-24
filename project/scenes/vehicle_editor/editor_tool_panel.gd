@@ -10,7 +10,7 @@ extends HBoxContainer
 signal tool_chosen(tool: int)      # VehicleEditor.Tool, or MIRROR
 signal changed                     # the mirror, the paint
 signal centre_wanted
-signal clipboard_wanted(action: StringName)   # &"copy", &"cut", &"paste", &"delete", &"clear"
+signal clipboard_wanted(action: StringName)   # &"copy", &"cut", &"paste", &"delete", &"clear", &"all"
 signal plane_moving(axis: int)     # the mirror plane that is dragged with its arrow, -1: none
 
 const MIRROR := 100                # as a tool: only the menu
@@ -333,14 +333,14 @@ func _build_hint(page: VBoxContainer, text: String) -> void:
 
 
 func _build_select(page: VBoxContainer) -> void:
-	_build_hint(page, "Drag over parts to select them. Ctrl + click selects one part; Shift + click adds a part or leaves it out. Drag the handles to change the box, the middle one to move it.")
+	_build_hint(page, "Drag over parts to select them. Ctrl + click selects one part; Shift + click adds a part or leaves it out. Drag the handles to change the box, the arrows to move it.")
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override(&"h_separation", 6)
 	grid.add_theme_constant_override(&"v_separation", 6)
 	page.add_child(grid)
 	for entry: Array in [[&"copy", "Copy", &"editor_copy"], [&"cut", "Cut", &"editor_cut"], [&"paste", "Paste", &"editor_paste"],
-			[&"delete", "Delete", &"editor_clear_selection"], [&"clear", "Select None", &""]]:
+			[&"delete", "Delete", &"editor_clear_selection"], [&"all", "Whole Vehicle", &""], [&"clear", "Reset Grid", &""]]:
 		var button := Button.new()
 		button.text = entry[1]
 		button.theme_type_variation = &"SmallButton"
@@ -348,6 +348,8 @@ func _build_select(page: VBoxContainer) -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if entry[2] != &"":
 			button.tooltip_text = InputActions.text(entry[2])
+		else:
+			button.tooltip_text = "Select every part." if entry[0] == &"all" else "Clear the selection box."
 		button.pressed.connect(func() -> void: clipboard_wanted.emit(entry[0]))
 		grid.add_child(button)
 		if entry[0] == &"paste":

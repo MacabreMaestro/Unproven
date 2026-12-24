@@ -1,11 +1,11 @@
 class_name EditorPartPanel
 extends PanelContainer
-## The panel on the left of the vehicle editor: the options of one part (the tune tool), or one
-## body (the bodies tool). It shows what it is given and tells the editor what was changed.
+## The panel on the left of the vehicle editor: the options of one part (the tune tool), one body
+## (the bodies tool), or the vehicle report. It shows what it is given and tells the editor what
+## was changed.
 
 signal setting_changed(cell: Vector3i, setting: StringName, value: Variant)
 signal primary_changed(body: Dictionary, on: bool)
-signal merge_wanted(body: Dictionary)
 
 var _title := Label.new()
 var _text := Label.new()
@@ -29,7 +29,20 @@ func _init() -> void:
 	column.add_child(_rows)
 
 
+var report_shown := false          # the vehicle report is what it shows
+
+
+## A title and lines of text, nothing to change (the vehicle report).
+func show_text(title: String, lines: PackedStringArray) -> void:
+	_clear()
+	visible = true
+	report_shown = true
+	_title.text = title
+	_text.text = "\n".join(lines)
+
+
 func _clear() -> void:
+	report_shown = false
 	for row in _rows.get_children():
 		_rows.remove_child(row)
 		row.queue_free()
@@ -113,6 +126,8 @@ func show_body(body: Dictionary, number: int, color: Color, locked: bool) -> voi
 			lines.append("Also held by %d more on the same line, which turn freely." % (body.also as Array).size())
 	lines.append("%d %s, %.2f m³." % [int(body.parts), "part" if int(body.parts) == 1 else "parts", float(body.volume)])
 	lines.append("Primary bodies collide with everything and show in the collider view (%s). Secondary bodies collide only with the ground." % InputActions.text(&"toggle_collider_view"))
+	if not locked:
+		lines.append("Click another body to merge the two.")
 	_text.text = "\n".join(lines)
 	if main:
 		return
@@ -124,14 +139,6 @@ func show_body(body: Dictionary, number: int, color: Color, locked: bool) -> voi
 	primary.disabled = locked
 	primary.toggled.connect(func(on: bool) -> void: primary_changed.emit(body, on))
 	_rows.add_child(primary)
-	var merge := Button.new()
-	merge.text = "Merge Into Another Body"
-	merge.theme_type_variation = &"SmallButton"
-	merge.focus_mode = Control.FOCUS_NONE
-	merge.disabled = locked
-	merge.tooltip_text = "Then click the body its parts should belong to."
-	merge.pressed.connect(func() -> void: merge_wanted.emit(body))
-	_rows.add_child(merge)
 
 
 func close() -> void:

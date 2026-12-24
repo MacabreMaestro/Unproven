@@ -2,14 +2,17 @@ class_name BuildSelection
 extends RefCounted
 ## The select tool's box and what is copied (VehicleEditor). The box is in cells: `low` the first
 ## one in it, `high` the first one past it. Its handles: one on each side, which moves that side,
-## and one in the middle, which moves the whole box.
+## and three arrows from the middle, which move the whole box along x, y or z.
 ##
 ## The clipboard keeps parts as they are, with their settings and the links among them, its cells
 ## counted from its own low corner. Pasting turns and mirrors it as a whole. What is pasted is made
 ## of new bodies, joined to nothing (VehicleEditor merges them on), which hold together as they did.
 
-## The handles, in the order EditorStage draws them: the sides -x, +x, -y, +y, -z, +z, then the middle.
-const HANDLES: Array[Vector3i] = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.DOWN, Vector3i.UP, Vector3i.FORWARD, Vector3i.BACK, Vector3i.ZERO]
+## The handles, in the order EditorStage draws them: the sides -x, +x, -y, +y, -z, +z, then the
+## arrows along x, y and z (from the middle; ARROWS is the first of them).
+const HANDLES: Array[Vector3i] = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.DOWN, Vector3i.UP, Vector3i.FORWARD, Vector3i.BACK,
+	Vector3i.RIGHT, Vector3i.UP, Vector3i.BACK]
+const ARROWS := 6
 const MOST := 4096                 # parts copied at once
 
 var low := Vector3i.ZERO
@@ -28,6 +31,15 @@ func is_empty() -> bool:
 func clear() -> void:
 	low = Vector3i.ZERO
 	high = Vector3i.ZERO
+
+
+## The whole vehicle.
+func choose_all(design: VehicleDesign) -> void:
+	if design.build.get_count() == 0:
+		clear()
+		return
+	low = design.build.get_low()
+	high = design.build.get_high() + Vector3i.ONE
 
 
 ## Just the cells of a part.
@@ -67,15 +79,20 @@ func take_in(part: Dictionary) -> void:
 
 
 ## Where a handle is on a box (metres).
+## Where a handle is: the middle of its side, or for an arrow where it begins (the middle).
 static func handle_point(box: AABB, handle: int) -> Vector3:
+	if handle >= ARROWS:
+		return box.get_center()
 	return box.get_center() + Vector3(HANDLES[handle]) * box.size * 0.5
 
 
-## The box moved by a handle: `cells` along its axis (the side handles) or every way (the middle).
+## The box moved by a handle `cells` along its axis: one side, or the whole box (an arrow).
 func moved(handle: int, start_low: Vector3i, start_high: Vector3i, cells: Vector3i) -> void:
-	if handle == 6:
-		low = start_low + cells
-		high = start_high + cells
+	if handle >= ARROWS:
+		var step := Vector3i.ZERO
+		step[handle - ARROWS] = cells[handle - ARROWS]
+		low = start_low + step
+		high = start_high + step
 		return
 	var axis := handle / 2
 	low = start_low

@@ -56,7 +56,8 @@ var _turned_by_hand := false       # else POINTING parts turn by themselves
 var _aim := {}                     # UnpBuild.cast() under the mouse (or the floor of an empty editor)
 var _press := {}                   # what the mouse went down on, while it is held; see _press_*()
 var _pasting := false              # the clipboard follows the mouse
-var _merging := {}                 # the body whose parts go to the next one clicked
+var _merging := {}                 # the body chosen with the bodies tool: a click on another merges the two
+var _body_parts := {}              # body id -> its parts ({at, shape, turn}), found when first wanted
 var _tuned: Variant = null         # the cell of the part whose options are shown
 var _place := Vector3.ZERO         # cell 0 in the area as shown, metres
 var _to_draw := {}                 # chunks that have changed since the last frame
@@ -245,6 +246,7 @@ func _on_changed(chunks: Array) -> void:
 func _on_replaced() -> void:
 	_to_draw.clear()
 	_bodies = []
+	_body_parts = {}
 	_show_vehicle()
 	design.fixed = design.middle()
 	_place = Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID
@@ -263,12 +265,15 @@ func _on_replaced() -> void:
 ## Many changes can come in one frame (from others too): what goes by all parts waits for the next one.
 func _after_parts_changed() -> void:
 	_bodies = []
+	_body_parts = {}
 	_parts_changed = true
 	_refresh()
 
 
 func _catch_up() -> void:
 	_parts_changed = false
+	if tool == Tool.LOGIC or tool == Tool.TUNE:
+		_show_editable()
 	_clash_wait = minf(_clash_wait, 0.15)
 	if tool == Tool.LOGIC:
 		ui.logic_view.refresh()
@@ -612,7 +617,7 @@ func set_tool(to: Tool) -> void:
 	ui.part_panel.close()
 	if was != to and (was == Tool.BODIES or to == Tool.BODIES):
 		_show_vehicle()
-	stage.set_see_through(to == Tool.LOGIC)
+	_show_editable()
 	ui.logic_view.visible = to == Tool.LOGIC
 	if to == Tool.LOGIC:
 		ui.logic_view.refresh()
@@ -644,6 +649,21 @@ func close_tool_menus() -> void:
 
 
 ## The part whose options the panel on the left shows, or null.
+## With the logic and tune tools the vehicle is see-through, apart from the parts that can be linked
+## (logic) or have options (tune).
+func _show_editable() -> void:
+	var on := tool == Tool.LOGIC or tool == Tool.TUNE
+	var cells: Array[Vector3i] = []
+	var build := design.build
+	if on and build.get_count() > 0:
+		for at: Vector3i in build.get_parts_in(build.get_low(), build.get_high()):
+			var id := design.id_at(at)
+			var editable := VehicleDesign.PORTS.has(id) if tool == Tool.LOGIC else VehicleDesign.PART_SETTINGS.has(id)
+			if editable and build.get_part(at).at == at and cells.size() < EditorStage.MOST_MARKED:
+				cells.append(at)
+	stage.set_see_through(on, build, cells)
+
+
 func _set_tuned(cell: Variant) -> void:
 	_tuned = cell
 	if cell == null:
@@ -675,32 +695,105 @@ func set_primary(body: Dictionary, on: bool) -> void:
 	ui.say("Body is primary: it collides with everything." if on else "Body is secondary: it collides only with the ground.")
 
 
-func begin_merge(body: Dictionary) -> void:
-	if not _may_change():
-		return
-	_merging = body
-	ui.say("Click the body its parts should belong to. Esc stops.")
-
-
-func _merge_into(target: Dictionary) -> void:
+## The chosen body's parts go to `target` (or the target's to the main body, if the chosen one is
+## it). False, with the reason said, if that can't be.
+func _merge_into(target: Dictionary) -> bool:
 	var from := _merging
-	_merging = {}
-	if target.is_empty():
-		ui.say("Choose another body to merge into.")
-		return
 	var why := design.build.why_not_merge(int(from.id), int(target.id))
 	if not why.is_empty():
 		ui.say(why)
-		return
+		return false
+	_merging = {}
 	design.edit(func(build: UnpBuild) -> void:
 		build.merge_bodies(int(from.id), int(target.id)))
-	ui.say("Merged into the main body." if StringName(target.kind) == &"main" else "Merged.")
+	var into_main := StringName(target.kind) == &"main" or StringName(from.kind) == &"main"
+	ui.say("Merged into the main body." if into_main else "Merged.")
 	ui.part_panel.close()
+	return true
+
+
+## The parts of a body, its joints' turning halves with them (for the outline of a whole body).
+func _parts_of_body(id: int) -> Array[Dictionary]:
+	if not _body_parts.has(id):
+		var found: Array[Dictionary] = []
+		var build := design.build
+		if build.get_count() > 0:
+			for at: Vector3i in build.get_parts_in(build.get_low(), build.get_high()):
+				var part := build.get_part(at)
+				if part.at == at and (int(part.body) == id or int(part.get("head", 0)) == id) and found.size() < EditorStage.MOST_MARKED:
+					found.append(part)
+		_body_parts[id] = found
+	return _body_parts[id]
+
+
+# ------------------------------------------------------------------ the report
+
+## The vehicle report on the left: what the vehicle is made of, and what it takes in the world. The
+## figures of the world (triangles, collision boxes, mass) are worked out on a copy, in the
+## background.
+func show_report() -> void:
+	if ui.part_panel.report_shown and ui.part_panel.visible:
+		ui.part_panel.close()
+		return
+	_set_tuned(null)
+	var lines := _report_lines()
+	lines.append("Working out the rest…")
+	ui.part_panel.show_text("Vehicle Report", lines)
+	if design.build.get_count() == 0:
+		ui.part_panel.show_text("Vehicle Report", _report_lines())
+		return
+	var bytes := Vehicle.pack(design.build.to_bytes())
+	var asked := design.build.get_fingerprint()
+	var job := {}
+	var task := WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(bytes)))
+	while not WorkerThreadPool.is_task_completed(task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	if not ui.part_panel.report_shown or not ui.part_panel.visible or design.build.get_fingerprint() != asked:
+		return
+	var baked: UnpBakedVehicle = job.get("baked")
+	lines = _report_lines()
+	if baked != null:
+		var triangles := 0
+		var solids := 0
+		var mass := 0.0
+		for i in baked.get_body_count():
+			var arrays := baked.get_mesh(i)
+			if not arrays.is_empty():
+				var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+				triangles += (indices.size() if not indices.is_empty() else (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+			var body := baked.get_body(i)
+			solids += int(body.solids)
+			mass += float(body.mass)
+		lines.append("Triangles in the world: %d" % triangles)
+		lines.append("Collision boxes: %d" % solids)
+		lines.append("Mass: %.0f kg" % mass)
+	ui.part_panel.show_text("Vehicle Report", lines)
+
+
+func _report_lines() -> PackedStringArray:
+	var build := design.build
+	var lines: PackedStringArray = []
+	var count := build.get_count()
+	lines.append("Parts: %d" % count)
+	var cells := build.get_high() - build.get_low() + Vector3i.ONE if count > 0 else Vector3i.ZERO
+	lines.append("Size: %s" % VehicleEditorUi.size_text(cells))
+	var kinds := {&"servo": 0, &"hinge": 0, &"loose": 0}
+	var volume := 0.0
+	for body: Dictionary in _bodies_now():
+		if kinds.has(StringName(body.kind)):
+			kinds[StringName(body.kind)] += 1
+		volume += float(body.volume)
+	var bodies := _bodies_now().size() if count > 0 else 0
+	lines.append("Physics bodies: %d (%d on servos, %d on hinges, %d loose)" % [bodies, kinds[&"servo"], kinds[&"hinge"], kinds[&"loose"]])
+	lines.append("Volume: %.2f m³" % volume)
+	lines.append("Controls: %d   Logic links: %d" % [Vehicle.controls_of(build).size(), design.links.size()])
+	return lines
 
 
 # ------------------------------------------------------------------ the clipboard
 
-## From the select menu or the keys: &"copy", &"cut", &"paste", &"delete", &"clear".
+## From the select menu or the keys: &"copy", &"cut", &"paste", &"delete", &"clear", &"all".
 func use_clipboard(action: StringName) -> void:
 	if tool != Tool.SELECT:
 		set_tool(Tool.SELECT)
@@ -727,6 +820,8 @@ func use_clipboard(action: StringName) -> void:
 				_delete_selection()
 		&"clear":
 			selection.clear()
+		&"all":
+			selection.choose_all(design)
 
 
 func _delete_selection() -> void:
@@ -1187,14 +1282,21 @@ func _on_press(event: InputEvent) -> void:
 
 func _press_body() -> void:
 	if _aim.is_empty() or _aim.get("floor", false):
+		if not _merging.is_empty():
+			_merging = {}
+			ui.part_panel.close()
 		return
 	var id := _body_of(_aim)
 	var number := 0
 	for body: Dictionary in _bodies_now():
 		if int(body.id) == id:
-			if not _merging.is_empty():
-				_merge_into(body)
+			if not _merging.is_empty() and int(_merging.id) == id:   # the chosen one again: let go
+				_merging = {}
+				ui.part_panel.close()
+			elif not _merging.is_empty() and not design.locked and _may_change() and _merge_into(body):
+				pass
 			else:
+				_merging = body
 				ui.part_panel.show_body(body, number, MAIN_BODY if number == 0 else body_color(number - 1), design.locked)
 			return
 		number += 1
@@ -1358,6 +1460,9 @@ func _handle_under(point: Vector2) -> int:
 	for i in BuildSelection.HANDLES.size():
 		var at := BuildSelection.handle_point(box, i)
 		var distance := _to_screen(at).distance_to(point)
+		if i >= BuildSelection.ARROWS:   # anywhere along the arrow but its very beginning
+			var tip := at + Vector3(BuildSelection.HANDLES[i]) * stage.selection_arrow_length(at)
+			distance = Geometry2D.get_closest_point_to_segment(point, _to_screen(at.lerp(tip, 0.25)), _to_screen(tip)).distance_to(point)
 		if distance < nearest:
 			nearest = distance
 			best = i
@@ -1371,18 +1476,9 @@ func _drag_handle(point: Vector2) -> void:
 	var box := AABB(Vector3(low) * VehicleDesign.GRID, Vector3(high - low) * VehicleDesign.GRID)
 	var from := BuildSelection.handle_point(box, handle)
 	var cells := Vector3i.ZERO
-	if handle < 6:   # along its axis
-		var axis := handle / 2
-		cells[axis] = roundi((_along(point, from, axis) - _along(_press.mouse, from, axis)) / VehicleDesign.GRID)
-	else:   # the whole box, on the plane that faces the camera most
-		var ray := _ray(point)
-		var start := _ray(_press.mouse)
-		var normal := Vector3.UP if absf(ray[1].y) > 0.5 else (Vector3.RIGHT if absf(ray[1].x) > absf(ray[1].z) else Vector3.BACK)
-		var plane := Plane(normal, from)
-		var a: Variant = plane.intersects_ray(start[0], start[1])
-		var b: Variant = plane.intersects_ray(ray[0], ray[1])
-		if a != null and b != null:
-			cells = Vector3i((((b as Vector3) - (a as Vector3)) / VehicleDesign.GRID).round())
+	# A side along its axis, or with an arrow the whole box.
+	var axis := handle - BuildSelection.ARROWS if handle >= BuildSelection.ARROWS else handle / 2
+	cells[axis] = roundi((_along(point, from, axis) - _along(_press.mouse, from, axis)) / VehicleDesign.GRID)
 	selection.moved(handle, low, high, cells)
 
 
@@ -1520,7 +1616,17 @@ func _show_aim(point: Vector2) -> void:
 			elif not _aim.is_empty() and not _aim.get("floor", false):
 				var one := design.build.get_part(_aim.part)
 				marked = parts_between(one, one)
-		Tool.PAINT, Tool.TUNE, Tool.BODIES:
+		Tool.BODIES:   # the whole body under the mouse; the chosen one stands out, the others darker
+			fill = 0.0
+			color = Color.WHITE
+			var hovered := -1
+			if not _aim.is_empty() and not _aim.get("floor", false):
+				hovered = _body_of(_aim)
+				marked = _parts_of_body(hovered)
+			var chosen := int(_merging.id) if not _merging.is_empty() else hovered
+			if chosen >= 0 and _bodies_now().size() > 1:
+				active_body = UnpBuild.get_body_key(chosen)
+		Tool.PAINT, Tool.TUNE:
 			fill = 0.0
 			if tool == Tool.TUNE and _tuned != null:
 				marked = [design.build.get_part(_tuned)]
