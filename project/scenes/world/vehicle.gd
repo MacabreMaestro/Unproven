@@ -408,8 +408,8 @@ func _make_controls(controls: Array) -> void:
 		node.visibility_range_end = 400.0
 		_nodes[body].add_child(node)
 		var still := MeshInstance3D.new()
-		still.mesh = PartVisuals.still_mesh(control.kind)
-		still.material_override = node.material_override
+		still.mesh = PartVisuals.still_mesh(control.kind)   # with its own material
+		still.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		still.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		still.visibility_range_end = 400.0
 		still.transform = PartVisuals.frame_of(control.at, control.turn)

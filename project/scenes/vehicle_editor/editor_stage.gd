@@ -515,8 +515,8 @@ func show_controls(controls: Array) -> void:
 		var still := PartVisuals.still_mesh(control.kind)
 		if still.get_surface_count() > 0:
 			var marks := MeshInstance3D.new()
-			marks.mesh = still
-			marks.material_override = moving.material_override
+			marks.mesh = still   # with its own material
+			marks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			marks.transform = place
 			_controls.add_child(marks)
 	request_draw()

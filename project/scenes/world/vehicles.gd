@@ -13,6 +13,7 @@ signal return_asked(vehicle: Vehicle)
 const DENSITY := 280.0           # kg/m^3 of a part
 const MOST := 64                 # in one world
 const MOST_BYTES := 60000        # of the parts of one, packed
+const KEPT_BAKES := 8            # vehicles baked last that are kept for the next of the same parts
 const MOST_IN_ALL := 300000      # of all together: what someone who joins has to be sent
 const MOVES_EVERY := 1.0 / 15.0  # seconds
 const PLACES_EVERY := 2.0        # seconds: also of those that stand still
@@ -36,7 +37,11 @@ const PART_TIP_EVERY := 0.1      # seconds
 @export var shared: SharedWorld
 
 var _all := {}                   # id -> Vehicle
-var _baking := {}                # id -> {task, baked}
+var _baking := {}                # id -> {task, baked}; task -1: it was baked before
+## The vehicles baked last ({parts, baked, controls}, the latest last), so the same one again is
+## made at once: one spawned again and again, or many alike. Only the parts are baked, so changing
+## settings or links doesn't make another. Forgotten with the world.
+var _bakes: Array[Dictionary] = []
 var _collider_view := false
 var _moves_in := 0.0
 var _places_in := 0.0
@@ -83,11 +88,13 @@ func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, asi
 	var parts := Vehicle.pack(build_bytes)
 	if parts.size() > MOST_BYTES:
 		return "This vehicle is too complex for the world (%d of at most %d kB)." % [parts.size() / 1000, MOST_BYTES / 1000]
-	var job := {}
-	var task := WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(parts)))
-	while not WorkerThreadPool.is_task_completed(task):
-		await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
+	var job := _baked_before(parts)
+	if job.is_empty():
+		var task := WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(parts)))
+		while not WorkerThreadPool.is_task_completed(task):
+			await get_tree().process_frame
+		WorkerThreadPool.wait_for_task_completion(task)
+		_keep_baked(parts, job)
 	var baked: UnpBakedVehicle = job.get("baked")
 	if baked == null:
 		return "This vehicle can't be read."
@@ -318,9 +325,12 @@ func _process(delta: float) -> void:
 		_part_tip_in = PART_TIP_EVERY
 		_show_part_tip()
 	for id: int in _baking.keys():
-		if not WorkerThreadPool.is_task_completed(_baking[id].task):
-			continue
-		WorkerThreadPool.wait_for_task_completion(_baking[id].task)
+		var task: int = _baking[id].task
+		if task >= 0:
+			if not WorkerThreadPool.is_task_completed(task):
+				continue
+			WorkerThreadPool.wait_for_task_completion(task)
+			_keep_baked(_baking[id].parts, _baking[id])
 		var baked: UnpBakedVehicle = _baking[id].get("baked")
 		var controls: Array = _baking[id].get("controls", [])
 		_baking.erase(id)
@@ -426,10 +436,38 @@ func take(said: Dictionary) -> bool:
 	vehicle.holder = Net.host_member if Net.is_online() else Net.member
 	_all[id] = vehicle
 	add_child(vehicle)
-	var job := {}
+	var job := _baked_before(parts)
+	if not job.is_empty():
+		_baking[id] = {"task": -1, "baked": job.baked, "controls": job.controls}
+		return true
+	job = {"parts": parts}
 	_baking[id] = job
 	job.task = WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(parts)))
 	return true
+
+
+## Whether a vehicle of these parts (UnpBuild bytes) is baked already, so it can be made at once.
+func is_baked(build_bytes: PackedByteArray) -> bool:
+	return not _baked_before(Vehicle.pack(build_bytes)).is_empty()
+
+
+## {baked, controls} of a vehicle of these parts (packed) baked before, or {}.
+func _baked_before(parts: PackedByteArray) -> Dictionary:
+	for i in _bakes.size():
+		if _bakes[i].parts == parts:
+			var found: Dictionary = _bakes[i]
+			_bakes.remove_at(i)
+			_bakes.append(found)   # the latest last
+			return {"baked": found.baked, "controls": found.controls}
+	return {}
+
+
+func _keep_baked(parts: PackedByteArray, job: Dictionary) -> void:
+	if job.get("baked") == null:
+		return
+	_bakes.append({"parts": parts, "baked": job.baked, "controls": job.get("controls", [])})
+	while _bakes.size() > KEPT_BAKES:
+		_bakes.pop_front()
 
 
 ## "x,y,z" of a part.

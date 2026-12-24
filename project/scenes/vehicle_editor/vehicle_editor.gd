@@ -957,6 +957,21 @@ func spawn() -> void:
 	_spawning = true
 	_stop_moving()
 	ui.close_panels()
+	var bytes := design.build.to_bytes()
+	var area := _area_frame
+	var cell := Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID
+	var spawning := func() -> String:
+		return await _vehicles.spawn(design.name, bytes,
+			func() -> Transform3D: return area.call() * Transform3D(Basis(), cell),
+			func() -> Vector3: return area.call() * Vector3(0.0, 0.5, VehicleDesign.FRONT * 0.5), design.extras())
+	if _vehicles.is_baked(bytes):   # spawned before as it is: no waiting, no loading screen
+		var said: String = await spawning.call()
+		_spawning = false
+		if said.is_empty():
+			close()
+		else:
+			ui.say(said)
+		return
 	var over := CanvasLayer.new()   # not in the editor, which closes before the screen goes
 	over.layer = layer + 1
 	get_parent().add_child(over)
@@ -965,11 +980,7 @@ func spawn() -> void:
 	over.add_child(screen)
 	await screen.fade(1.0)
 	screen.begin(&"vehicle")
-	var area := _area_frame
-	var cell := Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID
-	var problem: String = await _vehicles.spawn(design.name, design.build.to_bytes(),
-		func() -> Transform3D: return area.call() * Transform3D(Basis(), cell),
-		func() -> Vector3: return area.call() * Vector3(0.0, 0.5, VehicleDesign.FRONT * 0.5), design.extras())
+	var problem: String = await spawning.call()
 	screen.end(&"vehicle")
 	_spawning = false
 	if problem.is_empty():

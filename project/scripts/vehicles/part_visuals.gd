@@ -1,7 +1,9 @@
 class_name PartVisuals
 extends RefCounted
 ## What knobs and dials show besides their shape: the dial's pointer and its marks, the knob's cap
-## with its line. Not solid, and the same in the world, in the editor and on the part icons.
+## with its line and the marks of its lowest and highest. Not solid, and the same in the world and
+## in the editor. The marks are flat, drawn by control_marks.gdshader on a square over the face
+## (with their own material, on the mesh: those who show them don't override it).
 ##
 ## Meshes are in metres in the frame of a part that isn't turned: its low corner at 0, its top +y.
 
@@ -11,6 +13,8 @@ const DARK := Color(0.12, 0.12, 0.13)
 const LIGHT := Color(0.92, 0.92, 0.9)
 const ACCENT := Color(0.85, 0.2, 0.16)
 const MARKS := 11
+const DIAL_FACE := 0.8         # cells up: the dial's sunk face, the knob's top is 1
+const MARKS_OUT := 0.36        # cells from the middle to the outer end of the marks
 
 static var _meshes := {}
 
@@ -20,7 +24,7 @@ static func moving_mesh(kind: StringName) -> ArrayMesh:
 	return _cached(&"%s_moving" % kind)
 
 
-## What stays: the dial's marks. Empty for a knob.
+## What stays: the marks.
 static func still_mesh(kind: StringName) -> ArrayMesh:
 	return _cached(&"%s_still" % kind)
 
@@ -49,15 +53,14 @@ static func _cached(name: StringName) -> ArrayMesh:
 				_box(tool, Vector3(0.47, 0.8, 0.14), Vector3(0.53, 0.86, 0.53), ACCENT)
 				_box(tool, Vector3(0.43, 0.8, 0.43), Vector3(0.57, 0.88, 0.57), DARK)
 			&"dial_still":
-				for i in MARKS:
-					var angle := deg_to_rad(lerpf(-POINTER_SWEEP, POINTER_SWEEP, i / float(MARKS - 1)))
-					var way := Vector3(sin(angle), 0.0, -cos(angle))
-					var long := 0.07 if i % 5 == 0 else 0.04
-					_bar(tool, Vector3(0.5, 0.8, 0.5) + way * (0.36 - long), Vector3(0.5, 0.8, 0.5) + way * 0.36, 0.025, 0.02, LIGHT)
+				_marks_square(tool, DIAL_FACE)
+			&"knob_still":
+				_marks_square(tool, 1.0)
 			&"knob_moving":   # an eight-sided cap on top, with a line along -z at 0
 				_octagon(tool, Vector3(0.5, 1.0, 0.5), 0.22, 0.12, DARK)
 				_box(tool, Vector3(0.475, 1.12, 0.3), Vector3(0.525, 1.135, 0.5), LIGHT)
-		tool.generate_normals()
+		if not name.ends_with(&"_still"):   # the marks' square has its own, up
+			tool.generate_normals()
 		var mesh := tool.commit()
 		if mesh.get_surface_count() > 0:   # in metres
 			var arrays := mesh.surface_get_arrays(0)
@@ -67,6 +70,8 @@ static func _cached(name: StringName) -> ArrayMesh:
 			arrays[Mesh.ARRAY_VERTEX] = points
 			mesh = ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			if name.ends_with(&"_still"):
+				mesh.surface_set_material(0, _marks_material(name.trim_suffix(&"_still")))
 		_meshes[name] = mesh
 	return _meshes[name]
 
@@ -80,17 +85,34 @@ static func _box(tool: SurfaceTool, low: Vector3, high: Vector3, color: Color) -
 		_quad(tool, corners, (corners[0] + corners[2]) * 0.5 - middle, color)
 
 
-## A flat bar from `a` to `b` on a face, `wide` across and `high` up.
-static func _bar(tool: SurfaceTool, a: Vector3, b: Vector3, wide: float, high: float, color: Color) -> void:
-	var across := (b - a).cross(Vector3.UP).normalized() * wide * 0.5
-	var up := Vector3.UP * high
-	var corners: Array[Vector3] = [a - across, b - across, b + across, a + across]
-	var middle := (a + b) * 0.5 + up * 0.5
-	_quad(tool, [corners[0] + up, corners[1] + up, corners[2] + up, corners[3] + up], Vector3.UP, color)
-	for i in 4:
-		var p := corners[i]
-		var q := corners[(i + 1) % 4]
-		_quad(tool, [p, q, q + up, p + up], (p + q) * 0.5 + up * 0.5 - middle, color)
+## The square the marks are drawn on, just over a face `up` cells high: UV in cells.
+static func _marks_square(tool: SurfaceTool, up: float) -> void:
+	var low := 0.5 - MARKS_OUT - 0.02
+	var high := 0.5 + MARKS_OUT + 0.02
+	var y := up + 0.004
+	tool.set_normal(Vector3.UP)
+	tool.set_color(LIGHT)
+	for corner: Vector2 in [Vector2(low, low), Vector2(high, high), Vector2(high, low), Vector2(low, low), Vector2(low, high), Vector2(high, high)]:
+		tool.set_uv(corner)
+		tool.add_vertex(Vector3(corner.x, y, corner.y))
+
+
+## The dial's marks round its pointer, the knob's at the two ends of its line.
+static func _marks_material(kind: StringName) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://assets/shaders/control_marks.gdshader")
+	material.set_shader_parameter(&"mark_outer", MARKS_OUT)
+	material.set_shader_parameter(&"mark_color", Vector3(LIGHT.r, LIGHT.g, LIGHT.b))
+	if kind == &"dial":
+		material.set_shader_parameter(&"mark_count", MARKS)
+		material.set_shader_parameter(&"mark_long_every", 5)
+		material.set_shader_parameter(&"mark_sweep", deg_to_rad(POINTER_SWEEP))
+	else:
+		material.set_shader_parameter(&"mark_count", 2)
+		material.set_shader_parameter(&"mark_long_every", 1)
+		material.set_shader_parameter(&"mark_sweep", deg_to_rad(KNOB_SWEEP))
+		material.set_shader_parameter(&"mark_long", 0.09)
+	return material
 
 
 static func _octagon(tool: SurfaceTool, base: Vector3, half: float, high: float, color: Color) -> void:
