@@ -27,6 +27,7 @@ constexpr int kShadowLevels = 2;
 constexpr double kHalfCell = unp::worldgen::ScatterCell::kSide * 0.7072;
 constexpr float kComeUp = 0.7f; // seconds until everything in a new cell stands there
 constexpr double kBehindFrom = 24.0; // metres: closer, shadows behind the camera may still reach into the view
+constexpr std::size_t kMostSpareSea = 1024; // hidden sea tiles kept to use again
 
 Vector3 bent(double x, double z, double altitude) {
 	const unp::Vec3d v = unp::Chart{}.position({ x, altitude, z });
@@ -292,19 +293,19 @@ bool UnpTerrainView::in_time() const { return std::chrono::steady_clock::now() <
 
 void UnpTerrainView::empty_trash() {
 	RenderingServer *rs = RenderingServer::get_singleton();
-	while (!m_old_cells.empty()) {
+	// At least a share of what waits goes every frame, in time or not: otherwise flying fast, when
+	// the time always goes to new pieces, thousands pile up until memory runs out.
+	std::size_t cells = std::max<std::size_t>(4, m_old_cells.size() / 16);
+	while (!m_old_cells.empty() && (cells > 0 || in_time())) {
 		free_cell(m_old_cells.back());
 		m_old_cells.pop_back();
-		if (!in_time()) {
-			return;
-		}
+		cells -= cells > 0 ? 1 : 0;
 	}
-	while (!m_old_tiles.empty()) {
+	std::size_t tiles = std::max<std::size_t>(4, m_old_tiles.size() / 16);
+	while (!m_old_tiles.empty() && (tiles > 0 || in_time())) {
 		rs->free_rid(m_old_tiles.back().instance);
 		m_old_tiles.pop_back();
-		if (!in_time()) {
-			return;
-		}
+		tiles -= tiles > 0 ? 1 : 0;
 	}
 }
 
@@ -373,7 +374,13 @@ void UnpTerrainView::forget_sea() {
 			rs->free_rid(entry.second.instance);
 		}
 	}
+	for (const RID &spare : m_sea_spare) {
+		if (rs) {
+			rs->free_rid(spare);
+		}
+	}
 	m_sea.clear();
+	m_sea_spare.clear();
 }
 
 void UnpTerrainView::update_sea(const unp::worldgen::TerrainView &view, float near_distance) {
@@ -390,9 +397,14 @@ void UnpTerrainView::update_sea(const unp::worldgen::TerrainView &view, float ne
 		SeaTile &tile = found->second;
 		tile.round = m_round;
 		if (fresh) {
-			tile.instance = rs->instance_create2(m_sea_mesh->get_rid(), get_world_3d()->get_scenario());
-			rs->instance_geometry_set_cast_shadows_setting(tile.instance, RenderingServer::SHADOW_CASTING_SETTING_OFF);
-			rs->instance_geometry_set_flag(tile.instance, RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
+			if (!m_sea_spare.empty()) {
+				tile.instance = m_sea_spare.back();
+				m_sea_spare.pop_back();
+			} else {
+				tile.instance = rs->instance_create2(m_sea_mesh->get_rid(), get_world_3d()->get_scenario());
+				rs->instance_geometry_set_cast_shadows_setting(tile.instance, RenderingServer::SHADOW_CASTING_SETTING_OFF);
+				rs->instance_geometry_set_flag(tile.instance, RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
+			}
 			place(tile.instance, key, m_sea_cells, true, -unp::kHighestWave, unp::kHighestWave);
 			rs->instance_set_visible(tile.instance, m_sea_visible);
 		}
@@ -403,7 +415,12 @@ void UnpTerrainView::update_sea(const unp::worldgen::TerrainView &view, float ne
 	}
 	for (auto it = m_sea.begin(); it != m_sea.end();) {
 		if (it->second.round != m_round) {
-			rs->free_rid(it->second.instance);
+			if (m_sea_spare.size() < kMostSpareSea) {
+				rs->instance_set_visible(it->second.instance, false);
+				m_sea_spare.push_back(it->second.instance);
+			} else {
+				rs->free_rid(it->second.instance);
+			}
 			it = m_sea.erase(it);
 		} else {
 			++it;

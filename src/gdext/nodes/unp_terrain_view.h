@@ -157,11 +157,12 @@ private:
 	Ref<ArrayMesh> m_sea_mesh; // one square of it, in cells; every tile is the same, scaled
 	Ref<Material> m_sea_near, m_sea_far;
 	std::unordered_map<unp::worldgen::ChunkKey, SeaTile, unp::worldgen::ChunkKeyHash> m_sea;
+	std::vector<RID> m_sea_spare; // hidden sea instances to use again: making and freeing hundreds a frame is slow
 	int m_round = 0;
 	int m_drawn_count = 0;
 	float m_width_below = 0.0f;
 	std::chrono::steady_clock::time_point m_until;
-	// No longer drawn, freed a few at a time.
+	// No longer drawn, freed a few at a time (more when many are waiting: flying fast never lets them pile up).
 	std::deque<Tile> m_old_tiles;
 	std::deque<Cell> m_old_cells;
 };

@@ -276,12 +276,12 @@ void UnpForestView::update_view(const Vector3 &camera, int64_t origin_x, int64_t
 		}
 	}
 	RenderingServer *rs = RenderingServer::get_singleton();
-	while (!m_old.empty()) {
+	// At least a share of what waits goes every frame, in time or not: flying fast they would pile up.
+	std::size_t least = std::max<std::size_t>(4, m_old.size() / 16);
+	while (!m_old.empty() && (least > 0 || in_time())) {
 		rs->free_rid(m_old.back().instance);
 		m_old.pop_back();
-		if (!in_time()) {
-			break;
-		}
+		least -= least > 0 ? 1 : 0;
 	}
 	for (const ScatterKey &key : m_streamer->expired()) {
 		const auto found = m_cells.find(key);

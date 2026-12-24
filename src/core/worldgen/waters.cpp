@@ -1326,12 +1326,14 @@ void Waters::carve(double x, double z, float uneven, float finest, SurfacePoint 
 				p.water = lake.level;
 			} else {
 				const float far = smoothstep(100.0f, 200.0f, off);
-				most = lake.level + 0.4f * smoothstep(0.0f, 3.0f, off) + 0.1f * (1.0f + 0.5f * sides) * std::max(off - 2.0f, 0.0f) +
+				// A shallow bowl: the sand rises from the water without a step or a flat ring, and a
+				// low rim holds the water only as far out as it must.
+				most = lake.level + 0.06f * off + 0.1f * (1.0f + 0.5f * sides) * std::max(off - 3.0f, 0.0f) +
 						uneven * smoothstep(3.0f, 45.0f, off) + 4000.0f * far * far;
-				least = lake.level + 0.5f * smoothstep(0.0f, 4.0f, off) - 0.12f * std::max(off - 12.0f, 0.0f);
+				least = lake.level + 0.3f * smoothstep(0.0f, 6.0f, off) - 0.08f * std::max(off - 8.0f, 0.0f);
 			}
 			p.height = std::min(std::max(p.height, least), most);
-			wet = std::max(wet, 1.0f - smoothstep(0.0f, 5.0f, off));
+			wet = std::max(wet, 1.0f - smoothstep(0.0f, 3.0f, off));
 			p.oasis = std::max(p.oasis, 1.0f - smoothstep(25.0f, 110.0f, off + 14.0f * sides)); // green all round the puddle
 			continue;
 		}
@@ -1342,8 +1344,15 @@ void Waters::carve(double x, double z, float uneven, float finest, SurfacePoint 
 		// Along the shore the small bumps are worn off, so it runs in smooth curves.
 		const float calm = 1.0f - smoothstep(0.7f, 4.5f, std::fabs(p.height - lake.level));
 		p.height -= 0.9f * uneven * calm * smoothstep(0.35f, 0.5f, in);
-		// Where the hollow ends low (at its way out), a low bank holds the water.
-		p.height = std::max(p.height, lake.level + 0.6f - 260.0f * std::max(in - 0.42f, 0.0f) - 900.0f * std::max(0.38f - in, 0.0f));
+		// Where the hollow ends low (at its way out), a low bank holds the water: a rounded crest by
+		// the shore that runs out gently on both sides, in metres (how quickly `in` changes depends
+		// on the size of the lake's cells). Only where the hollow fades out does it fall more steeply.
+		const float in_x = in_hollow(lake, x + 1.0, z);
+		const float in_z = in_hollow(lake, x, z + 1.0);
+		const float per_metre = std::max(std::sqrt((in_x - in) * (in_x - in) + (in_z - in) * (in_z - in)), 0.002f);
+		const float crest = (0.41f - in) / per_metre; // metres outside the crest, < 0 toward the water
+		const float slope = crest > 0.0f ? 0.2f + 3.0f * (1.0f - smoothstep(0.3f, 0.37f, in)) : 0.25f;
+		p.height = std::max(p.height, lake.level + 0.5f - 0.5f * smoothstep(0.0f, 4.0f, std::fabs(crest)) - slope * std::max(std::fabs(crest) - 2.0f, 0.0f));
 		const float deep = lake.level - p.height;
 		const float there = smoothstep(0.4f, 0.5f, in);
 		if (deep > 0.0f && there > 0.0f) {
@@ -1432,7 +1441,10 @@ void Waters::carve(double x, double z, float uneven, float finest, SurfacePoint 
 			most = std::min(most, bed + bank_rise(out) + 300.0f * std::max(smoothstep(0.6f * wide, wide, out), beyond) + shut);
 			const float low = 600.0f * (1.0f - smoothstep(0.05f, 0.7f, n.level)) + shut + 600.0f * std::max({ joined, through, beyond }); // by the sea, in lakes, behind a spring: no banks to keep up
 			least = std::max(least, bed + bank - 0.3f * std::max(out - 4.0f, 0.0f) - 300.0f * smoothstep(0.5f * wide, wide, out) - low);
-			hold = std::max(hold, bed + bank - 4.0f * std::max({ out - 2.5f, n.end - 0.1f, 0.0f }) - low);
+			// The bank that keeps a river up where the land beside it is lower: it runs out like a
+			// low dyke, not a wall.
+			hold = std::max(hold, bed + bank - 0.08f * std::min(std::max(out - 2.0f, 0.0f), 3.0f) * std::max(out - 2.0f, 0.0f) -
+					0.9f * std::max(out - 5.0f, 0.0f) - 4.0f * std::max(n.end - 0.1f, 0.0f) - low);
 			const float by_sea = smoothstep(0.4f, 2.5f, n.level);
 			wet = std::max(wet, (1.0f - smoothstep(0.0f, 1.2f + 0.12f * n.half, out)) * (1.0f - on_lake) * by_sea);
 			if (n.off <= 0.0f && n.level > 0.05f && on_lake <= 0.0f) {

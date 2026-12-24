@@ -1,9 +1,9 @@
 class_name ShaderWarmup
 extends Node3D
 ## Draws, once and out of sight behind the loading screen, everything whose shaders the world
-## would otherwise only compile when it first shows up: vehicles, icebergs, sea caves, volcano
-## smoke and rocks, falling leaves, rain, snow, dust, spray, lightning, and the flat colours of
-## the collider view. Compiling a shader takes from a few milliseconds to seconds; done here, it
+## would otherwise only compile when it first shows up: every spatial shader in assets/shaders
+## (water, weeds, trees, vehicles, icebergs, the collider view ...), the plain materials of
+## MaterialLibrary, and the particles of rain, snow, dust, spray and smoke. Compiling a shader takes from a few milliseconds to seconds; done here, it
 ## happens while the world loads instead of as a pause in the middle of play (the first vehicle
 ## spawned stopped the world for about 3 s). Godot keeps what it compiled on disk, so the next
 ## start is quicker still.
@@ -11,7 +11,9 @@ extends Node3D
 ## Put it in front of the camera; it frees itself after FRAMES frames.
 
 const FRAMES := 6
-const MATERIALS: Array[StringName] = [&"vehicle", &"player", &"editor_station", &"reef", &"mist", &"rain", &"lightning", &"inland_water_turned"]
+const SHADERS := "res://assets/shaders"
+## MaterialLibrary's materials that aren't a shader of SHADERS.
+const MATERIALS: Array[StringName] = [&"player", &"editor_station", &"mist", &"rain", &"lightning"]
 
 var _left := FRAMES
 
@@ -26,9 +28,15 @@ static func start(parent: Node, camera: Camera3D, particles: Array[GPUParticles3
 	var shaded: Array[Material] = []
 	for material_name in MATERIALS:
 		shaded.append(MaterialLibrary.get_material(material_name))
-	for path: String in ["res://assets/shaders/iceberg.gdshader", "res://assets/shaders/collider.gdshader", "res://assets/shaders/falling_leaf.gdshader"]:
+	for file in DirAccess.get_files_at(SHADERS):
+		file = file.trim_suffix(".remap")
+		if file.get_extension() != "gdshader":
+			continue
+		var shader := load(SHADERS.path_join(file)) as Shader
+		if shader == null or shader.get_mode() != Shader.MODE_SPATIAL:
+			continue
 		var material := ShaderMaterial.new()
-		material.shader = load(path)
+		material.shader = shader
 		shaded.append(material)
 	for k in shaded.size():
 		var node := MeshInstance3D.new()
