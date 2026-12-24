@@ -1,14 +1,13 @@
 class_name OtherPlayer
 extends Node3D
 ## Another player, as this machine shows them: a body that follows what their machine says, a little
-## late so that it moves smoothly, and their name above it. Their own machine moves them and checks
-## what they bump into; here nothing is pushed by them and they push nothing.
+## late so that it moves smoothly. Their name over them is drawn by NameTags. Their own machine moves
+## them and checks what they bump into; here nothing is pushed by them and they push nothing.
 
 const DELAY := 0.14        # seconds behind what was received last
 const KEPT := 12           # positions remembered
 const JUMP := 12.0         # metres between two positions: they were moved, not walking
 const SHOWN_WITHIN := 4000.0
-const NAME_WITHIN := 120.0
 
 var member := 0
 ## Their feet in the scene, every frame.
@@ -19,12 +18,16 @@ var swimming := false
 var place := PackedFloat64Array()
 var yaw := 0.0
 var pitch := 0.0
+## Their name (NameTags).
+var title := ""
+## They are typing in Local chat; they are talking (voice).
+var typing := false
+var talking := false
 
 var _physics: UnpPhysicsWorld
 var _states: Array[Dictionary] = []   # oldest first: at (s), place, yaw, pitch, crouched, ground, swimming
 var _body: MeshInstance3D
 var _face: MeshInstance3D
-var _label: Label3D
 var _squat := 1.0
 
 
@@ -55,21 +58,16 @@ func setup(physics_world: UnpPhysicsWorld, who: int) -> void:
 	_face.mesh = visor
 	_face.material_override = dark
 	add_child(_face)
-	_label = Label3D.new()
-	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_label.pixel_size = 0.0035
-	_label.font_size = 64
-	_label.outline_size = 16
-	_label.render_priority = 101           # over the clouds
-	_label.outline_render_priority = 100
-	_label.position.y = Player.HEIGHT + 0.35
-	_label.visibility_range_end = NAME_WITHIN
-	add_child(_label)
 	visible = false
 
 
 func set_title(text: String) -> void:
-	_label.text = text
+	title = text
+
+
+## Just over their head, in the scene.
+func head_position() -> Vector3:
+	return global_position + global_basis.y * (Player.HEIGHT * _squat + 0.3)
 
 
 func is_known() -> bool:
@@ -106,6 +104,7 @@ func _process(delta: float) -> void:
 	pitch = lerpf(a.pitch, b.pitch, t)
 	on_ground = b.ground
 	swimming = b.swimming
+	typing = b.get("typing", false)
 	var camera := get_viewport().get_camera_3d()
 	visible = camera != null and feet.distance_to(camera.global_position) < SHOWN_WITHIN
 	if not visible:
@@ -115,4 +114,3 @@ func _process(delta: float) -> void:
 	_body.scale.y = _squat
 	_body.position.y = Player.HEIGHT * 0.5 * _squat
 	_face.transform = Transform3D(Basis(Vector3.RIGHT, pitch * 0.6), Vector3(0.0, Player.EYE_HEIGHT * _squat, -Player.RADIUS * 0.85))
-	_label.position.y = Player.HEIGHT * _squat + 0.35

@@ -14,10 +14,11 @@ extends Node3D
 ##   VEHICLE_MOVES     where the vehicles someone holds are, 15 times a second while they move
 ##   EDITING  somebody has gone to a vehicle editor, or left it
 ##   BUILD, BUILD_LOOK   between players who build one vehicle together (SharedBuild), to one of them each
+##   CHAT     a line of text chat (Chat)
 ##
 ## The host checks and passes on what guests send (receive() returning true).
 
-enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK }
+enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT }
 
 const MOST_BYTES := 65536          # in one message
 const PLAYER_EVERY := 1.0 / 15.0
@@ -66,6 +67,12 @@ func _ready() -> void:
 	process_priority = 106   # after WorldView: the scene's origin may have moved
 	building.hud = hud
 	add_child(building)
+	hud.chat.player = player
+	hud.chat.shared = self
+	hud.chat.said_nearby = hud.name_tags.say
+	hud.chat.typing_changed.connect(func() -> void: _player_in = 0.0)
+	hud.name_tags.shared = self
+	hud.name_tags.physics_world = physics_world
 	Net.world = self
 	Net.notice.connect(_on_notice)
 	Net.changed.connect(_on_changed)
@@ -84,6 +91,7 @@ func _exit_tree() -> void:
 
 func _on_notice(text: String) -> void:
 	hud.show_toast(text, 4.0)
+	hud.chat.system(text)
 
 
 func _on_changed() -> void:
@@ -109,6 +117,7 @@ func player_left(who: int) -> void:
 	_keys.erase(who)
 	_strides.erase(who)
 	building.player_left(who)
+	hud.chat.player_left(who)
 
 
 ## Back to a world of one's own.
@@ -336,6 +345,7 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 		Kind.EDITING: return building.take_editing(from, data)
 		Kind.BUILD: building.receive(from, data)
 		Kind.BUILD_LOOK: building.take_look(from, data)
+		Kind.CHAT: return hud.chat.take(from, data)
 	return false
 
 
@@ -388,7 +398,8 @@ func _write_player() -> PackedByteArray:
 	buffer.put_float(place[1])
 	buffer.put_half(player.yaw)
 	buffer.put_half(player.pitch)
-	buffer.put_u8((1 if player.is_crouched() else 0) | (2 if player.is_on_ground() else 0) | (4 if player.is_swimming() else 0))
+	buffer.put_u8((1 if player.is_crouched() else 0) | (2 if player.is_on_ground() else 0) | (4 if player.is_swimming() else 0)
+		| (8 if hud.chat.is_typing_nearby() else 0))
 	return buffer.data_array
 
 
@@ -406,7 +417,7 @@ func _receive_player(from: int, data: PackedByteArray) -> bool:
 	if not _is_sane(place) or not is_finite(yaw) or not is_finite(pitch):
 		return false
 	other.take({"place": place, "yaw": yaw, "pitch": clampf(pitch, -1.6, 1.6),
-		"crouched": flags & 1 != 0, "ground": flags & 2 != 0, "swimming": flags & 4 != 0})
+		"crouched": flags & 1 != 0, "ground": flags & 2 != 0, "swimming": flags & 4 != 0, "typing": flags & 8 != 0})
 	return true
 
 

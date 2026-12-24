@@ -10,17 +10,25 @@ var _toast_tween: Tween
 var _usable := DetailTip.new()
 var _part_tip := DetailTip.new()   # the part of a vehicle looked at (Vehicles), under the other
 var _crosshair: Control
+## Text chat, bottom left above the keys; the names over other players.
+var chat := Chat.new()
+var name_tags := NameTags.new()
 
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(name_tags)
 	_build_crosshair()
 	add_child(_hint)
 	_refresh_hint()
 	_build_toast()
 	add_child(_usable)
 	add_child(_part_tip)
+	add_child(chat)
+	_place_chat()
+	_hint.resized.connect(_place_chat)
+	_hint.visibility_changed.connect(_place_chat)
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "controls":
 			_refresh_hint())
@@ -46,6 +54,11 @@ func show_part_tip(text: String) -> void:
 		return
 	var centre := get_viewport_rect().size * 0.5
 	_part_tip.show_tip(text, "", centre + Vector2(0.0, _usable.size.y + 8.0 if _usable.visible else 0.0))
+
+
+## Above the keys, where they show.
+func _place_chat() -> void:
+	chat.set_bottom(20.0 + (_hint.size.y + 12.0 if _hint.visible else 0.0))
 
 
 ## F4: the keys in the corner.
@@ -106,6 +119,7 @@ func _refresh_hint() -> void:
 		[key.call(&"use"), "Use (editor, doors, controls)"],
 		["%s / %s" % [key.call(&"return_vehicle"), key.call(&"clear_vehicle")], "Vehicle you look at: back to the editor, clear"],
 		["%s / %s / %s" % [key.call(&"world_map"), key.call(&"photo_mode"), key.call(&"game_settings")], "Map, photo mode, game settings"],
+		[key.call(&"chat_open"), "Chat"],
 		["%s / Esc" % key.call(&"quick_save"), "Save, pause"],
 		["%s / %s / %s" % [key.call(&"toggle_performance"), key.call(&"toggle_performance_graphs"), key.call(&"toggle_collider_view")], "Performance, graphs, collider view"],
 	])

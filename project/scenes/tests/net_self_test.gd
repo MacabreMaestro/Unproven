@@ -354,6 +354,22 @@ func _test_together(port: int) -> void:
 		"Ada is seen somewhere else than she is")
 	_check(there.moved > 1.5, "Ada didn't get anywhere (%.1f m)" % there.moved)
 
+	# Chat: Local and Global, typing, Global switched off.
+	_say("chat")
+	await _hear("a_chatted")
+	var chat: Chat = _world.hud.chat
+	var has_line := func(channel: int, text: String) -> bool:
+		return chat._lines[channel].any(func(line: Array) -> bool: return str(line[1]).contains(text))
+	await _until(func() -> bool: return has_line.call(Chat.Channel.LOCAL, "Hello there") and has_line.call(Chat.Channel.GLOBAL, "To everyone"), "Ada's chat didn't come")
+	_check(_world.hud.name_tags._said.has(there.member), "what Ada said doesn't show over her")
+	await _until(func() -> bool: return ada.typing, "Maker doesn't see that Ada is typing")
+	Net.set_server_option("global_chat", false)
+	_say("m_chat_seen")
+	await _hear("a_chat_off")
+	await get_tree().create_timer(1.0).timeout
+	_check(not has_line.call(Chat.Channel.GLOBAL, "Not allowed"), "Global chat came through while it is off")
+	Net.set_server_option("global_chat", true)
+
 	# Vehicles: one made, pushed and opened here, one made and taken away by Ada.
 	var van: int = await _make_van("Maker's van", 0.0)
 	if van != 0:
@@ -483,6 +499,21 @@ func _run_ada(port: int) -> void:
 	Input.action_release(&"move_back")
 	await get_tree().create_timer(0.7).timeout
 	_say("a_walked", {"member": Net.member, "place": Array(physics.to_world(_world.player.feet_position())), "moved": before.distance_to(_world.player.feet_position())})
+	await _hear("chat")
+	var chat: Chat = _world.hud.chat
+	chat._tab = Chat.Channel.LOCAL
+	chat._send("Hello there")
+	chat._tab = Chat.Channel.GLOBAL
+	chat._send("To everyone")
+	chat.open()
+	chat._choose(Chat.Channel.LOCAL)
+	chat._input.text = "typing"
+	_say("a_chatted")
+	await _hear("m_chat_seen")
+	chat.close()
+	await _until(func() -> bool: return not Chat.global_allowed(), "Ada isn't told that Global chat is off")
+	Net.send(SharedWorld.Kind.CHAT, Chat.write(7, Chat.Channel.GLOBAL, "Not allowed"))   # as if from an older game
+	_say("a_chat_off")
 	var van: int = await _hear("van")
 	await _until(func() -> bool: return _world.vehicles.get_vehicle(van) != null and _world.vehicles.is_loaded(), "Ada doesn't get the van")
 	_check(not _world.vehicles.may_remove(_world.vehicles.get_vehicle(van)), "Ada could remove Maker's van")

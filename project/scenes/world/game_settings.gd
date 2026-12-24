@@ -38,6 +38,8 @@ var _time_dragged := false
 var _time_hold: CheckBox
 var _facts: GridContainer
 var _since := 0.0
+var _server_options := {}   # WorldShare key -> CheckBox
+var _server_note: Label
 
 
 func _ready() -> void:
@@ -141,6 +143,7 @@ func _refresh() -> void:
 	if is_time_held.is_valid():
 		_time_hold.set_pressed_no_signal(is_time_held.call())
 	_time_name.text = _clock_text(_time.value)
+	_show_server_options()
 	var facts: Array = world_facts.call() if world_facts.is_valid() else []
 	while _facts.get_child_count() < facts.size() * 2:
 		var label := Label.new()
@@ -305,6 +308,33 @@ func _build_general(page: VBoxContainer) -> void:
 	vehicles.button_pressed = bool(Settings.get_value("interface", "show_vehicles_on_map"))
 	vehicles.toggled.connect(func(on: bool) -> void: Settings.set_value("interface", "show_vehicles_on_map", on))
 	page.add_child(vehicles)
+	var heading := Label.new()
+	heading.text = "Server"
+	heading.theme_type_variation = &"Body"
+	heading.add_theme_color_override(&"font_color", UI.palette.highlight)
+	page.add_child(heading)
+	for option: Array in [["global_chat", "Global chat", "Everyone in this world can write in the Global tab of the chat. Local chat always works."],
+			["overhead", "Names and chat over players", "Show the names of other players over their heads, and what they say in Local chat. Off: only the name of the player you look at shows, under the crosshair."]]:
+		var box := CheckBox.new()
+		box.text = option[1]
+		box.tooltip_text = option[2]
+		box.toggled.connect(func(on: bool) -> void: Net.set_server_option(option[0], on))
+		page.add_child(box)
+		_server_options[option[0]] = box
+	_server_note = Label.new()
+	_server_note.theme_type_variation = &"Caption"
+	_server_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(_server_note)
+
+
+func _show_server_options() -> void:
+	var share: Dictionary = Net.world.share if Net.world else {}
+	for key: String in _server_options:
+		var box: CheckBox = _server_options[key]
+		box.set_pressed_no_signal(bool(share.get(key, true)))
+		box.disabled = not Net.can_manage() or share.is_empty()
+	_server_note.text = "These apply when the world is open to others; admins of the server can change them." if share.is_empty() or not Net.is_online() \
+		else "" if Net.can_manage() else "Only admins of the server can change these."
 
 
 func _build_about(page: VBoxContainer) -> void:

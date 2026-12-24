@@ -516,6 +516,11 @@ func recover(token: String) -> void:
 	_manage("recover", token)
 
 
+## Admins: a setting of the server that everyone follows (WorldShare: "global_chat", "overhead").
+func set_server_option(key: String, on: bool) -> void:
+	_manage("option", "%s=%d" % [key, 1 if on else 0])
+
+
 func _manage(what: String, about: String) -> void:
 	if can_manage():
 		if role == Role.HOST:
@@ -553,6 +558,12 @@ func _do(what: String, about: String, by: int) -> void:
 				_put_out("%s closed the server." % member_name(by))
 		"recover":
 			await _recover(about, by)
+		"option":
+			var parts := about.split("=")
+			if parts.size() == 2 and parts[0] in ["global_chat", "overhead"] and world and not world.share.is_empty():
+				world.share[parts[0]] = parts[1] == "1"
+				world.keep_copy()
+				tell_share()
 
 
 ## Host: the state of an earlier turn, from here or from whoever keeps it, for everybody.

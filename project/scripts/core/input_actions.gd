@@ -134,6 +134,9 @@ const GROUPS := {
 		&"return_vehicle": ["Return the vehicle you look at to the editor", "key:R"],
 		&"clear_vehicle": ["Clear the vehicle you look at", "key:Backspace"],
 	}},
+	"chat": {"title": "Chat", "note": "While typing: Enter sends, Tab goes to the next tab, Esc closes.", "actions": {
+		&"chat_open": ["Type in chat", "key:Enter"],
+	}},
 	"vehicle_controls": {"title": "Vehicle controls", "note": "Turn knobs and other controls you look at. Seats will use the movement keys, Q / E, Ctrl and Shift.", "actions": {
 		&"vehicle_increase": ["Increase (hold to keep turning)", "mouse:1"],
 		&"vehicle_decrease": ["Decrease (hold to keep turning)", "mouse:2"],
@@ -142,7 +145,7 @@ const GROUPS := {
 
 ## Groups that are in use at the same time. "general" and "editing" apply everywhere.
 const _EVERYWHERE: Array[String] = ["general", "editing"]
-const _TOGETHER: Array[Array] = [["movement", "camera", "interaction", "vehicles"]]
+const _TOGETHER: Array[Array] = [["movement", "camera", "interaction", "vehicles", "chat"]]
 
 const _MODIFIERS: Array[String] = ["ctrl", "shift", "alt", "meta"]
 const _MODIFIER_KEYS: Array[int] = [KEY_CTRL, KEY_SHIFT, KEY_ALT, KEY_META]

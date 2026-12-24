@@ -18,6 +18,8 @@ extends RefCounted
 ##   turn, token number of this turn, and a random name for it: after a mishap two may have one number
 ##   holder      name of who has the ball
 ##   history     earlier turns, newest first: {turn, token, name, until, play_time}
+##   global_chat the Global tab of the chat can be used
+##   overhead    names and Local chat show over players' heads (else only the name of who is looked at)
 ## And only about this computer's copy, never sent:
 ##   ball        this copy is the world
 ##   unsure      others were there when contact was lost: perhaps they went on
@@ -29,7 +31,7 @@ const LOCAL: Array[String] = ["ball", "unsure", "admin"]
 
 ## For a world that is opened to others for the first time.
 static func create(title: String, key: String, player: String) -> Dictionary:
-	return {"id": _random(), "name": title, "persistent": false, "moves": true, "owner": key, "admins": [key],
+	return {"id": _random(), "name": title, "persistent": false, "moves": true, "global_chat": true, "overhead": true, "owner": key, "admins": [key],
 		"turn": 1, "token": _random().left(8), "holder": player, "history": [], "ball": true, "unsure": false, "admin": true}
 
 
@@ -96,7 +98,8 @@ static func read(said: Variant, local := {}) -> Dictionary:
 	if not said is Dictionary or not _is_id(said.get("id"), 32) or not _is_id(said.get("token"), 8):
 		return {}
 	var out := {"id": said.id, "token": said.token, "name": Net.clean_name(str(said.get("name", ""))), "persistent": said.get("persistent") == true,
-		"moves": said.get("moves", true) == true, "owner": str(said.get("owner", "")).left(32), "holder": Net.clean_name(str(said.get("holder", ""))),
+		"moves": said.get("moves", true) == true, "global_chat": said.get("global_chat", true) == true, "overhead": said.get("overhead", true) == true,
+		"owner": str(said.get("owner", "")).left(32), "holder": Net.clean_name(str(said.get("holder", ""))),
 		"turn": clampi(_whole(said.get("turn")), 1, 1 << 40), "admins": [], "history": []}
 	var admins: Variant = said.get("admins")
 	if admins is Array:
