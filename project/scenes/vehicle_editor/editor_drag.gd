@@ -3,8 +3,10 @@ extends RefCounted
 ## Placing many parts in one drag (VehicleEditor): from the part where the mouse went down to where
 ## it is now. What is made depends on the part, so that the result is one even surface:
 ##
-##   most parts   a line, or an area on the face that was clicked; Shift adds depth, a box of them.
-##                Each is one part's size from the last.
+##   most parts   a line, or an area on a sheet through the first part: level when the camera looks
+##                down or up, upright when it looks ahead. Shift adds depth, a box of them. Each is
+##                one part's size from the last.
+##   corners      just the one: their slopes don't join side by side.
 ##   wedges       side by side along their width, or one after another up and down their slope so
 ##                that the slopes join; Shift does both, a whole sloping face.
 ##   pyramids     along a diagonal of their slanted face, with inverse pyramids in the gaps; Shift
@@ -14,15 +16,18 @@ extends RefCounted
 
 const MOST := 4096                 # parts in one drag
 const STILL := 6.0                 # pixels: less, and it is still the one part
+const REACH := 30.0                # metres from the first part a sheet goes at most
 
 
-## `start`: the first part ({at, shape, turn}); `side`: the face it was put on (a cell step);
-## `point`: where on that face (metres); `ray`: [from, way] under the mouse now; `screen`:
+## `start`: the first part ({at, shape, turn}); `side`: the normal of the sheet to spread over (a
+## cell step); `point`: where it was clicked (metres); `ray`: [from, way] under the mouse now; `screen`:
 ## metres -> pixels; `mouse`, `mouse_start`: pixels. `deep`: Shift.
 static func parts(start: Dictionary, side: Vector3i, point: Vector3, ray: Array, screen: Callable, mouse: Vector2,
 		mouse_start: Vector2, deep: bool) -> Array[Dictionary]:
 	var id := PartCatalog.id_of(start.shape)
 	if mouse.distance_to(mouse_start) < STILL:
+		return [start]
+	if PartCatalog.family_of(id) in [&"corner", &"inner_corner"]:
 		return [start]
 	if id == &"pyramid":
 		return _pyramids(start, screen, mouse, deep)
@@ -44,12 +49,13 @@ static func _boxes(start: Dictionary, side: Vector3i, point: Vector3, ray: Array
 		var hit: Variant = Plane(normal, point).intersects_ray(from, way)
 		if hit == null:
 			hit = Plane(normal, point).project(from + way * 4.0)
+		hit = centre + ((hit as Vector3) - centre).limit_length(REACH)   # a ray nearly along the sheet
 		for axis in 3:
 			if side[axis] == 0:
 				counts[axis] = roundi(((hit as Vector3)[axis] - centre[axis]) / (size[axis] * grid))
 		if deep:
 			var points := Geometry3D.get_closest_points_between_segments(centre - normal * 400.0, centre + normal * 400.0, from, from + way * 800.0)
-			var along := (points[0] - centre).dot(normal)
+			var along := clampf((points[0] - centre).dot(normal), -REACH, REACH)
 			var axis := 0 if side.x != 0 else 1 if side.y != 0 else 2
 			counts[axis] = roundi(along / (size[axis] * grid)) * (1 if side[axis] > 0 else -1)
 	var out: Array[Dictionary] = []

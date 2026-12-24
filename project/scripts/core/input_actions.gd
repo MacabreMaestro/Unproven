@@ -55,7 +55,7 @@ const GROUPS := {
 	}},
 	"vehicle_editor": {"title": "Vehicle editor", "note": "Open it at an editor in the world. Quick save (F5) saves the vehicle. Drag to place, delete or paint many; Shift while dragging fills a box.", "actions": {
 		&"editor_place": ["Place / delete / paint", "mouse:1"],
-		&"editor_pick_color": ["Take the paint of the face under the mouse", "ctrl+mouse:1"],
+		&"editor_pick_color": ["Take the part under the mouse (with Paint: its color)", "ctrl+mouse:1"],
 		&"editor_look": ["Turn the camera (hold)", "mouse:2"],
 		&"editor_orbit": ["Orbit around a point (hold)", "mouse:3", "ctrl+mouse:2"],
 		&"editor_pan": ["Move the view sideways (hold)", "ctrl+mouse:3"],

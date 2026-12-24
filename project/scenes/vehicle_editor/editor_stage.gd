@@ -50,6 +50,8 @@ var _arrows := Node3D.new()
 var _area := Node3D.new()          # the area one can build in, with its edge: moves against the vehicle
 var _area_lines := MeshInstance3D.new()
 var _turns := Node3D.new()         # which way servos and hinges turn
+var _ghost_turns := Node3D.new()   # the same for the part about to be placed
+var _ghost_turns_key := ""
 var _others := {}                  # member -> Node3D: the cameras of those who build along
 var _plain_material := ShaderMaterial.new()
 var _see_through_material := ShaderMaterial.new()
@@ -105,6 +107,7 @@ func _init() -> void:
 	_arrows.visible = false
 	_over.add_child(_arrows)
 	_over.add_child(_turns)
+	_over.add_child(_ghost_turns)
 	_make_area()
 
 
@@ -397,7 +400,21 @@ func arrow_length(at: Vector3) -> float:
 ## angle, red for a negative one. `joints`: [{point, axis, up, radius, low, high}]: metres, and the
 ## angles it can turn to (Vehicle.angle_of: degrees, clockwise looking at the head).
 func show_turns(joints: Array) -> void:
-	for old in _turns.get_children():
+	_fill_turns(_turns, joints)
+
+
+## The same for the part about to be placed (a servo or hinge under the mouse). Only made again when
+## they change.
+func show_ghost_turns(joints: Array) -> void:
+	var key := str(joints)
+	if key != _ghost_turns_key:
+		_ghost_turns_key = key
+		_fill_turns(_ghost_turns, joints)
+
+
+## {point, axis, up, radius, low, high}: an arrow each way a joint turns, on top of everything.
+func _fill_turns(holder: Node3D, joints: Array) -> void:
+	for old in holder.get_children():
 		old.queue_free()
 	for joint: Dictionary in joints:
 		var both := float(joint.low) < -0.1 and float(joint.high) > 0.1
@@ -407,32 +424,56 @@ func show_turns(joints: Array) -> void:
 			arc.mesh = _arc_mesh(joint.axis, joint.up, float(joint.radius), -way)
 			var look := _overlay_material(ColorVision.positive() if way > 0 else ColorVision.negative(), 0.95)
 			look.grow = false
+			look.no_depth_test = true   # seen through the part it is on
+			look.render_priority = 2
 			arc.material_override = look
 			arc.position = joint.point
-			_turns.add_child(arc)
+			holder.add_child(arc)
 
 
-## An arrow along a circle around `axis` that begins near `up`, turning `way` (1: by the right hand).
+## An arrow along a circle around `axis` that begins near `up`, turning `way` (1: by the right hand):
+## a round tube with a cone at its end.
 static func _arc_mesh(axis: Vector3, up: Vector3, radius: float, way: int) -> ArrayMesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var a := axis.normalized()
 	var u := up.normalized()
-	var v := axis.normalized().cross(u)
-	var points: Array[Vector3] = []
-	for i in 13:
-		var angle := deg_to_rad(12.0 + i * 6.0) * way
-		points.append((u * cos(angle) + v * sin(angle)) * radius)
-	var thick := radius * 0.07
-	for i in points.size() - 1:
-		_bar(tool, points[i], points[i + 1], thick)
-	var tip := points[-1]
-	var along := (points[-1] - points[-2]).normalized()
-	var side := along.cross(axis.normalized()).normalized() * thick * 2.8
-	for corner: Vector3 in [tip + side, tip - side, tip + along * thick * 5.0, tip - side, tip + side, tip + along * thick * 5.0]:
-		tool.add_vertex(corner)
+	var v := a.cross(u)
+	var thick := clampf(radius * 0.045, 0.006, 0.016)
+	const SIDES := 8
+	var rings: Array = []
+	for i in 25:
+		var angle := deg_to_rad(12.0 + i * 3.0) * way
+		var out := u * cos(angle) + v * sin(angle)
+		var ring: Array[Vector3] = []
+		for k in SIDES:
+			var turn := TAU * k / SIDES
+			ring.append(out * radius + (a * cos(turn) + out * sin(turn)) * thick)
+		rings.append(ring)
+	for i in rings.size() - 1:
+		for k in SIDES:
+			var p: Vector3 = rings[i][k]
+			var q: Vector3 = rings[i][(k + 1) % SIDES]
+			var r: Vector3 = rings[i + 1][(k + 1) % SIDES]
+			var t: Vector3 = rings[i + 1][k]
+			for corner: Vector3 in [p, q, r, p, r, t]:
+				tool.add_vertex(corner)
+	var end_angle := deg_to_rad(12.0 + 24 * 3.0) * way
+	var end_out := u * cos(end_angle) + v * sin(end_angle)
+	var base := end_out * radius
+	var along := a.cross(end_out) * float(way)   # the way round the circle at its end
+	var tip := base + along * thick * 6.0
+	for k in SIDES:   # the cone and its base
+		var t0 := TAU * k / SIDES
+		var t1 := TAU * (k + 1) / SIDES
+		var p := base + (a * cos(t0) + end_out * sin(t0)) * thick * 2.6
+		var q := base + (a * cos(t1) + end_out * sin(t1)) * thick * 2.6
+		for corner: Vector3 in [p, q, tip, q, p, base]:
+			tool.add_vertex(corner)
 	return tool.commit()
 
 
+## A square bar from `a` to `b`, `thick` from its middle (the area's frame, selection lines).
 static func _bar(tool: SurfaceTool, a: Vector3, b: Vector3, thick: float) -> void:
 	var along := b - a
 	if along.length_squared() < 1e-12:

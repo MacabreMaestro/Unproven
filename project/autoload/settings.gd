@@ -21,7 +21,7 @@ const DEFAULTS := {
 	# color_vision: ColorVision.CHOICES. The hints of the keys stay until F4 hides them.
 	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false, "show_waypoints": true,
 		"show_controls_hint": true, "show_editor_hint": true, "show_vehicles_on_map": true, "color_vision": "standard",
-		"vehicle_tip_shown": false},
+		"vehicle_tip_shown": false, "tooltips": true},
 	# The vehicle editor. background: "light", "dark" or "world"; hotbar: part ids (PartCatalog), "" = empty;
 	# colors: the player's own paints (0xRRGGBB), -1 = an empty place; paint: what new parts are painted.
 	"editor": {"background": "light", "auto_centre": true, "undo_steps": 100, "gallery": true, "grid": true, "orientation_arrows": true,
@@ -161,6 +161,8 @@ func _apply(section: String, key: String) -> void:
 					UI.set_palette_by_name(str(get_value("interface", "palette")))
 				"ui_scale":
 					get_tree().root.content_scale_factor = clampf(float(value), 0.5, 2.0)
+				"tooltips":
+					UI.set_tooltips(bool(value))
 
 
 ## Menus have nothing that moves fast: they are drawn at most MENU_FPS times a second.

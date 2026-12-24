@@ -48,6 +48,17 @@ static func _variation(font: Font, embolden: float, letter_spacing: int) -> Font
 	return v
 
 
+## Tips over controls: small, rounded and a little see-through; with `on` false, not drawn at all.
+static func set_tooltips(t: Theme, p: UiPalette, on: bool) -> void:
+	var panel: StyleBox = _box(Color(p.surface_strong.darkened(0.45), 0.92), Color(p.border, 0.8), Vector4i(1, 1, 1, 1), 8, Vector4(10, 5, 10, 6))
+	if not on:
+		panel = StyleBoxEmpty.new()
+	t.set_stylebox(&"panel", &"TooltipPanel", panel)
+	t.set_color(&"font_color", &"TooltipLabel", p.text if on else Color.TRANSPARENT)
+	t.set_color(&"font_shadow_color", &"TooltipLabel", Color.TRANSPARENT)
+	t.set_font_size(&"font_size", &"TooltipLabel", p.font(16))
+
+
 static func _box(bg: Color, border_color := Color.TRANSPARENT, border := Vector4i.ZERO,
 		radius := 4, margin := Vector4(12, 8, 12, 8)) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -252,9 +263,7 @@ static func _popups(t: Theme, p: UiPalette) -> void:
 	t.set_color(&"font_color", &"PopupMenu", p.text)
 	t.set_color(&"font_hover_color", &"PopupMenu", Color.WHITE)
 	t.set_font_size(&"font_size", &"PopupMenu", p.font(SIZE_BODY))
-	t.set_stylebox(&"panel", &"TooltipPanel", _box(p.surface_strong.darkened(0.3), p.border, Vector4i(1, 1, 1, 1), 4, Vector4(12, 8, 12, 8)))
-	t.set_color(&"font_color", &"TooltipLabel", p.text)
-	t.set_font_size(&"font_size", &"TooltipLabel", p.font(18))
+	set_tooltips(t, p, true)
 	# Context menus built from buttons (MapMenu): flat rows that light up like PopupMenu items.
 	t.set_type_variation(&"MenuEntry", &"Button")
 	var entry := Vector4(12, 6, 16, 6)

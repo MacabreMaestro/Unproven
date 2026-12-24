@@ -1,10 +1,11 @@
 class_name DetailTip
 extends PanelContainer
 ## A small label for what the player looks at or points at: a short line, and if there is one a
-## longer explanation under it. Shown just below the crosshair or the mouse, or above it where there
-## is no room below. Slightly see-through, white text.
+## longer explanation under it (not with tooltips off: Settings "interface", "tooltips"). Shown
+## just below the crosshair or the mouse, or above it where there is no room below. Rounded,
+## slightly see-through, white text.
 
-const GAP := 30.0                  # pixels from the point
+const GAP := 24.0                  # pixels from the point
 
 var _title := Label.new()
 var _detail := Label.new()
@@ -15,12 +16,13 @@ func _init() -> void:
 	top_level = true
 	visible = false
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.03, 0.04, 0.06, 0.62)
-	style.set_corner_radius_all(6)
-	style.content_margin_left = 12
-	style.content_margin_right = 12
-	style.content_margin_top = 6
-	style.content_margin_bottom = 7
+	style.bg_color = Color(0.03, 0.04, 0.06, 0.6)
+	style.set_corner_radius_all(9)
+	style.anti_aliasing = true
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 4
+	style.content_margin_bottom = 5
 	add_theme_stylebox_override(&"panel", style)
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -30,8 +32,8 @@ func _init() -> void:
 		label.add_theme_color_override(&"font_color", Color.WHITE)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		column.add_child(label)
-	_title.add_theme_font_size_override(&"font_size", 19)
-	_detail.add_theme_font_size_override(&"font_size", 15)
+	_title.add_theme_font_size_override(&"font_size", 17)
+	_detail.add_theme_font_size_override(&"font_size", 14)
 	_detail.add_theme_color_override(&"font_color", Color(1, 1, 1, 0.8))
 	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail.custom_minimum_size.x = 0
@@ -42,11 +44,13 @@ func show_tip(title: String, detail := "", at := Vector2(-1, -1)) -> void:
 	if title.is_empty():
 		visible = false
 		return
+	if not UI.tooltips:
+		detail = ""
 	if _title.text != title or _detail.text != detail:
 		_title.text = title
 		_detail.text = detail
 		_detail.visible = not detail.is_empty()
-		_detail.custom_minimum_size.x = 340.0 if detail.length() > 48 else 0.0
+		_detail.custom_minimum_size.x = 300.0 if detail.length() > 56 else 0.0
 		reset_size()
 	var screen := get_viewport_rect().size
 	var point := screen * 0.5 if at.x < 0.0 else at

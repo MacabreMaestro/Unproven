@@ -17,7 +17,7 @@ const TAB_INFO := {
 	"Graphics": "Display mode and rendering quality.",
 	"Controls": "All key and mouse bindings. Expand a group and click a box to change it. Each control supports up to three bindings.",
 	"Gameplay": "Camera and how the controls feel.",
-	"Accessibility": "Colours and interface size.",
+	"Accessibility": "Colours, interface size and tooltips.",
 }
 
 const QUALITY_INFO := {
@@ -242,6 +242,8 @@ func _build_accessibility(page: VBoxContainer) -> void:
 		"Scales all menus and text.")
 	_add_choice(page, "Colour vision", "interface", "color_vision", ColorVision.CHOICES.keys(), ColorVision.CHOICES.values(),
 		"Which colours stand for right and left, clockwise and counter-clockwise, up and down, and for good and bad: on the vehicle editor's arrows, the axes of the mirror and the select box, and in the menus.")
+	_add_toggle(page, "Tooltips", "interface", "tooltips",
+		"Small tips under the mouse in menus and the vehicle editor, the explanations under what you look at, and the names and values of controls on vehicles. Off: only the key to use something is shown.")
 	_add_choice(page, "Vehicle editor background", "editor", "background", ["light", "dark", "world"], ["Light", "Dark", "World"],
 		"What is behind the vehicle you are building: a plain color, or the editor and the land around it. Also in the editor itself, behind the gear.")
 

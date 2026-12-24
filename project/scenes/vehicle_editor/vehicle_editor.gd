@@ -522,6 +522,22 @@ func pick_color() -> void:
 		ui.say("Color #%06X" % paints[_aim.paint])
 
 
+## The part under the mouse becomes the one to place, turned as it is (unless it turns by itself to
+## stand on what it is put on), whether or not it is on the hotbar.
+func pick_part() -> void:
+	if _aim.is_empty() or _aim.get("floor", false):
+		return
+	var one := design.build.get_part(_aim.part)
+	var id := PartCatalog.id_of(int(one.shape))
+	if id.is_empty():
+		return
+	choose_part(id)
+	if not POINTING.has(PartCatalog.HANDS.get(id, id)):
+		_turn = int(one.turn)
+		_turned_by_hand = true
+	ui.show_readout(id)
+
+
 # ------------------------------------------------------------------ turning parts
 
 ## J, K and L: a quarter round x, y or z (of the vehicle); Shift the other way.
@@ -977,10 +993,15 @@ func ask_load() -> void:
 
 # ------------------------------------------------------------------ controls
 
-## Keys that menus would take for themselves otherwise (Tab).
+## Keys that menus would take for themselves otherwise (Tab), and the end of a drag over a menu,
+## which would otherwise keep the mouse button for itself.
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and _takes_input() and InputActions.triggered(event, &"editor_inventory"):
 		show_inventory(not ui.inventory.visible)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and not _press.is_empty() and _takes_input() \
+			and (event.is_action_released(&"editor_place") or event.is_action_released(&"editor_pick_color")):
+		_release()
 		get_viewport().set_input_as_handled()
 
 
@@ -1047,8 +1068,10 @@ func _take_tool(event: InputEvent) -> bool:
 		if tool == Tool.SELECT and not _pasting:
 			if not _aim.is_empty() and not _aim.get("floor", false):
 				selection.choose(design.build.get_part(_aim.part))
-		else:
+		elif tool == Tool.PAINT:
 			pick_color()
+		else:
+			pick_part()
 		return true
 	if InputActions.triggered(event, &"editor_place"):
 		_on_press(event)
@@ -1130,7 +1153,7 @@ func _on_press(event: InputEvent) -> void:
 	match tool:
 		Tool.PLACE:
 			if not _aim.is_empty() and _may_change():
-				_press = {"target": target_for(_aim), "side": _aim.side, "point": _aim.point, "mouse": point}
+				_press = {"target": target_for(_aim), "sheet": _sheet_facing(_ray(point)[1]), "point": _aim.point, "mouse": point}
 		Tool.DELETE:
 			if not _aim.is_empty() and not _aim.get("floor", false) and _may_change():
 				_press = {"from": design.build.get_part(_aim.part)}
@@ -1224,8 +1247,20 @@ func _release() -> void:
 ## The parts the drag that began with `_press` makes now (EditorDrag).
 func _dragged(point: Vector2) -> Array[Dictionary]:
 	var ray := _ray(point)
-	return EditorDrag.parts(_press.target, _press.side, _press.point, ray, _to_screen, point, _press.mouse,
+	return EditorDrag.parts(_press.target, _press.sheet, _press.point, ray, _to_screen, point, _press.mouse,
 		Input.is_key_pressed(KEY_SHIFT))
+
+
+## The flat sheet a drag spreads over, as the camera looks when it begins: level looking down or
+## up, upright and facing the camera looking ahead. Its normal, a cell step toward the camera.
+static func _sheet_facing(way: Vector3) -> Vector3i:
+	var axis := 0
+	for i in 3:
+		if absf(way[i]) > absf(way[axis]):
+			axis = i
+	var normal := Vector3i.ZERO
+	normal[axis] = -1 if way[axis] > 0.0 else 1
+	return normal
 
 
 # ------------------------------------------------------------------ arrows: moving the vehicle, mirror planes
@@ -1436,8 +1471,7 @@ func _show_aim(point: Vector2) -> void:
 					active_body = UnpBuild.get_body_key(int(parts[0].get("body", 0)))
 		Tool.DELETE:
 			color = EditorStage.DELETE
-			fill = 0.55
-			edges = false
+			fill = 0.45
 			if _press.has("from"):
 				marked = parts_between(_press.from, _press.to)
 				if _press.to.at != _press.from.at:
@@ -1474,6 +1508,10 @@ func _show_aim(point: Vector2) -> void:
 	for one in refused:
 		one.refused = true
 	stage.show_parts(marked + refused, color, fill, edges)
+	var ghosts: Array[Dictionary] = []
+	if tool == Tool.PLACE:
+		ghosts = marked
+	_show_ghost_turns(ghosts)
 	stage.show_box(box[0], box[1], box_color)
 	var lit := -1
 	if tool == Tool.SELECT and not _pasting:
@@ -1519,17 +1557,41 @@ func _show_mirror() -> void:
 ## Which way servos and hinges turn (Settings "editor", "orientation_arrows").
 func _show_turns() -> void:
 	var joints: Array = []
-	if bool(Settings.get_value("editor", "orientation_arrows")) and tool != Tool.LOGIC:
+	if _shows_turns():
 		for body: Dictionary in _bodies_now():
-			if StringName(body.kind) == &"main":
+			if StringName(body.kind) in [&"main", &"loose"]:
 				continue
-			var axis: Vector3 = (body.axis as Vector3).normalized()
-			var up := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
-			var servo := StringName(body.kind) == &"servo"
-			# The physics turns by radians the right-hand way; the angles count the other way round.
-			joints.append({"point": body.hinge, "axis": axis, "up": up, "radius": 0.32 if body.large else 0.14,
-				"low": -1e9 if servo else -rad_to_deg(float(body.high)), "high": 1e9 if servo else -rad_to_deg(float(body.low))})
+			joints.append(_turn_mark(body.hinge, body.axis, StringName(body.kind) == &"servo", float(body.low), float(body.high), bool(body.large)))
 	stage.show_turns(joints)
+
+
+func _shows_turns() -> bool:
+	return bool(Settings.get_value("editor", "orientation_arrows")) and tool != Tool.LOGIC
+
+
+## The arrows of a joint (EditorStage.show_turns()), its line through `point` (metres) along `axis`.
+## They stand 0.1 m out from the sides of the part.
+static func _turn_mark(point: Vector3, axis: Vector3, servo: bool, low: float, high: float, large: bool) -> Dictionary:
+	var way := axis.normalized()
+	var up := way.cross(Vector3.UP if absf(way.y) < 0.9 else Vector3.RIGHT).normalized()
+	# The physics turns by radians the right-hand way; the angles count the other way round.
+	return {"point": point, "axis": way, "up": up, "radius": (0.3 if large else 0.1) + 0.1,
+		"low": -1e9 if servo else -rad_to_deg(high), "high": 1e9 if servo else -rad_to_deg(low)}
+
+
+## The arrows of the servos and hinges about to be placed.
+func _show_ghost_turns(parts: Array[Dictionary]) -> void:
+	var joints: Array = []
+	if _shows_turns():
+		for one in parts.slice(0, 8):
+			if not UnpBuild.is_joint(one.shape):
+				continue
+			var line := UnpBuild.get_joint_line(one.shape, one.turn)
+			var info := UnpBuild.get_shape_info(one.shape)
+			var size := UnpBuild.get_shape_size(one.shape, one.turn)
+			joints.append(_turn_mark((Vector3(one.at) + (line[0] as Vector3)) * VehicleDesign.GRID, line[1], info.joint == &"servo",
+				float(info.low), float(info.high), size.x * size.y * size.z > 1))
+	stage.show_ghost_turns(joints)
 
 
 func refresh_tools() -> void:

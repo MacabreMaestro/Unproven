@@ -19,6 +19,7 @@ const ROW_TOLERANCE := 24.0
 
 var palette: UiPalette
 var theme: Theme
+var tooltips := true                 # Settings "interface", "tooltips": hover tips in menus, details in the world
 
 var _focus_scopes: Array[Node] = []
 var _mouse_was_down := false
@@ -36,9 +37,17 @@ func _ready() -> void:
 func set_palette(new_palette: UiPalette) -> void:
 	palette = new_palette
 	theme = _Builder.build(palette)
+	_Builder.set_tooltips(theme, palette, tooltips)
 	get_tree().root.theme = theme
 	RenderingServer.set_default_clear_color(palette.background)
 	palette_changed.emit(palette)
+
+
+## Off: the tips that show over controls under the mouse are not drawn (they are see-through).
+func set_tooltips(on: bool) -> void:
+	tooltips = on
+	if theme != null:
+		_Builder.set_tooltips(theme, palette, on)
 
 
 func set_palette_by_name(palette_name: String) -> void:
