@@ -1,38 +1,65 @@
 class_name EditorLogicView
 extends Control
-## The logic tool's picture over the vehicle (VehicleEditor): a small tag on every part that takes
-## or gives a value, its input on the left and its output on the right, and the links between them
-## as curves from an output to an input. A port with a link is filled in the colour of its kind,
-## one without is a grey ring. Drawn flat on the screen, smaller further away, so a vehicle with
-## many of them stays readable.
+## The logic tool's picture over the vehicle (VehicleEditor). Every part that takes or gives a value
+## has a name plate where it is, with a ring on the left for its input and one on the right for its
+## output (ColorVision's negative and positive colours; grey for one it doesn't have). Links are
+## thick blue curves from an output to an input, and a linked ring is filled blue.
+##
+## A processor has as many inputs as are linked, and the outputs its code names. Its plate shows one
+## ring a side; moving the mouse onto it (or dragging a link over it) unfolds the list of its inputs
+## and outputs, with one free input at the end for the next link. A click on the name keeps it open
+## until a click somewhere else. Links go to the rings of the list while it is open.
+##
+## Drag from an output to an input to link them; drag a linked input away to move or drop its link;
+## Ctrl + click a ring to unlink it. Everything is drawn flat on the screen, smaller further away;
+## the plate under the mouse comes to the front.
 
-const ACCENTS := {&"knob": Color(0.98, 0.72, 0.25), &"dial": Color(0.3, 0.8, 0.75), &"servo": Color(0.4, 0.62, 1.0),
-	&"servo_3x3": Color(0.4, 0.62, 1.0), &"hinge": Color(0.72, 0.52, 1.0), &"hinge_bent": Color(0.72, 0.52, 1.0), &"hinge_3x3": Color(0.72, 0.52, 1.0),
-	&"hinge_half": Color(0.72, 0.52, 1.0), &"hinge_bent_half": Color(0.72, 0.52, 1.0)}
-const OFF := Color(0.62, 0.65, 0.7)
-const WIDTH := 104.0               # pixels of a tag up close
-const HEIGHT := 30.0
-const PORT := 7.0
+const RING := 13.0                 # pixels up close: the outer radius of a ring ...
+const HOLE := 6.0                  # ... and of its empty middle
+const LINK := 11.0                 # the width of a link up close
+const HEIGHT := 34.0               # of a plate
+const ROW := 30.0                  # of a line in an open list
+const COLUMN := 150.0              # width of a column of an open list
+const PAD := 10.0
+const OPENING := 7.0               # how fast a list opens (whole ways a second)
+const LINK_COLOR := Color(0.22, 0.48, 1.0)
+const OFF := Color(0.42, 0.45, 0.5)
+const BACK := Color(0.07, 0.09, 0.12, 0.9)
 
 var design: VehicleDesign
-var to_screen: Callable            # metres in the vehicle's frame -> [pixels, seen]
-var hovered := ""                  # "in|x,y,z", "out|x,y,z" or ""
+var to_screen: Callable            # metres in the vehicle's frame -> [pixels, seen, scale]
+var hovered := {}                  # the ring under the mouse: {kind ("in", "out"), key, plate, …}, or {}
 
-var _nodes: Array[Dictionary] = [] # {cell, id, at (metres)}
-var _shown := {}                   # "x,y,z" -> {centre, scale}
+var _parts: Array[Dictionary] = [] # {cell, id, key, at (metres)}
+var _shown := {}                   # plate key -> its layout this frame (_lay_out())
+var _order: Array[String] = []     # plate keys, drawn in this order (the last on top)
+var _open := {}                    # plate key -> 0 (closed) .. 1 (open)
+var _pinned := ""                  # the plate kept open by a click on its name
+var _focus := ""                   # the plate under the mouse
 var _from := ""                    # the output a link is being dragged from
 var _mouse := Vector2.ZERO
+var _ticks := 0
+var _plate_style := StyleBoxFlat.new()
+var _list_style := StyleBoxFlat.new()
+var _tip_style := StyleBoxFlat.new()
 
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
+	_plate_style.bg_color = BACK
+	_plate_style.anti_aliasing = true
+	_list_style.bg_color = Color(0.06, 0.08, 0.11, 0.94)
+	_list_style.border_color = Color(1, 1, 1, 0.12)
+	_list_style.anti_aliasing = true
+	_tip_style.bg_color = Color(0.05, 0.06, 0.08, 0.92)
+	_tip_style.set_corner_radius_all(8)
 
 
-## Finds the parts with ports again (the vehicle changed).
+## Finds the parts with rings again (the vehicle changed).
 func refresh() -> void:
-	_nodes.clear()
+	_parts.clear()
 	if design == null or design.build.get_count() == 0:
 		return
 	for cell: Vector3i in design.build.get_parts_in(design.build.get_low(), design.build.get_high()):
@@ -42,60 +69,167 @@ func refresh() -> void:
 		var id := PartCatalog.id_of(part.shape)
 		if VehicleDesign.PORTS.has(id):
 			var size := Vector3(UnpBuild.get_shape_size(part.shape, part.turn))
-			_nodes.append({"cell": cell, "id": id, "at": (Vector3(cell) + size * 0.5) * VehicleDesign.GRID})
+			_parts.append({"cell": cell, "id": id, "key": VehicleDesign.key_of(cell), "at": (Vector3(cell) + size * 0.5) * VehicleDesign.GRID})
 
 
 func count() -> int:
-	return _nodes.size()
+	return _parts.size()
 
 
-func _takes(id: StringName) -> bool:
+static func _takes(id: StringName) -> bool:
 	return not (VehicleDesign.PORTS[id][0] as String).is_empty()
 
 
-## Every frame while it is shown: where the tags are now.
+static func _gives(id: StringName) -> bool:
+	return not (VehicleDesign.PORTS[id][1] as String).is_empty()
+
+
+# ------------------------------------------------------------------ where everything is
+
+## Every frame while it is shown.
 func step(mouse: Vector2) -> void:
+	var now := Time.get_ticks_msec()
+	var delta := clampf((now - _ticks) / 1000.0, 0.0, 0.1) if _ticks > 0 else 0.0
+	_ticks = now
 	_mouse = mouse
 	_shown.clear()
-	for node in _nodes:
-		var seen: Array = to_screen.call(node.at)
+	if design == null:
+		return
+	var font := get_theme_default_font()
+	var linked_out := {}
+	for input: String in design.links:
+		linked_out[design.links[input]] = true
+	for part in _parts:
+		var seen: Array = to_screen.call(part.at)
 		if seen[1]:
-			_shown[VehicleDesign.key_of(node.cell)] = {"centre": seen[0], "scale": float(seen[2]), "id": node.id}
-	hovered = _port_at(mouse)
+			_shown[part.key] = _lay_out(part, seen[0], float(seen[2]), font, linked_out)
+	_order.assign(_shown.keys())
+	_order.sort_custom(func(a: String, b: String) -> bool: return float(_shown[a].scale) < float(_shown[b].scale))   # the far ones first
+	# The plate under the mouse comes to the front, and stays there while the mouse is on it.
+	if not _shown.has(_focus) or not _covers(_focus, mouse):
+		_focus = ""
+		for i in range(_order.size() - 1, -1, -1):
+			if _covers(_order[i], mouse):
+				_focus = _order[i]
+				break
+	if not _pinned.is_empty() and design.id_at(LogicKeys.cell(_pinned)).is_empty():
+		_pinned = ""
+	for key in [_pinned, _focus]:
+		if _shown.has(key):
+			_order.erase(key)
+			_order.append(key)
+	for key: String in _shown:
+		var wanted := 1.0 if (key == _pinned or key == _focus) and _shown[key].unfolds else 0.0
+		_open[key] = move_toward(float(_open.get(key, 0.0)), wanted, delta * OPENING)
+		_place_rings(_shown[key], float(_open[key]))
+	hovered = _ring_at(mouse)
 	queue_redraw()
 
 
-func _ports(key: String) -> Array[Vector2]:
+## A plate's size and its rings (where they are: _place_rings()).
+func _lay_out(part: Dictionary, centre: Vector2, s: float, font: Font, linked_out: Dictionary) -> Dictionary:
+	var id: StringName = part.id
+	var title := design.name_of(part.cell).trim_suffix(" 1x1")
+	var size := maxi(10, roundi(16 * s))
+	var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + (RING * 2 + PAD) * 2 * s
+	var plate := Rect2(centre - Vector2(width, HEIGHT * s) * 0.5, Vector2(width, HEIGHT * s))
+	var ins: Array[Dictionary] = []
+	var outs: Array[Dictionary] = []
+	var processor := id == LogicKeys.PROCESSOR
+	if processor:
+		var names := design.input_names(part.cell)
+		for i in names.size():
+			ins.append({"kind": "in", "key": LogicKeys.input(part.cell, i + 1), "name": names[i], "linked": true,
+				"tip": "Input %d, from %s: input(\"%s\") or input(%d) in its code." % [i + 1, names[i], names[i], i + 1]})
+		if names.size() < LogicKeys.MOST_INPUTS:
+			ins.append({"kind": "in", "key": LogicKeys.input(part.cell, names.size() + 1), "name": "New input", "linked": false,
+				"tip": "Drag an output here to give the processor another input."})
+		for name in design.outputs_of(part.cell):
+			var key := LogicKeys.output(part.cell, name)
+			outs.append({"kind": "out", "key": key, "name": name, "linked": linked_out.has(key),
+				"tip": "Output \"%s\", as its code sets it with output(\"%s\", …)." % [name, name]})
+	else:
+		if _takes(id):
+			ins.append({"kind": "in", "key": part.key, "name": title, "linked": design.links.has(part.key), "tip": "Takes: %s" % VehicleDesign.PORTS[id][0]})
+		if _gives(id):
+			outs.append({"kind": "out", "key": part.key, "name": title, "linked": linked_out.has(part.key), "tip": "Gives: %s" % VehicleDesign.PORTS[id][1]})
+	var rows := maxi(maxi(ins.size(), outs.size()), 1)
+	var list := Rect2(plate.position + Vector2(plate.size.x * 0.5 - COLUMN * s, plate.size.y + 4 * s), Vector2(COLUMN * 2 * s, (rows * ROW + PAD) * s))
+	return {"key": part.key, "id": id, "cell": part.cell, "title": title, "font_size": size, "scale": s, "plate": plate, "list": list,
+		"ins": ins, "outs": outs, "unfolds": processor, "takes": _takes(id), "gives": _gives(id), "open": float(_open.get(part.key, 0.0)),
+		"in_at": plate.position + Vector2(RING * s + 3, plate.size.y * 0.5), "out_at": plate.end - Vector2(RING * s + 3, plate.size.y * 0.5)}
+
+
+## Where each ring is with the list `open` (0..1): on the plate's ring when closed, on its line when open.
+func _place_rings(shown: Dictionary, open: float) -> void:
+	var s: float = shown.scale
+	var list: Rect2 = shown.list
+	for i in (shown.ins as Array).size():
+		var row := list.position + Vector2(RING * s + 6 * s, (PAD * 0.5 + ROW * (i + 0.5)) * s)
+		shown.ins[i].at = (shown.in_at as Vector2).lerp(row, open) if shown.unfolds else shown.in_at
+	for i in (shown.outs as Array).size():
+		var row := Vector2(list.end.x - RING * s - 6 * s, list.position.y + (PAD * 0.5 + ROW * (i + 0.5)) * s)
+		shown.outs[i].at = (shown.out_at as Vector2).lerp(row, open) if shown.unfolds else shown.out_at
+	shown.open = open
+
+
+func _covers(key: String, point: Vector2) -> bool:
 	var shown: Dictionary = _shown[key]
-	var half := WIDTH * 0.5 * float(shown.scale)
-	return [shown.centre - Vector2(half, 0), shown.centre + Vector2(half, 0)]
+	var reach := (shown.plate as Rect2).grow(RING * float(shown.scale) * 0.5)
+	if float(shown.open) > 0.3:
+		reach = reach.merge((shown.list as Rect2).grow(6.0))
+	return reach.has_point(point)
 
 
-func _port_at(point: Vector2) -> String:
-	var best := ""
-	var nearest := 16.0
-	for key: String in _shown:
-		var ports := _ports(key)
-		if _takes(_shown[key].id) and ports[0].distance_to(point) < nearest:
-			nearest = ports[0].distance_to(point)
-			best = "in|" + key
-		if ports[1].distance_to(point) < nearest:
-			nearest = ports[1].distance_to(point)
-			best = "out|" + key
-	return best
+## The ring under a point, the plates on top first: {kind, key, plate, name, tip, …} or {}.
+func _ring_at(point: Vector2) -> Dictionary:
+	for i in range(_order.size() - 1, -1, -1):
+		var shown: Dictionary = _shown[_order[i]]
+		var reach := maxf(RING * float(shown.scale) + 4.0, 12.0)
+		if shown.unfolds and float(shown.open) > 0.5:
+			for ring: Dictionary in (shown.ins as Array) + (shown.outs as Array):
+				if (ring.at as Vector2).distance_to(point) < reach:
+					return ring.merged({"plate": shown.key})
+		else:   # the plate's own rings: its output, and a processor's next free input
+			var ins: Array = shown.ins
+			var outs: Array = shown.outs
+			if not ins.is_empty() and (shown.in_at as Vector2).distance_to(point) < reach:
+				return (ins[ins.size() - 1] as Dictionary).merged({"plate": shown.key, "folded": true})
+			if not outs.is_empty() and (shown.out_at as Vector2).distance_to(point) < reach:
+				return (outs[0] as Dictionary).merged({"plate": shown.key, "folded": true})
+		if _covers(shown.key, point):
+			return {}   # on top of whatever is under it
+	return {}
 
 
-## The mouse went down: true if it was on a port. On a linked input it takes the link to move it.
+## Where the end of a link is drawn: the ring it goes to, open or closed.
+func _end_at(key: String, kind: String) -> Variant:
+	var shown: Variant = _shown.get(LogicKeys.part(key))
+	if shown == null:
+		return null
+	for ring: Dictionary in shown.ins if kind == "in" else shown.outs:
+		if ring.key == key:
+			return ring.at
+	return shown.in_at if kind == "in" else shown.out_at
+
+
+# ------------------------------------------------------------------ the mouse
+
+## The mouse went down: true if it was on a plate (then the editor leaves it to this). On a linked
+## input it takes the link along, to move or drop it.
 func press(point: Vector2) -> bool:
-	var port := _port_at(point)
-	if port.is_empty():
-		return false
-	var key := port.get_slice("|", 1)
-	if port.begins_with("out|"):
-		_from = key
-	elif design.links.has(key):
-		_from = design.links[key]
-		design.link(VehicleDesign.cell_of(key), null)
+	var ring := _ring_at(point)
+	if ring.is_empty():
+		if _focus.is_empty() or not _covers(_focus, point):
+			_pinned = ""   # a click away closes the open list
+			return false
+		_pinned = "" if _pinned == _focus else _focus   # a click on the name keeps it open
+		return true
+	if ring.kind == "out":
+		_from = ring.key
+	elif design.links.has(ring.key) and not design.locked:
+		_from = design.links[ring.key]
+		design.apply_extra(["link", ring.key, ""])
 	return true
 
 
@@ -107,71 +241,155 @@ func is_dragging() -> bool:
 func release(point: Vector2) -> void:
 	if _from.is_empty():
 		return
-	var port := _port_at(point)
-	if port.begins_with("in|") and port.get_slice("|", 1) != _from:
-		design.link(VehicleDesign.cell_of(port.get_slice("|", 1)), VehicleDesign.cell_of(_from))
+	var ring := _ring_at(point)
+	if not ring.is_empty() and ring.kind == "in" and not design.locked:
+		design.apply_extra(["link", ring.key, _from])
 	_from = ""
 	queue_redraw()
+
+
+## Ctrl + click: unlinks the ring under the mouse (an output from all it goes to). False if no ring is there.
+func unlink_at(point: Vector2) -> bool:
+	var ring := _ring_at(point)
+	if ring.is_empty():
+		return false
+	if design.locked:
+		return true
+	if ring.kind == "in":
+		if design.links.has(ring.key):
+			design.apply_extra(["link", ring.key, ""])
+	else:
+		var inputs := design.links.keys().filter(func(input: String) -> bool: return design.links[input] == ring.key)
+		inputs.sort_custom(func(a: String, b: String) -> bool: return LogicKeys.slot(a) > LogicKeys.slot(b))   # the last first: the others move up
+		for input: String in inputs:
+			design.apply_extra(["link", input, ""])
+	return true
 
 
 func cancel() -> void:
 	_from = ""
 
 
+# ------------------------------------------------------------------ drawing
+
 func _draw() -> void:
 	if design == null:
 		return
 	var font := get_theme_default_font()
-	var linked_out := {}
-	for to: String in design.links:
-		linked_out[design.links[to]] = true
-	# The links under the tags.
-	for to: String in design.links:
-		var from: String = design.links[to]
-		if _shown.has(to) and _shown.has(from):
-			_curve(_ports(from)[1], _ports(to)[0], ACCENTS.get(_shown[from].id, OFF), ACCENTS.get(_shown[to].id, OFF), 3.0)
-	if not _from.is_empty() and _shown.has(_from):
-		_curve(_ports(_from)[1], _mouse, ACCENTS.get(_shown[_from].id, OFF), Color.WHITE, 2.5)
-	for key: String in _shown:
-		var shown: Dictionary = _shown[key]
-		var s: float = shown.scale
-		var accent: Color = ACCENTS.get(shown.id, OFF)
-		var box := Rect2(shown.centre - Vector2(WIDTH, HEIGHT) * 0.5 * s, Vector2(WIDTH, HEIGHT) * s)
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.07, 0.09, 0.12, 0.86)
-		style.border_color = Color(accent, 0.9)
-		style.set_border_width_all(maxi(1, roundi(2 * s)))
-		style.border_width_left = maxi(3, roundi(6 * s))
-		style.set_corner_radius_all(roundi(HEIGHT * 0.5 * s))
-		draw_style_box(style, box)
-		var size := maxi(9, roundi(15 * s))
-		var title := PartCatalog.title_of(shown.id).trim_suffix(" 1x1")
-		var text_size := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
-		draw_string(font, shown.centre + Vector2(-text_size.x * 0.5, text_size.y * 0.32), title, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0.92, 0.94, 0.97))
-		var ports := _ports(key)
-		var radius := PORT * maxf(s, 0.7)
-		if _takes(shown.id):
-			_port(ports[0], radius, accent, design.links.has(key), hovered == "in|" + key)
-		_port(ports[1], radius, accent, linked_out.has(key), hovered == "out|" + key)
+	for input: String in design.links:   # the links under the plates
+		var a: Variant = _end_at(design.links[input], "out")
+		var b: Variant = _end_at(input, "in")
+		if a != null and b != null:
+			_curve(a, b, LINK * minf(_scale_of(input), _scale_of(design.links[input])), LINK_COLOR)
+	if not _from.is_empty():
+		var a: Variant = _end_at(_from, "out")
+		if a != null:
+			_curve(a, _mouse, LINK * _scale_of(_from), Color(LINK_COLOR, 0.75))
+	for key in _order:
+		_draw_plate(_shown[key], font)
+	_draw_tip(font)
 
 
-func _port(at: Vector2, radius: float, accent: Color, linked: bool, lit: bool) -> void:
+func _scale_of(key: String) -> float:
+	return float(_shown[LogicKeys.part(key)].scale) if _shown.has(LogicKeys.part(key)) else 0.7
+
+
+func _draw_plate(shown: Dictionary, font: Font) -> void:
+	var s: float = shown.scale
+	var open: float = shown.open
+	var plate: Rect2 = shown.plate
+	var lit: bool = shown.key == _focus or shown.key == _pinned
+	var ins: Array = shown.ins
+	var outs: Array = shown.outs
+	if open > 0.01:
+		var list: Rect2 = shown.list
+		list.size.y *= open
+		_list_style.set_corner_radius_all(roundi(10 * s))
+		_list_style.set_border_width_all(1)
+		draw_style_box(_list_style, list)
+		if open > 0.6:
+			var size := maxi(9, roundi(13 * s))
+			var color := Color(0.9, 0.92, 0.95, (open - 0.6) / 0.4)
+			for ring: Dictionary in ins:
+				draw_string(font, (ring.at as Vector2) + Vector2((RING + 6) * s, size * 0.35), ring.name, HORIZONTAL_ALIGNMENT_LEFT,
+					(COLUMN - RING * 2 - 12) * s, size, color if ring.linked else Color(color, color.a * 0.55))
+			for ring: Dictionary in outs:
+				var width := font.get_string_size(ring.name, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+				draw_string(font, (ring.at as Vector2) - Vector2((RING + 6) * s + width, -size * 0.35), ring.name, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+			if outs.is_empty():
+				var text := "No outputs in its code"
+				var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+				draw_string(font, Vector2(list.end.x - 12 * s - width, list.position.y + (PAD * 0.5 + ROW * 0.5) * s + size * 0.35), text,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(color, color.a * 0.55))
+	_plate_style.set_corner_radius_all(roundi(plate.size.y * 0.5))
+	_plate_style.set_border_width_all(2 if lit else 1)
+	_plate_style.border_color = Color(1, 1, 1, 0.55 if lit else 0.16)
+	draw_style_box(_plate_style, plate)
+	draw_string(font, Vector2(plate.position.x + (RING * 2 + PAD) * s, plate.get_center().y + shown.font_size * 0.36), shown.title,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, shown.font_size, Color(0.94, 0.95, 0.97))
+	# The plate's own rings; a processor's fade as its list opens and the list's take over.
+	var fade := 1.0 - open if shown.unfolds else 1.0
+	_ring(shown.in_at, s, ColorVision.negative() if not ins.is_empty() else OFF, ins.any(func(ring: Dictionary) -> bool: return ring.linked),
+		_is_lit(shown.key, "in", true), fade)
+	_ring(shown.out_at, s, ColorVision.positive() if not outs.is_empty() else OFF, outs.any(func(ring: Dictionary) -> bool: return ring.linked),
+		_is_lit(shown.key, "out", true), fade)
+	if shown.unfolds and open > 0.01:
+		for ring: Dictionary in ins:
+			_ring(ring.at, s, ColorVision.negative(), ring.linked, _is_lit(shown.key, "in", false) and hovered.key == ring.key, open)
+		for ring: Dictionary in outs:
+			_ring(ring.at, s, ColorVision.positive(), ring.linked, _is_lit(shown.key, "out", false) and hovered.key == ring.key, open)
+
+
+func _is_lit(plate: String, kind: String, folded: bool) -> bool:
+	return hovered.get("plate", "") == plate and hovered.get("kind", "") == kind and bool(hovered.get("folded", false)) == folded
+
+
+func _ring(at: Vector2, s: float, color: Color, linked: bool, lit: bool, alpha: float) -> void:
+	if alpha <= 0.01:
+		return
+	var outer := RING * s
+	var hole := HOLE * s
 	if lit:
-		draw_circle(at, radius + 4.0, Color(1, 1, 1, 0.25))
-	draw_circle(at, radius, Color(0.07, 0.09, 0.12))
+		draw_circle(at, outer + 4.0 * s, Color(1, 1, 1, 0.3 * alpha))
+	draw_circle(at, outer, Color(BACK, alpha))
+	draw_arc(at, (outer + hole) * 0.5, 0.0, TAU, 32, Color(color, alpha), outer - hole, true)
 	if linked:
-		draw_circle(at, radius - 1.5, accent)
+		draw_circle(at, hole + 0.5, Color(LINK_COLOR, alpha))
+
+
+## The name and use of the ring under the mouse; on a processor's closed plate, the list of its rings.
+func _draw_tip(font: Font) -> void:
+	if hovered.is_empty() or is_dragging():
+		return
+	var lines := PackedStringArray()
+	var shown: Dictionary = _shown.get(hovered.plate, {})
+	if hovered.get("folded", false) and shown.get("unfolds", false):
+		lines.append("Inputs" if hovered.kind == "in" else "Outputs")
+		for ring: Dictionary in (shown.ins if hovered.kind == "in" else shown.outs):
+			lines.append(ring.name)
 	else:
-		draw_arc(at, radius - 1.5, 0.0, TAU, 20, OFF, 2.0, true)
+		lines.append(hovered.name)
+		lines.append(hovered.tip)
+	var size := 14
+	var height := size + 6.0
+	var width := 0.0
+	for line in lines:
+		width = maxf(width, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+	var box := Rect2(_mouse + Vector2(14, 20), Vector2(width + 20, lines.size() * height + 12))
+	box.position = box.position.clamp(Vector2.ZERO, (get_rect().size - box.size).max(Vector2.ZERO))
+	draw_style_box(_tip_style, box)
+	for i in lines.size():
+		draw_string(font, box.position + Vector2(10, 6 + size + i * height), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+			Color(0.93, 0.94, 0.96) if i == 0 else Color(0.75, 0.78, 0.82))
 
 
-func _curve(a: Vector2, b: Vector2, from: Color, to: Color, width: float) -> void:
+func _curve(a: Vector2, b: Vector2, width: float, color: Color) -> void:
 	var pull := maxf(absf(b.x - a.x) * 0.5, 40.0)
 	var curve := Curve2D.new()
 	curve.add_point(a, Vector2.ZERO, Vector2(pull, 0))
 	curve.add_point(b, Vector2(-pull, 0), Vector2.ZERO)
 	var points := curve.tessellate(4, 3.0)
-	var colors := PackedColorArray()
-	for i in points.size():
-		colors.append(from.lerp(to, i / maxf(points.size() - 1.0, 1.0)))
-	draw_polyline_colors(points, colors, width, true)
+	draw_polyline(points, Color(0.02, 0.04, 0.1, color.a * 0.5), width + 3.0, true)   # an edge, readable on any background
+	draw_polyline(points, color, width, true)
+	draw_circle(a, width * 0.5, color)
+	draw_circle(b, width * 0.5, color)

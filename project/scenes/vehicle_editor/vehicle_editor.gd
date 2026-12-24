@@ -656,7 +656,7 @@ func _show_editable() -> void:
 	if on and build.get_count() > 0:
 		for at: Vector3i in build.get_parts_in(build.get_low(), build.get_high()):
 			var id := design.id_at(at)
-			var editable := VehicleDesign.PORTS.has(id) if tool == Tool.LOGIC else VehicleDesign.PART_SETTINGS.has(id)
+			var editable := VehicleDesign.PORTS.has(id) if tool == Tool.LOGIC else (VehicleDesign.PART_SETTINGS.has(id) or id in LogicKeys.NAMED)
 			if editable and build.get_part(at).at == at and cells.size() < EditorStage.MOST_MARKED:
 				cells.append(at)
 	stage.set_see_through(on, build, cells)
@@ -671,10 +671,37 @@ func _set_tuned(cell: Variant) -> void:
 		ui.part_panel.show_part(design, cell)
 
 
+## The processor's own page (ProcessorPage): what it gives back goes onto the part when it closes.
+func open_processor(cell: Vector3i) -> void:
+	if _is_busy() or design.id_at(cell) != LogicKeys.PROCESSOR:
+		return
+	var page := ProcessorPage.new()
+	page.setup(design, cell, design.locked)
+	page.finished.connect(func(title: String, code: String) -> void:
+		if design.id_at(cell) != LogicKeys.PROCESSOR or not _may_change_extras():
+			return
+		var unused := page.unused_inputs()   # the code no longer takes them
+		unused.reverse()                     # the last first: the others move up
+		if not title.is_empty() and title != design.name_of(cell):
+			design.set_setting(cell, &"name", title)
+		if code != str(design.get_setting(cell, &"code")):
+			design.set_setting(cell, &"code", code)
+		for input in unused:
+			design.apply_extra(["link", input, ""])
+		if not unused.is_empty():
+			ui.say("%d %s the code doesn't use %s unlinked." % [unused.size(), "input" if unused.size() == 1 else "inputs", "was" if unused.size() == 1 else "were"])
+		_set_tuned(cell))
+	ui.add_child(page)
+	_dialog = page
+
+
 ## From the tune panel: a part's option, also for its mirror images.
 func change_setting(cell: Vector3i, setting: StringName, value: Variant) -> void:
 	if not _may_change_extras():
 		ui.part_panel.show_part(design, cell)
+		return
+	if setting == &"name":   # names are each part's own
+		design.set_setting(cell, setting, value)
 		return
 	var id := design.id_at(cell)
 	var one := design.build.get_part(cell)
@@ -1177,6 +1204,8 @@ func _take_tool(event: InputEvent) -> bool:
 				selection.choose(design.build.get_part(_aim.part))
 		elif tool == Tool.PAINT:
 			pick_color()
+		elif tool == Tool.LOGIC and ui.logic_view.unlink_at(_mouse()):
+			_may_change_extras()
 		else:
 			pick_part()
 		return true
@@ -1270,14 +1299,16 @@ func _on_press(event: InputEvent) -> void:
 				paint_at(_aim)
 		Tool.LOGIC:
 			if ui.logic_view.press(point):
-				if is_visiting():
+				if ui.logic_view.is_dragging() and not _may_change_extras():
 					ui.logic_view.cancel()
-					_may_change_extras()
 				else:
 					_press = {"logic": true}
 		Tool.TUNE:
 			if not _aim.is_empty() and not _aim.get("floor", false):
-				_set_tuned(design.build.get_part(_aim.part).at)
+				var at: Vector3i = design.build.get_part(_aim.part).at
+				_set_tuned(at)
+				if event is InputEventMouseButton and (event as InputEventMouseButton).double_click and design.id_at(at) == LogicKeys.PROCESSOR:
+					open_processor(at)
 		Tool.BODIES:
 			_press_body()
 		Tool.SELECT:

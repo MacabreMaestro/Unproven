@@ -6,6 +6,7 @@ extends PanelContainer
 
 signal setting_changed(cell: Vector3i, setting: StringName, value: Variant)
 signal primary_changed(body: Dictionary, on: bool)
+signal processor_wanted(cell: Vector3i)
 
 var _title := Label.new()
 var _text := Label.new()
@@ -42,7 +43,10 @@ func show_values(design: VehicleDesign, cell: Vector3i) -> void:
 		var control: Control = shown[0]
 		if not is_instance_valid(control) or value == null:
 			continue
-		if control is CheckButton:
+		if control is LineEdit:
+			if not (control as LineEdit).has_focus():
+				(control as LineEdit).text = str(value)
+		elif control is CheckButton:
 			(control as CheckButton).set_pressed_no_signal(bool(value))
 		elif control is HSlider:
 			var dragged := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and control.get_global_rect().has_point(control.get_global_mouse_position())
@@ -84,9 +88,41 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 		lines.append("Takes: %s" % ports[0])
 	if not (ports[1] as String).is_empty():
 		lines.append("Gives: %s" % ports[1])
-	if not VehicleDesign.PART_SETTINGS.has(id):
+	var named := id in LogicKeys.NAMED
+	if not VehicleDesign.PART_SETTINGS.has(id) and not named:
 		lines.append("This part has no options.")
+	if id == LogicKeys.PROCESSOR:
+		_add_processor(design, cell, lines)
 	_text.text = "\n".join(lines)
+	if named:   # its name, as the logic tool, other processors and the tips in the world show it
+		var label := Label.new()
+		label.theme_type_variation = &"Body"
+		label.text = "Name"
+		_rows.add_child(label)
+		var field := LineEdit.new()
+		field.text = design.name_of(cell)
+		field.max_length = LogicKeys.MOST_NAME
+		field.editable = not design.locked
+		var give := func() -> void:
+			var name := LogicKeys.clean_name(field.text)
+			if name.is_empty() or name == design.name_of(cell):
+				field.text = design.name_of(cell)
+			else:
+				setting_changed.emit(cell, &"name", name)
+		field.text_submitted.connect(func(_text: String) -> void:
+			give.call()
+			field.release_focus())
+		field.focus_exited.connect(give)
+		_rows.add_child(field)
+		_values[&"name"] = [field, null, []]
+	if id == LogicKeys.PROCESSOR:
+		var open := Button.new()
+		open.text = "Open Processor"
+		open.theme_type_variation = &"SmallButton"
+		open.focus_mode = Control.FOCUS_NONE
+		open.tooltip_text = "Its own page: overview, code, saving and loading (or double click the processor)."
+		open.pressed.connect(func() -> void: processor_wanted.emit(cell))
+		_rows.add_child(open)
 	for entry: Array in VehicleDesign.PART_SETTINGS.get(id, []):
 		var setting: StringName = entry[0]
 		var value: Variant = design.get_setting(cell, setting)
@@ -130,6 +166,17 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 			number.value_changed.connect(func(to: float) -> void: setting_changed.emit(cell, setting, to))
 			_rows.add_child(number)
 			_values[setting] = [number, label, entry]
+
+
+## What a processor takes, gives and whether its code works, as lines of the panel.
+func _add_processor(design: VehicleDesign, cell: Vector3i, lines: PackedStringArray) -> void:
+	var names := design.input_names(cell)
+	lines.append("Inputs: %s" % (", ".join(names) if not names.is_empty() else "none linked"))
+	var outputs := design.outputs_of(cell)
+	lines.append("Outputs: %s" % (", ".join(outputs) if not outputs.is_empty() else "none"))
+	var program := UnpProgram.new()
+	if not program.compile(str(design.get_setting(cell, &"code")), names):
+		lines.append("Its code has a mistake on line %d: it gives nothing until that is fixed." % program.get_error_line())
 
 
 ## A body (UnpBuild.get_bodies()), with its number among them and its colour.

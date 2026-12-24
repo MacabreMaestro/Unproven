@@ -492,6 +492,16 @@ func _test_logic() -> void:
 	_check(is_equal_approx(vehicle.value_of(LogicKeys.output(second, "Output")), 36.0), "Logic: processors gave %s, not 36" % vehicle.value_of(LogicKeys.output(second, "Output")))
 	_check(vehicle.tip_of(key.call(knob)) == ["Throttle", 10.0], "Logic: the tip of a knob: %s" % [vehicle.tip_of(key.call(knob))])
 	vehicle.free()
+	# Saved programs.
+	var was := ProcessorLibrary.root
+	ProcessorLibrary.root = "user://test_processors"
+	var file := ProcessorLibrary.save("Steering", "output(\"Left\", input(1))")
+	_check(not file.is_empty() and ProcessorLibrary.read(file).get("code", "") == "output(\"Left\", input(1))" and ProcessorLibrary.find("steering") == file,
+		"Logic: a saved processor didn't come back")
+	_check(ProcessorLibrary.save("Steering", "1").is_empty() == false and ProcessorLibrary.list().size() == 1, "Logic: saving under the same name made another")
+	ProcessorLibrary.delete(file)
+	DirAccess.remove_absolute(ProcessorLibrary.root)
+	ProcessorLibrary.root = was
 
 
 func _test_editor_tools(editor: VehicleEditor) -> void:

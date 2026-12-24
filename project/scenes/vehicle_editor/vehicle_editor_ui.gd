@@ -163,7 +163,8 @@ func show_hints(tool: int, pasting: bool) -> void:
 		VehicleEditor.Tool.PAINT:
 			lines = [[key.call(&"editor_place"), "Paint"], [key.call(&"editor_pick_color"), "Take the color of a face"], [key.call(&"editor_paint"), "Close"]]
 		VehicleEditor.Tool.LOGIC:
-			lines = [[key.call(&"editor_place"), "Drag from an output to an input"], [key.call(&"editor_logic"), "Close"]]
+			lines = [[key.call(&"editor_place"), "Drag from an output (right) to an input (left); drag a linked input to move it"],
+				[key.call(&"editor_pick_color"), "Unlink a ring"], [key.call(&"editor_logic"), "Close"]]
 		VehicleEditor.Tool.TUNE:
 			lines = [[key.call(&"editor_place"), "Choose a part"], [key.call(&"editor_tune"), "Close"]]
 		VehicleEditor.Tool.BODIES:
@@ -420,6 +421,7 @@ func _build_tools() -> void:
 	tools.plane_moving.connect(func(_axis: int) -> void: _editor.refresh_tools())
 	part_panel.setting_changed.connect(_editor.change_setting)
 	part_panel.primary_changed.connect(_editor.set_primary)
+	part_panel.processor_wanted.connect(_editor.open_processor)
 
 
 func _put_top_right(panel: Control) -> void:
