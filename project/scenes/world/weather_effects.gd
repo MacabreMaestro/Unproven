@@ -16,9 +16,9 @@ extends Node3D
 ## Under water, in whatever kind, the same boxes hold dark specks that drift with the current and
 ## sink slowly to the bottom, so swimming feels like moving.
 ##
-## The wind shows as faint white ribbons going with it, longer and more of them the harder it
-## blows (none in still air): low down they keep to the ground like the dust, higher up (flying)
-## they hang in the air around the camera, so one sees its way and strength at any height.
+## The wind shows as faint white streaks going with it, longer and more of them the harder it
+## blows (none in still air). They hang in the air around the camera, as many at every height: near
+## the ground their box is lifted so that little of it is under the ground.
 ##
 ## Quality: the number of particles (QUALITY_SHARE), and no spray or dust on the lowest setting.
 
@@ -29,8 +29,8 @@ const SAND_COLOR := Color(0.8, 0.68, 0.5, 0.75)
 const SNOW_COLOR := Color(0.95, 0.97, 1.0, 0.75)
 const DUST_COLOR := Color(0.62, 0.58, 0.5, 0.3)
 const WIND_COLOR := Color(1.0, 1.0, 1.0, 0.13)
-const WIND_LOW_UNTIL := Vector2(25.0, 45.0)   # m above the ground: from ribbons along it to ribbons in the air
-enum Grain { STREAK, ON_GROUND, FLOATING, RIBBON }
+const WIND_LIFT := 12.0             # m: the wind's box is lifted by up to this much near the ground
+enum Grain { STREAK, ON_GROUND, FLOATING }
 const SPECK_COLOR := Color(0.035, 0.05, 0.045, 0.75)
 const SPECK_DRIFT := Vector3(0.1, -0.09, 0.06)   # m/s: they sink; the flow of a river comes on top
 ## name: amount, half size of the box, streak length, width, colour's alpha share, near fade, what
@@ -40,8 +40,7 @@ const LAYERS := {
 	"rain_fine": [40000, Vector3(14, 10, 14), 0.24, 0.005, 0.6, 0.3, Grain.STREAK, 7.0],
 	"dust": [3000, Vector3(26, 4, 26), 0.3, 0.06, 1.0, 0.6, Grain.ON_GROUND, 0.0],
 	"dust_fine": [5000, Vector3(16, 4, 16), 0.1, 0.022, 0.8, 0.3, Grain.ON_GROUND, 7.0],
-	"wind": [260, Vector3(30, 5, 30), 8.0, 0.09, 1.0, 2.0, Grain.RIBBON, 0.0],
-	"wind_high": [320, Vector3(50, 25, 50), 14.0, 0.25, 1.0, 5.0, Grain.STREAK, 0.0],
+	"wind": [320, Vector3(50, 25, 50), 14.0, 0.25, 1.0, 5.0, Grain.STREAK, 0.0],
 	"specks": [3200, Vector3(11, 8, 11), 0.02, 0.03, 1.0, 0.25, Grain.FLOATING, 0.0],
 	"specks_fine": [6000, Vector3(8, 6, 8), 0.01, 0.015, 0.75, 0.12, Grain.FLOATING, 5.0],
 }
@@ -126,8 +125,8 @@ func _build_layers() -> void:
 		draw.shader = preload("res://assets/shaders/streak.gdshader")
 		draw.set_shader_parameter(&"width", spec[3])
 		draw.set_shader_parameter(&"near_fade", spec[5])
-		draw.set_shader_parameter(&"round_", 0.0 if spec[6] in [Grain.STREAK, Grain.RIBBON] else 1.0)
-		draw.set_shader_parameter(&"hugs_ground", 1.0 if spec[6] in [Grain.ON_GROUND, Grain.RIBBON] else 0.0)
+		draw.set_shader_parameter(&"round_", 0.0 if spec[6] == Grain.STREAK else 1.0)
+		draw.set_shader_parameter(&"hugs_ground", 1.0 if spec[6] == Grain.ON_GROUND else 0.0)
 		draw.render_priority = 101   # after the clouds (CloudLayer), which would be drawn over them
 		var quad := QuadMesh.new()
 		quad.size = Vector2.ONE
@@ -229,21 +228,18 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	var color := DUST_COLOR.lerp(SAND_COLOR, _ground_kind.g).lerp(SNOW_COLOR, _ground_kind.b)
 	# A little slower than the wind; in a light wind it hugs the ground, in a gale it is blown up.
 	var blow := upright * Vector3(wind.x * 0.8, -0.25 - 0.35 * _ground_kind.b, wind.y * 0.8)
-	# The wind's ribbons: low down along the ground, higher up in the air.
-	var ribbons := smoothstep(1.0, 8.0, speed) * lerpf(0.5, 1.0, _quality_scale) * (1.0 - smoothstep(0.3, 0.7, look.rain))
+	# The wind's streaks, in the air around the camera.
+	var streaks := smoothstep(1.0, 8.0, speed) * lerpf(0.5, 1.0, _quality_scale) * (1.0 - smoothstep(0.3, 0.7, look.rain))
 	if not shown or _lowest or not _effects:
-		ribbons = 0.0
-	var aloft := smoothstep(WIND_LOW_UNTIL.x, WIND_LOW_UNTIL.y, view.altitude_above_ground)
+		streaks = 0.0
 	var stretch := lerpf(0.35, 1.0, smoothstep(2.0, 20.0, speed))
-	if dust > 0.01 or ribbons * (1.0 - aloft) > 0.01:
+	if dust > 0.01:
 		_update_ground_map(camera.global_position, upright, zoom)
 	for layer: String in ["dust", "dust_fine"]:
 		_drive(layer, camera, upright, blow, dust, color, sky, zoom, 0.9 + speed * 0.06, lerpf(0.08, 0.6, smoothstep(10.0, 28.0, speed)))
 	var air := upright * Vector3(wind.x, 0.0, wind.y)
-	for layer: String in ["wind", "wind_high"]:
-		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"length_", float(LAYERS[layer][2]) * stretch)
-	_drive("wind", camera, upright, air, ribbons * (1.0 - aloft), WIND_COLOR, sky, zoom, 0.5, 0.5)
-	_drive("wind_high", camera, upright, air, ribbons * aloft, WIND_COLOR, sky, zoom, 0.8, 0.0)
+	(_layers["wind"][1] as ShaderMaterial).set_shader_parameter(&"length_", float(LAYERS["wind"][2]) * stretch)
+	_drive("wind", camera, upright, air, streaks, WIND_COLOR, sky, zoom, 0.8, 0.0, clampf(WIND_LIFT - view.altitude_above_ground, 0.0, WIND_LIFT))
 	# What floats in the water, up to its surface.
 	var specks := 0.0 if shown or not _effects else lerpf(0.5, 1.0, _quality_scale)
 	var flow: Vector2 = physics_world.get_water(camera.global_position).get("flow", Vector2.ZERO) if specks > 0.0 else Vector2.ZERO
@@ -293,7 +289,7 @@ func _roll_waves(place: PackedFloat64Array, delta: float) -> void:
 ## Moves a layer's box to the camera and sets how much of it there is and how it moves.
 ## `rise` 0: the whole box; otherwise the share of its height it reaches, from the bottom.
 func _drive(layer: String, camera: Camera3D, upright: Basis, velocity: Vector3, amount: float, color: Color,
-		sky: Vector3, zoom: float, swirl: float, rise: float) -> void:
+		sky: Vector3, zoom: float, swirl: float, rise: float, lift := 0.0) -> void:
 	var parts: Array = _layers[layer]
 	var particles: GPUParticles3D = parts[0]
 	var on := amount > 0.01
@@ -304,7 +300,7 @@ func _drive(layer: String, camera: Camera3D, upright: Basis, velocity: Vector3, 
 			particles.restart()
 	if not on:
 		return
-	var centre := camera.global_position
+	var centre := camera.global_position + upright.y * lift   # `lift` metres up: less of the box in the ground
 	particles.global_position = camera.global_position
 	var process: ShaderMaterial = parts[1]
 	process.set_shader_parameter(&"centre", centre)
