@@ -183,6 +183,7 @@ public:
 	// Collision shapes of one body: few, and kGive smaller all round, so that doors clear their frames.
 	std::vector<Solid> body_solids(const std::vector<BodyPlan> &plan, int body) const;
 	static Mesh part_mesh(int shape, int turn);
+	static Mesh part_mesh(const Part &part); // with its paint, both halves of a joint, its low corner at 0
 
 	std::vector<std::uint8_t> to_bytes() const;
 	bool take_bytes(const std::uint8_t *data, std::size_t size); // false, with nothing changed, if it can't be read

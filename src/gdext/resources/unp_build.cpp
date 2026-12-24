@@ -312,13 +312,7 @@ Array UnpBuild::get_part_mesh(const Vector3i &at) const {
 	if (!found) {
 		return Array();
 	}
-	Build one;
-	unp::building::Part part = *found;
-	part.body = 0;
-	part.head = 0;
-	one.begin();
-	one.place({}, part);
-	return to_arrays(one.body_mesh(one.bodies(), 0));
+	return to_arrays(Build::part_mesh(*found));
 }
 
 Array UnpBuild::get_plane_faces(const Vector3i &at, int paint) const {

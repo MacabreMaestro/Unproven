@@ -960,10 +960,16 @@ Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body) const {
 }
 
 Mesh Build::part_mesh(int shape, int turn) {
-	Build one;
 	Part part;
 	part.shape = std::uint16_t(shape);
 	part.turn = std::uint8_t(turn);
+	return part_mesh(part);
+}
+
+Mesh Build::part_mesh(const Part &given) {
+	Build one;
+	Part part = given;
+	part.body = part.head = 0; // a joint with no head of its own: both halves are drawn as the main body
 	one.put({}, part);
 	return one.body_mesh(one.bodies(), 0);
 }
