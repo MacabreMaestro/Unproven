@@ -133,10 +133,14 @@ func _lay_out(part: Dictionary, centre: Vector2, s: float, font: Font, linked_ou
 	var number := LogicPorts.Kind.NUMBER
 	if LogicKeys.is_processor(id):
 		var names := design.input_names(part.cell)
+		var own := design.own_inputs(part.cell)
 		for i in names.size():
-			ins.append(_ring_of("in", LogicKeys.input(part.cell, i + 1), names[i], number,
-				"Input %d, from %s: input(\"%s\") or input(%d) in its code." % [i + 1, names[i], names[i], i + 1], linked_out))
-		if names.size() < LogicKeys.MOST_INPUTS:
+			var tip := "Input %d, from %s: input(\"%s\") or input(%d) in its code." % [i + 1, names[i], names[i], i + 1]
+			if not own.is_empty():
+				tip = "Input %d, %s%s: input(\"%s\") or input(%d) in its code. Its inputs are set on its page." % [
+					i + 1, names[i], (" (%s)" % own[i][1]) if not str(own[i][1]).is_empty() else "", names[i], i + 1]
+			ins.append(_ring_of("in", LogicKeys.input(part.cell, i + 1), names[i], number, tip, linked_out))
+		if own.is_empty() and names.size() < LogicKeys.MOST_INPUTS:
 			ins.append(_ring_of("in", LogicKeys.input(part.cell, names.size() + 1), "New input", number,
 				"Drag an output here to give the processor another input.", linked_out))
 		for name in design.outputs_of(part.cell):

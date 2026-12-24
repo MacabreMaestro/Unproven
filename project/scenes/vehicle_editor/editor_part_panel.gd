@@ -188,6 +188,7 @@ func _name_field(design: VehicleDesign, cell: Vector3i, setting: StringName, lon
 	var field := LineEdit.new()
 	field.text = str(design.get_setting(cell, setting))
 	field.max_length = longest
+	field.placeholder_text = PartCatalog.title_of(design.id_at(cell))   # a processor not named yet
 	field.editable = not locked
 	var give := func() -> void:
 		var name := LogicKeys.clean_name(field.text)
@@ -208,8 +209,11 @@ func _name_field(design: VehicleDesign, cell: Vector3i, setting: StringName, lon
 func _add_ports(design: VehicleDesign, cell: Vector3i, id: StringName) -> void:
 	var ports: Array = []
 	if LogicKeys.is_processor(id):
-		for name in design.input_names(cell):
-			ports.append({"way": "in", "name": name, "kind": LogicPorts.Kind.NUMBER, "tip": "Linked to its input."})
+		var own := design.own_inputs(cell)
+		var names := design.input_names(cell)
+		for i in names.size():
+			var about: String = str(own[i][1]) if i < own.size() else ""
+			ports.append({"way": "in", "name": names[i], "kind": LogicPorts.Kind.NUMBER, "tip": about if not about.is_empty() else "Linked to its input."})
 		for name in design.outputs_of(cell):
 			ports.append({"way": "out", "name": name, "kind": LogicPorts.Kind.NUMBER, "tip": "Set by its code with output(\"%s\", …)." % name})
 		if ports.is_empty():

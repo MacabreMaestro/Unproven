@@ -1,14 +1,21 @@
 class_name ProcessorPage
 extends Control
 ## A processor's own page over the vehicle editor (the tune tool: double click, or Edit Processor).
-## Three tabs: Overview (its name, its inputs as they are linked, its outputs), Logic (still to
-## come) and Code (a small code editor with help). Save and Load keep programs in ProcessorLibrary.
+## Three tabs: Overview (its name, its inputs, its outputs), Logic (still to come) and Code (a small
+## code editor with help). Save and Load open ProcessorLibraryPage.
 ##
-## The page works on a copy; `finished` hands back the name and code when it closes, and the editor
-## puts them on the part. When the code is opened, every linked input it doesn't use yet is added as
-## a line `let name = input("Name")`; inputs the code no longer uses are unlinked when it closes.
+## The page works on a copy; `finished` hands back what it became when it closes, and the editor puts
+## that on the part. When the code is opened, every linked input it doesn't use yet is added as a line
+## `let name = input("Name")`.
+##
+## Inputs (LogicKeys): while they are named after what is linked, those the code doesn't use are
+## unlinked when it closes; once the code was changed here, the inputs it uses become its own. Its
+## own inputs are added, named, described, moved and deleted on the Overview; renaming one renames it
+## in the code too.
 
-signal finished(title: String, code: String)
+## {name, code, inputs (its own, [] for none), slots (for each of its own: the input it was, from 1,
+## or 0 for a new one), unlink (inputs to unlink, while it has none of its own)}
+signal finished(result: Dictionary)
 
 const COMPILE_AFTER := 0.3         # seconds after the last key
 const WORDS := ["let", "keep", "if", "else", "elif", "while", "break", "and", "or", "not", "true", "false", "pi", "input", "output"]
@@ -38,6 +45,8 @@ const COMMANDS := [
 var design: VehicleDesign
 var cell := Vector3i.ZERO
 var locked := false
+## (cell, size) -> whether the processor at the cell could be made that size (VehicleEditor).
+var resize: Callable
 
 var _name := LineEdit.new()
 var _code := CodeEdit.new()
@@ -52,6 +61,16 @@ var _compile_in := -1.0
 var _program := UnpProgram.new()
 var _saved_name := ""              # as it was opened or last saved or loaded: unsaved changes are asked about
 var _saved_code := ""
+var _saved_inputs := []
+var _opened_code := ""
+var _had_own := false              # it had inputs of its own when it was opened
+var _inputs := []                  # its own: [[name, description], …]; [] while named after what is linked
+var _slots: Array[int] = []        # for each of its own, the input it was (from 1), 0 for a new one
+var _input_rows := VBoxContainer.new()
+var _input_notes: Array[Label] = []
+var _input_mode := Label.new()
+var _own_button: Button
+var _add_button: Button
 var _dialog: Control
 
 
@@ -60,17 +79,39 @@ func setup(of: VehicleDesign, at: Vector3i, only_look: bool) -> void:
 	design = of
 	cell = at
 	locked = only_look
+	_inputs = design.own_inputs(cell).duplicate(true)
+	_had_own = not _inputs.is_empty()
+	for i in _inputs.size():
+		_slots.append(i + 1)
 	_build()
-	_name.text = design.name_of(cell)
+	_name.text = str(design.get_setting(cell, &"name"))   # "": not named yet
+	_name.placeholder_text = PartCatalog.title_of(_size())
 	_code.text = str(design.get_setting(cell, &"code"))
+	_saved_code = _code.text
 	_import_inputs()
+	_opened_code = _code.text   # changes from here make its inputs its own
 	_code.clear_undo_history()
 	_saved_name = _name.text
-	_saved_code = str(design.get_setting(cell, &"code"))
+	_saved_inputs = _inputs.duplicate(true)
 	_name.editable = not locked
 	_code.editable = not locked
+	_show_inputs()
 	_compile()
 	_show_tab(0)
+
+
+## The names of its inputs as the code takes them: its own, or after what is linked.
+func _names() -> PackedStringArray:
+	if _inputs.is_empty():
+		return design.input_names(cell)
+	var out := PackedStringArray()
+	for entry: Array in _inputs:
+		out.append(entry[0])
+	return out
+
+
+func _size() -> StringName:
+	return design.id_at(cell)
 
 
 func _ready() -> void:
@@ -109,8 +150,8 @@ func _build() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(gap)
-	_button(top, "Save", _save, "Save this program to your processors, to use again in other processors.")
-	_button(top, "Load", _show_saved, "Load a program saved before into this processor.").disabled = locked
+	_button(top, "Save", _save, "Save this processor to your saved processors, to use again in others (Ctrl+S).")
+	_button(top, "Load", _show_saved, "Load a saved processor into this one.").disabled = locked
 	_button(top, "Close", ask_close, "Back to the vehicle editor (Esc).")
 	# The tabs.
 	var tabs := HBoxContainer.new()
@@ -156,11 +197,24 @@ func _build_overview() -> Control:
 	caption.theme_type_variation = &"Body"
 	caption.text = "Name"
 	column.add_child(caption)
-	_name.max_length = LogicKeys.MOST_NAME
+	_name.max_length = VehicleDesign.most_name(_size())
 	_name.custom_minimum_size.x = 360
 	_name.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_name.tooltip_text = "Shown on its top: as many letters as its size has room for (%d)." % VehicleDesign.most_name(_size())
 	_name.text_changed.connect(func(_text: String) -> void: _show_overview())
 	column.add_child(_name)
+	column.add_child(_help_heading("Inputs"))
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override(&"separation", 8)
+	column.add_child(bar)
+	_input_mode.theme_type_variation = &"Caption"
+	_input_mode.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_input_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_child(_input_mode)
+	_add_button = _button(bar, "Add Input", _add_input, "A new input of its own, to link something to with the logic tool.")
+	_own_button = _button(bar, "", _toggle_own, "")
+	_input_rows.add_theme_constant_override(&"separation", 6)
+	column.add_child(_input_rows)
 	_overview.add_theme_constant_override(&"separation", 6)
 	column.add_child(_overview)
 	return scroll
@@ -312,7 +366,7 @@ func _process(delta: float) -> void:
 ## Checks the code as it is now: the status line, the line of a mistake, the overview.
 func _compile() -> void:
 	_compile_in = -1.0
-	var ok := _program.compile(_code.text, design.input_names(cell))
+	var ok := _program.compile(_code.text, _names())
 	for line in _code.get_line_count():
 		_code.set_line_background_color(line, Color(0, 0, 0, 0))
 	if ok:
@@ -331,16 +385,7 @@ func _compile() -> void:
 func _show_overview() -> void:
 	for old in _overview.get_children():
 		old.queue_free()
-	var names := design.input_names(cell)
-	var used := _used_inputs()
-	_overview_heading("Inputs")
-	if names.is_empty():
-		_overview_line("None linked. Link outputs of knobs, dials, servos, hinges or other processors to it with the logic tool.", true)
-	for i in names.size():
-		var from := design.processor_inputs(cell)[i]
-		var at := LogicKeys.cell(from)
-		var what := LogicPorts.describe(design.id_at(at), LogicKeys.suffix(from), design.setting_of(at))
-		_overview_line("%d.  %s %s%s" % [i + 1, names[i], what, "" if names[i] in used else "   not used by the code"], not names[i] in used)
+	_show_input_notes()
 	_overview_heading("Outputs")
 	var outputs := _program.get_outputs() if _program.is_compiled() else design.outputs_of(cell)
 	if outputs.is_empty():
@@ -370,7 +415,7 @@ func _overview_line(text: String, muted: bool) -> void:
 
 ## The names of the inputs the code takes, by name or by number (with its program as last compiled).
 func _used_inputs() -> PackedStringArray:
-	var names := design.input_names(cell)
+	var names := _names()
 	var out := PackedStringArray()
 	if not _program.is_compiled():
 		return names   # nothing is unlinked while the code has a mistake
@@ -386,13 +431,13 @@ func _used_inputs() -> PackedStringArray:
 func _import_inputs() -> void:
 	if locked:
 		return
-	_program.compile(_code.text, design.input_names(cell))
+	_program.compile(_code.text, _names())
 	if not _program.is_compiled():
 		return
 	var used := _used_inputs()
 	var lines := PackedStringArray()
 	var taken := {}
-	for name in design.input_names(cell):
+	for name in _names():
 		if name in used:
 			continue
 		var word := _word_for(name, taken)
@@ -429,88 +474,319 @@ func _word_for(name: String, taken: Dictionary) -> String:
 	return out
 
 
-# ------------------------------------------------------------------ saving and closing
+# ------------------------------------------------------------------ its inputs
 
-func _is_changed() -> bool:
-	return _name.text != _saved_name or _code.text != _saved_code
+## Its inputs as rows: names and descriptions to change while they are its own, what is linked to each.
+func _show_inputs() -> void:
+	for old in _input_rows.get_children():
+		_input_rows.remove_child(old)
+		old.queue_free()
+	_input_notes.clear()
+	var own := not _inputs.is_empty()
+	_input_mode.text = ("Its own inputs: link to them with the logic tool. Renaming one renames it in the code." if own
+		else "Named after what is linked to them, until the code is changed here. Link outputs to it with the logic tool.")
+	_own_button.text = "Name After Linked Parts" if own else "Set Inputs Here"
+	_own_button.tooltip_text = ("Name its inputs after what is linked to them again: unlinked ones are dropped." if own
+		else "Make its inputs its own, to name, describe, add and delete here.")
+	_own_button.disabled = locked or (not own and design.input_names(cell).is_empty())
+	_add_button.disabled = locked or _names().size() >= LogicKeys.MOST_INPUTS
+	var names := _names()
+	if names.is_empty():
+		var none := Label.new()
+		none.theme_type_variation = &"Caption"
+		none.text = "None yet."
+		_input_rows.add_child(none)
+	for i in names.size():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override(&"separation", 8)
+		_input_rows.add_child(row)
+		var number := Label.new()
+		number.theme_type_variation = &"Body"
+		number.text = "%d." % (i + 1)
+		number.custom_minimum_size.x = 34
+		row.add_child(number)
+		if own:
+			var name := LineEdit.new()
+			name.text = names[i]
+			name.max_length = LogicKeys.MOST_NAME
+			name.custom_minimum_size.x = 190
+			name.editable = not locked
+			name.tooltip_text = "Its name: input(\"%s\") in the code." % names[i]
+			var rename := func() -> void: _rename_input(i, name.text)
+			name.text_submitted.connect(func(_text: String) -> void:
+				rename.call()
+				name.release_focus())
+			name.focus_exited.connect(rename)
+			row.add_child(name)
+			var about := LineEdit.new()
+			about.text = str(_inputs[i][1])
+			about.max_length = LogicKeys.MOST_ABOUT
+			about.placeholder_text = "Description (shown in the logic tool)"
+			about.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			about.editable = not locked
+			var describe := func() -> void: _inputs[i][1] = LogicKeys.clean_about(about.text)
+			about.text_submitted.connect(func(_text: String) -> void:
+				describe.call()
+				about.release_focus())
+			about.focus_exited.connect(describe)
+			row.add_child(about)
+		else:
+			var name := Label.new()
+			name.theme_type_variation = &"Body"
+			name.text = names[i]
+			name.custom_minimum_size.x = 190
+			row.add_child(name)
+		var note := Label.new()
+		note.theme_type_variation = &"Caption"
+		note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		note.custom_minimum_size.x = 300
+		note.size_flags_horizontal = Control.SIZE_EXPAND_FILL if not own else Control.SIZE_FILL
+		row.add_child(note)
+		_input_notes.append(note)
+		if own and not locked:
+			_button(row, "Up", _move_input.bind(i, -1), "Move it up: it becomes input %d." % i).disabled = i == 0
+			_button(row, "Down", _move_input.bind(i, 1), "Move it down: it becomes input %d." % (i + 2)).disabled = i == names.size() - 1
+			_button(row, "Delete", _delete_input.bind(i), "Delete this input; what is linked to it is unlinked.")
+	_show_input_notes()
 
 
-func _save() -> void:
-	var title := LogicKeys.clean_name(_name.text)
-	if title.is_empty():   # a name first: the program is saved under the processor's name
-		_dialog = UiDialog.ask_text(self, "Save Program", "What is this processor called?", "", "Save", func(entered: String) -> String:
-			if LogicKeys.clean_name(entered).is_empty():
-				return "Enter a name."
-			_name.text = LogicKeys.clean_name(entered)
-			_save.call_deferred()
-			return "")
+## What is linked to each input, and whether the code uses it.
+func _show_input_notes() -> void:
+	var used := _used_inputs()
+	var names := _names()
+	var linked := design.processor_inputs(cell)
+	for i in mini(_input_notes.size(), names.size()):
+		var from := ""
+		if _inputs.is_empty():
+			from = linked[i] if i < linked.size() else ""
+		elif _slots[i] >= 1 and _slots[i] <= linked.size():
+			from = linked[_slots[i] - 1]
+		var text := "not linked"
+		if not from.is_empty():
+			var at := LogicKeys.cell(from)
+			text = "from %s %s" % [design.source_name(from), LogicPorts.describe(design.id_at(at), LogicKeys.suffix(from), design.setting_of(at))]
+		if not names[i] in used:
+			text += "  ·  not used by the code"
+		_input_notes[i].text = text
+		_input_notes[i].tooltip_text = text
+
+
+func _toggle_own() -> void:
+	if locked:
 		return
-	if ProcessorLibrary.save(title, _code.text).is_empty():
-		_dialog = UiDialog.tell(self, "Not saved", "The program couldn't be written to your processors.")
-		return
-	_name.text = title
-	_saved_name = title
-	_saved_code = _code.text
-	_status.text = "Saved to your processors as \"%s\". " % title + _status.text
-
-
-func _show_saved() -> void:
-	var saved := ProcessorLibrary.list()
-	if saved.is_empty():
-		_dialog = UiDialog.tell(self, "No processors saved yet", "Save a program with Save, and it can be loaded into any processor.")
-		return
-	var answers := {}
-	for one in saved.slice(0, 8):
-		var file: String = one.file
-		answers[one.name] = func() -> void: _load(file)
-	_dialog = UiDialog.ask(self, "Load a processor", "Its name and code replace this processor's. Links stay as they are.%s" % (
-		"\nThe 8 saved last are shown." if saved.size() > 8 else ""), answers)
-
-
-func _load(file: String) -> void:
-	var data := ProcessorLibrary.read(file)
-	if data.is_empty():
-		_dialog = UiDialog.tell(self, "Can't be read", "That saved processor can't be read.")
-		return
-	_name.text = data.name
-	_code.text = data.code
-	_saved_name = _name.text
-	_saved_code = _code.text
-	_import_inputs()
+	if _inputs.is_empty():
+		_make_own()
+	else:
+		_inputs = []
+		_slots.clear()
+	_show_inputs()
 	_compile()
 
 
-## Closes, asking first about a program that isn't saved to the processors.
+## Its inputs as they are named now become its own.
+func _make_own() -> void:
+	var names := design.input_names(cell)
+	_inputs = []
+	_slots.clear()
+	for i in names.size():
+		_inputs.append([names[i], ""])
+		_slots.append(i + 1)
+
+
+func _add_input() -> void:
+	if locked:
+		return
+	if _inputs.is_empty():
+		_make_own()
+	if _inputs.size() >= LogicKeys.MOST_INPUTS:
+		return
+	var names := _names()
+	var number := _inputs.size() + 1
+	while ("Input %d" % number) in names:
+		number += 1
+	_inputs.append(["Input %d" % number, ""])
+	_slots.append(0)
+	_show_inputs()
+	_compile()
+
+
+## Renames an input of its own, in the code too (where it is taken by that name).
+func _rename_input(i: int, text: String) -> void:
+	if i >= _inputs.size():
+		return
+	var old: String = _inputs[i][0]
+	var wanted := LogicKeys.clean_name(text)
+	if wanted.is_empty() or wanted == old:
+		_show_inputs.call_deferred()
+		return
+	var names := _names()
+	names[i] = wanted
+	names = LogicKeys.unique(names)   # not the name of another
+	var new: String = names[i]
+	_inputs[i][0] = new
+	var from := "input(\"%s\")" % old
+	if _code.text.contains(from):
+		_code.begin_complex_operation()
+		var caret := Vector2i(_code.get_caret_column(), _code.get_caret_line())
+		_code.text = _code.text.replace(from, "input(\"%s\")" % new)
+		_code.set_caret_line(caret.y)
+		_code.set_caret_column(caret.x)
+		_code.end_complex_operation()
+	_show_inputs.call_deferred()   # not while its field still has the keyboard
+	_compile()
+
+
+func _move_input(i: int, by: int) -> void:
+	var j := i + by
+	if j < 0 or j >= _inputs.size():
+		return
+	var entry: Array = _inputs[i]
+	_inputs[i] = _inputs[j]
+	_inputs[j] = entry
+	var slot := _slots[i]
+	_slots[i] = _slots[j]
+	_slots[j] = slot
+	_show_inputs()
+	_compile()
+
+
+func _delete_input(i: int) -> void:
+	if i >= _inputs.size():
+		return
+	_inputs.remove_at(i)   # with none left, they are named after what is linked again
+	_slots.remove_at(i)
+	_show_inputs()
+	_compile()
+
+
+# ------------------------------------------------------------------ saving and closing
+
+func _is_changed() -> bool:
+	return _name.text != _saved_name or _code.text != _saved_code or _inputs != _saved_inputs
+
+
+## Its own inputs, or as they are named now.
+func _inputs_now() -> Array:
+	if not _inputs.is_empty():
+		return _inputs.duplicate(true)
+	var out := []
+	for name in design.input_names(cell):
+		out.append([name, ""])
+	return out
+
+
+func _save(then := Callable()) -> void:
+	if is_instance_valid(_dialog) and not _dialog.is_queued_for_deletion():
+		return
+	var page := ProcessorLibraryPage.new()
+	page.saving = true
+	page.current = {"name": LogicKeys.clean_name(_name.text), "code": _code.text, "size": _size(), "inputs": _inputs_now()}
+	page.saved.connect(func(title: String) -> void:
+		_name.text = title.substr(0, VehicleDesign.most_name(_size())).strip_edges()
+		if _inputs.is_empty() and not design.input_names(cell).is_empty():
+			_make_own()   # as it was saved
+			_show_inputs()
+		_saved_name = _name.text
+		_saved_code = _code.text
+		_saved_inputs = _inputs.duplicate(true)
+		_status.text = "Saved as \"%s\". " % title + _status.text
+		if then.is_valid():
+			then.call())
+	add_child(page)
+	_dialog = page
+
+
+func _show_saved() -> void:
+	if locked or (is_instance_valid(_dialog) and not _dialog.is_queued_for_deletion()):
+		return
+	var page := ProcessorLibraryPage.new()
+	page.loaded.connect(_load_asked)
+	add_child(page)
+	_dialog = page
+
+
+## Loads a saved processor (ProcessorLibrary.read() or a preset); a larger one makes this one larger
+## first, if the player wants.
+func _load_asked(data: Dictionary) -> void:
+	var size: StringName = data.get("size", &"")
+	if ProcessorLibrary.cells_of(size) > ProcessorLibrary.cells_of(_size()):
+		_dialog = UiDialog.ask(self, "Make this processor larger?", "\"%s\" was saved from a Processor %s. This one becomes as large: parts where it grows are removed." % [
+			data.name, ProcessorLibrary.size_text(size)], {"Make Larger": func() -> void:
+				if not resize.is_valid() or not resize.call(cell, size):
+					_dialog = UiDialog.tell(self, "Not made larger", "This processor can't grow there.")
+					return
+				load_data(data)})
+		return
+	load_data(data)
+
+
+## Takes the name, code and inputs of a saved processor: its own inputs keep what is linked to them in
+## order.
+func load_data(data: Dictionary) -> void:
+	_name.max_length = VehicleDesign.most_name(_size())
+	_name.text = str(data.name).substr(0, _name.max_length).strip_edges()
+	_code.text = data.code
+	_inputs = (data.get("inputs", []) as Array).duplicate(true)
+	_slots.clear()
+	for i in _inputs.size():
+		_slots.append(i + 1)
+	if _inputs.is_empty():
+		_import_inputs()
+	_saved_name = _name.text
+	_saved_code = _code.text
+	_saved_inputs = _inputs.duplicate(true)
+	_show_inputs()
+	_compile()
+
+
+## Closes, asking first about changes that aren't saved to the saved processors.
 func ask_close() -> void:
 	if is_instance_valid(_dialog) and not _dialog.is_queued_for_deletion():
 		return
 	if locked or not _is_changed():
 		_close()
 		return
-	_dialog = UiDialog.ask(self, "Save this processor?", "Its program isn't saved to your processors. It stays on this part either way.",
-		{"Save": func() -> void:
-			_save()
-			_close(),
-		"Don't Save": _close})
+	_dialog = UiDialog.ask(self, "Save this processor?", "It isn't saved to your saved processors. Its changes stay on this part either way.",
+		{"Save": func() -> void: _save(_close), "Exit Without Saving": _close})
 
 
 func _close() -> void:
 	if not locked:
-		finished.emit(LogicKeys.clean_name(_name.text), _code.text)
+		finished.emit(result())
 	queue_free()
 
 
-## The inputs the code doesn't use, which closing unlinks (VehicleEditor).
+## What it became (`finished`). Once the code was changed here, the inputs it uses become its own.
+func result() -> Dictionary:
+	var out := {"name": LogicKeys.clean_name(_name.text), "code": _code.text, "inputs": [], "slots": [], "unlink": PackedStringArray()}
+	if not _inputs.is_empty() or _had_own:
+		out.inputs = _inputs.duplicate(true)
+		out.slots = _slots.duplicate()
+		return out
+	var unused := unused_inputs()
+	if _code.text == _opened_code:
+		out.unlink = unused
+		return out
+	var names := design.input_names(cell)
+	for i in names.size():
+		if not LogicKeys.input(cell, i + 1) in unused:
+			out.inputs.append([names[i], ""])
+			out.slots.append(i + 1)
+	return out
+
+
+## The inputs the code doesn't use, while they are named after what is linked.
 func unused_inputs() -> PackedStringArray:
+	if not _inputs.is_empty():
+		return PackedStringArray()
 	_program.compile(_code.text, design.input_names(cell))
 	var used := _used_inputs()
 	var out := PackedStringArray()
-	var keys := design.processor_inputs(cell)
 	var names := design.input_names(cell)
 	for i in names.size():
 		if not names[i] in used:
 			out.append(LogicKeys.input(cell, i + 1))
-	return out if keys.size() == names.size() else PackedStringArray()
+	return out
 
 
 ## Ctrl+S saves even while the code has the keyboard.

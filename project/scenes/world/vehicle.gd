@@ -305,10 +305,16 @@ func _make_processors() -> void:
 		var at := LogicKeys.cell(key)
 		var inputs := PackedStringArray()
 		var names := PackedStringArray()
-		while inputs.size() < LogicKeys.MOST_INPUTS and links.has(LogicKeys.input(at, inputs.size() + 1)):
-			var from: String = links[LogicKeys.input(at, inputs.size() + 1)]
-			inputs.append(from)
-			names.append(_source_name(from))
+		var own: Variant = _setting(key, &"inputs", [])   # its own inputs, each linked or not ("")
+		if own is Array and not (own as Array).is_empty():
+			for i in mini((own as Array).size(), LogicKeys.MOST_INPUTS):
+				inputs.append(links.get(LogicKeys.input(at, i + 1), ""))
+				names.append(str(own[i][0]))
+		else:
+			while inputs.size() < LogicKeys.MOST_INPUTS and links.has(LogicKeys.input(at, inputs.size() + 1)):
+				var from: String = links[LogicKeys.input(at, inputs.size() + 1)]
+				inputs.append(from)
+				names.append(_source_name(from))
 		var program := UnpProgram.new()
 		var code: Variant = _setting(key, &"code", LogicKeys.DEFAULT_CODE)
 		program.compile(code if code is String else "", LogicKeys.unique(names))
@@ -335,7 +341,7 @@ func _run_processors(delta: float) -> void:
 		var inputs: PackedStringArray = processor.inputs
 		_inputs.resize(inputs.size())
 		for i in inputs.size():
-			_inputs[i] = value_of(inputs[i])
+			_inputs[i] = value_of(inputs[i]) if not inputs[i].is_empty() else 0.0
 		var program: UnpProgram = processor.program
 		if not program.is_compiled():
 			continue
@@ -465,11 +471,12 @@ func _make_controls(controls: Array) -> void:
 				knobs[value_key] = clampf(roundf(start) if control.kind == &"switch" else start, knob_range(value_key).x, knob_range(value_key).y)
 		var look := ControlLook.make(control.kind, control.at, control.turn, _setting_of(key))
 		if LogicKeys.is_processor(control.kind):
-			var inputs := 0
-			while inputs < LogicKeys.MOST_INPUTS and links.has(LogicKeys.input(control.at, inputs + 1)):
-				inputs += 1
+			var inputs := 0   # those linked (with inputs of its own, there may be gaps)
+			for slot in range(1, LogicKeys.MOST_INPUTS + 1):
+				if links.has(LogicKeys.input(control.at, slot)):
+					inputs += 1
 			look.show_pins(inputs)
-			look.show_name(_name_of(key, PartCatalog.title_of(control.kind)))
+			look.show_name(_name_of(key, ""))   # blank until it is named
 		_nodes[body].add_child(look)
 		one.look = look
 		_controls.append(one)

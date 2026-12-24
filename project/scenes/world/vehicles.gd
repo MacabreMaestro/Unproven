@@ -544,7 +544,11 @@ static func _clean_settings(said: Variant) -> Dictionary:
 				var value: Variant = said[key][name]
 				var text: bool = (String(name) in ["name", "name_2", "name_3"] and value is String and value.length() <= LogicKeys.MOST_NAME) or \
 					(name == "code" and value is String and value.length() <= LogicKeys.MOST_CODE)
-				if (name is String or name is StringName) and name.length() < 24 and (text or value is bool or ((value is float or value is int) and is_finite(value))):
+				if (name is String or name is StringName) and String(name) == "inputs":
+					var inputs: Variant = LogicKeys.clean_inputs(value)   # a processor's own
+					if inputs != null:
+						one[&"inputs"] = inputs
+				elif (name is String or name is StringName) and name.length() < 24 and (text or value is bool or ((value is float or value is int) and is_finite(value))):
 					one[StringName(name)] = value
 			out[key] = one
 	return out

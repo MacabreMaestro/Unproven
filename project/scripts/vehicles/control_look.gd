@@ -205,7 +205,7 @@ func show_name(text: String) -> void:
 	if not _name.visible:
 		return
 	if text.length() > room.x:
-		text = _two_rows(text, room.x)
+		text = two_rows(text, room.x)
 	_name.text = text
 	var grid := UnpBuild.get_grid()
 	var top := 0.5 + 0.004   # cells: just over its top (parts.cpp)
@@ -220,7 +220,7 @@ func show_name(text: String) -> void:
 
 ## `text` in two rows of at most `most` letters: at the space nearest the middle that lets both fit,
 ## else cut.
-static func _two_rows(text: String, most: int) -> String:
+static func two_rows(text: String, most: int) -> String:
 	var best := -1
 	var middle := text.length() >> 1
 	for i in text.length():

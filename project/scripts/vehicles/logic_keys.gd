@@ -9,13 +9,19 @@ extends RefCounted
 ##   "x,y,z/out/Name"   the output of a processor of that name, as its code names it (output("Name", …)),
 ##                      or another output of a part, by the name LogicPorts gives it ("Slider 2")
 ##
-## A processor's inputs are named after what is linked to them: a knob or a dial by its name (set
+## A new processor's inputs are named after what is linked to them: a knob or a dial by its name (set
 ## with the tune tool), a servo as "Servo angle", a hinge as "Hinge angle", an output of another
-## processor by that output's name. The same name twice becomes "Name 2", "Name 3".
+## processor by that output's name. The same name twice becomes "Name 2", "Name 3". Linking to its
+## last ring adds one; unlinking one moves those after it up.
+##
+## Once its code is changed, or its inputs are set on its page, or it is loaded from the saved ones,
+## a processor has inputs of its own (setting &"inputs": [[name, description], …]): that many, named
+## so, whatever is linked to them; one that isn't linked stays where it is and gives 0.
 
 const MOST_INPUTS := 64
 const MOST_NAME := 32                # characters of a name
 const MOST_CODE := 20000             # characters of a program (as the C++ takes)
+const MOST_ABOUT := 160              # characters of the description of a processor's input
 ## The sizes of processor.
 const PROCESSORS: Array[StringName] = [&"processor", &"processor_1x2", &"processor_2x2"]
 ## Parts the player names with the tune tool; the others are called what they are.
@@ -110,6 +116,34 @@ static func clean_name(text: String) -> String:
 		if character.unicode_at(0) >= 32 and not character in ["\"", "\\", "/"]:
 			out += character
 	return out.substr(0, MOST_NAME).strip_edges()
+
+
+## A processor's own inputs ([[name, description], …]) as they may be kept: names cleaned and made
+## unique, at most MOST_INPUTS; [] for none (named after what is linked). null if it isn't such a list.
+static func clean_inputs(value: Variant) -> Variant:
+	if not value is Array or (value as Array).size() > MOST_INPUTS:
+		return null
+	var names := PackedStringArray()
+	var abouts := PackedStringArray()
+	for entry: Variant in value:
+		if not entry is Array or (entry as Array).size() != 2 or not entry[0] is String or not entry[1] is String:
+			return null
+		var name := clean_name(entry[0])
+		names.append(name if not name.is_empty() else "Input %d" % (names.size() + 1))
+		abouts.append(clean_about(entry[1]))
+	names = unique(names)
+	var out := []
+	for i in names.size():
+		out.append([names[i], abouts[i]])
+	return out
+
+
+static func clean_about(text: String) -> String:
+	var out := ""
+	for character in text.strip_edges():
+		if character.unicode_at(0) >= 32:
+			out += character
+	return out.substr(0, MOST_ABOUT).strip_edges()
 
 
 ## The names of inputs as they are linked: the same name twice becomes "Name 2", "Name 3".

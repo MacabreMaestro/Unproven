@@ -361,6 +361,7 @@ func _test_vehicles() -> void:
 	_check(editor.is_open() and not player.active and not hud.visible and get_tree().root.disable_3d, "Vehicle editor: opening it didn't take over")
 	_check(editor.design.is_new() and editor.ui._new.disabled, "Vehicle editor: 'New vehicle' isn't greyed out at first")
 	await _test_editor_tools(editor)
+	_test_processor_tools(editor)
 	await _test_editor_files(editor)
 	await _key(KEY_ESCAPE)
 	_check(editor.is_open() and editor._is_busy(), "Vehicle editor: Esc left changes that aren't saved without asking")
@@ -478,9 +479,9 @@ func _test_ports() -> void:
 	_check(design.links.has(LogicKeys.input(chip, 1)), "Ports: unlinking a named input moved a processor's inputs")
 	design.set_setting(chip, &"name", "Autopilot Unit Long")
 	_check(design.get_setting(chip, &"name") == "Autopilot Unit L", "Ports: a 2x2 processor's name: %s" % design.get_setting(chip, &"name"))
-	_check(ControlLook._two_rows("Autopilot Unit L", 8) == "Autopilot\nUnit L" or ControlLook._two_rows("Autopilot Unit L", 8) == "Autopilo\nt Unit L",
-		"Ports: a long name in two rows: %s" % ControlLook._two_rows("Autopilot Unit L", 8))
-	_check(ControlLook._two_rows("Pump Left", 8) == "Pump\nLeft", "Ports: two rows split between words: %s" % ControlLook._two_rows("Pump Left", 8))
+	_check(ControlLook.two_rows("Autopilot Unit L", 8) == "Autopilot\nUnit L" or ControlLook.two_rows("Autopilot Unit L", 8) == "Autopilo\nt Unit L",
+		"Ports: a long name in two rows: %s" % ControlLook.two_rows("Autopilot Unit L", 8))
+	_check(ControlLook.two_rows("Pump Left", 8) == "Pump\nLeft", "Ports: two rows split between words: %s" % ControlLook.two_rows("Pump Left", 8))
 	_check(LogicPorts.color_of(255000000) == Color(1, 0, 0) and LogicPorts.color_of(-5) == Color.BLACK and LogicPorts.number_of(Color.WHITE) == 255255255 and
 		LogicPorts.number_of(LogicPorts.color_of(128064032)) == 128064032 and LogicPorts.color_of(999) == Color(0, 0, 1), "Ports: colours as numbers")
 	# A vehicle: a slider moved by what it is given, only when that changes.
@@ -575,13 +576,87 @@ func _test_logic() -> void:
 	# Saved programs.
 	var was := ProcessorLibrary.root
 	ProcessorLibrary.root = "user://test_processors"
-	var file := ProcessorLibrary.save("Steering", "output(\"Left\", input(1))")
-	_check(not file.is_empty() and ProcessorLibrary.read(file).get("code", "") == "output(\"Left\", input(1))" and ProcessorLibrary.find("steering") == file,
-		"Logic: a saved processor didn't come back")
-	_check(ProcessorLibrary.save("Steering", "1").is_empty() == false and ProcessorLibrary.list().size() == 1, "Logic: saving under the same name made another")
+	var file := ProcessorLibrary.save("Steering", "output(\"Left\", input(1))", &"processor_1x2", [["Wheel", "Turned by a knob"]])
+	var back := ProcessorLibrary.read(file)
+	_check(not file.is_empty() and back.get("code", "") == "output(\"Left\", input(1))" and ProcessorLibrary.find("steering") == file and
+		back.get("size") == &"processor_1x2" and back.get("inputs") == [["Wheel", "Turned by a knob"]] and back.get("outputs") == PackedStringArray(["Left"]),
+		"Logic: a saved processor didn't come back: %s" % back)
+	_check(ProcessorLibrary.save("Steering", "1", &"processor", []).is_empty() == false and ProcessorLibrary.list().size() == 1, "Logic: saving under the same name made another")
+	Storage.write_json(ProcessorLibrary.root.path_join("old.json"), {"format": 1, "name": "Old", "code": "output(\"A\", 1)", "saved": 1.0})
+	var old := ProcessorLibrary.read("old")
+	_check(old.get("size") == &"" and old.get("inputs") == [] and ProcessorLibrary.list().size() == 2, "Logic: a processor saved before 0.1.62 reads as %s" % old)
+	ProcessorLibrary.delete("old")
 	ProcessorLibrary.delete(file)
+	for preset in ProcessorLibrary.presets():
+		var program := UnpProgram.new()
+		var names := PackedStringArray()
+		for entry: Array in preset.inputs:
+			names.append(entry[0])
+		_check(program.compile(preset.code, names) and not preset.outputs.is_empty() and preset.name.length() <= VehicleDesign.most_name(preset.size),
+			"Logic: the preset %s: %s" % [preset.name, program.get_error()])
 	DirAccess.remove_absolute(ProcessorLibrary.root)
 	ProcessorLibrary.root = was
+
+
+## A processor's own inputs, made larger, and placed from the Processors tab.
+func _test_processor_tools(editor: VehicleEditor) -> void:
+	var design := editor.design
+	design.reset()
+	var chip := Vector3i(0, 1, 0)
+	var knob := Vector3i(3, 1, 0)
+	var other := Vector3i(4, 1, 0)
+	var block := Vector3i(1, 1, 0)
+	var key := VehicleDesign.key_of
+	design.edit(func(build: UnpBuild) -> void:
+		build.place(chip, PartCatalog.number_of(&"processor"), 0, 0, 0, 0x223344)
+		build.place(block, PartCatalog.number_of(&"block"), 0, 0, 0, 0xFFFFFF)
+		build.place(knob, PartCatalog.number_of(&"knob"), 0, 0, 0, 0xFFFFFF)
+		build.place(other, PartCatalog.number_of(&"knob"), 0, 0, 0, 0xFFFFFF))
+	design.set_setting(knob, &"name", "Speed")
+	design.set_setting(other, &"name", "Turn")
+	design.apply_extra(["link", LogicKeys.input(chip, 1), key.call(knob)])
+	design.apply_extra(["link", LogicKeys.input(chip, 2), key.call(other)])
+	# Its own inputs: moved, one added, linked with a gap; unlinking moves nothing up.
+	editor.set_inputs(chip, [["Turn", "Left and right"], ["Speed", ""], ["Brake", ""]], [2, 1, 0])
+	_check(design.input_names(chip) == PackedStringArray(["Turn", "Speed", "Brake"]) and design.processor_inputs(chip) == PackedStringArray([key.call(other), key.call(knob), ""]),
+		"Processors: own inputs are %s from %s" % [design.input_names(chip), design.processor_inputs(chip)])
+	_check(not design.apply_extra(["link", LogicKeys.input(chip, 4), key.call(knob)]) and design.apply_extra(["link", LogicKeys.input(chip, 1), ""]) and
+		design.processor_inputs(chip) == PackedStringArray(["", key.call(knob), ""]) and design.linked_inputs(chip) == 1, "Processors: own inputs took a link past them or moved up")
+	editor.set_inputs(chip, [], [])
+	_check(design.input_names(chip) == PackedStringArray(["Speed"]) and not design.has_own_inputs(chip), "Processors: back to linked names: %s" % design.input_names(chip))
+	# Made larger: the block in the way goes, the name, code and links stay.
+	design.set_setting(chip, &"code", "output(\"Out\", input(1))")
+	_check(editor.resize_processor(chip, &"processor_2x2") and design.id_at(chip) == &"processor_2x2" and design.build.get_part(block).at == chip and
+		design.get_setting(chip, &"code") == "output(\"Out\", input(1))" and design.processor_inputs(chip) == PackedStringArray([key.call(knob)]) and
+		design.build.get_part(chip).paint[0] == 0x223344, "Processors: made larger, it is %s" % design.build.get_part(chip))
+	_check(not editor.resize_processor(chip, &"processor_2x2") or design.id_at(chip) == &"processor_2x2", "Processors: resizing to its own size broke it")
+	# Placed from the Processors tab: a preset's name, code and inputs.
+	var preset: Dictionary = ProcessorLibrary.presets()[0]
+	editor.choose_program(preset)
+	_check(editor.part == preset.size and not editor._program.is_empty(), "Processors: choosing a preset chose %s" % editor.part)
+	editor._place_parts([{"at": Vector3i(0, 1, 4), "shape": PartCatalog.number_of(preset.size), "turn": 0, "body": 0}])
+	_check(design.name_of(Vector3i(0, 1, 4)) == preset.name and design.get_setting(Vector3i(0, 1, 4), &"code") == preset.code and design.own_inputs(Vector3i(0, 1, 4)) == preset.inputs,
+		"Processors: a placed preset is %s" % design.settings.get(key.call(Vector3i(0, 1, 4))))
+	editor.choose_part(&"block")
+	_check(editor._program.is_empty(), "Processors: choosing a part kept the preset")
+	# The page: renaming an input renames it in the code; closing after changing code makes inputs its own.
+	design.reset()
+	design.edit(func(build: UnpBuild) -> void:
+		build.place(chip, PartCatalog.number_of(&"processor"), 0, 0, 0, 0xFFFFFF)
+		build.place(knob, PartCatalog.number_of(&"knob"), 0, 0, 0, 0xFFFFFF))
+	design.set_setting(knob, &"name", "Speed")
+	design.apply_extra(["link", LogicKeys.input(chip, 1), key.call(knob)])
+	design.set_setting(chip, &"code", "output(\"Out\", input(\"Speed\"))")
+	var page := ProcessorPage.new()
+	page.setup(design, chip, false)
+	page._code.text += "# changed\n"
+	var result := page.result()
+	_check(result.inputs == [["Speed", ""]] and result.slots == [1], "Processors: a changed program didn't keep its inputs: %s" % result)
+	page._make_own()
+	page._rename_input(0, "Throttle")
+	_check(page._code.text.contains("input(\"Throttle\")") and page._inputs[0][0] == "Throttle", "Processors: renaming an input left the code: %s" % page._code.text)
+	page.free()
+	design.reset()
 
 
 func _test_editor_tools(editor: VehicleEditor) -> void:

@@ -10,7 +10,8 @@ extends RefCounted
 ## Settings and links are keyed by the cell a part begins in ("x,y,z"; links to and from processors
 ## have more, LogicKeys). They aren't undone with the parts; what belongs to parts that are gone is
 ## dropped when the vehicle is saved or spawned. Knobs, dials and processors also have a name
-## (setting &"name"), and processors their program (setting &"code").
+## (setting &"name"), and processors their program (setting &"code") and maybe inputs of their own
+## (setting &"inputs", LogicKeys).
 
 const GRID := 0.2          # metres
 const AREA := 500          # cells
@@ -192,13 +193,15 @@ func get_setting(cell: Vector3i, setting: StringName) -> Variant:
 	if of.has(setting):
 		return of[setting]
 	var id := id_at(cell)
-	if setting == &"name" and id in LogicKeys.NAMED:
-		return PartCatalog.title_of(id)
+	if setting == &"name" and id in LogicKeys.NAMED:   # a processor's top is blank until it is named
+		return "" if LogicKeys.is_processor(id) else PartCatalog.title_of(id)
 	if id == &"slider" and setting in SLIDER_NAMES:
 		return "Slider %d" % (SLIDER_NAMES.find(setting) + 1)
 	if LogicKeys.is_processor(id):
 		if setting == &"code":
 			return LogicKeys.DEFAULT_CODE
+		if setting == &"inputs":
+			return []
 	for entry: Array in PART_SETTINGS.get(id, []):
 		if entry[0] == setting:
 			return entry[2]
@@ -241,6 +244,8 @@ func apply_extra(op: Array, quiet := false) -> bool:
 			settings[key] = {}
 		settings[key][StringName(op[2])] = value
 		op = ["set", key, op[2], value]
+		if op[2] == "inputs":
+			_fit_inputs(cell_of(key))
 	elif op[0] == "link" and op.size() == 3 and op[2] is String:
 		var from: String = op[2]
 		if not _takes(key):
@@ -292,7 +297,8 @@ func _takes(key: String) -> bool:
 	var id := id_at(cell_of(key))
 	if LogicKeys.is_processor(id):
 		var slot := LogicKeys.slot(key)
-		return slot >= 1 and slot <= processor_inputs(cell_of(key)).size() + 1
+		var at := cell_of(key)
+		return slot >= 1 and slot <= (own_inputs(at).size() if has_own_inputs(at) else processor_inputs(at).size() + 1)
 	return not LogicPorts.find(id, setting_of(cell_of(key)), "in", LogicKeys.suffix(key)).is_empty()
 
 
@@ -327,11 +333,12 @@ func is_unusual(input: String) -> bool:
 	return links.has(input) and LogicPorts.unusual(kind_of(links[input], "out"), kind_of(input, "in"))
 
 
-## Unlinks an input; a processor's inputs after it move up one, so there are no gaps.
+## Unlinks an input; the inputs after it of a processor without inputs of its own move up one, so
+## there are no gaps.
 func _unlink(key: String) -> void:
 	links.erase(key)
 	var slot := LogicKeys.slot(key)
-	if slot == 0 or not LogicKeys.is_processor(id_at(cell_of(key))):
+	if slot == 0 or not LogicKeys.is_processor(id_at(cell_of(key))) or has_own_inputs(cell_of(key)):
 		return
 	var at := cell_of(key)
 	var number := slot + 1
@@ -341,20 +348,65 @@ func _unlink(key: String) -> void:
 		number += 1
 
 
-## What is linked to a processor's inputs, in order: the outputs they take.
+## What is linked to a processor's inputs, in order: the outputs they take ("" for one of its own
+## inputs that isn't linked).
 func processor_inputs(at: Vector3i) -> PackedStringArray:
 	var out := PackedStringArray()
+	if has_own_inputs(at):
+		for i in own_inputs(at).size():
+			out.append(links.get(LogicKeys.input(at, i + 1), ""))
+		return out
 	while out.size() < LogicKeys.MOST_INPUTS and links.has(LogicKeys.input(at, out.size() + 1)):
 		out.append(links[LogicKeys.input(at, out.size() + 1)])
 	return out
 
 
-## The names of a processor's inputs, in order (LogicKeys).
+## How many of a processor's inputs are linked (its pins).
+func linked_inputs(at: Vector3i) -> int:
+	var count := 0
+	for from in processor_inputs(at):
+		if not from.is_empty():
+			count += 1
+	return count
+
+
+## The names of a processor's inputs, in order (LogicKeys): its own, or after what is linked.
 func input_names(at: Vector3i) -> PackedStringArray:
 	var names := PackedStringArray()
+	if has_own_inputs(at):
+		for entry: Array in own_inputs(at):
+			names.append(entry[0])
+		return names
 	for from in processor_inputs(at):
 		names.append(source_name(from))
 	return LogicKeys.unique(names)
+
+
+## A processor's own inputs, [[name, description], …]; [] while they are named after what is linked.
+func own_inputs(at: Vector3i) -> Array:
+	var value: Variant = get_setting(at, &"inputs")
+	return value if value is Array else []
+
+
+func has_own_inputs(at: Vector3i) -> bool:
+	return LogicKeys.is_processor(id_at(at)) and not own_inputs(at).is_empty()
+
+
+## After a processor's own inputs were set: links past the last are dropped; with none of its own,
+## the linked ones close up.
+func _fit_inputs(at: Vector3i) -> void:
+	var count := own_inputs(at).size()
+	var linked: Array[String] = []
+	for slot in range(1, LogicKeys.MOST_INPUTS + 1):
+		var key := LogicKeys.input(at, slot)
+		if links.has(key):
+			if count == 0:
+				linked.append(links[key])
+				links.erase(key)
+			elif slot > count:
+				links.erase(key)
+	for i in linked.size():
+		links[LogicKeys.input(at, i + 1)] = linked[i]
 
 
 ## What an output is called where it is taken.
@@ -370,7 +422,8 @@ static func joint_input_name(servo: bool) -> String:
 func name_of(at: Vector3i) -> String:
 	var id := id_at(at)
 	if id in LogicKeys.NAMED:
-		return str(get_setting(at, &"name"))
+		var name := str(get_setting(at, &"name"))
+		return name if not name.is_empty() else PartCatalog.title_of(id)
 	return PartCatalog.title_of(id)
 
 
@@ -393,6 +446,8 @@ static func _fitted(id: StringName, setting: StringName, value: Variant) -> Vari
 		return name if not name.is_empty() else null
 	if setting == &"code" and LogicKeys.is_processor(id):
 		return value if value is String and value.length() <= LogicKeys.MOST_CODE else null
+	if setting == &"inputs" and LogicKeys.is_processor(id):
+		return LogicKeys.clean_inputs(value)
 	for entry: Array in PART_SETTINGS.get(id, []):
 		if entry[0] != setting:
 			continue

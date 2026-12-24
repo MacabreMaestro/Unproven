@@ -42,6 +42,7 @@ var ui: VehicleEditorUi
 var tool := Tool.PLACE
 var mirror_menu := false           # the mirror's menu is open (placing goes on)
 var part := &"block"
+var _program := {}                   # a preset or saved processor chosen from the parts (choose_program())
 var sharing: SharedBuild           # building together, or null
 var selection := BuildSelection.new()
 
@@ -440,6 +441,12 @@ func _place_parts(parts: Array[Dictionary]) -> void:
 	design.edit(func(build: UnpBuild) -> void:
 		for one in parts:
 			build.place(one.at, one.shape, one.turn, int(one.get("body", 0)), 0, color))
+	if not _program.is_empty() and _may_change_extras():   # chosen from the Processors tab
+		for one in parts:
+			if LogicKeys.is_processor(design.id_at(one.at)):
+				design.set_setting(one.at, &"name", str(_program.name).substr(0, VehicleDesign.most_name(design.id_at(one.at))))
+				design.set_setting(one.at, &"code", _program.code)
+				design.set_setting(one.at, &"inputs", _program.inputs)
 
 
 ## One part where a click on `aim` puts it, with its mirror images.
@@ -591,10 +598,20 @@ func flip_part(axis: int) -> void:
 func choose_part(id: StringName) -> void:
 	if not PartCatalog.PARTS.has(id) and not PartCatalog.HANDS.has(id):
 		return
+	_program = {}
 	if id != part:
 		part = id
 		_turned_by_hand = false
 	set_tool(Tool.PLACE)
+
+
+## A preset or saved processor (ProcessorLibrary) from the parts: processors placed get its name, code
+## and inputs until another part is chosen.
+func choose_program(data: Dictionary) -> void:
+	var size: StringName = data.get("size", &"")
+	choose_part(size if LogicKeys.is_processor(size) else &"processor")
+	_program = data
+	ui.say("Processors placed now get \"%s\"." % data.name)
 
 
 func choose_slot(number: int) -> void:
@@ -689,22 +706,89 @@ func open_processor(cell: Vector3i) -> void:
 		return
 	var page := ProcessorPage.new()
 	page.setup(design, cell, design.locked)
-	page.finished.connect(func(title: String, code: String) -> void:
+	page.resize = resize_processor
+	page.finished.connect(func(result: Dictionary) -> void:
 		if not LogicKeys.is_processor(design.id_at(cell)) or not _may_change_extras():
 			return
-		var unused := page.unused_inputs()   # the code no longer takes them
-		unused.reverse()                     # the last first: the others move up
+		var title: String = result.name
 		if not title.is_empty() and title != design.name_of(cell):
 			design.set_setting(cell, &"name", title)
-		if code != str(design.get_setting(cell, &"code")):
-			design.set_setting(cell, &"code", code)
-		for input in unused:
-			design.apply_extra(["link", input, ""])
-		if not unused.is_empty():
-			ui.say("%d %s the code doesn't use %s unlinked." % [unused.size(), "input" if unused.size() == 1 else "inputs", "was" if unused.size() == 1 else "were"])
+		if result.code != str(design.get_setting(cell, &"code")):
+			design.set_setting(cell, &"code", result.code)
+		if not (result.inputs as Array).is_empty() or design.has_own_inputs(cell):
+			set_inputs(cell, result.inputs, result.slots)
+		else:
+			var unused: PackedStringArray = result.unlink   # the code doesn't take them
+			unused.reverse()                                 # the last first: the others move up
+			for input in unused:
+				design.apply_extra(["link", input, ""])
+			if not unused.is_empty():
+				ui.say("%d %s the code doesn't use %s unlinked." % [unused.size(), "input" if unused.size() == 1 else "inputs", "was" if unused.size() == 1 else "were"])
 		_set_tuned(cell))
 	ui.add_child(page)
 	_dialog = page
+
+
+## Gives a processor its own inputs ([[name, description], …], [] for none: named after what is
+## linked), each keeping what was linked to the input it was (`slots`, from 1; 0 for a new one).
+func set_inputs(cell: Vector3i, inputs: Array, slots: Array) -> void:
+	var old := design.processor_inputs(cell)
+	var same := design.own_inputs(cell) == inputs and slots.size() == inputs.size()
+	for i in slots.size():
+		same = same and int(slots[i]) == i + 1
+	if same:
+		return
+	for slot in range(LogicKeys.MOST_INPUTS, 0, -1):   # the last first: nothing moves up
+		if design.links.has(LogicKeys.input(cell, slot)):
+			design.apply_extra(["link", LogicKeys.input(cell, slot), ""])
+	design.set_setting(cell, &"inputs", inputs)
+	if inputs.is_empty():   # what was linked, one after another
+		var number := 1
+		for from in old:
+			if not from.is_empty():
+				design.apply_extra(["link", LogicKeys.input(cell, number), from])
+				number += 1
+		return
+	for i in mini(slots.size(), design.own_inputs(cell).size()):
+		var slot := int(slots[i])
+		if slot >= 1 and slot <= old.size() and not old[slot - 1].is_empty():
+			design.apply_extra(["link", LogicKeys.input(cell, i + 1), old[slot - 1]])
+
+
+## Makes the processor that begins at `cell` another size (a larger one: parts where it grows are
+## removed), keeping where it begins, its turn, paint, options and links. False if it can't be.
+func resize_processor(cell: Vector3i, size: StringName) -> bool:
+	var one := design.build.get_part(cell)
+	if design.locked or one.is_empty() or one.at != cell or not LogicKeys.is_processor(design.id_at(cell)) or not LogicKeys.is_processor(size):
+		return false
+	var shape := PartCatalog.number_of(size)
+	var turn := int(one.turn)
+	var test := UnpBuild.new()   # tried on a copy first, so nothing changes if it can't be
+	if not test.take_bytes(design.build.to_bytes()):
+		return false
+	_clear_for_processor(test, cell, UnpBuild.get_shape_size(shape, turn))
+	if not test.why_not(cell, shape, turn).is_empty():
+		return false
+	var paint: PackedInt32Array = one.paint
+	design.edit(func(build: UnpBuild) -> void:
+		_clear_for_processor(build, cell, UnpBuild.get_shape_size(shape, turn))
+		build.place(cell, shape, turn, int(one.body), int(one.get("head", 0)), paint[0] if not paint.is_empty() else 0xFFFFFF)
+		for i in mini(paint.size(), UnpBuild.get_shape_paints(shape)):
+			build.set_paint(cell, i, paint[i]))
+	return design.id_at(cell) == size
+
+
+## Removes the processor at `cell` and every part in the cells from it `span` across.
+static func _clear_for_processor(build: UnpBuild, cell: Vector3i, span: Vector3i) -> void:
+	build.remove(cell)
+	for x in span.x:
+		for y in span.y:
+			for z in span.z:
+				for tries in 4:   # cells can be shared, by joints
+					var there := build.get_part(cell + Vector3i(x, y, z))
+					if there.is_empty():
+						break
+					build.remove(there.at)
 
 
 ## From the tune panel: a part's option, also for its mirror images.
@@ -1864,8 +1948,8 @@ func _show_controls() -> void:
 			&"light":
 				pass
 			_:          # a processor
-				shown.pins = design.processor_inputs(at).size()
-				shown.name = design.name_of(at)
+				shown.pins = design.linked_inputs(at)
+				shown.name = str(design.get_setting(at, &"name"))   # blank until it is named
 		controls.append(shown)
 	stage.show_controls(controls)
 

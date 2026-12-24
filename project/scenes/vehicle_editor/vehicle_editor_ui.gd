@@ -83,6 +83,9 @@ func _init(editor: VehicleEditor) -> void:
 	inventory.chosen.connect(func(id: StringName) -> void:
 		_editor.choose_part(id)
 		_editor.show_inventory(false))
+	inventory.program_chosen.connect(func(data: Dictionary) -> void:
+		_editor.choose_program(data)
+		_editor.show_inventory(false))
 	add_child(inventory)
 	_variants = PartVariants.new(icons)
 	add_child(_variants)
