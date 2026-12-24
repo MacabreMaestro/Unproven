@@ -391,7 +391,7 @@ func _test_part_catalog() -> void:
 			["banana", []], ["WEDGE 1x8", [&"wedge_1x8"]]]:
 		_check(PartCatalog.search(query[0]) == Array(query[1], TYPE_STRING_NAME, &"", null), "Parts: '%s' finds %s" % [query[0], PartCatalog.search(query[0])])
 	_check(PartCatalog.search_families("ramp") == Array([&"wedge"], TYPE_STRING_NAME, &"", null), "Parts: 'ramp' finds the families %s" % [PartCatalog.search_families("ramp")])
-	_check(PartCatalog.search("", "Controls").size() == 3 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
+	_check(PartCatalog.search("", "Controls").size() == 4 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
 
 
 func _test_vehicle_files() -> void:

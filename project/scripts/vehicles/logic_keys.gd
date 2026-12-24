@@ -16,7 +16,7 @@ const MOST_NAME := 32                # characters of a name
 const MOST_CODE := 20000             # characters of a program (as the C++ takes)
 const PROCESSOR := &"processor"
 ## Parts the player names with the tune tool; the others are called what they are.
-const NAMED: Array[StringName] = [&"knob", &"dial", &"processor"]
+const NAMED: Array[StringName] = [&"knob", &"dial", &"processor", &"switch"]
 ## The program of a new processor.
 const DEFAULT_CODE := "# Runs every frame. input(1) is the first input linked to this processor;\n# input(\"Name\") takes an input by the name of what is linked to it.\noutput(\"Output\", input(1) * 1.8)\n"
 

@@ -51,6 +51,7 @@ const PARTS := {
 	&"hinge_bent_half": ["One-Way Bent Hinge 1x1", "Mechanical", "A hinge folded at a right angle that opens flat and no further, closed flush on its back."],
 	&"dial": ["Dial", "Controls", "A round control with a pointer: turned by the player or by logic, it gives a value."],
 	&"knob": ["Knob", "Controls", "A small knob turned with the vehicle controls. Gives a value between its lowest and highest."],
+	&"switch": ["Switch", "Controls", "A toggle flipped with Use. Gives 0 or 1, or with three positions 0, 1 or 2."],
 	&"processor": ["Processor", "Controls", "A small computer: a program of your own works out what it gives from what it takes."],
 	&"pipe_small": ["Small Pipe", "Pipes", "A thin round tube, 0.1 m across. Rails, handles, masts."],
 	&"pipe_small_bend": ["Small Pipe Bend", "Pipes", "Turns a thin round tube by 90 degrees. An elbow."],

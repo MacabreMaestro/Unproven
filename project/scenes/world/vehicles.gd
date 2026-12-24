@@ -179,13 +179,19 @@ func remove(id: int, tell := true) -> void:
 
 # ------------------------------------------------------------------ using them
 
-## What "use" does at a point of one of its bodies, "" = nothing. Knobs are turned instead.
+## What "use" does at a point of one of its bodies, "" = nothing. A switch there is flipped; knobs
+## are turned instead.
 func _does(at: Vector3, vehicle: Vehicle, body: int) -> String:
+	if not vehicle.switch_at(body, at).is_empty():
+		return "Flip the switch"
 	return "" if not vehicle.knob_at(body, at).is_empty() else vehicle.use_text(body)
 
 
 func _use(at: Vector3, vehicle: Vehicle, body: int) -> void:
-	if vehicle.is_usable(body) and vehicle.knob_at(body, at).is_empty():
+	var switch := vehicle.switch_at(body, at)
+	if not switch.is_empty():
+		shared.tell_vehicle_knob(vehicle.id, switch, vehicle.flip_switch(switch))
+	elif vehicle.is_usable(body) and vehicle.knob_at(body, at).is_empty():
 		_set_used(vehicle, body, 0 if vehicle.used[body] != 0 else 1)
 
 

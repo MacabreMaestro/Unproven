@@ -1,7 +1,7 @@
 class_name PartVisuals
 extends RefCounted
-## What knobs and dials show besides their shape: the dial's pointer and its marks, the knob's cap
-## with its line and the marks of its lowest and highest. Not solid, and the same in the world and
+## What knobs, dials and switches show besides their shape: the dial's pointer and its marks, the
+## knob's cap with its line and the marks of its lowest and highest, the switch's lever on its base. Not solid, and the same in the world and
 ## in the editor. The marks are flat, drawn by control_marks.gdshader on a square over the face
 ## (with their own material, on the mesh: those who show them don't override it).
 ##
@@ -9,6 +9,7 @@ extends RefCounted
 
 const POINTER_SWEEP := 135.0   # degrees either way a dial's pointer goes from its lowest to its highest
 const KNOB_SWEEP := 90.0       # and a knob's line: left at its lowest, right at its highest
+const SWITCH_TILT := 32.0      # degrees a switch's lever leans: toward -z off (0), +z at its last
 const DARK := Color(0.12, 0.12, 0.13)
 const LIGHT := Color(0.92, 0.92, 0.9)
 const ACCENT := Color(0.85, 0.2, 0.16)
@@ -19,12 +20,12 @@ const MARKS_OUT := 0.36        # cells from the middle to the outer end of the m
 static var _meshes := {}
 
 
-## What moves: the dial's pointer, the knob's cap.
+## What moves: the dial's pointer, the knob's cap, the switch's lever.
 static func moving_mesh(kind: StringName) -> ArrayMesh:
 	return _cached(&"%s_moving" % kind)
 
 
-## What stays: the marks.
+## What stays: the marks, the switch's base.
 static func still_mesh(kind: StringName) -> ArrayMesh:
 	return _cached(&"%s_still" % kind)
 
@@ -37,8 +38,13 @@ static func frame_of(at: Vector3i, turn: int) -> Transform3D:
 
 
 ## How far the moving part is turned, `share` of the way from its lowest (0) to its highest (1).
-## A dial's pointer goes on round past its marks; a knob's line stops at them.
+## A dial's pointer goes on round past its marks; a knob's line stops at them. A switch's lever
+## leans over from its base, on top of the part.
 static func turned_by(kind: StringName, share: float) -> Transform3D:
+	if kind == &"switch":
+		var base := Vector3(0.5, 1.0, 0.5) * UnpBuild.get_grid()
+		var lean := deg_to_rad(lerpf(-SWITCH_TILT, SWITCH_TILT, clampf(share, 0.0, 1.0)))
+		return Transform3D(Basis(), base) * Transform3D(Basis(Vector3.RIGHT, lean), Vector3.ZERO) * Transform3D(Basis(), -base)
 	var middle := Vector3(0.5, 0.0, 0.5) * UnpBuild.get_grid()
 	var degrees := lerpf(-POINTER_SWEEP, POINTER_SWEEP, share) if kind == &"dial" else lerpf(-KNOB_SWEEP, KNOB_SWEEP, clampf(share, 0.0, 1.0))
 	return Transform3D(Basis(), middle) * Transform3D(Basis(Vector3.UP, -deg_to_rad(degrees)), Vector3.ZERO) * Transform3D(Basis(), -middle)
@@ -56,10 +62,19 @@ static func _cached(name: StringName) -> ArrayMesh:
 				_marks_square(tool, DIAL_FACE)
 			&"knob_still":
 				_marks_square(tool, 1.0)
+			&"switch_moving":   # a lever, narrow at its base and round at its end: a teardrop
+				_octagon(tool, Vector3(0.5, 1.0, 0.5), 0.035, 0.2, LIGHT)
+				_octagon(tool, Vector3(0.5, 1.16, 0.5), 0.06, 0.035, LIGHT)
+				_octagon(tool, Vector3(0.5, 1.195, 0.5), 0.07, 0.06, LIGHT)
+				_octagon(tool, Vector3(0.5, 1.255, 0.5), 0.05, 0.03, LIGHT)
+			&"switch_still":    # the round base it stands in
+				_octagon(tool, Vector3(0.5, 1.0, 0.5), 0.15, 0.03, DARK)
+				_octagon(tool, Vector3(0.5, 1.03, 0.5), 0.08, 0.02, DARK)
 			&"knob_moving":   # an eight-sided cap on top, with a line along -z at 0
 				_octagon(tool, Vector3(0.5, 1.0, 0.5), 0.22, 0.12, DARK)
 				_box(tool, Vector3(0.475, 1.12, 0.3), Vector3(0.525, 1.135, 0.5), LIGHT)
-		if not name.ends_with(&"_still"):   # the marks' square has its own, up
+		var marks: bool = name in [&"dial_still", &"knob_still"]
+		if not marks:   # the marks' square has its own, up
 			tool.generate_normals()
 		var mesh := tool.commit()
 		if mesh.get_surface_count() > 0:   # in metres
@@ -70,8 +85,10 @@ static func _cached(name: StringName) -> ArrayMesh:
 			arrays[Mesh.ARRAY_VERTEX] = points
 			mesh = ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-			if name.ends_with(&"_still"):
+			if marks:
 				mesh.surface_set_material(0, _marks_material(name.trim_suffix(&"_still")))
+			elif name.ends_with(&"_still"):
+				mesh.surface_set_material(0, MaterialLibrary.get_material(&"vehicle"))
 		_meshes[name] = mesh
 	return _meshes[name]
 

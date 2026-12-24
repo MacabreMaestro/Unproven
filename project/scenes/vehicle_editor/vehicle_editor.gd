@@ -25,7 +25,7 @@ const CLASH_EVERY := 1.0           # seconds between looks for parts in the grou
 const CLASH_MOST := 6000           # parts: more, and they aren't looked for
 ## Which way these parts point: they turn to stand on what they are put on.
 const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_bent": Vector3i.UP,
-	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"knob": Vector3i.UP, &"pipe_small": Vector3i.BACK,
+	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"knob": Vector3i.UP, &"switch": Vector3i.UP, &"pipe_small": Vector3i.BACK,
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK}
 ## The key of each tool (and of the mirror's menu).
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
@@ -1828,10 +1828,16 @@ func _show_mirror() -> void:
 	stage.show_mirror(planes, design.bounds(), ui.tools.moving_plane if mirror_menu else -1)
 
 
-## Knobs at their value at spawn, dials at 0 (what they show while nothing is linked to them).
+## Knobs and switches at their value at spawn, dials at 0 (what they show while nothing is linked
+## to them).
 func _show_controls() -> void:
 	var controls: Array = []
 	for control: Dictionary in Vehicle.controls_of(design.build):
+		if control.kind == &"switch":
+			var last := 2.0 if design.get_setting(control.at, &"three") == true else 1.0
+			controls.append({"kind": control.kind, "at": control.at, "turn": control.turn,
+				"share": clampf(roundf(float(design.get_setting(control.at, &"start"))), 0.0, last) / last})
+			continue
 		var low := float(design.get_setting(control.at, &"min"))
 		var high := float(design.get_setting(control.at, &"max"))
 		var value := clampf(float(design.get_setting(control.at, &"start")), minf(low, high), maxf(low, high)) if control.kind == &"knob" else 0.0

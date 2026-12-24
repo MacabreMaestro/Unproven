@@ -46,12 +46,13 @@ const PART_SETTINGS := {
 		[&"start", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01], [&"step", "Step", 1.0, 0.01, 1000.0, 0.01],
 		[&"sensitivity", "Sensitivity (per second held)", 50.0, 0.1, 10000.0, 0.1]],
 	&"dial": [[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01]],
+	&"switch": [[&"three", "Three positions", false], [&"start", "Position at spawn", 0.0, 0.0, 2.0, 1.0]],
 }
 ## What parts take and give for logic: id -> [takes, gives].
 const PORTS := {&"servo": ["Angle (degrees), or speed with free spin", "Angle"], &"servo_3x3": ["Angle (degrees), or speed with free spin", "Angle"],
 	&"hinge": ["Angle (degrees)", "Angle"], &"hinge_bent": ["Angle (degrees)", "Angle"], &"hinge_3x3": ["Angle (degrees)", "Angle"],
 	&"hinge_half": ["Angle (degrees)", "Angle"], &"hinge_bent_half": ["Angle (degrees)", "Angle"],
-	&"dial": ["Value", "Value"], &"knob": ["", "Value"],
+	&"dial": ["Value", "Value"], &"knob": ["", "Value"], &"switch": ["", "Position (0 or 1; 0, 1 or 2 with three)"],
 	&"processor": ["As many inputs as are linked, named after what is linked", "The outputs its code names"]}
 
 

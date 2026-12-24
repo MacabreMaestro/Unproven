@@ -46,6 +46,8 @@ var _before: Array[Transform3D] = []
 var _now: Array[Transform3D] = []
 var _waits := PackedFloat32Array()    # seconds since "use" moved it, -1: no longer looked at
 var _knob_rest := {}                  # where held knobs are between their steps
+var _kinds := {}                      # "x,y,z" of a knob, dial or switch -> which
+var _switch_ways := {}                # which way a switch of three positions goes next: 1 or -1
 var _processors: Array[Dictionary] = [] # {key, program, inputs (what they take), outputs (names)}, in the order they run
 var _outputs := {}                    # "x,y,z/out/Name" of a processor -> what it gives now
 var _inputs := PackedFloat64Array()   # reused for every processor's inputs
@@ -81,20 +83,21 @@ static func bake(packed: PackedByteArray) -> Dictionary:
 	return {"baked": build.bake(Vehicles.DENSITY), "controls": controls_of(build)}
 
 
-## The knobs and dials of a build: [{key, kind, at, turn, body_id}], body_id 0 on the main body.
+## The knobs, dials and switches of a build: [{key, kind, at, turn, body_id}], body_id 0 on the
+## main body.
 static func controls_of(build: UnpBuild) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var knob := PartCatalog.number_of(&"knob")
-	var dial := PartCatalog.number_of(&"dial")
+	var kinds := {}
+	for kind: StringName in [&"knob", &"dial", &"switch"]:
+		kinds[PartCatalog.number_of(kind)] = kind
 	if build.get_count() == 0:
 		return out
 	var low := build.get_low()
 	var high := build.get_high()
 	for at: Vector3i in build.get_parts_in(low, high):
 		var part := build.get_part(at)
-		if part.shape == knob or part.shape == dial:
-			out.append({"key": key_of(at), "kind": &"knob" if part.shape == knob else &"dial", "at": at, "turn": int(part.turn),
-				"body_id": int(part.body)})
+		if kinds.has(part.shape):
+			out.append({"key": key_of(at), "kind": kinds[part.shape], "at": at, "turn": int(part.turn), "body_id": int(part.body)})
 	return out
 
 
@@ -351,7 +354,9 @@ func _source_name(key: String) -> String:
 func tip_of(key: String) -> String:
 	for control in _controls:
 		if control.key == key:
-			var value := float(knobs.get(key, 0.0)) if control.kind == &"knob" else (value_of(links[key]) if links.has(key) else 0.0)
+			var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
+			if control.kind == &"switch" and knob_range(key).y < 1.5:
+				return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), "on" if value > 0.5 else "off"]
 			return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), _number(value)]
 	for processor in _processors:
 		if processor.key == key:
@@ -399,8 +404,10 @@ func _make_controls(controls: Array) -> void:
 				body = i
 		var one := control.duplicate()
 		one.body = body
-		if control.kind == &"knob" and not knobs.has(control.key):
-			knobs[control.key] = clampf(float(_setting(control.key, &"start", 0.0)), knob_range(control.key).x, knob_range(control.key).y)
+		_kinds[control.key] = control.kind
+		if control.kind != &"dial" and not knobs.has(control.key):   # knobs and switches keep their value here
+			var start := float(_setting(control.key, &"start", 0.0))
+			knobs[control.key] = clampf(roundf(start) if control.kind == &"switch" else start, knob_range(control.key).x, knob_range(control.key).y)
 		var node := MeshInstance3D.new()
 		node.mesh = PartVisuals.moving_mesh(control.kind)
 		node.material_override = MaterialLibrary.get_material(&"vehicle")
@@ -419,8 +426,10 @@ func _make_controls(controls: Array) -> void:
 	_turn_controls()
 
 
-## [lowest, highest] of a knob's or dial's value.
+## [lowest, highest] of a knob's or dial's value, or a switch's position.
 func knob_range(key: String) -> Vector2:
+	if _kinds.get(key) == &"switch":
+		return Vector2(0.0, 2.0 if _setting(key, &"three", false) == true else 1.0)
 	var low := float(_setting(key, &"min", 0.0))
 	var high := float(_setting(key, &"max", 100.0))
 	return Vector2(minf(low, high), maxf(low, high))
@@ -428,11 +437,32 @@ func knob_range(key: String) -> Vector2:
 
 ## The knob at a point of the scene on one of its bodies, "" if none is there.
 func knob_at(body: int, at: Vector3) -> String:
+	return _control_at(body, at, &"knob")
+
+
+## The switch at a point of the scene on one of its bodies, "" if none is there.
+func switch_at(body: int, at: Vector3) -> String:
+	return _control_at(body, at, &"switch")
+
+
+## Flips a switch to its next position: with three it goes 0, 1, 2 and back. Its new position.
+func flip_switch(key: String) -> float:
+	var last := knob_range(key).y
+	var now := clampf(roundf(float(knobs.get(key, 0.0))), 0.0, last)
+	var way := int(_switch_ways.get(key, 1))
+	if now + way > last or now + way < 0.0:
+		way = -way
+	_switch_ways[key] = way
+	set_knob(key, now + way)
+	return now + way
+
+
+func _control_at(body: int, at: Vector3, kind: StringName) -> String:
 	var here := _now[body].affine_inverse() * at
 	var best := ""
 	var nearest := UnpBuild.get_grid() * 0.9
 	for control: Dictionary in _controls:
-		if control.kind == &"knob" and control.body == body:
+		if control.kind == kind and control.body == body:
 			var middle := (Vector3(control.at) + Vector3(0.5, 0.5, 0.5)) * UnpBuild.get_grid()
 			if here.distance_to(middle) < nearest:
 				nearest = here.distance_to(middle)
@@ -470,7 +500,7 @@ func let_go_of_knob(key: String) -> void:
 func _turn_controls() -> void:
 	for control: Dictionary in _controls:
 		var key: String = control.key
-		var value := float(knobs.get(key, 0.0)) if control.kind == &"knob" else (value_of(links[key]) if links.has(key) else 0.0)
+		var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
 		var span := knob_range(key)
 		var share := 0.5 if span.y <= span.x else (value - span.x) / (span.y - span.x)
 		(control.node as MeshInstance3D).transform = PartVisuals.frame_of(control.at, control.turn) * PartVisuals.turned_by(control.kind, share)
