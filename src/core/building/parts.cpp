@@ -677,11 +677,12 @@ Shape dial() {
 
 // A processor `width` by `length` cells: a low chip on a flat foot, its top flat for its name (drawn
 // by the game, as are the pins along its sides). The foot, the chip's sides, its top and the mark of
-// its first corner can each be painted.
+// its front can each be painted.
 Shape processor(const std::string &name, int width, int length) {
 	const float w = float(width), l = float(length);
 	Body foot{ box(0, 0, 0, w, 0.15f, l) }, chip{ box(0.1f, 0.15f, 0.1f, w - 0.1f, 0.45f, l - 0.1f) };
-	Body top{ box(0.14f, 0.45f, 0.14f, w - 0.14f, 0.5f, l - 0.14f) }, mark{ box(0.2f, 0.5f, 0.2f, 0.27f, 0.51f, 0.27f) };
+	// Its mark is in the middle of its front edge (-z), so that it is its own mirror image left to right.
+	Body top{ box(0.14f, 0.45f, 0.14f, w - 0.14f, 0.5f, l - 0.14f) }, mark{ box(w * 0.5f - 0.035f, 0.5f, 0.2f, w * 0.5f + 0.035f, 0.51f, 0.27f) };
 	foot.group = 0;
 	chip.group = 1;
 	top.group = 2;

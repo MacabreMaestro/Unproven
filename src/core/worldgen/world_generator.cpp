@@ -443,6 +443,7 @@ void make_biomes(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 	const std::uint32_t jungle_seed = moisture_seed ^ 0x6A09E667u;
 	std::vector<float> lush(map.pixel_count());
 	std::vector<float> allowed(map.pixel_count()); // never near the ice, and grassland between it and a desert
+	std::vector<float> clumps(map.pixel_count());
 	parallel_rows(res, [&](int begin, int end) {
 		for (std::size_t i = std::size_t(begin) * res; i < std::size_t(end) * res; ++i) {
 			const Dir &d = grid.directions[i];
@@ -452,6 +453,9 @@ void make_biomes(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 			const float climate = dry[i] + 3.0f * smoothstep(cold_edge - 0.25f, cold_edge, cold[i]);
 			allowed[i] = (1.0f - smoothstep(cold_edge - 0.3f, cold_edge - 0.12f, cold[i])) * (1.0f - smoothstep(dry_edge - 0.32f, dry_edge - 0.12f, climate));
 			lush[i] = -climate - 2.2f * cold[i] + 0.45f * near_sea + 0.25f * gradient_fbm3(jungle_seed, d.x * waves, d.y * waves, d.z * waves, 3);
+			// Open country through it, so that it grows in many clumps of tens of kilometres more than in
+			// a few vast ones.
+			clumps[i] = smoothstep(-0.25f, -0.04f, gradient_fbm3(jungle_seed ^ 0x3C6EF372u, d.x * waves * 2.5f, d.y * waves * 2.5f, d.z * waves * 2.5f, 2));
 		}
 	});
 	// The wettest of the warm land where it may grow, as much as its share of all the land.
@@ -471,7 +475,7 @@ void make_biomes(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 	const double wanted = double(s.jungle_fraction) * land / double(open.size());
 	const float lush_edge = wanted >= 1.0 ? -100.0f : quantile(open, float(1.0 - wanted));
 	for (std::size_t i = 0; i < lush.size(); ++i) {
-		map.jungle()[i] = std::min(smoothstep(lush_edge - 2.0f * kBlend, lush_edge + 2.0f * kBlend, lush[i]) * allowed[i], std::max(0.0f, 1.0f - map.arctic()[i] - map.desert()[i]));
+		map.jungle()[i] = std::min(smoothstep(lush_edge - 2.0f * kBlend, lush_edge + 2.0f * kBlend, lush[i]) * allowed[i] * clumps[i], std::max(0.0f, 1.0f - map.arctic()[i] - map.desert()[i]));
 	}
 }
 

@@ -225,7 +225,8 @@ func _season_at(position: Vector3) -> Vector4:
 func _take_pictures(models: Array[Mesh], directions: bool) -> Texture2D:
 	const COLUMNS := 12   # tree_far.gdshader: TILES
 	const ROWS_EACH := 4   # tree_far.gdshader: ROWS_EACH
-	const ROWS := ROWS_EACH * 3
+	const LOOKS := 4       # from the front, bare, from above, from its right side
+	const ROWS := ROWS_EACH * LOOKS
 	var stage := SubViewport.new()
 	stage.size = Vector2i(COLUMNS, ROWS) * PICTURE_SIZE
 	stage.own_world_3d = true
@@ -246,7 +247,7 @@ func _take_pictures(models: Array[Mesh], directions: bool) -> Texture2D:
 	leaves.set_shader_parameter(&"leafy", true)
 	for model in models.size():
 		var column := model % COLUMNS
-		for look in 3:   # side, bare, from above
+		for look in LOOKS:   # front, bare, from above, right side
 			var row := look * ROWS_EACH + model / COLUMNS
 			var mesh := models[model]
 			if look == 1:   # only its wood
@@ -261,6 +262,8 @@ func _take_pictures(models: Array[Mesh], directions: bool) -> Texture2D:
 			var middle := Vector3((column + 0.5 - COLUMNS * 0.5) * TILE, (ROWS * 0.5 - row - 0.5) * TILE, 0.0)
 			if look == 2:
 				item.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), middle)   # its top toward the camera
+			elif look == 3:   # its +x toward the camera
+				item.transform = Transform3D(Basis(Vector3.UP, -PI * 0.5), middle + Vector3.DOWN * (TILE * 0.5 - 0.05))
 			else:
 				item.position = middle + Vector3.DOWN * (TILE * 0.5 - 0.05)
 			stage.add_child(item)

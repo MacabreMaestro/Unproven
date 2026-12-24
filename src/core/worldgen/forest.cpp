@@ -95,9 +95,13 @@ Cover cover_at(const WorldSurface &surface, double x, double z, const SurfacePoi
 	// Nothing with leaves grows out in a desert: the woods give out where it begins.
 	// Out on open land only a tree here and there.
 	const float lone = mix(0.005f, 0.0025f, plains);
-	// Jungle: thick everywhere, with a few lighter stretches.
-	const float jungle = p.jungle * (0.62f + 0.38f * smoothstep(-0.45f, 0.2f, n));
-	const float wooded = (std::max({ woods, lone, jungle }) * green * green + std::max(0.6f * woods, 0.004f) * p.arctic) * (1.0f - smoothstep(kLeavesUpTo - 0.2f, kLeavesUpTo, p.desert));
+	// Jungle: thick everywhere, with a few lighter stretches. Where it meets other land the two give
+	// way to each other, and thin out between them rather than both growing there.
+	const float in_jungle = smoothstep(0.05f, 0.95f, p.jungle);
+	const float jungle = 0.62f + 0.38f * smoothstep(-0.45f, 0.2f, n);
+	const float between = 1.0f - 0.55f * 4.0f * in_jungle * (1.0f - in_jungle);
+	const float growth = std::max(mix(woods, jungle, in_jungle) * between, lone);
+	const float wooded = (growth * green * green + std::max(0.6f * woods, 0.004f) * p.arctic) * (1.0f - smoothstep(kLeavesUpTo - 0.2f, kLeavesUpTo, p.desert));
 	// Deserts: one or two to be seen, now and then a few together.
 	const float dry = p.desert * (0.00022f + 0.0016f * smoothstep(0.3f, 0.65f, n));
 	// Round an oasis few enough stand that it shows between them.
@@ -276,13 +280,23 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 			if (p.desert > kLeavesUpTo - 0.15f && p.oasis < 0.1f) {
 				continue;   // no bushes in a desert
 			}
-			const float density = (1.0f - p.wet) * (green * (0.05f + 0.22f * thicket + 0.2f * edge) + 0.05f * p.arctic + 0.04f * p.oasis + 0.45f * p.jungle) *
+			// Scrub out on the plains, undergrowth in the woods, the most in jungle; few in the cold.
+			const float woods = std::min(cover[at] * 2.5f, 1.0f);
+			const float plains = (1.0f - smoothstep(0.1f, 0.38f, p.rugged)) * (1.0f - woods);
+			const float density = (1.0f - p.wet) * (green * (0.05f + 0.22f * thicket + 0.2f * edge + 0.07f * plains + 0.06f * woods) + 0.015f * p.arctic + 0.04f * p.oasis + 0.45f * p.jungle) *
 					(1.0f - p.rock) * (1.0f - p.cliff) * (1.0f - smoothstep(0.35f, 0.8f, slope)) * (1.0f - smoothstep(1100.0f, 1600.0f, p.height));
 			if (keep >= density) {
 				continue;
 			}
-			item.kind = bare > green * 0.95f ? TreeKind::DryBush : bare < 0.8f * p.jungle ? TreeKind::Fern : TreeKind::Bush;   // in the cold: no leaves
+			// Ferns among the bushes: a few in the open, more in the woods, a little over half in jungle.
+			const float ferns = std::min(0.04f + 0.12f * woods * green + 0.5f * p.jungle, 0.58f);
+			const float which = bare * 7.31f - std::floor(bare * 7.31f);   // its own draw, from the same number
+			item.kind = bare > green * 0.95f ? TreeKind::DryBush : which < ferns ? TreeKind::Fern : TreeKind::Bush;   // in the cold: no leaves
 			sized(item, size * size);
+			// Small scrub out on the plains, full bushes in the woods.
+			if (item.kind == TreeKind::Bush) {
+				item.height *= mix(1.0f, 0.62f, plains) * mix(1.0f, 1.2f, woods * (1.0f - p.jungle));
+			}
 			add(item);
 		}
 	}
