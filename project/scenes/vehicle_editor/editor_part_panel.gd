@@ -30,6 +30,27 @@ func _init() -> void:
 
 
 var report_shown := false          # the vehicle report is what it shows
+var _values := {}                  # setting -> [its control, its label or null, its entry in PART_SETTINGS]
+
+
+## The values of the part's options as they are now (others build along), unless one is being
+## changed here this moment.
+func show_values(design: VehicleDesign, cell: Vector3i) -> void:
+	for setting: StringName in _values:
+		var shown: Array = _values[setting]
+		var value: Variant = design.get_setting(cell, setting)
+		var control: Control = shown[0]
+		if not is_instance_valid(control) or value == null:
+			continue
+		if control is CheckButton:
+			(control as CheckButton).set_pressed_no_signal(bool(value))
+		elif control is HSlider:
+			var dragged := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and control.get_global_rect().has_point(control.get_global_mouse_position())
+			if not dragged:
+				(control as HSlider).set_value_no_signal(float(value))
+				(shown[1] as Label).text = "%s: %d" % [shown[2][1], roundi(float(value))]
+		elif control is SpinBox and not (control as SpinBox).get_line_edit().has_focus():
+			(control as SpinBox).set_value_no_signal(float(value))
 
 
 ## A title and lines of text, nothing to change (the vehicle report).
@@ -43,6 +64,7 @@ func show_text(title: String, lines: PackedStringArray) -> void:
 
 func _clear() -> void:
 	report_shown = false
+	_values = {}
 	for row in _rows.get_children():
 		_rows.remove_child(row)
 		row.queue_free()
@@ -76,6 +98,7 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 			check.disabled = design.locked
 			check.toggled.connect(func(on: bool) -> void: setting_changed.emit(cell, setting, on))
 			_rows.add_child(check)
+			_values[setting] = [check, null, entry]
 			continue
 		var label := Label.new()
 		label.theme_type_variation = &"Body"
@@ -94,6 +117,7 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 				label.text = "%s: %d" % [entry[1], roundi(to)]
 				setting_changed.emit(cell, setting, to))
 			_rows.add_child(slider)
+			_values[setting] = [slider, label, entry]
 		else:
 			label.text = entry[1]
 			var number := SpinBox.new()
@@ -105,6 +129,7 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 			number.select_all_on_focus = true
 			number.value_changed.connect(func(to: float) -> void: setting_changed.emit(cell, setting, to))
 			_rows.add_child(number)
+			_values[setting] = [number, label, entry]
 
 
 ## A body (UnpBuild.get_bodies()), with its number among them and its colour.

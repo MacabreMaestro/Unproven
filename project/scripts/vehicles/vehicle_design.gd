@@ -19,6 +19,7 @@ signal changed(chunks: Array)        # these chunks have to be drawn again
 signal replaced                      # everything may be different
 signal stepped(bytes: PackedByteArray)   # what was changed here, for others who build along
 signal extras_changed                # settings or links
+signal extra_set(op: Array)          # a setting or link changed here (apply_extra()), for others who build along
 
 var build := UnpBuild.new()
 var name := ""                       # "" = never saved
@@ -185,26 +186,85 @@ func get_setting(cell: Vector3i, setting: StringName) -> Variant:
 
 
 func set_setting(cell: Vector3i, setting: StringName, value: Variant) -> void:
-	if locked:
-		return
-	var key := key_of(cell)
-	if not settings.has(key):
-		settings[key] = {}
-	settings[key][setting] = value
-	unsaved = true
-	extras_changed.emit()
+	if not locked:
+		apply_extra(["set", key_of(cell), String(setting), value])
 
 
 ## Links `to` (an input) to `from` (an output); `from` empty unlinks it.
 func link(to: Vector3i, from: Variant) -> void:
-	if locked:
-		return
-	if from == null:
-		links.erase(key_of(to))
+	if not locked:
+		apply_extra(["link", key_of(to), "" if from == null else key_of(from)])
+
+
+## One change of the settings or links: ["set", "x,y,z", setting, value] or ["link", "x,y,z" of the
+## input, "x,y,z" of the output or "" to unlink]. From here (then said with extra_set) or, `quiet`,
+## from others: so all is checked, values are put within their range. False if it doesn't fit the
+## parts as they are. Not stopped by `locked`: SharedBuild decides who may.
+func apply_extra(op: Array, quiet := false) -> bool:
+	if op.size() < 3 or not op[0] is String or not op[1] is String or not _is_key(op[1]):
+		return false
+	var key: String = op[1]
+	var id := id_at(cell_of(key))
+	if op[0] == "set" and op.size() == 4 and op[2] is String:
+		var value: Variant = _fitted(id, StringName(op[2]), op[3])
+		if value == null:
+			return false
+		if not settings.has(key):
+			settings[key] = {}
+		settings[key][StringName(op[2])] = value
+		op = ["set", key, op[2], value]
+	elif op[0] == "link" and op.size() == 3 and op[2] is String:
+		var from: String = op[2]
+		if not PORTS.has(id) or (PORTS[id][0] as String).is_empty():
+			return false
+		if from.is_empty():
+			links.erase(key)
+		elif _is_key(from) and from != key and PORTS.has(id_at(cell_of(from))):
+			links[key] = from
+		else:
+			return false
 	else:
-		links[key_of(to)] = key_of(from)
+		return false
 	unsaved = true
+	if not quiet:
+		extra_set.emit(op)
 	extras_changed.emit()
+	return true
+
+
+## Everything set and linked at once, from others (SharedBuild): what doesn't fit is left out.
+func take_extras(its_settings: Variant, its_links: Variant) -> void:
+	settings = {}
+	links = {}
+	if its_settings is Dictionary:
+		for key: Variant in its_settings:
+			if key is String and its_settings[key] is Dictionary:
+				for setting: Variant in its_settings[key]:
+					if setting is String or setting is StringName:
+						apply_extra(["set", key, String(setting), its_settings[key][setting]], true)
+	if its_links is Dictionary:
+		for key: Variant in its_links:
+			if key is String and its_links[key] is String:
+				apply_extra(["link", key, its_links[key]], true)
+	extras_changed.emit()
+
+
+static func _is_key(key: String) -> bool:
+	var numbers := key.split(",")
+	return numbers.size() == 3 and numbers[0].is_valid_int() and numbers[1].is_valid_int() and numbers[2].is_valid_int()
+
+
+## `value` for a setting of a part with this id, within its range; null if there is no such setting.
+static func _fitted(id: StringName, setting: StringName, value: Variant) -> Variant:
+	for entry: Array in PART_SETTINGS.get(id, []):
+		if entry[0] != setting:
+			continue
+		if entry.size() == 3:
+			return value if value is bool else null
+		if not (value is float or value is int):
+			return null
+		return clampf(float(value), float(entry[3]), float(entry[4]))
+	return null
 
 
 ## Drops what belongs to parts that are no longer there, or to parts that have nothing to set.

@@ -213,9 +213,6 @@ func _may_change() -> bool:
 
 ## Options and links aren't shared with those who build along: they belong to the owner.
 func _may_change_extras() -> bool:
-	if is_visiting():
-		ui.say("Options and links can only be changed on your own vehicle.")
-		return false
 	return _may_change()
 
 
@@ -284,6 +281,8 @@ func _catch_up() -> void:
 
 func _on_extras_changed() -> void:
 	_refresh()
+	if _tuned != null and ui.part_panel.visible and not ui.part_panel.report_shown:   # changed by others too
+		ui.part_panel.show_values(design, _tuned)
 
 
 func _bodies_now() -> Array:

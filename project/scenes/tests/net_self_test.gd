@@ -9,6 +9,7 @@ extends Node
 
 const FOLDER := "user://test_net"
 const PATIENCE := 45.0
+const SERVO_AT := Vector3i(40, 1, 40)   # a part with options, away from what is built wildly
 
 var _who := "m"            # m: starts as the host and runs the test; a, b: the other two
 var _failures: PackedStringArray = []
@@ -223,12 +224,15 @@ func _build_as_maker(ada: int) -> void:
 	_say("m_unlocked")
 	await _build_wildly(1)
 	_check(building.looks.has(ada), "Maker doesn't see where Ada looks")
+	editor.design.edit(func(build: UnpBuild) -> void: build.place(SERVO_AT, PartCatalog.number_of(&"servo"), 0, 0, 0, 0xFFFFFF))
+	editor.design.set_setting(SERVO_AT, &"speed", 77.0)
 	_say("m_built")
 	await _hear("a_built")
 	await get_tree().create_timer(1.0).timeout
 	_say("m_print", editor.design.build.get_fingerprint())
 	await _hear("a_away")
 	_check(building.guests.get(ada, {}).get("state") == "away", "Ada isn't away: %s" % [building.guests])
+	_check(is_equal_approx(float(editor.design.get_setting(SERVO_AT, &"strength")), 12.0), "Ada's change of an option didn't come to Maker")
 	await _build_wildly(3)
 	_say("m_print_2", editor.design.build.get_fingerprint())
 	await _hear("a_returned")
@@ -262,6 +266,11 @@ func _build_as_ada() -> void:
 	# Maker's last changes may still be on their way to her (a slow computer): they must arrive.
 	await _until(func() -> bool: return theirs == editor.design.build.get_fingerprint(), "Maker and Ada don't have the same vehicle", 15.0)
 	_check(building.visit.pending.is_empty(), "Ada's changes are still on their way (%d)" % building.visit.pending.size())
+	await _until(func() -> bool: return is_equal_approx(float(editor.design.get_setting(SERVO_AT, &"speed")), 77.0), "Ada doesn't see Maker's option of a part")
+	editor.set_tool(VehicleEditor.Tool.TUNE)
+	editor.change_setting(SERVO_AT, &"strength", 12.0)
+	await _until(func() -> bool: return building.visit.extras_pending.is_empty(), "Ada's change of an option doesn't come back")
+	_check(is_equal_approx(float(editor.design.get_setting(SERVO_AT, &"strength")), 12.0), "Ada's change of an option was lost")
 	editor.close()
 	_say("a_away")
 	theirs = await _hear("m_print_2")

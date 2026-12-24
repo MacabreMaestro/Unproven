@@ -12,6 +12,11 @@ extends Node
 ## Every step of the owner's carries its number and a fingerprint of the result: whoever misses one
 ## or has something else asks for the whole build (WANT).
 ##
+## Part options and logic links (VehicleDesign.apply_extra()) go the same way, but lighter: a guest
+## sends each change (EXTRA, numbered), the owner takes it and tells everyone all options and links
+## (EXTRAS) a moment later, with how many of that guest's changes are in them; the guest puts those
+## still on their way on top again.
+##
 ## The session outlives the editors: guests can come back until they leave or are removed, and they
 ## can go on while the owner is out in the world. Nobody else in the world hears any of this, only
 ## who has an editor open (EDITING), as just those can be invited.
@@ -23,15 +28,18 @@ signal notice(text: String)
 
 ## Owner to guest: INVITE [title], OUT [] (removed, or not invited any more),
 ##   STATE [number, steps seen from them, another vehicle?, title, unlocked, who is here, parts],
-##   STEP [number, whose, fingerprint, bytes], INFO [title, unlocked, who is here]
-## Guest to owner: JOIN [], AWAY [], BYE [] (or no), WANT [], CHANGE [its number, bytes]
-enum What { INVITE, OUT, STATE, STEP, INFO, JOIN, AWAY, BYE, WANT, CHANGE }
+##   STEP [number, whose, fingerprint, bytes], INFO [title, unlocked, who is here],
+##   EXTRAS [settings, links, changes seen from them]
+## Guest to owner: JOIN [], AWAY [], BYE [] (or no), WANT [], CHANGE [its number, bytes],
+##   EXTRA [its number, change]
+enum What { INVITE, OUT, STATE, STEP, INFO, EXTRAS, JOIN, AWAY, BYE, WANT, CHANGE, EXTRA }
 
 const PIECE := 32000                 # bytes sent at once ...
 const PIECE_EVERY := 0.05            # ... and seconds between two pieces
 const MOST_TOGETHER := 6_000_000     # bytes of one message
 const LOOK_EVERY := 1.0 / 15.0
 const ASK_AGAIN := 60.0              # seconds after somebody said no
+const EXTRAS_EVERY := 0.1            # seconds: options and links are told at most this often
 
 var hud: Hud
 ## Set by the editor: whether it is open, and where its camera is in the vehicle's frame.
@@ -60,6 +68,8 @@ var _tell_in := 0.0
 var _keep_in := INF
 var _line := []                      # the connection: [host, connected]
 var _told_title := ""
+var _extras_in := 0.0
+var _extras_due := false             # the own vehicle's options or links changed since they were told
 
 
 static func _now() -> float:
@@ -113,6 +123,7 @@ func _get_own() -> VehicleDesign:
 		_own = VehicleLibrary.current()
 		_own.stepped.connect(func(bytes: PackedByteArray) -> void: _tell_step(Net.member, bytes))
 		_own.replaced.connect(_on_other_vehicle)
+		_own.extras_changed.connect(func() -> void: _extras_due = true)
 	return _own
 
 
@@ -168,6 +179,12 @@ func _tell_info() -> void:
 
 func _tell_state(who: int, another := false) -> void:
 	_send(who, What.STATE, [_number, guests[who].seen, another] + _info() + [Vehicle.pack(_get_own().build.to_bytes())])
+	_tell_extras(who)
+
+
+func _tell_extras(who: int) -> void:
+	var own := _get_own()
+	_send(who, What.EXTRAS, [own.settings, own.links, guests[who].get("extras_seen", 0)])
 
 
 func _tell_step(whose: int, bytes: PackedByteArray) -> void:
@@ -212,6 +229,13 @@ func _take_from_guest(from: int, what: What, said: Array) -> void:
 			_tell_info()
 		What.WANT:
 			_tell_state(from)
+		What.EXTRA:
+			if guest.state != "here" or said.size() != 2 or not said[0] is int or not said[1] is Array or said[0] <= guest.get("extras_seen", 0):
+				return
+			guest.extras_seen = said[0]
+			if unlocked:
+				_get_own().apply_extra(said[1], true)
+			_extras_due = true   # also when it was refused: they get the options as they are
 		What.CHANGE:
 			if guest.state != "here" or said.size() != 2 or not said[0] is int or not said[1] is PackedByteArray or said[0] != guest.seen + 1:
 				return   # what is missing in between comes again after a WANT
@@ -234,8 +258,9 @@ func join(host: int) -> void:
 		if not invitations.has(host):
 			return
 		visit = {"host": host, "title": invitations[host], "unlocked": false, "here": [], "design": VehicleDesign.new(),
-			"number": -1, "pending": [], "sent": 0, "want_in": INF, "put_again": false}
+			"number": -1, "pending": [], "sent": 0, "want_in": INF, "put_again": false, "extras_pending": [], "extras_sent": 0}
 		(visit.design as VehicleDesign).stepped.connect(_on_own_change)
+		(visit.design as VehicleDesign).extra_set.connect(_on_own_extra)
 	invitations.erase(host)
 	visit.state = "joining"
 	visit.want_in = 6.0
@@ -273,6 +298,23 @@ func _on_own_change(bytes: PackedByteArray) -> void:
 	_send(visit.host, What.CHANGE, [visit.sent, bytes])
 
 
+func _on_own_extra(op: Array) -> void:
+	visit.extras_sent += 1
+	visit.extras_pending.append([visit.extras_sent, op])
+	_send(visit.host, What.EXTRA, [visit.extras_sent, op])
+
+
+func _take_extras(said: Array) -> void:
+	if visit.state != "here" or said.size() != 3 or not said[0] is Dictionary or not said[1] is Dictionary or not said[2] is int:
+		return
+	var seen: int = said[2]
+	visit.extras_pending = visit.extras_pending.filter(func(one: Array) -> bool: return one[0] > seen)
+	var design: VehicleDesign = visit.design
+	design.take_extras(said[0], said[1])
+	for one: Array in visit.extras_pending:
+		design.apply_extra(one[1], true)
+
+
 func _want() -> void:
 	if visit.want_in == INF:
 		visit.want_in = 4.0   # and again, if nothing comes
@@ -288,6 +330,8 @@ func _take_from_host(what: What, said: Array) -> void:
 				changed.emit()
 		What.STATE:
 			_take_state(said)
+		What.EXTRAS:
+			_take_extras(said)
 		What.STEP:
 			if visit.state == "here" and said.size() == 4 and said[0] is int and said[1] is int and said[2] is int and said[3] is PackedByteArray:
 				_take_step(said[0], said[1], said[2], said[3])
@@ -321,6 +365,7 @@ func _take_state(said: Array) -> void:
 	visit.pending = visit.pending.filter(func(one: Array) -> bool: return one[0] > said[1])
 	if said[2]:   # they were meant for the vehicle before: only their numbers still count
 		visit.pending = visit.pending.map(func(one: Array) -> Array: return [one[0], PackedByteArray()])
+		visit.extras_pending = []
 	for one: Array in visit.pending:   # they may not have arrived
 		design.take_step(one[1])
 		_send(visit.host, What.CHANGE, one)
@@ -504,6 +549,12 @@ func _process(delta: float) -> void:
 		_tell_look()
 	if not guests.is_empty() and title_of_own() != _told_title:
 		_tell_info()
+	_extras_in -= delta
+	if _extras_due and _extras_in <= 0.0:
+		_extras_due = false
+		_extras_in = EXTRAS_EVERY
+		for who in _here():
+			_tell_extras(who)
 	if not visit.is_empty():
 		if visit.put_again:
 			visit.put_again = false
