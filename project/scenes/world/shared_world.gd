@@ -15,10 +15,11 @@ extends Node3D
 ##   EDITING  somebody has gone to a vehicle editor, or left it
 ##   BUILD, BUILD_LOOK   between players who build one vehicle together (SharedBuild), to one of them each
 ##   CHAT     a line of text chat (Chat)
+##   VOICE    sound from someone's microphone (Voice); the host passes it only to those near
 ##
 ## The host checks and passes on what guests send (receive() returning true).
 
-enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT }
+enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT, VOICE }
 
 const MOST_BYTES := 65536          # in one message
 const PLAYER_EVERY := 1.0 / 15.0
@@ -48,6 +49,8 @@ var brings := {}
 var is_ready := true
 ## Vehicles built together.
 var building := SharedBuild.new()
+## Talking to those nearby.
+var voice := Voice.new()
 
 var _others := {}          # member -> OtherPlayer
 var _keys := {}            # member -> Net.key_of()
@@ -67,6 +70,9 @@ func _ready() -> void:
 	process_priority = 106   # after WorldView: the scene's origin may have moved
 	building.hud = hud
 	add_child(building)
+	voice.player = player
+	voice.shared = self
+	add_child(voice)
 	hud.chat.player = player
 	hud.chat.shared = self
 	hud.chat.said_nearby = hud.name_tags.say
@@ -118,6 +124,7 @@ func player_left(who: int) -> void:
 	_strides.erase(who)
 	building.player_left(who)
 	hud.chat.player_left(who)
+	voice.player_left(who)
 
 
 ## Back to a world of one's own.
@@ -346,7 +353,29 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 		Kind.BUILD: building.receive(from, data)
 		Kind.BUILD_LOOK: building.take_look(from, data)
 		Kind.CHAT: return hud.chat.take(from, data)
+		Kind.VOICE:
+			if Net.role == Net.Role.HOST and voice.may_pass(from, data.size()):
+				_pass_voice(from, data)
+			voice.take(from, data)
 	return false
+
+
+## Sound from this player's microphone (Voice), for those near.
+func talk(data: PackedByteArray) -> void:
+	if Net.role == Net.Role.HOST:
+		_pass_voice(Net.member, data)
+	else:
+		Net.send_unkept(Kind.VOICE, data)
+
+
+## Host: passes sound on to the players near the one who talks.
+func _pass_voice(from: int, data: PackedByteArray) -> void:
+	var at := _place_of(from)
+	if at == Vector3.INF:
+		return
+	for who in Net.others():
+		if who != from and _place_of(who).distance_to(at) <= Chat.LOCAL_RADIUS + 10.0:
+			Net.pass_to(who, Kind.VOICE, from, data)
 
 
 ## Host: whether guests may send this to one player only, without the host looking at it.

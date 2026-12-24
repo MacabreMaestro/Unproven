@@ -119,7 +119,7 @@ func _refresh_hint() -> void:
 		[key.call(&"use"), "Use (editor, doors, controls)"],
 		["%s / %s" % [key.call(&"return_vehicle"), key.call(&"clear_vehicle")], "Vehicle you look at: back to the editor, clear"],
 		["%s / %s / %s" % [key.call(&"world_map"), key.call(&"photo_mode"), key.call(&"game_settings")], "Map, photo mode, game settings"],
-		[key.call(&"chat_open"), "Chat"],
+		["%s / %s" % [key.call(&"chat_open"), key.call(&"voice_talk")], "Chat, talk (hold)"],
 		["%s / Esc" % key.call(&"quick_save"), "Save, pause"],
 		["%s / %s / %s" % [key.call(&"toggle_performance"), key.call(&"toggle_performance_graphs"), key.call(&"toggle_collider_view")], "Performance, graphs, collider view"],
 	])

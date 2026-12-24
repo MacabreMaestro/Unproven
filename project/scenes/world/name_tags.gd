@@ -97,6 +97,8 @@ func _draw() -> void:
 			_said_plate(font, point - Vector2(0, top + 6 * scale), str(_said[who][0]), roundi(16 * scale), clampf(left / 1.0, 0.0, 1.0))
 		elif _said.has(who):
 			_said.erase(who)
+	if shared.voice.is_talking():   # this player: a small sign at the bottom
+		_plate(font, Vector2(centre.x, size.y - 70.0), "Talking", 16, 1.0, Color.WHITE, true)
 	if not overhead and aimed >= 0:   # the name of who is looked at, below the crosshair, like a tip
 		_plate(font, centre + Vector2(0, 64), shared.get_other(aimed).title, 17, 1.0, Color.WHITE, shared.get_other(aimed).talking)
 

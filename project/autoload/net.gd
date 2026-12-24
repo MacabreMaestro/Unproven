@@ -868,6 +868,18 @@ func send_fast(kind: int, data: PackedByteArray) -> void:
 		_up_fast.rpc_id(1, kind, data)
 
 
+## Guest: to the host, like send(), but not kept to be sent again to a new host (voice).
+func send_unkept(kind: int, data: PackedByteArray) -> void:
+	if role == Role.GUEST and connected and _is_connected():
+		_up.rpc_id(1, kind, data)
+
+
+## Host: passes on what `from` sent to one player (voice, to those near).
+func pass_to(who: int, kind: int, from: int, data: PackedByteArray) -> void:
+	if role == Role.HOST and roster.has(who):
+		_hand_to(who, kind, from, data, false)
+
+
 ## Tells one player only; between guests the host passes it on unread. `fast`: it may get lost.
 func send_to(who: int, kind: int, data: PackedByteArray, fast := false) -> void:
 	if role == Role.HOST:

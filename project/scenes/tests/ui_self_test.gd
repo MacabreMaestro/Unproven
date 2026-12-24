@@ -497,6 +497,9 @@ func _test_logic() -> void:
 	var top := (Vector3(knob) + Vector3(0.5, 1.0, 0.5)) * UnpBuild.get_grid()
 	_check(vehicle.part_at(0, top, Vector3.DOWN) == key.call(knob), "Logic: the part looked at was %s, not the knob" % vehicle.part_at(0, top, Vector3.DOWN))
 	vehicle.free()
+	# Voice: a sample comes back about as it was.
+	for sample: float in [0.0, 0.01, -0.2, 0.5, -0.9]:
+		_check(absf(Voice.decode(Voice.encode(sample)) - sample) < maxf(0.002, absf(sample) * 0.04), "Voice: %s came back as %s" % [sample, Voice.decode(Voice.encode(sample))])
 	# Saved programs.
 	var was := ProcessorLibrary.root
 	ProcessorLibrary.root = "user://test_processors"

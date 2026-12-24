@@ -369,6 +369,10 @@ func _test_together(port: int) -> void:
 	await get_tree().create_timer(1.0).timeout
 	_check(not has_line.call(Chat.Channel.GLOBAL, "Not allowed"), "Global chat came through while it is off")
 	Net.set_server_option("global_chat", true)
+	# Voice: what Ada's microphone would give comes out at her head here.
+	_say("listen")
+	await _until(func() -> bool: return ada.talking and _world.shared.voice._voices.has(there.member), "Maker doesn't hear Ada talk")
+	await _until(func() -> bool: return not ada.talking, "Ada still seems to talk after she stopped")
 
 	# Vehicles: one made, pushed and opened here, one made and taken away by Ada.
 	var van: int = await _make_van("Maker's van", 0.0)
@@ -514,6 +518,15 @@ func _run_ada(port: int) -> void:
 	await _until(func() -> bool: return not Chat.global_allowed(), "Ada isn't told that Global chat is off")
 	Net.send(SharedWorld.Kind.CHAT, Chat.write(7, Chat.Channel.GLOBAL, "Not allowed"))   # as if from an older game
 	_say("a_chat_off")
+	await _hear("listen")
+	var rate := AudioServer.get_mix_rate()
+	for part in 50:   # a second of a tone, as a microphone would give it
+		var tone := PackedVector2Array()
+		for i in int(rate * 0.02):
+			var sample := sin(TAU * 440.0 * (part * rate * 0.02 + i) / rate) * 0.3
+			tone.append(Vector2(sample, sample))
+		_world.shared.voice.feed(tone)
+		await get_tree().create_timer(0.02).timeout
 	var van: int = await _hear("van")
 	await _until(func() -> bool: return _world.vehicles.get_vehicle(van) != null and _world.vehicles.is_loaded(), "Ada doesn't get the van")
 	_check(not _world.vehicles.may_remove(_world.vehicles.get_vehicle(van)), "Ada could remove Maker's van")
