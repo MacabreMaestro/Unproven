@@ -11,6 +11,7 @@ Up to 32 players in one world, over Steam. One hosts it; friends join from their
 | `scripts/net/world_share.gd` (`WorldShare`) | one world on many computers: who has "the ball", the turns so far, which copy may be opened |
 | `scenes/world/shared_world.gd` (`SharedWorld`) | what is said about the world, and checking what is received |
 | `scenes/world/other_player.gd` (`OtherPlayer`) | another player as they are shown here |
+| `scenes/world/chat.gd` (`Chat`), `voice.gd` (`Voice`), `name_tags.gd` (`NameTags`) | text chat, push-to-talk voice, names and Local chat over players |
 | `scripts/net/dedicated_server.gd` (`DedicatedServer`), `scenes/server/` | a public server on this computer, and the window that sets it up |
 | `scenes/menus/multiplayer_page.gd` (`MultiplayerPage`) | the page |
 | `scripts/net/local_transport.gd` (`LocalTransport`) | stands in for Steam in the automatic test |
@@ -23,7 +24,7 @@ Everyone is connected to the host only. Steam carries it, encrypted, through Val
 
 **The host does little more than the others.** Every machine works out the whole world for itself and draws only what is around its own player. Vehicles are the same: every machine makes them from the same parts and simulates them. The word of the nearest player counts for where one is (its *holder*, whom the host names once a second); the others are drawn toward that, 15 times a second while it moves and every 2 s at rest.
 
-**Building together** is between those players only, see [vehicles.md](vehicles.md).
+**Building together** is between those players only, see [vehicles/overview.md](vehicles/overview.md).
 
 **Joining:** a map that was never drawn on is made anew from its seed, and a checksum shows whether it came out the same. Only drawn maps are sent, in parts.
 
@@ -44,7 +45,9 @@ Everyone is connected to the host only. Steam carries it, encrypted, through Val
 | Weather someone set around them | when it changes or they have gone 3 km, and every 10 s | 80 bytes for each patch |
 | The clock | every 5 s | about 30 bytes |
 | Lightning (made near each player, once for players close together) | per strike | 28 bytes |
-
+| Where held vehicles are | 15 times a second while they move, every 2 s at rest | per body |
+| Chat (Local goes to everyone and is shown only within 50 m; at most 5 messages in 5 s) | per message | the text, up to 200 characters |
+| Voice (only to players within 60 m of the speaker) | while T is held | 16 kB/s per speaker (16 kHz, mu-law) |
 | How everyone is doing (ping, frames, work) | every 2 s | about 60 bytes per player |
 
 The host gathers quick messages and sends each player the newest ones together, 30 times a second at most. Players more than 3 km apart hear of each other's movements once a second. Measured: a host sends about 1 kB/s to two guests while one of them walks. Calculated for the worst case, 32 players running around in one place: about 400 kB/s up for the host, 13 kB/s for a guest.
@@ -53,7 +56,7 @@ The host gathers quick messages and sends each player the newest ones together, 
 A shared world has an id of its own (names may be the same), a number of the present **turn**, and the last ten turns with who hosted and when. Whoever hosts has **the ball**: their copy *is* the world. When the world moves to another computer, the old host first gives the ball away (on disk too), then the new one takes it and the next turn begins. So there may for a moment be nobody with the ball, but never two.
 
 * After everyone has left, only the player who hosted last can open the world. The other copies say whose computer it is on; they are brought up to date when their player joins.
-* **Admins** (for now: who opened the world to others first) can remove players, make someone else the host, close the server, and bring back the state an earlier turn ended in, if anyone present has it. They can also go on from their own copy when whoever has the ball doesn't come back. That begins a turn too. Should the other version turn up after all, the higher turn counts, and the other one appears among the turns that can be brought back.
+* **Admins** (for now: who opened the world to others first) can remove players, make someone else the host, close the server, and bring back the state an earlier turn ended in, if anyone present has it. They can also go on from their own copy when whoever has the ball doesn't come back. That begins a turn too. In the game settings (N → General → Server) they switch Global chat and names and chat over players on or off for everyone; both are saved with the world. Should the other version turn up after all, the higher turn counts, and the other one appears among the turns that can be brought back.
 * **Persistent:** when its owner leaves, the world goes on with another player. Otherwise it closes, and the ball comes back to the owner.
 
 **Not possible without a server of our own:** getting the newest state while everyone who has it is offline. Steam offers two ways once the game has its own app id (neither works properly with the test app): a file attached to a Steam leaderboard entry, or a hidden Workshop item. Both would let the last host leave a copy that others can fetch, encrypted with a key only the players of that world have. Until then, going on from a copy is the way out.
@@ -95,6 +98,6 @@ A shared world has an id of its own (names may be the same), a number of the pre
 * Pushing a vehicle that another player holds: their computer decides.
 
 ## Tests
-* `res://scenes/tests/net_self_test.tscn` starts three copies of the game on this computer that join (one with a wrong password), walk, are cut off, hand over, lose their host, bring back an earlier turn, remove each other and close the server, checking after every step that only one has the ball (part of `tools/run_tests.ps1`). It uses `LocalTransport`, as one Steam account can't join itself.
+* `res://scenes/tests/net_self_test.tscn` starts three copies of the game on this computer that join (one with a wrong password), walk, are cut off, hand over, lose their host, bring back an earlier turn, chat (Local, Global, typing, Global switched off), talk (a tone sent as voice), remove each other and close the server, checking after every step that only one has the ball (part of `tools/run_tests.ps1`). It uses `LocalTransport`, as one Steam account can't join itself.
 * `res://scenes/tests/steam_check.tscn` tries the real Steam with one account: the lobby, and a host and a guest in one process. Needs Steam running.
 * **By hand, with two accounts:** joining from the page, by invitation and from the friends list; changing the host; pulling the host's network cable.

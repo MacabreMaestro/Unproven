@@ -14,7 +14,7 @@ Godot 4.8 front end, C++ GDExtension back end with its own Jolt Physics world.
 
 ## One-time setup
 * Visual Studio 2026 with **Desktop development with C++**; Git, CMake ≥ 3.25, Ninja, Python 3.
-* User environment variables `GODOT4` (Godot GUI exe) and `GODOT4_CONSOLE` (the `_console.exe` next to it).
+* Godot 4.8 or newer. The Steam edition is found by itself; for another install set the user environment variable `GODOT4_CONSOLE` (the `_console.exe`). VS Code's launch configurations also need `GODOT4` (the Godot exe).
 * Clone with `git clone --recurse-submodules <url>`.
 
 ## Build / run / test
@@ -73,10 +73,14 @@ After `--`: `--screenshot=C:/temp/shot.png` saves the screen after a few seconds
 ```
 
 ## Docs
-* `docs/SETUP_GUIDE.md`: full toolchain setup and troubleshooting
-* `docs/architecture.md`: layering rules, what exists, roadmap
-* `docs/graphics_settings.md`: what each quality and shadow level leaves out, with measured frame times
-* `docs/EXTENDING.md`: recipes (new C++ node, singleton, scene, input action, setting, rename, version bump)
-* `docs/decisions/`: decision records
+* [docs/architecture.md](docs/architecture.md): layering rules, what exists, roadmap
+* [docs/EXTENDING.md](docs/EXTENDING.md): recipes (new C++ node, singleton, scene, input action, setting, rename, version bump)
+* [docs/vehicles/](docs/vehicles/README.md): vehicles, building and logic: what exists, how links are named, and the plan for floating, shafts, engines, aerodynamics, electricity and fluids
+* [docs/multiplayer.md](docs/multiplayer.md): how a world is shared, what is sent, changing the host, public servers
+* [docs/steam.md](docs/steam.md): the Steam test app, an app id of our own, building and uploading
+* [docs/graphics_settings.md](docs/graphics_settings.md): what each quality and shadow level leaves out, with measured frame times
+* [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md): the toolchain setup from the start of the project, and troubleshooting
+* [docs/decisions/](docs/decisions/): decision records
+* `project/locale/unproven.pot`: every text in the game, for translators (`python tools/extract_text.py` makes it again)
 
 The player-facing name lives in Project Settings → Application → Config → Name; code identifiers use `unproven`, C++ classes the `Unp` prefix, and the namespace is `unp::`.

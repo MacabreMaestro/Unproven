@@ -4,7 +4,10 @@
 
 > ✅ **Verified 2026-12-13:** this exact setup was scaffolded in `C:\Dev\Unproven` and built cleanly with the `dev`, `debug` and `release` presets (MSVC 14.50, CMake 4.4.4, Ninja 1.13.2, Python 3.13). The unit test and the Godot headless smoke test pass, and the editor and game launch without errors.
 >
-> ℹ️ The code listings below are the **bootstrap snapshot** (v0.1.0) used to set the toolchain up. The repository has moved on since (UI template, menus, benchmark, lighting); the files in the repo are authoritative. See `docs/architecture.md` for what exists now. The old smoke-test scene is now `scenes/benchmark/performance_benchmark.tscn`.
+> ℹ️ **This guide is a record of how the project was first set up (v0.1.0).** The toolchain steps (1 to 4) still hold; the code listings, file layout, scene flow and plans in steps 5 to 14 are that first snapshot, and the files in the repository are what counts. What has changed since:
+> * **Godot is 4.8** (the Steam edition, or any standard 4.8+ build). The tools find the Steam install by themselves (`tools/find_godot.ps1`); `GODOT4_CONSOLE` is needed only for another place, and `GODOT4` only for VS Code's launch configurations. The 4.6.1 steps below are kept as they were done.
+> * The old smoke-test scene is now `scenes/benchmark/performance_benchmark.tscn`; the tests are listed in `docs/architecture.md` and run with `tools\run_tests.ps1`.
+> * GitHub Actions exist (`.github/workflows/ci.yml`, `release.yml`), and the plans of step 14 became what `docs/architecture.md` and [docs/vehicles/](vehicles/README.md) describe.
 
 **Versions pinned in this guide (checked on 2026-12-13):**
 
@@ -97,6 +100,8 @@ Open **Visual Studio Installer → Visual Studio Community 2026 → Modify**, ti
 ```
 
 ### 1.3 Godot: use the standard build in a stable path
+> Now: Godot 4.8 or newer. The Steam edition works without any of the variables below (see the note at the top).
+
 You have the **.NET (mono)** build. GDExtension works in it, but you don't need C#, and the .NET build expects a .NET SDK and adds C# tooling. Download the **standard** Godot 4.6.1 Windows x86_64 build from godotengine.org (Download → Windows → *Godot Engine*, not *.NET*) and unzip it to:
 ```
 C:\Tools\Godot\Godot_v4.6.1-stable_win64.exe

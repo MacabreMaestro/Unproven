@@ -3,7 +3,7 @@
 ## Layers
 1. **`src/core`**: pure C++17 + Jolt. Never includes `godot_cpp`. All heavy logic lives here: physics, building, world generation, simulation, serialization. Every feature gets a doctest in `tests/`.
 2. **`src/gdext`**: thin Godot glue. Nodes and resources wrap the core, convert math types, bind an API for GDScript and sync transforms to rendering. No game rules.
-3. **`project/`**: Godot scenes, menus, HUD and flow in typed GDScript. Data (`.tres`) lives in `project/data/`.
+3. **`project/`**: Godot scenes, menus, HUD and flow in typed GDScript. Data (`.tres`) would live in `project/data/`.
 
 ## Rules
 * `#include <Jolt/Jolt.h>` is the first include in every .cpp that touches Jolt.
@@ -17,11 +17,11 @@
 * Anything that must collide with structures (player, vehicles, projectiles) lives in our Jolt world, not Godot's.
 
 ## Roadmap → folders
-| Project | Done (v0.2) | Next |
+| Project | Done | Next |
 |---|---|---|
-| Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, biomes by climate, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo), `map_picture` (the map on screen, redrawn only where it changed) → `UnpWorldMap`; `worldgen/world_surface` (the ground of the whole world as one function) → `UnpWorldSurface`; `terrain_chunk`, `terrain_streamer`, `scatter` → `UnpTerrainView`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); `physics/ground_collision` (solid ground around moving things) | lakes / rivers, tunnels, tracks and footprints |
-| Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `UnpPhysicsWorld`; `scenes/world/player.gd` | crouch, a real body |
-| Vehicles ([vehicles.md](vehicles.md)) | Parts, builds, undo, meshes and collision shapes in `src/core/building/` (`UnpBuild`, `UnpBakedVehicle`); files and catalog in `scripts/vehicles/`; `scenes/vehicle_editor/`; in the world `vehicles.gd`, `vehicle.gd` | more parts in `parts.cpp` and `part_catalog.gd`, engines, wheels, seats |
+| Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, biomes by climate, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo), `map_picture` (the map on screen, redrawn only where it changed) → `UnpWorldMap`; `worldgen/world_surface` (the ground of the whole world as one function) → `UnpWorldSurface`; `terrain_chunk`, `terrain_streamer`, `scatter` → `UnpTerrainView`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); `physics/ground_collision` (solid ground around moving things) | tunnels |
+| Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `UnpPhysicsWorld`; `scenes/world/player.gd` | a real body |
+| Vehicles ([vehicles/](vehicles/README.md)) | Parts, builds, undo, meshes and collision shapes in `src/core/building/` (`UnpBuild`, `UnpBakedVehicle`); files, catalog and logic keys in `scripts/vehicles/`; processor language in `src/core/logic/`; `scenes/vehicle_editor/`; in the world `vehicles.gd`, `vehicle.gd` | [vehicles/roadmap.md](vehicles/roadmap.md): switches and lamps, compiled templates, materials, floating, shafts, engines, aerodynamics, electricity, fluids |
 | Basic physics | Jolt bodies: boxes with density/friction/restitution, hulls made of many parts, hinges; wind drag (`apply_wind`), impulses | stress and breakage |
 
 ## Scene flow
@@ -65,7 +65,7 @@ From space the planet is a globe with the map on it once, whatever the world's s
 | `weather.gd` | The world's weather around player and camera, what the player has set by hand (it forms around them only), wind and waves (C++ forces on all bodies), lightning strikes |
 | `world_map.gd` | The map (M): globe or flat (MapView, dragged with the left button), an arrow per player in their colour (`Net.color_of`), pins for vehicle editors, a badge per vehicle and per body apart from it, coordinates, the right-click menu for waypoints |
 | `waypoints.gd` | `Waypoints`: numbered teardrops placed on the map (up to 20), drawn over the world where they are, held at the screen's edge or on the horizon, with the distance; #1 or the one looked at is clear. Each player's own, saved with the player |
-| `game_settings.gd` | The panel with this world's settings (N): environment (weather, time of day), facts |
+| `game_settings.gd` | The panel with this world's settings (N): environment (weather, time of day), server options, facts |
 | `weather_effects.gd` | Near the camera: rain and blowing dust or snow in a box that moves with the camera (world-space motion, fine layer close by for density), spray, wet terrain, plants in the wind |
 | `falling_leaves.gd` | `FallingLeaves`: leaves from the crowns within 45 m (`UnpWorldSurface.get_crowns`), in each tree's colour, a few all year and many in autumn, blown snow in arctic winters; they fade out before the ground (Graphics > Falling leaves) |
 | `volcanoes.gd` | Smoke plumes bent by the wind, the crater's glow, and close up boulders and steam. The ground draws the black, cracked rock and magma (`terrain.gdshader`, nearest four volcanoes) |
@@ -74,7 +74,8 @@ From space the planet is a globe with the map on it once, whatever the world's s
 | `tracks.gd` | Footprints and slide marks in sand and snow: a depth map around the camera that the terrain shader shades as dents, filled in faster the windier it is (100 minutes in still air). Prints press in over 0.3 s. Every print is also noted, so a trail is there again when one comes back. Puffs have the ground's colour (`WorldView.ground_color`). Visual only |
 | `scripts/game/camera_zoom.gd` | `CameraZoom`: smooth zoom for any camera (player, later camera parts and screens) |
 | `scripts/render/moon_surface.gd` | `MoonSurface`: the moon's cratered texture, generated once |
-| `hud.gd`, `pause_menu.gd` | HUD (controls help, what can be used, toasts) and the pause overlay. Paused alone, the world is one picture behind the menu and isn't drawn (`Settings._apply_frame_limit`: 30 fps paused, nothing drawn behind another window when nothing goes on) |
+| `chat.gd`, `name_tags.gd`, `voice.gd` | `Chat` (Local, Global and System tabs over the key hints), `NameTags` (names, Local chat, typing dots and a speaker over other players, drawn flat over the view), `Voice` (push to talk, played at the speaker) |
+| `hud.gd`, `pause_menu.gd` | HUD (controls help, what can be used, part tips, toasts) and the pause overlay. Paused alone, the world is one picture behind the menu and isn't drawn (`Settings._apply_frame_limit`: 30 fps paused, nothing drawn behind another window when nothing goes on) |
 | `scripts/game/` | `WorldConfig` (game-mode presets, linked day/month/size scaling, seed parsing), `SaveSystem` (one folder per world: versioned JSON + compressed map, atomic writes) |
 
 ### The ground
@@ -120,7 +121,7 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 | Translations | `tools/extract_text.py` → `project/locale/unproven.pot` | The template of all text for translators |
 | `UnpInfo` (C++ singleton) | `src/gdext/singletons/unp_info.*` | Core/Jolt version, build type, precision |
 | `UnpPhysicsWorld` (C++ node) | `src/gdext/nodes/unp_physics_world.*` | Owns a Jolt world, steps on physics tick, bulk MultiMesh sync, blocks with materials, ground and sea, raycasts, wind, impulses, characters |
-| CI | `.github/workflows/ci.yml` | Windows build + unit tests + headless benchmark, UI and world tests on push/PR |
+| CI | `.github/workflows/ci.yml`, `release.yml` | Windows build + unit tests + headless benchmark, UI, world and multiplayer tests on push/PR; release builds for Windows, Linux and macOS by hand |
 
 See `docs/EXTENDING.md` for step-by-step recipes.
 

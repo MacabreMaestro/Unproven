@@ -20,7 +20,7 @@ Copy the `UnpInfo` pattern: an `Object` subclass, `GDREGISTER_CLASS`, then
 GDScript access: `Engine.get_singleton("UnpName")`.
 
 ## Add a data type designers tune in the inspector
-Make a C++ `Resource` subclass (`UnpPartDefinition`, for example) with bound properties, then create `.tres` files in `project/data/`.
+Make a C++ `Resource` subclass with bound properties (as `UnpWorldMap` or `UnpProgram` are), then create `.tres` files in `project/data/` (the folder doesn't exist yet: none are needed so far).
 
 ## Add a screen / scene
 1. Create `project/scenes/<area>/<name>.tscn` (+ `.gd`).
@@ -41,13 +41,13 @@ Add a default to `Settings.DEFAULTS[section][key]` and handle it in `Settings._a
 * Sizes are in 1920×1080 units; the window scales them.
 
 ## Change the colour scheme
-Edit the defaults in `scripts/ui/ui_palette.gd` (that is the `storm` scheme), or add a preset: a `static func my_scheme() -> UiPalette`, plus an entry in `PRESETS`, `from_name()` and `settings_menu.gd` → `PALETTE_LABELS`. At runtime: `UI.set_palette(UiPalette.ember())`. Widget styling (borders, margins, sizes) lives in `scripts/ui/ui_theme_builder.gd`. Afterwards run `tools\regenerate_theme.ps1` so the editor preview matches.
+Edit the defaults in `scripts/ui/ui_palette.gd` (that is the `storm` scheme), or add a preset: a `static func my_scheme() -> UiPalette`, plus an entry in `PRESETS`, `from_name()` and `settings_menu.gd` → `PALETTE_INFO`. At runtime: `UI.set_palette(UiPalette.ember())`. Widget styling (borders, margins, sizes) lives in `scripts/ui/ui_theme_builder.gd`. Afterwards run `tools\regenerate_theme.ps1` so the editor preview matches.
 
 ## Make something in the world usable
 Give it a body in `UnpPhysicsWorld` and call `reach.add(body, "What it does", callable)`; `reach.forget(body)` when it goes. The HUD names it when the character looks at it from close by.
 
 ## Add a world system
-Add a node to `scenes/world/world.tscn` with exported references to what it needs (`physics_world`, `blocks`, `player`...). If it has state worth keeping, add a `serialize()` / `deserialize()` pair and call them from `world.gd` `collect_state()` / `restore()`. Save positions with `UnpPhysicsWorld.to_world()`. Heights and "up" also come from there, never from `position.y`. If it remembers scene positions, give it a `shift(move: Transform3D)` and call it from `world.gd` `_on_origin_shifted()`. For a format change, bump `SaveSystem.FORMAT_VERSION` and upgrade old data in `world.gd` `upgrade_state()`. Extend the `--smoke-test` in `world.gd` with a check.
+Add a node to `scenes/world/world.tscn` with exported references to what it needs (`physics_world`, `blocks`, `player`...). If it has state worth keeping, add a `serialize()` / `deserialize()` pair and call them from `world.gd` `collect_state()` / `restore()`. Save positions with `UnpPhysicsWorld.to_world()`. Heights and "up" also come from there, never from `position.y`. If it remembers scene positions, give it a `shift(move: Transform3D)` and call it from `world.gd` `_on_origin_shifted()`. New fields should get a default when they are missing, so older saves keep loading. Bump `SaveSystem.FORMAT_VERSION` only when older saves can't be read at all: they are then still listed (so they can be deleted) but can't be played, as there is no upgrade step. Extend the `--smoke-test` in `world.gd` with a check.
 
 ## Tune the weather
 `src/core/worldgen/weather.cpp` decides where it is cloudy, wet, windy and foggy, by climate and time of day, and puts in the weather players set around themselves (`LocalWeather`); the waves are in `src/core/common/waves.h` (shaders get them from there). `scenes/world/weather.gd` applies it to the world and keeps what the player has set. Fog, rain haze and cloud shadows are laid over the view by `clouds_on_screen.gdshader`. What it looks like: `CloudLayer` with `clouds.gdshader` (far), `WeatherEffects` (near), `Lightning` (strikes), `Tracks` (prints), `LightingRig._apply_outdoor()` (light).
