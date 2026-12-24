@@ -27,7 +27,7 @@ const BUTTONS: Array = [
 ]
 const SWATCHES: Array[int] = [0xFFFFFF, 0xC4C8CE, 0x7C828C, 0x3A3F48, 0x15181D, 0x7A2E22, 0xC23B2E, 0xE67E30, 0xF0C23C, 0x8FBF4A,
 	0x3F7D44, 0x2B5C57, 0x55A5C8, 0x2F5FA8, 0x27365F, 0x6B4C9A, 0xC77BA6, 0x8A6242, 0xC9A877, 0x5A6440]
-const OWN_COLORS := 10
+const OWN_COLORS := 20             # two rows
 const SCOPES: Array = [["face", "Face"], ["plane", "Plane"], ["outside", "Outer Faces"], ["same", "Same Color"], ["all", "Everything"]]
 
 var color := 0xFFFFFF              # what is painted, and what new parts are
@@ -39,12 +39,13 @@ var moving_plane := -1
 var _buttons := {}                 # tool -> Button
 var _menu := PanelContainer.new()
 var _title := Label.new()
+var _current := Panel.new()        # the paint, beside the title of the paint menu
 var _pages := {}                   # tool -> Control
 var _swatches: Array[Button] = []
 var _own: Array[Button] = []
 var _own_chosen := -1
 var _picker := ColorPicker.new()
-var _mix := Button.new()
+var _custom := Button.new()
 var _scopes := {}                  # scope -> Button
 var _axes: Array[CheckBox] = []
 var _centred: Array[Button] = []
@@ -66,7 +67,14 @@ func _init() -> void:
 	column.add_theme_constant_override(&"separation", 10)
 	_menu.add_child(column)
 	_title.theme_type_variation = &"Heading"
-	column.add_child(_title)
+	var heading := HBoxContainer.new()
+	heading.add_theme_constant_override(&"separation", 10)
+	column.add_child(heading)
+	heading.add_child(_title)
+	_current.custom_minimum_size = Vector2(34, 20)
+	_current.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_current.tooltip_text = "The current color"
+	heading.add_child(_current)
 	for entry: Array in BUTTONS:
 		var page := VBoxContainer.new()
 		page.add_theme_constant_override(&"separation", 8)
@@ -104,6 +112,7 @@ func show_tool(tool: int, mirror_menu: bool) -> void:
 	for entry: Array in BUTTONS:
 		if entry[0] == shown:
 			_title.text = entry[2]
+	_current.visible = shown == 2
 	if shown != MIRROR and moving_plane >= 0:
 		_move_plane(-1)
 
@@ -119,11 +128,18 @@ func set_color(to: int) -> void:
 
 
 func _mark_color() -> void:
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color.hex((color << 8) | 0xFF)
+	box.set_corner_radius_all(6)
+	box.set_border_width_all(1)
+	box.border_color = Color(UI.palette.border, 0.9)
+	box.anti_aliasing = true
+	_current.add_theme_stylebox_override(&"panel", box)
 	for i in _swatches.size():
 		_swatches[i].set_pressed_no_signal(SWATCHES[i] == color)
 	var own := _own_colors()
 	for i in _own.size():
-		_own[i].set_pressed_no_signal(i == _own_chosen and own[i] == color)
+		_own[i].set_pressed_no_signal(i == _own_chosen and (own[i] == color or own[i] < 0))
 
 
 ## The paint is kept for the next time (and new parts are painted with it).
@@ -176,7 +192,7 @@ func _build_paint(page: VBoxContainer) -> void:
 		_swatches.append(swatch)
 	var own_title := Label.new()
 	own_title.theme_type_variation = &"Caption"
-	own_title.text = "Your colors: click an empty place to keep the current color there."
+	own_title.text = "Your colors: Save Color keeps the current color in the selected slot, or in the first empty one."
 	own_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	page.add_child(own_title)
 	var own_row := GridContainer.new()
@@ -191,24 +207,26 @@ func _build_paint(page: VBoxContainer) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
 	page.add_child(row)
-	_mix.text = "Mix Color"
-	_mix.theme_type_variation = &"SmallButton"
-	_mix.toggle_mode = true
-	_mix.focus_mode = Control.FOCUS_NONE
-	_mix.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mix.toggled.connect(func(on: bool) -> void: _picker.visible = on)
-	row.add_child(_mix)
+	_custom.text = "Custom"
+	_custom.theme_type_variation = &"SmallButton"
+	_custom.toggle_mode = true
+	_custom.focus_mode = Control.FOCUS_NONE
+	_custom.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_custom.tooltip_text = "Mix a color of your own."
+	_custom.toggled.connect(func(on: bool) -> void: _picker.visible = on)
+	row.add_child(_custom)
 	var keep := Button.new()
-	keep.text = "Keep in Slot"
+	keep.text = "Save Color"
 	keep.theme_type_variation = &"SmallButton"
 	keep.focus_mode = Control.FOCUS_NONE
 	keep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	keep.tooltip_text = "Keeps the current color in the chosen place of your colors, or in the first empty one."
+	keep.tooltip_text = "Saves the current color in the selected slot of your colors, or in the first empty one."
 	keep.pressed.connect(_keep_own)
 	row.add_child(keep)
 	_picker.picker_shape = ColorPicker.SHAPE_HSV_WHEEL
 	_picker.color_mode = ColorPicker.MODE_RGB
 	_picker.edit_alpha = false
+	_picker.edit_intensity = false
 	_picker.can_add_swatches = false
 	_picker.presets_visible = false
 	_picker.sampler_visible = false
@@ -280,23 +298,23 @@ func _show_own() -> void:
 	_mark_color()
 
 
+## Selects a slot: one with a color makes it the paint; an empty one is where Save Color goes.
+## Neither changes what is kept in the slots.
 func _use_own(i: int) -> void:
 	var own := _own_colors()
-	if own[i] < 0:   # an empty place keeps the current colour
-		own[i] = color
-		Settings.set_value("editor", "colors", own)
 	_own_chosen = i
-	set_color(own[i])
-	keep_color()
+	if own[i] >= 0:
+		set_color(own[i])
+		keep_color()
+		changed.emit()
 	_show_own()
-	changed.emit()
 
 
 func _keep_own() -> void:
 	var own := _own_colors()
 	var place := _own_chosen if _own_chosen >= 0 else own.find(-1)
-	if place < 0:
-		place = 0
+	if place < 0:   # all full and none selected: the last one gives way
+		place = OWN_COLORS - 1
 	own[place] = color
 	_own_chosen = place
 	Settings.set_value("editor", "colors", own)

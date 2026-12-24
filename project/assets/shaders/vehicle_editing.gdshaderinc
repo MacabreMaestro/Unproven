@@ -1,5 +1,5 @@
-// What the vehicle editor adds to the look of parts (vehicle_block.gdshader, vehicle.gdshader in
-// the editor): thin lines on the borders of the cells, on flat and sloping faces alike, and the
+// What the vehicle editor adds to the look of parts (vehicle_block.gdshader and its see-through
+// twin): thin lines on the borders of the cells, on flat and sloping faces alike, and the
 // bodies one isn't building on faded and darker. The body of each corner is in UV2.x (0: the main
 // one, see body_key() in C++), whether the grid may be drawn there in UV2.y (not on round things).
 

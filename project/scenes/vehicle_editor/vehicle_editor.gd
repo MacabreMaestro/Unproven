@@ -21,6 +21,8 @@ signal closed
 enum Tool {PLACE, DELETE, PAINT, LOGIC, TUNE, BODIES, SELECT, MOVE}
 
 const SLOTS := 10
+const CLASH_EVERY := 1.0           # seconds between looks for parts in the ground (with the world behind)
+const CLASH_MOST := 6000           # parts: more, and they aren't looked for
 ## Which way these parts point: they turn to stand on what they are put on.
 const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_bent": Vector3i.UP,
 	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"knob": Vector3i.UP, &"pipe_small": Vector3i.BACK,
@@ -61,6 +63,7 @@ var _to_draw := {}                 # chunks that have changed since the last fra
 var _bodies: Array = []            # UnpBuild.get_bodies(), [] when it has to be found again
 var _backed_up := -INF             # when (seconds)
 var _parts_changed := false        # what goes by all parts is found again in the next frame
+var _clash_wait := 0.0             # seconds until the parts in the ground or in the way are found again
 
 
 func _ready() -> void:
@@ -266,6 +269,7 @@ func _after_parts_changed() -> void:
 
 func _catch_up() -> void:
 	_parts_changed = false
+	_clash_wait = minf(_clash_wait, 0.15)
 	if tool == Tool.LOGIC:
 		ui.logic_view.refresh()
 	if _tuned != null and design.id_at(_tuned).is_empty():
@@ -1422,6 +1426,42 @@ func _process(delta: float) -> void:
 	if tool == Tool.LOGIC:
 		ui.logic_view.step(point)
 	_show_aim(point)
+	_clash_wait -= delta
+	if _clash_wait <= 0.0:
+		_clash_wait = CLASH_EVERY
+		stage.show_clashes(_clashing_parts())
+
+
+## With the real world behind it: the parts that would be in the ground or in something else (a
+## vehicle, a player) if it were spawned now. Not for very large vehicles, which would take too long.
+func _clashing_parts() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not stage.is_in_world() or _vehicles == null or not _area_frame.is_valid() or design.build.get_count() == 0 \
+			or design.build.get_count() > CLASH_MOST:
+		return out
+	var physics := _vehicles.physics_world
+	var frame: Transform3D = _area_frame.call() * Transform3D(Basis(), Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID)
+	var bounds := design.bounds()
+	var crowded := not physics.is_box_free(frame * Transform3D(Basis(), bounds.get_center()), bounds.size * 0.49)
+	var ground := {}   # column (x, z) -> the height of the ground in the vehicle's frame, metres
+	var grid := VehicleDesign.GRID
+	for at: Vector3i in design.build.get_parts_in(design.build.get_low(), design.build.get_high()):
+		var part := design.build.get_part(at)
+		if part.at != at:
+			continue
+		var size := UnpBuild.get_shape_size(part.shape, part.turn)
+		var low := Vector3(at) * grid
+		var deep := false
+		for x in size.x:
+			for z in size.z:
+				var column := Vector2i(at.x + x, at.z + z)
+				if not ground.has(column):
+					var middle := Vector3((column.x + 0.5) * grid, 0.0, (column.y + 0.5) * grid)
+					ground[column] = -physics.get_height_above_ground(frame * middle)
+				deep = deep or low.y < float(ground[column]) - 0.02
+		if deep or (crowded and not physics.is_box_free(frame * Transform3D(Basis(), low + Vector3(size) * grid * 0.5), Vector3(size) * grid * 0.47)):
+			out.append(part)
+	return out
 
 
 ## From and way of what is under a point of the screen, in the vehicle's frame.

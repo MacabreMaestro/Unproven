@@ -22,6 +22,7 @@ const SMALL_THINGS := 2            # render layer of grass and stones (UnpTerrai
 const SEEN_IN_WORLD := 1500.0      # metres: only the surroundings
 const REFUSED := Color(1.0, 0.45, 0.1)
 const DELETE := Color(1.0, 0.1, 0.08)
+const CLASH := Color(1.0, 0.12, 0.1)  # parts in the ground or in the way, with the world behind
 const SELECTION := Color(0.3, 0.7, 1.0)
 const NAMES_FROM := 1.2            # metres between two cameras: closer, the other one isn't shown
 const NAMES_ALL := 2.6             # ... and from here on clearly
@@ -52,10 +53,10 @@ var _area_lines := MeshInstance3D.new()
 var _turns := Node3D.new()         # which way servos and hinges turn
 var _ghost_turns := Node3D.new()   # the same for the part about to be placed
 var _ghost_turns_key := ""
+var _clashes: Array[MeshInstance3D] = []   # outlines of parts in the ground or in the way
 var _others := {}                  # member -> Node3D: the cameras of those who build along
 var _plain_material := ShaderMaterial.new()
 var _see_through_material := ShaderMaterial.new()
-var _world_material: ShaderMaterial = (MaterialLibrary.get_material(&"vehicle") as ShaderMaterial).duplicate()
 var _depth_material := ShaderMaterial.new()
 var _own_world := World3D.new()    # held on to, also while the world is shown
 var _in_world := false
@@ -99,7 +100,10 @@ func _init() -> void:
 		var plane := MeshInstance3D.new()
 		plane.mesh = QuadMesh.new()
 		plane.basis = [Basis(Vector3.UP, PI / 2), Basis(Vector3.RIGHT, PI / 2), Basis.IDENTITY][axis]
-		plane.material_override = _overlay_material(ColorVision.axis(axis), 0.13)
+		var look := ShaderMaterial.new()
+		look.shader = preload("res://assets/shaders/mirror_plane.gdshader")
+		look.set_shader_parameter(&"cell", VehicleDesign.GRID)
+		plane.material_override = look
 		plane.visible = false
 		_over.add_child(plane)
 		_planes.append(plane)
@@ -149,7 +153,8 @@ func is_in_world() -> bool:
 
 
 func _set_materials() -> void:
-	block_material = _see_through_material if _seeing_through else (_world_material if _in_world else _plain_material)
+	# The same look with the world behind it as without: its own light, not the world's.
+	block_material = _see_through_material if _seeing_through else _plain_material
 	for chunk: MeshInstance3D in _chunks.values():
 		chunk.material_override = block_material
 	for depth: MeshInstance3D in _depths.values():
@@ -159,7 +164,7 @@ func _set_materials() -> void:
 
 ## Thin lines on the borders of parts (Settings "editor", "grid").
 func set_grid(on: bool) -> void:
-	for material: ShaderMaterial in [_plain_material, _world_material, _see_through_material]:
+	for material: ShaderMaterial in [_plain_material, _see_through_material]:
 		material.set_shader_parameter(&"grid", 1.0 if on else 0.0)
 	request_draw()
 
@@ -168,7 +173,7 @@ func set_grid(on: bool) -> void:
 func set_active_body(key: float) -> void:
 	if _plain_material.get_shader_parameter(&"active_body") == key:
 		return
-	for material: ShaderMaterial in [_plain_material, _world_material, _see_through_material]:
+	for material: ShaderMaterial in [_plain_material, _see_through_material]:
 		material.set_shader_parameter(&"active_body", key)
 	request_draw()
 
@@ -332,6 +337,23 @@ func show_parts(parts: Array, color: Color, fill: float, edges := false) -> void
 		lines.visible = edges or parts[i].get("refused", false)
 
 
+## Red outlines on parts that would be in the ground or in something else ([{at, shape, turn}]).
+func show_clashes(parts: Array) -> void:
+	while _clashes.size() < mini(parts.size(), MOST_MARKED):
+		var lines := MeshInstance3D.new()
+		var look := _overlay_material(CLASH, 1.0)
+		look.no_depth_test = true   # also where they are in the ground
+		lines.material_override = look
+		_over.add_child(lines)
+		_clashes.append(lines)
+	for i in _clashes.size():
+		var lines := _clashes[i]
+		lines.visible = i < parts.size()
+		if lines.visible:
+			lines.mesh = _meshes_of(parts[i].shape, parts[i].turn)[1]
+			lines.position = Vector3(parts[i].at) * VehicleDesign.GRID
+
+
 ## A box between two cells (the first one outside): what is being deleted, or dragged out. Size 0
 ## hides it.
 func show_box(low: Vector3i, high: Vector3i, color := DELETE) -> void:
@@ -375,7 +397,9 @@ func show_mirror(planes: Array, bounds: AABB, lit := -1) -> void:
 			(plane.mesh as QuadMesh).size = [Vector2(across.z, across.y), Vector2(across.x, across.z), Vector2(across.x, across.y)][axis] + Vector2.ONE * 1.6
 			plane.position = bounds.get_center()
 			plane.position[axis] = planes[axis]
-			(plane.material_override as StandardMaterial3D).albedo_color = Color(ColorVision.axis(axis), 0.3 if axis == lit else 0.13)
+			var look := plane.material_override as ShaderMaterial
+			look.set_shader_parameter(&"color", Color(ColorVision.axis(axis), 0.26 if axis == lit else 0.1))
+			look.set_shader_parameter(&"shift", Vector2(plane.position.dot(plane.basis.x), plane.position.dot(plane.basis.y)))
 
 
 ## The arrows of the move tool, or of a mirror plane being moved (only along `only`); `lit`: the
@@ -607,19 +631,28 @@ func _make_area() -> void:
 	_area_lines.material_override = material
 	_area_lines.visible = false
 	_area.add_child(_area_lines)
-	# The edge: a band that fades upward, and posts at the corners.
+	# The edges: a band that fades upward from the floor, one that fades downward from the ceiling
+	# (the highest one can build), posts at the corners and thin lines between them.
 	var band := SurfaceTool.new()
 	band.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var corners: Array[Vector3] = [Vector3(-side * 0.5, 0, 0), Vector3(side * 0.5, 0, 0), Vector3(side * 0.5, 0, -side), Vector3(-side * 0.5, 0, -side)]
 	var up := Vector3.UP * EDGE_HEIGHT
+	var top := Vector3.UP * side
 	for i in 4:
 		var a := corners[i]
 		var b := corners[(i + 1) % 4]
 		for point: Array in [[a, 0.55], [b, 0.55], [b + up, 0.0], [a, 0.55], [b + up, 0.0], [a + up, 0.0]]:
 			band.set_color(Color(1.0, 0.78, 0.2, point[1]))
 			band.add_vertex(point[0])
+		for point: Array in [[a + top, 0.45], [b + top - up, 0.0], [b + top, 0.45], [a + top, 0.45], [a + top - up, 0.0], [b + top - up, 0.0]]:
+			band.set_color(Color(1.0, 0.78, 0.2, point[1]))
+			band.add_vertex(point[0])
 		band.set_color(Color(1.0, 0.78, 0.2, 0.8))
 		_bar(band, a, a + up * 4.0, 0.05)
+		_bar(band, a + top, a + top - up * 4.0, 0.05)
+		band.set_color(Color(1.0, 0.78, 0.2, 0.3))
+		_bar(band, a, a + top, 0.02)
+		_bar(band, a + top, b + top, 0.02)
 	var edge := MeshInstance3D.new()
 	edge.mesh = band.commit()
 	var look := _overlay_material(Color.WHITE, 1.0)
