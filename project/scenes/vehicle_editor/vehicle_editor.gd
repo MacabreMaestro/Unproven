@@ -1148,7 +1148,7 @@ func _take_camera(event: InputEvent) -> bool:
 	for entry: Array in [[&"editor_pan", "pan"], [&"editor_orbit", "orbit"], [&"editor_look", "look"]]:
 		if InputActions.triggered(event, entry[0]):
 			_press = {}
-			view.begin(entry[1], get_viewport())
+			view.begin(EditorCamera.gesture_for(entry[1]), get_viewport())
 			return true
 	if InputActions.triggered(event, &"editor_zoom_in"):
 		view.dash(1.0)

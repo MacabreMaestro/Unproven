@@ -26,6 +26,7 @@ const THIRD_PERSON_RISE := 0.45   # above the eyes
 const WATER_CLEARANCE := 0.3      # m the camera behind stays above the water while the head is out
 const THIRD_PERSON_LAG := 6.0     # 1/s: how quickly the camera catches up with jumps and falls
 const ZOOM_FOV := 20.0
+const ZOOM_STEPS := 5
 const WIND_EFFECT := 0.022        # share of the speed lost or won per m/s of wind from ahead or behind
 const MOST_SLOWED := 0.5
 const MOST_PUSHED := 0.25
@@ -54,6 +55,7 @@ var _sensitivity := 1.0
 var _invert_y := false
 var _fov := 75.0
 var _zoom := CameraZoom.new(75.0, ZOOM_FOV)
+var _zoom_steps := 0          # zoomed in with the wheel, ZOOM_STEPS = fully; stays until undone
 var _bob_time := 0.0
 var _body: MeshInstance3D
 var _eye := EYE_HEIGHT            # eases between standing and crouching
@@ -177,6 +179,12 @@ func mouse_turn(motion: InputEventMouseMotion, fov: float) -> Vector2:
 func _unhandled_input(event: InputEvent) -> void:
 	if _is_controlled():
 		InputActions.feed(event, HELD)
+		if event.is_action_pressed(&"zoom"):   # the zoom button (or key) ends wheel zoom
+			_zoom_steps = 0
+		elif InputActions.triggered(event, &"zoom_in"):
+			_zoom_steps = mini(_zoom_steps + 1, ZOOM_STEPS)
+		elif InputActions.triggered(event, &"zoom_out"):
+			_zoom_steps = maxi(_zoom_steps - 1, 0)
 	var motion := event as InputEventMouseMotion
 	if motion and active and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var turn := mouse_turn(motion, camera.fov)
@@ -231,7 +239,8 @@ func _process(delta: float) -> void:
 		return
 	if _is_controlled() and Input.is_action_just_pressed(&"camera_view"):
 		set_third_person(not third_person)
-	_zoom.update(camera, _is_controlled() and InputActions.held(&"zoom"), delta)
+	var held_zoom := _is_controlled() and InputActions.held(&"zoom")
+	_zoom.update_to(camera, 1.0 if held_zoom else float(_zoom_steps) / ZOOM_STEPS, delta)
 	# What they stand on turns them with it.
 	yaw = wrapf(yaw + physics_world.get_character_ground_turn(_handle) * delta, -PI, PI)
 	_show_body()

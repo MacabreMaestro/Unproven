@@ -47,7 +47,9 @@ const GROUPS := {
 		&"crouch": ["Crouch / swim down (look down)", "key:Ctrl"],
 	}},
 	"camera": {"title": "Camera", "actions": {
-		&"zoom": ["Zoom", "key:Z", "mouse:3"],
+		&"zoom": ["Zoom (hold; also stops zooming with the wheel)", "key:Z", "mouse:3"],
+		&"zoom_in": ["Zoom in a step (stays zoomed)", "mouse:4"],
+		&"zoom_out": ["Zoom out a step", "mouse:5"],
 		&"camera_view": ["First / third person", "key:Tab"],
 	}},
 	"interaction": {"title": "Interaction", "note": "Works on things within arm's reach.", "actions": {

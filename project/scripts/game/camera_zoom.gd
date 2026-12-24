@@ -26,7 +26,12 @@ func _init(normal: float = 75.0, zoomed: float = 20.0) -> void:
 ## Moves towards zoomed in (`wanted`) or out and sets `camera`'s field of view.
 ## Returns true while it is still moving.
 func update(camera: Camera3D, wanted: bool, delta: float) -> bool:
-	var target := 1.0 if wanted else 0.0
+	return update_to(camera, 1.0 if wanted else 0.0, delta)
+
+
+## The same towards part of the way in: `target` 0 (not zoomed) to 1 (fully zoomed in).
+func update_to(camera: Camera3D, target: float, delta: float) -> bool:
+	target = clampf(target, 0.0, 1.0)
 	if amount == target:
 		return false
 	amount = move_toward(amount, target, delta * SPEED)

@@ -177,10 +177,15 @@ func show_hints(tool: int, pasting: bool) -> void:
 					[key.call(&"editor_clear_selection"), "Delete the selection"]]
 		VehicleEditor.Tool.MOVE:
 			lines = [[key.call(&"editor_place"), "Drag an arrow"], [key.call(&"editor_move_tool"), "Close"]]
+	var keys := "%s%s%s%s %s %s" % [key.call(&"editor_forward"), key.call(&"editor_left"), key.call(&"editor_back"), key.call(&"editor_right"),
+		key.call(&"editor_up"), key.call(&"editor_down")]
+	if EditorCamera.orbit_mode():
+		lines.append_array([["%s / %s / %s" % [key.call(&"editor_look"), key.call(&"editor_orbit"), key.call(&"editor_pan")], "Look, pan, orbit"],
+			[keys, "Closer, around, over (%s: slowly)" % key.call(&"editor_slow")]])
+	else:
+		lines.append_array([["%s / %s / %s" % [key.call(&"editor_look"), key.call(&"editor_orbit"), key.call(&"editor_pan")], "Look, orbit, pan"],
+			[keys, "Fly (%s: slowly)" % key.call(&"editor_slow")]])
 	lines.append_array([
-		["%s / %s / %s" % [key.call(&"editor_look"), key.call(&"editor_orbit"), key.call(&"editor_pan")], "Look, orbit, pan"],
-		["%s%s%s%s %s %s" % [key.call(&"editor_forward"), key.call(&"editor_left"), key.call(&"editor_back"), key.call(&"editor_right"),
-			key.call(&"editor_up"), key.call(&"editor_down")], "Fly (%s: slowly)" % key.call(&"editor_slow")],
 		["%s / %s / %s" % [key.call(&"undo"), key.call(&"redo"), key.call(&"editor_centre")], "Undo, redo, show all"],
 		["%s / Esc" % key.call(&"editor_spawn"), "Spawn, exit"],
 	])
@@ -452,6 +457,9 @@ func _build_settings() -> void:
 	_add_switch(column, "Keep vehicle centered", "auto_centre",
 		"On: the vehicle stays centered in front of the vehicle editor, just above the ground.\nOff: it stays in place as parts are added.",
 		func() -> void: _editor.design.fixed = _editor.design.middle())
+	_add_switch(column, "Orbit mode", "orbit",
+		"On: W and S move closer to the point in the middle of the screen and further away, A and D go around it, Q and E over and under it. The middle mouse button pans.\nOff: the keys fly the camera the way it looks, and the middle mouse button orbits.",
+		func() -> void: _editor.refresh_tools.call_deferred())
 	_add_switch(column, "Show grid", "grid", "Thin lines on the borders of the cells, on flat and sloping faces.")
 	_add_switch(column, "Orientation arrows", "orientation_arrows",
 		"Arrows on servos and hinges for the way they turn: one color for a positive angle (clockwise, right, up), another for a negative one. Settings, Accessibility sets the colors.")
