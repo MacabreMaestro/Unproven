@@ -393,7 +393,7 @@ func _physics_process(delta: float) -> void:
 	if makes_lightning and lightning > 0.05:
 		_strike_in -= delta * lightning
 		if _strike_in <= 0.0:
-			_strike_in = _rng.randf_range(12.5, 40.0)   # a strike every 25 s or so under the worst of a storm
+			_strike_in = _rng.randf_range(6.0, 20.0)   # a strike every 13 s or so under the worst of a storm
 			strike()
 
 

@@ -32,5 +32,8 @@ void fragment() {
 	vec3 up = up_at(world_pos);
 	vec3 eye = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 	EMISSION = sea_far(up, eye, flat_place, length(fwidth(world_pos)), sea_roughness_at(sea_air, flat_place), sea_cap_patches(flat_place));
+	if (!(EMISSION.r + EMISSION.g + EMISSION.b < 60.0)) {   // never a broken value (water.gdshader)
+		EMISSION = sea_light(up, flat_place);
+	}
 	FOG = world_haze_at(world_pos);
 }

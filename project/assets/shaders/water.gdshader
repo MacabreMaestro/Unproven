@@ -65,8 +65,9 @@ void fragment() {
 	float away = length(VERTEX);
 	float storm = world_state.y;
 	vec3 up = up_at(world_pos);
-	vec3 facet = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
-	facet = (INV_VIEW_MATRIX * vec4(facet, 0.0)).xyz;
+	// (Far off at a flat angle two neighbouring pixels may hold the same place: no slope there.)
+	vec3 across = cross(dFdx(VERTEX), dFdy(VERTEX));
+	vec3 facet = dot(across, across) > 1e-24 ? (INV_VIEW_MATRIX * vec4(normalize(across), 0.0)).xyz : up;
 	facet = dot(facet, up) < 0.0 ? -facet : facet;
 	// Where a pixel covers more than a wave's slope can show (far off, at a flat angle, which a
 	// zoomed view reaches with near water), the slopes flicker from frame to frame and the sun
@@ -134,7 +135,7 @@ void fragment() {
 		float cover = 1.0 - clear * body * (1.0 - mirror);
 		vec3 light = color * (1.0 - clear) * body * (1.0 - mirror) + sky * mirror + foam * vec3(0.8, 0.85, 0.87) * daylight * 1.2;
 		vec3 far_sea = far_share > 0.0 ? sea_far(up, eye, flat_at, pixel, rough, patches) : vec3(0.0);
-		EMISSION = mix(light / max(cover, 0.01), far_sea, far_share);
+		EMISSION = far_share >= 1.0 ? far_sea : mix(light / max(cover, 0.01), far_sea, far_share);
 		// The sun (or the moon) glinting off the facets that turn it toward the eye: one path of
 		// light on still water, broken into sparkles over a wider stretch on rough, none where foam
 		// or clouds hide it. Further out the far sea's glitter takes over (sea_far).
@@ -147,6 +148,12 @@ void fragment() {
 		EMISSION += vec3(1.0, 0.94, 0.82) * glint * world_state.w * (1.0 - foam) * (1.0 - far_share) * 5.0 / max(cover, 0.05);
 		ALPHA = mix(cover, 1.0, far_share);
 		SPECULAR = 0.0;
+		// Never a broken value: one pixel of it lit up the sea as a glowing spot with a black
+		// middle (the glow spreading what the tonemap can't show) far off at a flat angle.
+		if (!(EMISSION.r + EMISSION.g + EMISSION.b < 60.0) || !(ALPHA >= 0.0 && ALPHA <= 1.0)) {
+			EMISSION = sea_far(up, eye, flat_at, pixel, rough, patches);
+			ALPHA = 1.0;
+		}
 	}
 	FOG = world_haze_at(world_pos);
 }

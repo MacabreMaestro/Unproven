@@ -1311,6 +1311,7 @@ void Waters::carve(double x, double z, float uneven, float finest, SurfacePoint 
 	// Along a lake's shore the land that holds its water stays as high as it is: a river cutting
 	// through it would leave the lake standing in the air (all but where the river is as high).
 	float rim = -kNever, rim_level = kNever;
+	float drawn = kNoWater; // the highest lake whose water is drawn here, where the ground is lower (kShownFrom)
 	for (int i = 0; i < span->lakes; ++i) {
 		const Lake &lake = m_lakes[near[span->rivers + i]];
 		if (lake.kind == Lake::kOasis) {
@@ -1366,6 +1367,9 @@ void Waters::carve(double x, double z, float uneven, float finest, SurfacePoint 
 					p.water = std::max(p.water, lake.level);
 				}
 			}
+		}
+		if (lake.kind != Lake::kFrozen && in > kShownFrom) {
+			drawn = std::max(drawn, lake.level);
 		}
 		wet = std::max(wet, there * (1.0f - smoothstep(0.0f, 0.9f, -deep)));
 		if (in > 0.3f && in < 0.5f) {
@@ -1456,6 +1460,11 @@ void Waters::carve(double x, double z, float uneven, float finest, SurfacePoint 
 	p.height = std::max(std::min(std::max(p.height - shift - 0.85f * uneven * calm * (1.0f - on_lake), least), most), hold);
 	if (p.height < rim && !(p.water != kNoWater && p.water >= rim_level - 0.35f)) {
 		p.height = rim; // the lake's bank; a river as high as the lake may run through it
+	}
+	// Ground a river or the smoothing of its banks brought down below a lake's level lies in the
+	// lake's water too: it is drawn there, so nothing may grow there.
+	if (drawn > p.height) {
+		p.water = std::max(p.water, drawn);
 	}
 	p.wet = wet;
 	if (p.water < p.height - 0.02f && !ice) {

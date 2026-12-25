@@ -143,6 +143,11 @@ public:
 	void carve(double x, double z, float uneven, float finest, SurfacePoint &point) const;
 	// The water above a place on the map, if any (the ground may still be higher).
 	bool at(double x, double z, InlandWater &out) const;
+	// 0..1: how much a place belongs to the lake's hollow; more than a half: its water may stand here.
+	float in_hollow(const Lake &lake, double x, double z) const;
+	// From this much in_hollow() on, a lake's water is drawn wherever the ground is lower than it
+	// (mesh(), inland_water.gdshader: cut off 2.5 "metres" out, at 0.43 - 2.5 / 60).
+	static constexpr float kShownFrom = 0.385f;
 
 	// Water to draw in a square. Coarser squares leave out rivers too narrow to be seen.
 	WaterMesh mesh(double x0, double z0, double side, double step, float narrowest) const;
@@ -156,10 +161,8 @@ private:
 		double x, z;
 	};
 	const Span *span_at(double x, double z) const;
-	// 0..1: how much a place belongs to the lake's hollow; more than a half: its water may stand here.
 	// A lake of Basins: its extent, and squares that show about where it is.
 	Lake drawn_lake(int basin, std::vector<std::uint8_t> &mask) const;
-	float in_hollow(const Lake &lake, double x, double z) const;
 	// Metres outside an oasis' shore; < 0 on it.
 	float outside(const Lake &lake, double x, double z) const;
 	bool fill_hollow(Lake &lake, double x0, double z0, double side, std::vector<std::uint8_t> &mask) const;

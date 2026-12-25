@@ -1528,6 +1528,19 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	editor.ui.inventory.search.text_submitted.emit("hinge")
 	_check(not editor.ui.inventory.visible and editor.part == &"hinge", "Vehicle editor: Enter didn't take the part found")
 	editor.ui.inventory.search.text = ""
+	# A click on the view closes it: the left button does nothing else, the right one turns the view.
+	var parts_now := editor.design.build.get_count()
+	for button: MouseButton in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		editor.show_inventory(true)
+		var press := InputEventMouseButton.new()
+		press.button_index = button
+		press.pressed = true
+		press.position = Vector2(4, get_viewport().get_visible_rect().size.y * 0.5)
+		editor._unhandled_input(press)
+		_check(not editor.ui.inventory.visible, "Vehicle editor: a click outside the parts (%d) didn't close them" % button)
+		_check(editor.view.gesture == ("look" if button == MOUSE_BUTTON_RIGHT else ""), "Vehicle editor: a click outside the parts (%d) turned the view: '%s'" % [button, editor.view.gesture])
+		editor.view.end(get_viewport())
+	_check(editor.design.build.get_count() == parts_now, "Vehicle editor: a click outside the parts placed one")
 	editor.design.reset()
 	editor.choose_part(&"block")
 

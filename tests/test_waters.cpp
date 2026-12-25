@@ -300,6 +300,37 @@ TEST_CASE("rivers and lakes: lakes lie level in their hollows") {
 	CHECK(palms >= 3 * oases);
 }
 
+TEST_CASE("rivers and lakes: no tree stands in a lake's water, on its banks either") {
+	const WorldSurface &surface = water_surface();
+	const Waters &waters = surface.waters();
+	int lakes = 0, near = 0, wet = 0;
+	for (const Lake &lake : waters.lakes()) {
+		if (lake.kind != Lake::kClear || lakes >= 60) {
+			continue;
+		}
+		++lakes;
+		std::vector<TreeItem> trees;
+		const int reach = std::clamp(int(lake.radius / kTreeBlock) + 2, 2, 8);
+		const auto bx = std::int64_t(std::floor(lake.x / kTreeBlock)), bz = std::int64_t(std::floor(lake.z / kTreeBlock));
+		for (int j = -reach; j <= reach; ++j) {
+			for (int i = -reach; i <= reach; ++i) {
+				build_trees(surface, bx + i, bz + j, float(i * kTreeBlock), float(j * kTreeBlock), trees);
+			}
+		}
+		for (const TreeItem &t : trees) {
+			const double x = double(bx) * kTreeBlock + t.x, z = double(bz) * kTreeBlock + t.z;
+			const float in = waters.in_hollow(lake, x, z);
+			near += in > 0.3f ? 1 : 0;
+			if (in > Waters::kShownFrom && t.y < lake.level) {
+				++wet;
+			}
+		}
+	}
+	MESSAGE("lakes " << lakes << ", trees by them " << near << ", in their water " << wet);
+	CHECK(lakes > 5);
+	CHECK(wet == 0);
+}
+
 TEST_CASE("rivers and lakes: the ground has no steps in it, and is the same in every copy of the map") {
 	const WorldSurface &surface = water_surface();
 	const Waters &w = surface.waters();

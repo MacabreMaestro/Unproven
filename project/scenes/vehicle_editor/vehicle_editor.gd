@@ -1618,11 +1618,19 @@ func ask_load() -> void:
 
 # ------------------------------------------------------------------ controls
 
-## Keys that menus would take for themselves otherwise (Tab), and the end of a drag over a menu,
-## which would otherwise keep the mouse button for itself.
+## Keys that menus would take for themselves otherwise (Tab), the end of a drag over a menu, which
+## would otherwise keep the mouse button for itself, and the view turning on while the mouse goes
+## over a menu (the inventory, a panel) with the button held.
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and _takes_input() and InputActions.triggered(event, &"editor_inventory"):
 		show_inventory(not ui.inventory.visible)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and not view.gesture.is_empty() and _takes_input():
+		view.take_motion((event as InputEventMouseMotion).screen_relative, get_window().size.y)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and not view.gesture.is_empty() and (event.is_action_released(&"editor_look") \
+			or event.is_action_released(&"editor_orbit") or event.is_action_released(&"editor_pan")):
+		view.end(get_viewport())   # (let go over a menu too)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and not _press.is_empty() and _takes_input() \
 			and (event.is_action_released(&"editor_place") or event.is_action_released(&"editor_pick_color")):
@@ -1648,6 +1656,14 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _take(event: InputEvent) -> void:
+	# A click on the view closes the inventory and the panels at the top: the left button does just
+	# that, the right one turns the view as well.
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and ui.any_panel_open() \
+			and (event as InputEventMouseButton).button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		show_inventory(false)
+		ui.close_panels()
+		if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			return
 	if event is InputEventMouseMotion:
 		view.take_motion(event.screen_relative, get_window().size.y)
 	elif event.is_action_released(&"editor_look") or event.is_action_released(&"editor_orbit") or event.is_action_released(&"editor_pan"):

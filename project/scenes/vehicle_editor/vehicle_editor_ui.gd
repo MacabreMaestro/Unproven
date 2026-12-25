@@ -239,6 +239,11 @@ func close_panels() -> void:
 	people.visible = false
 
 
+## Whether the inventory or a panel at the top (settings, people) is open.
+func any_panel_open() -> bool:
+	return inventory.visible or settings_panel.visible or people.visible
+
+
 ## Who builds along, and what somebody asks: an invitation, or whether to go back to one.
 func show_sharing() -> void:
 	var sharing := _editor.sharing

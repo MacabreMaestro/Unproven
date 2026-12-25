@@ -182,6 +182,13 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 		if (here.height < 3.5f || here.water > here.height || here.wet > 0.5f || here.frozen > 0.0f) {
 			return;
 		}
+		// Nor on a triangle of ground that dips into water at a corner: by a shore its slope may
+		// lie under the water where the ground beneath, sampled finely, is just above it.
+		for (const SurfacePoint *corner : { &c[0], &c[1], &c[kCorners], &c[kCorners + 1] }) {
+			if (corner->water > corner->height - 0.05f) {
+				return;
+			}
+		}
 		if (turned) {
 			item.x = float(kTreeBlock) - item.x;
 			item.z = float(kTreeBlock) - item.z;

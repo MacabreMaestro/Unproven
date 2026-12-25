@@ -16,7 +16,6 @@ const MOST_SAVED := 150            # saved processors shown at a time: a search 
 const SLOT_SIDE := 104.0
 
 var search := LineEdit.new()
-var shown_part := &""             # under the mouse, or the last one that was
 
 var _icons: PartIcons
 var _tabs := TabBar.new()
@@ -89,18 +88,28 @@ func _init(icons: PartIcons) -> void:
 	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	right.add_child(_picture)
+	# What it is, in room of its own: a long description scrolls rather than making the window taller.
+	var about_scroll := ScrollContainer.new()
+	about_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	about_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.add_child(about_scroll)
+	var about := VBoxContainer.new()
+	about.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	about.add_theme_constant_override(&"separation", 10)
+	about_scroll.add_child(about)
 	_title.theme_type_variation = &"Heading"
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	right.add_child(_title)
+	about.add_child(_title)
 	_text.theme_type_variation = &"Body"
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	right.add_child(_text)
+	about.add_child(_text)
 	_facts.theme_type_variation = &"Caption"
-	right.add_child(_facts)
+	_facts.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	about.add_child(_facts)
 	var hint := Label.new()
 	hint.theme_type_variation = &"Caption"
-	hint.text = "Click to select. Hold the mouse on a part for its other sizes.\nDrag to a slot below to add it to the hotbar."
-	hint.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
+	hint.text = "Click to select; point at a part for its other sizes. Drag one to a slot below to add it to the hotbar. A click outside closes this."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right.add_child(hint)
 	refresh()
 	describe(&"block")
@@ -214,7 +223,6 @@ func _program_slot(one: Dictionary) -> Button:
 
 func _describe_program(one: Dictionary) -> void:
 	var size: StringName = one.size if not StringName(one.size).is_empty() else &"processor"
-	shown_part = size
 	_picture.texture = _icons.get_icon(size)
 	_title.text = one.name
 	var lines := PackedStringArray()
@@ -232,7 +240,6 @@ func count() -> int:
 func describe(id: StringName) -> void:
 	if id.is_empty():
 		return
-	shown_part = id
 	_picture.texture = _icons.get_icon(id)
 	_title.text = PartCatalog.title_of(id)
 	_text.text = PartCatalog.description_of(id)
