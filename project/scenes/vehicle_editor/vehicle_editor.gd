@@ -1743,7 +1743,7 @@ func _on_press(event: InputEvent) -> void:
 			if _may_change():
 				paint_at(_aim)
 		Tool.LOGIC:
-			if ui.logic_view.press(point):
+			if ui.logic_view.press(point, modifiers != null and modifiers.shift_pressed):
 				if ui.logic_view.is_dragging() and not _may_change_extras():
 					ui.logic_view.cancel()
 				else:

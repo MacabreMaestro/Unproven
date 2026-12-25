@@ -1,12 +1,12 @@
 # The Logic tab: programs as tiles
 
 A processor's page has three tabs: Overview, Logic and Code. Logic shows the same program as Code,
-as **tiles** on a grid, for players who don't write code. Ctrl+E switches between Logic and Code;
+as **tiles** on a board, for players who don't write code. Ctrl+E switches between Logic and Code;
 a change in one shows in the other.
 
 ## Why "tiles"
 
-They are flat, rectangular, snap to a square grid and are laid side by side, like tiles. The word is
+They are flat, rectangular, snap into place and are laid side by side, like tiles. The word is
 short and plain, needs no explaining, and isn't taken by anything else in the game (blocks are
 parts; nodes are the rings on parts).
 
@@ -20,16 +20,21 @@ parts; nodes are the rings on parts).
   the shapes of the logic tool). With the mouse on it, or chosen, it unfolds into a list of its
   nodes (Add: A, B; Limit: Value, Low, High; Choose: If, Then, Else). Each node is linked to another
   tile or holds a number of its own. An empty node is 0; an output's empty When is "always".
-* The grid is made of **slots**, one tile each. A dragged tile moves slot by slot and lands in the
-  slot it is dropped on; dropped on another tile, the two swap places. Several tiles dragged
-  together each take the free slot nearest to where they were dropped.
-* **Tools** on the right, from the top: **New Tile** (N: click an empty slot, type a command; it
+* Tiles go **anywhere** on the board, in steps of 3 cells (`LogicGraph.STEP`, a little more than a
+  tile is high, shown as faint dots): side by side or one above the other they stand with a small
+  gap, never over each other. On the board a tile takes up 3 by 1 steps (`TILE`), a loop's frame
+  as many as its size. A dragged tile moves step by step and lands where it is dropped; dropped
+  on one other tile, the two swap places. Several tiles dragged together each take the free place
+  nearest to where they were dropped.
+* **Tools** on the right, from the top: **New Tile** (N: click the board, type a command; it
   fills in as you type, by title, code word or a word it's found by: "limit", "clamp", "+",
   "bigger"; afterwards the tool goes back to Select), **Delete** (X: click a tile or a link) and
-  **Select** (S: click a tile to choose it, Shift and drag a box to choose several, drag tiles to
-  move them, drag from a tile's right side onto another tile or node to link them, drag a link off a
-  node to unlink it). Then Undo, Redo, Tidy Up (lays every tile out again) and Show All.
-* **Double-click an empty slot** for a new tile there, whatever the tool. A right click puts New
+  **Select** (S: click a tile to choose it, drag a box on the board to choose several, Shift to add
+  to those chosen; drag tiles to move them; drag from a tile's right side onto another tile or
+  node, or from an empty node's ring onto a tile, to link them; drag a link off a node to move or
+  unlink it; Shift and drag from a tile's right side to give all its links to another tile, or let
+  go on the board to drop them). Then Undo, Redo, Tidy Up (lays every tile out again) and Show All.
+* **Double-click the empty board** for a new tile there, whatever the tool. A right click puts New
   Tile and Delete away (back to Select).
 * The **panel on the left** shows the chosen tile: what it does, and what can be set: a Number's
   value (0 if left empty) and its name in the code, an output's or memory's name, the name of any
@@ -41,9 +46,14 @@ parts; nodes are the rings on parts).
   to empty it. Keys 1 to 0 give the chosen tiles that command; with nothing chosen they make a new
   tile with it; while a new tile's command box is empty they fill it in.
 * Double-click a tile to change its command, or the name of an output, memory or number.
-* Drag the empty grid, or use the middle or right mouse button, to move the view; the wheel zooms.
-  The board reaches 3 slots right of and 4 below the furthest tile (at least 6 by 8 slots, at most
-  36 by 133), from its top left corner: it grows as tiles are put further right or down (a dragged
+* **Undo and redo** (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z): every change, moving tiles, a frame's size
+  and Tidy Up included (100 steps). **Ctrl+C, Ctrl+X, Ctrl+V** copy, cut and paste the chosen tiles
+  (a loop with all it holds) with the links between them and those to inputs of the same name,
+  also into another processor; pasted tiles go to the free place nearest the mouse, chosen, with a
+  number added to names that are taken. Ctrl+A chooses all.
+* The right or middle mouse button moves the view, whatever else is going on; the wheel zooms.
+  The board reaches 12 steps right of and 4 below the furthest tile (at least 24 by 8 steps, at most
+  133 by 133), from its top left corner: it grows as tiles are put further right or down (a dragged
   tile goes as far as the board was when the drag began), and the view stops 40 pixels past its edge.
 * A processor only looked at (a locked vehicle) can be looked at but not changed.
 

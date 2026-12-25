@@ -828,13 +828,13 @@ func _test_loop_tiles() -> void:
 	var graph := LogicGraph.new()
 	graph.from_code("", names)
 	graph.lay_out()
-	var loop := graph.add_tile("loop", "", LogicGraph.at_of(Vector2i(4, 4)))
-	var counter := graph.add_tile("memory", "", LogicGraph.at_of(Vector2i(4, 5)))
+	var loop := graph.add_tile("loop", "", LogicGraph.at_of(Vector2i(12, 4)))   # (its frame: slots 12 to 23 across, 4 to 6 down)
+	var counter := graph.add_tile("memory", "", LogicGraph.at_of(Vector2i(12, 5)))
 	graph.tiles[counter].name = "i"
-	_check(graph.tiles[counter].in == loop and graph.scope_at(Vector2i(4, 4)) == 0, "Loops: a tile in a frame isn't in its loop")
-	var step := graph.add_tile("op", "+", LogicGraph.at_of(Vector2i(5, 5)))
-	var check := graph.add_tile("op", "<", LogicGraph.at_of(Vector2i(6, 5)))
-	var out := graph.add_tile("output", "", LogicGraph.at_of(Vector2i(9, 4)))
+	_check(graph.tiles[counter].in == loop and graph.scope_at(Vector2i(12, 4)) == 0 and graph.scope_at(Vector2i(14, 4)) == 0, "Loops: a tile in a frame isn't in its loop")
+	var step := graph.add_tile("op", "+", LogicGraph.at_of(Vector2i(15, 5)))   # right next to the counter
+	var check := graph.add_tile("op", "<", LogicGraph.at_of(Vector2i(19, 5)))
+	var out := graph.add_tile("output", "", LogicGraph.at_of(Vector2i(28, 4)))
 	graph.tiles[out].name = "Count"
 	graph.set_arg(step, 1, "1")
 	graph.set_arg(check, 1, "5")
@@ -847,11 +847,14 @@ func _test_loop_tiles() -> void:
 	program.run(PackedFloat64Array([0, 0]), 0.02)
 	_check(program.get_output_values().size() == 1 and program.get_output_values()[0] == 5.0, "Loops: a counting loop gives %s" % program.get_output_values())
 	_check(not graph.link(step, out, 0).is_empty(), "Loops: a value inside a loop was linked outside it")
-	_check(graph.move_tiles({out: LogicGraph.at_of(Vector2i(5, 6))}).is_empty() and graph.tiles[out].in == loop, "Loops: an output couldn't be moved into a loop")
-	_check(graph.move_tiles({out: LogicGraph.at_of(Vector2i(9, 4))}).is_empty() and graph.tiles[out].in == 0, "Loops: an output couldn't be moved out of a loop")
-	_check(not graph.move_tiles({step: LogicGraph.at_of(Vector2i(12, 12))}).is_empty() and graph.tiles[step].in == loop, "Loops: a tile taken out of its loop left a link from inside")
-	_check(not graph.can_resize(loop, Vector2i(1, 2)) and graph.can_resize(loop, Vector2i(4, 4)), "Loops: a frame's size is checked wrong")
-	_check(graph.free_rect(0, Vector2i(4, 4), LogicGraph.LOOP_SIZE) != Vector2i(4, 4) and graph.free_rect(0, Vector2i(4, 4), LogicGraph.LOOP_SIZE).x >= 0,
+	_check(graph.move_tiles({out: LogicGraph.at_of(Vector2i(16, 6))}).is_empty() and graph.tiles[out].in == loop, "Loops: an output couldn't be moved into a loop")
+	_check(graph.move_tiles({out: LogicGraph.at_of(Vector2i(28, 4))}).is_empty() and graph.tiles[out].in == 0, "Loops: an output couldn't be moved out of a loop")
+	_check(not graph.move_tiles({out: LogicGraph.at_of(Vector2i(13, 5))}).is_empty() and Vector2i(graph.tiles[out].at) == LogicGraph.at_of(Vector2i(28, 4)), "Loops: a tile was put over another")
+	_check(not graph.move_tiles({out: LogicGraph.at_of(Vector2i(22, 5))}).is_empty(), "Loops: a tile was put half in a frame")
+	_check(not graph.move_tiles({step: LogicGraph.at_of(Vector2i(40, 40))}).is_empty() and graph.tiles[step].in == loop, "Loops: a tile taken out of its loop left a link from inside")
+	_check(not graph.can_resize(loop, Vector2i(2, 2)) and not graph.can_resize(loop, Vector2i(9, 3)) and graph.can_resize(loop, Vector2i(10, 2)) and graph.can_resize(loop, Vector2i(14, 5)),
+		"Loops: a frame's size is checked wrong")
+	_check(graph.free_rect(0, Vector2i(12, 4), LogicGraph.LOOP_SIZE) != Vector2i(12, 4) and graph.free_rect(0, Vector2i(12, 4), LogicGraph.LOOP_SIZE).x >= 0,
 		"Loops: room for a new loop is found wrong")
 	graph.remove(loop)
 	_check(graph.tiles[counter].in == 0 and UnpProgram.new().compile(graph.to_code(), names), "Loops: deleting a loop left\n%s" % graph.to_code())
@@ -1045,7 +1048,7 @@ func _test_logic_board(editor: VehicleEditor) -> void:
 	page._code.text = "output(\"Out\", 1)\n"
 	page._show_tab(1)
 	await get_tree().process_frame
-	var empty := board._to_screen(Vector2(LogicGraph.at_of(Vector2i(3, 6))) + Vector2(4, 1))
+	var empty := board._to_screen(Vector2(LogicGraph.at_of(Vector2i(9, 5))) + Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * 0.5)
 	_board_click(board, empty, true)
 	_check(not board._blank.is_empty() and board._editing.get("kind", "") == "command", "Logic: a double click on the grid didn't start a new tile")
 	board._field.text = "number"
@@ -1055,7 +1058,7 @@ func _test_logic_board(editor: VehicleEditor) -> void:
 	for tile: Dictionary in board.graph.tiles.values():
 		if tile.kind == "number":
 			number = tile.id
-	_check(number != 0 and board._selected.has(number) and LogicGraph.slot_of(board.graph.tiles[number].at) == Vector2i(3, 6),
+	_check(number != 0 and board._selected.has(number) and LogicGraph.slot_of(board.graph.tiles[number].at) == Vector2i(9, 5),
 		"Logic: the new Number isn't chosen in its slot: %s" % [board.graph.tiles.get(number)])
 	var fields := board._panel.find_children("*", "LineEdit", true, false)
 	if not fields.is_empty():
@@ -1072,14 +1075,95 @@ func _test_logic_board(editor: VehicleEditor) -> void:
 			output = tile.id
 	var start: Vector2 = board._tile_rect(board.graph.tiles[number]).get_center()
 	_board_drag(board, start, start + Vector2(LogicGraph.STEP.x * 2, 0) * LogicBoard.CELL * board._zoom)
-	_check(LogicGraph.slot_of(board.graph.tiles[number].at) == Vector2i(5, 6), "Logic: a tile dragged two slots is in %s" % LogicGraph.slot_of(board.graph.tiles[number].at))
+	_check(LogicGraph.slot_of(board.graph.tiles[number].at) == Vector2i(11, 5), "Logic: a tile dragged two slots is in %s" % LogicGraph.slot_of(board.graph.tiles[number].at))
+	# The move is a step to undo and redo.
+	await _key(KEY_Z, false, true)
+	_check(LogicGraph.slot_of(board.graph.tiles[number].at) == Vector2i(9, 5), "Logic: Ctrl+Z after a move left the tile in %s" % LogicGraph.slot_of(board.graph.tiles[number].at))
+	await _key(KEY_Z, true, true)
+	_check(LogicGraph.slot_of(board.graph.tiles[number].at) == Vector2i(11, 5), "Logic: Ctrl+Shift+Z after a move left the tile in %s" % LogicGraph.slot_of(board.graph.tiles[number].at))
+	# Not over another tile, but right next to it: a tile is dropped one step from the number, then three.
+	var probe := board.graph.add_tile("number", "", LogicGraph.at_of(Vector2i(30, 30)))
+	_check(not board.graph.move_tiles({probe: LogicGraph.at_of(Vector2i(12, 5))}).is_empty() and board.graph.move_tiles({probe: LogicGraph.at_of(Vector2i(14, 5))}).is_empty(),
+		"Logic: tiles can be over each other, or can't stand side by side")
+	board.graph.remove(probe)
+	board._change(func() -> void: pass)
+	# A box dragged round the number on the empty board chooses it, without Shift; a click away, nothing.
+	var box_from := board._tile_rect(board.graph.tiles[number]).position - Vector2(10, 10)
+	_board_drag(board, box_from, board._tile_rect(board.graph.tiles[number]).end + Vector2(10, 10))
+	_check(board._selected.keys() == [number], "Logic: a box round a tile chose %s" % [board._selected.keys()])
+	_board_click(board, box_from)
+	_check(board._selected.is_empty(), "Logic: a click on the empty board left %s chosen" % [board._selected.keys()])
+	# Copied and pasted: another number like it, chosen, in the code too; cut: gone, and pasted back.
+	board._select({number: true})
+	var count := board.graph.tiles.size()
+	await _key(KEY_C, false, true)
+	board._mouse = board._to_screen(Vector2(LogicGraph.at_of(Vector2i(17, 2))) + Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * 0.5)
+	await _key(KEY_V, false, true)
+	var pasted: int = board._selected.keys()[0] if board._selected.size() == 1 else 0
+	_check(board.graph.tiles.size() == count + 1 and pasted != number and pasted != 0 and board.graph.tiles[pasted].kind == "number" and board.graph.tiles[pasted].value == "5.6",
+		"Logic: Ctrl+C and Ctrl+V gave %s" % [board.graph.tiles.values().map(func(t: Dictionary) -> String: return "%s %s" % [t.kind, t.at])])
+	await _key(KEY_X, false, true)
+	_check(board.graph.tiles.size() == count and not board.graph.tiles.has(pasted), "Logic: Ctrl+X left the tile")
+	await _key(KEY_Z, false, true)
+	_check(board.graph.tiles.size() == count + 1, "Logic: Ctrl+Z after Ctrl+X didn't bring the tile back")
+	await _key(KEY_Z, false, true)
+	_check(board.graph.tiles.size() == count, "Logic: Ctrl+Z after Ctrl+V left the pasted tile")
+	# A link dragged the other way: from the output's empty node to the number.
+	for tile: Dictionary in board.graph.tiles.values():
+		if tile.kind == "number":
+			number = tile.id
+	for tile: Dictionary in board.graph.tiles.values():
+		if tile.kind == "output":
+			output = tile.id
+	board._hover = output
+	board._open = output
+	var was_linked: int = board.graph.tiles[output].links[0] if not (board.graph.tiles[output].links as Array).is_empty() else 0
+	board._change(func() -> void: board.graph.unlink(output, 0))
+	board._open = output
+	var ring := board._row_rect(board.graph.tiles[output], 0).position + Vector2(5, board._row_rect(board.graph.tiles[output], 0).size.y * 0.5)
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = ring
+	press.pressed = true
+	board._mouse = ring
+	board._press(press)
+	_check(board._drag.get("kind", "") == "wire_in", "Logic: a drag from an empty node didn't start a link (%s)" % [board._drag])
+	board._mouse = board._tile_rect(board.graph.tiles[number]).get_center()
+	board._release()
+	_check(page._code.text.contains("output(\"Out\", value_number)"), "Logic: a link from a node to a tile gave %s" % page._code.text.c_escape())
+	for tile: Dictionary in board.graph.tiles.values():   # (the tiles are made again from the code after each change)
+		if tile.kind == "output":
+			output = tile.id
+		if tile.kind == "number":
+			number = tile.id
+	# Shift + drag from the number's right side carries its link; let go on the empty board, it is dropped.
+	var carry := InputEventMouseButton.new()
+	carry.button_index = MOUSE_BUTTON_LEFT
+	carry.pressed = true
+	carry.shift_pressed = true
+	board._open = 0
+	board._mouse = board._out_at(board.graph.tiles[number])
+	board._press(carry)
+	_check(board._drag.get("kind", "") == "carry", "Logic: Shift + drag from a tile's right side didn't take its links (%s)" % [board._drag])
+	board._mouse = board._to_screen(Vector2(LogicGraph.at_of(Vector2i(17, 6))))
+	board._release()
+	_check(not page._code.text.contains("value_number)"), "Logic: carried links let go on the board stayed:%s" % page._code.text.c_escape())
+	await _key(KEY_Z, false, true)
+	_check(page._code.text.contains("output(\"Out\", value_number)"), "Logic: Ctrl+Z didn't bring the carried link back: %s" % page._code.text.c_escape())
+	for tile: Dictionary in board.graph.tiles.values():
+		if tile.kind == "output":
+			output = tile.id
+		if tile.kind == "number":
+			number = tile.id
+	if was_linked == 0:
+		board._change(func() -> void: board.graph.unlink(output, 0))
 	var output_at: Vector2i = board.graph.tiles[output].at
 	var number_at: Vector2i = board.graph.tiles[number].at
 	_board_drag(board, board._tile_rect(board.graph.tiles[number]).get_center(), board._tile_rect(board.graph.tiles[output]).get_center())
 	_check(board.graph.tiles[number].at == output_at and board.graph.tiles[output].at == number_at, "Logic: dropped on another tile, they didn't swap")
 	# A loop: made with the Loop command, a tile dragged into its frame goes into the loop, the frame
 	# moves with what it holds, its corner makes it larger, deleted it leaves the tile in the program.
-	board._blank = {"at": LogicGraph.at_of(Vector2i(10, 2))}
+	board._blank = {"at": LogicGraph.at_of(Vector2i(30, 2))}
 	board._choose("loop")
 	var loop := 0
 	for tile: Dictionary in board.graph.tiles.values():
@@ -1088,7 +1172,7 @@ func _test_logic_board(editor: VehicleEditor) -> void:
 	_check(loop != 0 and page._code.text.contains("while 0 {"), "Logic: the Loop command gave\n%s" % page._code.text)
 	if loop != 0:
 		var frame: Vector2i = LogicGraph.slot_of(board.graph.tiles[loop].at)
-		var inside := board._to_screen(Vector2(LogicGraph.at_of(frame + Vector2i(1, 1))) + Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * 0.5)
+		var inside := board._to_screen(Vector2(LogicGraph.at_of(frame + Vector2i(4, 1))) + Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * 0.5)
 		_board_drag(board, board._tile_rect(board.graph.tiles[number]).get_center(), inside)
 		for tile: Dictionary in board.graph.tiles.values():
 			if tile.kind == "number":
@@ -1098,7 +1182,7 @@ func _test_logic_board(editor: VehicleEditor) -> void:
 		_check(board.graph.tiles[number].in == loop and page._code.text.contains("while 0 {\n\tlet value_number = 5.6\n}"), "Logic: a tile dragged into a loop gave\n%s" % page._code.text)
 		var heading := board._tile_rect(board.graph.tiles[loop]).get_center()
 		_board_drag(board, heading, heading + Vector2(0, LogicGraph.STEP.y * 2) * LogicBoard.CELL * board._zoom)
-		_check(LogicGraph.slot_of(board.graph.tiles[loop].at) == frame + Vector2i(0, 2) and LogicGraph.slot_of(board.graph.tiles[number].at) == frame + Vector2i(1, 3),
+		_check(LogicGraph.slot_of(board.graph.tiles[loop].at) == frame + Vector2i(0, 2) and LogicGraph.slot_of(board.graph.tiles[number].at) == frame + Vector2i(4, 3),
 			"Logic: a moved loop is in %s, what it holds in %s" % [LogicGraph.slot_of(board.graph.tiles[loop].at), LogicGraph.slot_of(board.graph.tiles[number].at)])
 		var size: Vector2i = board.graph.tiles[loop].size
 		var corner := board._corner_at(board.graph.tiles[loop])
@@ -1133,8 +1217,8 @@ func _test_logic_board(editor: VehicleEditor) -> void:
 	_check(edge == LogicBoard.SMALLEST, "Logic: one tile's board is %s slots, not %s" % [edge, LogicBoard.SMALLEST])
 	var far: Dictionary = board.graph.tiles.values()[0]
 	var was_at: Vector2i = far.at
-	far.at = LogicGraph.at_of(Vector2i(10, 12))
-	_check(board.board_slots() == Vector2i(11, 13) + LogicBoard.MARGIN, "Logic: a tile at slot (10, 12) makes the board %s" % board.board_slots())
+	far.at = LogicGraph.at_of(Vector2i(30, 12))
+	_check(board.board_slots() == Vector2i(30, 12) + LogicGraph.TILE + LogicBoard.MARGIN, "Logic: a tile at slot (30, 12) makes the board %s" % board.board_slots())
 	board._offset = Vector2(-1e6, -1e6)
 	board._keep_in_view()
 	var corner := board._to_screen(Vector2(board.board_slots() * LogicGraph.STEP))

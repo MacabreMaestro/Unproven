@@ -10,12 +10,17 @@ extends Control
 ## its nodes, each a ring to link to or a number of its own. Links are drawn in the colour of the
 ## kind of value they carry (LogicPorts).
 ##
-## Tools, on the right: New Tile (click the grid, type a command: it fills in), Delete (click a tile
-## or a link) and Select (click or drag to choose, drag tiles to move them, drag from a tile's right
-## to a node to link). The hotbar holds ten commands: drag a tile or a command from the list onto a
-## slot to keep it there, choose a tile and press 1 to 0 to give it that command, or press one while
-## the command box of a new tile is empty. Middle or right mouse drag moves the view, the wheel
-## zooms; Delete removes what is chosen; Ctrl+Z and Ctrl+Y undo and redo.
+## Tools, on the right: New Tile (click the board, type a command: it fills in), Delete (click a tile
+## or a link) and Select (click a tile or drag a box round tiles to choose them, Shift to add; drag
+## tiles to move them; drag from a tile's right side to a node, or from an empty node to a tile, to
+## link them; drag a linked node away to move or drop its link; Shift + drag a tile's right side to
+## give all its links to another tile, or drop them). Tiles go anywhere on the board in
+## steps a little more than a tile is high (LogicGraph.STEP), never over each other. The hotbar holds
+## ten commands: drag a tile or a command from the list onto a slot to keep it there, choose a tile
+## and press 1 to 0 to give it that command, or press one while the command box of a new tile is
+## empty. The right or middle mouse button moves the view, the wheel zooms; Delete removes what is
+## chosen. Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo every change, moves included; Ctrl+C,
+## Ctrl+X and Ctrl+V copy, cut and paste tiles (with the links between them, between processors too).
 ##
 ## A Loop tile heads a frame: the tiles in the frame are what the loop does each round (a while loop
 ## in the code). Dragging the heading moves the frame with all it holds; the corner at its bottom
@@ -29,8 +34,8 @@ const ZOOMS := Vector2(0.35, 1.6)
 const SLOTS := 10
 const TOOLS := ["new", "delete", "select"]
 const TOOL_NAMES := {"new": "New Tile", "delete": "Delete", "select": "Select"}
-const TOOL_TIPS := {"new": "Click the grid for a new tile, then type its command (N).", "delete": "Click a tile or a link to delete it (X).",
-	"select": "Click or drag to choose tiles, drag them to move them, drag from a tile's right side to a node to link them (S)."}
+const TOOL_TIPS := {"new": "Click the board for a new tile, then type its command (N).", "delete": "Click a tile or a link to delete it (X).",
+	"select": "Click a tile or drag a box to choose tiles, drag them to move them, drag between a tile's right side and a node to link them (S)."}
 const KIND_TINTS := {"input": Color(0.13, 0.27, 0.3), "output": Color(0.33, 0.21, 0.1), "memory": Color(0.25, 0.17, 0.33),
 	"number": Color(0.14, 0.17, 0.22), "op": Color(0.12, 0.15, 0.2), "blank": Color(0.1, 0.12, 0.16), "loop": Color(0.11, 0.25, 0.18)}
 const OWN_TILES := ["output", "memory", "number", "loop"]   # commands that are tiles of their own, not one an op tile can have
@@ -38,8 +43,8 @@ const OFF := Color(0.42, 0.45, 0.5)
 const MOST_UNDO := 100
 ## The board reaches this many slots past the tiles furthest right and down (at least SMALLEST),
 ## so it grows as tiles go further out; the view stops at its edge.
-const MARGIN := Vector2i(3, 4)
-const SMALLEST := Vector2i(6, 8)
+const MARGIN := Vector2i(3 * LogicGraph.LAID.x, 4 * LogicGraph.TILE.y)
+const SMALLEST := Vector2i(6 * LogicGraph.LAID.x, 8 * LogicGraph.TILE.y)
 const VIEW_PAD := 40.0             # pixels the view may go past the edge of the board
 
 var graph := LogicGraph.new()
@@ -54,10 +59,15 @@ var _tool := "select"
 var _selected := {}                # tile id -> true
 var _hover := 0                    # the tile under the mouse
 var _open := 0                     # the tile shown unfolded
-var _drag := {}                    # {kind ("move", "wire", "box", "pan", "resize": a loop's frame, "slot": from the typing list), ...}
+var _drag := {}                    # {kind ("move", "wire", "wire_in", "carry", "box", "resize": a loop's frame, "slot": from the typing list), ...}
+var _pan_from: Variant = null      # where the right or middle button went down to move the view (a Vector2), or null
 var _blank := {}                   # a new tile still without a command: {at}
 var _editing := {}                 # {kind ("command", "name", "value"), tile, node}
 var _auto_names := {}              # names made up for tiles while this page is open
+## What Ctrl+C or Ctrl+X took, for any processor's board: {tiles: [{kind, op, name, value, var,
+## args, links (an index in tiles, "input:<name>" or -1), at (cells from the first), size}]}.
+static var clipboard := {}
+
 var _undo: Array[Dictionary] = []  # {code, layout}
 var _redo: Array[Dictionary] = []
 var _mouse := Vector2.ZERO
@@ -261,7 +271,9 @@ func _change(change: Callable) -> void:
 	for tile: Dictionary in graph.tiles.values():
 		if tile.auto:
 			_auto_names[tile.var] = true
-	if code == _code:
+	if code == _code:   # only moved: that is a step too
+		if graph.layout() != before.layout:
+			_remember(before)
 		_canvas.queue_redraw()
 		moved.emit()
 		return
@@ -271,6 +283,14 @@ func _change(change: Callable) -> void:
 	_redo.clear()
 	_read_back(code, graph.layout(), selected)
 	changed.emit(code)
+
+
+## A step to undo: how the tiles were before a change that only moved them.
+func _remember(before: Dictionary) -> void:
+	_undo.append(before)
+	if _undo.size() > MOST_UNDO:
+		_undo.pop_front()
+	_redo.clear()
 
 
 func _read_back(code: String, kept: Dictionary, selected: Array) -> void:
@@ -317,7 +337,12 @@ func _step(from: Array[Dictionary], to: Array[Dictionary]) -> void:
 
 
 func tidy_up() -> void:
+	if locked or not _problem.is_empty():
+		return
+	var before := {"code": _code, "layout": graph.layout()}
 	graph.lay_out()
+	if graph.layout() != before.layout:
+		_remember(before)
 	_canvas.queue_redraw()
 	moved.emit()
 
@@ -452,7 +477,7 @@ func _kind_out(tile: Dictionary) -> int:
 ## The slot under a point on the screen.
 func _slot_under(at: Vector2) -> Vector2i:
 	var cell := _to_cell(at) - Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * 0.5   # the slot whose tile the point is nearest the middle of
-	return LogicGraph.slot_of(Vector2i(cell.round())).clamp(Vector2i.ZERO, board_slots() - Vector2i.ONE)
+	return LogicGraph.slot_of(Vector2i(cell.round())).clamp(Vector2i.ZERO, board_slots() - LogicGraph.TILE)
 
 
 ## How many slots the board has across and down now: MARGIN past the furthest tile (or frame, or the
@@ -460,10 +485,10 @@ func _slot_under(at: Vector2) -> Vector2i:
 func board_slots() -> Vector2i:
 	var far := Vector2i.ZERO
 	for tile: Dictionary in graph.tiles.values():
-		var size: Vector2i = tile.size if tile.kind == "loop" else Vector2i.ONE
+		var size: Vector2i = tile.size if tile.kind == "loop" else LogicGraph.TILE
 		far = far.max(LogicGraph.slot_of(tile.at) + size)
 	if not _blank.is_empty():
-		far = far.max(LogicGraph.slot_of(_blank.at) + Vector2i.ONE)
+		far = far.max(LogicGraph.slot_of(_blank.at) + LogicGraph.TILE)
 	return (far + MARGIN).max(SMALLEST).min(LogicGraph.SLOTS)
 
 
@@ -488,9 +513,10 @@ func _draw_board() -> void:
 	_open = _shown_open()
 	_draw_frames(area)
 	# Links under the tiles, then the tiles, the unfolded one last.
+	var carried: Array = _drag.get("carried", []) if _drag.get("kind", "") == "carry" else []
 	for tile: Dictionary in graph.tiles.values():
 		for i in (tile.links as Array).size():
-			if tile.links[i] != 0 and graph.tiles.has(tile.links[i]):
+			if tile.links[i] != 0 and graph.tiles.has(tile.links[i]) and not carried.has([tile.id, i]):
 				var from: Dictionary = graph.tiles[tile.links[i]]
 				_draw_link(_out_at(from), _in_at(tile, i), LogicPorts.KIND_COLORS[_kind_out(from)], tile.id == _open or from.id == _open)
 	for tile: Dictionary in graph.tiles.values():
@@ -502,16 +528,26 @@ func _draw_board() -> void:
 	if graph.tiles.has(_open):
 		_draw_tile(graph.tiles[_open])
 		_draw_list(graph.tiles[_open])
+	if _drag.get("kind", "") == "carry":
+		for one: Array in _drag.carried:
+			if graph.tiles.has(one[0]):
+				_draw_link(_mouse, _in_at(graph.tiles[one[0]], one[1]), LogicPorts.KIND_COLORS[_kind_out(graph.tiles[_drag.from])], true)
 	if _drag.get("kind", "") == "wire":
 		var from: Dictionary = graph.tiles.get(_drag.from, {})
 		if not from.is_empty():
 			_draw_link(_out_at(from), _mouse, LogicPorts.KIND_COLORS[_kind_out(from)], true)
+	if _drag.get("kind", "") == "wire_in":   # from a node, to the tile whose value it is to take
+		var into: Dictionary = graph.tiles.get(_drag.into, {})
+		var source := _tile_at(_mouse)
+		var color := LogicPorts.KIND_COLORS[_kind_out(graph.tiles[source])] if source != 0 and source != _drag.into else Color(1, 1, 1, 0.7)
+		if not into.is_empty():
+			_draw_link(_mouse, _in_at(into, _drag.node), color, true)
 	if _drag.get("kind", "") == "box":
 		var box := Rect2(_drag.start, _mouse - _drag.start).abs()
 		_canvas.draw_rect(box, Color(UI.palette.accent, 0.12))
 		_canvas.draw_rect(box, Color(UI.palette.accent, 0.6), false, 1.5)
 	if graph.tiles.size() <= graph.input_names.size() and _blank.is_empty():
-		_draw_text(Vector2(_canvas.size.x * 0.5, 30), "Choose New Tile on the right and click the grid to add a tile, then type what it should do.", 15, UI.palette.text_muted, true)
+		_draw_text(Vector2(_canvas.size.x * 0.5, 30), "Choose New Tile on the right and click the board to add a tile, then type what it should do.", 15, UI.palette.text_muted, true)
 
 
 ## The frames of loops, the outer ones first, each with its corner.
@@ -538,22 +574,22 @@ func _draw_frames(area: Rect2) -> void:
 				Color(0.45, 0.85, 0.6, 0.9 if near else 0.5))
 
 
-## The slots tiles go in, faintly, and the edge of the board.
+## Faint dots where a tile's corner can go (when they aren't too close), where a new tile would go,
+## and the edge of the board.
 func _draw_grid(area: Rect2) -> void:
 	var step := Vector2(LogicGraph.STEP) * CELL * _zoom
-	var size := Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * CELL * _zoom
-	var first := (_to_cell(Vector2.ZERO) / Vector2(LogicGraph.STEP)).floor().max(Vector2.ZERO)
 	var slots := board_slots()
-	var last := (_to_cell(area.end) / Vector2(LogicGraph.STEP)).ceil().min(Vector2(slots))
-	var faint := Color(1, 1, 1, 0.045)
-	var target := _slot_under(_mouse) if _tool == "new" else Vector2i(-1, -1)   # where a new tile would go
-	for y in range(int(first.y), int(last.y)):
-		for x in range(int(first.x), int(last.x)):
-			var rect := Rect2(_to_screen(Vector2(LogicGraph.at_of(Vector2i(x, y)))), size)
-			if Vector2i(x, y) == target:
-				_canvas.draw_rect(rect, Color(UI.palette.highlight, 0.12))
-			elif step.x > 30.0:
-				_canvas.draw_rect(rect, faint, false, 1.0)
+	if step.x > 26.0:
+		var first := (_to_cell(Vector2.ZERO) / Vector2(LogicGraph.STEP)).floor().max(Vector2.ZERO)
+		var last := (_to_cell(area.end) / Vector2(LogicGraph.STEP)).ceil().min(Vector2(slots))
+		var dot := Color(1, 1, 1, 0.07)
+		var radius := maxf(1.0, 1.6 * _zoom)
+		for y in range(int(first.y), int(last.y) + 1):
+			for x in range(int(first.x), int(last.x) + 1):
+				_canvas.draw_circle(_to_screen(Vector2(LogicGraph.at_of(Vector2i(x, y)))), radius, dot)
+	if _tool == "new" and _canvas.get_rect().has_point(_mouse):
+		var rect := Rect2(_to_screen(Vector2(LogicGraph.at_of(_slot_under(_mouse)))), Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * CELL * _zoom)
+		_canvas.draw_rect(rect, Color(UI.palette.highlight, 0.12))
 	var edge := Rect2(_to_screen(Vector2.ZERO), Vector2(slots * LogicGraph.STEP) * CELL * _zoom)
 	_canvas.draw_rect(edge, Color(1, 1, 1, 0.12), false, 2.0)
 
@@ -563,7 +599,7 @@ func _draw_grid(area: Rect2) -> void:
 func _shown_open() -> int:
 	if not _editing.is_empty() and _editing.kind == "value":
 		return _editing.tile
-	if _drag.get("kind", "") in ["move", "box", "pan"]:
+	if _drag.get("kind", "") in ["move", "box"] or _pan_from != null:
 		return 0
 	if _hover != 0 and graph.tiles.has(_hover):
 		return _hover
@@ -777,7 +813,7 @@ func _board_input(event: InputEvent) -> void:
 	if button.button_index in [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
 		if button.pressed and _tool != "select":   # the right button puts New Tile and Delete away
 			set_tool("select")
-		_drag = {"kind": "pan", "last": _mouse} if button.pressed else {}
+		_pan_from = _mouse if button.pressed else null   # (whatever the left button is doing goes on)
 		_canvas.queue_redraw()
 		return
 	if button.button_index != MOUSE_BUTTON_LEFT:
@@ -791,11 +827,12 @@ func _board_input(event: InputEvent) -> void:
 
 
 func _moving(motion: InputEventMouseMotion) -> void:
+	if _pan_from != null:
+		_offset += _mouse - (_pan_from as Vector2)
+		_pan_from = _mouse
+		_keep_in_view()
+		_canvas.queue_redraw()
 	match _drag.get("kind", ""):
-		"pan":
-			_offset += _mouse - _drag.last
-			_drag.last = _mouse
-			_keep_in_view()
 		"move":   # slot by slot, the way the mouse went
 			if not _drag.get("moving", false) and _mouse.distance_to(_drag.start) < 6.0:
 				return   # a click, not a drag (yet)
@@ -807,7 +844,7 @@ func _moving(motion: InputEventMouseMotion) -> void:
 			_drag.room = room
 			for id: int in _drag.from:   # all of them stay on the board, together
 				if graph.tiles.has(id):
-					var size: Vector2i = graph.tiles[id].size if graph.tiles[id].kind == "loop" else Vector2i.ONE
+					var size: Vector2i = graph.tiles[id].size if graph.tiles[id].kind == "loop" else LogicGraph.TILE
 					low = low.min(LogicGraph.slot_of(_drag.from[id]))
 					high = high.max(LogicGraph.slot_of(_drag.from[id]) + size)
 			by = by.clamp(-low, room - high)
@@ -815,10 +852,11 @@ func _moving(motion: InputEventMouseMotion) -> void:
 				if graph.tiles.has(id):
 					graph.tiles[id].at = LogicGraph.at_of(LogicGraph.slot_of(_drag.from[id]) + by)
 		"resize":
-			var size := (_slot_under(_mouse) - LogicGraph.slot_of(graph.tiles[_drag.frame].at) + Vector2i.ONE).max(Vector2i(1, 2))   # (within the board)
+			var reach := _to_cell(_mouse) - Vector2(graph.tiles[_drag.frame].at) + Vector2(LogicGraph.GAP)   # the corner follows the mouse
+			var size := Vector2i((reach / Vector2(LogicGraph.STEP)).round()).max(LogicGraph.LEAST_LOOP)
 			if size != Vector2i(graph.tiles[_drag.frame].size) and graph.can_resize(_drag.frame, size):
 				graph.tiles[_drag.frame].size = size
-	var hover := _tile_at(_mouse) if _drag.get("kind", "") in ["", "wire"] else 0
+	var hover := _tile_at(_mouse) if _drag.get("kind", "") in ["", "wire", "wire_in", "carry"] else 0
 	if hover != _hover or _drag.has("kind") or motion.relative != Vector2.ZERO:
 		_hover = hover
 		_canvas.queue_redraw()
@@ -828,13 +866,18 @@ func _press(button: InputEventMouseButton) -> void:
 	if not _editing.is_empty():
 		_finish_editing(_editing.kind != "command")
 	var id := _tile_at(_mouse)
+	if id == 0:   # the half of a tile's output mark that is past its edge
+		for tile: Dictionary in graph.tiles.values():
+			if not tile.kind in ["output", "loop"] and _mouse.distance_to(_out_at(tile)) < 14.0 * maxf(_zoom, 0.6):
+				id = tile.id
+				break
 	var node := _node_at(_mouse) if id == _open else -1
 	var corner := _corner_under(_mouse) if not locked and _tool == "select" else 0
 	if corner != 0 and id == 0:   # a loop's frame made larger or smaller
-		_drag = {"kind": "resize", "frame": corner, "size": graph.tiles[corner].size}
+		_drag = {"kind": "resize", "frame": corner, "size": graph.tiles[corner].size, "layout": graph.layout()}
 		return
 	if id == 0 and not locked and (_tool == "new" or button.double_click):
-		_start_blank(_slot_under(_mouse))   # (a double click on the grid is New Tile there)
+		_start_blank(_slot_under(_mouse))   # (a double click on the board is New Tile there)
 		set_tool("select")
 		return
 	if _tool == "delete":
@@ -845,25 +888,35 @@ func _press(button: InputEventMouseButton) -> void:
 			if not hit.is_empty():
 				_change(func() -> void: graph.unlink(hit[0], hit[1]))
 		return
-	if id == 0:   # the grid: drag to move the view; with Shift, to choose the tiles in a box
-		if button.shift_pressed:
-			_drag = {"kind": "box", "start": _mouse}
-		else:
+	if id == 0:   # the board: drag a box round the tiles to choose; with Shift, add them to those chosen
+		if not button.shift_pressed:
 			_select({})
-			_drag = {"kind": "pan", "last": _mouse}
+		_drag = {"kind": "box", "start": _mouse}
 		return
 	var tile: Dictionary = graph.tiles[id]
 	# From its right side: a link.
 	if not tile.kind in ["output", "loop"] and _mouse.distance_to(_out_at(tile)) < 14.0 * maxf(_zoom, 0.6) and not locked:
 		_drag = {"kind": "wire", "from": id}
+		if button.shift_pressed:   # with Shift: all its links, to be given to another tile (or dropped)
+			var carried: Array = []
+			for other: Dictionary in graph.tiles.values():
+				for i in (other.links as Array).size():
+					if other.links[i] == id:
+						carried.append([other.id, i])
+			if not carried.is_empty():
+				_drag = {"kind": "carry", "from": id, "carried": carried}
 		return
-	# A node of the unfolded tile: drag its link away, or type its number.
+	# A node of the unfolded tile: drag its link away, drag from its ring to a tile to link it, or type its number.
 	if node >= 0 and not locked:
 		var row := _row_rect(tile, node)
-		if _mouse.x < row.position.x + 14 * _zoom and node < (tile.links as Array).size() and tile.links[node] != 0:
+		var on_ring := _mouse.x < row.position.x + 14 * _zoom
+		if on_ring and node < (tile.links as Array).size() and tile.links[node] != 0:
 			var from: int = tile.links[node]
 			graph.tiles[id].links[node] = 0
 			_drag = {"kind": "wire", "from": from, "was": [id, node]}
+			return
+		if on_ring:
+			_drag = {"kind": "wire_in", "into": id, "node": node}
 			return
 		if node >= (tile.links as Array).size() or tile.links[node] == 0:
 			_start_editing("value", id, node)
@@ -894,12 +947,13 @@ func _release() -> void:
 	var drag := _drag
 	_drag = {}
 	match drag.get("kind", ""):
-		"box":
+		"box":   # (a click on the board, without dragging, chose nothing)
 			var box := Rect2(drag.start, _mouse - drag.start).abs()
 			var chosen := _selected.duplicate()
-			for tile: Dictionary in graph.tiles.values():
-				if box.intersects(_tile_rect(tile)):
-					chosen[tile.id] = true
+			if box.size.length() > 4.0:
+				for tile: Dictionary in graph.tiles.values():
+					if box.intersects(_tile_rect(tile)):
+						chosen[tile.id] = true
 			_select(chosen)
 		"move":
 			var hotbar := _slot_at(_canvas.get_global_transform() * _mouse)   # (where the button was let go)
@@ -913,7 +967,31 @@ func _release() -> void:
 				_land(drag.from)
 		"resize":
 			if Vector2i(graph.tiles[drag.frame].size) != Vector2i(drag.size):
+				_remember({"code": _code, "layout": drag.layout})
 				moved.emit()
+		"carry":   # an output's links: given to the tile let go on, or dropped
+			var onto := _tile_at(_mouse)
+			if onto == drag.from:
+				return
+			var carried: Array = drag.carried
+			var from_id: int = drag.from
+			_change(func() -> String:
+				for one: Array in carried:
+					if onto == 0:
+						graph.tiles[one[0]].links[one[1]] = 0
+					else:
+						var said := graph.link(onto, one[0], one[1])
+						if not said.is_empty():
+							for back: Array in carried:   # all or none
+								graph.tiles[back[0]].links[back[1]] = from_id
+							return said
+				return "")
+		"wire_in":   # let go over a tile: the node takes its value
+			var source := _tile_at(_mouse)
+			if source != 0 and source != drag.into and graph.tiles.has(drag.into):
+				var into: int = drag.into
+				var node: int = drag.node
+				_change(func() -> String: return graph.link(source, into, node))
 		"wire":
 			var into := _tile_at(_mouse)
 			var node := _node_at(_mouse) if into == _open else -1
@@ -950,19 +1028,23 @@ func _land(from: Dictionary) -> void:
 	var others := graph.slots_taken(from)
 	if block:
 		for id: int in targets:
-			if others.has(LogicGraph.slot_of(targets[id])):
+			if not _under(LogicGraph.slot_of(targets[id]), others).is_empty():
 				note("There is no room for the loop there.")
 				_canvas.queue_redraw()
 				return
 	elif from.size() == 1:
 		var id: int = from.keys()[0]
-		var slot := LogicGraph.slot_of(targets[id])
-		if others.has(slot):
-			if graph.tiles[others[slot]].kind == "loop":
+		var under := _under(LogicGraph.slot_of(targets[id]), others)
+		if under.size() > 1:
+			note("There is no room for the tile there.")
+			_canvas.queue_redraw()
+			return
+		if under.size() == 1:   # dropped on one tile: the two swap places
+			if graph.tiles[under[0]].kind == "loop":
 				note("That is the heading of a loop: put the tile inside its frame.")
 				_canvas.queue_redraw()
 				return
-			targets[others[slot]] = from[id]
+			targets[under[0]] = from[id]
 	else:
 		var taken := {}
 		for slot: Vector2i in others:
@@ -970,8 +1052,19 @@ func _land(from: Dictionary) -> void:
 		for id: int in targets:
 			var slot := LogicGraph.free_slot(LogicGraph.slot_of(targets[id]), taken)
 			targets[id] = LogicGraph.at_of(slot)
-			taken[slot] = true
+			LogicGraph.take_slots(slot, taken)
 	_change(func() -> String: return graph.move_tiles(targets, block))
+
+
+## The tiles (ids) a tile with its top left in `slot` would be over (`taken`: slot -> id).
+static func _under(slot: Vector2i, taken: Dictionary) -> Array:
+	var out := []
+	for y in LogicGraph.TILE.y:
+		for x in LogicGraph.TILE.x:
+			var id: Variant = taken.get(slot + Vector2i(x, y))
+			if id != null and not out.has(id):
+				out.append(id)
+	return out
 
 
 ## Chooses these tiles (id -> true) and shows the one chosen in the panel.
@@ -1018,10 +1111,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	var key := event as InputEventKey
 	if key.ctrl_pressed:
-		if key.keycode == KEY_Z:
+		if key.keycode == KEY_Z and key.shift_pressed:
+			redo()
+		elif key.keycode == KEY_Z:
 			undo()
 		elif key.keycode == KEY_Y:
 			redo()
+		elif key.keycode == KEY_C:
+			copy_tiles()
+		elif key.keycode == KEY_X:
+			if copy_tiles():
+				_delete(_selected.keys())
+		elif key.keycode == KEY_V:
+			paste_tiles(_mouse if _canvas.get_rect().has_point(_mouse) else _canvas.size * 0.5)
 		elif key.keycode == KEY_A:
 			for id: int in graph.tiles:
 				_selected[id] = true
@@ -1123,12 +1225,138 @@ func _use_slot(i: int) -> void:
 	_choose(command)
 
 
-## The free slot nearest to `slot`, for a new tile.
+## The free place nearest to `slot` (cell of its top left), for a new tile: in the part of the
+## program that slot is in if there is room there.
 func _free_spot(slot: Vector2i) -> Vector2i:
-	var taken := {}
-	for one: Vector2i in graph.slots_taken():
-		taken[one] = true
-	return LogicGraph.at_of(LogicGraph.free_slot(slot, taken))
+	var taken := graph.slots_taken()
+	var free := graph.free_slot_in(graph.scope_at(slot), slot, taken)
+	if free.x < 0:
+		free = graph.free_slot_in(0, slot, taken)
+	return LogicGraph.at_of(free if free.x >= 0 else LogicGraph.free_slot(slot, taken))
+
+
+# ------------------------------------------------------------------ copying and pasting
+
+## Ctrl+C: the chosen tiles (a loop with all it holds) to the clipboard, with the links between them
+## and those to inputs. False if nothing that can be copied is chosen.
+func copy_tiles() -> bool:
+	var ids: Array = []
+	for id: int in _selected:
+		if graph.tiles.has(id) and graph.tiles[id].kind != "input" and not ids.has(id):
+			ids.append(id)
+			if graph.tiles[id].kind == "loop":
+				for inside: int in graph.members(id):
+					if not ids.has(inside):
+						ids.append(inside)
+	if ids.is_empty():
+		note("Choose tiles to copy first. Inputs belong to the processor and aren't copied.")
+		return false
+	ids.sort_custom(func(a: int, b: int) -> bool: return graph.depth_of(a) < graph.depth_of(b) if graph.tiles[a].kind == "loop" and graph.tiles[b].kind == "loop" else a < b)
+	var low := Vector2i(LogicGraph.MOST)
+	for id: int in ids:
+		low = low.min(Vector2i(graph.tiles[id].at))
+	var list: Array = []
+	for id: int in ids:
+		var tile: Dictionary = graph.tiles[id]
+		var links: Array = []
+		for from: int in tile.links:
+			if ids.has(from):
+				links.append(ids.find(from))
+			elif from != 0 and graph.tiles.has(from) and graph.tiles[from].kind == "input":
+				links.append("input:" + str(graph.tiles[from].name))
+			else:
+				links.append(-1)
+		list.append({"kind": tile.kind, "op": tile.op, "name": tile.name, "value": tile.value, "var": tile.var, "auto": tile.auto,
+			"args": (tile.args as Array).duplicate(), "links": links, "at": Vector2i(tile.at) - low, "size": tile.size})
+	clipboard = {"tiles": list}
+	note("Copied %d tile%s." % [list.size(), "" if list.size() == 1 else "s"])
+	return true
+
+
+## Ctrl+V: the clipboard's tiles with their top left at the free place nearest `point` (pixels on the
+## board), chosen; names that are taken get a number. One step to undo.
+func paste_tiles(point: Vector2) -> void:
+	var list: Array = clipboard.get("tiles", [])
+	if list.is_empty() or locked or not _problem.is_empty():
+		if list.is_empty():
+			note("Nothing is copied yet: choose tiles and press Ctrl+C.")
+		return
+	var base := _slot_under(point)
+	var taken := graph.slots_taken()
+	var start := _paste_slot(list, base, taken)
+	if start.x < 0:
+		note("There is no room for the tiles near there.")
+		return
+	_change(func() -> String:
+		var made: Array[int] = []
+		var inputs := {}
+		for tile: Dictionary in graph.tiles.values():
+			if tile.kind == "input":
+				inputs[tile.name] = tile.id
+		for one: Dictionary in list:
+			var id := graph.add_tile(one.kind, one.op, LogicGraph.at_of(start) + Vector2i(one.at))
+			var tile: Dictionary = graph.tiles[id]
+			tile.args = (one.args as Array).duplicate()
+			tile.links = []
+			for i in tile.args.size():
+				tile.links.append(0)
+			tile.size = one.size
+			match str(one.kind):
+				"output":
+					tile.name = _free_output(one.name)
+				"memory":
+					tile.name = _free_var(one.name)
+				"number":
+					tile.value = one.value
+			if not str(one.var).is_empty() and not bool(one.auto):
+				tile.var = _free_var(one.var)
+			made.append(id)
+		for i in list.size():   # the links, once every tile is there
+			var links: Array = list[i].links
+			for node in links.size():
+				var from: Variant = links[node]
+				var source := made[from] if from is int and int(from) >= 0 else int(inputs.get(str(from).trim_prefix("input:"), 0)) if from is String else 0
+				if source != 0:
+					graph.tiles[made[i]].links[node] = source
+		var said := graph.move_tiles({})   # each in the part of the program it landed in, its links allowed there
+		if not said.is_empty():
+			for id in made:
+				graph.remove(id)
+			return said
+		_selected = {}
+		for id in made:
+			_selected[id] = true
+		return "")
+
+
+## The slot nearest `base` where all the copied tiles (and their loops' frames) fit; (-1, -1) if none.
+func _paste_slot(list: Array, base: Vector2i, taken: Dictionary) -> Vector2i:
+	var far := Vector2i.ZERO
+	for one: Dictionary in list:
+		var size: Vector2i = one.size if one.kind == "loop" else LogicGraph.TILE
+		far = far.max(LogicGraph.slot_of(Vector2i(one.at)) + size)
+	for reach in 40:
+		for dy in range(-reach, reach + 1):
+			for dx in range(-reach, reach + 1):
+				if maxi(absi(dx), absi(dy)) != reach:
+					continue
+				var at := base + Vector2i(dx, dy)
+				if at.x < 0 or at.y < 0 or at.x + far.x > LogicGraph.SLOTS.x or at.y + far.y > LogicGraph.SLOTS.y:
+					continue
+				var fits := true
+				var area := Rect2i(at, far)
+				for slot: Vector2i in taken:   # nothing already there under the copied block
+					if area.has_point(slot):
+						fits = false
+						break
+				if fits:
+					for tile: Dictionary in graph.tiles.values():   # nor half in a loop's frame
+						if tile.kind == "loop" and graph.frame_rect(tile).intersects(area) and not graph.frame_rect(tile).encloses(area):
+							fits = false
+							break
+				if fits:
+					return at
+	return Vector2i(-1, -1)
 
 
 # ------------------------------------------------------------------ the panel of the chosen tile
@@ -1142,7 +1370,7 @@ func _show_panel() -> void:
 	var ids := _selected.keys().filter(func(id: int) -> bool: return graph.tiles.has(id))
 	if ids.size() != 1:
 		_panel_text("Heading", "Tiles" if ids.is_empty() else "%d tiles chosen" % ids.size())
-		_panel_text("Caption", "Click a tile to set it up here. Double click the grid (or use New Tile) for a new one, then type what it should do.\n\nDrag from the right side of a tile onto another to link them. Drag the grid to move around; Shift and drag to choose several." if ids.is_empty()
+		_panel_text("Caption", "Click a tile to set it up here. Double click the board (or use New Tile) for a new one, then type what it should do.\n\nDrag from the right side of a tile onto another, or from an empty node onto a tile, to link them; Shift and drag from the right side to move all its links. Drag on the board to choose tiles in a box; hold the right mouse button to move around.\n\nCtrl+C, Ctrl+X and Ctrl+V copy, cut and paste tiles; Ctrl+Z undoes any change." if ids.is_empty()
 			else "Delete removes them; drag one to move them all.")
 		return
 	var tile: Dictionary = graph.tiles[ids[0]]

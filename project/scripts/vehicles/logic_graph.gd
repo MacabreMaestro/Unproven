@@ -41,14 +41,22 @@ extends RefCounted
 ## Tiles are {id, kind, op, name, number, var, auto, args, links, at (cell of its top left corner),
 ## in, size (a loop's, in slots, with its heading), notes (comment lines), order (of the statement it
 ## came from)}. links[i] is the id of a tile, 0 for none.
+##
+## The board is in slots of STEP cells, a little more than a tile is high: a tile's top left corner is
+## always on one, so tiles go anywhere in those steps and can stand right next to each other with a
+## small gap. A tile takes up TILE slots (a loop's heading too; its frame is `size` slots), and no two
+## tiles take up the same slot.
 
 const WIDTH := 8                   # cells: a tile, folded
 const HEIGHT := 2
-const GAP := Vector2i(3, 1)        # cells between tiles laid out by themselves
+const STEP := Vector2i(3, 3)       # cells from one slot to the next
+const TILE := Vector2i(3, 1)       # slots a tile takes up, the gap round it included
+const GAP := Vector2i(TILE.x * STEP.x - WIDTH, TILE.y * STEP.y - HEIGHT)   # cells between tiles side by side
+const LAID := Vector2i(TILE.x + 1, TILE.y)   # slots from one tile laid out by itself to the next (room for links)
 const MOST := Vector2i(400, 400)   # cells of the board
-const STEP := Vector2i(WIDTH + GAP.x, HEIGHT + GAP.y)   # cells from one slot to the next: each tile has one
 const SLOTS := Vector2i(MOST.x / STEP.x, MOST.y / STEP.y)
-const LOOP_SIZE := Vector2i(3, 3)  # slots of a new loop, its heading in the top left one
+const LOOP_SIZE := Vector2i(3 * LAID.x, 3 * TILE.y)   # slots of a new loop, its heading in the top left
+const LEAST_LOOP := Vector2i(TILE.x, 2 * TILE.y)      # the smallest frame: its heading and a row
 
 var tiles := {}                    # id -> tile
 var header: Array = []             # comment lines before the first statement
@@ -83,7 +91,7 @@ func add_tile(kind: String, op := "", at := Vector2i.ZERO, scope := -1) -> int:
 		count = int(command.least)
 	var tile := {"id": _next_id, "kind": kind, "op": op, "name": "", "number": 0, "var": "", "auto": false, "value": "",
 		"args": [], "links": [], "at": at, "in": scope if scope >= 0 else scope_at(slot_of(at)),
-		"size": LOOP_SIZE if kind == "loop" else Vector2i.ONE, "notes": [], "order": 1000000 + _next_id}
+		"size": LOOP_SIZE if kind == "loop" else TILE, "notes": [], "order": 1000000 + _next_id}
 	for i in count:
 		tile.args.append("")
 		tile.links.append(0)
@@ -341,10 +349,40 @@ func scope_at(slot: Vector2i) -> int:
 	for tile: Dictionary in tiles.values():
 		if tile.kind == "loop":
 			var rect := frame_rect(tile)
-			if rect.has_point(slot) and slot != rect.position and rect.get_area() < area:
+			if rect.has_point(slot) and not heading_rect(tile).has_point(slot) and rect.get_area() < area:
 				best = tile.id
 				area = rect.get_area()
 	return best
+
+
+## The slots of a loop's heading (a tile's slots: tile_rect()).
+static func heading_rect(frame: Dictionary) -> Rect2i:
+	return Rect2i(slot_of(frame.at), TILE)
+
+
+## The slots a tile takes up on the board (a loop's heading, not its frame).
+static func tile_rect(tile: Dictionary) -> Rect2i:
+	return Rect2i(slot_of(tile.at), TILE)
+
+
+## Whether a tile with its top left in `slot` fits there: all the slots it would take up on the board,
+## not `taken` (slot -> anything) and in part `scope` of the program.
+func fits_at(slot: Vector2i, taken: Dictionary, scope: int) -> bool:
+	if slot.x < 0 or slot.y < 0 or slot.x + TILE.x > SLOTS.x or slot.y + TILE.y > SLOTS.y:
+		return false
+	for y in TILE.y:
+		for x in TILE.x:
+			var one := slot + Vector2i(x, y)
+			if taken.has(one) or scope_at(one) != scope:
+				return false
+	return true
+
+
+## Marks the slots a tile with its top left in `slot` takes up in `taken`, as `id`.
+static func take_slots(slot: Vector2i, taken: Dictionary, id: Variant = true) -> void:
+	for y in TILE.y:
+		for x in TILE.x:
+			taken[slot + Vector2i(x, y)] = id
 
 
 ## The part of the program a loop's frame is in.
@@ -355,13 +393,14 @@ func _scope_of_frame(frame: Dictionary) -> int:
 	for tile: Dictionary in tiles.values():
 		if tile.kind == "loop" and tile.id != frame.id:
 			var outer := frame_rect(tile)
-			if outer.encloses(rect) and not rect.has_point(outer.position) and outer.get_area() < area:
+			if outer.encloses(rect) and not rect.intersects(heading_rect(tile)) and outer.get_area() < area:
 				best = tile.id
 				area = outer.get_area()
 	return best
 
 
-## Whether the frames on the board are each inside another or apart, and no two tiles share a slot.
+## Whether the frames on the board are each inside another or apart, every tile wholly inside a frame
+## or outside it, and no two tiles take up the same slot.
 func _frames_fit() -> bool:
 	var frames := tiles.values().filter(func(tile: Dictionary) -> bool: return tile.kind == "loop")
 	for a: Dictionary in frames:
@@ -372,14 +411,22 @@ func _frames_fit() -> bool:
 			var two := frame_rect(b)
 			if a.id == b.id or not one.intersects(two):
 				continue
-			if not (one.encloses(two) and not two.has_point(one.position)) and not (two.encloses(one) and not one.has_point(two.position)):
+			if not (one.encloses(two) and not two.intersects(heading_rect(a))) and not (two.encloses(one) and not one.intersects(heading_rect(b))):
 				return false
 	var seen := {}
 	for tile: Dictionary in tiles.values():
-		var slot := slot_of(tile.at)
-		if seen.has(slot):
+		var rect := tile_rect(tile)
+		if rect.end.x > SLOTS.x or rect.end.y > SLOTS.y:
 			return false
-		seen[slot] = true
+		for y in range(rect.position.y, rect.end.y):
+			for x in range(rect.position.x, rect.end.x):
+				if seen.has(Vector2i(x, y)):
+					return false
+				seen[Vector2i(x, y)] = true
+		if tile.kind != "loop":
+			for frame: Dictionary in frames:
+				if frame_rect(frame).intersects(rect) and not frame_rect(frame).encloses(rect):
+					return false
 	return true
 
 
@@ -424,7 +471,7 @@ func move_tiles(to: Dictionary, keep_others := false) -> String:
 ## Whether a loop's frame can be this size: all it holds still inside, nothing else taken in.
 func can_resize(frame: int, size: Vector2i) -> bool:
 	var tile: Dictionary = tiles.get(frame, {})
-	if tile.is_empty() or size.x < 1 or size.y < 2:
+	if tile.is_empty() or size.x < LEAST_LOOP.x or size.y < LEAST_LOOP.y:
 		return false
 	var was: Vector2i = tile.size
 	tile.size = size
@@ -435,7 +482,7 @@ func can_resize(frame: int, size: Vector2i) -> bool:
 			inside[id] = true
 		var rect := frame_rect(tile)
 		for other: Dictionary in tiles.values():
-			var holds := rect.has_point(slot_of(other.at)) if other.kind != "loop" else rect.encloses(frame_rect(other))
+			var holds := rect.encloses(tile_rect(other)) if other.kind != "loop" else rect.encloses(frame_rect(other))
 			if other.id != frame and inside.has(other.id) != holds:
 				fits = false
 				break
@@ -1815,7 +1862,7 @@ func place(kept: Dictionary) -> void:
 		var was: Vector2i = frame.at
 		var size: Vector2i = frame.size
 		frame.at = at_of(slot_of(Vector2i(int(at[0]), int(at[1]))))
-		frame.size = Vector2i(clampi(int(at[2]), 1, SLOTS.x), clampi(int(at[3]), 2, SLOTS.y))
+		frame.size = Vector2i(clampi(int(at[2]), LEAST_LOOP.x, SLOTS.x), clampi(int(at[3]), LEAST_LOOP.y, SLOTS.y))
 		if _frame_fits(frame, placed):
 			placed[frame.id] = true
 		else:
@@ -1826,7 +1873,7 @@ func place(kept: Dictionary) -> void:
 		return
 	var taken := {}
 	for frame: Dictionary in frames:
-		taken[slot_of(frame.at)] = true
+		take_slots(slot_of(frame.at), taken)
 	for id: int in tiles:
 		var tile: Dictionary = tiles[id]
 		if tile.kind == "loop":
@@ -1834,10 +1881,10 @@ func place(kept: Dictionary) -> void:
 		var at: Variant = kept.get(_signature_with(id, users_map, memo, 0))
 		if at is Array and (at as Array).size() == 2:
 			var slot := slot_of(Vector2i(int(at[0]), int(at[1])))
-			if taken.has(slot) or scope_at(slot) != tile.in:
-				continue   # two in one slot (an old layout), or out of its loop: laid out anew
+			if not fits_at(slot, taken, tile.in):
+				continue   # over another (an old layout), or out of its loop: laid out anew
 			tile.at = at_of(slot)
-			taken[slot] = true
+			take_slots(slot, taken)
 			placed[id] = true
 	lay_out(placed)
 
@@ -1860,17 +1907,17 @@ func _frame_fits(frame: Dictionary, placed: Dictionary) -> bool:
 	for id: int in placed:
 		var other := frame_rect(tiles[id])
 		if _within(frame.id, id):
-			if not other.encloses(rect) or rect.has_point(other.position):
+			if not other.encloses(rect) or rect.intersects(heading_rect(tiles[id])):
 				return false
 		elif other.intersects(rect):
 			return false
 	return frame.in == 0 or placed.has(frame.in)
 
 
-## The slot a cell is in (the nearest one), within the board.
+## The slot a cell is in (the nearest one), where a tile there stays on the board.
 static func slot_of(at: Vector2i) -> Vector2i:
 	var slot := Vector2i(roundi(float(at.x) / STEP.x), roundi(float(at.y) / STEP.y))
-	return slot.clamp(Vector2i.ZERO, SLOTS - Vector2i.ONE)
+	return slot.clamp(Vector2i.ZERO, SLOTS - TILE)
 
 
 ## The cell at the top left of a slot.
@@ -1878,9 +1925,10 @@ static func at_of(slot: Vector2i) -> Vector2i:
 	return slot * STEP
 
 
-## The free slot nearest to `slot` ({slot: true} are taken).
+## The slot nearest to `slot` where a tile fits ({slot: true} are taken), whatever part of the
+## program that is in.
 static func free_slot(slot: Vector2i, taken: Dictionary) -> Vector2i:
-	if not taken.has(slot):
+	if _free_here(slot, taken):
 		return slot
 	for reach in range(1, maxi(SLOTS.x, SLOTS.y)):
 		var best := Vector2i(-1, -1)
@@ -1889,7 +1937,7 @@ static func free_slot(slot: Vector2i, taken: Dictionary) -> Vector2i:
 				if maxi(absi(dx), absi(dy)) != reach:
 					continue
 				var at := slot + Vector2i(dx, dy)
-				if at.x < 0 or at.y < 0 or at.x >= SLOTS.x or at.y >= SLOTS.y or taken.has(at):
+				if not _free_here(at, taken):
 					continue
 				if best.x < 0 or Vector2(at - slot).length_squared() < Vector2(best - slot).length_squared():
 					best = at
@@ -1898,7 +1946,18 @@ static func free_slot(slot: Vector2i, taken: Dictionary) -> Vector2i:
 	return slot
 
 
-## The free slot nearest to `slot` in part `scope` of the program; (-1, -1) if there is none near.
+static func _free_here(slot: Vector2i, taken: Dictionary) -> bool:
+	if slot.x < 0 or slot.y < 0 or slot.x + TILE.x > SLOTS.x or slot.y + TILE.y > SLOTS.y:
+		return false
+	for y in TILE.y:
+		for x in TILE.x:
+			if taken.has(slot + Vector2i(x, y)):
+				return false
+	return true
+
+
+## The slot nearest to `slot` where a tile fits in part `scope` of the program; (-1, -1) if there is
+## none near.
 func free_slot_in(scope: int, slot: Vector2i, taken: Dictionary) -> Vector2i:
 	var most := maxi(SLOTS.x, SLOTS.y) if scope == 0 else maxi(tiles[scope].size.x, tiles[scope].size.y) + 2 if tiles.has(scope) else 0
 	var from := slot if scope == 0 or not tiles.has(scope) else slot.clamp(frame_rect(tiles[scope]).position, frame_rect(tiles[scope]).end - Vector2i.ONE)
@@ -1909,7 +1968,7 @@ func free_slot_in(scope: int, slot: Vector2i, taken: Dictionary) -> Vector2i:
 				if maxi(absi(dx), absi(dy)) != reach:
 					continue
 				var at := from + Vector2i(dx, dy)
-				if at.x < 0 or at.y < 0 or at.x >= SLOTS.x or at.y >= SLOTS.y or taken.has(at) or scope_at(at) != scope:
+				if not fits_at(at, taken, scope):
 					continue
 				if best.x < 0 or Vector2(at - from).length_squared() < Vector2(best - from).length_squared():
 					best = at
@@ -1918,12 +1977,12 @@ func free_slot_in(scope: int, slot: Vector2i, taken: Dictionary) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
-## The slots tiles stand in: slot -> tile id.
+## The slots tiles take up (a loop's heading, not its frame): slot -> tile id.
 func slots_taken(ignore := {}) -> Dictionary:
 	var out := {}
 	for tile: Dictionary in tiles.values():
 		if not ignore.has(tile.id):
-			out[slot_of(tile.at)] = tile.id
+			take_slots(slot_of(tile.at), out, tile.id)
 	return out
 
 
@@ -1944,13 +2003,13 @@ func lay_out(placed := {}) -> void:
 		deepest = maxi(deepest, _column(id, column, 0))
 	var taken := {}
 	for id: int in placed:
-		taken[slot_of(tiles[id].at)] = true
+		take_slots(slot_of(tiles[id].at), taken)
 	var next_row := {}   # column -> the next free row from the top
 	for id: int in ids:
 		if placed.has(id):
 			continue
 		var tile: Dictionary = tiles[id]
-		var col: int = mini(deepest + 1 if tile.kind == "output" else column[id], SLOTS.x - 1)
+		var col: int = mini(deepest + 1 if tile.kind == "output" else column[id], (SLOTS.x - TILE.x) / LAID.x)
 		var wanted := 0
 		var sources := 0
 		for from: int in tile.links:
@@ -1958,10 +2017,10 @@ func lay_out(placed := {}) -> void:
 				wanted += slot_of(tiles[from].at).y
 				sources += 1
 		var row: int = wanted / sources if sources > 0 else int(next_row.get(col, 0))
-		var slot := Vector2i(col, clampi(row, 0, SLOTS.y - 1))
+		var slot := Vector2i(col * LAID.x, clampi(row, 0, SLOTS.y - TILE.y))
 		if tile.in == 0:
-			while taken.has(slot) and slot.y < SLOTS.y - 1:
-				slot.y += 1
+			while not _free_here(slot, taken) and slot.y < SLOTS.y - TILE.y:
+				slot.y += TILE.y
 		var free := free_slot_in(tile.in, slot, taken)
 		while free.x < 0:
 			if not _grow_frame(tile.in, taken):
@@ -1969,8 +2028,8 @@ func lay_out(placed := {}) -> void:
 				return
 			free = free_slot_in(tile.in, slot, taken)
 		tile.at = at_of(free)
-		taken[free] = true
-		next_row[col] = maxi(int(next_row.get(col, 0)), free.y + 1)
+		take_slots(free, taken)
+		next_row[col] = maxi(int(next_row.get(col, 0)), free.y + TILE.y)
 
 
 ## Makes a loop's frame a row (or a column) larger where that is free; false if it can't be.
@@ -1978,7 +2037,7 @@ func _grow_frame(frame: int, taken: Dictionary) -> bool:
 	if not tiles.has(frame):
 		return false
 	var tile: Dictionary = tiles[frame]
-	for more: Vector2i in [Vector2i(0, 1), Vector2i(1, 0)]:
+	for more: Vector2i in [Vector2i(0, TILE.y), Vector2i(LAID.x, 0)]:
 		var rect := frame_rect(tile)
 		var bigger := Rect2i(rect.position, rect.size + more)
 		if bigger.end.x > SLOTS.x or bigger.end.y > SLOTS.y:
@@ -2019,11 +2078,11 @@ func _lay_part(scope: int, origin: Vector2i) -> Vector2i:
 	items.sort_custom(func(a: int, b: int) -> bool: return key.call(a) < key.call(b) or (key.call(a) == key.call(b) and a < b))
 	var sizes := {}
 	for id: int in items:
-		sizes[id] = Vector2i.ONE
+		sizes[id] = LAID
 		if tiles[id].kind == "loop":
 			tiles[id].at = Vector2i.ZERO
-			var inner := _lay_part(id, Vector2i(0, 1))
-			sizes[id] = Vector2i(maxi(inner.x, 2), maxi(inner.y, 2))
+			var inner := _lay_part(id, Vector2i(0, TILE.y))
+			sizes[id] = Vector2i(maxi(inner.x, LAID.x + TILE.x), maxi(inner.y, LEAST_LOOP.y))
 			tiles[id].size = sizes[id]
 	var column := {}
 	var deepest := 0
@@ -2035,7 +2094,7 @@ func _lay_part(scope: int, origin: Vector2i) -> Vector2i:
 		var col: int = deepest + 1 if tiles[id].kind == "output" else int(column[id])
 		column[id] = col
 		var size: Vector2i = sizes[id]
-		widths[col] = maxi(int(widths.get(col, 1)), size.x)
+		widths[col] = maxi(int(widths.get(col, LAID.x)), size.x)
 	var xs := {}
 	var x := 0
 	for col in range(0, deepest + 2):
@@ -2057,14 +2116,14 @@ func _lay_part(scope: int, origin: Vector2i) -> Vector2i:
 		var y: int = wanted / sources if sources > 0 else int(next_row.get(col, 0))
 		var at := Vector2i(mini(int(xs[col]), maxi(SLOTS.x - size.x - origin.x, 0)), y)
 		while not _room(taken, at, size):
-			at.y += 1
+			at.y += TILE.y
 		for dy in size.y:
 			for dx in size.x:
 				taken[at + Vector2i(dx, dy)] = true
 		rows[id] = at.y
 		next_row[col] = maxi(int(next_row.get(col, 0)), at.y + size.y)
 		used = used.max(at + size)
-		var slot := (origin + at).clamp(Vector2i.ZERO, SLOTS - Vector2i.ONE)
+		var slot := (origin + at).clamp(Vector2i.ZERO, SLOTS - TILE)
 		if tiles[id].kind == "loop":
 			_shift(id, slot)
 		else:

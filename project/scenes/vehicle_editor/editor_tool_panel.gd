@@ -83,7 +83,7 @@ func _init() -> void:
 		column.add_child(page)
 		_pages[entry[0]] = page
 	_build_paint(_pages[2])
-	_build_hint(_pages[3], "Drag from an output (right) to an input (left) to link them. Drag a linked input away to move or drop its link; Ctrl + click a ring to unlink it.\n\nAn input takes one link; an output can feed any number. Each part unfolds its inputs and outputs under the mouse; click its name to keep them open.\n\nShapes show the kind of value: round for any number, square for on or off, half full for a fraction from 0 to 1, a triangle for a colour. A small sign marks a link between kinds that don't go together.")
+	_build_hint(_pages[3], "Drag from an output (right) to an input (left), or from an empty input to an output, to link them. Drag a linked input away to move or drop its link; Shift + drag an output to move all its links to another output, or drop them. Ctrl + click a ring to unlink it.\n\nAn input takes one link; an output can feed any number. Each part unfolds its inputs and outputs under the mouse; click its name to keep them open.\n\nShapes show the kind of value: round for any number, square for on or off, half full for a fraction from 0 to 1, a triangle for a colour. A small sign marks a link between kinds that don't go together.")
 	_build_hint(_pages[4], "Click a part to see its options on the left.")
 	_build_hint(_pages[5], "Each body has its own color. Click one to see it on the left, set it primary or secondary, or merge it into another.")
 	_build_select(_pages[6])

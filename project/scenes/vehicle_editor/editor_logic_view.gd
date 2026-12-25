@@ -13,8 +13,9 @@ extends Control
 ## click somewhere else. Links go to the rings of the list while it is open; on a closed plate, to its
 ## first input (a processor's next free one).
 ##
-## Drag from an output to an input to link them; drag a linked input away to move or drop its link;
-## Ctrl + click a ring to unlink it. Everything is drawn flat on the screen, smaller further away;
+## Drag from an output to an input, or from an empty input to an output, to link them; drag a linked
+## input away to move or drop its link; Shift + drag an output to move all its links to another output
+## (or drop them); Ctrl + click a ring to unlink it. Everything is drawn flat on the screen, smaller further away;
 ## the plate under the mouse comes to the front.
 
 const RING := 13.0                 # pixels up close: the outer radius of a ring ...
@@ -40,6 +41,8 @@ var _open := {}                    # plate key -> 0 (closed) .. 1 (open)
 var _pinned := ""                  # the plate kept open by a click on its name
 var _focus := ""                   # the plate under the mouse
 var _from := ""                    # the output a link is being dragged from
+var _to := ""                      # ... or the input a link is being dragged from, to an output
+var _carried: Array[String] = []   # the inputs whose links are being moved to another output (from _from)
 var _mouse := Vector2.ZERO
 var _ticks := 0
 var _plate_style := StyleBoxFlat.new()
@@ -227,7 +230,7 @@ func _end_at(key: String, kind: String) -> Variant:
 
 ## The mouse went down: true if it was on a plate (then the editor leaves it to this). On a linked
 ## input it takes the link along, to move or drop it.
-func press(point: Vector2) -> bool:
+func press(point: Vector2, shift := false) -> bool:
 	var ring := _ring_at(point)
 	if ring.is_empty():
 		if _focus.is_empty() or not _covers(_focus, point):
@@ -237,24 +240,44 @@ func press(point: Vector2) -> bool:
 		return true
 	if ring.kind == "out":
 		_from = ring.key
+		if shift and not design.locked:   # all its links, to be put on another output
+			for input: String in design.links:
+				if design.links[input] == ring.key:
+					_carried.append(input)
+			_carried.sort_custom(func(a: String, b: String) -> bool: return LogicKeys.slot(a) < LogicKeys.slot(b))
 	elif design.links.has(ring.key) and not design.locked:
 		_from = design.links[ring.key]
 		design.apply_extra(["link", ring.key, ""])
+	elif not design.locked:
+		_to = ring.key
 	return true
 
 
 func is_dragging() -> bool:
-	return not _from.is_empty()
+	return not _from.is_empty() or not _to.is_empty()
 
 
 ## The mouse came up: links what was dragged to the input under it, if any.
 func release(point: Vector2) -> void:
-	if _from.is_empty():
-		return
 	var ring := _ring_at(point)
-	if not ring.is_empty() and ring.kind == "in" and not design.locked:
-		design.apply_extra(["link", ring.key, _from])
-	_from = ""
+	if not _to.is_empty():   # from an input: to the output let go on
+		if not ring.is_empty() and ring.kind == "out" and not design.locked:
+			design.apply_extra(["link", _to, ring.key])
+	elif not _carried.is_empty():   # an output's links: on the output let go on, or dropped
+		var onto: String = ring.key if not ring.is_empty() and ring.kind == "out" else ""
+		if onto != _from and not design.locked:
+			if onto.is_empty():
+				var last_first := _carried.duplicate()
+				last_first.reverse()   # (the others move up as one goes)
+				for input: String in last_first:
+					design.apply_extra(["link", input, ""])
+			else:
+				for input: String in _carried:
+					design.apply_extra(["link", input, onto])
+	elif not _from.is_empty():
+		if not ring.is_empty() and ring.kind == "in" and not design.locked:
+			design.apply_extra(["link", ring.key, _from])
+	cancel()
 	queue_redraw()
 
 
@@ -278,6 +301,8 @@ func unlink_at(point: Vector2) -> bool:
 
 func cancel() -> void:
 	_from = ""
+	_to = ""
+	_carried.clear()
 
 
 # ------------------------------------------------------------------ drawing
@@ -286,7 +311,9 @@ func _draw() -> void:
 	if design == null:
 		return
 	var font := get_theme_default_font()
-	for input: String in design.links:   # the links under the plates
+	for input: String in design.links:   # the links under the plates (those being moved: from the mouse)
+		if _carried.has(input):
+			continue
 		var a: Variant = _end_at(design.links[input], "out")
 		var b: Variant = _end_at(input, "in")
 		if a != null and b != null:
@@ -294,7 +321,16 @@ func _draw() -> void:
 	if not _from.is_empty():
 		var a: Variant = _end_at(_from, "out")
 		if a != null:
-			_curve(a, _mouse, LINK * _scale_of(_from), Color(_color(design.kind_of(_from, "out")), 0.75))
+			for input: String in _carried:   # (the links being moved: from the mouse)
+				var b: Variant = _end_at(input, "in")
+				if b != null:
+					_curve(_mouse, b, LINK * _scale_of(input), Color(_color(design.kind_of(_from, "out")), 0.75))
+			if _carried.is_empty():
+				_curve(a, _mouse, LINK * _scale_of(_from), Color(_color(design.kind_of(_from, "out")), 0.75))
+	if not _to.is_empty():
+		var b: Variant = _end_at(_to, "in")
+		if b != null:
+			_curve(_mouse, b, LINK * _scale_of(_to), Color(1, 1, 1, 0.6))
 	for key in _order:
 		_draw_plate(_shown[key], font)
 	_draw_tip(font)

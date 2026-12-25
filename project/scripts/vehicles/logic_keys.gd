@@ -149,7 +149,7 @@ static func clean_layout(value: Variant) -> Variant:
 			continue
 		out[key] = [clampi(int(at[0]), 0, LogicGraph.MOST.x), clampi(int(at[1]), 0, LogicGraph.MOST.y)]
 		if (at as Array).size() == 4:   # a loop's frame: its size in slots too
-			out[key] += [clampi(int(at[2]), 1, LogicGraph.SLOTS.x), clampi(int(at[3]), 2, LogicGraph.SLOTS.y)]
+			out[key] += [clampi(int(at[2]), LogicGraph.LEAST_LOOP.x, LogicGraph.SLOTS.x), clampi(int(at[3]), LogicGraph.LEAST_LOOP.y, LogicGraph.SLOTS.y)]
 	return out
 
 
