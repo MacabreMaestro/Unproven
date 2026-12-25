@@ -106,6 +106,9 @@ struct Turned {
 struct Shape {
 	std::string name;
 	bool solid = false;  // fills its box
+	// Its flat sides can be dragged out and in, whole cells at a time (turned_of()): not joints,
+	// controls, lights or bends; a straight pipe only along its length.
+	bool stretchy = false;
 	// Takes up its whole box for what else may go there, however it looks (thin pipes, servos).
 	bool boxed = false;
 	// To the physics a box, whatever it looks like (servos, hinges, controls).
@@ -130,6 +133,17 @@ struct Shape {
 
 const std::vector<Shape> &shapes();
 int find_shape(const std::string &name); // -1: no such part
+
+constexpr int kMostStretch = 16; // cells a stretched part's box reaches along any axis at most
+
+// A part turned, with its box `size` in cells: {0, 0, 0} or its own size is the part as it is; any
+// other is it stretched to that box, every corner scaled along the axes (flat sides stay flat,
+// convex pieces convex, so it shares cells, collides and is drawn as any part). The same object for
+// the same arguments, for as long as the program runs.
+const Turned &turned_of(int shape, int turn, const Cell &size);
+// Whether a part can have that box: its own, or a stretch of it (Shape::stretchy, 1..kMostStretch
+// along each axis, a straight pipe only along its length).
+bool can_stretch(int shape, int turn, const Cell &size);
 
 // Where the axes go in a turn: the image of `p`, around 0.
 Point turn_point(int turn, const Point &p);

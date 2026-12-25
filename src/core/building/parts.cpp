@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 
 namespace unp::building {
 
@@ -798,6 +801,9 @@ std::vector<Shape> make_all() {
 	out.push_back(light());
 	out.push_back(make("slider", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its tracks and knobs: PartVisuals
 	out.push_back(make("button", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its cap: PartVisuals
+	for (Shape &shape : out) { // what can be stretched: neither joints, controls, lights nor bends
+		shape.stretchy = shape.joint == Joint::kNone && !shape.box_collision && (!shape.boxed || shape.turned[0].run_axis >= 0);
+	}
 	for (std::size_t i = 0; i < out.size(); ++i) {
 		find_mirrors(out[i], int(i), out[i], int(i));
 	}
@@ -812,6 +818,94 @@ std::vector<Shape> make_all() {
 }
 
 } // namespace
+
+namespace {
+
+// `base` stretched to the box `size` (both whole cells).
+Turned stretched(const Turned &base, const Cell &size, bool boxed) {
+	Turned out = base;
+	out.size = size;
+	const Point scale{ float(size.x) / float(base.size.x), float(size.y) / float(base.size.y), float(size.z) / float(base.size.z) };
+	const auto at = [&](const Point &p) { return Point{ p.x * scale.x, p.y * scale.y, p.z * scale.z }; };
+	// A plane's normal goes the other way: it is scaled by the inverse.
+	const auto normal = [&](const Point &n) { return Point{ n.x / scale.x, n.y / scale.y, n.z / scale.z }.normalized(); };
+	for (Face &face : out.faces) {
+		for (Point &p : face.points) {
+			p = at(p);
+		}
+		face.normal = normal(face.normal);
+	}
+	for (Piece &piece : out.pieces) {
+		for (Piece::Plane &plane : piece.planes) {
+			for (Point &p : plane.points) {
+				p = at(p);
+			}
+			plane.normal = normal(plane.normal);
+			plane.offset = plane.normal.dot(plane.points[0]);
+		}
+	}
+	for (int side = 0; side < kSides; ++side) {
+		const int a = (side / 2 + 1) % 3, b = (side / 2 + 2) % 3;
+		const bool whole = std::any_of(out.faces.begin(), out.faces.end(), [&](const Face &face) { return face.side == side && face.whole; });
+		out.covers[side].assign(std::size_t(size[a] * size[b]), whole);
+	}
+	out.hulls.clear();
+	if (boxed) {
+		out.hulls = { make_hull(box(0, 0, 0, float(size.x), float(size.y), float(size.z)), hull_planes(box(0, 0, 0, float(size.x), float(size.y), float(size.z)))) };
+	} else {
+		for (const Piece &piece : out.pieces) {
+			std::vector<Point> corners;
+			for (const Piece::Plane &plane : piece.planes) {
+				corners.insert(corners.end(), plane.points.begin(), plane.points.end());
+			}
+			out.hulls.push_back(make_hull(corners, piece.planes));
+		}
+	}
+	return out;
+}
+
+} // namespace
+
+const Turned &turned_of(int shape, int turn, const Cell &size) {
+	const Shape &form = shapes()[std::size_t(shape)];
+	const Turned &own = form.turned[std::size_t(turn)];
+	if (size.x <= 0 || size.y <= 0 || size.z <= 0 || size == own.size) {
+		return own;
+	}
+	static std::mutex lock;
+	static std::unordered_map<std::uint64_t, std::unique_ptr<Turned>> made; // (its elements never move)
+	const std::uint64_t key = std::uint64_t(shape) | std::uint64_t(turn) << 16 | std::uint64_t(size.x & 0xFF) << 24 |
+			std::uint64_t(size.y & 0xFF) << 32 | std::uint64_t(size.z & 0xFF) << 40;
+	const std::lock_guard<std::mutex> hold(lock);
+	std::unique_ptr<Turned> &found = made[key];
+	if (!found) {
+		found = std::make_unique<Turned>(stretched(own, size, form.boxed || form.solid));
+	}
+	return *found;
+}
+
+bool can_stretch(int shape, int turn, const Cell &size) {
+	if (shape < 0 || shape >= int(shapes().size()) || turn < 0 || turn >= kTurns) {
+		return false;
+	}
+	const Shape &form = shapes()[std::size_t(shape)];
+	const Turned &own = form.turned[std::size_t(turn)];
+	if (size.x <= 0 && size.y <= 0 && size.z <= 0) {
+		return true; // as it is
+	}
+	if (size == own.size) {
+		return true;
+	}
+	if (!form.stretchy) {
+		return false;
+	}
+	for (int axis = 0; axis < 3; ++axis) {
+		if (size[axis] < 1 || size[axis] > kMostStretch || (form.boxed && axis != own.run_axis && size[axis] != own.size[axis])) {
+			return false;
+		}
+	}
+	return true;
+}
 
 bool Turned::covers_at(int side, const Cell &cell) const {
 	const int a = (side / 2 + 1) % 3, b = (side / 2 + 2) % 3;

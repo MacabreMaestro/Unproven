@@ -102,8 +102,8 @@ static func controls_of(build: UnpBuild) -> Array[Dictionary]:
 		return out
 	var low := build.get_low()
 	var high := build.get_high()
-	for at: Vector3i in build.get_parts_in(low, high):
-		var part := build.get_part(at)
+	for part: Dictionary in build.get_parts_in(low, high):
+		var at: Vector3i = part.at
 		if kinds.has(part.shape):
 			out.append({"key": key_of(at), "kind": kinds[part.shape], "at": at, "turn": int(part.turn), "body_id": int(part.body)})
 	return out
@@ -437,7 +437,7 @@ func cast_ghosts(from: Vector3, to: Vector3) -> Dictionary:
 			var hit := _cells.cast(start, way)
 			if hit.is_empty() or gone + float(hit.distance) > length:
 				break
-			var part := _cells.get_part(hit.part)
+			var part := _cells.get_part(hit.part, hit.turn)
 			var of := int(part.get("head", 0)) if hit.moving else int(part.get("body", 0))
 			if of == int(_infos[i].id):
 				var distance := gone + float(hit.distance)

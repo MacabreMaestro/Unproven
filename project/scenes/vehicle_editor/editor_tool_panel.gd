@@ -23,6 +23,7 @@ const BUTTONS: Array = [
 	[5, "bodies", "Bodies", &"editor_bodies", "Physics bodies: see, merge, primary or secondary."],
 	[6, "select", "Select", &"editor_select", "Select, copy, cut and paste parts."],
 	[7, "move", "Move", &"editor_move_tool", "Where the vehicle spawns, beyond the editor."],
+	[8, "stretch", "Stretch", &"editor_stretch", "Stretch a part's flat sides, a cell at a time."],
 	[MIRROR, "mirror", "Mirror", &"editor_mirror", "Build both sides at once."],
 ]
 const SWATCHES: Array[int] = [0xFFFFFF, 0xC4C8CE, 0x7C828C, 0x3A3F48, 0x15181D, 0x7A2E22, 0xC23B2E, 0xE67E30, 0xF0C23C, 0x8FBF4A,
@@ -87,6 +88,7 @@ func _init() -> void:
 	_build_hint(_pages[5], "Each body has its own color. Click one to see it on the left, set it primary or secondary, or merge it into another.")
 	_build_select(_pages[6])
 	_build_move(_pages[7])
+	_build_hint(_pages[8], "Click a part to work on it: the rest of the vehicle turns see-through. Drag one of its flat sides to stretch it out or in, a cell at a time; it stops at other parts.\n\nBlocks, wedges, corners and pyramids stretch every way, straight pipes along their length. Joints, controls, lights, processors and pipe bends keep their size.\n\nClick empty space or press Esc to let the part go.")
 	_build_mirror(_pages[MIRROR])
 	var bar := VBoxContainer.new()
 	bar.add_theme_constant_override(&"separation", 8)

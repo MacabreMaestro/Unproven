@@ -12,7 +12,8 @@
 // saved files, shared building and the vehicles in the world all use this one thing.
 //
 // Cells are whole numbers; metres = cell * kCell, the low corner of a cell. -z is ahead. A part is
-// known by the cell at the low corner of its box.
+// known by the cell at the low corner of its box and its turn (a Spot): two parts can begin in one
+// cell as long as they are turned differently and their shapes don't meet.
 //
 // Every part belongs to a body, by its number: 0 is the main one. A servo or a hinge joins two: its
 // foot is of one, its turning half of another. What is built on that half is of the other body
@@ -20,9 +21,26 @@
 // is gone. Bodies are joined with merge_bodies().
 //
 // Parts may share a cell where their shapes don't meet: two wedges make a block.
+//
+// A part can be stretched (turned_of()): its box is then another size, and everything about it
+// (what it takes up, how it is drawn, how it collides) follows.
 namespace unp::building {
 
 constexpr std::uint32_t kWhite = 0xFFFFFF;
+
+// Where a part is: the low corner of its box, and its turn.
+struct Spot {
+	Cell at;
+	int turn = 0;
+	Spot() = default;
+	Spot(const Cell &at_, int turn_) : at(at_), turn(turn_) {}
+	bool operator==(const Spot &o) const { return at == o.at && turn == o.turn; }
+	bool operator!=(const Spot &o) const { return !(*this == o); }
+};
+
+struct SpotHash {
+	std::size_t operator()(const Spot &s) const { return CellHash()(s.at) * 31u + std::size_t(s.turn); }
+};
 
 struct Part {
 	static constexpr std::uint8_t kPrimary = 1; // of a servo or hinge: the body on it collides with everything
@@ -31,6 +49,7 @@ struct Part {
 	std::uint8_t flags = 0; // only for servos and hinges
 	std::uint32_t body = 0; // the body it (a joint: its foot) belongs to; 0 the main one
 	std::uint32_t head = 0; // a servo or hinge: the body of its turning half, never 0
+	Cell size;              // its box when stretched (can_stretch()); {0, 0, 0}: as it is
 	std::array<std::uint32_t, kPaints> paint; // 0xRRGGBB
 	Part() { paint.fill(kWhite); }
 	bool is_joint() const { return form().joint != Joint::kNone; }
@@ -38,21 +57,27 @@ struct Part {
 	std::uint32_t body_of(bool moving) const { return moving && is_joint() ? head : body; }
 	bool operator==(const Part &o) const {
 		return shape == o.shape && turn == o.turn && flags == o.flags && body == o.body && (!is_joint() || head == o.head) &&
-				std::equal(paint.begin(), paint.begin() + form().paints, o.paint.begin()); // the rest isn't used
+				turned().size == o.turned().size && std::equal(paint.begin(), paint.begin() + form().paints, o.paint.begin()); // the rest isn't used
 	}
 	const Shape &form() const { return shapes()[shape]; }
-	const Turned &turned() const { return form().turned[turn]; }
+	const Turned &turned() const { return turned_of(shape, turn, size); }
+	bool stretched() const { return size != Cell{} && size != form().turned[turn].size; }
+	float volume() const; // cells
 };
 
+// One part changed: what was at its spot (at, turn) and what is now.
 struct Change {
 	Cell at;
+	int turn = 0;
 	bool had = false, has = false;
 	Part before, after;
+	Spot spot() const { return { at, turn }; }
 };
 using Step = std::vector<Change>;
 
 struct Hit {
 	Cell part;          // the part that is hit
+	int turn = 0;       // and its turn: with `part`, its Spot
 	Cell free;          // the free cell in front of it, where the next part goes
 	Cell front;         // the cell just in front of the face: the part's own one for a slope, where another may fit
 	int side = 0;       // the way out of the part from there
@@ -90,6 +115,7 @@ struct BodyPlan {
 	bool loose = false;    // held by no joint: on its own in the world
 	bool primary = true;   // collides with everything; else only with the ground
 	Cell joint;            // the servo or hinge it turns on (not for the main one or a loose one)
+	int joint_turn = 0;
 	int parent = 0;        // the body that one is on
 	Joint kind = Joint::kNone;
 	Point hinge, axis;     // metres, and what it turns around
@@ -108,7 +134,8 @@ public:
 	static constexpr float kGive = 0.1f;
 
 	enum class Refusal { kNone, kTaken, kTooFar, kTooMany, kNoSuchPart };
-	Refusal why_not(const Cell &at, int shape, int turn) const;
+	// `size`: its box if it is stretched, {0, 0, 0} if not (can_stretch()).
+	Refusal why_not(const Cell &at, int shape, int turn, const Cell &size = {}) const;
 	// Why two bodies can't become one: they are the same, one turns on a joint of the other, or joints
 	// already join them some other way (one body would hang on two joints, or on itself). So every
 	// servo and hinge always turns a body of its own.
@@ -116,16 +143,18 @@ public:
 	MergeRefusal why_not_merge(std::uint32_t a, std::uint32_t b) const;
 
 	// Where a part could go without going into another, and what it goes into: those parts.
-	std::vector<Cell> in_the_way(const Cell &at, int shape, int turn) const;
+	std::vector<Spot> in_the_way(const Cell &at, int shape, int turn, const Cell &size = {}) const;
 
 	std::size_t count() const { return m_parts.size(); }
 	// The same for the same parts, however they got there (but for a chance of 1 in 2^64). Costs nothing to ask.
 	std::uint64_t fingerprint() const { return m_print; }
+	const Part *part(const Spot &at) const;
+	// The part that begins in this cell; if several do, the one of the lowest turn.
 	const Part *part(const Cell &at) const;
-	const std::unordered_map<Cell, Part, CellHash> &parts() const { return m_parts; }
+	const std::unordered_map<Spot, Part, SpotHash> &parts() const { return m_parts; }
 	// The part that has this cell, if any: one of them, if it is shared.
-	bool find(const Cell &cell, Cell &at) const;
-	// All parts in this cell.
+	bool find(const Cell &cell, Spot &at) const;
+	// All parts in this cell, by their Spot.
 	template <class F>
 	void each_in(const Cell &cell, F f) const {
 		const auto first = m_cells.find(cell);
@@ -142,10 +171,16 @@ public:
 
 	// Changes between begin() and end() are one step to undo.
 	void begin() { m_step.clear(); }
-	bool place(const Cell &at, const Part &part);
-	bool remove(const Cell &at);
-	bool set_paint(const Cell &at, int paint, std::uint32_t color);
-	bool set_flags(const Cell &at, std::uint8_t flags);
+	bool place(const Cell &at, const Part &part); // its Spot: at, part.turn
+	bool remove(const Spot &at);
+	bool remove(const Cell &at); // part(at)
+	bool set_paint(const Spot &at, int paint, std::uint32_t color);
+	bool set_flags(const Spot &at, std::uint8_t flags);
+	// A part's box made another size, its low corner moved to `to` (the part as it was otherwise):
+	// as a removal and a placing in one step, or nothing if it can't be (why_not() of the new one,
+	// leaving the part itself out).
+	bool reshape(const Spot &at, const Cell &to, const Cell &size);
+	Refusal why_not_reshape(const Spot &at, const Cell &to, const Cell &size) const;
 	// Two bodies become one, the main one if either is (why_not_merge()). How many parts changed.
 	int merge_bodies(std::uint32_t a, std::uint32_t b);
 	// A number for a new body that no part has.
@@ -164,12 +199,12 @@ public:
 
 	bool cast(const Point &from, const Point &way, Hit &out) const; // metres
 	// Parts with a cell in the box.
-	std::vector<Cell> parts_in(const Cell &low, const Cell &high) const;
+	std::vector<Spot> parts_in(const Cell &low, const Cell &high) const;
 	// Faces (part, paint) that can be seen from outside, without looking through openings.
-	std::vector<std::pair<Cell, int>> outer_faces() const;
+	std::vector<std::pair<Spot, int>> outer_faces() const;
 	// The faces (part, paint) of one flat side: those in the same plane as this one that touch it,
 	// or one that does.
-	std::vector<std::pair<Cell, int>> plane_faces(const Cell &part, int paint) const;
+	std::vector<std::pair<Spot, int>> plane_faces(const Spot &part, int paint) const;
 
 	std::vector<BodyPlan> bodies() const;
 	// The part of the picture in one chunk, or of one body, in as few triangles as possible.
@@ -189,23 +224,26 @@ public:
 private:
 	struct Drawn;
 	void put(const Cell &at, const Part &part);
-	void drop(const Cell &at);
-	void apply(const Cell &at, const Part *now);
+	void drop(const Spot &at);
+	void apply(const Spot &at, const Part *now);
 	Step revert(const Step &step, bool back);
+	Refusal why_not(const Cell &at, int shape, int turn, const Cell &size, const Spot *leaving_out) const;
 	// Whether something of the same body hides this face.
-	bool hidden(const Cell &at, const Part &part, const Face &face) const;
-	// Whether the parts in `behind` (of the same body as that half of `part`) close its side `side`:
-	// one covers it, or their faces on it fill it together (a small wedge on the slope of a long one).
-	bool side_filled(const Cell &behind, int side, const Cell &at, const Part &part, bool moving) const;
-	bool covered(const Cell &behind, int side, const Part &like, bool moving) const;
-	bool same_body(const Cell &a_at, const Part &a, bool a_moving, const Cell &b_at, const Part &b, bool b_moving) const;
-	bool outline_behind(const Cell &at, const Part &part, int side, const std::vector<Point> &points, bool moving) const;
-	void draw(const Cell &at, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out) const;
+	bool hidden(const Spot &at, const Part &part, const Face &face) const;
+	// Whether the parts in `behind` close its side `side`: one covers it, or their faces on it fill
+	// it together (a small wedge on the slope of a long one). Only those of body `body`, if it isn't kAnyBody.
+	static constexpr std::int64_t kAnyBody = -1;
+	bool side_filled(const Cell &behind, int side, std::int64_t body) const;
+	bool outline_behind(const Spot &at, const Part &part, int side, const std::vector<Point> &points, bool moving) const;
+	// Whether a face inside the part's box (not on one of its sides) has another part's face against
+	// it, the same outline the other way: the slopes of two wedges that make a block.
+	bool face_against(const Spot &at, const Part &part, const Face &face) const;
+	void draw(const Spot &at, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out) const;
 	static Mesh finish(const Drawn &drawn);
 
-	std::unordered_map<Cell, Part, CellHash> m_parts;
-	std::unordered_map<Cell, Cell, CellHash> m_cells; // cell -> its part
-	std::unordered_multimap<Cell, Cell, CellHash> m_more; // the others where a cell is shared
+	std::unordered_map<Spot, Part, SpotHash> m_parts;
+	std::unordered_map<Cell, Spot, CellHash> m_cells; // cell -> its part
+	std::unordered_multimap<Cell, Spot, CellHash> m_more; // the others where a cell is shared
 	std::uint64_t m_print = 0; // of all parts together, kept up to date by whatever changes m_parts
 	mutable Cell m_low, m_high;
 	mutable bool m_bounds_known = true;
@@ -213,5 +251,8 @@ private:
 	std::vector<Step> m_done, m_undone;
 	mutable std::uint64_t m_seed = 0x2545F4914F6CDD1Dull; // for new_body()
 };
+
+// A stretched part reaches over two chunks at most, as any other does.
+static_assert(kMostStretch <= Build::kChunk);
 
 } // namespace unp::building

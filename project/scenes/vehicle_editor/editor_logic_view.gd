@@ -65,13 +65,11 @@ func refresh() -> void:
 	_parts.clear()
 	if design == null or design.build.get_count() == 0:
 		return
-	for cell: Vector3i in design.build.get_parts_in(design.build.get_low(), design.build.get_high()):
-		var part := design.build.get_part(cell)
-		if part.is_empty() or part.at != cell:
-			continue
+	for part: Dictionary in design.build.get_parts_in(design.build.get_low(), design.build.get_high()):
+		var cell: Vector3i = part.at
 		var id := PartCatalog.id_of(part.shape)
 		if LogicPorts.has_ports(id):
-			var size := Vector3(UnpBuild.get_shape_size(part.shape, part.turn))
+			var size := Vector3(VehicleDesign.box_of(part))
 			_parts.append({"cell": cell, "id": id, "key": VehicleDesign.key_of(cell), "at": (Vector3(cell) + size * 0.5) * VehicleDesign.GRID})
 
 

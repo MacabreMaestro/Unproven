@@ -17,6 +17,7 @@ using unp::building::Build;
 using unp::building::Cell;
 using unp::building::CellHash;
 using unp::building::Point;
+using unp::building::Spot;
 
 namespace {
 
@@ -80,7 +81,9 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_size", "shape", "turn"), &UnpBuild::get_shape_size);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_paints", "shape"), &UnpBuild::get_shape_paints);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_volume", "shape"), &UnpBuild::get_shape_volume);
-	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_mesh", "shape", "turn"), &UnpBuild::get_shape_mesh);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_mesh", "shape", "turn", "size"), &UnpBuild::get_shape_mesh, DEFVAL(Vector3i()));
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("can_stretch", "shape", "turn", "size"), &UnpBuild::can_stretch);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_most_stretch"), &UnpBuild::get_most_stretch);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("is_joint", "shape"), &UnpBuild::is_joint);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_info", "shape"), &UnpBuild::get_shape_info);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_turn_basis", "turn"), &UnpBuild::get_turn_basis);
@@ -95,25 +98,26 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_reach"), &UnpBuild::get_reach);
 	ClassDB::bind_method(D_METHOD("get_count"), &UnpBuild::get_count);
 	ClassDB::bind_method(D_METHOD("get_fingerprint"), &UnpBuild::get_fingerprint);
-	ClassDB::bind_method(D_METHOD("why_not", "cell", "shape", "turn"), &UnpBuild::why_not);
-	ClassDB::bind_method(D_METHOD("get_part", "cell"), &UnpBuild::get_part);
+	ClassDB::bind_method(D_METHOD("why_not", "cell", "shape", "turn", "size"), &UnpBuild::why_not, DEFVAL(Vector3i()));
+	ClassDB::bind_method(D_METHOD("get_part", "cell", "turn"), &UnpBuild::get_part, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("get_low"), &UnpBuild::get_low);
 	ClassDB::bind_method(D_METHOD("get_high"), &UnpBuild::get_high);
 	ClassDB::bind_method(D_METHOD("get_parts_in", "low", "high"), &UnpBuild::get_parts_in);
 	ClassDB::bind_method(D_METHOD("begin"), &UnpBuild::begin);
-	ClassDB::bind_method(D_METHOD("place", "cell", "shape", "turn", "body", "head", "color"), &UnpBuild::place);
-	ClassDB::bind_method(D_METHOD("remove", "at"), &UnpBuild::remove);
-	ClassDB::bind_method(D_METHOD("set_paint", "at", "paint", "color"), &UnpBuild::set_paint);
-	ClassDB::bind_method(D_METHOD("set_flags", "at", "flags"), &UnpBuild::set_flags);
+	ClassDB::bind_method(D_METHOD("place", "cell", "shape", "turn", "body", "head", "color", "size"), &UnpBuild::place, DEFVAL(Vector3i()));
+	ClassDB::bind_method(D_METHOD("remove", "at", "turn"), &UnpBuild::remove, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("set_paint", "at", "paint", "color", "turn"), &UnpBuild::set_paint, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("set_flags", "at", "flags", "turn"), &UnpBuild::set_flags, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("reshape", "at", "turn", "to", "size"), &UnpBuild::reshape);
+	ClassDB::bind_method(D_METHOD("why_not_reshape", "at", "turn", "to", "size"), &UnpBuild::why_not_reshape);
 	ClassDB::bind_method(D_METHOD("merge_bodies", "a", "b"), &UnpBuild::merge_bodies);
 	ClassDB::bind_method(D_METHOD("why_not_merge", "a", "b"), &UnpBuild::why_not_merge);
 	ClassDB::bind_method(D_METHOD("new_body"), &UnpBuild::new_body);
-	ClassDB::bind_method(D_METHOD("get_part_mesh", "at"), &UnpBuild::get_part_mesh);
-	ClassDB::bind_method(D_METHOD("get_plane_faces", "at", "paint"), &UnpBuild::get_plane_faces);
+	ClassDB::bind_method(D_METHOD("get_part_mesh", "at", "turn"), &UnpBuild::get_part_mesh, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("get_plane_faces", "at", "paint", "turn"), &UnpBuild::get_plane_faces, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("get_paint_faces", "which", "color", "most"), &UnpBuild::get_paint_faces);
 	ClassDB::bind_method(D_METHOD("get_face_lines", "faces"), &UnpBuild::get_face_lines);
-	ClassDB::bind_method(D_METHOD("get_parts_at", "cell"), &UnpBuild::get_parts_at);
-	ClassDB::bind_method(D_METHOD("get_in_the_way", "cell", "shape", "turn"), &UnpBuild::get_in_the_way);
+	ClassDB::bind_method(D_METHOD("get_in_the_way", "cell", "shape", "turn", "size"), &UnpBuild::get_in_the_way, DEFVAL(Vector3i()));
 	ClassDB::bind_method(D_METHOD("paint_all", "color"), &UnpBuild::paint_all);
 	ClassDB::bind_method(D_METHOD("paint_outside", "color"), &UnpBuild::paint_outside);
 	ClassDB::bind_method(D_METHOD("replace_color", "from", "to"), &UnpBuild::replace_color);
@@ -156,9 +160,18 @@ double UnpBuild::get_shape_volume(int shape) {
 	return is_shape(shape) ? double(unp::building::shapes()[std::size_t(shape)].volume) * cell * cell * cell : 0.0;
 }
 
-Array UnpBuild::get_shape_mesh(int shape, int turn) {
-	return is_shape(shape) && is_turn(turn) ? to_arrays(Build::part_mesh(shape, turn)) : Array();
+Array UnpBuild::get_shape_mesh(int shape, int turn, const Vector3i &size) {
+	if (!is_shape(shape) || !is_turn(turn) || !unp::building::can_stretch(shape, turn, to_cell(size))) {
+		return Array();
+	}
+	unp::building::Part part;
+	part.shape = std::uint16_t(shape);
+	part.turn = std::uint8_t(turn);
+	part.size = to_cell(size);
+	return to_arrays(Build::part_mesh(part));
 }
+
+bool UnpBuild::can_stretch(int shape, int turn, const Vector3i &size) { return unp::building::can_stretch(shape, turn, to_cell(size)); }
 
 bool UnpBuild::is_joint(int shape) { return is_shape(shape) && unp::building::shapes()[std::size_t(shape)].joint != unp::building::Joint::kNone; }
 
@@ -169,6 +182,7 @@ Dictionary UnpBuild::get_shape_info(int shape) {
 	out["joint"] = of.joint == unp::building::Joint::kServo ? StringName("servo") : of.joint == unp::building::Joint::kHinge ? StringName("hinge") : StringName();
 	out["boxed"] = of.boxed;
 	out["solid"] = of.solid;
+	out["stretchy"] = of.stretchy;
 	out["low"] = of.low;
 	out["high"] = of.high;
 	return out;
@@ -224,8 +238,10 @@ int UnpBuild::get_mirrored_paint(int shape, int turn, int axis, int paint) {
 	return unp::building::shapes()[std::size_t(shape)].mirrors[std::size_t(turn)][std::size_t(axis)].paint[std::size_t(paint)];
 }
 
-String UnpBuild::why_not(const Vector3i &cell, int shape, int turn) const {
-	switch (m_build.why_not(to_cell(cell), shape, turn)) {
+namespace {
+
+String refusal_text(Build::Refusal refusal) {
+	switch (refusal) {
 		case Build::Refusal::kNone: return "";
 		case Build::Refusal::kTaken: return "Something is in the way.";
 		case Build::Refusal::kTooFar: return "That is outside the building area.";
@@ -234,20 +250,44 @@ String UnpBuild::why_not(const Vector3i &cell, int shape, int turn) const {
 	}
 }
 
-Dictionary UnpBuild::get_part(const Vector3i &cell) const {
-	Dictionary out;
-	Cell at = to_cell(cell); // the part that begins there, else one that has the cell
-	if (!m_build.part(at) && !m_build.find(to_cell(cell), at)) {
-		return out;
+} // namespace
+
+String UnpBuild::why_not(const Vector3i &cell, int shape, int turn, const Vector3i &size) const {
+	return refusal_text(m_build.why_not(to_cell(cell), shape, turn, to_cell(size)));
+}
+
+bool UnpBuild::spot_of(const Vector3i &at, int turn, Spot &out) const {
+	if (turn >= 0) {
+		out = Spot{ to_cell(at), turn };
+		return m_build.part(out) != nullptr;
 	}
+	const unp::building::Part *part = m_build.part(to_cell(at));
+	if (part) {
+		out = Spot{ to_cell(at), part->turn };
+	}
+	return part != nullptr;
+}
+
+Dictionary UnpBuild::get_part(const Vector3i &cell, int turn) const {
+	Spot at;
+	if (!spot_of(cell, turn, at) && (turn >= 0 || !m_build.find(to_cell(cell), at))) { // else one that has the cell
+		return Dictionary();
+	}
+	return part_info(at);
+}
+
+Dictionary UnpBuild::part_info(const Spot &at) const {
+	Dictionary out;
 	const unp::building::Part &part = *m_build.part(at);
 	PackedInt32Array paint;
 	for (int i = 0; i < part.form().paints; ++i) {
 		paint.push_back(int32_t(part.paint[std::size_t(i)]));
 	}
-	out["at"] = from_cell(at);
+	out["at"] = from_cell(at.at);
 	out["shape"] = part.shape;
 	out["turn"] = part.turn;
+	out["size"] = from_cell(part.turned().size);
+	out["stretched"] = part.stretched();
 	out["flags"] = part.flags;
 	out["body"] = int64_t(part.body);
 	out["head"] = int64_t(part.is_joint() ? part.head : 0u);
@@ -267,17 +307,17 @@ Vector3i UnpBuild::get_high() const {
 	return from_cell(high);
 }
 
-TypedArray<Vector3i> UnpBuild::get_parts_in(const Vector3i &low, const Vector3i &high) const {
-	TypedArray<Vector3i> out;
-	for (const Cell &at : m_build.parts_in(to_cell(low.min(high)), to_cell(high.max(low)))) {
-		out.push_back(from_cell(at));
+TypedArray<Dictionary> UnpBuild::get_parts_in(const Vector3i &low, const Vector3i &high) const {
+	TypedArray<Dictionary> out;
+	for (const Spot &at : m_build.parts_in(to_cell(low.min(high)), to_cell(high.max(low)))) {
+		out.push_back(part_info(at));
 	}
 	return out;
 }
 
 void UnpBuild::begin() { m_build.begin(); }
 
-bool UnpBuild::place(const Vector3i &cell, int shape, int turn, int64_t body, int64_t head, int color) {
+bool UnpBuild::place(const Vector3i &cell, int shape, int turn, int64_t body, int64_t head, int color, const Vector3i &size) {
 	if (!is_shape(shape) || !is_turn(turn) || body < 0 || body > 0xFFFFFFFFll || head < 0 || head > 0xFFFFFFFFll) {
 		return false;
 	}
@@ -285,6 +325,7 @@ bool UnpBuild::place(const Vector3i &cell, int shape, int turn, int64_t body, in
 	part.shape = std::uint16_t(shape);
 	part.turn = std::uint8_t(turn);
 	part.body = std::uint32_t(body);
+	part.size = to_cell(size);
 	if (part.is_joint()) {
 		part.head = head > 0 && std::uint32_t(head) != part.body ? std::uint32_t(head) : m_build.new_body();
 	}
@@ -292,9 +333,34 @@ bool UnpBuild::place(const Vector3i &cell, int shape, int turn, int64_t body, in
 	return m_build.place(to_cell(cell), part);
 }
 
-bool UnpBuild::remove(const Vector3i &at) { return m_build.remove(to_cell(at)); }
-bool UnpBuild::set_paint(const Vector3i &at, int paint, int color) { return m_build.set_paint(to_cell(at), paint, std::uint32_t(color) & 0xFFFFFF); }
-bool UnpBuild::set_flags(const Vector3i &at, int flags) { return m_build.set_flags(to_cell(at), std::uint8_t(flags & 0xFF)); }
+bool UnpBuild::remove(const Vector3i &at, int turn) {
+	Spot spot;
+	return spot_of(at, turn, spot) && m_build.remove(spot);
+}
+
+bool UnpBuild::set_paint(const Vector3i &at, int paint, int color, int turn) {
+	Spot spot;
+	return spot_of(at, turn, spot) && m_build.set_paint(spot, paint, std::uint32_t(color) & 0xFFFFFF);
+}
+
+bool UnpBuild::set_flags(const Vector3i &at, int flags, int turn) {
+	Spot spot;
+	return spot_of(at, turn, spot) && m_build.set_flags(spot, std::uint8_t(flags & 0xFF));
+}
+
+bool UnpBuild::reshape(const Vector3i &at, int turn, const Vector3i &to, const Vector3i &size) {
+	Spot spot;
+	return spot_of(at, turn, spot) && m_build.reshape(spot, to_cell(to), to_cell(size));
+}
+
+String UnpBuild::why_not_reshape(const Vector3i &at, int turn, const Vector3i &to, const Vector3i &size) const {
+	Spot spot;
+	if (!spot_of(at, turn, spot)) {
+		return "There is no such part.";
+	}
+	const Build::Refusal refusal = m_build.why_not_reshape(spot, to_cell(to), to_cell(size));
+	return refusal == Build::Refusal::kNoSuchPart ? String("It can't be stretched that way.") : refusal_text(refusal);
+}
 
 int UnpBuild::merge_bodies(int64_t a, int64_t b) { return m_build.merge_bodies(std::uint32_t(a), std::uint32_t(b)); }
 
@@ -310,18 +376,22 @@ String UnpBuild::why_not_merge(int64_t a, int64_t b) const {
 
 int64_t UnpBuild::new_body() const { return int64_t(m_build.new_body()); }
 
-Array UnpBuild::get_part_mesh(const Vector3i &at) const {
-	const unp::building::Part *found = m_build.part(to_cell(at));
-	if (!found) {
+Array UnpBuild::get_part_mesh(const Vector3i &at, int turn) const {
+	Spot spot;
+	if (!spot_of(at, turn, spot)) {
 		return Array();
 	}
-	return to_arrays(Build::part_mesh(*found));
+	return to_arrays(Build::part_mesh(*m_build.part(spot)));
 }
 
-Array UnpBuild::get_plane_faces(const Vector3i &at, int paint) const {
+Array UnpBuild::get_plane_faces(const Vector3i &at, int paint, int turn) const {
 	Array out;
-	for (const auto &[part, which] : m_build.plane_faces(to_cell(at), paint)) {
-		out.push_back(Array::make(from_cell(part), which));
+	Spot spot;
+	if (!spot_of(at, turn, spot)) {
+		return out;
+	}
+	for (const auto &[part, which] : m_build.plane_faces(spot, paint)) {
+		out.push_back(Array::make(from_cell(part.at), which, part.turn));
 	}
 	return out;
 }
@@ -333,7 +403,7 @@ Array UnpBuild::get_paint_faces(const String &which, int color, int most) const 
 			if (out.size() >= most) {
 				break;
 			}
-			out.push_back(Array::make(from_cell(part), paint));
+			out.push_back(Array::make(from_cell(part.at), paint, part.turn));
 		}
 		return out;
 	}
@@ -341,7 +411,7 @@ Array UnpBuild::get_paint_faces(const String &which, int color, int most) const 
 	for (const auto &[at, part] : m_build.parts()) {
 		for (int paint = 0; paint < part.form().paints && out.size() < most; ++paint) {
 			if (all || part.paint[std::size_t(paint)] == (std::uint32_t(color) & 0xFFFFFFu)) {
-				out.push_back(Array::make(from_cell(at), paint));
+				out.push_back(Array::make(from_cell(at.at), paint, at.turn));
 			}
 		}
 	}
@@ -373,12 +443,13 @@ PackedVector3Array UnpBuild::get_face_lines(const Array &faces) const {
 		}
 		const Vector3i at = face[0];
 		const int paint = face[1];
-		const unp::building::Part *part = m_build.part(to_cell(at));
-		if (!part) {
+		Spot spot;
+		if (!spot_of(at, face.size() > 2 ? int(face[2]) : -1, spot)) {
 			continue;
 		}
+		const unp::building::Part *part = m_build.part(spot);
 		const unp::building::Point corner{ float(at.x), float(at.y), float(at.z) };
-		for (const unp::building::Face &one : part->form().turned[part->turn].faces) {
+		for (const unp::building::Face &one : part->turned().faces) {
 			if (one.paint != paint) {
 				continue;
 			}
@@ -406,23 +477,17 @@ PackedVector3Array UnpBuild::get_face_lines(const Array &faces) const {
 	return out;
 }
 
-TypedArray<Vector3i> UnpBuild::get_parts_at(const Vector3i &cell) const {
-	TypedArray<Vector3i> out;
-	m_build.each_in(to_cell(cell), [&](const Cell &at) { out.push_back(from_cell(at)); });
-	return out;
-}
-
-TypedArray<Vector3i> UnpBuild::get_in_the_way(const Vector3i &cell, int shape, int turn) const {
-	TypedArray<Vector3i> out;
-	for (const Cell &at : m_build.in_the_way(to_cell(cell), shape, turn)) {
-		out.push_back(from_cell(at));
+TypedArray<Dictionary> UnpBuild::get_in_the_way(const Vector3i &cell, int shape, int turn, const Vector3i &size) const {
+	TypedArray<Dictionary> out;
+	for (const Spot &at : m_build.in_the_way(to_cell(cell), shape, turn, to_cell(size))) {
+		out.push_back(part_info(at));
 	}
 	return out;
 }
 
 int UnpBuild::paint_all(int color) {
 	int changed = 0;
-	std::vector<std::pair<Cell, int>> all;
+	std::vector<std::pair<Spot, int>> all;
 	for (const auto &[at, part] : m_build.parts()) {
 		all.push_back({ at, part.form().paints });
 	}
@@ -444,7 +509,7 @@ int UnpBuild::paint_outside(int color) {
 
 int UnpBuild::replace_color(int from, int to) {
 	int changed = 0;
-	std::vector<std::pair<Cell, int>> all;
+	std::vector<std::pair<Spot, int>> all;
 	for (const auto &[at, part] : m_build.parts()) {
 		for (int i = 0; i < part.form().paints; ++i) {
 			if (part.paint[std::size_t(i)] == (std::uint32_t(from) & 0xFFFFFF)) {
@@ -506,6 +571,7 @@ Dictionary UnpBuild::cast(const Vector3 &from, const Vector3 &way) const {
 		return out;
 	}
 	out["part"] = from_cell(hit.part);
+	out["turn"] = hit.turn;
 	out["free"] = from_cell(hit.free);
 	out["front"] = from_cell(hit.front);
 	out["side"] = from_cell(unp::building::side_step(hit.side));
@@ -519,9 +585,10 @@ Dictionary UnpBuild::cast(const Vector3 &from, const Vector3 &way) const {
 
 TypedArray<Vector3i> UnpBuild::get_chunks() const {
 	std::unordered_set<Cell, CellHash> seen;
-	for (const auto &[at, part] : m_build.parts()) {
+	for (const auto &[spot, part] : m_build.parts()) {
+		const Cell &at = spot.at;
 		const Cell size = part.turned().size;
-		for (int corner = 0; corner < 8; ++corner) { // no part is longer than a chunk
+		for (int corner = 0; corner < 8; ++corner) { // no part is longer than a chunk (kMostStretch)
 			seen.insert({ floor_div(at.x + (corner & 1 ? size.x - 1 : 0), Build::kChunk), floor_div(at.y + (corner & 2 ? size.y - 1 : 0), Build::kChunk),
 					floor_div(at.z + (corner & 4 ? size.z - 1 : 0), Build::kChunk) });
 		}

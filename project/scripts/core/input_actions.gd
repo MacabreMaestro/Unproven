@@ -84,6 +84,7 @@ const GROUPS := {
 		&"editor_bodies": ["Bodies tool", "key:B"],
 		&"editor_select": ["Select tool (copy and paste)", "key:V"],
 		&"editor_move_tool": ["Move tool", "key:R"],
+		&"editor_stretch": ["Stretch tool (stretch a part's flat sides)", "key:Semicolon"],
 		&"editor_mirror": ["Mirror tool", "key:H"],
 		&"editor_copy": ["Copy the selection", "ctrl+key:C"],
 		&"editor_cut": ["Cut the selection", "ctrl+key:X"],

@@ -19,7 +19,8 @@ const MOST := 4096                 # parts copied at once
 
 var low := Vector3i.ZERO
 var high := Vector3i.ZERO          # == low: nothing chosen
-## [{at, shape, turn, paint, flags, body, head}]: `at` from the clipboard's low corner, the bodies as they were.
+## [{at, shape, turn, size, paint, flags, body, head}] (UnpBuild.get_part()): `at` from the clipboard's
+## low corner, the bodies as they were. Parts may begin in one cell (turned differently).
 var clipboard: Array[Dictionary] = []
 var clip_size := Vector3i.ZERO
 var clip_settings := {}            # "x,y,z" (from the low corner) -> {setting: value}
@@ -49,7 +50,7 @@ func choose_all(design: VehicleDesign) -> void:
 ## Just the cells of a part.
 func choose(part: Dictionary) -> void:
 	low = part.at
-	high = low + UnpBuild.get_shape_size(part.shape, part.turn)
+	high = low + VehicleDesign.box_of(part)
 
 
 ## Grows (or shrinks) the box to take in a part: the sides nearest to it move.
@@ -58,7 +59,7 @@ func take_in(part: Dictionary) -> void:
 		choose(part)
 		return
 	var part_low: Vector3i = part.at
-	var part_high: Vector3i = part_low + UnpBuild.get_shape_size(part.shape, part.turn)
+	var part_high: Vector3i = part_low + VehicleDesign.box_of(part)
 	var inside := true
 	for axis in 3:
 		inside = inside and part_low[axis] >= low[axis] and part_high[axis] <= high[axis]
@@ -112,9 +113,9 @@ func parts_in(design: VehicleDesign) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if is_empty():
 		return out
-	for at: Vector3i in design.build.get_parts_in(low, high - Vector3i.ONE):
-		var part := design.build.get_part(at)
-		if not part.is_empty() and part.at == at:
+	for part: Dictionary in design.build.get_parts_in(low, high - Vector3i.ONE):
+		var at: Vector3i = part.at
+		if at.x >= low.x and at.y >= low.y and at.z >= low.z and at.x < high.x and at.y < high.y and at.z < high.z:
 			out.append(part)
 	return out
 
@@ -128,7 +129,7 @@ func copy(design: VehicleDesign, cut := false) -> bool:
 	var to := -from
 	for part in parts:
 		from = from.min(part.at)
-		to = to.max(part.at + UnpBuild.get_shape_size(part.shape, part.turn))
+		to = to.max(part.at + VehicleDesign.box_of(part))
 	clipboard.clear()
 	clip_settings = {}
 	clip_links = {}
@@ -166,7 +167,8 @@ func turn_clipboard(axis: int, back: bool) -> void:
 		var b := (turn * cell_high).round()
 		return [a.min(b), a.max(b)],
 		func(part: Dictionary) -> void:
-			part.turn = turned(part.turn, turn))
+			part.turn = turned(part.turn, turn)
+			part.size = Vector3i((turn * Vector3(VehicleDesign.box_of(part))).round().abs()))
 
 
 ## The turn (0..23) that is `turn` and then `by` (whole quarter turns).
@@ -203,23 +205,27 @@ static func _mirrored_paints(part: Dictionary, axis: int) -> PackedInt32Array:
 	return out
 
 
-## Moves every part's box by `cells` (low, high corners -> [low, high]) and then changes the part.
+## Moves every part's box by `cells` (low, high corners -> [low, high]) and then changes the part
+## (`change` sees its box as it was).
 func _transform(cells: Callable, change: Callable) -> void:
 	var moved: Array[Dictionary] = []
-	var new_at := {}               # old at -> new at
+	var lows: Array[Vector3] = []  # where each part's box goes
+	var new_at := {}               # old at -> new at, for settings and links (of parts that have them: alone in their cell)
 	var from := Vector3.ONE * 1e9
 	for part in clipboard:
-		var box: Array = cells.call(Vector3(part.at), Vector3(part.at + UnpBuild.get_shape_size(part.shape, part.turn)))
+		var box: Array = cells.call(Vector3(part.at), Vector3(part.at + VehicleDesign.box_of(part)))
+		lows.append(box[0])
 		new_at[part.at] = box[0]
 		from = from.min(box[0])
 	var settings := {}
 	var moved_key := func(key: String) -> Variant:   # null: not a part of the clipboard
 		var to: Variant = new_at.get(LogicKeys.cell(key))
 		return null if to == null else LogicKeys.key_of(Vector3i(to - from)) + LogicKeys.suffix(key)
-	for part in clipboard:
+	for i in clipboard.size():
+		var part := clipboard[i]
 		var one: Dictionary = part.duplicate()
 		change.call(one)
-		one.at = Vector3i((new_at[part.at] as Vector3) - from)
+		one.at = Vector3i(lows[i] - from)
 		moved.append(one)
 		var key := VehicleDesign.key_of(part.at)
 		if clip_settings.has(key):
@@ -247,7 +253,7 @@ func _transform(cells: Callable, change: Callable) -> void:
 	links_out = outward
 	var size := Vector3i.ZERO
 	for part in clipboard:
-		size = size.max(part.at + UnpBuild.get_shape_size(part.shape, part.turn))
+		size = size.max(part.at + VehicleDesign.box_of(part))
 	clip_size = size
 
 

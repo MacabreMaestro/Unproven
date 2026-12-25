@@ -185,6 +185,9 @@ func show_hints(tool: int, pasting: bool) -> void:
 					[key.call(&"editor_clear_selection"), "Delete the selection"]]
 		VehicleEditor.Tool.MOVE:
 			lines = [[key.call(&"editor_place"), "Drag an arrow"], [key.call(&"editor_move_tool"), "Close"]]
+		VehicleEditor.Tool.STRETCH:
+			lines = [[key.call(&"editor_place"), "Choose a part, then drag one of its flat sides"], ["Esc", "Let the part go"],
+				[key.call(&"editor_stretch"), "Close"]]
 	var keys := "%s%s%s%s %s %s" % [key.call(&"editor_forward"), key.call(&"editor_left"), key.call(&"editor_back"), key.call(&"editor_right"),
 		key.call(&"editor_up"), key.call(&"editor_down")]
 	if EditorCamera.orbit_mode():

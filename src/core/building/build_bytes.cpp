@@ -13,8 +13,9 @@ namespace unp::building {
 namespace {
 
 constexpr std::uint8_t kMagic[4] = { 'U', 'N', 'P', 'B' };
-constexpr std::uint8_t kFormat = 4;   // 1: before servos and hinges (legacy()); 2: bodies by the cell of their joint;
-                                      // 3: bodies by number; 4: parts of many colours say how many
+constexpr std::uint8_t kFormat = 5;   // 1: before servos and hinges (legacy()); 2: bodies by the cell of their joint;
+                                      // 3: bodies by number; 4: parts of many colours say how many; 5: stretched parts
+
 
 struct Writer {
 	std::vector<std::uint8_t> bytes;
@@ -68,6 +69,29 @@ struct Reader {
 		return c;
 	}
 };
+
+// A part's box if it is stretched: 0, or 1 and its size.
+void write_size(Writer &out, const Part &part) {
+	if (part.stretched()) {
+		out.number(1);
+		out.cell(part.turned().size);
+	} else {
+		out.number(0);
+	}
+}
+
+Cell read_size(Reader &in) {
+	const std::uint32_t stretched = in.number();
+	in.good &= stretched <= 1;
+	if (stretched != 1) {
+		return {};
+	}
+	const Cell size = in.cell();
+	for (int axis = 0; axis < 3; ++axis) {
+		in.good &= size[axis] >= 1 && size[axis] <= kMostStretch;
+	}
+	return in.good ? size : Cell{};
+}
 
 bool one_color(const Part &part) {
 	const int n = part.form().paints;
@@ -226,7 +250,7 @@ std::vector<std::uint8_t> Build::to_bytes() const {
 	out.bytes.push_back(kFormat);
 	std::vector<std::pair<Cell, const Part *>> sorted;
 	for (const auto &[at, part] : m_parts) {
-		sorted.push_back({ at, &part });
+		sorted.push_back({ at.at, &part });
 	}
 	std::sort(sorted.begin(), sorted.end(), [](const auto &p, const auto &q) {
 		return std::tie(p.second->shape, p.second->turn, p.first.z, p.first.y, p.first.x) < std::tie(q.second->shape, q.second->turn, q.first.z, q.first.y, q.first.x);
@@ -272,6 +296,7 @@ std::vector<std::uint8_t> Build::to_bytes() const {
 		out.number(names[part->shape]);
 		out.number(part->turn);
 		out.cell(at - before);
+		write_size(out, *part);
 		out.number(bodies[part->body]);
 		write_paint(out, *part, [&](std::uint32_t c) { return colors[c]; });
 		if (part->is_joint()) {
@@ -335,6 +360,7 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 	for (std::uint32_t i = 0; i < count; ++i) {
 		const std::uint32_t shape = in.number(), turn = in.number();
 		at = at + in.cell();
+		const Cell size = format >= 5 ? read_size(in) : Cell{};
 		const std::uint32_t body = in.number();
 		if (!in.good || shape >= names.size() || turn >= std::uint32_t(kTurns) || (format >= 3 ? body >= bodies.size() : body > joints.size())) {
 			return false;
@@ -343,6 +369,7 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 		Part part;
 		part.shape = std::uint16_t(kind.shape);
 		part.turn = std::uint8_t(turn);
+		part.size = size;
 		part.body = format >= 3 ? bodies[body] : body > 0 ? legacy_body(joints[body - 1]) : 0u;
 		read_paint(in, part, color);
 		if (part.is_joint()) {
@@ -378,7 +405,7 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 		}
 	}
 	for (const auto &[where, piece] : pending) {
-		if (read.why_not(where, piece.shape, piece.turn) != Refusal::kNone) {
+		if (read.why_not(where, piece.shape, piece.turn, piece.size) != Refusal::kNone) {
 			return false;
 		}
 		read.put(where, piece);
@@ -397,9 +424,10 @@ std::vector<std::uint8_t> Build::step_to_bytes(const Step &step) {
 	for (const Change &change : step) {
 		out.cell(change.at - before);
 		before = change.at;
+		out.number(std::uint32_t(change.turn));
 		out.number(change.has ? 1u + std::uint32_t(change.after.shape) : 0u);
 		if (change.has) {
-			out.number(change.after.turn);
+			write_size(out, change.after);
 			out.number(change.after.body);
 			write_paint(out, change.after, [](std::uint32_t c) { return c; });
 			if (change.after.is_joint()) {
@@ -425,15 +453,21 @@ bool Build::take_step(const std::uint8_t *data, std::size_t size, Step &done) {
 		Change change;
 		at = at + in.cell();
 		change.at = at;
+		const std::uint32_t turn = in.number();
 		const std::uint32_t shape = in.number();
+		if (!in.good || turn >= std::uint32_t(kTurns)) {
+			return false;
+		}
+		change.turn = int(turn);
 		change.has = shape > 0;
 		if (change.has) {
-			const std::uint32_t turn = in.number();
-			if (!in.good || shape > shapes().size() || turn >= std::uint32_t(kTurns)) {
+			const Cell size = read_size(in);
+			if (!in.good || shape > shapes().size() || !can_stretch(int(shape - 1), int(turn), size)) {
 				return false;
 			}
 			change.after.shape = std::uint16_t(shape - 1);
 			change.after.turn = std::uint8_t(turn);
+			change.after.size = size;
 			change.after.body = in.number();
 			read_paint(in, change.after, [](std::uint32_t c) { return c & 0xFFFFFF; });
 			if (change.after.is_joint()) {
@@ -447,27 +481,28 @@ bool Build::take_step(const std::uint8_t *data, std::size_t size, Step &done) {
 		}
 		step.push_back(change);
 	}
-	const auto take_away = [&](const Cell &where) {
+	const auto take_away = [&](const Spot &where) {
 		Change gone;
-		gone.at = where;
+		gone.at = where.at;
+		gone.turn = where.turn;
 		gone.had = true;
 		gone.before = m_parts.at(where);
 		drop(where);
 		done.push_back(gone);
 	};
 	for (Change &change : step) {
-		const Part *here = part(change.at);
+		const Part *here = part(change.spot());
 		if (change.has && here && *here == change.after) {
 			continue;
 		}
 		if (here) {
-			take_away(change.at);
+			take_away(change.spot());
 		}
 		if (change.has) {
-			for (const Cell &other : in_the_way(change.at, change.after.shape, change.after.turn)) {
+			for (const Spot &other : in_the_way(change.at, change.after.shape, change.after.turn, change.after.size)) {
 				take_away(other);
 			}
-			if (why_not(change.at, change.after.shape, change.after.turn) == Refusal::kNone) {
+			if (why_not(change.at, change.after.shape, change.after.turn, change.after.size) == Refusal::kNone) {
 				put(change.at, change.after);
 				change.had = false;
 				done.push_back(change);

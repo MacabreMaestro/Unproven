@@ -361,6 +361,7 @@ func _test_vehicles() -> void:
 	_check(editor.is_open() and not player.active and not hud.visible and get_tree().root.disable_3d, "Vehicle editor: opening it didn't take over")
 	_check(editor.design.is_new() and editor.ui._new.disabled, "Vehicle editor: 'New vehicle' isn't greyed out at first")
 	await _test_editor_tools(editor)
+	await _test_shared_and_stretched(editor)
 	await _test_processor_tools(editor)
 	_test_tiles()
 	_test_commands()
@@ -1390,6 +1391,118 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	editor.ui.inventory.search.text_submitted.emit("hinge")
 	_check(not editor.ui.inventory.visible and editor.part == &"hinge", "Vehicle editor: Enter didn't take the part found")
 	editor.ui.inventory.search.text = ""
+	editor.design.reset()
+	editor.choose_part(&"block")
+
+
+## A ray at a cell from all round: the first hit on a face of the part beginning there that isn't
+## on a side of its box (a slope), or {}.
+static func _slope_hit(build: UnpBuild, cell: Vector3i) -> Dictionary:
+	var middle := (Vector3(cell) + Vector3.ONE * 0.5) * VehicleDesign.GRID
+	for x in [-1, 0, 1]:
+		for y in [-1, 0, 1]:
+			for z in [-1, 0, 1]:
+				var way := Vector3(x, y, z)
+				if way == Vector3.ZERO:
+					continue
+				var hit := build.cast(middle - way.normalized() * 2.0, way)
+				var normal: Vector3 = hit.get("normal", Vector3.ZERO)
+				if not hit.is_empty() and hit.part == cell and absf(normal.x) < 0.99 and absf(normal.y) < 0.99 and absf(normal.z) < 0.99:
+					return hit
+	return {}
+
+
+func _test_shared_and_stretched(editor: VehicleEditor) -> void:
+	var build := editor.design.build
+	var wedge := PartCatalog.number_of(&"wedge")
+	var cell := Vector3i(0, 1, 0)
+	var starting_here := func() -> Array:
+		return build.get_parts_in(cell, cell).filter(func(p: Dictionary) -> bool: return p.at == cell)
+	# Two wedges in one cell: aimed at the slope of one, the place tool puts the other in the room it leaves.
+	editor.design.reset()
+	editor.design.edit(func(b: UnpBuild) -> void: b.place(cell, wedge, 0, 0, 0, 0xFFFFFF))
+	var slope := _slope_hit(build, cell)
+	_check(not slope.is_empty() and int(slope.turn) == 0, "Shared cells: no ray found the slope of a wedge")
+	editor.choose_part(&"wedge")
+	editor.place_on(slope)
+	var pair: Array = starting_here.call()
+	_check(pair.size() == 2 and build.get_count() == 3, "Shared cells: a wedge on the slope of another went to %s" % [build.get_parts_in(build.get_low(), build.get_high()).map(func(p: Dictionary) -> Array: return [p.at, p.turn])])
+	if pair.size() == 2:
+		var other: Dictionary = pair[0] if int(pair[0].turn) != 0 else pair[1]
+		var hit := _slope_hit(build, cell)
+		_check(hit.is_empty(), "Shared cells: the slopes of two wedges that make a block can still be hit")
+		# Each is its own part: deleted, copied and pasted, painted apart.
+		editor.delete_parts(editor.parts_between(other, other))
+		_check(starting_here.call().size() == 1 and not build.get_part(cell, 0).is_empty(), "Shared cells: deleting one wedge of two took %d" % (2 - starting_here.call().size()))
+		editor.undo()
+		editor.selection.low = cell
+		editor.selection.high = cell + Vector3i.ONE
+		_check(editor.selection.copy(editor.design) and editor.selection.clipboard.size() == 2, "Shared cells: copying the cell took %d parts" % editor.selection.clipboard.size())
+		editor._paste({"free": Vector3i(3, 1, 0), "side": Vector3i.UP, "part": Vector3i(3, 0, 0)})
+		var pasted := build.get_parts_in(Vector3i(3, 1, 0), Vector3i(3, 1, 0))
+		_check(pasted.size() == 2 and pasted.all(func(p: Dictionary) -> bool: return p.at == Vector3i(3, 1, 0)), "Shared cells: pasting the two gave %d parts" % pasted.size())
+		editor.ui.tools.set_color(0x224466)
+		editor.ui.tools.scope = "face"
+		editor.paint_at({"part": cell, "turn": other.turn, "paint": 0})
+		_check(build.get_part(cell, int(other.turn)).paint[0] == 0x224466 and build.get_part(cell, 0).paint[0] != 0x224466, "Shared cells: painting one wedge painted the other")
+	# The stretch tool: a wedge chosen, the rest see-through; its sides dragged out and in.
+	editor.design.reset()
+	editor.design.edit(func(b: UnpBuild) -> void: b.place(cell, wedge, 0, 0, 0, 0xFFFFFF))
+	await _key(KEY_SEMICOLON)
+	_check(editor.tool == VehicleEditor.Tool.STRETCH, "Stretch tool: its key chose tool %d" % editor.tool)
+	editor._choose_stretched(build.get_part(cell, 0))
+	_check(editor.stage._seeing_through, "Stretch tool: the rest of the vehicle isn't see-through")
+	var side_hit := build.cast((Vector3(cell) + Vector3(3, 0.5, 0.5)) * VehicleDesign.GRID, Vector3.LEFT)
+	var side := editor._stretch_side(side_hit)
+	editor._stretch_to(cell, Vector3i(1, 1, 3))
+	var stretched := build.get_part(cell, 0)
+	_check(stretched.size == Vector3i(1, 1, 3) and bool(stretched.stretched), "Stretch tool: the wedge is %s" % [stretched.get("size")])
+	editor.undo()
+	_check(not bool(build.get_part(cell, 0).stretched), "Stretch tool: undo didn't make it as it was")
+	editor.redo()
+	_check(build.get_part(cell, 0).size == Vector3i(1, 1, 3), "Stretch tool: redo didn't stretch it again")
+	# It stops at other parts, and goes the low way too (where it begins moves).
+	editor.design.edit(func(b: UnpBuild) -> void: b.place(Vector3i(0, 1, 4), 0, 0, 0, 0, 0xFFFFFF))
+	editor._check_stretched()
+	_check(not editor._stretch_problem(cell, Vector3i(1, 1, 5)).is_empty(), "Stretch tool: a wedge could be stretched into a block")
+	editor._stretch_to(cell, Vector3i(1, 1, 5))
+	_check(build.get_part(cell, 0).size == Vector3i(1, 1, 3), "Stretch tool: stretched into a block anyway")
+	editor._stretch_to(Vector3i(0, 1, -2), Vector3i(1, 1, 5))
+	_check(build.get_part(Vector3i(0, 1, -2), 0).size == Vector3i(1, 1, 5), "Stretch tool: the low side didn't move")
+	_check(side == 1, "Stretch tool: a ray at the +x side of the wedge found side %d to drag" % side)
+	# What it is made of comes along: saved and read, copied and turned, spawned.
+	var copy := UnpBuild.new()
+	_check(copy.take_bytes(build.to_bytes()) and copy.get_part(Vector3i(0, 1, -2), 0).size == Vector3i(1, 1, 5), "Stretch tool: a saved stretched wedge came back otherwise")
+	editor.selection.low = Vector3i(0, 1, -2)
+	editor.selection.high = Vector3i(1, 2, 3)
+	editor.selection.copy(editor.design)
+	editor.selection.turn_clipboard(1, false)
+	_check(editor.selection.clipboard.size() == 1 and editor.selection.clipboard[0].size == Vector3i(5, 1, 1) and editor.selection.clip_size == Vector3i(5, 1, 1),
+		"Stretch tool: a stretched wedge turned in the clipboard is %s" % [editor.selection.clipboard.map(func(p: Dictionary) -> Vector3i: return p.size)])
+	var plan: Dictionary = editor._paste_plan(Vector3i(3, 1, 0))
+	_check((plan.copies[0] as Array).size() == 1 and (plan.gone as Array).is_empty(), "Stretch tool: pasting the turned wedge: %s" % [plan])
+	var baked := build.bake(1000.0)
+	_check(int(baked.get_body(0).solids) >= 2, "Stretch tool: a vehicle with a stretched wedge has %d collision shapes" % int(baked.get_body(0).solids))
+	# What can't be stretched isn't chosen.
+	_check(not bool(UnpBuild.get_shape_info(PartCatalog.number_of(&"servo")).stretchy) and not bool(UnpBuild.get_shape_info(PartCatalog.number_of(&"processor")).stretchy)
+		and bool(UnpBuild.get_shape_info(PartCatalog.number_of(&"pipe_small")).stretchy), "Stretch tool: what can be stretched is wrong")
+	# With the mirror on, its image is stretched too.
+	editor.design.reset()
+	editor.ui.tools.mirror_at = Vector3i.ONE
+	editor.ui.tools.set_mirror([true, false, false])
+	editor.design.edit(func(b: UnpBuild) -> void:
+		b.place(Vector3i(2, 0, 0), 0, 0, 0, 0, 0xFFFFFF)
+		b.place(Vector3i(-2, 0, 0), 0, 0, 0, 0, 0xFFFFFF))
+	editor._choose_stretched(build.get_part(Vector3i(2, 0, 0)))
+	editor._stretch_to(Vector3i(2, 0, 0), Vector3i(3, 1, 1))
+	_check(build.get_part(Vector3i(2, 0, 0)).size == Vector3i(3, 1, 1) and build.get_part(Vector3i(-4, 0, 0)).size == Vector3i(3, 1, 1),
+		"Stretch tool: the mirror image wasn't stretched: %s" % [build.get_parts_in(build.get_low(), build.get_high()).map(func(p: Dictionary) -> Array: return [p.at, p.size])])
+	editor.ui.tools.set_mirror([false, false, false])
+	await _key(KEY_ESCAPE)
+	_check(editor._stretching.is_empty() and not editor.stage._seeing_through, "Stretch tool: Esc didn't let the part go")
+	editor.set_tool(VehicleEditor.Tool.PLACE)
+	editor.selection.clear()
+	editor.selection.clipboard.clear()
 	editor.design.reset()
 	editor.choose_part(&"block")
 

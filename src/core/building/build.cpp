@@ -91,37 +91,56 @@ float area_in_square(const std::vector<Point> &points, int axis, float low_a, fl
 
 // ------------------------------------------------------------------ parts and changes
 
-Build::Refusal Build::why_not(const Cell &at, int shape, int turn) const {
-	if (shape < 0 || shape >= int(shapes().size()) || turn < 0 || turn >= kTurns) {
+float Part::volume() const {
+	const Cell own = form().turned[turn].size, now = turned().size;
+	return form().volume * float(now.x * now.y * now.z) / float(own.x * own.y * own.z);
+}
+
+Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Cell &size) const {
+	return why_not(at, shape, turn, size, nullptr);
+}
+
+Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Cell &size, const Spot *leaving_out) const {
+	if (!can_stretch(shape, turn, size)) {
 		return Refusal::kNoSuchPart;
 	}
-	const Cell size = shapes()[std::size_t(shape)].turned[std::size_t(turn)].size;
+	const Cell box = turned_of(shape, turn, size).size;
 	for (int axis = 0; axis < 3; ++axis) {
-		if (at[axis] < -kReach || at[axis] + size[axis] > kReach) {
+		if (at[axis] < -kReach || at[axis] + box[axis] > kReach) {
 			return Refusal::kTooFar;
 		}
 	}
-	if (m_parts.count(at) || !in_the_way(at, shape, turn).empty()) { // a part is known by where it begins
+	const Spot spot{ at, turn };
+	if (m_parts.count(spot) && !(leaving_out && *leaving_out == spot)) { // a part is known by where it begins and its turn
 		return Refusal::kTaken;
 	}
-	return m_parts.size() >= kMostParts ? Refusal::kTooMany : Refusal::kNone;
+	for (const Spot &other : in_the_way(at, shape, turn, size)) {
+		if (!(leaving_out && *leaving_out == other)) {
+			return Refusal::kTaken;
+		}
+	}
+	return m_parts.size() >= kMostParts + (leaving_out ? 1 : 0) ? Refusal::kTooMany : Refusal::kNone;
 }
 
-std::vector<Cell> Build::in_the_way(const Cell &at, int shape, int turn) const {
-	std::vector<Cell> out;
-	if (shape < 0 || shape >= int(shapes().size()) || turn < 0 || turn >= kTurns) {
+std::vector<Spot> Build::in_the_way(const Cell &at, int shape, int turn, const Cell &size) const {
+	std::vector<Spot> out;
+	if (!can_stretch(shape, turn, size)) {
 		return out;
 	}
-	const Turned &mine = shapes()[std::size_t(shape)].turned[std::size_t(turn)];
+	const Turned &mine = turned_of(shape, turn, size);
 	each_cell(at, mine.size, [&](const Cell &c) {
-		each_in(c, [&](const Cell &other_at) {
+		each_in(c, [&](const Spot &other_at) {
 			if (std::find(out.begin(), out.end(), other_at) != out.end()) {
+				return;
+			}
+			if (other_at == Spot{ at, turn }) { // the same spot: taken, whatever the shapes
+				out.push_back(other_at);
 				return;
 			}
 			const Turned &other = m_parts.at(other_at).turned();
 			for (const Hull &a : mine.hulls) {
 				for (const Hull &b : other.hulls) {
-					if (overlap(a, to_point(at), b, to_point(other_at))) {
+					if (overlap(a, to_point(at), b, to_point(other_at.at))) {
 						out.push_back(other_at);
 						return;
 					}
@@ -132,12 +151,22 @@ std::vector<Cell> Build::in_the_way(const Cell &at, int shape, int turn) const {
 	return out;
 }
 
-const Part *Build::part(const Cell &at) const {
+const Part *Build::part(const Spot &at) const {
 	const auto found = m_parts.find(at);
 	return found == m_parts.end() ? nullptr : &found->second;
 }
 
-bool Build::find(const Cell &cell, Cell &at) const {
+const Part *Build::part(const Cell &at) const {
+	const Part *best = nullptr;
+	each_in(at, [&](const Spot &spot) {
+		if (spot.at == at && (!best || spot.turn < best->turn)) {
+			best = &m_parts.at(spot);
+		}
+	});
+	return best;
+}
+
+bool Build::find(const Cell &cell, Spot &at) const {
 	const auto found = m_cells.find(cell);
 	if (found == m_cells.end()) {
 		return false;
@@ -150,7 +179,8 @@ void Build::bounds(Cell &low, Cell &high) const {
 	if (!m_bounds_known) {
 		m_bounds_known = true;
 		bool first = true;
-		for (const auto &[at, part] : m_parts) {
+		for (const auto &[spot, part] : m_parts) {
+			const Cell &at = spot.at;
 			const Cell end = at + part.turned().size;
 			for (int axis = 0; axis < 3; ++axis) {
 				m_low[axis] = first ? at[axis] : std::min(m_low[axis], at[axis]);
@@ -180,17 +210,26 @@ std::uint64_t print_of(const Cell &at, const Part &part) {
 	for (int i = 0; i < part.form().paints; ++i) {
 		take(part.paint[std::size_t(i)]);
 	}
+	if (part.stretched()) {
+		const Cell size = part.turned().size;
+		take(std::uint32_t(size.x) | std::uint32_t(size.y) << 10 | std::uint32_t(size.z) << 20);
+	}
 	return h;
 }
 
 } // namespace
 
-void Build::put(const Cell &at, const Part &part) {
+void Build::put(const Cell &at, const Part &given) {
+	Part part = given;
+	if (!part.stretched()) {
+		part.size = {}; // one way to say "as it is"
+	}
+	const Spot spot{ at, part.turn };
 	m_print += print_of(at, part);
 	const Cell size = part.turned().size;
 	each_cell(at, size, [&](const Cell &c) {
-		if (!m_cells.emplace(c, at).second) {
-			m_more.emplace(c, at);
+		if (!m_cells.emplace(c, spot).second) {
+			m_more.emplace(c, spot);
 		}
 	});
 	if (m_parts.empty()) {
@@ -201,16 +240,16 @@ void Build::put(const Cell &at, const Part &part) {
 			m_high[axis] = std::max(m_high[axis], at[axis] + size[axis] - 1);
 		}
 	}
-	m_parts[at] = part;
+	m_parts[spot] = part;
 }
 
-void Build::drop(const Cell &at) {
+void Build::drop(const Spot &at) {
 	const auto found = m_parts.find(at);
 	if (found == m_parts.end()) {
 		return;
 	}
-	m_print -= print_of(at, found->second);
-	each_cell(at, found->second.turned().size, [&](const Cell &c) {
+	m_print -= print_of(at.at, found->second);
+	each_cell(at.at, found->second.turned().size, [&](const Cell &c) {
 		const auto [from, to] = m_more.equal_range(c);
 		const auto first = m_cells.find(c);
 		if (first != m_cells.end() && first->second == at) { // another one takes its place
@@ -233,15 +272,15 @@ void Build::drop(const Cell &at) {
 	m_bounds_known = false;
 }
 
-void Build::apply(const Cell &at, const Part *now) {
+void Build::apply(const Spot &at, const Part *now) {
 	drop(at);
 	if (now) {
-		put(at, *now);
+		put(at.at, *now);
 	}
 }
 
 bool Build::place(const Cell &at, const Part &given) {
-	if (why_not(at, given.shape, given.turn) != Refusal::kNone) {
+	if (why_not(at, given.shape, given.turn, given.size) != Refusal::kNone) {
 		return false;
 	}
 	Part part = given;
@@ -251,19 +290,21 @@ bool Build::place(const Cell &at, const Part &given) {
 	put(at, part);
 	Change change;
 	change.at = at;
+	change.turn = part.turn;
 	change.has = true;
-	change.after = part;
+	change.after = m_parts.at({ at, part.turn });
 	m_step.push_back(change);
 	return true;
 }
 
-bool Build::remove(const Cell &at) {
+bool Build::remove(const Spot &at) {
 	const Part *old = part(at);
 	if (!old) {
 		return false;
 	}
 	Change change;
-	change.at = at;
+	change.at = at.at;
+	change.turn = at.turn;
 	change.had = true;
 	change.before = *old;
 	m_step.push_back(change);
@@ -271,20 +312,54 @@ bool Build::remove(const Cell &at) {
 	return true;
 }
 
-bool Build::set_paint(const Cell &at, int paint, std::uint32_t color) {
+bool Build::remove(const Cell &at) {
+	const Part *old = part(at);
+	return old && remove(Spot{ at, old->turn });
+}
+
+Build::Refusal Build::why_not_reshape(const Spot &at, const Cell &to, const Cell &size) const {
+	const Part *old = part(at);
+	if (!old) {
+		return Refusal::kNoSuchPart;
+	}
+	return why_not(to, old->shape, old->turn, size, &at);
+}
+
+bool Build::reshape(const Spot &at, const Cell &to, const Cell &size) {
+	if (why_not_reshape(at, to, size) != Refusal::kNone) {
+		return false;
+	}
+	Part now = *part(at);
+	now.size = size;
+	if (to == at.at && now.turned().size == part(at)->turned().size) {
+		return false; // as it was
+	}
+	remove(at);
+	put(to, now);
+	Change change;
+	change.at = to;
+	change.turn = now.turn;
+	change.has = true;
+	change.after = m_parts.at({ to, now.turn });
+	m_step.push_back(change);
+	return true;
+}
+
+bool Build::set_paint(const Spot &at, int paint, std::uint32_t color) {
 	const auto found = m_parts.find(at);
 	if (found == m_parts.end() || paint < 0 || paint >= found->second.form().paints || found->second.paint[std::size_t(paint)] == color) {
 		return false;
 	}
 	Change change;
-	change.at = at;
+	change.at = at.at;
+	change.turn = at.turn;
 	change.had = change.has = true;
 	change.before = found->second;
 	found->second.paint[std::size_t(paint)] = color;
 	change.after = found->second;
-	m_print += print_of(at, change.after) - print_of(at, change.before);
+	m_print += print_of(at.at, change.after) - print_of(at.at, change.before);
 	// Several faces of one part in one step are one change.
-	if (!m_step.empty() && m_step.back().at == at && m_step.back().has) {
+	if (!m_step.empty() && m_step.back().spot() == at && m_step.back().has) {
 		m_step.back().after = change.after;
 	} else {
 		m_step.push_back(change);
@@ -292,18 +367,19 @@ bool Build::set_paint(const Cell &at, int paint, std::uint32_t color) {
 	return true;
 }
 
-bool Build::set_flags(const Cell &at, std::uint8_t flags) {
+bool Build::set_flags(const Spot &at, std::uint8_t flags) {
 	const auto found = m_parts.find(at);
 	if (found == m_parts.end() || found->second.form().joint == Joint::kNone || found->second.flags == flags) {
 		return false;
 	}
 	Change change;
-	change.at = at;
+	change.at = at.at;
+	change.turn = at.turn;
 	change.had = change.has = true;
 	change.before = found->second;
 	found->second.flags = flags;
 	change.after = found->second;
-	m_print += print_of(at, change.after) - print_of(at, change.before);
+	m_print += print_of(at.at, change.after) - print_of(at.at, change.before);
 	m_step.push_back(change);
 	return true;
 }
@@ -369,26 +445,27 @@ int Build::merge_bodies(std::uint32_t a, std::uint32_t b) {
 	if (a == 0) { // the main one stays
 		std::swap(a, b);
 	}
-	std::vector<Cell> moved;
+	std::vector<Spot> moved;
 	for (const auto &[at, part] : m_parts) {
 		if (part.body == a || (part.is_joint() && part.head == a)) {
 			moved.push_back(at);
 		}
 	}
-	for (const Cell &at : moved) {
+	for (const Spot &at : moved) {
 		Part &part = m_parts.at(at);
 		Change change;
-		change.at = at;
+		change.at = at.at;
+		change.turn = at.turn;
 		change.had = change.has = true;
 		change.before = part;
-		m_print -= print_of(at, part);
+		m_print -= print_of(at.at, part);
 		if (part.body == a) {
 			part.body = b;
 		}
 		if (part.is_joint() && part.head == a) {
 			part.head = b;
 		}
-		m_print += print_of(at, part);
+		m_print += print_of(at.at, part);
 		change.after = part;
 		m_step.push_back(change);
 	}
@@ -411,18 +488,20 @@ Step Build::revert(const Step &step, bool back) {
 	const auto one = [&](const Change &change) {
 		Change now;
 		now.at = change.at;
+		now.turn = change.turn;
 		now.had = back ? change.has : change.had;
 		now.has = back ? change.had : change.has;
 		now.before = back ? change.after : change.before;
 		now.after = back ? change.before : change.after;
-		const Part *here = part(change.at);
+		const Part *here = part(change.spot());
 		if (now.had ? !here || !(*here == now.before) : here != nullptr) {
 			return; // it isn't what this step left
 		}
-		if (!now.had && why_not(now.at, now.after.shape, now.after.turn) != Refusal::kNone) {
+		if (!now.had && why_not(now.at, now.after.shape, now.after.turn, now.after.size) != Refusal::kNone) {
 			return;
 		}
-		apply(now.at, now.has ? &now.after : nullptr);
+
+		apply(now.spot(), now.has ? &now.after : nullptr);
 		done.push_back(now);
 	};
 	if (back) {
@@ -468,15 +547,14 @@ void Build::clear() {
 }
 
 void Build::move(const Cell &by) {
-	const std::unordered_map<Cell, Part, CellHash> old = std::move(m_parts);
+	const std::unordered_map<Spot, Part, SpotHash> old = std::move(m_parts);
 	m_parts.clear();
 	m_print = 0;
 	m_cells.clear();
 	m_more.clear();
 	forget_steps();
 	for (const auto &[at, part] : old) {
-		Part moved = part;
-		put(at + by, moved);
+		put(at.at + by, part);
 	}
 	m_bounds_known = false;
 }
@@ -517,11 +595,11 @@ bool Build::cast(const Point &from, const Point &way, Hit &out) const {
 		}
 	}
 	float best = 1e9f;
-	std::vector<Cell> tried, here;
+	std::vector<Spot> tried, here;
 	while (true) {
 		const float until = std::min({ next.x, next.y, next.z });
 		here.clear();
-		each_in(cell, [&](const Cell &at) {
+		each_in(cell, [&](const Spot &at) {
 			if (std::find(tried.begin(), tried.end(), at) == tried.end()) {
 				here.push_back(at);
 			}
@@ -529,9 +607,10 @@ bool Build::cast(const Point &from, const Point &way, Hit &out) const {
 		if (tried.size() > 64) { // only those of the last cells can come again
 			tried.erase(tried.begin(), tried.begin() + 32);
 		}
-		for (const Cell &at : here) {
-			tried.push_back(at);
-			const Part &part = m_parts.at(at);
+		for (const Spot &spot : here) {
+			tried.push_back(spot);
+			const Part &part = m_parts.at(spot);
+			const Cell &at = spot.at;
 			const Point local = start - to_point(at);
 			for (const Face &face : part.turned().faces) {
 				const float against = face.normal.dot(dir);
@@ -553,6 +632,7 @@ bool Build::cast(const Point &from, const Point &way, Hit &out) const {
 				}
 				best = t;
 				out.part = at;
+				out.turn = spot.turn;
 				out.paint = face.paint;
 				out.moving = face.moving;
 				out.distance = t * kCell;
@@ -589,13 +669,13 @@ bool Build::cast(const Point &from, const Point &way, Hit &out) const {
 	}
 }
 
-std::vector<Cell> Build::parts_in(const Cell &low, const Cell &high) const {
-	std::vector<Cell> out;
+std::vector<Spot> Build::parts_in(const Cell &low, const Cell &high) const {
+	std::vector<Spot> out;
 	const double cells = double(high.x - low.x + 1) * (high.y - low.y + 1) * (high.z - low.z + 1);
 	if (cells < double(m_parts.size()) * 4.0) {
-		std::unordered_set<Cell, CellHash> seen;
+		std::unordered_set<Spot, SpotHash> seen;
 		each_cell(low, high - low + Cell{ 1, 1, 1 }, [&](const Cell &c) {
-			each_in(c, [&](const Cell &at) {
+			each_in(c, [&](const Spot &at) {
 				if (seen.insert(at).second) {
 					out.push_back(at);
 				}
@@ -603,17 +683,18 @@ std::vector<Cell> Build::parts_in(const Cell &low, const Cell &high) const {
 		});
 		return out;
 	}
-	for (const auto &[at, part] : m_parts) {
+	for (const auto &[spot, part] : m_parts) {
+		const Cell &at = spot.at;
 		const Cell end = at + part.turned().size;
 		if (at.x <= high.x && at.y <= high.y && at.z <= high.z && end.x > low.x && end.y > low.y && end.z > low.z) {
-			out.push_back(at);
+			out.push_back(spot);
 		}
 	}
 	return out;
 }
 
-std::vector<std::pair<Cell, int>> Build::outer_faces() const {
-	std::vector<std::pair<Cell, int>> out;
+std::vector<std::pair<Spot, int>> Build::outer_faces() const {
+	std::vector<std::pair<Spot, int>> out;
 	if (m_parts.empty()) {
 		return out;
 	}
@@ -632,29 +713,21 @@ std::vector<std::pair<Cell, int>> Build::outer_faces() const {
 	while (!open.empty()) {
 		const Cell c = open.back();
 		open.pop_back();
-		Cell from_at;
-		const Part *from = find(c, from_at) ? part(from_at) : nullptr;
 		for (int side = 0; side < kSides; ++side) {
 			const Cell n = c + side_step(side);
 			bool out_of_it = false;
 			for (int axis = 0; axis < 3; ++axis) {
 				out_of_it |= n[axis] < low[axis] || n[axis] >= low[axis] + size[axis];
 			}
-			if (out_of_it || air[index(n)] || (from && from->turned().covers_at(side, c - from_at))) {
+			if (out_of_it || air[index(n)] || side_filled(c, side, kAnyBody) || side_filled(n, side ^ 1, kAnyBody)) {
 				continue;
-			}
-			Cell at;
-			if (find(n, at)) {
-				const Part &p = m_parts.at(at);
-				if (p.form().solid || p.turned().covers_at(side ^ 1, n - at)) {
-					continue;
-				}
 			}
 			air[index(n)] = true;
 			open.push_back(n);
 		}
 	}
-	for (const auto &[at, part] : m_parts) {
+	for (const auto &[spot, part] : m_parts) {
+		const Cell &at = spot.at;
 		std::array<bool, kPaints> seen{};
 		for (const Face &face : part.turned().faces) {
 			if (seen[std::size_t(face.paint)]) {
@@ -668,7 +741,7 @@ std::vector<std::pair<Cell, int>> Build::outer_faces() const {
 			}
 			if (free) {
 				seen[std::size_t(face.paint)] = true;
-				out.push_back({ at, face.paint });
+				out.push_back({ spot, face.paint });
 			}
 		}
 	}
@@ -680,14 +753,14 @@ std::vector<std::pair<Cell, int>> Build::outer_faces() const {
 std::vector<BodyPlan> Build::bodies() const {
 	// Every body there is: the main one, those of parts, those of the turning halves of joints.
 	std::set<std::uint32_t> ids;
-	std::vector<std::pair<Cell, const Part *>> joints;
+	std::vector<std::pair<Cell, const Part *>> joints; // (joints are boxed: one begins in a cell at most)
 	for (const auto &[at, part] : m_parts) {
 		if (part.body != 0) {
 			ids.insert(part.body);
 		}
 		if (part.is_joint() && part.head != 0) {
 			ids.insert(part.head);
-			joints.push_back({ at, &part });
+			joints.push_back({ at.at, &part });
 		}
 	}
 	std::sort(joints.begin(), joints.end(), [](const auto &p, const auto &q) { return std::tie(p.first.x, p.first.y, p.first.z) < std::tie(q.first.x, q.first.y, q.first.z); });
@@ -736,6 +809,7 @@ std::vector<BodyPlan> Build::bodies() const {
 				parent_of[std::size_t(index[part.head])] = at;
 				body.primary = (part.flags & Part::kPrimary) != 0;
 				body.joint = cell;
+				body.joint_turn = part.turn;
 				body.kind = part.form().joint;
 				body.axis = part.turned().joint_axis;
 				body.hinge = (to_point(cell) + part.turned().joint_point) * kCell;
@@ -762,7 +836,7 @@ std::vector<BodyPlan> Build::bodies() const {
 	}
 	for (const auto &[at, part] : m_parts) {
 		BodyPlan &body = all[std::size_t(index[part.body])];
-		body.volume += part.form().volume * kCell * kCell * kCell;
+		body.volume += part.volume() * kCell * kCell * kCell;
 		body.parts += 1;
 	}
 	std::vector<int> place(all.size());
@@ -781,44 +855,67 @@ std::vector<BodyPlan> Build::bodies() const {
 	return out;
 }
 
-// Whether two halves of parts are of one body. The turning half of a joint that nothing is built
-// on is a body of its own all the same.
-bool Build::same_body(const Cell &, const Part &a, bool a_moving, const Cell &, const Part &b, bool b_moving) const {
-	return a.body_of(a_moving) == b.body_of(b_moving);
-}
-
 // ------------------------------------------------------------------ the picture
 
-bool Build::outline_behind(const Cell &at, const Part &part, int side, const std::vector<Point> &points, bool moving) const {
+// Whether two outlines are the same, one shifted by `shift`.
+static bool same_points(const std::vector<Point> &a, const Point &shift, const std::vector<Point> &b) {
+	return a.size() == b.size() && std::all_of(a.begin(), a.end(), [&](const Point &p) {
+		return std::any_of(b.begin(), b.end(), [&](const Point &q) { return (p + shift - q).length() < kClose; });
+	});
+}
+
+// (The turning half of a joint that nothing is built on is a body of its own all the same.)
+bool Build::outline_behind(const Spot &spot, const Part &part, int side, const std::vector<Point> &points, bool moving) const {
 	bool found = false;
+	const Cell &at = spot.at;
 	each_under(at, part.turned().size, side, points, [&](const Cell &c) {
 		if (found) {
 			return;
 		}
-		each_in(c + side_step(side), [&](const Cell &other_at) { // every part there: a cell can be shared
-			const Part &other = m_parts.at(other_at);
-			const Point shift = to_point(at - other_at);
+		each_in(c + side_step(side), [&](const Spot &other_spot) { // every part there: a cell can be shared
+			const Part &other = m_parts.at(other_spot);
+			const Point shift = to_point(at - other_spot.at);
 			for (const Face &face : other.turned().faces) {
-				if (found || face.side != (side ^ 1) || face.points.size() != points.size() || !same_body(at, part, moving, other_at, other, face.moving)) {
+				if (found || face.side != (side ^ 1) || part.body_of(moving) != other.body_of(face.moving)) {
 					continue;
 				}
-				found |= std::all_of(points.begin(), points.end(), [&](const Point &p) {
-					return std::any_of(face.points.begin(), face.points.end(), [&](const Point &q) { return (p + shift - q).length() < kClose; });
-				});
+				found |= same_points(points, shift, face.points);
 			}
 		});
 	});
 	return found;
 }
 
-bool Build::side_filled(const Cell &behind, int side, const Cell &at, const Part &part, bool moving) const {
+bool Build::face_against(const Spot &spot, const Part &part, const Face &face) const {
+	bool found = false;
+	std::vector<Spot> tried;
+	each_cell(spot.at, part.turned().size, [&](const Cell &c) {
+		each_in(c, [&](const Spot &other_spot) {
+			if (found || other_spot == spot || std::find(tried.begin(), tried.end(), other_spot) != tried.end()) {
+				return;
+			}
+			tried.push_back(other_spot);
+			const Part &other = m_parts.at(other_spot);
+			const Point shift = to_point(spot.at - other_spot.at);
+			for (const Face &theirs : other.turned().faces) {
+				if (!found && theirs.normal.dot(face.normal) < -0.9999f && part.body_of(face.moving) == other.body_of(theirs.moving)) {
+					found = same_points(face.points, shift, theirs.points);
+				}
+			}
+		});
+	});
+	return found;
+}
+
+bool Build::side_filled(const Cell &behind, int side, std::int64_t body) const {
 	const int axis = side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
 	const float plane = float(behind[axis] + side % 2); // where that side of the cell is
 	bool covers = false;
 	float area = 0;
-	each_in(behind, [&](const Cell &other_at) {
-		const Part &other = m_parts.at(other_at);
-		if (covers || !same_body(at, part, moving, other_at, other, false)) {
+	each_in(behind, [&](const Spot &other_spot) {
+		const Part &other = m_parts.at(other_spot);
+		const Cell &other_at = other_spot.at;
+		if (covers || (body != kAnyBody && std::int64_t(other.body) != body)) {
 			return;
 		}
 		if (other.turned().covers_at(side, behind - other_at)) {
@@ -839,15 +936,15 @@ bool Build::side_filled(const Cell &behind, int side, const Cell &at, const Part
 	return covers || area > 1.0f - kClose;
 }
 
-bool Build::hidden(const Cell &at, const Part &part, const Face &face) const {
+bool Build::hidden(const Spot &spot, const Part &part, const Face &face) const {
 	if (face.side < 0) {
-		return false;
+		return face_against(spot, part, face);
 	}
 	bool all = true;
-	each_under(at, part.turned().size, face.side, face.points, [&](const Cell &c) {
-		all = all && side_filled(c + side_step(face.side), face.side ^ 1, at, part, face.moving);
+	each_under(spot.at, part.turned().size, face.side, face.points, [&](const Cell &c) {
+		all = all && side_filled(c + side_step(face.side), face.side ^ 1, part.body_of(face.moving));
 	});
-	return all || outline_behind(at, part, face.side, face.points, face.moving);
+	return all || outline_behind(spot, part, face.side, face.points, face.moving);
 }
 
 struct Build::Drawn {
@@ -858,7 +955,8 @@ struct Build::Drawn {
 
 // `moving`: 0 only what stands still, 1 only what turns, 2 both. With `low` and `high`, only what
 // starts in those cells.
-void Build::draw(const Cell &at, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out) const {
+void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out) const {
+	const Cell &at = spot.at;
 	const Turned &turned = part.turned();
 	for (const Face &face : turned.faces) {
 		if (moving != 2 && face.moving != (moving == 1)) {
@@ -872,14 +970,14 @@ void Build::draw(const Cell &at, const Part &part, int moving, const Cell *low, 
 				if (low && (c.x < low->x || c.y < low->y || c.z < low->z || c.x > high->x || c.y > high->y || c.z > high->z)) {
 					return;
 				}
-				if (side_filled(c + side_step(face.side), face.side ^ 1, at, part, face.moving)) {
+				if (side_filled(c + side_step(face.side), face.side ^ 1, part.body_of(face.moving))) {
 					return;
 				}
 				out.squares[{ face.side, c[axis] + face.side % 2, color, body }].push_back({ c[a], c[b] });
 			});
 			continue;
 		}
-		if ((low && (at.x < low->x || at.y < low->y || at.z < low->z || at.x > high->x || at.y > high->y || at.z > high->z)) || hidden(at, part, face)) {
+		if ((low && (at.x < low->x || at.y < low->y || at.z < low->z || at.x > high->x || at.y > high->y || at.z > high->z)) || hidden(spot, part, face)) {
 			continue;
 		}
 		const std::int32_t first = std::int32_t(out.mesh.points.size());
@@ -963,7 +1061,7 @@ Mesh Build::chunk_mesh(const Cell &chunk) const {
 	const Cell low{ chunk.x * kChunk, chunk.y * kChunk, chunk.z * kChunk };
 	const Cell high = low + Cell{ kChunk - 1, kChunk - 1, kChunk - 1 };
 	Drawn drawn;
-	for (const Cell &at : parts_in(low, high)) {
+	for (const Spot &at : parts_in(low, high)) {
 		draw(at, m_parts.at(at), 2, &low, &high, drawn);
 	}
 	return finish(drawn);
@@ -1047,14 +1145,14 @@ bool share_edge(const std::vector<Point> &a, const Point &shift_a, const std::ve
 
 } // namespace
 
-std::vector<std::pair<Cell, int>> Build::plane_faces(const Cell &start, int paint) const {
-	std::vector<std::pair<Cell, int>> out;
+std::vector<std::pair<Spot, int>> Build::plane_faces(const Spot &start, int paint) const {
+	std::vector<std::pair<Spot, int>> out;
 	const Part *first = part(start);
 	if (!first || paint < 0 || paint >= first->form().paints) {
 		return out;
 	}
 	struct Seen {
-		Cell at;
+		Spot at;
 		const Face *face;
 	};
 	std::vector<Seen> open;
@@ -1067,31 +1165,32 @@ std::vector<std::pair<Cell, int>> Build::plane_faces(const Cell &start, int pain
 		return out;
 	}
 	const Point normal = open[0].face->normal;
-	const float offset = normal.dot(open[0].face->points[0] + to_point(start));
-	std::set<std::pair<std::tuple<int, int, int>, int>> taken{ { { start.x, start.y, start.z }, paint } };
+	const float offset = normal.dot(open[0].face->points[0] + to_point(start.at));
+	const auto key = [](const Spot &s, int p) { return std::make_tuple(s.at.x, s.at.y, s.at.z, s.turn, p); };
+	std::set<std::tuple<int, int, int, int, int>> taken{ key(start, paint) };
 	out.push_back({ start, paint });
 	while (!open.empty() && out.size() < 20000) {
 		const Seen from = open.back();
 		open.pop_back();
 		const Part &from_part = m_parts.at(from.at);
 		const Cell size = from_part.turned().size;
-		std::vector<Cell> near;
-		each_cell(from.at - Cell{ 1, 1, 1 }, size + Cell{ 2, 2, 2 }, [&](const Cell &c) {
-			each_in(c, [&](const Cell &at) {
+		std::vector<Spot> near;
+		each_cell(from.at.at - Cell{ 1, 1, 1 }, size + Cell{ 2, 2, 2 }, [&](const Cell &c) {
+			each_in(c, [&](const Spot &at) {
 				if (std::find(near.begin(), near.end(), at) == near.end()) {
 					near.push_back(at);
 				}
 			});
 		});
-		for (const Cell &at : near) {
+		for (const Spot &at : near) {
 			const Part &other = m_parts.at(at);
 			for (const Face &face : other.turned().faces) {
-				if (face.normal.dot(normal) < 0.9999f || std::fabs(normal.dot(face.points[0] + to_point(at)) - offset) > kClose ||
-						taken.count({ { at.x, at.y, at.z }, face.paint })) {
+				if (face.normal.dot(normal) < 0.9999f || std::fabs(normal.dot(face.points[0] + to_point(at.at)) - offset) > kClose ||
+						taken.count(key(at, face.paint))) {
 					continue;
 				}
-				if (share_edge(from.face->points, to_point(from.at), face.points, to_point(at))) {
-					taken.insert({ { at.x, at.y, at.z }, face.paint });
+				if (share_edge(from.face->points, to_point(from.at.at), face.points, to_point(at.at))) {
+					taken.insert(key(at, face.paint));
 					out.push_back({ at, face.paint });
 					// Every face of that colour goes on from there.
 					for (const Face &same : other.turned().faces) {

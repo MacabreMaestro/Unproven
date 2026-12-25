@@ -146,7 +146,8 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 		const Piece *piece;
 	};
 	std::vector<Wedged> pieces;
-	for (const auto &[at, part] : m_parts) {
+	for (const auto &[spot, part] : m_parts) {
+		const Cell &at = spot.at;
 		const bool mine = part.body == id;
 		if (part.form().solid || part.form().box_collision) { // what is a box to the physics
 			if (mine) {
@@ -223,7 +224,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			face.side = plane.side;
 			face.points = plane.points;
 			face.moving = wedged.piece->moving;
-			if (hidden(wedged.at, *wedged.part, face)) {
+			if (hidden(Spot{ wedged.at, wedged.part->turn }, *wedged.part, face)) {
 				behind |= 1u << i;
 			}
 			if (plane.side / 2 == turned.run_axis) {

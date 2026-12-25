@@ -173,6 +173,19 @@ func correct(bytes: PackedByteArray) -> bool:
 	return true
 
 
+## A part's box in cells: its `size` if it has one (UnpBuild.get_part() gives it; a stretched part's
+## differs from its shape's), else its shape's in its turn.
+static func box_of(part: Dictionary) -> Vector3i:
+	var size: Vector3i = part.get("size", Vector3i.ZERO)
+	return size if size != Vector3i.ZERO else UnpBuild.get_shape_size(int(part.shape), int(part.turn))
+
+
+## What a part is known by: where its box begins and its turn (two can begin in one cell).
+static func spot_of(part: Dictionary) -> Vector4i:
+	var at: Vector3i = part.at
+	return Vector4i(at.x, at.y, at.z, int(part.turn))
+
+
 # ------------------------------------------------------------------ settings and links
 
 static func key_of(cell: Vector3i) -> String:

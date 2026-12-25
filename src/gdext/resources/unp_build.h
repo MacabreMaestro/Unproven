@@ -18,7 +18,10 @@ class UnpBakedVehicle;
 Array to_arrays(const unp::building::Mesh &mesh); // for ArrayMesh, [] if it is empty
 
 // Something built from parts on a grid (core/building/build.h), for the vehicle editor and for what
-// it spawns. Cells are whole numbers, positions metres. Parts are known by the cell of their low corner.
+// it spawns. Cells are whole numbers, positions metres. Parts are known by the cell of their low corner
+// and their turn: two can begin in one cell if they are turned differently and don't meet. Where a
+// method takes `turn` = -1, it means the part that begins in that cell (of the lowest turn, if several
+// do). A part can be stretched: its `size` is then its box, else Vector3i.ZERO (or its own size).
 // Colours are 0xRRGGBB. The kinds of part are numbers: see get_shapes().
 class UnpBuild : public RefCounted {
 	GDCLASS(UnpBuild, RefCounted)
@@ -28,9 +31,12 @@ public:
 	static Vector3i get_shape_size(int shape, int turn);
 	static int get_shape_paints(int shape);
 	static double get_shape_volume(int shape); // m^3
-	static Array get_shape_mesh(int shape, int turn); // for ArrayMesh, the low corner at 0
+	static Array get_shape_mesh(int shape, int turn, const Vector3i &size); // for ArrayMesh, the low corner at 0
+	// Whether a part can be stretched to that box (Vector3i.ZERO: as it is).
+	static bool can_stretch(int shape, int turn, const Vector3i &size);
+	static int get_most_stretch() { return unp::building::kMostStretch; }
 	static bool is_joint(int shape);
-	// {joint: &"servo", &"hinge" or &"", boxed, solid, low, high (radians a hinge turns)}
+	// {joint: &"servo", &"hinge" or &"", boxed, solid, stretchy, low, high (radians a hinge turns)}
 	static Dictionary get_shape_info(int shape);
 	static double get_body_key(int64_t body);
 	// What the turning half of a servo or hinge turns around in this turn: [point, axis], in cells.
@@ -49,34 +55,40 @@ public:
 	int get_count() const { return int(m_build.count()); }
 	std::int64_t get_fingerprint() const { return std::int64_t(m_build.fingerprint()); }
 	// "" or why a part can't go there.
-	String why_not(const Vector3i &cell, int shape, int turn) const;
-	// What is there: {at, shape, turn, on_joint, joint, paint: colours}; {} if nothing.
-	Dictionary get_part(const Vector3i &cell) const;
+	String why_not(const Vector3i &cell, int shape, int turn, const Vector3i &size) const;
+	// What is there: {at, shape, turn, size (its box), stretched, flags, body, head, paint: colours}; {}
+	// if nothing. With turn -1 and no part beginning there, a part that has the cell.
+	Dictionary get_part(const Vector3i &cell, int turn) const;
 	Vector3i get_low() const;
 	Vector3i get_high() const; // the last cells
-	TypedArray<Vector3i> get_parts_in(const Vector3i &low, const Vector3i &high) const;
+	// Every part with a cell in the box, as get_part() gives it.
+	TypedArray<Dictionary> get_parts_in(const Vector3i &low, const Vector3i &high) const;
 
 	// Everything between begin() and end() is one step for undo(). end(), undo(), redo() and
 	// take_step() return the chunks to draw again.
 	void begin();
 	// `body`: what it belongs to (0 the main one); `head`: a joint's turning half, 0 for a new body.
-	bool place(const Vector3i &cell, int shape, int turn, int64_t body, int64_t head, int color);
-	bool remove(const Vector3i &at);
-	bool set_paint(const Vector3i &at, int paint, int color);
-	bool set_flags(const Vector3i &at, int flags);
+	bool place(const Vector3i &cell, int shape, int turn, int64_t body, int64_t head, int color, const Vector3i &size);
+	bool remove(const Vector3i &at, int turn);
+	bool set_paint(const Vector3i &at, int paint, int color, int turn);
+	bool set_flags(const Vector3i &at, int flags, int turn);
+	// A part stretched: its box made `size`, its low corner moved to `to`, everything else kept.
+	bool reshape(const Vector3i &at, int turn, const Vector3i &to, const Vector3i &size);
+	String why_not_reshape(const Vector3i &at, int turn, const Vector3i &to, const Vector3i &size) const;
 	int merge_bodies(int64_t a, int64_t b);
 	String why_not_merge(int64_t a, int64_t b) const;
 	int64_t new_body() const;
-	Array get_part_mesh(const Vector3i &at) const; // one part with its colours, its low corner at 0
-	Array get_plane_faces(const Vector3i &at, int paint) const; // [[part, paint], ...]
+	Array get_part_mesh(const Vector3i &at, int turn) const; // one part with its colours, its low corner at 0
+	// Faces are [part, paint, turn] below.
+	Array get_plane_faces(const Vector3i &at, int paint, int turn) const;
 	// Faces as painting would change them: "outside" (seen from outside), "same" (of this colour) or
-	// "all", at most `most`: [[part, paint], ...].
+	// "all", at most `most`.
 	Array get_paint_faces(const String &which, int color, int most) const;
-	// The outline of faces ([[part, paint], ...]) as pairs of points, metres: edges between faces
-	// of the list that lie side by side the same way are left out.
+	// The outline of faces as pairs of points, metres: edges between faces of the list that lie side
+	// by side the same way are left out.
 	PackedVector3Array get_face_lines(const Array &faces) const;
-	TypedArray<Vector3i> get_parts_at(const Vector3i &cell) const;
-	TypedArray<Vector3i> get_in_the_way(const Vector3i &cell, int shape, int turn) const;
+	// The parts a part would go into there, as get_part() gives them.
+	TypedArray<Dictionary> get_in_the_way(const Vector3i &cell, int shape, int turn, const Vector3i &size) const;
 	// Every face, those that can be seen from outside, or those of one colour. How many changed.
 	int paint_all(int color);
 	int paint_outside(int color);
@@ -93,7 +105,8 @@ public:
 	PackedByteArray get_step() const;
 	TypedArray<Vector3i> take_step(const PackedByteArray &bytes);
 
-	// {part, free, side: Vector3i (the way out), paint, moving, point, normal, distance}, or {}.
+	// {part, turn (with `part`, which one), free, front, side: Vector3i (the way out), paint, moving,
+	// point, normal, distance}, or {}.
 	Dictionary cast(const Vector3 &from, const Vector3 &way) const;
 
 	TypedArray<Vector3i> get_chunks() const;
@@ -117,6 +130,9 @@ protected:
 
 private:
 	TypedArray<Vector3i> chunks_of(const unp::building::Step &step);
+	// The part meant by a cell and a turn (-1: the one that begins there); false if none.
+	bool spot_of(const Vector3i &at, int turn, unp::building::Spot &out) const;
+	Dictionary part_info(const unp::building::Spot &at) const;
 
 	unp::building::Build m_build;
 	unp::building::Step m_last;

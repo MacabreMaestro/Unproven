@@ -223,7 +223,7 @@ TEST_CASE("building: undo, bytes and changes from elsewhere") {
 			const Cell at{ std::rand() % 30 - 15, std::rand() % 30 - 15, std::rand() % 30 - 15 };
 			part.paint.fill(std::uint32_t(std::rand()) & 0xFFFFFF);
 			const int what = std::rand() % 4;
-			Cell there;
+			Spot there;
 			if (what < 2) {
 				build.place(at, part);
 			} else if (build.find(at, there)) {
@@ -301,7 +301,7 @@ TEST_CASE("building: bodies on servos") {
 	CHECK(whole == doctest::Approx(16 + 1 + 24 + shapes()[std::size_t(find_shape("servo"))].volume).epsilon(0.05));
 	CHECK(build.body_solids(plan, 1).size() == 1); // the door; the servo is one box of the main body
 	build.begin();
-	CHECK(build.set_flags({ 0, 1, 0 }, Part::kPrimary));
+	CHECK(build.set_flags(Spot{ { 0, 1, 0 }, 0 }, Part::kPrimary));
 	build.end(10);
 	CHECK(build.bodies()[1].primary);
 	build.remove({ 0, 1, 0 }); // without the servo the door is loose
@@ -396,9 +396,9 @@ TEST_CASE("building: parts share a cell where their shapes don't meet") {
 				REQUIRE(copy.place({ x, 0, 0 }, make("wedge", turn)));
 				REQUIRE(copy.remove({ 0, 0, 0 }));
 				CHECK(copy.part({ x, 0, 0 }));
-				Cell at;
+				Spot at;
 				CHECK(copy.find({ x, 0, 0 }, at));
-				CHECK(at == Cell{ x, 0, 0 });
+				CHECK(at == Spot{ { x, 0, 0 }, turn });
 				break;
 			}
 		}
@@ -530,5 +530,189 @@ TEST_CASE("building: a face against a cell that two parts fill together is left 
 		const Mesh mesh = pair.body_mesh(pair.bodies(), 0);
 		CHECK(on_end(mesh) == 0);
 		CHECK(volume(mesh) == doctest::Approx(shapes()[std::size_t(find_shape("corner_1x2"))].volume + 0.5 + 1)); // still closed
+	}
+}
+
+TEST_CASE("building: parts can begin in one cell, turned differently, where they don't meet") {
+	Build pair;
+	REQUIRE(pair.place({ 0, 0, 0 }, make("wedge")));
+	CHECK(pair.why_not({ 0, 0, 0 }, find_shape("wedge"), 0) == Build::Refusal::kTaken); // the same spot
+	CHECK(pair.why_not({ 0, 0, 0 }, find_shape("block"), 1) == Build::Refusal::kTaken);
+	int other = -1;
+	for (int turn = 0; turn < kTurns && other < 0; ++turn) {
+		if (pair.why_not({ 0, 0, 0 }, find_shape("wedge"), turn) == Build::Refusal::kNone) {
+			other = turn;
+		}
+	}
+	REQUIRE(other > 0);
+	REQUIRE(pair.place({ 0, 0, 0 }, make("wedge", other)));
+	CHECK(pair.count() == 2);
+	REQUIRE(pair.part(Spot{ { 0, 0, 0 }, other }));
+	CHECK(pair.part(Cell{ 0, 0, 0 })->turn == 0); // by its cell alone: the lowest turn
+	// Together they are a block: their slopes, against each other, aren't drawn.
+	const Mesh mesh = pair.body_mesh(pair.bodies(), 0);
+	CHECK(volume(mesh) == doctest::Approx(1.0));
+	for (const Point &normal : mesh.normals) {
+		CHECK(std::fabs(normal.x) + std::fabs(normal.y) + std::fabs(normal.z) == doctest::Approx(1.0f));
+	}
+	// Nothing else fits, and a block next to them hides their sides as it does a block's.
+	for (int turn = 0; turn < kTurns; ++turn) {
+		CHECK(pair.why_not({ 0, 0, 0 }, find_shape("corner"), turn) == Build::Refusal::kTaken);
+	}
+	REQUIRE(pair.place({ 1, 0, 0 }, make("block")));
+	CHECK(volume(pair.body_mesh(pair.bodies(), 0)) == doctest::Approx(2.0));
+	// Each is known apart: removed, painted, undone, written and read, changed elsewhere.
+	pair.begin();
+	REQUIRE(pair.set_paint(Spot{ { 0, 0, 0 }, other }, 0, 0x112233));
+	REQUIRE(pair.remove(Spot{ { 0, 0, 0 }, 0 }));
+	const Step step = pair.end(10);
+	CHECK(pair.count() == 2);
+	CHECK(pair.part(Cell{ 0, 0, 0 })->paint[0] == 0x112233);
+	Build seen;
+	const std::vector<std::uint8_t> before = pair.to_bytes();
+	pair.undo();
+	CHECK(pair.count() == 3);
+	CHECK(pair.part(Spot{ { 0, 0, 0 }, other })->paint[0] == kWhite);
+	REQUIRE(seen.take_bytes(before.data(), before.size()));
+	CHECK(seen.count() == 2);
+	Build far;
+	const std::vector<std::uint8_t> now = pair.to_bytes();
+	REQUIRE(far.take_bytes(now.data(), now.size()));
+	CHECK(far.fingerprint() == pair.fingerprint());
+	const std::vector<std::uint8_t> change = Build::step_to_bytes(step);
+	Step done;
+	REQUIRE(far.take_step(change.data(), change.size(), done));
+	CHECK(far.fingerprint() == seen.fingerprint());
+}
+
+TEST_CASE("building: stretched parts take up, show and collide as their new box") {
+	// A wedge stretched to the box of a long one is that long one.
+	const Shape &long_one = shapes()[std::size_t(find_shape("wedge_1x2"))];
+	for (int turn = 0; turn < kTurns; ++turn) {
+		const Cell size = long_one.turned[std::size_t(turn)].size;
+		INFO("turn " << turn);
+		REQUIRE(can_stretch(find_shape("wedge"), turn, size));
+		Part stretched = make("wedge", turn);
+		stretched.size = size;
+		CHECK(stretched.stretched());
+		CHECK(stretched.volume() == doctest::Approx(long_one.volume));
+		CHECK(volume(Build::part_mesh(stretched)) == doctest::Approx(double(long_one.volume)).epsilon(0.001));
+		Build a, b;
+		REQUIRE(a.place({ 0, 0, 0 }, stretched));
+		REQUIRE(b.place({ 0, 0, 0 }, make("wedge_1x2", turn)));
+		// What else fits around it is the same.
+		for (int x = -1; x <= 2; ++x) {
+			for (int y = -1; y <= 2; ++y) {
+				for (int z = -1; z <= 2; ++z) {
+					for (const char *name : { "block", "wedge", "corner", "inner_corner" }) {
+						for (int t = 0; t < kTurns; t += 5) {
+							CHECK((a.why_not({ x, y, z }, find_shape(name), t) == Build::Refusal::kNone) ==
+									(b.why_not({ x, y, z }, find_shape(name), t) == Build::Refusal::kNone));
+						}
+					}
+				}
+			}
+		}
+		const std::vector<Solid> sa = a.body_solids(a.bodies(), 0), sb = b.body_solids(b.bodies(), 0);
+		REQUIRE(sa.size() == sb.size());
+		for (std::size_t i = 0; i < sa.size(); ++i) {
+			REQUIRE(sa[i].points.size() == sb[i].points.size());
+		}
+	}
+	// What can't be stretched, and how far.
+	CHECK_FALSE(can_stretch(find_shape("servo"), 0, { 1, 2, 1 }));
+	CHECK_FALSE(can_stretch(find_shape("button"), 0, { 2, 1, 1 }));
+	CHECK_FALSE(can_stretch(find_shape("pipe_small_bend"), 0, { 1, 1, 2 }));
+	CHECK(can_stretch(find_shape("pipe_small"), 0, { 1, 1, 5 })); // along its length only
+	CHECK_FALSE(can_stretch(find_shape("pipe_small"), 0, { 2, 1, 1 }));
+	CHECK(can_stretch(find_shape("block"), 0, { kMostStretch, 1, 3 }));
+	CHECK_FALSE(can_stretch(find_shape("block"), 0, { kMostStretch + 1, 1, 1 }));
+	CHECK_FALSE(can_stretch(find_shape("block"), 0, { 0, 1, 1 }));
+
+	// A stretched block is one box to the physics, the same as so many blocks.
+	Build big, blocks;
+	Part block = make("block");
+	block.size = { 2, 3, 4 };
+	REQUIRE(big.place({ 0, 0, 0 }, block));
+	for (int x = 0; x < 2; ++x) {
+		for (int y = 0; y < 3; ++y) {
+			for (int z = 0; z < 4; ++z) {
+				REQUIRE(blocks.place({ x, y, z }, make("block")));
+			}
+		}
+	}
+	const Solid one = only(big), many = only(blocks);
+	CHECK(one.half.x == doctest::Approx(many.half.x));
+	CHECK(one.half.y == doctest::Approx(many.half.y));
+	CHECK(one.half.z == doctest::Approx(many.half.z));
+	CHECK(volume(big.body_mesh(big.bodies(), 0)) == doctest::Approx(24.0));
+	CHECK(big.why_not({ 1, 2, 3 }, find_shape("block"), 0) == Build::Refusal::kTaken);
+	CHECK(big.why_not({ 2, 2, 3 }, find_shape("block"), 0) == Build::Refusal::kNone);
+	Hit hit;
+	REQUIRE(big.cast({ 0.3f, 2.0f, 0.3f }, { 0, -1, 0 }, hit));
+	CHECK(hit.part == Cell{ 0, 0, 0 });
+	CHECK(hit.free == Cell{ 1, 3, 1 });
+	CHECK(big.bodies()[0].volume == doctest::Approx(24 * kCell * kCell * kCell));
+
+	// Stretching: grows, stops at others, moves its corner when stretched the low way, undoes.
+	Build room;
+	REQUIRE(room.place({ 0, 0, 0 }, make("wedge")));
+	REQUIRE(room.place({ 0, 0, 3 }, make("block")));
+	const Spot wedge{ { 0, 0, 0 }, 0 };
+	room.begin();
+	CHECK(room.why_not_reshape(wedge, { 0, 0, 0 }, { 1, 1, 4 }) == Build::Refusal::kTaken);
+	CHECK(room.why_not_reshape(wedge, { 0, 0, 0 }, { 1, 1, 3 }) == Build::Refusal::kNone);
+	REQUIRE(room.reshape(wedge, { 0, 0, 0 }, { 1, 1, 3 }));
+	CHECK(room.part(wedge)->turned().size == Cell{ 1, 1, 3 });
+	room.end(10);
+	room.begin();
+	REQUIRE(room.reshape(wedge, { 0, -2, 0 }, { 1, 3, 3 }));
+	room.end(10);
+	CHECK_FALSE(room.part(wedge));
+	REQUIRE(room.part(Spot{ { 0, -2, 0 }, 0 }));
+	CHECK(room.part(Spot{ { 0, -2, 0 }, 0 })->volume() == doctest::Approx(4.5));
+	room.undo();
+	room.undo();
+	REQUIRE(room.part(wedge));
+	CHECK_FALSE(room.part(wedge)->stretched());
+	room.redo();
+	const std::vector<std::uint8_t> bytes = room.to_bytes();
+	Build read;
+	REQUIRE(read.take_bytes(bytes.data(), bytes.size()));
+	CHECK(read.fingerprint() == room.fingerprint());
+	CHECK(read.part(wedge)->turned().size == Cell{ 1, 1, 3 });
+	// Back to its own size is not stretched.
+	room.begin();
+	REQUIRE(room.reshape(wedge, { 0, 0, 0 }, { 1, 1, 1 }));
+	room.end(10);
+	CHECK_FALSE(room.part(wedge)->stretched());
+	CHECK(room.part(wedge)->size == Cell{});
+}
+
+TEST_CASE("building: a stretched part and its other half make one block") {
+	// A long wedge and another one turned to fill what it leaves, both stretched: the slopes meet.
+	Part first = make("wedge");
+	first.size = { 1, 2, 3 };
+	Build pair;
+	REQUIRE(pair.place({ 0, 0, 0 }, first));
+	int other = -1;
+	for (int turn = 1; turn < kTurns && other < 0; ++turn) {
+		Part second = make("wedge", turn);
+		second.size = { 1, 2, 3 };
+		if (pair.why_not({ 0, 0, 0 }, second.shape, turn, second.size) == Build::Refusal::kNone) {
+			other = turn;
+			REQUIRE(pair.place({ 0, 0, 0 }, second));
+		}
+	}
+	REQUIRE(other > 0);
+	const Mesh mesh = pair.body_mesh(pair.bodies(), 0);
+	CHECK(volume(mesh) == doctest::Approx(6.0));
+	for (const Point &normal : mesh.normals) {
+		CHECK(std::fabs(normal.x) + std::fabs(normal.y) + std::fabs(normal.z) == doctest::Approx(1.0f));
+	}
+	// A wedge as it is has another slope: it can't go into either.
+	for (int turn = 0; turn < kTurns; ++turn) {
+		CHECK(pair.why_not({ 0, 0, 0 }, find_shape("wedge"), turn) == Build::Refusal::kTaken);
+		CHECK(pair.why_not({ 0, 1, 2 }, find_shape("wedge"), turn) == Build::Refusal::kTaken);
 	}
 }

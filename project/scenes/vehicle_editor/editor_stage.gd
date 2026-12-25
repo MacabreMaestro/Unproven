@@ -202,9 +202,9 @@ func set_active_body(key: float) -> void:
 	request_draw()
 
 
-## The vehicle can be seen through (the logic and tune tools), apart from the parts at `cells`
-## (those that can be linked or tuned), which are drawn whole.
-func set_see_through(on: bool, build: UnpBuild = null, cells: Array[Vector3i] = []) -> void:
+## The vehicle can be seen through (the logic, tune and stretch tools), apart from `parts` (those
+## that can be linked or tuned, the one being stretched: UnpBuild.get_part()), which are drawn whole.
+func set_see_through(on: bool, build: UnpBuild = null, parts: Array[Dictionary] = []) -> void:
 	if on != _seeing_through:
 		_seeing_through = on
 		_set_materials()
@@ -212,8 +212,9 @@ func set_see_through(on: bool, build: UnpBuild = null, cells: Array[Vector3i] = 
 		old.queue_free()
 	if not on or build == null:
 		return
-	for at in cells:
-		var arrays := build.get_part_mesh(at)
+	for part in parts:
+		var at: Vector3i = part.at
+		var arrays := build.get_part_mesh(at, int(part.turn))
 		if arrays.is_empty():
 			continue
 		var mesh := ArrayMesh.new()
@@ -221,8 +222,7 @@ func set_see_through(on: bool, build: UnpBuild = null, cells: Array[Vector3i] = 
 		var node := MeshInstance3D.new()
 		node.mesh = mesh
 		node.material_override = _plain_material
-		var part := build.get_part(at)
-		var size := Vector3(UnpBuild.get_shape_size(part.shape, part.turn)) * VehicleDesign.GRID
+		var size := Vector3(VehicleDesign.box_of(part)) * VehicleDesign.GRID
 		node.scale = Vector3.ONE * 1.004   # just over the see-through faces in the same place
 		node.position = Vector3(at) * VehicleDesign.GRID - size * 0.002
 		_solid.add_child(node)
@@ -370,7 +370,7 @@ func show_parts(parts: Array, color: Color, fill: float, edges := false) -> void
 		node.visible = i < parts.size()
 		if not node.visible:
 			continue
-		var meshes := _meshes_of(parts[i].shape, parts[i].turn)
+		var meshes := _meshes_of(parts[i].shape, parts[i].turn, VehicleDesign.box_of(parts[i]))
 		var lines: MeshInstance3D = node.get_child(0)
 		node.mesh = meshes[0]
 		lines.mesh = meshes[1]
@@ -381,9 +381,10 @@ func show_parts(parts: Array, color: Color, fill: float, edges := false) -> void
 		lines.visible = edges or parts[i].get("refused", false)
 
 
-## The outline of the faces the paint tool would paint (UnpBuild.get_face_lines()), in its colour.
-## `key` says what they are: the mesh is made again only when it changes.
-func show_face_lines(lines: PackedVector3Array, color: Color, key: String) -> void:
+## The outline of the faces the paint tool would paint (UnpBuild.get_face_lines()), in its colour,
+## or the side the stretch tool would drag. `key` says what they are: the mesh is made again only
+## when it changes. `width`: of the lines, metres.
+func show_face_lines(lines: PackedVector3Array, color: Color, key: String, width := 0.006) -> void:
 	if _face_lines == null:
 		_face_lines = MeshInstance3D.new()
 		_face_lines.material_override = _overlay_material(Color.WHITE, 1.0)
@@ -399,7 +400,7 @@ func show_face_lines(lines: PackedVector3Array, color: Color, key: String) -> vo
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(0, lines.size() - 1, 2):
-		_bar(tool, lines[i], lines[i + 1], 0.006)
+		_bar(tool, lines[i], lines[i + 1], width)
 	_face_lines.mesh = tool.commit()
 
 
@@ -416,7 +417,7 @@ func show_clashes(parts: Array) -> void:
 		var lines := _clashes[i]
 		lines.visible = i < parts.size()
 		if lines.visible:
-			lines.mesh = _meshes_of(parts[i].shape, parts[i].turn)[1]
+			lines.mesh = _meshes_of(parts[i].shape, parts[i].turn, VehicleDesign.box_of(parts[i]))[1]
 			lines.position = Vector3(parts[i].at) * VehicleDesign.GRID
 
 
@@ -628,10 +629,10 @@ func _overlay_material(color: Color, alpha: float) -> StandardMaterial3D:
 	return out
 
 
-func _meshes_of(shape: int, turn: int) -> Array:
-	var key := "%d|%d" % [shape, turn]
+func _meshes_of(shape: int, turn: int, size: Vector3i) -> Array:
+	var key := "%d|%d|%s" % [shape, turn, size]
 	if not _ghost_meshes.has(key):
-		var arrays := UnpBuild.get_shape_mesh(shape, turn)
+		var arrays := UnpBuild.get_shape_mesh(shape, turn, size)
 		var faces := ArrayMesh.new()
 		faces.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		_ghost_meshes[key] = [faces, _edges(arrays)]
