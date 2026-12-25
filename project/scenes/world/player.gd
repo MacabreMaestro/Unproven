@@ -11,6 +11,9 @@ extends Node3D
 ##
 ## First or third person ("camera_view"): in third person the camera hangs behind and above,
 ## doesn't bob with the steps and follows jumps and falls a little late, so they look smooth.
+##
+## The body is a CharacterRig over the collision capsule; the capsule itself is drawn only in the
+## collider view (F3).
 
 const EYE_HEIGHT := 1.62
 const HEIGHT := 1.8
@@ -18,7 +21,7 @@ const CROUCHED_HEIGHT := 0.9      # the same as CharacterSettings::crouched_heig
 const CROUCHED_EYE := 0.74
 const CROUCHED_SPEED := 0.7       # share of the speed left while crouching
 const DIVE_PITCH := -0.25         # radians: crouching and looking further down than this swims down
-const RADIUS := 0.35
+const RADIUS := 0.175            # the same as CharacterSettings::radius: through 0.4 m doorways
 const WALK_SPEED := 4.5
 const SPRINT_SPEED := 7.5
 const THIRD_PERSON_DISTANCE := 3.6
@@ -57,7 +60,10 @@ var _fov := 75.0
 var _zoom := CameraZoom.new(75.0, ZOOM_FOV)
 var _zoom_steps := 0          # zoomed in with the wheel, ZOOM_STEPS = fully; stays until undone
 var _bob_time := 0.0
-var _body: MeshInstance3D
+var _body: MeshInstance3D         # the collision capsule, drawn in the collider view
+var _rig: CharacterRig
+var _collider_view := false
+var _shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 var _eye := EYE_HEIGHT            # eases between standing and crouching
 var _camera_rise := 0.0           # third person: how far the camera lags behind the feet, up or down
 var _last_feet := Vector3.ZERO
@@ -77,6 +83,10 @@ func _ready() -> void:
 	_body.material_override = MaterialLibrary.get_material(&"player")
 	_body.gi_mode = GeometryInstance3D.GI_MODE_DISABLED   # or its color would light the ground, even unseen
 	add_child(_body)
+	_rig = CharacterRig.new()
+	_rig.name = "Rig"
+	add_child(_rig)
+	_rig.setup(physics_world, MaterialLibrary.get_material(&"player"))
 	_read_settings()
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "gameplay":
@@ -140,15 +150,18 @@ func look_direction() -> Vector3:
 
 ## Whether the camera sees the body itself, not only its shadow.
 func is_body_shown() -> bool:
-	return _body.visible and _body.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return (_body.visible or _rig.visible) and _shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 ## In first person only the body's shadow is visible; photo mode shows or hides all of it. Worked
 ## out every frame, so no change of view can leave it wrong.
 func _show_body() -> void:
-	_body.visible = in_picture != false
-	_body.cast_shadow = (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if third_person or in_picture == true
+	var shown: bool = in_picture != false
+	_shadow = (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if third_person or in_picture == true
 		else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+	_body.visible = shown and _collider_view
+	_body.cast_shadow = _shadow
+	_rig.show_as(shown and not _collider_view, _shadow)
 
 
 ## The scene's origin moved (WorldView.origin_shifted).
@@ -261,6 +274,9 @@ func _process(delta: float) -> void:
 	_camera_rise = clampf(_camera_rise * exp(-delta * THIRD_PERSON_LAG), -0.8, 0.8)
 	_last_feet = feet
 	_place_camera(feet)
+	# Its legs step as fast as it moves over what it stands on: a moving deck doesn't count.
+	var over_ground := velocity() - physics_world.get_character_ground_velocity(_handle)
+	_rig.animate(delta, global_basis.inverse() * over_ground, is_on_ground(), crouched, is_swimming(), yaw, pitch)
 
 
 func is_crouched() -> bool:
@@ -279,6 +295,7 @@ func set_third_person(on: bool) -> void:
 
 ## The collider view (F3): the body is drawn as its collision cylinder in a flat colour.
 func set_collider_view(on: bool) -> void:
+	_collider_view = on
 	if on:
 		var flat := ShaderMaterial.new()
 		flat.shader = preload("res://assets/shaders/collider.gdshader")

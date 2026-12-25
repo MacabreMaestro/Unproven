@@ -45,6 +45,7 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_box_free", "frame", "half_extents"), &UnpPhysicsWorld::is_box_free);
 	ClassDB::bind_method(D_METHOD("set_vehicle_place", "bodies", "place", "velocity", "angular_velocity", "awake", "share"), &UnpPhysicsWorld::set_vehicle_place, DEFVAL(1.0));
 	ClassDB::bind_method(D_METHOD("get_character_ground_turn", "handle"), &UnpPhysicsWorld::get_character_ground_turn);
+	ClassDB::bind_method(D_METHOD("get_character_ground_velocity", "handle"), &UnpPhysicsWorld::get_character_ground_velocity);
 	ClassDB::bind_method(D_METHOD("remove_body", "body_id"), &UnpPhysicsWorld::remove_body);
 	ClassDB::bind_method(D_METHOD("is_body_valid", "body_id"), &UnpPhysicsWorld::is_body_valid);
 	ClassDB::bind_method(D_METHOD("get_body_place", "body_id"), &UnpPhysicsWorld::get_body_place);
@@ -86,7 +87,7 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_static_method("UnpPhysicsWorld", D_METHOD("get_wave_headings"), &UnpPhysicsWorld::get_wave_headings);
 	ClassDB::bind_method(D_METHOD("apply_impulse", "body_id", "impulse"), &UnpPhysicsWorld::apply_impulse);
 	ClassDB::bind_method(D_METHOD("create_character", "feet_position", "radius", "height"), &UnpPhysicsWorld::create_character,
-			DEFVAL(0.35f), DEFVAL(1.8f));
+			DEFVAL(0.175f), DEFVAL(1.8f));
 	ClassDB::bind_method(D_METHOD("set_character_input", "handle", "horizontal_velocity", "jump", "rise", "crouch", "dive"),
 			&UnpPhysicsWorld::set_character_input, DEFVAL(false), DEFVAL(false), DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("is_character_sliding", "handle"), &UnpPhysicsWorld::is_character_sliding);
@@ -750,6 +751,12 @@ Vector3 UnpPhysicsWorld::get_character_velocity(int64_t handle) const {
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_V_MSG(c, Vector3(), "get_character_velocity: invalid character handle.");
 	return to_godot(UNP_OUT(c->get_feet_position()).turn * c->get_velocity());
+}
+
+// What the character stands on moves this fast where it stands (a vehicle's deck); zero otherwise.
+Vector3 UnpPhysicsWorld::get_character_ground_velocity(int64_t handle) const {
+	const auto *c = character(handle);
+	return c ? to_godot(UNP_OUT(c->get_feet_position()).turn * c->get_ground_velocity()) : Vector3();
 }
 
 double UnpPhysicsWorld::get_character_ground_turn(int64_t handle) const {

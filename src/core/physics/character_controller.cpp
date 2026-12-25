@@ -121,13 +121,16 @@ void CharacterController::update(float dt) {
 	const Place place = m_world.chart().place(to_planet(at));
 	if (GroundCollision *ground = m_world.ground()) {
 		m_world.require_ground(at, m_character->GetLinearVelocity(), double(m_settings.radius));
-		// Never stay under the surface (a hard push can do that): rise back out of it.
+		// Never stay under the surface (a hard push can do that): rise back out of it, all the way,
+		// or a capsule narrower than 0.3 m would be left inside it.
 		const float depth = float(double(ground->ground().height(place.x, place.z)) - place.altitude);
-		if (depth > 0.3f) {
+		if (depth > 0.3f || (m_rising && depth > 0.01f)) {
+			m_rising = true;
 			m_character->SetPosition(at + up * std::min(depth, std::max(3.0f, 8.0f * depth) * dt));
 			m_character->SetLinearVelocity(JPH::Vec3::sZero());
 			return;
 		}
+		m_rising = false;
 	}
 	PhysicsWorld::Water water{ 0.0, JPH::Vec3::sZero() };
 	const bool wet = m_world.water_at(place, water);
@@ -241,6 +244,10 @@ JPH::Vec3 CharacterController::get_velocity() const { return m_character->GetLin
 float CharacterController::get_ground_turn() const {
 	const JPH::BodyID ground = m_character->GetGroundBodyID();
 	return is_on_ground() && m_world.is_dynamic(ground) ? m_world.system().GetBodyInterface().GetAngularVelocity(ground).Dot(up_at(m_character->GetPosition())) : 0.0f;
+}
+
+JPH::Vec3 CharacterController::get_ground_velocity() const {
+	return is_on_ground() && !m_swimming ? m_character->GetGroundVelocity() : JPH::Vec3::sZero();
 }
 
 bool CharacterController::is_on_ground() const {

@@ -454,6 +454,29 @@ std::vector<unp::physics::HullPart> cabin() {
 }
 } // namespace
 
+TEST_CASE("character: goes through a doorway two blocks (0.4 m) wide, not through one block (0.2 m)") {
+	for (const float gap : { 0.4f, 0.2f }) {
+		unp::physics::PhysicsWorld world;
+		world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(20, 1, 20));
+		// A wall across x = 0 with a doorway of `gap` around z = 0.
+		const float wing = 5.0f;
+		world.create_static_box(JPH::RVec3(0, 1.5, -(0.5 * gap + 0.5 * wing)), JPH::Vec3(0.1f, 1.5f, 0.5f * wing));
+		world.create_static_box(JPH::RVec3(0, 1.5, 0.5 * gap + 0.5 * wing), JPH::Vec3(0.1f, 1.5f, 0.5f * wing));
+		unp::physics::CharacterController walker(world, JPH::RVec3(-2, 0.05, 0));
+		for (int i = 0; i < 180; ++i) {
+			walker.set_input({ JPH::Vec3(2, 0, 0) });
+			walker.update(1.0f / 60.0f);
+			world.step(1.0f / 60.0f);
+		}
+		const double x = double(walker.get_feet_position().GetX());
+		if (gap > 0.3f) {
+			CHECK(x > 1.0);
+		} else {
+			CHECK(x < 0.0);
+		}
+	}
+}
+
 TEST_CASE("hull: one walks about in it while it drives and turns, and steps off with its speed") {
 	using namespace unp::physics;
 	PhysicsWorld world;

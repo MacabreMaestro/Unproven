@@ -14,7 +14,9 @@ namespace unp::physics {
 class PhysicsWorld;
 
 struct CharacterSettings {
-	float radius = 0.35f;
+	// About a person's shoulders: with the 2 cm padding around it (CharacterVirtual) it goes
+	// through a doorway two blocks (0.4 m) wide.
+	float radius = 0.175f;
 	float height = 1.8f;           // total, feet to top of head
 	float mass = 80.0f;            // kg; how hard the player shoves blocks
 	float max_push_force = 400.0f; // N
@@ -59,6 +61,8 @@ public:
 	bool is_on_ground() const;
 	// Radians per second that what they stand on turns around the way up; 0 in the air.
 	float get_ground_turn() const;
+	// The velocity of what they stand on, where their feet are; zero in the air or the water.
+	JPH::Vec3 get_ground_velocity() const;
 	bool is_swimming() const { return m_swimming; }
 	// Slipping down a slope too steep to hold on to.
 	bool is_sliding() const { return m_sliding; }
@@ -81,6 +85,7 @@ private:
 	JPH::RefConst<JPH::Shape> m_crouching;
 	CharacterInput m_input;
 	bool m_swimming = false;
+	bool m_rising = false; // out of the ground, where something pushed them under it
 	bool m_sliding = false;
 	bool m_crouched = false;
 	bool m_jump_held = false;

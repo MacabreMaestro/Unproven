@@ -58,6 +58,7 @@ From space the planet is a globe with the map on it once, whatever the world's s
 | `cloud_layer.gd` | 3D clouds, storm towers and distant rain, drawn at a fraction of the screen size into two buffers in turn, each frame blended with the last (reprojected, jittered), so they stay smooth and steady in flight; flat beyond 60 km, and on the globe from space |
 | `photo_mode.gd` | Free camera, photo panel, filters, pictures |
 | `player.gd` | First-person controller over the C++ character; camera interpolated between physics ticks |
+| `character_rig.gd` | The body drawn over the collision capsule (players and other players): box limbs on a skeleton worked out every frame. Two-bone IK legs step by the speed over what they stand on and put each foot on the ground below it by a ray (at most the step height up or down); crouch, swim, air poses blend at a set rate. The capsule (radius 0.175 m, through 0.4 m doorways) shows only in F3 |
 | `editor_stations.gd` | `EditorStations`: the vehicle editors in the world (a low-poly console, solid as a 1 m cube), saved with the world; a new one gets one in front of the character. Which area a vehicle is in, for bringing it back (R) |
 | `reach.gd` | What the character can use: solid things within 1.6 m of their chest that were registered with `Reach.add()` |
 | `scenes/vehicle_editor/vehicle_editor.gd` | `VehicleEditor`: tools and files; covers the world (which isn't drawn meanwhile, and holds still). `EditorStage` draws (the vehicle only when something changes, the tools' overlay every frame), `EditorCamera` moves, `VehicleEditorUi` has the buttons, `EditorToolPanel` the tool menus, `EditorDrag` what a drag places, `BuildSelection` the select box and clipboard, `EditorLogicView` the links, `EditorPartPanel` part options and bodies. Purely local until `spawn()` |
@@ -94,7 +95,7 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.83)
+## What exists today (v0.1.84)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

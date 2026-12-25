@@ -152,6 +152,7 @@ public:
 	bool is_character_on_ground(int64_t handle) const;
 	// How fast what they stand on turns, seen from above (radians per second, to the left), 0 in the air.
 	double get_character_ground_turn(int64_t handle) const;
+	Vector3 get_character_ground_velocity(int64_t handle) const;
 	bool is_character_swimming(int64_t handle) const;
 
 	// --- Rendering sync: writes every body's transform into a MultiMesh buffer in one call.
