@@ -796,6 +796,7 @@ std::vector<Shape> make_all() {
 	out.push_back(processor("processor_2x2", 2, 2));
 	out.push_back(light());
 	out.push_back(make("slider", { 1, 1, 1 }, { { box(0, 0, 0, 1, 0.9f, 1) } }, 0, knob)); // its tracks and knobs: PartVisuals
+	out.push_back(make("button", { 1, 1, 1 }, { { box(0, 0, 0, 1, 0.8f, 1) } }, 0, knob)); // its cap: PartVisuals
 	for (std::size_t i = 0; i < out.size(); ++i) {
 		find_mirrors(out[i], int(i), out[i], int(i));
 	}

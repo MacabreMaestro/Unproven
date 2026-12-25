@@ -393,7 +393,7 @@ func _test_part_catalog() -> void:
 			["banana", []], ["WEDGE 1x8", [&"wedge_1x8"]]]:
 		_check(PartCatalog.search(query[0]) == Array(query[1], TYPE_STRING_NAME, &"", null), "Parts: '%s' finds %s" % [query[0], PartCatalog.search(query[0])])
 	_check(PartCatalog.search_families("ramp") == Array([&"wedge"], TYPE_STRING_NAME, &"", null), "Parts: 'ramp' finds the families %s" % [PartCatalog.search_families("ramp")])
-	_check(PartCatalog.search("", "Controls").size() == 8 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
+	_check(PartCatalog.search("", "Controls").size() == 9 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
 
 
 func _test_vehicle_files() -> void:
@@ -448,13 +448,17 @@ func _test_ports() -> void:
 	var flip := Vector3i(4, 1, 0)
 	var chip := Vector3i(6, 1, 0)
 	var dial := Vector3i(9, 1, 0)
+	var push := Vector3i(11, 1, 0)
 	var key := VehicleDesign.key_of
 	design.edit(func(build: UnpBuild) -> void:
 		build.place(panel, PartCatalog.number_of(&"slider"), 0, 0, 0, 0)
 		build.place(lamp, PartCatalog.number_of(&"light"), 0, 0, 0, 0)
 		build.place(flip, PartCatalog.number_of(&"switch"), 0, 0, 0, 0)
 		build.place(chip, PartCatalog.number_of(&"processor_2x2"), 0, 0, 0, 0)
-		build.place(dial, PartCatalog.number_of(&"dial"), 0, 0, 0, 0))
+		build.place(dial, PartCatalog.number_of(&"dial"), 0, 0, 0, 0)
+		build.place(push, PartCatalog.number_of(&"button"), 0, 0, 0, 0))
+	var pressed := LogicPorts.of(&"button", design.setting_of(push))
+	_check(design.id_at(push) == &"button" and pressed.size() == 1 and pressed[0].kind == LogicPorts.Kind.SWITCH, "Ports: a button gives one switch: %s" % [pressed])
 	_check(LogicKeys.is_valid("1,2,3/in/Light") and not LogicKeys.is_valid("1,2,3/in/") and LogicKeys.slot("1,2,3/in/Light") == 0 and
 		LogicKeys.input_name("1,2,3/in/Light") == "Light", "Ports: a named input's key")
 	var second: String = key.call(panel) + "/out/Slider 2"
@@ -489,10 +493,15 @@ func _test_ports() -> void:
 	vehicle.settings = design.extras().settings
 	vehicle.links = {key.call(panel): key.call(flip), key.call(flip): second}
 	var controls: Array[Dictionary] = [{"key": key.call(panel), "kind": &"slider", "at": panel, "turn": 0, "body_id": 0},
-		{"key": key.call(flip), "kind": &"switch", "at": flip, "turn": 0, "body_id": 0}]
+		{"key": key.call(flip), "kind": &"switch", "at": flip, "turn": 0, "body_id": 0},
+		{"key": key.call(push), "kind": &"button", "at": push, "turn": 0, "body_id": 0}]
 	vehicle._infos = [{"id": 0}]
 	vehicle._nodes = [MeshInstance3D.new()]
+	vehicle.knobs[key.call(push)] = 1.0   # saved while it was held
 	vehicle._make_controls(controls)
+	_check(vehicle.value_of(key.call(push)) == 0.0 and vehicle.knob_range(key.call(push)) == Vector2(0, 1), "Ports: a button saved while held wasn't up")
+	vehicle.set_knob(key.call(push), 1.0)
+	_check(vehicle.tip_of(key.call(push)) == "Button: pressed", "Ports: a button's tip: %s" % vehicle.tip_of(key.call(push)))
 	vehicle.set_knob(key.call(panel), 30.0)
 	vehicle._follow_sets()
 	_check(is_equal_approx(vehicle.value_of(key.call(panel)), 30.0), "Ports: a slider was moved by what it was given at first")

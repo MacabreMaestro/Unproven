@@ -26,7 +26,7 @@ const CLASH_MOST := 6000           # parts: more, and they aren't looked for
 ## Which way these parts point: they turn to stand on what they are put on.
 const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_bent": Vector3i.UP,
 	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"processor_1x2": Vector3i.UP,
-	&"processor_2x2": Vector3i.UP, &"knob": Vector3i.UP, &"switch": Vector3i.UP, &"slider": Vector3i.UP, &"light": Vector3i.UP, &"pipe_small": Vector3i.BACK,
+	&"processor_2x2": Vector3i.UP, &"knob": Vector3i.UP, &"switch": Vector3i.UP, &"button": Vector3i.UP, &"slider": Vector3i.UP, &"light": Vector3i.UP, &"pipe_small": Vector3i.BACK,
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK}
 ## The key of each tool (and of the mirror's menu).
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
@@ -1927,7 +1927,7 @@ func _show_mirror() -> void:
 	stage.show_mirror(planes, design.bounds(), ui.tools.moving_plane if mirror_menu else -1)
 
 
-## Knobs, switches and sliders at their value at spawn, dials at 0 and dark, lights dark (as while
+## Knobs, switches and sliders at their value at spawn, buttons up, dials at 0 and dark, lights dark (as while
 ## nothing is linked to them).
 func _show_controls() -> void:
 	var controls: Array = []
@@ -1939,6 +1939,8 @@ func _show_controls() -> void:
 			&"switch":
 				var last := 2.0 if setting.call(&"three", false) == true else 1.0
 				shown.shares = [clampf(roundf(float(setting.call(&"start", 0.0))), 0.0, last) / last]
+			&"button":
+				shown.shares = [0.0]
 			&"knob", &"dial":
 				shown.shares = [_share_at_spawn(setting, &"min", &"max", &"start") if control.kind == &"knob" else 0.0]
 			&"slider":

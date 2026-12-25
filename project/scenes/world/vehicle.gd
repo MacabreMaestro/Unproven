@@ -380,6 +380,8 @@ func tip_of(key: String) -> String:
 			var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
 			if control.kind == &"switch" and knob_range(key).y < 1.5:
 				return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), "on" if value > 0.5 else "off"]
+			if control.kind == &"button":
+				return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), "pressed" if value > 0.5 else "up"]
 			return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), _number(value)]
 	for processor in _processors:
 		if processor.key == key:
@@ -465,7 +467,9 @@ func _make_controls(controls: Array) -> void:
 		var one := control.duplicate()
 		one.body = body
 		var key: String = control.key
-		for value_key in _values_of(key):   # knobs, switches and sliders keep their value here
+		if control.kind == &"button":
+			knobs[key] = 0.0   # up, even if it was saved while held
+		for value_key in _values_of(key):   # knobs, switches, buttons and sliders keep their value here
 			if not knobs.has(value_key):
 				var start := float(_setting_of(key).call(_own(value_key, &"start"), 0.0))
 				knobs[value_key] = clampf(roundf(start) if control.kind == &"switch" else start, knob_range(value_key).x, knob_range(value_key).y)
@@ -483,10 +487,10 @@ func _make_controls(controls: Array) -> void:
 	_turn_controls()
 
 
-## The values a logic part keeps (in `knobs`): a knob's or switch's, each slider's; none for others.
+## The values a logic part keeps (in `knobs`): a knob's, switch's or button's, each slider's; none for others.
 func _values_of(key: String) -> PackedStringArray:
 	match _kinds.get(key, &""):
-		&"knob", &"switch":
+		&"knob", &"switch", &"button":
 			return PackedStringArray([key])
 		&"slider":
 			var out := PackedStringArray()
@@ -509,6 +513,8 @@ func knob_range(key: String) -> Vector2:
 	var setting := _setting_of(part)
 	if _kinds.get(part) == &"switch":
 		return Vector2(0.0, 2.0 if setting.call(&"three", false) == true else 1.0)
+	if _kinds.get(part) == &"button":
+		return Vector2(0.0, 1.0)
 	var low := float(setting.call(_own(key, &"min"), 0.0))
 	var high := float(setting.call(_own(key, &"max"), 100.0))
 	return Vector2(minf(low, high), maxf(low, high))
@@ -537,6 +543,11 @@ func knob_at(body: int, at: Vector3) -> String:
 ## The switch at a point of the scene on one of its bodies, "" if none is there.
 func switch_at(body: int, at: Vector3) -> String:
 	return _control_at(body, at, &"switch")
+
+
+## The same for a button.
+func button_at(body: int, at: Vector3) -> String:
+	return _control_at(body, at, &"button")
 
 
 ## Flips a switch to its next position: with three it goes 0, 1, 2 and back. Its new position.
@@ -625,7 +636,7 @@ func _turn_controls() -> void:
 		var key: String = control.key
 		var look: ControlLook = control.look
 		match control.kind:
-			&"knob", &"dial", &"switch":
+			&"knob", &"dial", &"switch", &"button":
 				var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
 				var span := knob_range(key)
 				look.show_share(0.5 if span.y <= span.x else (value - span.x) / (span.y - span.x))

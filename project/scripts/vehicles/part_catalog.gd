@@ -52,6 +52,7 @@ const PARTS := {
 	&"dial": ["Dial", "Controls", "A round control with a pointer: turned by the player or by logic, it gives a value."],
 	&"knob": ["Knob", "Controls", "A small knob turned with the vehicle controls. Gives a value between its lowest and highest."],
 	&"switch": ["Switch", "Controls", "A toggle flipped with Use. Gives 0 or 1, or with three positions 0, 1 or 2."],
+	&"button": ["Button", "Controls", "A push button pressed with Use. Gives 1 while it is held down, else 0."],
 	&"slider": ["Slider Panel", "Controls", "Up to three sliders moved with the vehicle controls. Each gives a value between its lowest and highest."],
 	&"light": ["Light", "Controls", "A lamp sunk into a block, lit in any colour. Shines all round, or as a spotlight."],
 	&"processor": ["Processor", "Controls", "A small computer: a program of your own works out what it gives from what it takes."],

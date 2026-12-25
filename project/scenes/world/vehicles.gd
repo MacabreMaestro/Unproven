@@ -48,6 +48,7 @@ var _moves_in := 0.0
 var _places_in := 0.0
 var _holders_in := 0.0
 var _knob := {}                  # the knob being turned: {vehicle, key, way, held}
+var _button := {}                # the button held down: {vehicle, key}
 var _knob_told_in := 0.0
 var _tip_in := INF               # seconds until it looks again whether the tip about R can be shown
 var _part_tip_in := 0.0          # seconds until it looks again which part is looked at (Settings "interface", "part_tips")
@@ -182,20 +183,39 @@ func remove(id: int, tell := true) -> void:
 
 # ------------------------------------------------------------------ using them
 
-## What "use" does at a point of one of its bodies, "" = nothing. A switch there is flipped; knobs
-## are turned instead.
+## What "use" does at a point of one of its bodies, "" = nothing. A switch there is flipped, a
+## button pressed for as long as "use" is held; knobs are turned instead.
 func _does(at: Vector3, vehicle: Vehicle, body: int) -> String:
 	if not vehicle.switch_at(body, at).is_empty():
 		return "Flip the switch"
+	if not vehicle.button_at(body, at).is_empty():
+		return "Press the button"
 	return "" if not vehicle.knob_at(body, at).is_empty() else vehicle.use_text(body)
 
 
 func _use(at: Vector3, vehicle: Vehicle, body: int) -> void:
 	var switch := vehicle.switch_at(body, at)
+	var button := vehicle.button_at(body, at)
 	if not switch.is_empty():
 		shared.tell_vehicle_knob(vehicle.id, switch, vehicle.flip_switch(switch))
+	elif not button.is_empty():
+		_let_go_of_button()
+		_button = {"vehicle": vehicle, "key": button}
+		vehicle.set_knob(button, 1.0)
+		shared.tell_vehicle_knob(vehicle.id, button, 1.0)
 	elif vehicle.is_usable(body) and vehicle.knob_at(body, at).is_empty():
 		_set_used(vehicle, body, 0 if vehicle.used[body] != 0 else 1)
+
+
+## The button held down comes up once "use" is let go of (or the player can't hold it any more).
+func _let_go_of_button() -> void:
+	if _button.is_empty():
+		return
+	var vehicle: Vehicle = _button.vehicle if is_instance_valid(_button.vehicle) else null
+	if vehicle != null and _all.has(vehicle.id):
+		vehicle.set_knob(_button.key, 0.0)
+		shared.tell_vehicle_knob(vehicle.id, _button.key, 0.0)
+	_button = {}
 
 
 func _set_used(vehicle: Vehicle, body: int, state: int) -> void:
@@ -343,6 +363,8 @@ func _tell_knob() -> void:
 
 func _physics_process(delta: float) -> void:
 	_turn_held_knob(delta)
+	if not _button.is_empty() and not (Input.is_action_pressed(&"use") and player.active and Game.state == Game.State.IN_GAME):
+		_let_go_of_button()
 	for vehicle: Vehicle in _all.values():
 		if vehicle.is_made():
 			vehicle.follow()

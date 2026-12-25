@@ -3,7 +3,7 @@ extends RefCounted
 ## The meshes of what logic parts show besides their shape (ControlLook puts them together and
 ## chooses their materials): the dial's flat pointer, its marks and the face behind them that lights
 ## up, the knob's cap with its line and the marks of its lowest and highest, the switch's rocker in
-## its frame, a slider panel's tracks and knobs, a light's bulb in its socket, a processor's pins.
+## its frame, a button's cap in its ring, a slider panel's tracks and knobs, a light's bulb in its socket, a processor's pins.
 ## Not solid, the same in the world and in the editor, and all inside the part's cell. The marks are
 ## flat, drawn by control_marks.gdshader on a square over the face. What UV2.x marks (1) can glow
 ## (control_glow.gdshader): a dial's face, a light's bulb.
@@ -12,6 +12,7 @@ extends RefCounted
 const POINTER_SWEEP := 135.0   # degrees either way a dial's pointer goes from its lowest to its highest
 const KNOB_SWEEP := 90.0       # and a knob's line: left at its lowest, right at its highest
 const SWITCH_TILT := 12.0      # degrees a switch's rocker tips: its -z end down off (0), its +z end at its last
+const BUTTON_SINKS := 0.05     # cells a button's cap goes down while it is held
 const DARK := Color(0.12, 0.12, 0.13)
 const LIGHT := Color(0.92, 0.92, 0.9)
 const ACCENT := Color(0.85, 0.2, 0.16)
@@ -35,13 +36,13 @@ static var _materials := {}    # name -> ShaderMaterial
 static var _glowing := 0.0     # what _triangle() marks, as UV2.x
 
 
-## What moves (or glows): the dial's pointer, the knob's cap, the switch's rocker, a slider's knob
+## What moves (or glows): the dial's pointer, the knob's cap, the switch's rocker, the button's cap, a slider's knob
 ## (in the middle of the panel: slider_x() says where each is), a light's bulb.
 static func moving_mesh(kind: StringName) -> ArrayMesh:
 	return _cached(&"%s_moving" % kind)
 
 
-## What stays: the marks, the switch's frame, a light's socket; a slider panel's `count` tracks.
+## What stays: the marks, the switch's frame, the button's ring, a light's socket; a slider panel's `count` tracks.
 static func still_mesh(kind: StringName, count := 1) -> ArrayMesh:
 	return _cached(&"slider_still_%d" % clampi(count, 1, LogicPorts.MOST_SLIDERS) if kind == &"slider" else &"%s_still" % kind)
 
@@ -119,8 +120,10 @@ static func frame_of(at: Vector3i, turn: int) -> Transform3D:
 
 ## How far the moving part is turned, `share` of the way from its lowest (0) to its highest (1).
 ## A dial's pointer goes on round past its marks; a knob's line stops at them. A switch's rocker tips
-## about its middle.
+## about its middle; a button's cap sinks.
 static func turned_by(kind: StringName, share: float) -> Transform3D:
+	if kind == &"button":
+		return Transform3D(Basis(), Vector3(0.0, -BUTTON_SINKS * clampf(share, 0.0, 1.0), 0.0) * UnpBuild.get_grid())
 	if kind == &"slider":   # along its track: its lowest toward +z, its highest toward -z
 		return Transform3D(Basis(), Vector3(0.0, 0.0, lerpf(SLIDER_TRAVEL, -SLIDER_TRAVEL, clampf(share, 0.0, 1.0))) * UnpBuild.get_grid())
 	if kind == &"switch":
@@ -155,6 +158,10 @@ static func _cached(name: StringName) -> ArrayMesh:
 			&"switch_still":    # the frame round the rocker
 				for side: Array in [[0.28, 0.2, 0.72, 0.24], [0.28, 0.76, 0.72, 0.8], [0.28, 0.24, 0.32, 0.76], [0.68, 0.24, 0.72, 0.76]]:
 					_box(tool, Vector3(side[0], SWITCH_TOP, side[1]), Vector3(side[2], SWITCH_TOP + 0.04, side[3]), DARK)
+			&"button_moving":   # a round red cap, standing out of its ring
+				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.2, 0.08, ACCENT)
+			&"button_still":    # the dark ring round it
+				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.27, 0.03, DARK)
 			&"knob_moving":   # an eight-sided cap on top, with a light line along -z at 0
 				_octagon(tool, Vector3(0.5, KNOB_TOP, 0.5), 0.22, 0.11, DARK)
 				_box(tool, Vector3(0.475, KNOB_TOP + 0.11, 0.3), Vector3(0.525, KNOB_TOP + 0.122, 0.5), LIGHT)

@@ -1,6 +1,6 @@
 class_name ControlLook
 extends Node3D
-## What a knob, dial, switch, slider panel, light or processor shows besides its shape, the same in
+## What a knob, dial, switch, button, slider panel, light or processor shows besides its shape, the same in
 ## the vehicle editor (EditorStage, as at spawn), its part pictures (PartIcons) and the world
 ## (Vehicle, as it is): what moves on it, its marks, a dial's face that lights up, a light's bulb and
 ## the light it gives, a processor's pins (one for each input linked) and name. PartVisuals has the
@@ -9,7 +9,7 @@ extends Node3D
 ## `flat` (the editor and its pictures): drawn without lights, as the editor draws parts
 ## (control_flat.gdshader), and a light gives none.
 
-const KINDS: Array[StringName] = [&"knob", &"dial", &"switch", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
+const KINDS: Array[StringName] = [&"knob", &"dial", &"switch", &"button", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
 const LIGHT_ENERGY := 3.0          # at brightness 100, white
 const LIGHT_FADES_FROM := 90.0     # metres: a light's light fades out beyond this
 const LABEL_SEEN_UP_TO := 25.0     # metres

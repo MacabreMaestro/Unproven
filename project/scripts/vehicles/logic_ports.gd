@@ -33,7 +33,7 @@ const MOST_SLIDERS := 3
 const JOINTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half"]
 ## Parts with ports, processors too.
 const PARTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half",
-	&"dial", &"knob", &"switch", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
+	&"dial", &"knob", &"switch", &"button", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
 
 
 static func has_ports(id: StringName) -> bool:
@@ -60,6 +60,8 @@ static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 			out.append(_port("in", "", "Set", Kind.NUMBER if three else Kind.SWITCH,
 				("Flips it to 0, 1 or 2 when this changes." if three else "Flips it on (above 0.5) or off when this changes.") + " Players can still flip it."))
 			out.append(_port("out", "", "Position", Kind.NUMBER if three else Kind.SWITCH, "0, 1 or 2." if three else "0 (off) or 1 (on)."))
+		&"button":
+			out.append(_port("out", "", "Pressed", Kind.SWITCH, "1 while it is held down, else 0."))
 		&"light":
 			out.append(_port("in", "", "Colour", Kind.COLOUR, "Its colour and brightness: RRRGGGBBB, each 0 to 255 (255255255 white, 255000000 red). Dark while not linked or 0."))
 			out.append(_port("in", "/in/On", "On", Kind.SWITCH, "Lit above 0.5, dark below. Not linked: on."))
@@ -128,6 +130,8 @@ static func describe(id: StringName, suffix: String, setting: Callable) -> Strin
 			span = "%s to %s" % [_short(minf(low, high)), _short(maxf(low, high))]
 		&"switch":
 			span = "0 to 2" if setting.call(&"three", false) == true else "0 or 1"
+		&"button":
+			span = "0 or 1"
 		_:
 			if id in JOINTS:
 				span = "degrees"
