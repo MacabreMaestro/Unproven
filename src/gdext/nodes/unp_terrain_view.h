@@ -83,6 +83,8 @@ public:
 	// Whether a loaded stone covers this place (world metres, UnpPhysicsWorld.to_world): feet on it
 	// leave no print. Stones have no colliders; the character is taken to step over them.
 	bool has_stone_at(double x, double z, double margin) const;
+	// How high the stones there reach above the ground (0: none): each as a dome over its base.
+	double get_stone_top(double x, double z) const;
 	int get_triangle_count() const;
 
 protected:
@@ -108,8 +110,8 @@ private:
 		bool simple = false; // shows the far meshes
 		std::chrono::steady_clock::time_point since; // its plants and stones come up one after another
 		Transform3D at;
-		// Stones: x, z from the cell's corner (world metres), radius. For has_stone_at().
-		std::vector<Vector3> stones;
+		// Stones: x, z from the cell's corner (world metres), radius, height. For has_stone_at(), get_stone_top().
+		std::vector<Vector4> stones;
 	};
 	struct SeaTile {
 		RID instance;

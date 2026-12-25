@@ -15,14 +15,15 @@ extends Node3D
 ## The body is a CharacterRig over the collision capsule; the capsule itself is drawn only in the
 ## collider view (F3).
 
-const EYE_HEIGHT := 1.62
-const HEIGHT := 1.8
+const EYE_HEIGHT := 1.55
+const HEIGHT := 1.68              # the collision capsule (CharacterSettings::height); the body is 1.7 m
 const CROUCHED_HEIGHT := 0.9      # the same as CharacterSettings::crouched_height
 const CROUCHED_EYE := 0.74
 const CROUCHED_SPEED := 0.7       # share of the speed left while crouching
 const DIVE_PITCH := -0.25         # radians: crouching and looking further down than this swims down
 const RADIUS := 0.175            # the same as CharacterSettings::radius: through 0.4 m doorways
-const WALK_SPEED := 4.5
+const WALK_SPEED := 1.6          # holding the walk key
+const RUN_SPEED := 4.5           # the usual pace: a jog
 const SPRINT_SPEED := 7.5
 const THIRD_PERSON_DISTANCE := 3.6
 const THIRD_PERSON_RISE := 0.45   # above the eyes
@@ -35,6 +36,13 @@ const MOST_SLOWED := 0.5
 const MOST_PUSHED := 0.25
 const MOUSE_DEGREES_PER_PIXEL := 0.1
 const HELD: Array[StringName] = [&"move_forward", &"sprint", &"crouch", &"zoom"]
+## move_state: the way the keys move them, in 16ths of a turn from the look (bits 0-3); keys held
+## (bit 4); the pace, 0 walk 1 run 2 sprint (bits 5-6); sliding down a slope (bit 7). One byte,
+## all the legs need, here and on other machines (OtherPlayer).
+const MOVING := 16
+const SLIDING := 128
+const PACES: Array[float] = [WALK_SPEED, RUN_SPEED, SPRINT_SPEED]
+const CLOTH := Color(0.52, 0.56, 0.64)   # their underwear
 
 @export var physics_world: UnpPhysicsWorld
 
@@ -42,6 +50,8 @@ const HELD: Array[StringName] = [&"move_forward", &"sprint", &"crouch", &"zoom"]
 var wind := Vector2.ZERO
 var yaw := 0.0     # radians, around the way up where they are
 var pitch := 0.0   # radians, clamped to ±89°
+## How the legs go (see MOVING): set every physics tick.
+var move_state := 0
 ## False while something else has the controls (photo mode): the character just stands there.
 var active := true
 var third_person := false
@@ -86,7 +96,7 @@ func _ready() -> void:
 	_rig = CharacterRig.new()
 	_rig.name = "Rig"
 	add_child(_rig)
-	_rig.setup(physics_world, MaterialLibrary.get_material(&"player"))
+	_rig.setup(physics_world, CLOTH)
 	_read_settings()
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "gameplay":
@@ -133,6 +143,11 @@ func is_sliding() -> bool:
 
 func is_swimming() -> bool:
 	return _handle >= 0 and physics_world.is_character_swimming(_handle)
+
+
+## The body drawn over the character (its feet: footprints, Tracks).
+func rig() -> CharacterRig:
+	return _rig
 
 
 ## The character in the physics world (UnpPhysicsWorld), -1 before it is first put down.
@@ -234,7 +249,12 @@ func _physics_process(delta: float) -> void:
 	var input := Vector2.ZERO
 	if controlled:
 		input = Vector2(Input.get_axis(&"move_left", &"move_right"), Input.get_action_strength(&"move_back") - float(InputActions.held(&"move_forward"))).limit_length()
-	var speed := SPRINT_SPEED if InputActions.held(&"sprint") else WALK_SPEED
+	# Walk wins over Sprint, so that both bound to the same Shift (an older saved binding) still walk.
+	var pace := 0 if controlled and Input.is_action_pressed(&"walk") else 2 if InputActions.held(&"sprint") else 1
+	var speed := PACES[pace]
+	move_state = (pace << 5) | (SLIDING if is_sliding() else 0)
+	if input.length() > 0.1:
+		move_state |= MOVING | (roundi(fposmod(atan2(-input.x, -input.y), TAU) / TAU * 16.0) % 16)
 	var upright := physics_world.get_upright(_curr_feet)
 	var way := Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)
 	var crouch := controlled and InputActions.held(&"crouch")
@@ -276,7 +296,7 @@ func _process(delta: float) -> void:
 	_place_camera(feet)
 	# Its legs step as fast as it moves over what it stands on: a moving deck doesn't count.
 	var over_ground := velocity() - physics_world.get_character_ground_velocity(_handle)
-	_rig.animate(delta, global_basis.inverse() * over_ground, is_on_ground(), crouched, is_swimming(), yaw, pitch)
+	_rig.animate(delta, global_basis.inverse() * over_ground, is_on_ground(), crouched, is_swimming(), yaw, pitch, move_state)
 
 
 func is_crouched() -> bool:

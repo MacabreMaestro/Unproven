@@ -6,10 +6,10 @@ extends Node
 ## aside sand or snow (green), the side nearer the sun throwing a shadow into it, and a touch of
 ## parallax. The ground itself and what collides with it don't change.
 ##
-## Steps come from a simple model of two feet: a step is as long as the speed asks (walking to
-## sprinting, smoothly in between), feet are put down alternately beside the line of the walk and
-## point the way the body faces (so walking backwards or sideways looks like it), turn by at most
-## STEP_TURN per step, and a closing step brings the feet together when the walk stops. Prints
+## Prints are where the feet of the body really come down (CharacterRig.foot_down), for the player
+## and for the other players this machine shows: bare feet, pointing the way the body faces, a
+## little toed out, and a pair where the walk stops. (The boot's sole, _make_boot(), is kept for
+## when the character wears boots.) Prints
 ## fill in again over time: in about three minutes in still air, in under a minute in a strong wind
 ## (blown sand and snow). A print sinks in over a moment (SINKS_IN) as the foot comes down, and fills in slowly.
 ## Blocks that slide or tumble over the ground leave scrapes, and pale scratches on rock (blue),
@@ -30,8 +30,7 @@ extends Node
 ##
 ## Multiplayer: purely local. Every machine stamps the prints of the players and blocks it sees.
 ## A foot is one kind of mark (press()): skis or wheels can leave theirs the same way, with a picture
-## of their own, and they fill in and are forgotten as prints are. Later: the feet of the real character model, and other characters,
-## call put_foot().
+## of their own, and they fill in and are forgotten as prints are.
 
 const FAR_SIZES: Array[float] = [256.0, 512.0, 1024.0]   # metres the widest map covers; ORIGIN_STEP (4096) is a multiple of all of them
 const MIDDLE_SIZE := 64.0
@@ -40,14 +39,14 @@ const KEPT_CELL := 16.0        # metres: kept prints are found by the square the
 const MOST_KEPT := 20000       # prints and bits of groove; the oldest go first
 const EDGE := 0.3              # metres: nothing is drawn this close to a map's edge
 const PIXELS: Array[int] = [0, 1024, 2048, 2048]   # of each map, per Settings.QUALITY_TIERS (low: no prints)
-const FOOT_APART := 0.12       # metres from the line of the walk to each foot
-const FOOT_SIZE := Vector2(0.17, 0.37)          # a man's boot, with the sand it pushes aside
+const FOOT_APART := 0.12       # metres from the line of the walk to each foot (sliding grooves)
+const FOOT_SIZE := Vector2(0.14, 0.31)          # a bare foot, with the sand it pushes aside
+const BOOT_SIZE := Vector2(0.17, 0.37)          # a man's boot (_make_boot)
 const FOOT_PIXELS := Vector2i(64, 140)
 const BRUSH_EVERY := 0.7       # metres swum from one cloud of sand to the next
 const BRUSH_WITHIN := 0.5      # metres above the bottom
 const SPRINTING := 6.0         # m/s: from here on a foot kicks up what it stands on
 const TOE_OUT := 0.1           # radians each foot points outward
-const STEP_TURN := 0.6         # radians a foot can point away from the one before
 const LONGEST := 180.0         # seconds a print lasts in still air
 const SHORTEST := 45.0         # and in a gale: long enough to see where one just walked
 const SINKS_IN := 0.3          # seconds a print takes to press in
@@ -83,14 +82,8 @@ var _kept_from := 0
 var _filled := 0.0             # how much depth the wind has taken off everything so far
 # The walk (see _footsteps)
 var _last_feet := Vector3.INF
-var _travelled := 0.0          # metres since the last step
-var _left := false             # the next foot is the left one
-var _heading := INF            # radians on the map: where the body faces, eased
-var _last_angle := INF         # of the last print
-var _last_print := Vector2.INF
-var _still_for := 0.0
-var _since_step := 0.0
-var _closed := true            # feet are together (no closing step needed)
+var _last_prints := {}         # [who, left] -> real place of that foot's last print
+var _listening := false
 var _unwrap := Vector2.ZERO    # world place minus the wrapped flat place, this frame
 var _slid := 0.0               # metres slid since the last bit of groove
 var _spray_in := 0.0
@@ -99,7 +92,7 @@ var _brushed := 0.0            # metres swum along the bottom since the last clo
 
 func _ready() -> void:
 	add_child(_kick)
-	_feet = [_texture_of(_make_foot(false)), _texture_of(_make_foot(true))]
+	_feet = [_texture_of(_make_bare_foot(false)), _texture_of(_make_bare_foot(true))]
 	_dab = _texture_of(_make_dab(32))
 	var subtract := CanvasItemMaterial.new()
 	subtract.blend_mode = CanvasItemMaterial.BLEND_MODE_SUB
@@ -177,6 +170,9 @@ func _process(delta: float) -> void:
 
 
 func _update(delta: float) -> void:
+	if not _listening and player.rig() != null:
+		player.rig().foot_down.connect(foot_down.bind(0))
+		_listening = true
 	var feet := player.feet_position()
 	var place := physics_world.to_world(feet)
 	var flat := Vector2(fposmod(place[0], 4096.0), fposmod(place[2], 4096.0))
@@ -209,7 +205,7 @@ func put_foot(flat: Vector2, angle: float, left: bool, depth := 0.9, length := 1
 
 
 ## Presses a mark into the ground at a flat place: `picture` (red the dent, green the rim; see
-## _make_foot) `size` metres across, turned `angle` radians, `depth` and `scratch` (on rock) 0..1.
+## _make_bare_foot) `size` metres across, turned `angle` radians, `depth` and `scratch` (on rock) 0..1.
 ## It presses in over `sinking` seconds, or at once.
 func press(picture: Texture2D, flat: Vector2, angle: float, size: Vector2, depth: float, scratch := 0.0, sinking := 0.0) -> void:
 	var stamp := [picture, flat, angle, size, depth, scratch, _slope_at(flat)]
@@ -238,15 +234,28 @@ func _sink(delta: float) -> void:
 	_sinking = still
 
 
-## A step of another player at a place in the world, heading `angle` on the map.
-func step_of_other(place: PackedFloat64Array, angle: float, left: bool, speed := 0.0) -> void:
-	var at := Vector2(place[0] - _unwrap.x, place[2] - _unwrap.y)
-	if _centre == Vector2.INF or at.distance_to(_centre) > _layers[0].size * 0.45 or (view != null and view.get_terrain().has_stone_at(place[0], place[2], 0.05)):
-		return
-	at += _beside(angle, left)
-	put_foot(at, angle + (-TOE_OUT if left else TOE_OUT), left)
+## A foot of a body came down (CharacterRig.foot_down): `at` the middle of its sole in the scene,
+## `heading` the way the body faces. `who`: 0 for the player, else the member (other players).
+func foot_down(left: bool, at: Vector3, heading: Vector3, speed: float, who: int) -> void:
+	if _centre == Vector2.INF or physics_world.get_water_level(at) > physics_world.get_altitude(at) + 0.25:
+		return   # not yet started, or wading: the water takes the print
+	var place := physics_world.to_world(at)
+	var real := Vector2(place[0], place[2])
+	var flat := real - _unwrap
+	if flat.distance_to(_centre) > _layers[0].size * 0.45 or (view != null and view.get_terrain().has_stone_at(real.x, real.y, 0.05)):
+		return   # too far, or it stood on a stone
+	if absf(physics_world.get_height_above_ground(at)) > 0.1:
+		return   # on a deck or a block, not the ground
+	var last: Vector2 = _last_prints.get([who, left], Vector2.INF)
+	if last != Vector2.INF and last.distance_to(real) < 0.12:
+		return   # the same print again: the walk stopped where the foot already was
+	_last_prints[[who, left]] = real
+	var upright := physics_world.get_upright(at)
+	var angle := Vector2(heading.dot(upright.x), heading.dot(upright.z)).angle() + (-TOE_OUT if left else TOE_OUT)
+	var running := smoothstep(5.0, 7.5, speed)
+	put_foot(flat, angle, left, lerpf(0.85, 1.0, running), lerpf(1.0, 1.1, running))
 	if speed > SPRINTING:
-		_scuff(at, angle, speed)
+		_scuff(flat, angle, speed)
 
 
 ## Metres the ground rises per metre east and south at a flat place.
@@ -404,71 +413,17 @@ func _fill_in(delta: float) -> void:
 
 ## The walk, as two feet (see the class description).
 func _footsteps(feet: Vector3, flat: Vector2, delta: float) -> void:
-	var facing := _facing(feet)
 	if _last_feet == Vector3.INF or feet.distance_to(_last_feet) > 3.0:   # teleported
 		_last_feet = feet
-		_travelled = 0.0
-		_heading = facing
-		_last_angle = INF
-		_closed = true
 		return
 	var moved := feet - _last_feet
 	_last_feet = feet
-	_since_step += delta
-	_heading = rotate_toward(_heading, facing, delta * 4.0)   # the body turns at most this quickly
-	if player.is_sliding() and not player.is_on_ground():   # too steep to stand on: no steps
+	if player.is_sliding() and not player.is_on_ground():   # too steep to stand on: grooves, no steps
 		_slide_along(flat, moved, delta)
 		return
 	var wading := physics_world.get_water_level(feet) - physics_world.get_altitude(feet) > 0.25
 	if player.is_swimming() or wading:
 		_brush(feet, moved, delta)
-	if player.is_swimming() or not player.is_on_ground():
-		return
-	var upright := physics_world.get_upright(feet)
-	var along := Vector2(moved.dot(upright.x), moved.dot(upright.z))
-	var speed := along.length() / maxf(delta, 0.0001)
-	_travelled += along.length()
-	var turned := absf(angle_difference(_last_angle, _heading)) if _last_angle != INF else 0.0
-	if speed < 0.25:
-		_still_for += delta
-		# Coming to a stop: the back foot is brought up beside the front one, once.
-		if _still_for > 0.25 and not _closed and _last_print != Vector2.INF:
-			_step(_last_print + _beside(_heading, _left) * 2.0, _heading, 0.75, 1.0)
-			_closed = true
-		# Turning on the spot: a small step now and then.
-		if turned > 0.8 and _since_step > 0.35:
-			_step(flat + _beside(_heading, _left), _heading, 0.6, 1.0)
-		return
-	_still_for = 0.0
-	var stride := _stride(speed)
-	if _travelled < stride and (turned < 0.9 or _since_step < 0.2):
-		return
-	_travelled = fmod(_travelled, stride) if _travelled >= stride else 0.0
-	var running := smoothstep(5.0, 7.5, speed)
-	_step(flat + _beside(_heading, _left), _heading, lerpf(0.85, 1.0, running), lerpf(1.0, 1.15, running))
-	_closed = false
-	if speed > SPRINTING:
-		_scuff(_last_print, _heading, speed)
-
-
-## Metres from one foot to the next at this speed: a walk, a run and a sprint, smoothly.
-func _stride(speed: float) -> float:
-	var length := clampf(0.45 + 0.155 * speed, 0.6, 1.65)
-	return length * (0.7 if player.is_crouched() else 1.0)
-
-
-func _step(at: Vector2, heading: float, depth: float, length: float) -> void:
-	var angle := heading + (-TOE_OUT if _left else TOE_OUT)
-	if _last_angle != INF:   # a foot doesn't turn further than this from the last one
-		angle = _last_angle + clampf(angle_difference(_last_angle, angle), -STEP_TURN, STEP_TURN)
-	var real := at + _unwrap
-	var on_stone := view != null and view.get_terrain().has_stone_at(real.x, real.y, 0.05)
-	if not on_stone:
-		put_foot(at, angle, _left, depth, length)
-	_last_angle = angle
-	_last_print = at
-	_left = not _left
-	_since_step = 0.0
 
 
 ## Sliding down a steep slope: both feet drag a groove, and what lies there sprays ahead.
@@ -477,7 +432,6 @@ func _slide_along(flat: Vector2, moved: Vector3, delta: float) -> void:
 	var along := Vector2(moved.dot(upright.x), moved.dot(upright.z))
 	_slid += along.length()
 	_spray_in -= delta
-	_closed = true
 	if _slid < 0.12 or along.length() < 0.001:
 		return
 	var angle := along.angle()
@@ -485,7 +439,6 @@ func _slide_along(flat: Vector2, moved: Vector3, delta: float) -> void:
 	for left: bool in [false, true]:
 		_pending.append([_dab, flat + _beside(angle, left), angle + PI * 0.5, Vector2(0.13, _slid * sqrt(1.0 + rise.length_squared()) + 0.12), 0.45, 0.0, rise])
 	_slid = 0.0
-	_last_print = flat
 	if _spray_in <= 0.0 and _may_kick():
 		_spray_in = 0.1
 		var speed := moved.length() / maxf(delta, 0.001)
@@ -568,13 +521,6 @@ func _beside(heading: float, left: bool) -> Vector2:
 	return Vector2(forward.y, -forward.x) * (FOOT_APART if left else -FOOT_APART)
 
 
-## Where the body faces, as an angle on the map (east = 0, south = PI / 2).
-func _facing(feet: Vector3) -> float:
-	var upright := physics_world.get_upright(feet)
-	var forward := player.global_basis * (Basis(Vector3.UP, player.yaw) * Vector3.FORWARD)
-	return Vector2(forward.dot(upright.x), forward.dot(upright.z)).angle()
-
-
 func _draw_stamps(layer: Layer) -> void:
 	var per_metre := _pixels / layer.size
 	for stamp: Array in layer.new_stamps:
@@ -608,10 +554,46 @@ func _draw_stamps(layer: Layer) -> void:
 	layer.new_stamps = []
 
 
-## A boot's sole, toe up: a round toe and broad ball, a narrow waist, a separate heel, deep tread
-## blocks in rows with grooves between them, and a rim of pushed-aside sand round the edge, highest
-## behind the heel and outside the ball. Red = depth, green = rim.
-static func _make_foot(left: bool) -> Image:
+## A bare foot, toe up: five toes, the big one inside, a broad ball, the outer edge of the foot
+## (the arch inside stands off the ground), a round heel, and a rim of pushed-aside sand round it.
+## Red = depth, green = rim.
+static func _make_bare_foot(left: bool) -> Image:
+	var width := FOOT_PIXELS.x
+	var height := FOOT_PIXELS.y
+	var image := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
+	# Ovals that press in: middle across (+ outside), middle along (0 toe .. 1 heel), half sizes, depth.
+	var parts := [
+		[-0.42, 0.1, 0.2, 0.075, 1.0],    # big toe
+		[-0.08, 0.07, 0.13, 0.055, 0.85],
+		[0.18, 0.09, 0.12, 0.05, 0.8],
+		[0.4, 0.125, 0.11, 0.045, 0.75],
+		[0.58, 0.17, 0.1, 0.04, 0.7],     # little toe
+		[-0.02, 0.32, 0.66, 0.12, 1.0],   # ball
+		[0.36, 0.55, 0.3, 0.2, 0.75],     # outer edge
+		[0.06, 0.82, 0.44, 0.14, 1.0],    # heel
+	]
+	for y in height:
+		for x in width:
+			var u := (x + 0.5) / width * 2.0 - 1.0        # across, -1..1: + is the outside of the foot
+			if left:
+				u = -u
+			var v := ((y + 0.5) / height - 0.07) / 0.86   # 0 toe .. 1 heel (with room for the rim)
+			var depth := 0.0
+			var near := -1.0                              # > 0 inside a part; toward -1 away from them all
+			for part: Array in parts:
+				var d := Vector2((u - float(part[0])) / float(part[2]), (v - float(part[1])) / float(part[3])).length()
+				near = maxf(near, 1.0 - d)
+				depth = maxf(depth, float(part[4]) * smoothstep(0.0, 0.25, 1.0 - d))
+			var rim := smoothstep(-0.6, -0.1, near) * (1.0 - smoothstep(-0.1, 0.05, near)) * 0.7
+			image.set_pixel(x, y, Color(depth, rim, 0.0, 1.0))
+	return image
+
+
+## A boot's sole, toe up (BOOT_SIZE): a round toe and broad ball, a narrow waist, a separate heel,
+## deep tread blocks in rows with grooves between them, and a rim of pushed-aside sand round the
+## edge, highest behind the heel and outside the ball. Red = depth, green = rim. For when the
+## character wears boots: not used yet.
+static func _make_boot(left: bool) -> Image:
 	var width := FOOT_PIXELS.x
 	var height := FOOT_PIXELS.y
 	var image := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)

@@ -17,7 +17,7 @@ struct CharacterSettings {
 	// About a person's shoulders: with the 2 cm padding around it (CharacterVirtual) it goes
 	// through a doorway two blocks (0.4 m) wide.
 	float radius = 0.175f;
-	float height = 1.8f;           // total, feet to top of head
+	float height = 1.68f;          // total, feet to the top: just under the body's 1.7 m (CharacterRig)
 	float mass = 80.0f;            // kg; how hard the player shoves blocks
 	float max_push_force = 400.0f; // N
 	float max_slope_degrees = 50.0f;

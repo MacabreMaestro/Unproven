@@ -64,7 +64,6 @@ var _weather_in := 0.0
 var _since_player := 0.0
 var _last_player := PackedByteArray()
 var _concerned := {}       # host: [member, from, kind] -> ticks it was last passed on
-var _strides := {}         # member -> [last flat place, metres since the last print, left]
 
 
 func _ready() -> void:
@@ -109,6 +108,7 @@ func _on_changed() -> void:
 		if not _others.has(who):
 			var other := OtherPlayer.new()
 			other.setup(physics_world, who)
+			other.rig().foot_down.connect(tracks.foot_down.bind(who))   # their prints where their feet come down
 			add_child(other)
 			_others[who] = other
 			if is_ready:   # came in after this player: everyone welcomes them alike
@@ -125,7 +125,6 @@ func player_left(who: int) -> void:
 		_others[who].queue_free()
 		_others.erase(who)
 	_keys.erase(who)
-	_strides.erase(who)
 	building.player_left(who)
 	vehicles.player_left(who)
 	hud.chat.player_left(who)
@@ -437,12 +436,13 @@ func _write_player() -> PackedByteArray:
 	buffer.put_half(player.pitch)
 	buffer.put_u8((1 if player.is_crouched() else 0) | (2 if player.is_on_ground() else 0) | (4 if player.is_swimming() else 0)
 		| (8 if hud.chat.is_typing_nearby() else 0))
+	buffer.put_u8(player.move_state)   # how the legs go: Player.move_state
 	return buffer.data_array
 
 
 func _receive_player(from: int, data: PackedByteArray) -> bool:
 	var other: OtherPlayer = _others.get(from)
-	if data.size() != 25 or other == null:
+	if data.size() != 26 or other == null:
 		return false
 	var buffer := _reader(data)
 	var x := buffer.get_double()
@@ -451,32 +451,22 @@ func _receive_player(from: int, data: PackedByteArray) -> bool:
 	var yaw := buffer.get_half()
 	var pitch := buffer.get_half()
 	var flags := buffer.get_u8()
+	var move := buffer.get_u8()
 	if not _is_sane(place) or not is_finite(yaw) or not is_finite(pitch):
 		return false
 	other.take({"place": place, "yaw": yaw, "pitch": clampf(pitch, -1.6, 1.6),
-		"crouched": flags & 1 != 0, "ground": flags & 2 != 0, "swimming": flags & 4 != 0, "typing": flags & 8 != 0})
+		"crouched": flags & 1 != 0, "ground": flags & 2 != 0, "swimming": flags & 4 != 0, "typing": flags & 8 != 0, "move": move})
 	return true
 
 
-## The others leave prints too, and push grass aside.
-func _follow_others(delta: float) -> void:
+## The others push grass aside (their prints: CharacterRig.foot_down, Tracks).
+func _follow_others() -> void:
 	var pushing := PackedVector4Array()
 	for who: int in _others:
 		var other: OtherPlayer = _others[who]
 		if not other.visible:
 			continue
 		pushing.append(Vector4(other.feet.x, other.feet.y, other.feet.z, Player.RADIUS))
-		var place := physics_world.to_world(other.feet)
-		var last: Array = _strides.get_or_add(who, [place, 0.0, false])
-		var moved := Vector2(place[0] - last[0][0], place[2] - last[0][2])
-		last[0] = place
-		if moved.length() > 3.0 or not other.on_ground or other.swimming:
-			continue
-		last[1] += moved.length()
-		if last[1] > 0.95:
-			last[1] = 0.0
-			last[2] = not last[2]
-			tracks.step_of_other(place, moved.angle(), last[2], moved.length() / maxf(delta, 0.001))
 	view.other_movers = pushing
 
 
@@ -630,7 +620,7 @@ func _makes_lightning() -> bool:
 
 func _process(delta: float) -> void:
 	weather.makes_lightning = _makes_lightning() and not Net.is_server(Net.member)
-	_follow_others(delta)
+	_follow_others()
 
 
 func _physics_process(delta: float) -> void:

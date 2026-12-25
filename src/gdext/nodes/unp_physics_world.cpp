@@ -87,7 +87,7 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_static_method("UnpPhysicsWorld", D_METHOD("get_wave_headings"), &UnpPhysicsWorld::get_wave_headings);
 	ClassDB::bind_method(D_METHOD("apply_impulse", "body_id", "impulse"), &UnpPhysicsWorld::apply_impulse);
 	ClassDB::bind_method(D_METHOD("create_character", "feet_position", "radius", "height"), &UnpPhysicsWorld::create_character,
-			DEFVAL(0.175f), DEFVAL(1.8f));
+			DEFVAL(0.175f), DEFVAL(1.68f));
 	ClassDB::bind_method(D_METHOD("set_character_input", "handle", "horizontal_velocity", "jump", "rise", "crouch", "dive"),
 			&UnpPhysicsWorld::set_character_input, DEFVAL(false), DEFVAL(false), DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("is_character_sliding", "handle"), &UnpPhysicsWorld::is_character_sliding);
@@ -306,7 +306,7 @@ bool UnpPhysicsWorld::is_box_free(const Transform3D &frame, const Vector3 &half_
 	const JPH::Vec3 half = to_jolt_vec3(half_extents);
 	for (const auto &c : m_characters) {
 		const JPH::Vec3 from = level.Conjugated() * JPH::Vec3(c->get_feet_position() - at);
-		if (std::fabs(from.GetX()) < half.GetX() + 0.4f && std::fabs(from.GetZ()) < half.GetZ() + 0.4f && from.GetY() < half.GetY() && from.GetY() > -half.GetY() - 1.8f) {
+		if (std::fabs(from.GetX()) < half.GetX() + 0.4f && std::fabs(from.GetZ()) < half.GetZ() + 0.4f && from.GetY() < half.GetY() && from.GetY() > -half.GetY() - 1.7f) {
 			return false;
 		}
 	}

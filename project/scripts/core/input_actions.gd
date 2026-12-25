@@ -43,7 +43,8 @@ const GROUPS := {
 		&"move_left": ["Left", "key:A"],
 		&"move_right": ["Right", "key:D"],
 		&"jump": ["Jump / swim up", "key:Space"],
-		&"sprint": ["Sprint", "key:Shift"],
+		&"sprint": ["Sprint", "key:Shift@left"],
+		&"walk": ["Walk", "key:Shift@right"],
 		&"crouch": ["Crouch / swim down (look down)", "key:Ctrl"],
 	}},
 	"camera": {"title": "Camera", "actions": {
@@ -261,7 +262,12 @@ static func to_event(binding: String) -> InputEvent:
 	var event: InputEventWithModifiers
 	if last.begins_with("key:"):
 		var key := InputEventKey.new()
-		key.physical_keycode = _key_code(last.trim_prefix("key:"))
+		var name := last.trim_prefix("key:")
+		# "@left" / "@right": only that one of the two (Shift, Ctrl, Alt); without: either.
+		if name.ends_with("@left") or name.ends_with("@right"):
+			key.location = KEY_LOCATION_LEFT if name.ends_with("@left") else KEY_LOCATION_RIGHT
+			name = name.get_slice("@", 0)
+		key.physical_keycode = _key_code(name)
 		if key.physical_keycode == KEY_NONE:
 			return null
 		event = key
@@ -289,8 +295,9 @@ static func from_event(event: InputEvent) -> String:
 		if physical in [KEY_NONE, KEY_ESCAPE]:
 			return ""
 		code = "key:%d" % physical
-		if physical in _MODIFIER_KEYS:
-			return code   # a modifier by itself
+		if physical in _MODIFIER_KEYS:   # a modifier by itself, the left or right one if it says
+			var location: KeyLocation = (event as InputEventKey).location
+			return code + ("@left" if location == KEY_LOCATION_LEFT else "@right" if location == KEY_LOCATION_RIGHT else "")
 	elif event is InputEventMouseButton:
 		code = "mouse:%d" % event.button_index
 	else:
@@ -320,11 +327,12 @@ static func binding_text(binding: String) -> String:
 		var index := int(event.button_index)
 		return out + (_MOUSE_NAMES[index] if index < _MOUSE_NAMES.size() else "Mouse %d" % index)
 	var code: Key = (event as InputEventKey).physical_keycode
+	var side: String = {KEY_LOCATION_LEFT: "Left ", KEY_LOCATION_RIGHT: "Right "}.get((event as InputEventKey).location, "")
 	if DisplayServer.get_name() != "headless":   # what is printed on this keyboard
 		var label := DisplayServer.keyboard_get_label_from_physical(code)
 		if label != KEY_NONE:
 			code = label
-	return out + {KEY_BRACKETLEFT: "[", KEY_BRACKETRIGHT: "]"}.get(code, OS.get_keycode_string(code))
+	return out + side + {KEY_BRACKETLEFT: "[", KEY_BRACKETRIGHT: "]"}.get(code, OS.get_keycode_string(code))
 
 
 ## The action's first binding (or all of them) as text, for hints. "Unbound" if it has none.

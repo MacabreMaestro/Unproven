@@ -311,7 +311,7 @@ func _test_controls() -> void:
 	alt.pressed = true
 	_check(alt.is_action_pressed(&"redo"), "Controls: Apply didn't change the binding")
 	# A control that is held, as a switch: on with one press, off with the next.
-	var press := InputActions.to_event("key:%d" % KEY_SHIFT)
+	var press := InputActions.to_event("key:%d@left" % KEY_SHIFT)   # Sprint is Left Shift (Walk is Right Shift)
 	press.pressed = true
 	var sprint: Array[StringName] = [&"sprint"]
 	Settings.set_value("toggles", "sprint", true)

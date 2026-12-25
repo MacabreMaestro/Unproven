@@ -68,6 +68,7 @@ void UnpTerrainView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_sea_visible", "visible"), &UnpTerrainView::set_sea_visible);
 	ClassDB::bind_method(D_METHOD("set_scatter_visible", "visible"), &UnpTerrainView::set_scatter_visible);
 	ClassDB::bind_method(D_METHOD("has_stone_at", "x", "z", "margin"), &UnpTerrainView::has_stone_at);
+	ClassDB::bind_method(D_METHOD("get_stone_top", "x", "z"), &UnpTerrainView::get_stone_top);
 	ClassDB::bind_method(D_METHOD("get_sea_count"), &UnpTerrainView::get_sea_count);
 	ClassDB::bind_method(D_METHOD("get_sea_base_range", "zoom"), &UnpTerrainView::get_sea_base_range);
 	ClassDB::bind_method(D_METHOD("get_base_range", "zoom"), &UnpTerrainView::get_base_range);
@@ -451,7 +452,7 @@ bool UnpTerrainView::has_stone_at(double x, double z, double margin) const {
 			}
 			const double cx = x - double(key.x + dx) * kSide;
 			const double cz = z - double(key.z + dz) * kSide;
-			for (const Vector3 &stone : found->second.stones) {
+			for (const Vector4 &stone : found->second.stones) {
 				const double r = double(stone.z) + margin;
 				const double ex = cx - double(stone.x);
 				const double ez = cz - double(stone.y);
@@ -462,6 +463,32 @@ bool UnpTerrainView::has_stone_at(double x, double z, double margin) const {
 		}
 	}
 	return false;
+}
+
+double UnpTerrainView::get_stone_top(double x, double z) const {
+	constexpr double kSide = unp::worldgen::ScatterCell::kSide;
+	const unp::worldgen::ScatterKey key{ std::int32_t(std::floor(x / kSide)), std::int32_t(std::floor(z / kSide)) };
+	double top = 0.0;
+	for (int dz = -1; dz <= 1; ++dz) {
+		for (int dx = -1; dx <= 1; ++dx) {
+			const auto found = m_cells.find({ key.x + dx, key.z + dz });
+			if (found == m_cells.end()) {
+				continue;
+			}
+			const double cx = x - double(key.x + dx) * kSide;
+			const double cz = z - double(key.z + dz) * kSide;
+			for (const Vector4 &stone : found->second.stones) {
+				const double r = double(stone.z);
+				const double ex = cx - double(stone.x);
+				const double ez = cz - double(stone.y);
+				const double near = (ex * ex + ez * ez) / (r * r);
+				if (near < 1.0) {
+					top = std::max(top, double(stone.w) * std::sqrt(1.0 - near));
+				}
+			}
+		}
+	}
+	return top;
 }
 
 void UnpTerrainView::set_scatter_visible(bool visible) {
@@ -591,8 +618,11 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data, bool simple)
 	for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
 		const std::vector<unp::worldgen::ScatterItem> &items = data.items[kind];
 		if (unp::worldgen::is_stone(unp::worldgen::ScatterKind(kind))) {
+			// How tall each shape is for its size (ScatterMeshes.stone): round, flat, tall, pointed.
+			constexpr float kTall[4] = { 0.72f, 0.4f, 1.05f, 1.2f };
+			const float tall = kTall[std::clamp(kind - int(unp::worldgen::ScatterKind::RoundStone), 0, 3)];
 			for (const unp::worldgen::ScatterItem &item : items) {
-				cell.stones.push_back(Vector3(item.x, item.z, item.scale * 0.85f));   // about the stone's base
+				cell.stones.push_back(Vector4(item.x, item.z, item.scale * 0.85f, item.scale * tall));   // about the stone's base
 			}
 		}
 		if (items.empty() || m_scatter_mesh[kind].is_null()) {
