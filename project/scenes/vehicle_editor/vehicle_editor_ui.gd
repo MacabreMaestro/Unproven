@@ -179,7 +179,8 @@ func show_hints(tool: int, pasting: bool) -> void:
 			lines = [[key.call(&"editor_place"), "Choose a body"], [key.call(&"editor_bodies"), "Close"]]
 		VehicleEditor.Tool.SELECT:
 			if pasting:
-				lines = [[key.call(&"editor_place"), "Paste here"], [turn, "Turn it"], [flip, "Mirror it"], ["Esc", "Stop pasting"]]
+				lines = [[key.call(&"editor_place"), "Drag the copy or an arrow to move it; click outside it to place it"], [turn, "Turn it"], [flip, "Mirror it"],
+					["Esc", "Stop pasting"]]
 			else:
 				lines = [[key.call(&"editor_place"), "Select; Ctrl: one part, Shift: add or leave out"],
 					["%s / %s / %s" % [key.call(&"editor_copy"), key.call(&"editor_cut"), key.call(&"editor_paste")], "Copy, cut, paste"],

@@ -362,7 +362,7 @@ func _build_select(page: VBoxContainer) -> void:
 	var keys := Label.new()
 	keys.theme_type_variation = &"Caption"
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	keys.text = "While pasting: %s / %s / %s turn it, %s / %s / %s mirror it, Esc stops. Parts in the way are shown in red and replaced." % [InputActions.text(&"editor_rotate_x"),
+	keys.text = "A paste shows in the selection box: drag it over the vehicle or along its arrows, %s / %s / %s turn it, %s / %s / %s mirror it; click outside it to place it, Esc stops. Parts in the way are shown in red and replaced." % [InputActions.text(&"editor_rotate_x"),
 		InputActions.text(&"editor_rotate_y"), InputActions.text(&"editor_rotate_z"), InputActions.text(&"editor_flip_x"),
 		InputActions.text(&"editor_flip_y"), InputActions.text(&"editor_flip_z")]
 	page.add_child(keys)

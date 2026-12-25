@@ -433,8 +433,9 @@ func show_box(low: Vector3i, high: Vector3i, color := DELETE) -> void:
 
 
 ## The selection of the select tool between two cells (the first one outside), with its handles;
-## `lit`: the handle under the mouse (BuildSelection.HANDLES), or -1.
-func show_selection(low: Vector3i, high: Vector3i, lit := -1) -> void:
+## `lit`: the handle under the mouse (BuildSelection.HANDLES), or -1. `arrows_only`: without the
+## handles of its sides (what is being pasted).
+func show_selection(low: Vector3i, high: Vector3i, lit := -1, arrows_only := false) -> void:
 	var box := AABB(Vector3(low) * VehicleDesign.GRID, Vector3(high - low) * VehicleDesign.GRID)
 	_selection.visible = box.has_volume()
 	if not _selection.visible:
@@ -445,6 +446,7 @@ func show_selection(low: Vector3i, high: Vector3i, lit := -1) -> void:
 	for i in BuildSelection.HANDLES.size():
 		var handle: Node3D = _selection.get_child(i + 1)
 		handle.position = BuildSelection.handle_point(box, i)
+		handle.visible = i >= BuildSelection.ARROWS or not arrows_only
 		if i >= BuildSelection.ARROWS:
 			var axis := i - BuildSelection.ARROWS
 			handle.scale = Vector3.ONE * selection_arrow_length(handle.position)
@@ -462,7 +464,7 @@ func handle_size(at: Vector3) -> float:
 
 ## How long the arrows that move the selection are, in metres: the same on the screen however far.
 func selection_arrow_length(at: Vector3) -> float:
-	return maxf(camera.position.distance_to(at) * 0.075, 0.03)
+	return maxf(camera.position.distance_to(at) * 0.3, 0.12)
 
 
 ## `planes`: for x, y, z where the mirror stands (metres), or null; `lit`: one being moved, or -1.

@@ -1407,6 +1407,26 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	editor.selection.choose_all(editor.design)
 	await _key(KEY_C, false, true)
 	_check(editor.tool == VehicleEditor.Tool.SELECT and editor.selection.clipboard.size() == 2, "Vehicle editor: Ctrl+C chose tool %d and copied %d parts" % [editor.tool, editor.selection.clipboard.size()])
+	# Ctrl+V: the copy is shown in the selection box, moved and turned there, placed by a click away
+	# from it; Esc gives back the selection as it was.
+	var chosen := [editor.selection.low, editor.selection.high]
+	await _key(KEY_V, false, true)
+	_check(editor._pasting and editor.selection.high - editor.selection.low == editor.selection.clip_size, "Vehicle editor: Ctrl+V didn't show the copy in the selection box")
+	editor._float_paste(Vector3i(0, 4, 0))
+	var size_before := editor.selection.clip_size
+	editor.turn_part(1, false)
+	_check(editor.selection.high - editor.selection.low == editor.selection.clip_size and editor.selection.clip_size == Vector3i(size_before.z, size_before.y, size_before.x),
+		"Vehicle editor: a turned paste's box is %s to %s" % [editor.selection.low, editor.selection.high])
+	await _key(KEY_ESCAPE)
+	_check(not editor._pasting and [editor.selection.low, editor.selection.high] == chosen and build.get_count() == 2, "Vehicle editor: Esc while pasting left a paste or another selection")
+	editor.turn_part(1, true)   # (not pasting: this turns the part to place, not the clipboard)
+	editor.selection.turn_clipboard(1, true)
+	await _key(KEY_V, false, true)
+	editor._float_paste(Vector3i(0, 4, 0))
+	editor._end_paste(true)
+	_check(build.get_count() == 4 and not editor._pasting and editor.selection.low == Vector3i(0, 4, 0), "Vehicle editor: placing a paste gave %d parts, the selection at %s" % [build.get_count(), editor.selection.low])
+	editor.undo()
+	_check(build.get_count() == 2, "Vehicle editor: undoing a paste left %d parts" % build.get_count())
 	# Pasted over parts: they are deleted first and shown so; the paste takes their place.
 	var plan: Dictionary = editor._paste_plan(Vector3i.ZERO)
 	_check((plan.gone as Array).size() == 2 and (plan.copies[0] as Array).size() == 2, "Vehicle editor: pasting over the parts would delete %s" % [plan.gone])

@@ -64,7 +64,9 @@ var _held_mouse := Vector2(-1, -1)  # where the mouse was when the view began to
 var _paint_key := ""                # what _paint_lines were worked out for
 var _paint_lines := PackedVector3Array()
 const MOST_OUTLINED := 6000         # faces the paint tool outlines at most (a whole large vehicle)
-var _pasting := false              # the clipboard follows the mouse
+var _pasting := false              # the clipboard is shown in the selection box, to be moved, turned and placed
+var _paste_low := Vector3i.ZERO    # ... with its low corner here
+var _paste_was := [Vector3i.ZERO, Vector3i.ZERO]   # the selection before pasting began (back on Esc)
 var _merging := {}                 # the body chosen with the bodies tool: a click on another merges the two
 var _body_parts := {}              # body id -> its parts ({at, shape, turn}), found when first wanted
 var _tuned: Variant = null         # the cell of the part whose options are shown
@@ -782,7 +784,9 @@ func pick_part() -> void:
 ## J, K and L: a quarter round x, y or z (of the vehicle); Shift the other way.
 func turn_part(axis: int, back: bool) -> void:
 	if tool == Tool.SELECT and _pasting:
+		var middle := _paste_low * 2 + selection.clip_size   # (twice: the middle of the box stays)
 		selection.turn_clipboard(axis, back)
+		_float_paste((middle - selection.clip_size) / 2)
 		return
 	if not _aim.is_empty():   # from how it is shown
 		_turn = _turn_for(_aim.side)
@@ -796,6 +800,7 @@ func turn_part(axis: int, back: bool) -> void:
 func flip_part(axis: int) -> void:
 	if tool == Tool.SELECT and _pasting:
 		selection.mirror_clipboard(axis)
+		_float_paste(_paste_low)
 		return
 	if not _aim.is_empty():
 		_turn = _turn_for(_aim.side)
@@ -854,6 +859,9 @@ func set_tool(to: Tool) -> void:
 	tool = to
 	mirror_menu = false
 	_press = {}
+	if _pasting:   # (what was being pasted isn't)
+		selection.low = _paste_was[0]
+		selection.high = _paste_was[1]
 	_pasting = false
 	_merging = {}
 	_stretching = {}
@@ -1182,7 +1190,12 @@ func use_clipboard(action: StringName) -> void:
 			if selection.clipboard.is_empty():
 				ui.say("Nothing is copied yet.")
 				return
+			if _pasting:
+				return
+			_paste_was = [selection.low, selection.high]
 			_pasting = true
+			_float_paste(_first_paste_at())
+			ui.say("Drag the copy over the vehicle or along its arrows, turn or mirror it with the keys; click outside it to place it.")
 			refresh_tools()
 		&"delete":
 			if _may_change():
@@ -1273,10 +1286,54 @@ func _paste_plan(at: Vector3i) -> Dictionary:
 	return {"copies": kept, "gone": parts, "refused": refused}
 
 
-func _paste(aim: Dictionary) -> void:
-	if aim.is_empty() or not _may_change():
+## Where a new paste is first shown: on what is under the mouse, else on top of the vehicle.
+func _first_paste_at() -> Vector3i:
+	if not _aim.is_empty():
+		return _paste_at(_aim)
+	if design.build.get_count() == 0:
+		return -selection.clip_size / 2 * Vector3i(1, 0, 1)
+	var low := design.build.get_low()
+	return Vector3i(low.x, design.build.get_high().y + 1, low.z)
+
+
+## The clipboard shown with its low corner at `at`, in the selection box (with only its arrows).
+func _float_paste(at: Vector3i) -> void:
+	_paste_low = at
+	selection.low = at
+	selection.high = at + selection.clip_size
+
+
+## Whether a point of the screen is on the box of what is being pasted.
+func _on_paste(point: Vector2) -> bool:
+	var ray := _ray(point)
+	var box := AABB(Vector3(selection.low) * VehicleDesign.GRID, Vector3(selection.high - selection.low) * VehicleDesign.GRID).grow(0.01)
+	return box.intersects_ray(ray[0], ray[1]) != null
+
+
+## Stops pasting; `place`: puts it where it is shown first, else the selection is as it was.
+func _end_paste(place: bool) -> void:
+	if not _pasting:
 		return
-	var at := _paste_at(aim)
+	_pasting = false
+	if place:
+		_paste_into(_paste_low)
+		selection.low = _paste_low
+		selection.high = _paste_low + selection.clip_size
+	else:
+		selection.low = _paste_was[0]
+		selection.high = _paste_was[1]
+	refresh_tools()
+
+
+## Pastes with the low corner where it goes for what is under the mouse.
+func _paste(aim: Dictionary) -> void:
+	if not aim.is_empty():
+		_paste_into(_paste_at(aim))
+
+
+func _paste_into(at: Vector3i) -> void:
+	if not _may_change():
+		return
 	var plan := _paste_plan(at)
 	# Each copy is of new bodies of its own, joined to nothing.
 	var placed: Array[Dictionary] = []
@@ -1688,7 +1745,7 @@ func _go_back() -> void:
 		_press = {}
 		ui.logic_view.cancel()
 	elif _pasting or not _merging.is_empty():
-		_pasting = false
+		_end_paste(false)
 		_merging = {}
 		refresh_tools()
 	elif not _stretching.is_empty():
@@ -1795,8 +1852,14 @@ func _body_of(aim: Dictionary) -> int:
 
 
 func _press_select(point: Vector2, modifiers: InputEventWithModifiers) -> void:
-	if _pasting:
-		_paste(_aim)
+	if _pasting:   # its arrows move it, dragged it goes over the vehicle; a click away places it
+		var arrow := _handle_under(point)
+		if arrow >= BuildSelection.ARROWS:
+			_press = {"handle": arrow, "low": selection.low, "high": selection.high, "mouse": point}
+		elif _on_paste(point):
+			_press = {"float": true, "mouse": point}
+		else:
+			_end_paste(true)
 		return
 	var handle := _handle_under(point)
 	if handle >= 0:
@@ -1945,10 +2008,11 @@ func put_in_the_middle() -> void:
 func _handle_under(point: Vector2) -> int:
 	if selection.is_empty():
 		return -1
+	var first := BuildSelection.ARROWS if _pasting else 0   # (what is pasted has only its arrows)
 	var box := AABB(Vector3(selection.low) * VehicleDesign.GRID, Vector3(selection.high - selection.low) * VehicleDesign.GRID)
 	var best := -1
 	var nearest := 18.0
-	for i in BuildSelection.HANDLES.size():
+	for i in range(first, BuildSelection.HANDLES.size()):
 		var at := BuildSelection.handle_point(box, i)
 		var distance := _to_screen(at).distance_to(point)
 		if i >= BuildSelection.ARROWS:   # anywhere along the arrow but its very beginning
@@ -2008,6 +2072,12 @@ func _process(delta: float) -> void:
 		_drag_plane(point)
 	elif _press.has("handle"):
 		_drag_handle(point)
+		if _pasting:
+			_paste_low = selection.low
+	elif _press.has("float"):
+		if (_press.get("moving", false) or point.distance_to(_press.mouse) > 6.0) and not _aim.is_empty():
+			_press.moving = true
+			_float_paste(_paste_at(_aim))
 	elif _press.has("stretch"):
 		_drag_stretch(point)
 	elif _press.has("from") and not _aim.is_empty() and not _aim.get("floor", false):
@@ -2149,14 +2219,13 @@ func _show_aim(point: Vector2) -> void:
 			elif not _aim.is_empty() and not _aim.get("floor", false):
 				marked = [_part_at(_aim)]
 		Tool.SELECT:
-			if _pasting:
-				if not _aim.is_empty():   # what goes in, and in red what it deletes (or what can't go in)
-					var plan := _paste_plan(_paste_at(_aim))
-					for copy: Array in plan.copies:
-						marked.append_array(copy)
-					for one: Dictionary in plan.gone:
-						refused.append(one.duplicate())
-					refused.append_array(plan.refused)
+			if _pasting:   # what goes in, and in red what it deletes (or what can't go in)
+				var plan := _paste_plan(_paste_low)
+				for copy: Array in plan.copies:
+					marked.append_array(copy)
+				for one: Dictionary in plan.gone:
+					refused.append(one.duplicate())
+				refused.append_array(plan.refused)
 				fill = 0.3
 				color = EditorStage.SELECTION
 			elif _press.has("select"):
@@ -2180,9 +2249,11 @@ func _show_aim(point: Vector2) -> void:
 	_show_ghost_turns(ghosts)
 	stage.show_box(box[0], box[1], box_color)
 	var lit := -1
-	if tool == Tool.SELECT and not _pasting:
+	if tool == Tool.SELECT:
 		lit = _press.get("handle", _handle_under(point))
-		stage.show_selection(selection.low, selection.high, lit)
+		if _pasting and lit < BuildSelection.ARROWS:
+			lit = -1
+		stage.show_selection(selection.low, selection.high, lit, _pasting)
 	else:
 		stage.show_selection(Vector3i.ZERO, Vector3i.ZERO)
 	if tool == Tool.MOVE:
