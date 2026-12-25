@@ -269,6 +269,7 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	var far_sun := camera.global_position + sun * camera.far * 0.5
 	var in_front := not camera.is_position_behind(far_sun)
 	_screen_material.set_shader_parameter(&"rays", smoothstep(0.0, 0.3, -camera.global_basis.z.dot(sun)) * lighting.sun_rays() if in_front else 0.0)
+	_screen_material.set_shader_parameter(&"near_rays", smoothstep(-0.2, 0.3, -camera.global_basis.z.dot(sun)) * lighting.sun_rays() * lighting.beam_strength() if in_front else 0.0)
 	if in_front:
 		_screen_material.set_shader_parameter(&"sun_at", camera.unproject_position(far_sun) / screen)
 

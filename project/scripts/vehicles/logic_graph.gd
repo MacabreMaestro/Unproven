@@ -31,6 +31,8 @@ const WIDTH := 8                   # cells: a tile, folded
 const HEIGHT := 2
 const GAP := Vector2i(3, 1)        # cells between tiles laid out by themselves
 const MOST := Vector2i(400, 400)   # cells of the board
+const STEP := Vector2i(WIDTH + GAP.x, HEIGHT + GAP.y)   # cells from one slot to the next: each tile has one
+const SLOTS := Vector2i(MOST.x / STEP.x, MOST.y / STEP.y)
 
 var tiles := {}                    # id -> tile
 var header: Array = []             # comment lines before the first statement
@@ -837,8 +839,8 @@ func _users_map() -> Dictionary:
 	return out
 
 
-## A tile named by the code by its name; another by what it is and the signature of the first tile
-## that takes it (a name made up for it is left out: it changes).
+## A tile with a name in the code by its name; another by what it is and the signature of the first
+## tile that takes it.
 func _signature_with(id: int, users_map: Dictionary, memo: Dictionary, depth: int) -> String:
 	if memo.has(id):
 		return memo[id]
@@ -854,7 +856,7 @@ func _signature_with(id: int, users_map: Dictionary, memo: Dictionary, depth: in
 		"memory":
 			out = "mem:" + tile.name
 		_:
-			if not tile.var.is_empty() and not tile.auto:
+			if not tile.var.is_empty():   # (a made-up name stays while the tile is used the same way)
 				out = "var:" + tile.var
 			else:
 				var users: Array = users_map.get(id, [])
@@ -876,22 +878,67 @@ func layout() -> Dictionary:
 	return out
 
 
-## Puts tiles where `kept` says (from layout()); the others where they fit (lay_out()).
+## Puts tiles where `kept` says (from layout()), each in its slot; the others where they fit (lay_out()).
 func place(kept: Dictionary) -> void:
 	var placed := {}
+	var taken := {}
 	var users_map := _users_map()
 	var memo := {}
 	for id: int in tiles:
 		var at: Variant = kept.get(_signature_with(id, users_map, memo, 0))
 		if at is Array and (at as Array).size() == 2:
-			tiles[id].at = Vector2i(clampi(int(at[0]), 0, MOST.x - WIDTH), clampi(int(at[1]), 0, MOST.y - HEIGHT))
+			var slot := slot_of(Vector2i(int(at[0]), int(at[1])))
+			if taken.has(slot):
+				continue   # two in one slot (an old layout): the second is laid out anew
+			tiles[id].at = at_of(slot)
+			taken[slot] = true
 			placed[id] = true
 	lay_out(placed)
 
 
+## The slot a cell is in (the nearest one), within the board.
+static func slot_of(at: Vector2i) -> Vector2i:
+	var slot := Vector2i(roundi(float(at.x) / STEP.x), roundi(float(at.y) / STEP.y))
+	return slot.clamp(Vector2i.ZERO, SLOTS - Vector2i.ONE)
+
+
+## The cell at the top left of a slot.
+static func at_of(slot: Vector2i) -> Vector2i:
+	return slot * STEP
+
+
+## The free slot nearest to `slot` ({slot: true} are taken).
+static func free_slot(slot: Vector2i, taken: Dictionary) -> Vector2i:
+	if not taken.has(slot):
+		return slot
+	for reach in range(1, maxi(SLOTS.x, SLOTS.y)):
+		var best := Vector2i(-1, -1)
+		for dy in range(-reach, reach + 1):
+			for dx in range(-reach, reach + 1):
+				if maxi(absi(dx), absi(dy)) != reach:
+					continue
+				var at := slot + Vector2i(dx, dy)
+				if at.x < 0 or at.y < 0 or at.x >= SLOTS.x or at.y >= SLOTS.y or taken.has(at):
+					continue
+				if best.x < 0 or Vector2(at - slot).length_squared() < Vector2(best - slot).length_squared():
+					best = at
+		if best.x >= 0:
+			return best
+	return slot
+
+
+## The slots tiles stand in: slot -> tile id.
+func slots_taken(ignore := {}) -> Dictionary:
+	var out := {}
+	for tile: Dictionary in tiles.values():
+		if not ignore.has(tile.id):
+			out[slot_of(tile.at)] = tile.id
+	return out
+
+
 ## Lays out the tiles not in `placed` (id -> true): inputs and memories on the left, outputs on the
 ## right, each other tile a column further right than what it takes, as near the height of that as
-## there is room.
+## there is room. Every tile in a slot of its own.
 func lay_out(placed := {}) -> void:
 	var column := {}
 	var ids := tiles.keys()
@@ -900,29 +947,29 @@ func lay_out(placed := {}) -> void:
 	var deepest := 0
 	for id: int in ids:
 		deepest = maxi(deepest, _column(id, column, 0))
-	var taken := {}   # cell rows used: "column,row"
+	var taken := {}
 	for id: int in placed:
-		_take(tiles[id].at, taken)
+		taken[slot_of(tiles[id].at)] = true
 	var next_row := {}   # column -> the next free row from the top
 	for id: int in ids:
 		if placed.has(id):
 			continue
 		var tile: Dictionary = tiles[id]
-		var col: int = deepest + 1 if tile.kind == "output" else column[id]
+		var col: int = mini(deepest + 1 if tile.kind == "output" else column[id], SLOTS.x - 1)
 		var wanted := 0
 		var sources := 0
 		for from: int in tile.links:
 			if from != 0 and tiles.has(from) and not (tile.kind == "memory"):
-				wanted += tiles[from].at.y
+				wanted += slot_of(tiles[from].at).y
 				sources += 1
-		var row := wanted / sources if sources > 0 else int(next_row.get(col, 0))
-		var at := Vector2i(col * (WIDTH + GAP.x), maxi(row, 0))
-		while not _free(at, taken):
-			at.y += HEIGHT + GAP.y
-		at.y = mini(at.y, MOST.y - HEIGHT)
-		tile.at = at
-		_take(at, taken)
-		next_row[col] = maxi(int(next_row.get(col, 0)), at.y + HEIGHT + GAP.y)
+		var row: int = wanted / sources if sources > 0 else int(next_row.get(col, 0))
+		var slot := Vector2i(col, clampi(row, 0, SLOTS.y - 1))
+		while taken.has(slot) and slot.y < SLOTS.y - 1:
+			slot.y += 1
+		slot = free_slot(slot, taken)
+		tile.at = at_of(slot)
+		taken[slot] = true
+		next_row[col] = maxi(int(next_row.get(col, 0)), slot.y + 1)
 
 
 func _column(id: int, column: Dictionary, depth: int) -> int:
@@ -936,17 +983,3 @@ func _column(id: int, column: Dictionary, depth: int) -> int:
 				out = maxi(out, _column(from, column, depth + 1) + 1)
 	column[id] = out
 	return out
-
-
-static func _take(at: Vector2i, taken: Dictionary) -> void:
-	for y in range(at.y - GAP.y + 1, at.y + HEIGHT + GAP.y):
-		for x in range(at.x - GAP.x + 1, at.x + WIDTH + GAP.x):
-			taken[Vector2i(x, y)] = true
-
-
-static func _free(at: Vector2i, taken: Dictionary) -> bool:
-	for y in range(at.y, at.y + HEIGHT):
-		for x in range(at.x, at.x + WIDTH):
-			if taken.has(Vector2i(x, y)):
-				return false
-	return true

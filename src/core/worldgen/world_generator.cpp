@@ -387,8 +387,8 @@ std::vector<Bump> make_shape(WorldMap &map, const SphereGrid &grid, Rng &rng) {
 
 // 4. Biomes by climate. Arctic at both poles (reaching further on high and inland ground), desert
 //    in dry belts either side of the equator, by far the widest in the south, broken up by wetter
-//    and drier regions; jungle where it is hottest and wettest, most of all near the sea (so warm
-//    islands are often jungle); grassland everywhere else. Each biome gets its exact share of the land.
+//    and drier regions; rainforest where it is hottest and wettest, most of all near the sea (so warm
+//    islands are often rainforest); grassland everywhere else. Each biome gets its exact share of the land.
 void make_biomes(WorldMap &map, const SphereGrid &grid, const std::vector<float> &coast, Rng &rng) {
 	const WorldMapSettings &s = map.settings();
 	const int res = s.resolution;
@@ -435,12 +435,12 @@ void make_biomes(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 	for (std::size_t i = 0; i < dry.size(); ++i) {
 		map.desert()[i] = std::min(smoothstep(dry_edge - 2.0f * kBlend, dry_edge + 2.0f * kBlend, dry[i]), 1.0f - map.arctic()[i]);
 	}
-	// Jungle takes its share from what is left: the wettest of the warm land. Its own seed comes
+	// Rainforest takes its share from what is left: the wettest of the warm land. Its own seed comes
 	// from the others, so adding it changed nothing else about the map.
-	if (s.jungle_fraction <= 0.0f) {
+	if (s.rainforest_fraction <= 0.0f) {
 		return;
 	}
-	const std::uint32_t jungle_seed = moisture_seed ^ 0x6A09E667u;
+	const std::uint32_t rainforest_seed = moisture_seed ^ 0x6A09E667u;
 	std::vector<float> lush(map.pixel_count());
 	std::vector<float> allowed(map.pixel_count()); // never near the ice, and grassland between it and a desert
 	std::vector<float> clumps(map.pixel_count());
@@ -455,13 +455,13 @@ void make_biomes(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 			// Rainforest grows as on Earth: along the equator, between the two dry belts, wandering
 			// north and south of it, and most of all where the sea brings rain.
 			const float latitude = std::asin(std::clamp(d.y, -1.0f, 1.0f)) / float(0.5 * kPi);
-			const float off = latitude + 0.12f * gradient_fbm3(jungle_seed + 7u, d.x * 1.2f * rich, d.y * 1.2f * rich, d.z * 1.2f * rich, 2);
+			const float off = latitude + 0.12f * gradient_fbm3(rainforest_seed + 7u, d.x * 1.2f * rich, d.y * 1.2f * rich, d.z * 1.2f * rich, 2);
 			const float equator = std::exp(-off * off / (0.2f * 0.2f));
-			lush[i] = -climate - 2.2f * cold[i] + 0.6f * equator + 0.45f * near_sea + 0.25f * gradient_fbm3(jungle_seed, d.x * waves, d.y * waves, d.z * waves, 3);
+			lush[i] = -climate - 2.2f * cold[i] + 0.6f * equator + 0.45f * near_sea + 0.25f * gradient_fbm3(rainforest_seed, d.x * waves, d.y * waves, d.z * waves, 3);
 			// Drier stretches break it up, so that it grows in many clumps of tens of kilometres more
 			// than in a few vast ones: least along the coasts and the equator, most inland.
 			const float wet_coast = std::exp(-std::max(0.0f, coast[i]) / 0.035f);
-			const float drier = gradient_fbm3(jungle_seed ^ 0x3C6EF372u, d.x * waves * 2.5f, d.y * waves * 2.5f, d.z * waves * 2.5f, 2);
+			const float drier = gradient_fbm3(rainforest_seed ^ 0x3C6EF372u, d.x * waves * 2.5f, d.y * waves * 2.5f, d.z * waves * 2.5f, 2);
 			clumps[i] = smoothstep(-0.2f, 0.02f, drier + 0.35f * wet_coast + 0.15f * equator - 0.3f);
 		}
 	});
@@ -479,10 +479,10 @@ void make_biomes(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 	if (open.empty()) {
 		return;
 	}
-	const double wanted = double(s.jungle_fraction) * land / double(open.size());
+	const double wanted = double(s.rainforest_fraction) * land / double(open.size());
 	const float lush_edge = wanted >= 1.0 ? -100.0f : quantile(open, float(1.0 - wanted));
 	for (std::size_t i = 0; i < lush.size(); ++i) {
-		map.jungle()[i] = std::min(smoothstep(lush_edge - 2.0f * kBlend, lush_edge + 2.0f * kBlend, lush[i]) * allowed[i] * clumps[i], std::max(0.0f, 1.0f - map.arctic()[i] - map.desert()[i]));
+		map.rainforest()[i] = std::min(smoothstep(lush_edge - 2.0f * kBlend, lush_edge + 2.0f * kBlend, lush[i]) * allowed[i] * clumps[i], std::max(0.0f, 1.0f - map.arctic()[i] - map.desert()[i]));
 	}
 }
 

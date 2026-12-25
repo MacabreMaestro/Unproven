@@ -218,7 +218,11 @@ private:
 		float value = 0, speed = 0, torque = 0; // set_hinge_drive()
 		float turned = 0;       // counting every turn
 		float last = 0;         // as Jolt says, -pi..pi
+		bool holding = false;   // there (within kHingeNear): no longer pushed, so what it moves may sleep
 	};
+	static constexpr float kHingeNear = 0.0035f; // radians (0.2 degrees): a servo this near where it should be stops
+	static constexpr float kHingeFar = 0.0175f;  // radians (1 degree): and starts again once this far off
+	static constexpr float kHingeNoise = 0.0002f; // radians: a change of where a servo should be that wakes nothing
 	void drive_hinges(float dt);
 	std::vector<Hinge> m_hinges;
 	// Points all around a hull, from its centre of mass: where its depth in the ground is taken.

@@ -71,7 +71,7 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 	m_layers.resize(map.pixel_count());
 	const std::vector<float> coast = coast_distance(map.shape(), m_resolution); // further out than the map's shape layer tells
 	for (std::size_t i = 0; i < m_layers.size(); ++i) {
-		m_layers[i] = { map.shape()[i], map.arctic()[i], map.desert()[i], map.rugged()[i], std::max(0.0f, -coast[i]) * float(m_size), map.jungle()[i] };
+		m_layers[i] = { map.shape()[i], map.arctic()[i], map.desert()[i], map.rugged()[i], std::max(0.0f, -coast[i]) * float(m_size), map.rainforest()[i] };
 	}
 	// Distances have sharp creases where two coasts are equally far: those are evened out, the
 	// more the further out.
@@ -221,7 +221,7 @@ WorldSurface::Layers WorldSurface::layers(double u, double v) const {
 			out.desert += l.desert * w;
 			out.rugged += l.rugged * w;
 			out.out += l.out * w;
-			out.jungle += l.jungle * w;
+			out.rainforest += l.rainforest * w;
 		}
 	}
 	return out;
@@ -730,7 +730,7 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	out.crest = ground.crest;
 	out.desert = l.desert;
 	out.arctic = l.arctic;
-	out.jungle = std::clamp(l.jungle, 0.0f, 1.0f);
+	out.rainforest = std::clamp(l.rainforest, 0.0f, 1.0f);
 	out.rugged = l.rugged;
 	out.volcanic = black;
 	out.ice = std::max(shelf, shelf_face);

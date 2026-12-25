@@ -64,17 +64,63 @@ void MapPainter::settle() {
 	m_fresh.clear();
 }
 
+// Rivers, lakes and Bare (volcanoes: place_volcano()).
 void MapPainter::put_feature(WorldMap &map, std::size_t i) {
 	const Feature what = Feature(int(Feature::River) + int(m_brush) - int(Brush::River));
 	if (map.feature(i) == what || (what != Feature::Bare && map.shape()[i] <= 0.0f)) {
 		return;
 	}
-	// Volcanoes only on mountains: each becomes a crater in the top of the one under it.
-	if (what == Feature::Volcano && !map.mountain(i)) {
-		return;
-	}
 	map.features()[i] = std::uint8_t(what);
 	m_fresh[i] = 1;
+}
+
+// One volcano a click: on the highest mountain within the brush, a crater the size of the brush
+// (at most a mountain's width). Nowhere if there is no mountain there.
+void MapPainter::place_volcano(WorldMap &map, const SphereGrid::Dir &centre, float radius) {
+	const int res = map.resolution();
+	std::int64_t best = -1;
+	float best_height = 0.0f;
+	std::vector<int> hit;
+	for (int b = 0; b < int(m_grid->block.size()); ++b) {
+		if (angle_between(m_grid->block[std::size_t(b)].centre, centre) <= m_grid->block[std::size_t(b)].radius + radius) {
+			hit.push_back(b);
+		}
+	}
+	for (const int b : hit) {
+		const int x0 = b % m_grid->blocks * SphereGrid::kBlock;
+		const int y0 = b / m_grid->blocks * SphereGrid::kBlock;
+		for (int y = y0; y < std::min(y0 + SphereGrid::kBlock, res); ++y) {
+			for (int x = x0; x < std::min(x0 + SphereGrid::kBlock, res); ++x) {
+				const std::size_t i = std::size_t(y) * res + x;
+				if (map.shape()[i] > 0.0f && map.mountain(i) && angle_between(m_grid->at(x, y), centre) <= radius &&
+						(best < 0 || map.elevation()[i] > best_height)) {
+					best = std::int64_t(i);
+					best_height = map.elevation()[i];
+				}
+			}
+		}
+	}
+	if (best < 0) {
+		return;
+	}
+	m_volcano_placed = true;
+	const SphereGrid::Dir peak = m_grid->directions[std::size_t(best)];
+	const float size = std::clamp(radius * 0.5f, 0.0f, 0.02f); // radians
+	for (const int b : hit) {
+		const int x0 = b % m_grid->blocks * SphereGrid::kBlock;
+		const int y0 = b / m_grid->blocks * SphereGrid::kBlock;
+		m_changed[std::size_t(b)] = 1;
+		for (int y = y0; y < std::min(y0 + SphereGrid::kBlock, res); ++y) {
+			for (int x = x0; x < std::min(x0 + SphereGrid::kBlock, res); ++x) {
+				const std::size_t i = std::size_t(y) * res + x;
+				if ((std::int64_t(i) == best || angle_between(m_grid->at(x, y), peak) <= size) && map.shape()[i] > 0.0f &&
+						map.feature(i) != Feature::Volcano) {
+					map.features()[i] = std::uint8_t(Feature::Volcano);
+					m_fresh[i] = 1;
+				}
+			}
+		}
+	}
 }
 
 // A river is drawn pixel by pixel, without gaps from the last place.
@@ -110,9 +156,10 @@ void MapPainter::begin_stroke(WorldMap &map, Brush brush) {
 	m_grid = SphereGrid::get(map.resolution());
 	m_brush = brush;
 	m_edge_seed = Rng(map.settings().seed ^ 0x3C6EF372FE94F82Aull).next_u32();
-	m_before = { map.shape(), map.arctic(), map.desert(), map.rugged(), map.jungle(), map.features() };
+	m_before = { map.shape(), map.arctic(), map.desert(), map.rugged(), map.rainforest(), map.features() };
 	m_line_x = m_line_y = -1;
-	if (brush >= Brush::River && m_fresh.empty()) {
+	m_volcano_placed = false;
+	if ((brush >= Brush::River || brush == Brush::Land || brush == Brush::Ocean) && m_fresh.empty()) {
 		m_fresh.assign(map.pixel_count(), 0);
 	}
 	touch(map, 0); // makes the lists
@@ -121,7 +168,7 @@ void MapPainter::begin_stroke(WorldMap &map, Brush brush) {
 	if (brush == Brush::Smooth) {
 		const int res = map.resolution();
 		m_target = { blurred(m_before.shape, res, kSmoothRadius), blurred(m_before.arctic, res, kSmoothRadius),
-			blurred(m_before.desert, res, kSmoothRadius), blurred(m_before.rugged, res, kSmoothRadius), blurred(m_before.jungle, res, kSmoothRadius) };
+			blurred(m_before.desert, res, kSmoothRadius), blurred(m_before.rugged, res, kSmoothRadius), blurred(m_before.rainforest, res, kSmoothRadius) };
 	}
 }
 
@@ -137,6 +184,12 @@ void MapPainter::dab(WorldMap &map, const Vec3d &at, float radius, float strengt
 	const bool coast = m_brush == Brush::Land || m_brush == Brush::Ocean;
 	const float reach = coast ? radius * 1.5f : radius;
 	const SphereGrid::Dir centre = to_dir(at.normalized());
+	if (m_brush == Brush::Volcano) {
+		if (!m_volcano_placed) {
+			place_volcano(map, centre, radius);
+		}
+		return;
+	}
 	constexpr float kWidthsPerRadian = 0.28f; // of the map, on average
 	const float fillet = std::min(kFillet, 0.5f * radius * kWidthsPerRadian / WorldMap::kShapeRange);
 	strength = std::clamp(strength, 0.0f, 1.0f);
@@ -173,6 +226,11 @@ void MapPainter::apply(WorldMap &map, std::size_t i, float d, float radius, floa
 			m_mask[i] = amount;
 			map.shape()[i] = std::clamp(m_brush == Brush::Land ? smooth_max(m_before.shape[i], amount, fillet)
 					: smooth_min(m_before.shape[i], -amount, fillet), -1.0f, 1.0f);
+			// What was drawn here gives way to what is painted over it.
+			if (amount > 0.0f && map.feature(i) != Feature::None && map.feature(i) != Feature::Bare) {
+				map.features()[i] = std::uint8_t(Feature::None);
+				m_fresh[i] = 1;
+			}
 		}
 		return;
 	}
@@ -186,10 +244,10 @@ void MapPainter::apply(WorldMap &map, std::size_t i, float d, float radius, floa
 	}
 	m_mask[i] = amount;
 	const auto blend = [amount](float from, float to) { return from + (to - from) * amount; };
-	const auto biome = [&](float arctic, float desert, float jungle) {
+	const auto biome = [&](float arctic, float desert, float rainforest) {
 		map.arctic()[i] = blend(m_before.arctic[i], arctic);
 		map.desert()[i] = blend(m_before.desert[i], desert);
-		map.jungle()[i] = blend(m_before.jungle[i], jungle);
+		map.rainforest()[i] = blend(m_before.rainforest[i], rainforest);
 	};
 	switch (m_brush) {
 		case Brush::Plains: map.rugged()[i] = blend(m_before.rugged[i], 0.03f); break;
@@ -198,11 +256,11 @@ void MapPainter::apply(WorldMap &map, std::size_t i, float d, float radius, floa
 		case Brush::Grassland: biome(0.0f, 0.0f, 0.0f); break;
 		case Brush::Desert: biome(0.0f, 1.0f, 0.0f); break;
 		case Brush::Arctic: biome(1.0f, 0.0f, 0.0f); break;
-		case Brush::Jungle: biome(0.0f, 0.0f, 1.0f); break;
+		case Brush::Rainforest: biome(0.0f, 0.0f, 1.0f); break;
 		case Brush::Smooth:
 			map.shape()[i] = blend(m_before.shape[i], m_target.shape[i]);
 			map.rugged()[i] = blend(m_before.rugged[i], m_target.rugged[i]);
-			biome(m_target.arctic[i], m_target.desert[i], m_target.jungle[i]);
+			biome(m_target.arctic[i], m_target.desert[i], m_target.rainforest[i]);
 			break;
 		default: break;
 	}
@@ -250,7 +308,7 @@ bool MapPainter::end_stroke(WorldMap &map) {
 		for (int x = 0; x < res; ++x) {
 			const std::size_t i = std::size_t(y) * res + x;
 			if (map.shape()[i] != m_before.shape[i] || map.arctic()[i] != m_before.arctic[i] ||
-					map.desert()[i] != m_before.desert[i] || map.rugged()[i] != m_before.rugged[i] || map.jungle()[i] != m_before.jungle[i] ||
+					map.desert()[i] != m_before.desert[i] || map.rugged()[i] != m_before.rugged[i] || map.rainforest()[i] != m_before.rainforest[i] ||
 					map.features()[i] != m_before.features[i]) {
 				touch(map, i);
 				step.x0 = std::min(step.x0, x);
@@ -273,7 +331,7 @@ bool MapPainter::end_stroke(WorldMap &map) {
 		cut(m_before.arctic, step.layers.arctic);
 		cut(m_before.desert, step.layers.desert);
 		cut(m_before.rugged, step.layers.rugged);
-		cut(m_before.jungle, step.layers.jungle);
+		cut(m_before.rainforest, step.layers.rainforest);
 		cut(m_before.features, step.layers.features);
 		map.set_painted(true);
 		m_undo.push_back(std::move(step));
@@ -305,7 +363,7 @@ void MapPainter::swap_step(WorldMap &map, Step &step) {
 	swap_layer(map.arctic(), step.layers.arctic);
 	swap_layer(map.desert(), step.layers.desert);
 	swap_layer(map.rugged(), step.layers.rugged);
-	swap_layer(map.jungle(), step.layers.jungle);
+	swap_layer(map.rainforest(), step.layers.rainforest);
 	const std::vector<std::uint8_t> drawn = map.features();
 	swap_layer(map.features(), step.layers.features);
 	for (int y = step.y0; y < step.y1; ++y) {

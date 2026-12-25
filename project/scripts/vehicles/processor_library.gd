@@ -113,7 +113,7 @@ static func presets() -> Array[Dictionary]:
 const PRESETS := [
 	["Add", &"processor", [["A", ""], ["B", ""]], "# Gives the sum of its two inputs.\noutput(\"Sum\", input(\"A\") + input(\"B\"))\n"],
 	["Sub", &"processor", [["A", ""], ["B", "Taken away from A"]], "# Gives A less B.\noutput(\"Difference\", input(\"A\") - input(\"B\"))\n"],
-	["Mul", &"processor", [["A", ""], ["B", ""]], "# Gives its two inputs multiplied.\noutput(\"Product\", input(\"A\") * input(\"B\"))\n"],
+	["Mult", &"processor", [["A", ""], ["B", ""]], "# Gives its two inputs multiplied.\noutput(\"Product\", input(\"A\") * input(\"B\"))\n"],
 	["Pick", &"processor", [["Switch", "Gives A while on, B while off"], ["A", ""], ["B", ""]],
 		"# Gives A while the switch is on (above 0.5), else B.\nif input(\"Switch\") > 0.5 {\n\toutput(\"Out\", input(\"A\"))\n} else {\n\toutput(\"Out\", input(\"B\"))\n}\n"],
 	["Scale", &"processor_1x2", [["Value", "0 to 100, as a knob gives"]],

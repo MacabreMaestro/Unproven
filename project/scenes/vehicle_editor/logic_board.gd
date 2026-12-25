@@ -60,6 +60,7 @@ var _tool_buttons := {}
 var _slots: Array[Button] = []
 var _status := Label.new()
 var _canvas := Control.new()
+var _panel := VBoxContainer.new()   # the chosen tile's settings (_show_panel)
 
 
 func _ready() -> void:
@@ -74,6 +75,14 @@ func _build() -> void:
 	row.set_anchors_preset(Control.PRESET_FULL_RECT)
 	row.add_theme_constant_override(&"separation", 8)
 	add_child(row)
+	# What the chosen tile is and holds, on the left.
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.x = 250
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	row.add_child(scroll)
+	_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panel.add_theme_constant_override(&"separation", 6)
+	scroll.add_child(_panel)
 	_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_canvas.clip_contents = true
 	_canvas.focus_mode = Control.FOCUS_CLICK
@@ -153,6 +162,7 @@ func _build() -> void:
 			_drag = {"kind": "slot", "command": _found[i].id if i < _found.size() else ""})
 	_canvas.add_child(_choices)
 	set_tool("select")
+	_show_panel()
 
 
 func _button(parent: Container, text: String, action: Callable, tip: String) -> Button:
@@ -182,7 +192,6 @@ func set_tool(tool: String) -> void:
 func show_code(code: String, names: PackedStringArray, layout: Dictionary, problem := "") -> void:
 	_code = code
 	_problem = problem
-	_selected = {}
 	_blank = {}
 	_stop_editing()
 	if _problem.is_empty():
@@ -194,7 +203,7 @@ func show_code(code: String, names: PackedStringArray, layout: Dictionary, probl
 			_problem = graph.problem
 	if not _problem.is_empty():
 		graph = LogicGraph.new()
-	_canvas.queue_redraw()
+	_select({})
 	_show_all_if_hidden.call_deferred()
 
 
@@ -232,13 +241,13 @@ func _change(change: Callable) -> void:
 	if locked or not _problem.is_empty():
 		return
 	var before := {"code": _code, "layout": graph.layout()}
-	var selected := _selected_signatures()
 	var said: Variant = change.call()
 	if said is String and not (said as String).is_empty():
 		note(said)
 		_canvas.queue_redraw()
 		return
 	var code := graph.to_code()
+	var selected := _selected_signatures()   # (after the change, which may choose a new tile, and its naming)
 	for tile: Dictionary in graph.tiles.values():
 		if tile.auto:
 			_auto_names[tile.var] = true
@@ -265,11 +274,11 @@ func _read_back(code: String, kept: Dictionary, selected: Array) -> void:
 	graph = fresh
 	_mark_auto()
 	graph.place(kept)
-	_selected = {}
+	var chosen := {}
 	for id: int in graph.tiles:
 		if graph.signature(id) in selected:
-			_selected[id] = true
-	_canvas.queue_redraw()
+			chosen[id] = true
+	_select(chosen)
 
 
 func _selected_signatures() -> Array:
@@ -399,12 +408,10 @@ func _kind_out(tile: Dictionary) -> int:
 	return int(graph.command_of(tile).get("kind", LogicPorts.Kind.NUMBER))
 
 
-func _free_cell(at: Vector2i, ignore := {}) -> bool:
-	var rect := Rect2i(at, Vector2i(LogicGraph.WIDTH, LogicGraph.HEIGHT))
-	for tile: Dictionary in graph.tiles.values():
-		if not ignore.has(tile.id) and rect.intersects(Rect2i(tile.at, Vector2i(LogicGraph.WIDTH, LogicGraph.HEIGHT))):
-			return false
-	return true
+## The slot under a point on the screen.
+func _slot_under(at: Vector2) -> Vector2i:
+	var cell := _to_cell(at) - Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * 0.5   # the slot whose tile the point is nearest the middle of
+	return LogicGraph.slot_of(Vector2i(cell.round()))
 
 
 # ------------------------------------------------------------------ drawing
@@ -444,25 +451,22 @@ func _draw_board() -> void:
 		_draw_text(Vector2(_canvas.size.x * 0.5, 30), "Choose New Tile on the right and click the grid to add a tile, then type what it should do.", 15, UI.palette.text_muted, true)
 
 
+## The slots tiles go in, faintly, and the edge of the board.
 func _draw_grid(area: Rect2) -> void:
-	var step := CELL * _zoom
-	var top_left := _to_cell(Vector2.ZERO).floor()
-	var minor := Color(1, 1, 1, 0.035 if step > 10 else 0.0)
-	var major := Color(1, 1, 1, 0.07)
-	var x := top_left.x
-	while _to_screen(Vector2(x, 0)).x < area.end.x:
-		var px := _to_screen(Vector2(x, 0)).x
-		if int(x) % LogicGraph.WIDTH == 0 or minor.a > 0.0:
-			_canvas.draw_line(Vector2(px, 0), Vector2(px, area.end.y), major if int(x) % LogicGraph.WIDTH == 0 else minor)
-		x += 1.0
-	var y := top_left.y
-	while _to_screen(Vector2(0, y)).y < area.end.y:
-		var py := _to_screen(Vector2(0, y)).y
-		if int(y) % 4 == 0 or minor.a > 0.0:
-			_canvas.draw_line(Vector2(0, py), Vector2(area.end.x, py), major if int(y) % 4 == 0 else minor)
-		y += 1.0
-	# The edge of the board.
-	var edge := Rect2(_to_screen(Vector2.ZERO), Vector2(LogicGraph.MOST) * step)
+	var step := Vector2(LogicGraph.STEP) * CELL * _zoom
+	var size := Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * CELL * _zoom
+	var first := (_to_cell(Vector2.ZERO) / Vector2(LogicGraph.STEP)).floor().max(Vector2.ZERO)
+	var last := (_to_cell(area.end) / Vector2(LogicGraph.STEP)).ceil().min(Vector2(LogicGraph.SLOTS))
+	var faint := Color(1, 1, 1, 0.045)
+	var target := _slot_under(_mouse) if _tool == "new" else Vector2i(-1, -1)   # where a new tile would go
+	for y in range(int(first.y), int(last.y)):
+		for x in range(int(first.x), int(last.x)):
+			var rect := Rect2(_to_screen(Vector2(LogicGraph.at_of(Vector2i(x, y)))), size)
+			if Vector2i(x, y) == target:
+				_canvas.draw_rect(rect, Color(UI.palette.highlight, 0.12))
+			elif step.x > 30.0:
+				_canvas.draw_rect(rect, faint, false, 1.0)
+	var edge := Rect2(_to_screen(Vector2.ZERO), Vector2(LogicGraph.SLOTS * LogicGraph.STEP) * CELL * _zoom)
 	_canvas.draw_rect(edge, Color(1, 1, 1, 0.12), false, 2.0)
 
 
@@ -674,6 +678,8 @@ func _board_input(event: InputEvent) -> void:
 		accept_event()
 		return
 	if button.button_index in [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+		if button.pressed and _tool != "select":   # the right button puts New Tile and Delete away
+			set_tool("select")
 		_drag = {"kind": "pan", "last": _mouse} if button.pressed else {}
 		_canvas.queue_redraw()
 		return
@@ -692,12 +698,15 @@ func _moving(motion: InputEventMouseMotion) -> void:
 		"pan":
 			_offset += _mouse - _drag.last
 			_drag.last = _mouse
-		"move":
-			var by := Vector2i((_to_cell(_mouse) - _to_cell(_drag.start)).round())
+		"move":   # slot by slot, the way the mouse went
+			if not _drag.get("moving", false) and _mouse.distance_to(_drag.start) < 6.0:
+				return   # a click, not a drag (yet)
+			_drag.moving = true
+			var by := _slot_under(_mouse) - _slot_under(_drag.start)
 			for id: int in _drag.from:
 				if graph.tiles.has(id):
-					var at: Vector2i = _drag.from[id] + by
-					graph.tiles[id].at = at.clamp(Vector2i.ZERO, LogicGraph.MOST - Vector2i(LogicGraph.WIDTH, LogicGraph.HEIGHT))
+					var slot: Vector2i = (LogicGraph.slot_of(_drag.from[id]) + by).clamp(Vector2i.ZERO, LogicGraph.SLOTS - Vector2i.ONE)
+					graph.tiles[id].at = LogicGraph.at_of(slot)
 	var hover := _tile_at(_mouse) if _drag.get("kind", "") in ["", "wire"] else 0
 	if hover != _hover or _drag.has("kind") or motion.relative != Vector2.ZERO:
 		_hover = hover
@@ -709,23 +718,24 @@ func _press(button: InputEventMouseButton) -> void:
 		_finish_editing(_editing.kind != "command")
 	var id := _tile_at(_mouse)
 	var node := _node_at(_mouse) if id == _open else -1
-	match _tool:
-		"new":
-			if id == 0 and not locked:
-				_start_blank(Vector2i(_to_cell(_mouse).floor()))
-				return
-		"delete":
-			if id != 0:
-				_delete([id])
-			else:
-				var hit := _link_at(_mouse)
-				if not hit.is_empty():
-					_change(func() -> void: graph.unlink(hit[0], hit[1]))
-			return
-	if id == 0:
-		if not button.shift_pressed:
-			_selected = {}
-		_drag = {"kind": "box", "start": _mouse}
+	if id == 0 and not locked and (_tool == "new" or button.double_click):
+		_start_blank(_slot_under(_mouse))   # (a double click on the grid is New Tile there)
+		set_tool("select")
+		return
+	if _tool == "delete":
+		if id != 0:
+			_delete([id])
+		else:
+			var hit := _link_at(_mouse)
+			if not hit.is_empty():
+				_change(func() -> void: graph.unlink(hit[0], hit[1]))
+		return
+	if id == 0:   # the grid: drag to move the view; with Shift, to choose the tiles in a box
+		if button.shift_pressed:
+			_drag = {"kind": "box", "start": _mouse}
+		else:
+			_select({})
+			_drag = {"kind": "pan", "last": _mouse}
 		return
 	var tile: Dictionary = graph.tiles[id]
 	# From its right side: a link.
@@ -744,15 +754,17 @@ func _press(button: InputEventMouseButton) -> void:
 			_start_editing("value", id, node)
 			return
 	if button.double_click and not locked:
-		_start_editing("name" if tile.kind in ["output", "memory", "number"] or (tile.kind == "input") else "command", id)
+		_start_editing("name" if tile.kind in ["output", "memory", "number", "input"] else "command", id)
 		return
 	if button.shift_pressed:
-		if _selected.has(id):
-			_selected.erase(id)
+		var chosen := _selected.duplicate()
+		if chosen.has(id):
+			chosen.erase(id)
 		else:
-			_selected[id] = true
+			chosen[id] = true
+		_select(chosen)
 	elif not _selected.has(id):
-		_selected = {id: true}
+		_select({id: true})
 	var from := {}
 	for one: int in _selected:
 		if graph.tiles.has(one):
@@ -766,32 +778,21 @@ func _release() -> void:
 	match drag.get("kind", ""):
 		"box":
 			var box := Rect2(drag.start, _mouse - drag.start).abs()
-			if box.size.length() > 4.0:
-				for tile: Dictionary in graph.tiles.values():
-					if box.intersects(_tile_rect(tile)):
-						_selected[tile.id] = true
+			var chosen := _selected.duplicate()
+			for tile: Dictionary in graph.tiles.values():
+				if box.intersects(_tile_rect(tile)):
+					chosen[tile.id] = true
+			_select(chosen)
 		"move":
-			var slot := _slot_at(get_global_mouse_position())
-			var moved_any := false
-			for id: int in drag.from:
-				if graph.tiles.has(id) and graph.tiles[id].at != drag.from[id]:
-					moved_any = true
-			if slot >= 0:   # onto the hotbar: its command is kept there, the tile goes back
+			var hotbar := _slot_at(_canvas.get_global_transform() * _mouse)   # (where the button was let go)
+			if hotbar >= 0:   # onto the hotbar: its command is kept there, the tile goes back
 				for id: int in drag.from:
 					graph.tiles[id].at = drag.from[id]
 				var tile: Dictionary = graph.tiles.get(drag.from.keys()[0], {})
 				if not tile.is_empty() and tile.kind in ["op", "output", "memory", "number"]:
-					_set_slot(slot, tile.op if tile.kind == "op" else tile.kind)
-			elif moved_any:
-				# Tiles land where there is room.
-				var ignore: Dictionary = drag.from.duplicate()
-				for id: int in drag.from:
-					var at: Vector2i = graph.tiles[id].at
-					ignore.erase(id)
-					while not _free_cell(at, ignore) and at.y < LogicGraph.MOST.y - LogicGraph.HEIGHT:
-						at.y += 1
-					graph.tiles[id].at = at
-				moved.emit()
+					_set_slot(hotbar, tile.op if tile.kind == "op" else tile.kind)
+			elif drag.get("moving", false):
+				_land(drag.from)
 		"wire":
 			var into := _tile_at(_mouse)
 			var node := _node_at(_mouse) if into == _open else -1
@@ -814,6 +815,33 @@ func _release() -> void:
 				graph.tiles[drag.was[0]].links[drag.was[1]] = drag.from
 				var was: Array = drag.was
 				_change(func() -> void: graph.unlink(was[0], was[1]))
+
+
+## Moved tiles land in the slots they were dropped on. One dropped on another tile swaps places with
+## it; of several, each that can't have its slot takes the nearest free one.
+func _land(from: Dictionary) -> void:
+	var others := graph.slots_taken(from)
+	if from.size() == 1:
+		var id: int = from.keys()[0]
+		var slot := LogicGraph.slot_of(graph.tiles[id].at)
+		if others.has(slot):
+			graph.tiles[others[slot]].at = from[id]
+	else:
+		var taken := {}
+		for slot: Vector2i in others:
+			taken[slot] = true
+		for id: int in from:
+			var slot := LogicGraph.free_slot(LogicGraph.slot_of(graph.tiles[id].at), taken)
+			graph.tiles[id].at = LogicGraph.at_of(slot)
+			taken[slot] = true
+	moved.emit()
+
+
+## Chooses these tiles (id -> true) and shows the one chosen in the panel.
+func _select(chosen: Dictionary) -> void:
+	_selected = chosen
+	_show_panel()
+	_canvas.queue_redraw()
 
 
 func _delete(ids: Array) -> void:
@@ -879,8 +907,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_ESCAPE:
 			if _selected.is_empty():
 				return
-			_selected = {}
-			_canvas.queue_redraw()
+			_select({})
 		_:
 			var slot := _slot_of_key(key.keycode)
 			if slot < 0:
@@ -955,22 +982,130 @@ func _use_slot(i: int) -> void:
 			for id: int in tiles:
 				graph.set_command(id, command))
 		return
-	_blank = {"at": _free_spot(Vector2i(_to_cell(_canvas.size * 0.5).floor()))}
+	_blank = {"at": _free_spot(_slot_under(_canvas.size * 0.5))}
 	_choose(command)
 
 
-func _free_spot(at: Vector2i) -> Vector2i:
-	var spot := at.clamp(Vector2i.ZERO, LogicGraph.MOST - Vector2i(LogicGraph.WIDTH, LogicGraph.HEIGHT))
-	while not _free_cell(spot) and spot.y < LogicGraph.MOST.y - LogicGraph.HEIGHT:
-		spot.y += LogicGraph.HEIGHT + 1
-	return spot
+## The free slot nearest to `slot`, for a new tile.
+func _free_spot(slot: Vector2i) -> Vector2i:
+	var taken := {}
+	for one: Vector2i in graph.slots_taken():
+		taken[one] = true
+	return LogicGraph.at_of(LogicGraph.free_slot(slot, taken))
+
+
+# ------------------------------------------------------------------ the panel of the chosen tile
+
+## Shows the chosen tile on the left: what it does, its number or name, and each node, linked to
+## another tile or holding a number of its own. With none (or several) chosen, how to begin.
+func _show_panel() -> void:
+	for old in _panel.get_children():
+		_panel.remove_child(old)
+		old.queue_free()
+	var ids := _selected.keys().filter(func(id: int) -> bool: return graph.tiles.has(id))
+	if ids.size() != 1:
+		_panel_text("Heading", "Tiles" if ids.is_empty() else "%d tiles chosen" % ids.size())
+		_panel_text("Caption", "Click a tile to set it up here. Double click the grid (or use New Tile) for a new one, then type what it should do.\n\nDrag from the right side of a tile onto another to link them. Drag the grid to move around; Shift and drag to choose several." if ids.is_empty()
+			else "Delete removes them; drag one to move them all.")
+		return
+	var tile: Dictionary = graph.tiles[ids[0]]
+	var id: int = tile.id
+	var command := graph.command_of(tile)
+	_panel_text("Heading", _title_of(tile))
+	var about := String(command.get("about", ""))
+	_panel_text("Caption", about.left(1).to_upper() + about.substr(1))
+	match tile.kind:
+		"number":
+			_panel_field("Number", tile.value, "0", func(text: String) -> void: _rename(graph.tiles[id], text if not text.is_empty() else "0"))
+			_panel_field("Name in the code", tile.var, "", func(text: String) -> void: _rename_var(id, text))
+		"output":
+			_panel_field("Name of the output", tile.name, "", func(text: String) -> void: _rename(graph.tiles[id], text))
+		"memory":
+			_panel_field("Name in the code", tile.name, "", func(text: String) -> void: _rename(graph.tiles[id], text))
+		"input":
+			_panel_text("Caption", _subtitle_of(tile))
+			_panel_field("Name in the code (if it has one)", tile.var, "", func(text: String) -> void: _rename(graph.tiles[id], text))
+		"op":
+			if not locked:
+				_panel_button("Change Command", func() -> void: _start_editing("command", id))
+			_panel_field("Name in the code (if it has one)", tile.var if not tile.auto else "", tile.var if tile.auto else "", func(text: String) -> void: _rename_var(id, text))
+	var names := graph.node_names(tile)
+	for i in names.size():
+		var from: int = tile.links[i] if i < (tile.links as Array).size() else 0
+		if from != 0 and graph.tiles.has(from):
+			var line := HBoxContainer.new()
+			var label := Label.new()
+			label.theme_type_variation = &"Caption"
+			label.text = "%s:  %s" % [names[i], _title_of(graph.tiles[from])]
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			label.clip_text = true
+			line.add_child(label)
+			_panel.add_child(line)
+			if not locked:
+				_button(line, "Unlink", func() -> void: _change(func() -> void: graph.unlink(id, i)), "Take the link away; the node holds a number again.")
+		else:
+			var held: String = tile.args[i] if i < (tile.args as Array).size() else ""
+			_panel_field(names[i], held, _empty_text(tile, i), func(text: String) -> void: _set_node(id, i, text))
+
+
+func _panel_text(variation: StringName, text: String) -> void:
+	if text.is_empty():
+		return
+	var label := Label.new()
+	label.theme_type_variation = variation
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.text = text
+	_panel.add_child(label)
+
+
+func _panel_button(text: String, action: Callable) -> void:
+	_button(_panel, text, action, "")
+
+
+## A caption and a box: `apply` gets what was typed when Enter is pressed or the box is left.
+func _panel_field(caption: String, text: String, placeholder: String, apply: Callable) -> void:
+	_panel_text("Caption", caption)
+	var field := LineEdit.new()
+	field.text = text
+	field.placeholder_text = placeholder
+	field.editable = not locked
+	field.select_all_on_focus = true
+	var take := func() -> void:
+		if is_instance_valid(field) and field.text.strip_edges() != text:
+			apply.call(field.text.strip_edges())
+	field.text_submitted.connect(func(_t: String) -> void: take.call())
+	field.focus_exited.connect(take)
+	_panel.add_child(field)
+
+
+## A number (or pi, true, false) in a node; empty is 0.
+func _set_node(id: int, node: int, text: String) -> void:
+	if not text.is_empty() and not LogicWords.is_number(text):
+		note("A node holds a number, like 2, -0.5 or pi.")
+		_show_panel()
+		return
+	_change(func() -> void: graph.set_arg(id, node, text))
+
+
+## The name a tile's value has in the code ("" for none: the code works it out where it is used).
+func _rename_var(id: int, text: String) -> void:
+	var tile: Dictionary = graph.tiles.get(id, {})
+	if tile.is_empty() or text == tile.var:
+		return
+	var name := _free_var(text) if not text.is_empty() else ""
+	if tile.kind == "number" and name.is_empty():
+		name = _free_var("number")   # a number on its own needs a name to be in the code
+	_change(func() -> void:
+		graph.tiles[id].var = name
+		graph.tiles[id].auto = false)
 
 
 # ------------------------------------------------------------------ typing
 
-func _start_blank(at: Vector2i) -> void:
-	_blank = {"at": _free_spot(at)}
-	_selected = {}
+## A new tile in the slot (or the free one nearest it), its command still to be typed.
+func _start_blank(slot: Vector2i) -> void:
+	_blank = {"at": _free_spot(slot)}
+	_select({})
 	_start_editing("command", 0)
 
 

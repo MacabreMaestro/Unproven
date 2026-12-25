@@ -764,6 +764,63 @@ func _check_editor_station(failures: PackedStringArray) -> void:
 	player.spawn(start)
 
 
+## Logic on a spawned vehicle: a knob and a slider multiplied by a processor, shown on a dial and
+## turning a servo; a push button lights a light through it. Standing still, it sleeps.
+func _check_logic(failures: PackedStringArray) -> void:
+	var design := VehicleDesign.new()
+	var knob := Vector3i(0, 1, 0)
+	var slider := Vector3i(1, 1, 0)
+	var chip := Vector3i(2, 1, 0)
+	var dial := Vector3i(3, 1, 0)
+	var button := Vector3i(4, 1, 0)
+	var light := Vector3i(5, 1, 0)
+	var servo := Vector3i(2, 1, 4)
+	design.edit(func(build: UnpBuild) -> void:
+		for x in 7:
+			for z in 7:
+				build.place(Vector3i(x, 0, z), PartCatalog.number_of(&"block"), 0, 0, 0, 0x7C828C)
+		for entry: Array in [[knob, &"knob"], [slider, &"slider"], [chip, &"processor"], [dial, &"dial"], [button, &"button"], [light, &"light"]]:
+			build.place(entry[0], PartCatalog.number_of(entry[1]), 0, 0, 0, 0xFFFFFF)
+		build.place(servo, PartCatalog.number_of(&"servo"), 0, 0, 0, 0xF0C23C)
+		build.place(servo + Vector3i.UP, PartCatalog.number_of(&"block"), 0, build.get_part(servo).head, 0, 0x2F5FA8))
+	design.set_setting(chip, &"inputs", [["A", ""], ["B", ""], ["Press", ""]])
+	design.set_setting(chip, &"code", "output(\"Product\", input(\"A\") * input(\"B\"))\noutput(\"Colour\", 255255255)\noutput(\"Lit\", input(\"Press\"))\n")
+	var key := VehicleDesign.key_of
+	for link: Array in [[LogicKeys.input(chip, 1), key.call(knob)], [LogicKeys.input(chip, 2), key.call(slider)], [LogicKeys.input(chip, 3), key.call(button)],
+			[key.call(dial), LogicKeys.output(chip, "Product")], [key.call(servo), LogicKeys.output(chip, "Product")],
+			[key.call(light), LogicKeys.output(chip, "Colour")], [LogicKeys.named_input(light, "On"), LogicKeys.output(chip, "Lit")]]:
+		if not design.apply_extra(["link", link[0], link[1]]):
+			failures.append("logic: %s couldn't be linked to %s" % link)
+	var area := editor_stations.area_of(0)
+	var problem: String = await vehicles.spawn("Logic", design.build.to_bytes(), func() -> Transform3D: return area * Transform3D(Basis(), Vector3(-0.7, 0.2, -3.0)),
+		func() -> Dictionary: return EditorStations.stand_at(area), design.extras())
+	if not problem.is_empty():
+		failures.append("logic: the vehicle wasn't made: %s" % problem)
+		return
+	var made: Vehicle = null
+	for one: Vehicle in vehicles.all():
+		if one.title == "Logic":
+			made = one
+	made.set_knob(key.call(knob), 6.0)
+	made.set_knob(key.call(slider), 7.0)
+	await _physics_frames(150)
+	if not is_equal_approx(made.value_of(made.links[key.call(dial)]), 42.0) or absf(made.angle_of(1) - 42.0) > 3.0:
+		failures.append("logic: 6 times 7 gave the dial %s and turned the servo to %.1f degrees" % [made.value_of(made.links[key.call(dial)]), made.angle_of(1)])
+	made.press_button(key.call(button), true)
+	await _physics_frames(5)
+	var lit := made._is_lit(key.call(light))
+	made.press_button(key.call(button), false)
+	await _physics_frames(5)
+	if not lit or made._is_lit(key.call(light)):
+		failures.append("logic: holding the button lit the light: %s, letting go put it out: %s" % [lit, not made._is_lit(key.call(light))])
+	# Standing still, nothing of it is awake (it costs nothing to the physics).
+	await _physics_frames(240)
+	var awake: Array = physics_world.get_awake_bodies()
+	if Array(made.bodies).any(func(body: int) -> bool: return awake.has(body)):
+		failures.append("logic: a vehicle standing still is still awake")
+	vehicles.remove(made.id)
+
+
 ## A vehicle made at the vehicle editor: it stands, one walks in, its door opens, it is saved and removed.
 func _check_vehicles(failures: PackedStringArray) -> void:
 	var start := player.feet_position()
@@ -860,6 +917,7 @@ func _run_smoke_test() -> void:
 	_check_editor_station(failures)
 
 	await _check_vehicles(failures)
+	await _check_logic(failures)
 
 	# 3. A storm.
 	weather.choose(STORMY, true)

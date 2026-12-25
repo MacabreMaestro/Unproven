@@ -75,31 +75,31 @@ TEST_CASE("trees follow from the place: each in its climate, none in the sea, on
 	MESSAGE("plains: ", plains_cells, " cells, ", plains_trees / std::max(plains_cells, 1), " trees a cell, ", plains_open, " open");
 }
 
-TEST_CASE("jungle is thick with its own tall trees, palms and ferns") {
+TEST_CASE("rainforest is thick with its own tall trees, palms and ferns") {
 	const auto surface = forest_surface();
 	const double half = surface->size() * 0.5;
 	Rng rng(21);
-	int cells = 0, thick = 0, jungle_trees = 0, palms = 0, ferns = 0, others = 0;
+	int cells = 0, thick = 0, rainforest_trees = 0, palms = 0, ferns = 0, others = 0;
 	for (int i = 0; i < 6000 && cells < 60; ++i) {
 		const ScatterKey key{ int(std::floor(rng.range(float(-half), float(half)) / ForestCell::kSide)), int(std::floor(rng.range(float(-half), float(half)) / ForestCell::kSide)) };
 		const SurfacePoint middle = surface->sample((key.x + 0.5) * ForestCell::kSide, (key.z + 0.5) * ForestCell::kSide);
-		if (middle.height < 20.0f || middle.jungle < 0.9f || middle.rock > 0.2f) {
+		if (middle.height < 20.0f || middle.rainforest < 0.9f || middle.rock > 0.2f) {
 			continue;
 		}
 		++cells;
 		const ForestCell cell = build_forest(*surface, key);
 		thick += cell.trees > 600;
 		for (const TreeItem &t : cell.items) {
-			jungle_trees += t.kind == TreeKind::Jungle;
+			rainforest_trees += t.kind == TreeKind::Rainforest;
 			palms += t.kind == TreeKind::Palm;
 			ferns += t.kind == TreeKind::Fern;
-			others += !is_bush(t.kind) && t.kind != TreeKind::Jungle && t.kind != TreeKind::Palm;
+			others += !is_bush(t.kind) && t.kind != TreeKind::Rainforest && t.kind != TreeKind::Palm;
 		}
 	}
-	MESSAGE("jungle cells ", cells, " thick ", thick, ": jungle trees ", jungle_trees, " palms ", palms, " ferns ", ferns, " others ", others);
+	MESSAGE("rainforest cells ", cells, " thick ", thick, ": rainforest trees ", rainforest_trees, " palms ", palms, " ferns ", ferns, " others ", others);
 	REQUIRE(cells > 10);
 	CHECK(thick > cells * 2 / 3);
-	CHECK(jungle_trees > 4 * others);
+	CHECK(rainforest_trees > 4 * others);
 	CHECK(palms > 0);
 	CHECK(ferns > 0);
 }

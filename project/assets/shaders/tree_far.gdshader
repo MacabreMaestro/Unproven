@@ -71,7 +71,7 @@ void vertex() {
 	float right = dot(level, own_x);
 	side_share = smoothstep(-0.18, 0.18, abs(right) - abs(front));
 	mirrored = vec2(step(front, 0.0), step(right, 0.0));
-	// Trees with a broad crown high on a bare trunk (palms, jungle trees) are seen from above sooner:
+	// Trees with a broad crown high on a bare trunk (palms, rainforest trees) are seen from above sooner:
 	// from the side their picture shows the trunk the crown would hide.
 	bool high_crown = kind == 9 || kind == 10;
 	from_above = step(high_crown ? 0.36 + 0.1 * traits.z : 0.72 + 0.12 * traits.z, above);

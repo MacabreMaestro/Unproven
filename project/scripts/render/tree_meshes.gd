@@ -7,7 +7,7 @@ extends RefCounted
 ## around the branch, or for leaves on their face; UV2 = how far out on its branch, height; COLOR = light inside the crown, a
 ## number for each lump of leaves, a number for each face.
 
-enum Kind { SPRUCE, PINE, OAK, BIRCH, MAPLE, GNARLY, CACTUS, BUSH, DRY_BUSH, PALM, JUNGLE, FERN }
+enum Kind { SPRUCE, PINE, OAK, BIRCH, MAPLE, GNARLY, CACTUS, BUSH, DRY_BUSH, PALM, RAINFOREST, FERN }
 
 const VARIANTS: Array[int] = [3, 3, 4, 3, 4, 4, 8, 3, 2, 2, 4, 3]   # as in forest.h
 
@@ -45,7 +45,7 @@ func _grow(kind: Kind, variant: int) -> ArrayMesh:
 		Kind.BUSH: _bush(variant)
 		Kind.DRY_BUSH: _dry_bush()
 		Kind.PALM: _palm(variant)
-		Kind.JUNGLE: _jungle(variant)
+		Kind.RAINFOREST: _rainforest(variant)
 		Kind.FERN: _fern(variant)
 	var bush := is_bush(kind)
 	_wood.set_material(MaterialLibrary.get_material(&"bush_wood" if bush else &"tree_wood"))
@@ -455,7 +455,7 @@ func _dry_bush() -> void:
 
 ## A tall, straight trunk on buttress roots, high limbs that spread into a wide, flat crown, and
 ## lianas hanging from them with a few leaves along them.
-func _jungle(variant: int) -> void:
+func _rainforest(variant: int) -> void:
 	_crown = Vector3(0.0, 0.82, 0.0)
 	_crown_size = 0.4
 	var lean := Vector3(_rng.randf_range(-0.03, 0.03), 0.0, _rng.randf_range(-0.03, 0.03))

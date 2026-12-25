@@ -23,7 +23,7 @@ enum class Brush {
 	Grassland,  // biomes
 	Desert,
 	Arctic,
-	Jungle,
+	Rainforest,
 	Smooth,     // evens out coasts, biome borders and ruggedness
 	River,      // a line for a river to follow, one pixel wide; the rest only on land too
 	Lake,
@@ -65,7 +65,7 @@ private:
 	static constexpr std::size_t kMaxStepFloats = 48u * 1024u * 1024u; // ~190 MB over all steps
 
 	struct Layers {
-		std::vector<float> shape, arctic, desert, rugged, jungle;
+		std::vector<float> shape, arctic, desert, rugged, rainforest;
 		std::vector<std::uint8_t> features;
 	};
 	// The layers inside one rectangle, as they were on the other side of an undo / redo.
@@ -77,6 +77,7 @@ private:
 
 	void apply(WorldMap &map, std::size_t pixel, float distance, float radius, float strength, float fillet, bool coast, float widths);
 	void draw_line(WorldMap &map, const Vec3d &to);
+	void place_volcano(WorldMap &map, const SphereGrid::Dir &centre, float radius);
 	void put_feature(WorldMap &map, std::size_t pixel);
 	void touch(const WorldMap &map, std::size_t pixel);
 	const ReliefNoise &noise_for(const WorldMap &map);
@@ -92,6 +93,7 @@ private:
 	Layers m_target;              // Brush::Smooth: the blurred map
 	std::vector<float> m_mask;    // how much of the stroke each pixel has received
 	std::int64_t m_line_x = -1, m_line_y = -1; // Brush::River: the last pixel
+	bool m_volcano_placed = false;  // Brush::Volcano: one a stroke
 	std::vector<std::uint8_t> m_stale;   // blocks whose heights don't follow the layers yet
 	std::vector<std::uint8_t> m_changed; // blocks, see take_changed()
 	std::vector<std::uint8_t> m_fresh;   // pixels

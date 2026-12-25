@@ -440,8 +440,8 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 	double rain_desert = 0.0, rain_sea = 0.0, wind_land = 0.0, wind_sea = 0.0;
 	int deserts = 0, seas = 0, lands = 0;
 	int calm = 0, breezy = 0;
-	double rain_jungle = 0.0, rain_grass = 0.0;
-	int jungles = 0, grasses = 0;
+	double rain_rainforest = 0.0, rain_grass = 0.0;
+	int rainforests = 0, grasses = 0;
 	for (int i = 0; i < 3000; ++i) {
 		const double x = (double(rng.uniform()) - 0.5) * side;
 		const double z = (double(rng.uniform()) - 0.5) * side;
@@ -470,10 +470,10 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 			if (map.desert()[pixel] > 0.8f) {
 				rain_desert += a.rain;
 				++deserts;
-			} else if (map.jungle()[pixel] > 0.8f) {
-				rain_jungle += a.rain;
-				++jungles;
-			} else if (map.arctic()[pixel] < 0.2f && map.desert()[pixel] < 0.2f && map.jungle()[pixel] < 0.2f) {
+			} else if (map.rainforest()[pixel] > 0.8f) {
+				rain_rainforest += a.rain;
+				++rainforests;
+			} else if (map.arctic()[pixel] < 0.2f && map.desert()[pixel] < 0.2f && map.rainforest()[pixel] < 0.2f) {
 				rain_grass += a.rain;
 				++grasses;
 			}
@@ -515,7 +515,7 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 	MESSAGE("raining in " << wet / 30.0 << "% of places, clear in " << dry / 30.0 << "%, fog in " << foggy_mornings / 30.0 << "% in the morning, "
 						  << foggy_noons / 30.0 << "% at noon, strongest wind " << windiest << " m/s, calm in " << calm / 30.0 << "%, over 6 m/s in " << breezy / 30.0 << "%");
 	MESSAGE("rain in deserts " << rain_desert / deserts << ", at sea " << rain_sea / seas << "; wind on land " << wind_land / lands << ", at sea " << wind_sea / seas
-						  << "; rain in rainforest " << rain_jungle / std::max(jungles, 1) << " (" << jungles << " places), in grassland " << rain_grass / std::max(grasses, 1));
+						  << "; rain in rainforest " << rain_rainforest / std::max(rainforests, 1) << " (" << rainforests << " places), in grassland " << rain_grass / std::max(grasses, 1));
 	CHECK(wet > 120);
 	CHECK(wet < 900);
 	CHECK(dry > 600);

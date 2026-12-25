@@ -17,7 +17,7 @@
 namespace unp::worldgen {
 
 // The order is that of the colours in tree_common.gdshaderinc and the models in TreeMeshes.
-enum class TreeKind : std::uint8_t { Spruce, Pine, Oak, Birch, Maple, Gnarly, Cactus, Bush, DryBush, Palm, Jungle, Fern, Count };
+enum class TreeKind : std::uint8_t { Spruce, Pine, Oak, Birch, Maple, Gnarly, Cactus, Bush, DryBush, Palm, Rainforest, Fern, Count };
 constexpr int kTreeKinds = int(TreeKind::Count);
 // How many models there are of each kind, and which is its first (tree_common.gdshaderinc has the
 // same list the other way round).
@@ -44,7 +44,7 @@ float trunk_radius(const TreeItem &tree);
 
 // How much of the ground trees cover there, 0..1. `slope`: rise per metre (0 if not known).
 // Forests lie mostly in and around mountains and thin out slowly into open land, with stragglers
-// everywhere; none on ice, beaches, steep ground or high up. Deserts have next to nothing; jungle
+// everywhere; none on ice, beaches, steep ground or high up. Deserts have next to nothing; rainforest
 // is thick almost everywhere.
 float forest_cover(const WorldSurface &surface, double x, double z, const SurfacePoint &ground, float slope);
 

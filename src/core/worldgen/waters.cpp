@@ -658,7 +658,7 @@ bool Waters::fill_hollow(Lake &lake, double x0, double z0, double side, int cell
 
 Lake Waters::drawn_lake(int which, std::vector<std::uint8_t> &mask) const {
 	const Basins::Basin &basin = m_basins->basins()[std::size_t(which)];
-	constexpr int kCells = 64;
+	constexpr int kCells = 128; // fine enough that its outline on maps isn't steps
 	Lake lake{};
 	lake.basin = which;
 	lake.wide = kCells + 1;
@@ -1467,7 +1467,7 @@ void Waters::carve(double x, double z, float uneven, float finest, SurfacePoint 
 		p.frozen = 1.0f;
 		p.arctic = 1.0f;
 		p.desert = 0.0f;
-		p.jungle = 0.0f;
+		p.rainforest = 0.0f;
 		p.rock = 0.0f;
 		p.cliff = 1.0f; // flat, without rock: the shader shows lake ice
 		p.ice = 1.0f;   // nothing grows there

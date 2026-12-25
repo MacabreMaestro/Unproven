@@ -29,7 +29,7 @@ public:
 		BRUSH_GRASSLAND,
 		BRUSH_DESERT,
 		BRUSH_ARCTIC,
-		BRUSH_JUNGLE,
+		BRUSH_RAINFOREST,
 		BRUSH_SMOOTH,
 		BRUSH_RIVER,
 		BRUSH_LAKE,
@@ -69,6 +69,8 @@ public:
 	bool is_land(const Vector2 &position_km) const;
 	// "Ocean", "Arctic", "Desert" or "Grassland".
 	String get_biome_name(const Vector2 &position_km) const;
+	// How much of a place is rainforest, 0..1 (0 at sea).
+	float get_rainforest(const Vector2 &position_km) const;
 	// On a mountain: where a volcano can be painted (WorldMap::mountain).
 	bool is_mountain(const Vector2 &position_km) const;
 	// Nearest good starting point (land, gentle, off the shore). Returns `near_km` if no land.

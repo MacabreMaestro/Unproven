@@ -432,13 +432,14 @@ Array UnpWorldSurface::make_map_details() const {
 		}
 		const float importance = lake.basin >= 0 ? 1.0f : rank[n];
 		const unp::Vec3d middle = direction(lake.x, lake.z);
-		const int rows = std::clamp(int(8.0 * lake.radius / pixel), 6, 40);
+		const int rows = std::clamp(int(8.0 * lake.radius / pixel), 6, 128);
 		waters.lake_strips(lake, rows, [&](double x0, double z0, double x1, double z1) {
 			const float size = float(lake.radius / radius);
-			const int32_t i = add(direction(x0, z0), middle, 0.0f, importance, size, color);
-			add(direction(x1, z0), middle, 0.0f, importance, size, color);
-			add(direction(x0, z1), middle, 0.0f, importance, size, color);
-			add(direction(x1, z1), middle, 0.0f, importance, size, color);
+			const double over = 0.3 * (z1 - z0); // strips overlap a little, so no seams show between them
+			const int32_t i = add(direction(x0, z0 - over), middle, 0.0f, importance, size, color);
+			add(direction(x1, z0 - over), middle, 0.0f, importance, size, color);
+			add(direction(x0, z1 + over), middle, 0.0f, importance, size, color);
+			add(direction(x1, z1 + over), middle, 0.0f, importance, size, color);
 			triangle(i, i + 1, i + 2);
 			triangle(i + 1, i + 3, i + 2);
 		});

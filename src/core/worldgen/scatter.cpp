@@ -88,8 +88,8 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 				case 0: // off the beach, not on steep ground, sparse in deserts and more so in the cold
 					density = std::max(green, (0.006f * a.desert + 0.0125f * a.arctic) * (1.0f - a.rock)) * smoothstep(3.0f, 5.0f, item.y) * (1.0f - smoothstep(0.5f, 0.9f, slope));
 					break;
-				case 1: // shrubs: none in deserts, the most in jungle
-					density = (green * (1.0f + 1.2f * a.jungle) + 0.055f * a.arctic * (1.0f - a.rock)) * (1.0f - smoothstep(0.3f, 0.45f, a.desert)) * smoothstep(3.0f, 4.5f, item.y) * (1.0f - smoothstep(0.3f, 0.6f, slope));
+				case 1: // shrubs: none in deserts, the most in rainforest
+					density = (green * (1.0f + 1.2f * a.rainforest) + 0.055f * a.arctic * (1.0f - a.rock)) * (1.0f - smoothstep(0.3f, 0.45f, a.desert)) * smoothstep(3.0f, 4.5f, item.y) * (1.0f - smoothstep(0.3f, 0.6f, slope));
 					break;
 				default:
 					// Not on cliff faces (they would roll off), but at their feet; not on a volcano's

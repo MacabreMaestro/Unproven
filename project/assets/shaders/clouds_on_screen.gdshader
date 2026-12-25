@@ -2,7 +2,8 @@ shader_type spatial;
 render_mode unshaded, depth_test_disabled, depth_draw_never, shadows_disabled, cull_disabled, fog_disabled;
 // Adds the clouds (clouds.gdshader) to the picture: in front of what is behind them, hidden by what
 // is nearer, and fading into the air with distance. Also their shadows on everything below, the
-// sun's rays between them, the fog on the ground and the haze of the rain around the camera.
+// sun's rays between them and between the leaves, hills and buildings near the camera, the fog on
+// the ground and the haze of the rain around the camera.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/cloud_cover.gdshaderinc"
@@ -16,6 +17,7 @@ uniform mat3 to_local = mat3(1.0);   // around the camera's place, +y up
 uniform float eye = 2.0;
 uniform vec2 sun_at = vec2(0.5);     // where the sun is on the screen
 uniform float rays = 0.0;            // 0 = it isn't in front of the camera
+uniform float near_rays = 0.0;       // beams through gaps in what is near (LightingRig.beam_strength); 0: none
 uniform float shade = 0.5;           // how much of the light a cloud takes away
 uniform float shade_here = 0.0;      // share of that already missing from the light (bad weather)
 
@@ -229,6 +231,31 @@ void fragment() {
 		// like a low orange fog.
 		float air = smoothstep(400.0, 9000.0, behind);
 		color += sun_color * toward * shaft * partly * mix(1.0, 1.8, twilight) * smoothstep(0.02, 0.3, hazy * 3.0 + twilight) * air;
+	}
+	// Beams through gaps near the camera: where leaves, hills or buildings stand against the sky
+	// toward the sun, its light streams from the gaps across the air in front of them. They point
+	// away from the sun on the screen, so they lie as its light does. Not on low quality.
+	float toward_gaps = near_rays > 0.0 && world_quality > 0.5 && behind < 6000.0 ? pow(max(dot(ray, world_sun_direction), 0.0), 2.0) * near_rays * world_state.z : 0.0;
+	if (toward_gaps > 0.004) {
+		float first = fract(52.9829189 * fract(dot(FRAGCOORD.xy + 17.0, vec2(0.06711056, 0.00583715))));
+		float open = 0.0;
+		float counted = 0.0;
+		for (int i = 0; i < 16; i++) {
+			float s = (float(i) + first) / 16.0;
+			vec2 uv = mix(SCREEN_UV, sun_at, s);
+			if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
+				break;   // beyond the screen nothing is known
+			}
+			vec4 there = INV_PROJECTION_MATRIX * vec4(uv * 2.0 - 1.0, textureLod(depth_texture, uv, 0.0).r, 1.0);
+			float far = abs(there.w) > 1e-12 ? -there.z / there.w : 1e12;
+			float weight = 1.0 - 0.7 * s;   // gaps close by on the screen count most
+			open += (far > 8000.0 ? 1.0 : 0.0) * weight;
+			counted += weight;
+		}
+		open = counted > 0.0 ? open / counted : 0.0;
+		// As much as there is air in front of what is seen (damp air shows them over less).
+		float air = 1.0 - exp(-behind * mix(0.012, 0.04, clamp(near_rays - 0.3, 0.0, 1.0)));
+		color += sun_color * toward_gaps * open * air * 0.35;
 	}
 	float grain = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 	vec3 local = to_local * ray;

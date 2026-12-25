@@ -3,7 +3,7 @@ render_mode cull_back;
 // The ground. Tiles of several detail levels (src/core/worldgen/terrain_chunk.h) slide into each
 // other with distance; every triangle is shaded flat and has one colour of its own. What the ground is made of comes per vertex:
 // CUSTOM0 = height in the next level, cell width, how wooded it is (below 0: mud by water), where cliffs end at the top; CUSTOM1 = rock, desert, arctic, cliff;
-// CUSTOM2.r = jungle. Beaches and snow caps follow from the height.
+// CUSTOM2.r = rainforest. Beaches and snow caps follow from the height.
 // Texture scales are multiples of 1/4096, so moving the scene's origin in 4096 m steps
 // (WorldView) never shows.
 
@@ -22,10 +22,10 @@ uniform vec3 seabed_color : source_color = vec3(0.36, 0.38, 0.32);
 uniform vec3 mud_color : source_color = vec3(0.4, 0.36, 0.28);
 uniform vec3 cold_mud_color : source_color = vec3(0.6, 0.68, 0.74);   // ice and ground rock
 uniform vec3 desert_color : source_color = vec3(0.76, 0.56, 0.34);
-uniform vec3 jungle_color : source_color = vec3(0.1, 0.24, 0.07);           // lush, dark undergrowth
-uniform vec3 jungle_soil_color : source_color = vec3(0.3, 0.2, 0.11);       // red-brown earth and rotting leaves
-uniform vec3 jungle_floor_color : source_color = vec3(0.12, 0.15, 0.06);    // moss and ferns under the trees
-uniform vec3 jungle_canopy_color : source_color = vec3(0.06, 0.15, 0.05);   // jungle from afar
+uniform vec3 rainforest_color : source_color = vec3(0.1, 0.24, 0.07);           // lush, dark undergrowth
+uniform vec3 rainforest_soil_color : source_color = vec3(0.3, 0.2, 0.11);       // red-brown earth and rotting leaves
+uniform vec3 rainforest_floor_color : source_color = vec3(0.12, 0.15, 0.06);    // moss and ferns under the trees
+uniform vec3 rainforest_canopy_color : source_color = vec3(0.06, 0.15, 0.05);   // rainforest from afar
 uniform vec3 snow_color : source_color = vec3(0.79, 0.83, 0.88);
 uniform vec3 ice_color : source_color = vec3(0.62, 0.71, 0.79);
 uniform vec3 ice_wall_color : source_color = vec3(0.36, 0.55, 0.66);   // deep in ice cliffs and crevasses
@@ -70,7 +70,7 @@ varying vec3 world_pos;     // bent around the planet
 varying vec2 flat_at;       // the same place on the flat plane
 varying float real_height;  // above the sea
 varying flat vec4 materials;
-varying flat float jungle;
+varying flat float rainforest;
 varying flat float wooded;       // share of the ground under trees (forest.h: forest_cover)
 varying flat float cell;    // metres: width of the triangles here
 varying float coarser;       // 0..1: how far they have turned into the next level's, twice as wide
@@ -89,7 +89,7 @@ void vertex() {
 	VERTEX = world_pos - corner;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	materials = CUSTOM1;
-	jungle = CUSTOM2.r;
+	rainforest = CUSTOM2.r;
 	wooded = max(CUSTOM0.z, 0.0);
 	muddy = max(-CUSTOM0.z, 0.0);
 	crest = max(CUSTOM0.w, 40.0);
@@ -306,18 +306,18 @@ void fragment() {
 	desert *= 1.0 - black;
 	vec3 color = grass_in_season(mix(grass_color, grass_dry_color, smoothstep(0.35, 0.7, broad)), broad) * (0.8 + 0.4 * fine);
 	color = mix(color, desert_color * (0.88 + 0.12 * broad + 0.12 * fine), desert);
-	// Jungle: deep green, with patches of bare red-brown earth.
-	float lush = jungle * (1.0 - black);
-	vec3 jungle_ground = mix(jungle_color * (0.8 + 0.45 * fine), jungle_soil_color * (0.85 + 0.3 * fine), 0.6 * smoothstep(0.6, 0.78, 0.55 * large + 0.45 * field));
-	color = mix(color, jungle_ground, lush);
+	// Rainforest: deep green, with patches of bare red-brown earth.
+	float lush = rainforest * (1.0 - black);
+	vec3 rainforest_ground = mix(rainforest_color * (0.8 + 0.45 * fine), rainforest_soil_color * (0.85 + 0.3 * fine), 0.6 * smoothstep(0.6, 0.78, 0.55 * large + 0.45 * field));
+	color = mix(color, rainforest_ground, lush);
 	color = mix(color, mix(snow_color, ice_color, smoothstep(0.55, 0.8, large)) * (0.94 + 0.08 * fine), arctic);
 	// Ground is matte: soil, grass and sand hardly mirror anything. Patches differ a little.
 	float roughness = mix(0.97, 0.82, arctic) - 0.05 * fine;
 
 	// Under trees; and instead of them, where they are too far away to be drawn.
 	float woods = smoothstep(0.1, 0.6, wooded) * (1.0 - desert);
-	color = mix(color, mix(forest_floor_color, jungle_floor_color, lush) * (0.75 + 0.5 * fine), woods * 0.6 * (1.0 - arctic));
-	color = mix(color, mix(forest_color, jungle_canopy_color, lush) * (0.75 + 0.5 * broad), wooded * 0.9 * (1.0 - desert) * smoothstep(tree_reach.x, tree_reach.y, away));
+	color = mix(color, mix(forest_floor_color, rainforest_floor_color, lush) * (0.75 + 0.5 * fine), woods * 0.6 * (1.0 - arctic));
+	color = mix(color, mix(forest_color, rainforest_canopy_color, lush) * (0.75 + 0.5 * broad), wooded * 0.9 * (1.0 - desert) * smoothstep(tree_reach.x, tree_reach.y, away));
 	// Beyond where trees throw shadows, the shade of their crowns on the ground under the woods.
 	color *= 1.0 - 0.4 * woods * smoothstep(tree_shadow_reach * 0.8, tree_shadow_reach, away) * (1.0 - smoothstep(tree_reach.x, tree_reach.y, away));
 

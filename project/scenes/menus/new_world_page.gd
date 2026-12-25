@@ -96,7 +96,6 @@ func _ready() -> void:
 	_size_warning.theme_type_variation = &"Body"
 	_size_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_size_warning.add_theme_color_override(&"font_color", UI.palette.danger)
-	_size_warning.text = "Larger than a 24-hour day suggests (over %s): the map takes longer to generate and load, coastlines have less detail, and continents are too large to cross on foot." % WorldConfig.format_km(WorldConfig.MAX_LINKED_SIZE_KM)
 	_content.add_child(_size_warning)
 	_summary = Label.new()
 	_summary.theme_type_variation = &"Caption"
@@ -394,7 +393,11 @@ func _parameters_changed() -> void:
 	var year := WorldConfig.days_per_year(config)
 	_day_readout.text = WorldConfig.format_duration(cycle)
 	_month_readout.text = "%d days" % days
-	_size_warning.visible = config.size_km > WorldConfig.MAX_LINKED_SIZE_KM
+	var preset_km := WorldConfig.smallest_preset_size_km()
+	_size_warning.visible = config.size_km > preset_km
+	_size_warning.text = "Larger than the presets' %s: the larger a world, the longer its map takes to generate and load, the less detail its coastlines have, and the longer its continents take to cross." % WorldConfig.format_km(preset_km)
+	if config.size_km > preset_km * 4.0:
+		_size_warning.text += " At %s, crossing a continent on foot takes many hours." % WorldConfig.format_km(config.size_km)
 	_size_readout.text = WorldConfig.format_km(config.size_km)
 	for row in _linked_rows:
 		row.modulate.a = 0.55 if config.linked else 1.0

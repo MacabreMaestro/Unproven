@@ -208,16 +208,25 @@ void PhysicsWorld::set_hinge_drive(int hinge, bool spin, float value, float spee
 		return;
 	}
 	Hinge &of = m_hinges[std::size_t(hinge)];
+	value = std::isfinite(value) ? value : 0.0f; // (a value that isn't a number would wake it every frame)
+	speed = std::isfinite(speed) ? std::max(speed, 0.0f) : 0.0f;
+	torque = std::isfinite(torque) ? std::max(torque, 0.0f) : 0.0f;
 	if (of.spin == spin && of.value == value && of.speed == speed && of.torque == torque) {
 		return;
 	}
+	// A servo that follows another one's angle is told something a hair different every frame; that
+	// alone must not wake what lies still (it kept vehicles awake for good).
+	const bool changed = of.spin != spin || std::fabs(of.value - value) > kHingeNoise || of.speed != speed || of.torque != torque;
+	of.holding = of.holding && of.spin == spin && std::fabs(of.value - value) < kHingeNear; // told to go elsewhere: it goes
 	of.spin = spin;
-	of.value = std::isfinite(value) ? value : 0.0f;
-	of.speed = std::isfinite(speed) ? std::max(speed, 0.0f) : 0.0f;
-	of.torque = std::isfinite(torque) ? std::max(torque, 0.0f) : 0.0f;
-	of.joint->GetMotorSettings().SetTorqueLimit(of.torque);
-	m_system->GetBodyInterface().ActivateBody(of.moving);
-	m_system->GetBodyInterface().ActivateBody(of.base);
+	of.value = value;
+	of.speed = speed;
+	of.torque = torque;
+	if (changed) {
+		of.joint->GetMotorSettings().SetTorqueLimit(of.torque);
+		m_system->GetBodyInterface().ActivateBody(of.moving);
+		m_system->GetBodyInterface().ActivateBody(of.base);
+	}
 }
 
 float PhysicsWorld::hinge_angle(int hinge) const {
@@ -238,6 +247,15 @@ void PhysicsWorld::drive_hinges(float dt) {
 		hinge.last = now;
 		float wanted = hinge.spin ? hinge.value : (hinge.value - hinge.turned) * 6.0f;
 		wanted = std::clamp(wanted, -hinge.speed, hinge.speed);
+		// A servo where it should be is held still (target speed 0, its torque against what pushes it)
+		// rather than corrected by ever smaller amounts, which kept what it moves awake for good.
+		if (!hinge.spin) {
+			const float off = std::fabs(hinge.value - hinge.turned);
+			hinge.holding = hinge.holding ? off < kHingeFar : off < kHingeNear;
+			if (hinge.holding) {
+				wanted = 0.0f;
+			}
+		}
 		if (std::fabs(wanted - hinge.joint->GetTargetAngularVelocity()) > 1e-4f) {
 			hinge.joint->SetTargetAngularVelocity(wanted);
 			if (std::fabs(wanted) > 1e-3f) {
@@ -536,11 +554,15 @@ void PhysicsWorld::apply_wind(const std::function<JPH::Vec3(const Place &)> &win
 		JPH::Vec3 extent;
 		float height = 0.0f;
 		JPH::Vec3 wind = JPH::Vec3::sZero();
+		float mass = 0.0f;
+		bool active = false;
 		{
 			JPH::BodyLockRead lock(m_system->GetBodyLockInterface(), id);
 			if (!lock.Succeeded()) {
 				continue;
 			}
+			mass = 1.0f / std::max(lock.GetBody().GetMotionProperties()->GetInverseMass(), 1e-6f);
+			active = lock.GetBody().IsActive();
 			const JPH::AABox bounds = lock.GetBody().GetWorldSpaceBounds();
 			extent = bounds.GetSize();
 			const JPH::RVec3 at = lock.GetBody().GetCenterOfMassPosition();
@@ -571,6 +593,11 @@ void PhysicsWorld::apply_wind(const std::function<JPH::Vec3(const Place &)> &win
 		// Blocks are blown about more than they really would be; vehicles stand as firmly as real ones.
 		const float scale = m_hulls.count(id.GetIndexAndSequenceNumber()) ? std::min(drag_scale, 1.0f) : drag_scale;
 		const float force = 0.5f * air_density * drag_coefficient * area * speed * speed * scale;
+		// What lies still (asleep) is only woken by wind that could move it: a tenth of its weight.
+		// Otherwise every breeze would keep every vehicle in the world awake, costing time each step.
+		if (!active && force < 0.1f * mass * 9.81f) {
+			continue;
+		}
 		bi.AddForce(id, wind_dir * force, JPH::EActivation::Activate);
 	}
 }

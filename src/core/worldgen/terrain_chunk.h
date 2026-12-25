@@ -43,7 +43,7 @@ struct ChunkMesh {
 	std::vector<float> positions;        // xyz; x and z from the tile's corner, y = height
 	std::vector<float> morph;            // per vertex: height in the next level, cell width (m), forest_cover(), crest
 	std::vector<std::uint8_t> materials; // per vertex: rock, desert, arctic, cliff
-	std::vector<std::uint8_t> more;      // per vertex: jungle, then three unused
+	std::vector<std::uint8_t> more;      // per vertex: rainforest, then three unused
 };
 
 // `cells` (even) squares of two triangles per side.

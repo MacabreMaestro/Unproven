@@ -61,7 +61,7 @@ Weather::Weather(std::uint64_t seed, double side, const WorldMap *map, bool stor
 					sum.cold += map->arctic()[p];
 					sum.high += land ? map->rugged()[p] : 0.0f;
 					sum.ground += std::max(map->elevation()[p], 0.0f) * WorldMap::kMaxLandMeters;
-					sum.lush += land ? map->jungle()[p] : 0.0f;
+					sum.lush += land ? map->rainforest()[p] : 0.0f;
 					++count;
 				}
 			}

@@ -80,6 +80,7 @@ var _exposure := 1.0
 var _shadow_height := 0.0         # see set_shadow_reach_above()
 var _space := 0.0             # 0..1: how far the camera is out of the air
 var _altitude := 0.0
+var _humidity := 0.0               # 0..1: how close and damp the air is where the camera is (set_humidity)
 var _screen_effects := true
 var _simple := false              # see set_simple()
 var _sky_age := 0.0               # seconds since the sky was last updated, 0 = never
@@ -296,6 +297,17 @@ func _point_sun(toward_sun: Vector3) -> void:
 	_apply_outdoor()
 
 
+## Damp air (in rainforest, 1) is hazier near the ground: the sun's light shows in it as beams
+## between the leaves. Only where there is volumetric fog (High and Ultra quality).
+func set_humidity(level: float) -> void:
+	level = clampf(level, 0.0, 1.0)
+	if absf(level - _humidity) < 0.01 and not (level == 0.0 and _humidity > 0.0):
+		return
+	_humidity = level
+	if preset == Preset.OUTDOOR and _base.has("toward_sun"):
+		_apply_outdoor()
+
+
 func set_storm_level(level: float) -> void:
 	level = clampf(level, 0.0, 1.0)
 	if is_equal_approx(level, storm_level):
@@ -362,7 +374,10 @@ func _apply_outdoor() -> void:
 	environment.ambient_light_energy = _ambient * lerpf(1.0, lerpf(1.2, 2.4, daylight), s)   # the grey sky is all the light there is
 	environment.fog_light_color = horizon
 	environment.volumetric_fog_albedo = horizon.lerp(Color.WHITE, 0.4)
-	environment.volumetric_fog_density = 0.0015 * lerpf(1.0, 1.6, s) * exp(-_altitude / 4000.0)   # thin air high up, none in space
+	# Thin air high up, none in space. A little haze in the low morning and evening sun everywhere,
+	# and damp air in rainforest: there the light falls through it in beams.
+	var haze := lerpf(1.0, 5.0, _humidity) * (1.0 + 0.8 * daylight * (1.0 - smoothstep(0.1, 0.45, height)))
+	environment.volumetric_fog_density = 0.0015 * haze * lerpf(1.0, 1.6, s) * exp(-_altitude / 4000.0)
 	if not is_inside_tree() or _sky_age == 0.0:
 		_update_sky()
 
@@ -384,6 +399,15 @@ func sun_rays() -> float:
 	if preset != Preset.OUTDOOR or not _base.has("toward_sun") or light_direction() != _base.toward_sun:
 		return 0.0
 	return 1.0 - smoothstep(8000.0, 30000.0, _altitude)
+
+
+## How strongly the sun shines in beams through gaps near the camera (clouds_on_screen.gdshader):
+## a little everywhere, more in a low sun, the most in the damp air of rainforest.
+func beam_strength() -> float:
+	if not _base.has("toward_sun"):
+		return 0.0
+	var height := _sun_height(_base.toward_sun)
+	return lerpf(0.3, 1.0, _humidity) * (1.0 + 0.6 * (1.0 - smoothstep(0.1, 0.45, height))) * smoothstep(-0.02, 0.08, height) * (1.0 - storm_level)
 
 
 static func _linear(color: Color) -> Vector3:

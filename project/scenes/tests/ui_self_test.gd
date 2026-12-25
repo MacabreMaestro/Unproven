@@ -363,6 +363,7 @@ func _test_vehicles() -> void:
 	await _test_editor_tools(editor)
 	_test_processor_tools(editor)
 	_test_tiles()
+	_test_commands()
 	await _test_logic_board(editor)
 	await _test_editor_files(editor)
 	await _key(KEY_ESCAPE)
@@ -725,8 +726,9 @@ func _test_tiles() -> void:
 	# Where they are stays, also after the code is read again.
 	graph = LogicGraph.new()
 	graph.from_code(ProcessorPage.EXAMPLES[1][1], PackedStringArray(["Steering"]))
+	graph.lay_out()
 	var moved_id: int = graph.tiles.keys()[2]
-	graph.tiles[moved_id].at = Vector2i(200, 150)
+	graph.tiles[moved_id].at = LogicGraph.at_of(Vector2i(18, 50))
 	var kept := graph.layout()
 	var read := LogicGraph.new()
 	read.from_code(graph.to_code(), PackedStringArray(["Steering"]))
@@ -737,6 +739,61 @@ func _test_tiles() -> void:
 		_check(not String(command.title).is_empty() and not String(command.about).is_empty(), "Tiles: the command %s has no title or words" % command.id)
 	_check(LogicWords.search("add")[0].id == "+" and LogicWords.search("limit")[0].id == "clamp" and LogicWords.search("+")[0].id == "+",
 		"Tiles: typing finds %s" % [LogicWords.search("add").map(func(c: Dictionary) -> String: return c.id)])
+
+
+## Every command, as a tile with numbers in its nodes, gives what the same command written as code
+## gives; and that code, as tiles and back, gives it too.
+func _test_commands() -> void:
+	var values := ["0.7", "2.5", "4"]
+	for command: Dictionary in LogicWords.all():
+		var id: String = command.id
+		if id in ["output", "memory", "number", "input"]:
+			continue
+		var count := int(command.least)
+		var args := PackedStringArray(values.slice(0, count)) if id != "input_at" else PackedStringArray(["1"])
+		var expression := ""
+		if LogicWords.OPERATORS.has(id) and count == 2:
+			expression = "%s %s %s" % [args[0], id, args[1]]
+		elif id == "neg":
+			expression = "-" + args[0]
+		elif id == "not":
+			expression = "not " + args[0]
+		elif id == "same":
+			expression = args[0]
+		elif id == "input_at":
+			expression = "input(%s)" % args[0]
+		else:
+			expression = "%s(%s)" % [id, ", ".join(args)]
+		var written := "output(\"O\", %s)\n" % expression
+		var graph := LogicGraph.new()
+		graph.from_code("", PackedStringArray(["X"]))
+		var tile := graph.add_tile("op", id)
+		for i in count:
+			graph.set_arg(tile, i, args[i])
+		var out := graph.add_tile("output")
+		graph.tiles[out].name = "O"
+		_check(graph.link(tile, out, 0).is_empty(), "Commands: %s can't be linked to an output" % id)
+		var from_tiles := graph.to_code()
+		var differs := _runs_alike(written, from_tiles, PackedStringArray(["X"]))
+		_check(differs.is_empty(), "Commands: the tile %s (%s) as code: %s\n%s" % [command.title, id, differs, from_tiles])
+		var read := LogicGraph.new()
+		if not read.from_code(written, PackedStringArray(["X"])):
+			_failures.append("Commands: %s can't be shown as tiles: %s" % [written, read.problem])
+			continue
+		differs = _runs_alike(written, read.to_code(), PackedStringArray(["X"]))
+		_check(differs.is_empty(), "Commands: %s as tiles and back: %s\n%s" % [written.strip_edges(), differs, read.to_code()])
+	# A number tile: its value in the code, and given on to what it is linked to.
+	var graph := LogicGraph.new()
+	graph.from_code("", PackedStringArray())
+	var number := graph.add_tile("number")
+	graph.tiles[number].value = "5.6"
+	var twice := graph.add_tile("op", "*")
+	graph.link(number, twice, 0)
+	graph.set_arg(twice, 1, "2")
+	var out := graph.add_tile("output")
+	graph.tiles[out].name = "O"
+	graph.link(twice, out, 0)
+	_check(_runs_alike("output(\"O\", 11.2)\n", graph.to_code(), PackedStringArray()).is_empty(), "Commands: a number tile of 5.6, doubled, is\n%s" % graph.to_code())
 
 
 ## The Logic tab of a processor's page: a tile made with the hotbar and linked, written into the code;
@@ -799,6 +856,54 @@ func _test_logic_board(editor: VehicleEditor) -> void:
 	_check(board._hotbar()[9] == "clamp", "Logic: a command dragged to the hotbar left it %s" % [board._hotbar()])
 	board._finish_editing(true)
 	_check(board.graph.tiles.values().any(func(t: Dictionary) -> bool: return t.op == "clamp"), "Logic: the typed command made no tile")
+	# With the mouse: a double click on the grid starts a new tile; typed "number", it is a Number,
+	# set to 5.6 in the panel on the left.
+	page._show_tab(2)
+	page._code.text = "output(\"Out\", 1)\n"
+	page._show_tab(1)
+	await get_tree().process_frame
+	var empty := board._to_screen(Vector2(LogicGraph.at_of(Vector2i(3, 6))) + Vector2(4, 1))
+	_board_click(board, empty, true)
+	_check(not board._blank.is_empty() and board._editing.get("kind", "") == "command", "Logic: a double click on the grid didn't start a new tile")
+	board._field.text = "number"
+	board._show_choices()
+	board._finish_editing(true)
+	var number := 0
+	for tile: Dictionary in board.graph.tiles.values():
+		if tile.kind == "number":
+			number = tile.id
+	_check(number != 0 and board._selected.has(number) and LogicGraph.slot_of(board.graph.tiles[number].at) == Vector2i(3, 6),
+		"Logic: the new Number isn't chosen in its slot: %s" % [board.graph.tiles.get(number)])
+	var fields := board._panel.find_children("*", "LineEdit", true, false)
+	if not fields.is_empty():
+		(fields[0] as LineEdit).text = "5.6"
+		(fields[0] as LineEdit).text_submitted.emit("5.6")
+	_check(page._code.text.contains("5.6"), "Logic: the panel didn't set the number:\n%s" % page._code.text)
+	# Dragged two slots to the right, it lands there; dropped on the output, they swap places.
+	for tile: Dictionary in board.graph.tiles.values():
+		if tile.kind == "number":
+			number = tile.id
+	var output := 0
+	for tile: Dictionary in board.graph.tiles.values():
+		if tile.kind == "output":
+			output = tile.id
+	var start: Vector2 = board._tile_rect(board.graph.tiles[number]).get_center()
+	_board_drag(board, start, start + Vector2(LogicGraph.STEP.x * 2, 0) * LogicBoard.CELL * board._zoom)
+	_check(LogicGraph.slot_of(board.graph.tiles[number].at) == Vector2i(5, 6), "Logic: a tile dragged two slots is in %s" % LogicGraph.slot_of(board.graph.tiles[number].at))
+	var output_at: Vector2i = board.graph.tiles[output].at
+	var number_at: Vector2i = board.graph.tiles[number].at
+	_board_drag(board, board._tile_rect(board.graph.tiles[number]).get_center(), board._tile_rect(board.graph.tiles[output]).get_center())
+	_check(board.graph.tiles[number].at == output_at and board.graph.tiles[output].at == number_at, "Logic: dropped on another tile, they didn't swap")
+	# The right button puts New Tile away.
+	board.set_tool("new")
+	var right := InputEventMouseButton.new()
+	right.button_index = MOUSE_BUTTON_RIGHT
+	right.pressed = true
+	right.position = empty
+	board._board_input(right)
+	right.pressed = false
+	board._board_input(right)
+	_check(board._tool == "select", "Logic: the right button left the tool %s" % board._tool)
 	# Code written in the Code tab shows as tiles, and a mistake as a message.
 	page._show_tab(2)
 	page._code.text = "let a = input(1) * 2\noutput(\"Twice\", a)\n"
@@ -824,6 +929,34 @@ func _test_logic_board(editor: VehicleEditor) -> void:
 	Settings.set_value("editor", "logic_hotbar", hotbar, false)
 	design.reset()
 	await get_tree().process_frame
+
+
+func _board_click(board: LogicBoard, at: Vector2, double := false) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = at
+	click.pressed = true
+	click.double_click = double
+	board._board_input(click)
+	click.pressed = false
+	click.double_click = false
+	board._board_input(click)
+
+
+func _board_drag(board: LogicBoard, from: Vector2, to: Vector2) -> void:
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = from
+	press.pressed = true
+	board._board_input(press)
+	for i in 5:
+		var motion := InputEventMouseMotion.new()
+		motion.position = from.lerp(to, (i + 1) / 5.0)
+		motion.relative = (to - from) / 5.0
+		board._board_input(motion)
+	press.pressed = false
+	press.position = to
+	board._board_input(press)
 
 
 ## A processor's own inputs, made larger, and placed from the Processors tab.
@@ -1165,7 +1298,7 @@ func _test_map_editor() -> void:
 	# Biome shares always add up to 100%.
 	page.set_biome_share(60.0, "arctic")
 	var config: Dictionary = page.config
-	var total: float = page._biomes.arctic.value + page._biomes.grass.value + page._biomes.desert.value + page._biomes.jungle.value
+	var total: float = page._biomes.arctic.value + page._biomes.grass.value + page._biomes.desert.value + page._biomes.rainforest.value
 	_check(is_equal_approx(config.arctic_fraction, 0.6) and absf(total - 100.0) < 1.5, "Editor: biome shares add up to %.1f%%" % total)
 	await _wait_for_map(page)
 	_check(absf(draft.map.get_stats().arctic_fraction - 0.6) < 0.05, "Editor: map has %.2f arctic, not 0.6" % draft.map.get_stats().arctic_fraction)
@@ -1228,6 +1361,22 @@ func _test_map_editor() -> void:
 	surface.create(draft.map.copy())
 	_check(surface.get_volcanoes().size() > 0 and surface.get_lakes().size() > 0, "Editor: the drawn lake or volcano isn't in the world")
 	_check(not surface.make_map_details().is_empty(), "Editor: no details to show on the map")
+	# A volcano stroke places one volcano, however far it is dragged over the mountains.
+	var volcanoes := surface.get_volcanoes().size()
+	page.select_tool(UnpWorldMap.BRUSH_VOLCANO)
+	page.set_brush_size(12.0)
+	page.paint_line(peak.rotated(Vector3.UP, -0.15), peak.rotated(Vector3.UP, 0.15))
+	surface = UnpWorldSurface.new()
+	surface.create(draft.map.copy())
+	_check(surface.get_volcanoes().size() <= volcanoes + 1, "Editor: one volcano stroke made %d volcanoes" % (surface.get_volcanoes().size() - volcanoes))
+	# Land painted over a lake takes its place.
+	var lakes := surface.get_lakes().size()
+	page.select_tool(UnpWorldMap.BRUSH_LAND)
+	page.set_brush_size(8.0)
+	page.paint_line(here, here)
+	surface = UnpWorldSurface.new()
+	surface.create(draft.map.copy())
+	_check(surface.get_lakes().size() < lakes, "Editor: land painted over a lake left it (%d lakes, before %d)" % [surface.get_lakes().size(), lakes])
 	while not MapDetails.is_ready(draft.map):
 		MapDetails.update(draft.map)
 		await get_tree().process_frame

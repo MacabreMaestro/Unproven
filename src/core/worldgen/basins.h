@@ -1,7 +1,7 @@
 #pragma once
 // Lakes drawn on the map (WorldMap::features). A drawn area becomes a real hollow in the ground,
-// its floor below the land around it and its shore following the contours: slopes that stand well
-// above the water stay land. Waters fills it to the level known here.
+// its floor below the land around it, so that the water fills what was drawn: only heights that
+// stand far above it stay land, as islands. Waters fills it to the level known here.
 
 #include "core/worldgen/world_map.h"
 

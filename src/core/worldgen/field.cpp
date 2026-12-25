@@ -9,6 +9,9 @@
 namespace unp::worldgen {
 
 float sample_field(const std::vector<float> &field, int res, double u, double v) {
+	if (!std::isfinite(u) || !std::isfinite(v)) { // (a place that is no place: not a crash)
+		u = v = 0.5;
+	}
 	const double px = u * res - 0.5;
 	const double py = v * res - 0.5;
 	const auto x0 = std::int64_t(std::floor(px));

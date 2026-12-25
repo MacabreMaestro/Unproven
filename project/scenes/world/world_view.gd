@@ -93,6 +93,7 @@ var zoom := 1.0
 var underwater := false
 ## How far it is under the surface, of the sea or a lake (m).
 var _water_kind := &"sea"         # what the camera is in or over
+var _humidity := 0.0              # how much rainforest air is round the camera (LightingRig.set_humidity)
 var under_by := 0.0
 ## Height (as `altitude`) of the water's surface around the camera, -1e6 if there is none: the sea's
 ## over land that is not below it, a lake's or river's over them.
@@ -482,6 +483,9 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	var rs := RenderingServer
 	lighting.set_storm_level(weather.look.gloom() * (1.0 - smoothstep(ABOVE_WEATHER.x, ABOVE_WEATHER.y, altitude)))
 	lighting.set_screen_effects(above_ground < EFFECTS_UP_TO)
+	var damp := _map.get_rainforest(Vector2(place[0], place[2]) / 1000.0) * (1.0 - smoothstep(60.0, 400.0, above_ground))
+	_humidity = move_toward(_humidity, damp, get_process_delta_time() * 0.2)   # it changes over a few seconds
+	lighting.set_humidity(_humidity)
 	rs.global_shader_parameter_set(&"world_state", Vector4(_still_time if still else weather.sea_time(), maxf(weather.sea_state, 0.0), lighting.shadow_strength(), lighting.direct_light()))
 	var horizon := lighting.horizon_color
 	rs.global_shader_parameter_set(&"world_view", Vector4(at.x, at.y, at.z, altitude))

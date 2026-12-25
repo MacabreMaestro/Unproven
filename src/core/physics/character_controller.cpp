@@ -15,6 +15,7 @@ namespace unp::physics {
 namespace {
 constexpr float kSlipFromDegrees = 41.0f; // feet begin to slip on ground this steep
 constexpr float kSlipSpeed = 2.4f;        // m/s, just before it is too steep to stand on
+constexpr float kSlideSpeed = 4.0f;       // m/s at most, sliding down ground too steep to stand on
 constexpr float kUphill = 0.3f;           // share of the speed lost walking up a 45 degree slope (less on gentler ones)
 constexpr double kAirHeight = 8000.0;     // metres over which the air gets 2.7 times thinner
 } // namespace
@@ -144,6 +145,8 @@ void CharacterController::update(float dt) {
 	const JPH::Vec3 current = m_character->GetLinearVelocity();
 	const bool grounded = m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround &&
 			!m_character->IsSlopeTooSteep(m_character->GetGroundNormal());
+	const bool steep = !m_swimming && (m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnSteepGround ||
+			(m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround && !grounded));
 	// Moving away from the ground (e.g. just jumped) doesn't count as grounded.
 	const bool moving_away = (current - m_character->GetGroundVelocity()).Dot(up) > 0.1f;
 
@@ -177,16 +180,28 @@ void CharacterController::update(float dt) {
 		if (m_input.jump && (!m_jump_held || m_landed_for >= m_settings.jump_pause)) {
 			velocity += up * m_settings.jump_speed;
 		}
+	} else if (steep && !moving_away) {
+		// Too steep to stand on: they slide down it, held to it, at most as fast as kSlideSpeed.
+		const JPH::Vec3 normal = m_character->GetGroundNormal();
+		velocity = current + gravity * dt;
+		velocity -= normal * std::min(velocity.Dot(normal), 0.0f); // nothing into the slope
+		const float speed = velocity.Length();
+		if (speed > kSlideSpeed) {
+			velocity *= kSlideSpeed / speed;
+		}
+		velocity += 0.3f * desired * dt - normal * 0.5f; // a little steering; pressed on, to stay on it
+		m_sliding = true;
 	} else {
 		velocity = fly(current, desired, up, gravity.Length(), place.altitude, dt);
 	}
 	m_landed_for = grounded && !moving_away ? m_landed_for + dt : 0.0f;
+	const bool slid = steep && !moving_away && !m_swimming;
 	m_jump_held = m_input.jump;
 	m_input.jump = false;
 	if (grounded && !moving_away && !m_swimming) {
 		const JPH::Vec3 normal = m_character->GetGroundNormal();
 		velocity += normal * gravity.Dot(normal) * dt; // pressed on, not creeping downhill
-	} else if (!m_swimming) {
+	} else if (!m_swimming && !slid) {
 		velocity += gravity * dt;
 	}
 	m_character->SetLinearVelocity(velocity);
@@ -198,6 +213,12 @@ void CharacterController::update(float dt) {
 	m_character->ExtendedUpdate(dt, gravity, update_settings,
 			system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
 			system.GetDefaultLayerFilter(Layers::MOVING), {}, {}, m_world.temp_allocator());
+	// Held back (wedged in a fold of the ground, against a wall): they go on as fast as they really
+	// moved, so no speed builds up that would throw them later.
+	const JPH::Vec3 moved = JPH::Vec3(m_character->GetPosition() - at) / dt;
+	if (!m_swimming && moved.Length() < velocity.Length() - 2.0f) { // only ever slower: being pushed out of something isn't speed
+		m_character->SetLinearVelocity(moved);
+	}
 	check_ground(m_world.chart().place(to_planet(m_character->GetPosition())));
 }
 

@@ -37,7 +37,7 @@ const MAP_DEFAULTS := {
 	"water_fraction": 0.7,
 	"arctic_fraction": 0.25,
 	"desert_fraction": 0.25,
-	"jungle_fraction": 0.1,
+	"rainforest_fraction": 0.1,
 	"continents": 0,
 	"islands": 1.0,
 	"blank": false,
@@ -168,6 +168,14 @@ static func linked_size_km(cycle_minutes: float) -> float:
 	return snap_size_km(DEFAULT_SIZE_KM * pow(MAX_LINKED_SIZE_KM / DEFAULT_SIZE_KM, (t - middle) / (1.0 - middle)))
 
 
+## The size of the smallest world a preset makes (the size linked to its day length).
+static func smallest_preset_size_km() -> float:
+	var out := MAX_SIZE_KM
+	for preset: Dictionary in PRESETS.values():
+		out = minf(out, linked_size_km(float(preset.cycle_minutes)))
+	return out
+
+
 static func days_per_year(config: Dictionary) -> int:
 	return int(config.days_per_month) * MONTHS_PER_YEAR
 
@@ -190,6 +198,8 @@ static func sanitize(config: Dictionary) -> Dictionary:
 	for key: String in out:
 		if config.has(key):
 			out[key] = config[key]
+	if config.has("jungle_fraction") and not config.has("rainforest_fraction"):   # its old name
+		out.rainforest_fraction = config.jungle_fraction
 	if not PRESETS.has(str(out.preset)):
 		out.preset = "default"
 	out.name = Storage.clean_name(str(out.name))
@@ -201,7 +211,7 @@ static func sanitize(config: Dictionary) -> Dictionary:
 	out.water_fraction = clampf(float(out.water_fraction), 0.4, 0.95)
 	out.arctic_fraction = clampf(float(out.arctic_fraction), 0.0, 1.0)
 	out.desert_fraction = clampf(float(out.desert_fraction), 0.0, 1.0 - out.arctic_fraction)
-	out.jungle_fraction = clampf(float(out.jungle_fraction), 0.0, 1.0 - out.arctic_fraction - out.desert_fraction)
+	out.rainforest_fraction = clampf(float(out.rainforest_fraction), 0.0, 1.0 - out.arctic_fraction - out.desert_fraction)
 	out.continents = clampi(int(out.continents), 0, MAX_CONTINENTS)
 	out.islands = clampf(float(out.islands), 0.0, 3.0)
 	out.blank = bool(out.blank)

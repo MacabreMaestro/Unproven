@@ -17,7 +17,7 @@ unp::worldgen::WorldMapSettings read_settings(const Dictionary &d) {
 	s.water_fraction = float(d.get("water_fraction", s.water_fraction));
 	s.arctic_fraction = float(d.get("arctic_fraction", s.arctic_fraction));
 	s.desert_fraction = float(d.get("desert_fraction", s.desert_fraction));
-	s.jungle_fraction = float(d.get("jungle_fraction", s.jungle_fraction));
+	s.rainforest_fraction = float(d.get("rainforest_fraction", d.get("jungle_fraction", s.rainforest_fraction))); // (its old name)
 	s.continent_count = int(d.get("continents", s.continent_count));
 	s.island_amount = float(d.get("islands", s.island_amount));
 	s.blank = bool(d.get("blank", s.blank));
@@ -39,6 +39,7 @@ void UnpWorldMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_elevation_m", "position_km"), &UnpWorldMap::get_elevation_m);
 	ClassDB::bind_method(D_METHOD("is_land", "position_km"), &UnpWorldMap::is_land);
 	ClassDB::bind_method(D_METHOD("get_biome_name", "position_km"), &UnpWorldMap::get_biome_name);
+	ClassDB::bind_method(D_METHOD("get_rainforest", "position_km"), &UnpWorldMap::get_rainforest);
 	ClassDB::bind_method(D_METHOD("is_mountain", "position_km"), &UnpWorldMap::is_mountain);
 	ClassDB::bind_method(D_METHOD("find_spawn", "near_km"), &UnpWorldMap::find_spawn);
 	ClassDB::bind_method(D_METHOD("random_spawn", "seed"), &UnpWorldMap::random_spawn);
@@ -77,7 +78,7 @@ void UnpWorldMap::_bind_methods() {
 	BIND_ENUM_CONSTANT(BRUSH_GRASSLAND);
 	BIND_ENUM_CONSTANT(BRUSH_DESERT);
 	BIND_ENUM_CONSTANT(BRUSH_ARCTIC);
-	BIND_ENUM_CONSTANT(BRUSH_JUNGLE);
+	BIND_ENUM_CONSTANT(BRUSH_RAINFOREST);
 	BIND_ENUM_CONSTANT(BRUSH_SMOOTH);
 	BIND_ENUM_CONSTANT(BRUSH_RIVER);
 	BIND_ENUM_CONSTANT(BRUSH_LAKE);
@@ -102,7 +103,7 @@ Dictionary UnpWorldMap::get_settings() const {
 	d["water_fraction"] = s.water_fraction;
 	d["arctic_fraction"] = s.arctic_fraction;
 	d["desert_fraction"] = s.desert_fraction;
-	d["jungle_fraction"] = s.jungle_fraction;
+	d["rainforest_fraction"] = s.rainforest_fraction;
 	d["continents"] = s.continent_count;
 	d["islands"] = s.island_amount;
 	d["blank"] = s.blank;
@@ -136,15 +137,24 @@ String UnpWorldMap::get_biome_name(const Vector2 &position_km) const {
 	const double v = double(position_km.y) * 1000.0 / m_map.side() + 0.5;
 	const float arctic = unp::worldgen::sample_field(m_map.arctic(), res, u, v);
 	const float desert = unp::worldgen::sample_field(m_map.desert(), res, u, v);
-	const float jungle = unp::worldgen::sample_field(m_map.jungle(), res, u, v);
-	const float grass = 1.0f - arctic - desert - jungle;
-	if (arctic > grass && arctic >= desert && arctic >= jungle) {
+	const float rainforest = unp::worldgen::sample_field(m_map.rainforest(), res, u, v);
+	const float grass = 1.0f - arctic - desert - rainforest;
+	if (arctic > grass && arctic >= desert && arctic >= rainforest) {
 		return "Arctic";
 	}
-	if (jungle > grass && jungle >= desert) {
-		return "Jungle";
+	if (rainforest > grass && rainforest >= desert) {
+		return "Rainforest";
 	}
 	return desert > grass ? "Desert" : "Grassland";
+}
+
+float UnpWorldMap::get_rainforest(const Vector2 &position_km) const {
+	if (!is_land(position_km)) {
+		return 0.0f;
+	}
+	const double u = double(position_km.x) * 1000.0 / m_map.side() + 0.5;
+	const double v = double(position_km.y) * 1000.0 / m_map.side() + 0.5;
+	return std::clamp(unp::worldgen::sample_field(m_map.rainforest(), m_map.resolution(), u, v), 0.0f, 1.0f);
 }
 
 Vector2 UnpWorldMap::find_spawn(const Vector2 &near_km) const {
@@ -195,7 +205,7 @@ Dictionary UnpWorldMap::get_stats() const {
 	out["land_fraction"] = stats.land_fraction;
 	out["arctic_fraction"] = stats.arctic_fraction;
 	out["desert_fraction"] = stats.desert_fraction;
-	out["jungle_fraction"] = stats.jungle_fraction;
+	out["rainforest_fraction"] = stats.rainforest_fraction;
 	return out;
 }
 

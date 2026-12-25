@@ -56,6 +56,8 @@ var _pressed := {}                    # push buttons held down by a player (here
 var _processors: Array[Dictionary] = [] # {key, program, inputs (what they take), outputs (names)}, in the order they run
 var _outputs := {}                    # "x,y,z/out/Name" of a processor -> what it gives now
 var _inputs := PackedFloat64Array()   # reused for every processor's inputs
+var _changed := true                  # something its links follow changed: they are followed again this frame
+var _angles := PackedFloat32Array()   # each joint's angle when its links were last followed
 var _cells: UnpBuild                  # the parts, read when first asked which part is where (part_at())
 var _baked: UnpBakedVehicle
 var _physics: UnpPhysicsWorld
@@ -209,6 +211,7 @@ func use(body: int, state: int) -> void:
 		return
 	used[body] = clampi(state, -1, 1)
 	_waits[body] = 0.0 if state != 0 else -1.0
+	_changed = true
 	_drive(true)
 
 
@@ -337,7 +340,9 @@ func _make_processors() -> void:
 			order.call(order, key)
 
 
-func _run_processors(delta: float) -> void:
+## Runs every processor once; whether any gave something new.
+func _run_processors(delta: float) -> bool:
+	var changed := false
 	for processor in _processors:
 		var inputs: PackedStringArray = processor.inputs
 		_inputs.resize(inputs.size())
@@ -351,7 +356,12 @@ func _run_processors(delta: float) -> void:
 		var outputs: PackedStringArray = processor.outputs
 		var at := LogicKeys.cell(processor.key)
 		for i in mini(values.size(), outputs.size()):
-			_outputs[LogicKeys.output(at, outputs[i])] = values[i]
+			var key := LogicKeys.output(at, outputs[i])
+			var value := values[i] if is_finite(values[i]) else 0.0   # (what isn't a number reaches nothing)
+			if float(_outputs.get(key, NAN)) != value:
+				_outputs[key] = value
+				changed = true
+	return changed
 
 
 ## What an output is called where a processor takes it (VehicleDesign.source_name(), from what is here).
@@ -565,6 +575,7 @@ func press_button(key: String, down: bool) -> float:
 			_pressed[key] = true
 		else:
 			_pressed.erase(key)
+		_changed = true
 		_settle_button(key)
 	elif down and _kinds.get(key) == &"button":
 		_set_value(key, 0.0 if float(knobs.get(key, 0.0)) > 0.5 else 1.0)
@@ -633,6 +644,7 @@ func _set_value(key: String, value: float) -> void:
 	if not is_finite(value) or float(knobs.get(key, NAN)) == value:
 		return
 	knobs[key] = value
+	_changed = true
 	_drive()
 	_turn_controls()
 
@@ -721,13 +733,30 @@ func shift(move: Transform3D) -> void:
 func _process(delta: float) -> void:
 	if not is_made():
 		return
-	if not _processors.is_empty():
-		_run_processors(delta)
-	if not links.is_empty():   # what follows other joints, and dials, as those move
+	var changed := _changed
+	_changed = false
+	if not _processors.is_empty() and _run_processors(delta):
+		changed = true
+	# What follows other joints, dials and the rest, only when something they follow changed: a
+	# vehicle standing still costs next to nothing.
+	if not links.is_empty() and (_joints_moved() or changed):
 		_follow_sets()
 		_drive()
 		_turn_controls()
 	_draw_at(Engine.get_physics_interpolation_fraction())
+
+
+## Whether a joint turned since the last time (and notes how far each is round now).
+func _joints_moved() -> bool:
+	var moved := _angles.size() != bodies.size()
+	_angles.resize(bodies.size())
+	for i in range(1, bodies.size()):
+		if _hinges[i] >= 0:
+			var angle := angle_of(i)
+			if absf(angle - _angles[i]) > 0.0001:
+				_angles[i] = angle
+				moved = true
+	return moved
 
 
 func _draw_at(share: float) -> void:

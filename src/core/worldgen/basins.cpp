@@ -64,7 +64,7 @@ Basins::Basins(const WorldMap &map, const Height &ground) : m_resolution(map.res
 			std::sort(rim.begin(), rim.end());
 			const float radius = float(std::sqrt(double(area.size()) / 3.14159265) * pixel);
 			basin.level = std::max(rim[rim.size() * 2 / 5], 9.0f);
-			basin.hills = 20.0f + 0.002f * radius;
+			basin.hills = 90.0f + 0.002f * radius; // only real heights stay islands: the water fills what was drawn
 			basin.depth = std::min(std::clamp(0.012f * radius, 5.0f, 60.0f), (basin.level - 2.0f) / 1.6f); // its floor above the sea
 		}
 		m_basins.push_back(basin);

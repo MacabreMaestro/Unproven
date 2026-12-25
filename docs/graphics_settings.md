@@ -16,6 +16,7 @@ All in Settings → Graphics. Each step down is faster; the lowest settings trad
 | Sand and snow grain, print depth (parallax) | off | on | on | on |
 | Light patterns on the sea floor | off | to 80 m | to 120 m | to 160 m |
 | Light rays underwater | off | on | on | on |
+| Sun beams through leaves and gaps (strongest in rainforest and a low sun) | off | on | on | on |
 | Milky Way | off | on | on | on |
 | Mesh detail (LOD threshold) | coarsest | coarse | normal | finest |
 

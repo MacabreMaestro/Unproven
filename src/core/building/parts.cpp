@@ -785,18 +785,19 @@ std::vector<Shape> make_all() {
 	out.push_back(dial());
 	Options knob;
 	knob.boxed = knob.box_collision = true;
-	// Controls whose moving parts stand on their top are lower, so that those stay inside the cell.
-	out.push_back(make("knob", { 1, 1, 1 }, { { box(0, 0, 0, 1, 0.86f, 1) } }, 0, knob));
+	// Controls are a whole cell (0.2 m every way); what moves on them stands on top of it, past the
+	// collider, so that panels of them can be packed tight.
+	out.push_back(make("knob", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob));
 	// New parts go last, so that the numbers of the others stay as they were.
 	out.push_back(hinge(false, true));
 	out.push_back(hinge(true, true));
 	out.push_back(processor("processor", 1, 1));
-	out.push_back(make("switch", { 1, 1, 1 }, { { box(0, 0, 0, 1, 0.8f, 1) } }, 0, knob)); // its rocker: PartVisuals
+	out.push_back(make("switch", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its rocker: PartVisuals
 	out.push_back(processor("processor_1x2", 1, 2));
 	out.push_back(processor("processor_2x2", 2, 2));
 	out.push_back(light());
-	out.push_back(make("slider", { 1, 1, 1 }, { { box(0, 0, 0, 1, 0.9f, 1) } }, 0, knob)); // its tracks and knobs: PartVisuals
-	out.push_back(make("button", { 1, 1, 1 }, { { box(0, 0, 0, 1, 0.8f, 1) } }, 0, knob)); // its cap: PartVisuals
+	out.push_back(make("slider", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its tracks and knobs: PartVisuals
+	out.push_back(make("button", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its cap: PartVisuals
 	for (std::size_t i = 0; i < out.size(); ++i) {
 		find_mirrors(out[i], int(i), out[i], int(i));
 	}
