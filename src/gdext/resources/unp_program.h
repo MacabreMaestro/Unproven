@@ -16,8 +16,9 @@ class UnpProgram : public RefCounted {
 
 public:
 	// False if it can't be compiled (get_error(), get_error_line()). `inputs`: the names of the
-	// processor's inputs, in order. What it kept from earlier runs starts again.
-	bool compile(const String &source, const PackedStringArray &inputs);
+	// processor's inputs, in order. `most_outputs`: how many outputs it has room for (as many as its
+	// inputs; naming more is a mistake). What it kept from earlier runs starts again.
+	bool compile(const String &source, const PackedStringArray &inputs, int most_outputs = unp::logic::Program::kMostOutputs);
 	bool is_compiled() const { return m_program.is_compiled(); }
 	String get_error() const;
 	int get_error_line() const { return m_program.error_line(); }

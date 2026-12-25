@@ -151,8 +151,14 @@ func _lay_out(part: Dictionary, centre: Vector2, s: float, font: Font, linked_ou
 		for port in LogicPorts.of(id, design.setting_of(part.cell)):
 			(ins if port.way == "in" else outs).append(_ring_of(port.way, part.key + port.key, port.name, port.kind, port.tip, linked_out))
 	var rows := maxi(maxi(ins.size(), outs.size()), 1)
-	var list := Rect2(plate.position + Vector2(plate.size.x * 0.5 - COLUMN * s, plate.size.y + 4 * s), Vector2(COLUMN * 2 * s, (rows * ROW + PAD) * s))
-	return {"key": part.key, "id": id, "cell": part.cell, "title": title, "font_size": size, "scale": s, "plate": plate, "list": list,
+	var row := minf(ROW * s, maxf(16.0, (self.size.y * 0.68 - PAD * s) / rows))   # (closer together in a long list, to stay on the screen)
+	var list := Rect2(plate.position + Vector2(plate.size.x * 0.5 - COLUMN * s, plate.size.y + 4 * s), Vector2(COLUMN * 2 * s, rows * row + PAD * s))
+	var bottom := self.size.y - 120.0   # (above the hotbar)
+	if list.end.y > bottom:
+		list.position.y = maxf(8.0, bottom - list.size.y)
+		if list.intersects(plate):   # moved up over its plate: beside it instead, towards the middle of the screen (the panels are at the sides)
+			list.position.x = plate.end.x + 8.0 if plate.get_center().x < self.size.x * 0.5 else plate.position.x - 8.0 - list.size.x
+	return {"key": part.key, "id": id, "cell": part.cell, "title": title, "font_size": size, "scale": s, "plate": plate, "list": list, "row": row,
 		"ins": ins, "outs": outs, "processor": LogicKeys.is_processor(id), "open": float(_open.get(part.key, 0.0)),
 		"in_at": plate.position + Vector2(RING * s + 3, plate.size.y * 0.5), "out_at": plate.end - Vector2(RING * s + 3, plate.size.y * 0.5)}
 
@@ -177,11 +183,12 @@ func _ring_of(way: String, key: String, name: String, type: LogicPorts.Kind, tip
 func _place_rings(shown: Dictionary, open: float) -> void:
 	var s: float = shown.scale
 	var list: Rect2 = shown.list
+	var height: float = shown.row
 	for i in (shown.ins as Array).size():
-		var row := list.position + Vector2(RING * s + 6 * s, (PAD * 0.5 + ROW * (i + 0.5)) * s)
+		var row := list.position + Vector2(RING * s + 6 * s, PAD * 0.5 * s + height * (i + 0.5))
 		shown.ins[i].at = (shown.in_at as Vector2).lerp(row, open)
 	for i in (shown.outs as Array).size():
-		var row := Vector2(list.end.x - RING * s - 6 * s, list.position.y + (PAD * 0.5 + ROW * (i + 0.5)) * s)
+		var row := Vector2(list.end.x - RING * s - 6 * s, list.position.y + PAD * 0.5 * s + height * (i + 0.5))
 		shown.outs[i].at = (shown.out_at as Vector2).lerp(row, open)
 	shown.open = open
 
@@ -199,10 +206,15 @@ func _ring_at(point: Vector2) -> Dictionary:
 	for i in range(_order.size() - 1, -1, -1):
 		var shown: Dictionary = _shown[_order[i]]
 		var reach := maxf(RING * float(shown.scale) + 4.0, 12.0)
-		if float(shown.open) > 0.5:
+		if float(shown.open) > 0.5:   # the nearest (rows of a long list are close together)
+			var best := {}
+			var nearest := minf(reach, float(shown.row) * 0.5 + 6.0)
 			for ring: Dictionary in (shown.ins as Array) + (shown.outs as Array):
-				if (ring.at as Vector2).distance_to(point) < reach:
-					return ring.merged({"plate": shown.key})
+				if (ring.at as Vector2).distance_to(point) < nearest:
+					nearest = (ring.at as Vector2).distance_to(point)
+					best = ring
+			if not best.is_empty():
+				return best.merged({"plate": shown.key})
 		else:   # the plate's own rings: its first output, and its first input (a processor's next free one)
 			var ins: Array = shown.ins
 			var outs: Array = shown.outs
@@ -336,6 +348,22 @@ func _draw() -> void:
 	_draw_tip(font)
 
 
+## The name, shortened in the middle with "…" to fit `width` pixels, so that names alike but for
+## their ends ("Thruster 1", "Thruster 2") stay apart (the whole of it is in the ring's tip).
+static func _fitted(name: String, font: Font, size: int, width: float) -> String:
+	if font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= width:
+		return name
+	var keep := name.length() - 1
+	while keep > 2:
+		var head := name.substr(0, (keep + 1) / 2).strip_edges()
+		var tail := name.substr(name.length() - keep / 2).strip_edges()
+		var short := head + "…" + tail
+		if font.get_string_size(short, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= width:
+			return short
+		keep -= 1
+	return name.substr(0, 1) + "…"
+
+
 func _scale_of(key: String) -> float:
 	return float(_shown[LogicKeys.part(key)].scale) if _shown.has(LogicKeys.part(key)) else 0.7
 
@@ -354,15 +382,17 @@ func _draw_plate(shown: Dictionary, font: Font) -> void:
 		_list_style.set_border_width_all(1)
 		draw_style_box(_list_style, list)
 		if open > 0.6:
-			var size := maxi(9, roundi(13 * s))
+			var size := mini(maxi(9, roundi(13 * s)), int(float(shown.row) * 0.62))
 			var color := Color(0.9, 0.92, 0.95, (open - 0.6) / 0.4)
+			var room := (COLUMN - RING * 2 - 12) * s   # each name within its half of the list
 			for ring: Dictionary in ins:
-				draw_string(font, (ring.at as Vector2) + Vector2((RING + 6) * s, size * 0.35), ring.name, HORIZONTAL_ALIGNMENT_LEFT,
-					(COLUMN - RING * 2 - 12) * s, size, color if ring.linked else Color(color, color.a * 0.55))
+				draw_string(font, (ring.at as Vector2) + Vector2((RING + 6) * s, size * 0.35), _fitted(ring.name, font, size, room), HORIZONTAL_ALIGNMENT_LEFT,
+					-1, size, color if ring.linked else Color(color, color.a * 0.55))
 			for ring: Dictionary in outs:
-				var width := font.get_string_size(ring.name, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-				draw_string(font, (ring.at as Vector2) - Vector2((RING + 6) * s + width, -size * 0.35), ring.name, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
-			var first_row := list.position.y + (PAD * 0.5 + ROW * 0.5) * s + size * 0.35
+				var name := _fitted(ring.name, font, size, room)
+				var width := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+				draw_string(font, (ring.at as Vector2) - Vector2((RING + 6) * s + width, -size * 0.35), name, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+			var first_row := list.position.y + PAD * 0.5 * s + float(shown.row) * 0.5 + size * 0.35
 			if outs.is_empty():
 				var text := "No outputs in its code" if shown.processor else "No outputs"
 				var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x

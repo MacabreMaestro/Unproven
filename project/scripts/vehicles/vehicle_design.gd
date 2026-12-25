@@ -33,7 +33,7 @@ var shift := Vector3i.ZERO           # moved by the move tool
 var fixed := Vector3i.ZERO           # where it stands if it isn't centred by itself
 var settings := {}                   # "x,y,z" -> {setting: value}: speeds, ranges (PART_SETTINGS)
 var links := {}                      # an input -> the output it takes (LogicKeys)
-var _outputs_seen := {}              # code -> the outputs it names (outputs_of())
+var _outputs_seen := {}              # "room:code" -> the outputs it names (outputs_of())
 ## What can be set for a part: id -> [[setting, label, default, lowest, highest, step]], a bool for a switch.
 const PART_SETTINGS := {
 	&"servo": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0], [&"spin", "Free spin", false]],
@@ -455,16 +455,19 @@ func name_of(at: Vector3i) -> String:
 	return PartCatalog.title_of(id)
 
 
-## The outputs a processor's code names, in order; none if the code has a mistake.
-func outputs_of(at: Vector3i) -> PackedStringArray:
+## The outputs a processor's code names, in order; none if the code has a mistake, or names more
+## than its size has room for (as many as its inputs; `any_room`: whatever its size).
+func outputs_of(at: Vector3i, any_room := false) -> PackedStringArray:
 	var code := str(get_setting(at, &"code"))
-	if not _outputs_seen.has(code):
+	var room := LogicKeys.input_room(id_at(at)) if not any_room else LogicKeys.MOST_INPUTS   # (more is a mistake: then it has none)
+	var seen := "%d:%s" % [room, code]
+	if not _outputs_seen.has(seen):
 		if _outputs_seen.size() > 64:
 			_outputs_seen.clear()
 		var program := UnpProgram.new()
-		program.compile(code, PackedStringArray())
-		_outputs_seen[code] = program.get_outputs()
-	return _outputs_seen[code]
+		program.compile(code, PackedStringArray(), room)
+		_outputs_seen[seen] = program.get_outputs()
+	return _outputs_seen[seen]
 
 
 ## `value` for a setting of a part with this id, within its range; null if there is no such setting.
@@ -503,7 +506,7 @@ func prune_extras() -> void:
 	var gone := links.keys().filter(func(key: String) -> bool:
 		var from: String = links[key]
 		var output := LogicKeys.output_name(from)
-		return not _gives(from) or LogicKeys.part(from) == LogicKeys.part(key) or (not output.is_empty() and not output in outputs_of(cell_of(from))))
+		return not _gives(from) or LogicKeys.part(from) == LogicKeys.part(key) or (not output.is_empty() and not output in outputs_of(cell_of(from), true)))   # (one too many for its size is kept: it may grow again)
 	gone.sort_custom(func(a: String, b: String) -> bool: return LogicKeys.slot(a) > LogicKeys.slot(b))   # the last first: the others move up
 	for key: String in gone:
 		_unlink(key)

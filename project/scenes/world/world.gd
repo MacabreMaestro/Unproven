@@ -440,11 +440,20 @@ func _facts() -> Array:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		if Game.state == Game.State.IN_GAME and not Game.is_transitioning() and not Net.has_company() \
-				and bool(Settings.get_value("gameplay", "pause_on_focus_loss")):
-			Game.toggle_pause()
+		_pause_if_gone.call_deferred()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_on_window_close()
+
+
+## Pauses when the player has left the window (Settings "pause_on_focus_loss"): only if it still
+## hasn't the focus a moment later, and not when moving a file to the trash took it for a moment.
+func _pause_if_gone() -> void:
+	await get_tree().create_timer(0.4, true).timeout
+	if not is_inside_tree() or get_window().has_focus() or Time.get_ticks_msec() - Storage.trashed_at < 2000:
+		return
+	if Game.state == Game.State.IN_GAME and not Game.is_transitioning() and not Net.has_company() \
+			and bool(Settings.get_value("gameplay", "pause_on_focus_loss")):
+		Game.toggle_pause()
 
 
 func _exit_tree() -> void:

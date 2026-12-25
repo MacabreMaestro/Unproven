@@ -38,8 +38,9 @@ public:
 	static constexpr int kMostDepth = 64;    // brackets and blocks inside each other
 
 	// False if it can't be compiled: then error() says why, error_line() where (from 1). The names
-	// of the inputs: what input("Name") finds; an unknown name gives 0.
-	bool compile(const std::string &source, const std::vector<std::string> &input_names);
+	// of the inputs: what input("Name") finds; an unknown name gives 0. `most_outputs`: how many
+	// outputs the processor has room for (at most kMostOutputs); naming more is a mistake.
+	bool compile(const std::string &source, const std::vector<std::string> &input_names, int most_outputs = kMostOutputs);
 
 	bool is_compiled() const { return m_compiled; }
 	const std::string &error() const { return m_error; }
@@ -69,6 +70,7 @@ public:
 
 private:
 	bool m_compiled = false;
+	int m_most_outputs = kMostOutputs;
 	std::string m_error;
 	int m_error_line = 0;
 	std::vector<Step> m_steps;

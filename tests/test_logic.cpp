@@ -39,6 +39,20 @@ TEST_CASE("the preset program of a processor") {
 	CHECK(program.numbered_inputs() == std::vector<int>{ 1 });
 }
 
+TEST_CASE("a processor has room for as many outputs as inputs") {
+	std::string code;
+	for (int i = 1; i <= 17; i++) {
+		code += "output(\"O" + std::to_string(i) + "\", " + std::to_string(i) + ")\n";
+	}
+	Program program;
+	CHECK_FALSE(program.compile(code, {}, 16)); // the smallest: 16 inputs, 16 outputs
+	CHECK(program.error_line() == 17);
+	REQUIRE(program.compile(code, {}, 24));
+	CHECK(program.outputs().size() == 17);
+	CHECK(program.compile("output(\"A\", 1)\noutput(\"A\", 2)\n", {}, 1)); // one output set twice
+	CHECK(program.compile(code, {})); // without a size: at most kMostOutputs
+}
+
 TEST_CASE("numbers, operators and their order") {
 	CHECK(run("output(\"a\", 1 + 2 * 3)")[0] == 7.0);
 	CHECK(run("output(\"a\", (1 + 2) * 3)")[0] == 9.0);

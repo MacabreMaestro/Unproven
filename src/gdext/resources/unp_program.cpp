@@ -9,7 +9,7 @@
 namespace unp::gdext {
 
 void UnpProgram::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("compile", "source", "inputs"), &UnpProgram::compile);
+	ClassDB::bind_method(D_METHOD("compile", "source", "inputs", "most_outputs"), &UnpProgram::compile, DEFVAL(unp::logic::Program::kMostOutputs));
 	ClassDB::bind_method(D_METHOD("is_compiled"), &UnpProgram::is_compiled);
 	ClassDB::bind_method(D_METHOD("get_error"), &UnpProgram::get_error);
 	ClassDB::bind_method(D_METHOD("get_error_line"), &UnpProgram::get_error_line);
@@ -23,12 +23,12 @@ void UnpProgram::_bind_methods() {
 	ClassDB::bind_static_method("UnpProgram", D_METHOD("get_functions"), &UnpProgram::get_functions);
 }
 
-bool UnpProgram::compile(const String &source, const PackedStringArray &inputs) {
+bool UnpProgram::compile(const String &source, const PackedStringArray &inputs, int most_outputs) {
 	std::vector<std::string> names;
 	for (int64_t i = 0; i < inputs.size(); i++) {
 		names.emplace_back(inputs[i].utf8().get_data());
 	}
-	const bool ok = m_program.compile(std::string(source.utf8().get_data()), names);
+	const bool ok = m_program.compile(std::string(source.utf8().get_data()), names, most_outputs);
 	m_state = m_program.new_state();
 	return ok;
 }

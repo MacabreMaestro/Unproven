@@ -438,8 +438,9 @@ private:
 			auto &outputs = m_program.m_outputs;
 			auto found = std::find(outputs.begin(), outputs.end(), name.text);
 			if (found == outputs.end()) {
-				if (int(outputs.size()) >= Program::kMostOutputs) {
-					return fail("Too many outputs (at most " + std::to_string(Program::kMostOutputs) + ").", name.line);
+				if (int(outputs.size()) >= m_program.m_most_outputs) {
+					return fail("Too many outputs: this processor has room for " + std::to_string(m_program.m_most_outputs) +
+						" (as many as its inputs). A larger processor has room for more.", name.line);
 				}
 				outputs.push_back(name.text);
 				found = outputs.end() - 1;
@@ -681,8 +682,9 @@ private:
 	}
 };
 
-bool Program::compile(const std::string &source, const std::vector<std::string> &input_names) {
+bool Program::compile(const std::string &source, const std::vector<std::string> &input_names, int most_outputs) {
 	*this = Program();
+	m_most_outputs = std::clamp(most_outputs, 1, kMostOutputs);
 	Compiler compiler(*this, input_names);
 	m_compiled = compiler.compile(source);
 	if (!m_compiled) {

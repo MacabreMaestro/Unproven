@@ -82,7 +82,7 @@ static func _fitted(data: Dictionary, file: String) -> Dictionary:
 	program.compile(data.code, PackedStringArray())
 	var own: Array = inputs if inputs != null else []
 	var title := LogicKeys.clean_name(data.name)
-	return {"name": title, "code": data.code, "size": LogicKeys.smallest_for(own.size()), "inputs": own,
+	return {"name": title, "code": data.code, "size": LogicKeys.smallest_for(maxi(own.size(), program.get_outputs().size())), "inputs": own,
 		"saved": float(data.get("saved", 0.0)), "file": file, "outputs": program.get_outputs()}
 
 

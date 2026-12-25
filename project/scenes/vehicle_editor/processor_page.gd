@@ -414,7 +414,7 @@ func _process(delta: float) -> void:
 ## Checks the code as it is now: the status line, the line of a mistake, the overview.
 func _compile() -> void:
 	_compile_in = -1.0
-	var ok := _program.compile(_code.text, _names())
+	var ok := _program.compile(_code.text, _names(), LogicKeys.input_room(_size()))
 	for line in _code.get_line_count():
 		_code.set_line_background_color(line, Color(0, 0, 0, 0))
 	if ok:
@@ -479,7 +479,7 @@ func _used_inputs() -> PackedStringArray:
 func _import_inputs() -> void:
 	if locked:
 		return
-	_program.compile(_code.text, _names())
+	_program.compile(_code.text, _names(), LogicKeys.input_room(_size()))
 	if not _program.is_compiled():
 		return
 	var used := _used_inputs()
@@ -756,6 +756,9 @@ func _ask_size(to: StringName) -> void:
 		var lost := names.slice(room)
 		warnings.append("A Processor %s has room for %d inputs: %s %s deleted, with %s linked to %s." % [text, room,
 			", ".join(lost), "is" if lost.size() == 1 else "are", "what is" if lost.size() == 1 else "what is", "it" if lost.size() == 1 else "them"])
+	var outputs := _all_outputs()
+	if outputs > room:
+		warnings.append("Its code has %d outputs, and a Processor %s has room for %d: the code has a mistake until there are fewer." % [outputs, text, room])
 	var letters := VehicleDesign.most_name(to)
 	if _name.text.strip_edges().length() > letters:
 		warnings.append("Its name is shortened to \"%s\"." % _name.text.substr(0, letters).strip_edges())
@@ -767,6 +770,13 @@ func _ask_size(to: StringName) -> void:
 	var larger := LogicKeys.PROCESSORS.find(to) > LogicKeys.PROCESSORS.find(now)
 	_dialog = UiDialog.ask(self, "Make this processor %s?" % ("larger" if larger else "smaller"), " ".join(warnings),
 		{"Make Larger" if larger else "Make Smaller": _resize_to.bind(to)})
+
+
+## How many outputs the code names, whatever room this processor has.
+func _all_outputs() -> int:
+	var probe := UnpProgram.new()
+	probe.compile(_code.text, _names())
+	return probe.get_outputs().size()
 
 
 func _resize_to(to: StringName) -> void:
@@ -849,13 +859,15 @@ func _show_saved() -> void:
 ## saved: this processor stays as large as it is if the program's inputs fit, else it grows to the
 ## smallest size they fit in (asking first if parts where it grows would be deleted).
 func _load_asked(data: Dictionary) -> void:
-	var count := (data.get("inputs", []) as Array).size()
+	var probe := UnpProgram.new()   # (room for its inputs and for its outputs)
+	probe.compile(str(data.get("code", "")), PackedStringArray())
+	var count := maxi((data.get("inputs", []) as Array).size(), probe.get_outputs().size())
 	var needed := LogicKeys.smallest_for(count)
 	if LogicKeys.PROCESSORS.find(needed) <= LogicKeys.PROCESSORS.find(_size()):
 		load_data(data)
 		return
 	var cost: int = resize_cost.call(cell, needed) if resize_cost.is_valid() else -1
-	var why := "\"%s\" has %d inputs: it needs a Processor %s." % [data.name, count, ProcessorLibrary.size_text(needed)]
+	var why := "\"%s\" has %d inputs and %d outputs: it needs a Processor %s." % [data.name, (data.get("inputs", []) as Array).size(), probe.get_outputs().size(), ProcessorLibrary.size_text(needed)]
 	if cost < 0:
 		_dialog = UiDialog.tell(self, "Not loaded", why + " This processor can't grow here.")
 		return
@@ -938,7 +950,7 @@ func result() -> Dictionary:
 func unused_inputs() -> PackedStringArray:
 	if not _inputs.is_empty():
 		return PackedStringArray()
-	_program.compile(_code.text, design.input_names(cell))
+	_program.compile(_code.text, design.input_names(cell), LogicKeys.input_room(_size()))
 	var used := _used_inputs()
 	var out := PackedStringArray()
 	var names := design.input_names(cell)

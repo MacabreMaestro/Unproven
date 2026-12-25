@@ -1501,14 +1501,18 @@ func _leave_vehicle(title: String, action: Callable, cancelled := Callable()) ->
 		_dialog.closed.connect(func() -> void: check.call_deferred())
 
 
-## Saves; a vehicle without a name gets one first. `then` runs once it is saved.
+## Saves over its own file, or the saved vehicle of the same name; one without either opens the Save
+## As screen. `then` runs once it is saved.
 func save(then := Callable()) -> void:
 	if is_visiting():
 		save_as()
-	elif design.file.is_empty():
-		_ask_name("Save Vehicle", design.name, then)
-	else:
+	elif not design.file.is_empty():
 		_write(then)
+	elif not design.name.is_empty() and not VehicleLibrary.find(design.name).is_empty():
+		design.file = VehicleLibrary.find(design.name)
+		_write(then)
+	else:
+		_open_save_as(then)
 
 
 ## Goes on with a copy under another name; the file so far stays as it was last saved.
@@ -1517,7 +1521,25 @@ func save_as() -> void:
 		if _may_change():
 			_save_copy()
 		return
-	_ask_name("Save As", design.name, Callable())
+	_open_save_as(Callable())
+
+
+## The Save As screen (VehiclePicker): over a saved vehicle (which is kept as a backup of it) or
+## under a new name.
+func _open_save_as(then: Callable) -> void:
+	if _is_busy():
+		return
+	var picker := VehiclePicker.new()
+	picker.saving = true
+	picker.current_name = design.name
+	picker.save_chosen.connect(func(title: String, file: String) -> void:
+		if not file.is_empty() and file != design.file:
+			VehicleLibrary.back_up(file)
+		design.name = title
+		design.file = file
+		_write(then))
+	_dialog = picker
+	ui.add_child(picker)
 
 
 ## A copy of somebody else's vehicle among the own ones.
@@ -1534,26 +1556,6 @@ func _save_copy() -> void:
 			return "Saving failed."
 		_take_thumbnail(copy)
 		ui.say("Saved among your own vehicles")
-		return "")
-
-
-## A name for the vehicle. One that another vehicle has is refused once; saving again with it
-## replaces that vehicle.
-func _ask_name(title: String, text: String, then: Callable) -> void:
-	var warned := {"name": ""}
-	_dialog = UiDialog.ask_text(ui, title, "What is it called?", text, "Save", func(entered: String) -> String:
-		var chosen := Storage.clean_name(entered)
-		if chosen.is_empty():
-			return "Enter a name."
-		var existing := VehicleLibrary.find(chosen)
-		if not existing.is_empty() and existing != design.file and warned.name != chosen:
-			warned.name = chosen
-			return "A vehicle called %s already exists. Press Save again to replace it." % chosen
-		if not existing.is_empty() and existing != design.file:
-			VehicleLibrary.back_up(existing)
-		design.name = chosen
-		design.file = existing
-		_write(then)
 		return "")
 
 

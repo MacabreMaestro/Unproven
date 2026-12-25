@@ -322,7 +322,7 @@ func _make_processors() -> void:
 				names.append(_source_name(from))
 		var program := UnpProgram.new()
 		var code: Variant = _setting(key, &"code", LogicKeys.DEFAULT_CODE)
-		program.compile(code if code is String else "", LogicKeys.unique(names))
+		program.compile(code if code is String else "", LogicKeys.unique(names), LogicKeys.input_room(_kinds.get(key, &"")))
 		var outputs := program.get_outputs()
 		for name in outputs:
 			_outputs[LogicKeys.output(at, name)] = 0.0

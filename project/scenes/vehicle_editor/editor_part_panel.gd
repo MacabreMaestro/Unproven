@@ -251,7 +251,7 @@ func _add_ports(design: VehicleDesign, cell: Vector3i, id: StringName) -> void:
 ## A processor's button to its own page, and whether its code works.
 func _add_processor(design: VehicleDesign, cell: Vector3i, _locked: bool) -> void:
 	var program := UnpProgram.new()
-	if not program.compile(str(design.get_setting(cell, &"code")), design.input_names(cell)):
+	if not program.compile(str(design.get_setting(cell, &"code")), design.input_names(cell), LogicKeys.input_room(design.id_at(cell))):
 		_rows.add_child(_note("Its code has a mistake on line %d: it gives nothing until that is fixed." % program.get_error_line()))
 	var open := Button.new()
 	open.text = "Edit Processor"

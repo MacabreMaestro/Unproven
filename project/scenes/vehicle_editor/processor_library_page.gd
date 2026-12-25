@@ -2,8 +2,9 @@ class_name ProcessorLibraryPage
 extends Control
 ## Saving and loading processors (ProcessorLibrary), over a processor's page: one list of all the
 ## saved ones, newest first, each with its picture, size, inputs and outputs, and a search for when
-## there are many. To load, click one. To save, click one to save over it, Save to save over the one
-## of this processor's name, or a new name and Save as New. Esc closes it.
+## there are many. To load, click one. To save, Overwrite on one to save over it (asked first),
+## Overwrite at the bottom to save over the one of this processor's name, or a new name and Save as
+## New. Esc closes it.
 
 signal loaded(data: Dictionary)
 signal saved(title: String)
@@ -150,7 +151,7 @@ func _make_item(one: Dictionary) -> Control:
 	text.add_child(details)
 	var file: String = one.file
 	var use := UiButton.new()
-	use.text = "Save Here" if saving else "Load"
+	use.text = "Overwrite" if saving else "Load"
 	use.theme_type_variation = &"SmallButton"
 	use.activated.connect(func() -> void: _use(one))
 	row.add_child(use)
@@ -180,7 +181,7 @@ func _use(one: Dictionary) -> void:
 		queue_free()
 		loaded.emit(one)
 		return
-	_dialog = UiDialog.ask(self, "Save over \"%s\"?" % one.name, "It is replaced by this processor, under its name.", {"Save": func() -> void: _save_as(one.name)})
+	_dialog = UiDialog.ask(self, "Overwrite \"%s\"?" % one.name, "It is replaced by this processor, under its name.", {"Overwrite": func() -> void: _save_as(one.name)})
 
 
 ## Whether a saved one has this name, and which.
@@ -193,14 +194,14 @@ func _show_buttons() -> void:
 		return
 	var title := str(current.get("name", ""))
 	var same := _taken(title)
-	_save_same.text = "Save" if title.is_empty() else "Save \"%s\"" % title
+	_save_same.text = "Overwrite" if title.is_empty() else "Overwrite \"%s\"" % title
 	_save_same.disabled = same.is_empty()
 	var wanted := LogicKeys.clean_name(_new_name.text)
 	_save_new.disabled = wanted.is_empty() or not _taken(wanted).is_empty()
 	if wanted.is_empty():
 		_hint.text = "Enter a name for a new saved processor, or click one above to save over it."
 	elif not _taken(wanted).is_empty():
-		_hint.text = "A saved processor is called \"%s\": %s, or choose another name." % [wanted, "press Save to replace it" if Storage.same_name(wanted, title) else "click it above to replace it"]
+		_hint.text = "A saved processor is called \"%s\": %s, or choose another name." % [wanted, "press Overwrite to replace it" if Storage.same_name(wanted, title) else "press Overwrite on it above to replace it"]
 	else:
 		_hint.text = "Save as New keeps it as \"%s\"%s." % [wanted, "" if Storage.same_name(wanted, title) else " and gives this processor that name"]
 

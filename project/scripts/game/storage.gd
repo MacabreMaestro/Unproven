@@ -5,6 +5,9 @@ extends RefCounted
 
 ## Deleted items go to the system trash (recoverable). Tests turn this off.
 static var use_trash := true
+## When something was last moved to the trash (Time.get_ticks_msec()): on Windows that briefly takes
+## the focus from the game's window, which isn't the player leaving (World doesn't pause for it).
+static var trashed_at := -100000
 
 
 static func write_json(path: String, data: Dictionary) -> Error:
@@ -69,7 +72,7 @@ static func create_folder(root: String, title: String, fallback: String) -> Stri
 static func delete_folder(path: String, for_good := false) -> Error:
 	if not DirAccess.dir_exists_absolute(path):
 		return ERR_DOES_NOT_EXIST
-	if use_trash and not for_good and OS.move_to_trash(ProjectSettings.globalize_path(path)) == OK:
+	if use_trash and not for_good and _to_trash(path):
 		return OK
 	for folder in DirAccess.get_directories_at(path):
 		delete_folder(path.path_join(folder), true)
@@ -82,9 +85,16 @@ static func delete_folder(path: String, for_good := false) -> Error:
 static func delete_file(path: String) -> Error:
 	if not FileAccess.file_exists(path):
 		return ERR_DOES_NOT_EXIST
-	if use_trash and OS.move_to_trash(ProjectSettings.globalize_path(path)) == OK:
+	if use_trash and _to_trash(path):
 		return OK
 	return DirAccess.remove_absolute(path)
+
+
+static func _to_trash(path: String) -> bool:
+	trashed_at = Time.get_ticks_msec()
+	var moved := OS.move_to_trash(ProjectSettings.globalize_path(path)) == OK
+	trashed_at = Time.get_ticks_msec()
+	return moved
 
 
 ## A name for a file in `root` that isn't taken, made from `title`, without the extension.

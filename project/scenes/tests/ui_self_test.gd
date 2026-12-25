@@ -582,6 +582,14 @@ func _test_logic() -> void:
 	_check(design.apply_extra(["link", LogicKeys.input(chip, 2), key.call(servo)]), "Logic: a servo's angle can't go to a processor")
 	_check(design.input_names(chip) == PackedStringArray(["Throttle", "Servo angle"]), "Logic: input names %s" % design.input_names(chip))
 	_check(design.outputs_of(chip) == PackedStringArray(["Output"]), "Logic: a new processor's outputs: %s" % design.outputs_of(chip))
+	# As many outputs as inputs: a small processor whose code names 17 has none (a mistake), whatever is kept.
+	var was_code: Variant = design.get_setting(chip, &"code")
+	var seventeen := ""
+	for i in 17:
+		seventeen += "output(\"O%d\", %d)\n" % [i + 1, i]
+	design.set_setting(chip, &"code", seventeen)
+	_check(design.outputs_of(chip).is_empty() and design.outputs_of(chip, true).size() == 17, "Logic: a 1x1 processor with 17 outputs has %d" % design.outputs_of(chip).size())
+	design.set_setting(chip, &"code", was_code)
 	_check(design.apply_extra(["link", key.call(servo), LogicKeys.output(chip, "Output")]), "Logic: a processor can't drive a servo")
 	_check(design.apply_extra(["link", key.call(knob), key.call(servo)]) and design.apply_extra(["link", key.call(knob), ""]), "Logic: a knob's Set input took no link")
 	_check(not design.apply_extra(["link", key.call(chip), key.call(knob)]), "Logic: a processor took a link without an input number")
@@ -1658,17 +1666,41 @@ func _test_shared_and_stretched(editor: VehicleEditor) -> void:
 
 func _test_editor_files(editor: VehicleEditor) -> void:
 	var up := {"part": Vector3i.ZERO, "free": Vector3i.UP, "side": Vector3i.UP, "moving": false, "paint": 0, "point": Vector3(0.1, 0.2, 0.1)}
-	# Saving asks for a name once; a name that is taken isn't accepted.
+	# Saving one without a name opens the Save As screen: a name that is taken isn't saved as new.
 	editor.place_on(up)
 	editor.save()
 	await get_tree().process_frame
-	var ask := editor._dialog as UiDialog
-	ask.field.text_submitted.emit("Test Car")
-	_check(editor._is_busy() and editor.design.unsaved, "Vehicle editor: took a name that is in use")
-	ask.field.text = "Tower"
-	ask.field.text_submitted.emit("Tower")
+	var saving := editor._dialog as VehiclePicker
+	_check(saving != null and saving.saving and saving.count() == 1, "Vehicle editor: saving a new vehicle didn't show the saved ones")
+	saving._new_name.text = "Test Car"
+	saving._show_naming()
+	_check(saving._save_new.disabled, "Vehicle editor: Save as New took a name that is in use")
+	saving._new_name.text = "Tower"
+	saving._show_naming()
+	saving._new_name.text_submitted.emit("Tower")
 	await get_tree().process_frame
-	_check(not editor._is_busy() and not editor.design.unsaved and VehicleLibrary.list().size() == 2, "Vehicle editor: saving with a name failed")
+	_check(not editor._is_busy() and not editor.design.unsaved and VehicleLibrary.list().size() == 2 and editor.design.name == "Tower", "Vehicle editor: saving with a name failed")
+	# Save As, Overwrite on another: asked first, then saved over it under its name.
+	editor.save_as()
+	await get_tree().process_frame
+	saving = editor._dialog as VehiclePicker
+	saving._search.text = "car"
+	saving.refresh()
+	_check(saving.count() == 1, "Vehicle editor: searching for car found %d" % saving.count())
+	var tower_file := editor.design.file
+	for button: UiButton in saving.find_children("*", "UiButton", true, false):
+		if button.text == "Overwrite":
+			button.activated.emit()
+	_answer(saving._dialog, "Overwrite")
+	await get_tree().process_frame
+	_check(editor.design.name == "Test Car" and editor.design.file == VehicleLibrary.find("Test Car") and VehicleLibrary.read_meta(VehicleLibrary.path_of(editor.design.file)).parts == 2,
+		"Vehicle editor: overwriting another saved vehicle gave %s" % editor.design.name)
+	_check(VehicleLibrary.list_backups(editor.design.file).size() >= 1, "Vehicle editor: what was overwritten wasn't kept as a backup")
+	# Back to Tower: with its name and no file it is saved over the one of that name, without asking.
+	VehicleLibrary.load_into(editor.design, tower_file)
+	editor.design.file = ""
+	editor.save()
+	_check(not editor._is_busy() and editor.design.file == tower_file and VehicleLibrary.list().size() == 2, "Vehicle editor: Save didn't go to the vehicle of the same name")
 	# Its file changes only when it is saved, and keeps how it was before.
 	editor.place_on({"part": Vector3i.UP, "free": Vector3i(0, 2, 0), "side": Vector3i.UP, "moving": false, "paint": 0, "point": Vector3(0.1, 0.4, 0.1)})
 	await get_tree().process_frame
@@ -1685,7 +1717,7 @@ func _test_editor_files(editor: VehicleEditor) -> void:
 	picker._leave_backups()
 	picker.choose(VehicleLibrary.find("Test Car"))
 	await get_tree().process_frame
-	_check(editor.design.name == "Test Car" and editor.design.build.get_count() > 100, "Vehicle editor: loading brought something else")
+	_check(editor.design.name == "Test Car" and editor.design.build.get_count() == 2, "Vehicle editor: loading brought something else")
 	editor.ask_new()
 	_check(editor.design.is_new(), "Vehicle editor: 'New vehicle' isn't new")
 	# One that was never saved isn't dropped without asking.
