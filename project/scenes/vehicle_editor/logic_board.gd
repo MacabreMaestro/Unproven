@@ -36,6 +36,11 @@ const KIND_TINTS := {"input": Color(0.13, 0.27, 0.3), "output": Color(0.33, 0.21
 const OWN_TILES := ["output", "memory", "number", "loop"]   # commands that are tiles of their own, not one an op tile can have
 const OFF := Color(0.42, 0.45, 0.5)
 const MOST_UNDO := 100
+## The board reaches this many slots past the tiles furthest right and down (at least SMALLEST),
+## so it grows as tiles go further out; the view stops at its edge.
+const MARGIN := Vector2i(3, 4)
+const SMALLEST := Vector2i(6, 8)
+const VIEW_PAD := 40.0             # pixels the view may go past the edge of the board
 
 var graph := LogicGraph.new()
 var locked := false
@@ -330,6 +335,7 @@ func show_all() -> void:
 	var room := _canvas.size - Vector2(40, 110)
 	_zoom = clampf(minf(room.x / ((high.x - low.x) * CELL), room.y / ((high.y - low.y) * CELL)), ZOOMS.x, 1.0)
 	_offset = Vector2(20, 20) - low * CELL * _zoom
+	_keep_in_view()
 	_canvas.queue_redraw()
 
 
@@ -446,12 +452,33 @@ func _kind_out(tile: Dictionary) -> int:
 ## The slot under a point on the screen.
 func _slot_under(at: Vector2) -> Vector2i:
 	var cell := _to_cell(at) - Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * 0.5   # the slot whose tile the point is nearest the middle of
-	return LogicGraph.slot_of(Vector2i(cell.round()))
+	return LogicGraph.slot_of(Vector2i(cell.round())).clamp(Vector2i.ZERO, board_slots() - Vector2i.ONE)
+
+
+## How many slots the board has across and down now: MARGIN past the furthest tile (or frame, or the
+## new tile being typed), at least SMALLEST, at most LogicGraph.SLOTS.
+func board_slots() -> Vector2i:
+	var far := Vector2i.ZERO
+	for tile: Dictionary in graph.tiles.values():
+		var size: Vector2i = tile.size if tile.kind == "loop" else Vector2i.ONE
+		far = far.max(LogicGraph.slot_of(tile.at) + size)
+	if not _blank.is_empty():
+		far = far.max(LogicGraph.slot_of(_blank.at) + Vector2i.ONE)
+	return (far + MARGIN).max(SMALLEST).min(LogicGraph.SLOTS)
+
+
+## Keeps the board on the screen: the view goes VIEW_PAD past its edges at most.
+func _keep_in_view() -> void:
+	var board := Vector2(board_slots() * LogicGraph.STEP) * CELL * _zoom
+	for axis in 2:
+		var lowest := minf(VIEW_PAD, _canvas.size[axis] - VIEW_PAD - board[axis])
+		_offset[axis] = clampf(_offset[axis], lowest, VIEW_PAD)
 
 
 # ------------------------------------------------------------------ drawing
 
 func _draw_board() -> void:
+	_keep_in_view()   # (the board may have become smaller, or the view larger)
 	var area := Rect2(Vector2.ZERO, _canvas.size)
 	_canvas.draw_rect(area, Color(0.045, 0.055, 0.075))
 	if not _problem.is_empty():
@@ -516,7 +543,8 @@ func _draw_grid(area: Rect2) -> void:
 	var step := Vector2(LogicGraph.STEP) * CELL * _zoom
 	var size := Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * CELL * _zoom
 	var first := (_to_cell(Vector2.ZERO) / Vector2(LogicGraph.STEP)).floor().max(Vector2.ZERO)
-	var last := (_to_cell(area.end) / Vector2(LogicGraph.STEP)).ceil().min(Vector2(LogicGraph.SLOTS))
+	var slots := board_slots()
+	var last := (_to_cell(area.end) / Vector2(LogicGraph.STEP)).ceil().min(Vector2(slots))
 	var faint := Color(1, 1, 1, 0.045)
 	var target := _slot_under(_mouse) if _tool == "new" else Vector2i(-1, -1)   # where a new tile would go
 	for y in range(int(first.y), int(last.y)):
@@ -526,7 +554,7 @@ func _draw_grid(area: Rect2) -> void:
 				_canvas.draw_rect(rect, Color(UI.palette.highlight, 0.12))
 			elif step.x > 30.0:
 				_canvas.draw_rect(rect, faint, false, 1.0)
-	var edge := Rect2(_to_screen(Vector2.ZERO), Vector2(LogicGraph.SLOTS * LogicGraph.STEP) * CELL * _zoom)
+	var edge := Rect2(_to_screen(Vector2.ZERO), Vector2(slots * LogicGraph.STEP) * CELL * _zoom)
 	_canvas.draw_rect(edge, Color(1, 1, 1, 0.12), false, 2.0)
 
 
@@ -742,6 +770,7 @@ func _board_input(event: InputEvent) -> void:
 		var before := _to_cell(_mouse)
 		_zoom = clampf(_zoom * (1.12 if button.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.12), ZOOMS.x, ZOOMS.y)
 		_offset = _mouse - before * CELL * _zoom
+		_keep_in_view()
 		_canvas.queue_redraw()
 		accept_event()
 		return
@@ -766,6 +795,7 @@ func _moving(motion: InputEventMouseMotion) -> void:
 		"pan":
 			_offset += _mouse - _drag.last
 			_drag.last = _mouse
+			_keep_in_view()
 		"move":   # slot by slot, the way the mouse went
 			if not _drag.get("moving", false) and _mouse.distance_to(_drag.start) < 6.0:
 				return   # a click, not a drag (yet)
@@ -773,17 +803,19 @@ func _moving(motion: InputEventMouseMotion) -> void:
 			var by := _slot_under(_mouse) - _slot_under(_drag.start)
 			var low := LogicGraph.SLOTS
 			var high := Vector2i.ZERO
+			var room: Vector2i = _drag.get("room", board_slots())   # the board as it was when the drag began
+			_drag.room = room
 			for id: int in _drag.from:   # all of them stay on the board, together
 				if graph.tiles.has(id):
 					var size: Vector2i = graph.tiles[id].size if graph.tiles[id].kind == "loop" else Vector2i.ONE
 					low = low.min(LogicGraph.slot_of(_drag.from[id]))
 					high = high.max(LogicGraph.slot_of(_drag.from[id]) + size)
-			by = by.clamp(-low, LogicGraph.SLOTS - high)
+			by = by.clamp(-low, room - high)
 			for id: int in _drag.from:
 				if graph.tiles.has(id):
 					graph.tiles[id].at = LogicGraph.at_of(LogicGraph.slot_of(_drag.from[id]) + by)
 		"resize":
-			var size := (_slot_under(_mouse) - LogicGraph.slot_of(graph.tiles[_drag.frame].at) + Vector2i.ONE).max(Vector2i(1, 2))
+			var size := (_slot_under(_mouse) - LogicGraph.slot_of(graph.tiles[_drag.frame].at) + Vector2i.ONE).max(Vector2i(1, 2))   # (within the board)
 			if size != Vector2i(graph.tiles[_drag.frame].size) and graph.can_resize(_drag.frame, size):
 				graph.tiles[_drag.frame].size = size
 	var hover := _tile_at(_mouse) if _drag.get("kind", "") in ["", "wire"] else 0

@@ -507,3 +507,28 @@ TEST_CASE("building: the shapes of a large ship have no holes") {
 	CHECK(holes == 0);
 	CHECK(missing == 0);
 }
+
+
+TEST_CASE("building: a face against a cell that two parts fill together is left out") {
+	// A wedge in the room a long corner leaves: the end of that cell neither closes alone, the two
+	// together do, so a block against it shows nothing there, nor do they.
+	for (const int turn : { 15, 21 }) {
+		Build pair;
+		REQUIRE(pair.place({ 0, 0, 0 }, make("corner_1x2")));
+		REQUIRE(pair.why_not({ 0, 0, 1 }, find_shape("wedge"), turn) == Build::Refusal::kNone);
+		REQUIRE(pair.place({ 0, 0, 1 }, make("wedge", turn)));
+		const auto on_end = [](const Mesh &mesh) {
+			std::size_t count = 0;
+			for (std::size_t i = 0; i < mesh.points.size(); ++i) {
+				const Point p = mesh.points[i] * (1 / kCell);
+				count += std::fabs(p.z - 2) < 1e-3f && std::fabs(mesh.normals[i].z) > 0.99f && p.x > -1e-3f && p.x < 1.001f && p.y > -1e-3f && p.y < 1.001f;
+			}
+			return count;
+		};
+		CHECK(on_end(pair.body_mesh(pair.bodies(), 0)) > 0); // nothing against it yet: seen
+		REQUIRE(pair.place({ 0, 0, 2 }, make("block")));
+		const Mesh mesh = pair.body_mesh(pair.bodies(), 0);
+		CHECK(on_end(mesh) == 0);
+		CHECK(volume(mesh) == doctest::Approx(shapes()[std::size_t(find_shape("corner_1x2"))].volume + 0.5 + 1)); // still closed
+	}
+}

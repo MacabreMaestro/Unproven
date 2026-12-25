@@ -194,6 +194,9 @@ private:
 	Step revert(const Step &step, bool back);
 	// Whether something of the same body hides this face.
 	bool hidden(const Cell &at, const Part &part, const Face &face) const;
+	// Whether the parts in `behind` (of the same body as that half of `part`) close its side `side`:
+	// one covers it, or their faces on it fill it together (a small wedge on the slope of a long one).
+	bool side_filled(const Cell &behind, int side, const Cell &at, const Part &part, bool moving) const;
 	bool covered(const Cell &behind, int side, const Part &like, bool moving) const;
 	bool same_body(const Cell &a_at, const Part &a, bool a_moving, const Cell &b_at, const Part &b, bool b_moving) const;
 	bool outline_behind(const Cell &at, const Part &part, int side, const std::vector<Point> &points, bool moving) const;

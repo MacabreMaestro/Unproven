@@ -11,7 +11,7 @@ signal saved(title: String)
 const MOST_SHOWN := 150            # rows at a time: a search finds the others
 
 var saving := false
-## What would be saved: {name, code, size, inputs}.
+## What would be saved: {name, code, inputs}.
 var current := {}
 
 var _heading := Label.new()
@@ -68,7 +68,7 @@ func _ready() -> void:
 		row.add_theme_constant_override(&"separation", 12)
 		column.add_child(row)
 		_new_name.placeholder_text = "New name"
-		_new_name.max_length = VehicleDesign.most_name(current.get("size", &"processor"))
+		_new_name.max_length = LogicKeys.MOST_NAME
 		_new_name.text = str(current.get("name", ""))
 		_new_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_new_name.text_changed.connect(func(_text: String) -> void: _show_buttons())
@@ -132,8 +132,8 @@ func _make_item(one: Dictionary) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 16)
 	frame.add_child(row)
-	var picture := ProcessorPicture.new(76.0)
-	picture.show_processor(one.size, one.name, one.inputs.size())
+	var picture := ProcessorPicture.new(Vector2(150, 84))
+	picture.show_program(one.code, one.inputs)
 	row.add_child(picture)
 	var text := VBoxContainer.new()
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -166,12 +166,12 @@ func _make_item(one: Dictionary) -> Control:
 	return frame
 
 
-## Its size, inputs and outputs, in a line or two.
+## The size it goes in, its inputs and outputs, in a line or two.
 static func describe(one: Dictionary) -> String:
 	var inputs := PackedStringArray()
 	for entry: Array in one.inputs:
 		inputs.append(entry[0])
-	return "%s  ·  Inputs: %s  ·  Outputs: %s" % [ProcessorLibrary.size_text(one.size),
+	return "Fits a %s  ·  Inputs: %s  ·  Outputs: %s" % [ProcessorLibrary.size_text(one.size),
 		", ".join(inputs) if not inputs.is_empty() else "named after what is linked", ", ".join(one.outputs) if not (one.outputs as PackedStringArray).is_empty() else "none"]
 
 
@@ -209,7 +209,7 @@ func _save_as(title: String) -> void:
 	title = LogicKeys.clean_name(title)
 	if title.is_empty():
 		return
-	if ProcessorLibrary.save(title, str(current.get("code", "")), current.get("size", &"processor"), current.get("inputs", [])).is_empty():
+	if ProcessorLibrary.save(title, str(current.get("code", "")), current.get("inputs", [])).is_empty():
 		_dialog = UiDialog.tell(self, "Not saved", "The processor couldn't be written to your saved processors.")
 		return
 	queue_free()

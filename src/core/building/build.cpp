@@ -50,6 +50,43 @@ void each_under(const Cell &at, const Cell &size, int side, const std::vector<Po
 
 int floor_div(int a, int b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }
 
+// The area of a flat convex outline on a plane across `axis` that lies within the square of cells
+// from (low_a, low_b) one cell across (in cells).
+float area_in_square(const std::vector<Point> &points, int axis, float low_a, float low_b) {
+	const int a = (axis + 1) % 3, b = (axis + 2) % 3;
+	std::vector<std::pair<float, float>> poly;
+	for (const Point &p : points) {
+		poly.push_back({ p[a], p[b] });
+	}
+	// Cut by each edge of the square in turn (Sutherland-Hodgman).
+	const float edges[4][3] = { { 1, 0, low_a }, { -1, 0, -(low_a + 1) }, { 0, 1, low_b }, { 0, -1, -(low_b + 1) } };
+	for (const auto &edge : edges) {
+		std::vector<std::pair<float, float>> kept;
+		for (std::size_t i = 0; i < poly.size(); ++i) {
+			const auto p = poly[i], q = poly[(i + 1) % poly.size()];
+			const float dp = edge[0] * p.first + edge[1] * p.second - edge[2];
+			const float dq = edge[0] * q.first + edge[1] * q.second - edge[2];
+			if (dp >= 0) {
+				kept.push_back(p);
+			}
+			if ((dp >= 0) != (dq >= 0)) {
+				const float t = dp / (dp - dq);
+				kept.push_back({ p.first + (q.first - p.first) * t, p.second + (q.second - p.second) * t });
+			}
+		}
+		poly = kept;
+		if (poly.size() < 3) {
+			return 0;
+		}
+	}
+	float twice = 0;
+	for (std::size_t i = 0; i < poly.size(); ++i) {
+		const auto p = poly[i], q = poly[(i + 1) % poly.size()];
+		twice += p.first * q.second - q.first * p.second;
+	}
+	return std::abs(twice) * 0.5f;
+}
+
 } // namespace
 
 // ------------------------------------------------------------------ parts and changes
@@ -755,22 +792,51 @@ bool Build::same_body(const Cell &, const Part &a, bool a_moving, const Cell &, 
 bool Build::outline_behind(const Cell &at, const Part &part, int side, const std::vector<Point> &points, bool moving) const {
 	bool found = false;
 	each_under(at, part.turned().size, side, points, [&](const Cell &c) {
-		Cell other_at;
-		if (found || !find(c + side_step(side), other_at)) {
+		if (found) {
 			return;
 		}
-		const Part &other = m_parts.at(other_at);
-		const Point shift = to_point(at - other_at);
-		for (const Face &face : other.turned().faces) {
-			if (face.side != (side ^ 1) || face.points.size() != points.size() || !same_body(at, part, moving, other_at, other, face.moving)) {
-				continue;
+		each_in(c + side_step(side), [&](const Cell &other_at) { // every part there: a cell can be shared
+			const Part &other = m_parts.at(other_at);
+			const Point shift = to_point(at - other_at);
+			for (const Face &face : other.turned().faces) {
+				if (found || face.side != (side ^ 1) || face.points.size() != points.size() || !same_body(at, part, moving, other_at, other, face.moving)) {
+					continue;
+				}
+				found |= std::all_of(points.begin(), points.end(), [&](const Point &p) {
+					return std::any_of(face.points.begin(), face.points.end(), [&](const Point &q) { return (p + shift - q).length() < kClose; });
+				});
 			}
-			found |= std::all_of(points.begin(), points.end(), [&](const Point &p) {
-				return std::any_of(face.points.begin(), face.points.end(), [&](const Point &q) { return (p + shift - q).length() < kClose; });
-			});
-		}
+		});
 	});
 	return found;
+}
+
+bool Build::side_filled(const Cell &behind, int side, const Cell &at, const Part &part, bool moving) const {
+	const int axis = side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
+	const float plane = float(behind[axis] + side % 2); // where that side of the cell is
+	bool covers = false;
+	float area = 0;
+	each_in(behind, [&](const Cell &other_at) {
+		const Part &other = m_parts.at(other_at);
+		if (covers || !same_body(at, part, moving, other_at, other, false)) {
+			return;
+		}
+		if (other.turned().covers_at(side, behind - other_at)) {
+			covers = true;
+			return;
+		}
+		for (const Face &face : other.turned().faces) { // parts can't overlap, so faces on one plane don't either
+			if (face.side != side || face.moving || std::abs(face.points[0][axis] + float(other_at[axis]) - plane) > kClose) {
+				continue;
+			}
+			std::vector<Point> placed;
+			for (const Point &p : face.points) {
+				placed.push_back(p + to_point(other_at));
+			}
+			area += area_in_square(placed, axis, float(behind[a]), float(behind[b]));
+		}
+	});
+	return covers || area > 1.0f - kClose;
 }
 
 bool Build::hidden(const Cell &at, const Part &part, const Face &face) const {
@@ -779,14 +845,7 @@ bool Build::hidden(const Cell &at, const Part &part, const Face &face) const {
 	}
 	bool all = true;
 	each_under(at, part.turned().size, face.side, face.points, [&](const Cell &c) {
-		const Cell behind = c + side_step(face.side);
-		Cell other_at;
-		if (!all || !find(behind, other_at)) {
-			all = false;
-			return;
-		}
-		const Part &other = m_parts.at(other_at);
-		all = other.turned().covers_at(face.side ^ 1, behind - other_at) && same_body(at, part, face.moving, other_at, other, false);
+		all = all && side_filled(c + side_step(face.side), face.side ^ 1, at, part, face.moving);
 	});
 	return all || outline_behind(at, part, face.side, face.points, face.moving);
 }
@@ -813,13 +872,8 @@ void Build::draw(const Cell &at, const Part &part, int moving, const Cell *low, 
 				if (low && (c.x < low->x || c.y < low->y || c.z < low->z || c.x > high->x || c.y > high->y || c.z > high->z)) {
 					return;
 				}
-				const Cell behind = c + side_step(face.side);
-				Cell other_at;
-				if (find(behind, other_at)) {
-					const Part &other = m_parts.at(other_at);
-					if (other.turned().covers_at(face.side ^ 1, behind - other_at) && same_body(at, part, face.moving, other_at, other, false)) {
-						return;
-					}
+				if (side_filled(c + side_step(face.side), face.side ^ 1, at, part, face.moving)) {
+					return;
 				}
 				out.squares[{ face.side, c[axis] + face.side % 2, color, body }].push_back({ c[a], c[b] });
 			});

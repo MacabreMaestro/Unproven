@@ -42,7 +42,9 @@ parts; nodes are the rings on parts).
   tile with it; while a new tile's command box is empty they fill it in.
 * Double-click a tile to change its command, or the name of an output, memory or number.
 * Drag the empty grid, or use the middle or right mouse button, to move the view; the wheel zooms.
-  The board has 36 by 133 slots.
+  The board reaches 3 slots right of and 4 below the furthest tile (at least 6 by 8 slots, at most
+  36 by 133), from its top left corner: it grows as tiles are put further right or down (a dragged
+  tile goes as far as the board was when the drag began), and the view stops 40 pixels past its edge.
 * A processor only looked at (a locked vehicle) can be looked at but not changed.
 
 ## Loops

@@ -1,7 +1,7 @@
 class_name ProcessorPage
 extends Control
 ## A processor's own page over the vehicle editor (the tune tool: double click, or Edit Processor).
-## Three tabs: Overview (its name, its inputs, its outputs), Logic (the program as tiles on a grid,
+## Three tabs: Overview (its name, its size, its inputs, its outputs), Logic (the program as tiles on a grid,
 ## LogicBoard) and Code (a small code editor with help). Both show the same program: a change in one
 ## is in the other when it is opened (Ctrl+E switches between them). Save and Load open
 ## ProcessorLibraryPage.
@@ -50,6 +50,8 @@ var cell := Vector3i.ZERO
 var locked := false
 ## (cell, size) -> whether the processor at the cell could be made that size (VehicleEditor).
 var resize: Callable
+## (cell, size) -> how many other parts making it that size would delete, -1 if it can't be.
+var resize_cost: Callable
 
 var _name := LineEdit.new()
 var _code := CodeEdit.new()
@@ -74,6 +76,8 @@ var _input_notes: Array[Label] = []
 var _input_mode := Label.new()
 var _own_button: Button
 var _add_button: Button
+var _size_buttons: Array[Button] = []   # in the order of LogicKeys.PROCESSORS
+var _size_note := Label.new()
 var _dialog: Control
 var _board := LogicBoard.new()
 var _layout := {}                  # where the tiles are (LogicGraph.layout()), kept with the part
@@ -212,6 +216,19 @@ func _build_overview() -> Control:
 	_name.tooltip_text = "Shown on its top: as many letters as its size has room for (%d)." % VehicleDesign.most_name(_size())
 	_name.text_changed.connect(func(_text: String) -> void: _show_overview())
 	column.add_child(_name)
+	column.add_child(_help_heading("Size"))
+	var sizes := HBoxContainer.new()
+	sizes.add_theme_constant_override(&"separation", 8)
+	column.add_child(sizes)
+	for id in LogicKeys.PROCESSORS:
+		var choice := _button(sizes, ProcessorLibrary.size_text(id), _ask_size.bind(id),
+			"A Processor %s: room for %d inputs and %d letters on its top." % [ProcessorLibrary.size_text(id), LogicKeys.input_room(id), VehicleDesign.most_name(id)])
+		choice.toggle_mode = true
+		_size_buttons.append(choice)
+	_size_note.theme_type_variation = &"Caption"
+	_size_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_size_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sizes.add_child(_size_note)
 	column.add_child(_help_heading("Inputs"))
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override(&"separation", 8)
@@ -372,6 +389,7 @@ func _show_commands() -> void:
 # ------------------------------------------------------------------ what it shows
 
 func _show_tab(which: int) -> void:
+	_take_fields()
 	if _tab == 1 and which != 1 and not _board.has_problem():
 		_layout = _board.layout()
 	_tab = which
@@ -519,7 +537,8 @@ func _show_inputs() -> void:
 	_own_button.tooltip_text = ("Name its inputs after what is linked to them again: unlinked ones are dropped." if own
 		else "Make its inputs its own, to name, describe, add and delete here.")
 	_own_button.disabled = locked or (not own and design.input_names(cell).is_empty())
-	_add_button.disabled = locked or _names().size() >= LogicKeys.MOST_INPUTS
+	_add_button.disabled = locked or _names().size() >= LogicKeys.input_room(_size())
+	_show_size()
 	var names := _names()
 	if names.is_empty():
 		var none := Label.new()
@@ -542,7 +561,8 @@ func _show_inputs() -> void:
 			name.custom_minimum_size.x = 190
 			name.editable = not locked
 			name.tooltip_text = "Its name: input(\"%s\") in the code." % names[i]
-			var rename := func() -> void: _rename_input(i, name.text)
+			var entry: Array = _inputs[i]   # (the row's own input, wherever it has moved to when its field lets go)
+			var rename := func() -> void: _rename_input(_index_of(entry), name.text)
 			name.text_submitted.connect(func(_text: String) -> void:
 				rename.call()
 				name.release_focus())
@@ -554,7 +574,7 @@ func _show_inputs() -> void:
 			about.placeholder_text = "Description (shown in the logic tool)"
 			about.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			about.editable = not locked
-			var describe := func() -> void: _inputs[i][1] = LogicKeys.clean_about(about.text)
+			var describe := func() -> void: entry[1] = LogicKeys.clean_about(about.text)
 			about.text_submitted.connect(func(_text: String) -> void:
 				describe.call()
 				about.release_focus())
@@ -628,7 +648,7 @@ func _add_input() -> void:
 		return
 	if _inputs.is_empty():
 		_make_own()
-	if _inputs.size() >= LogicKeys.MOST_INPUTS:
+	if _inputs.size() >= LogicKeys.input_room(_size()):
 		return
 	var names := _names()
 	var number := _inputs.size() + 1
@@ -640,9 +660,25 @@ func _add_input() -> void:
 	_compile()
 
 
+## Where an input of its own is in the list now, -1 if it was deleted.
+func _index_of(entry: Array) -> int:
+	for i in _inputs.size():
+		if is_same(_inputs[i], entry):
+			return i
+	return -1
+
+
+## A name or description still being typed is taken (as when its field lets go), before the page
+## does anything with them.
+func _take_fields() -> void:
+	var typing := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if typing is LineEdit and is_ancestor_of(typing):
+		typing.release_focus()
+
+
 ## Renames an input of its own, in the code too (where it is taken by that name).
 func _rename_input(i: int, text: String) -> void:
-	if i >= _inputs.size():
+	if i < 0 or i >= _inputs.size():
 		return
 	var old: String = _inputs[i][0]
 	var wanted := LogicKeys.clean_name(text)
@@ -689,6 +725,79 @@ func _delete_input(i: int) -> void:
 	_compile()
 
 
+# ------------------------------------------------------------------ its size
+
+## The size buttons as it is now.
+func _show_size() -> void:
+	var now := _size()
+	for i in _size_buttons.size():
+		_size_buttons[i].set_pressed_no_signal(LogicKeys.PROCESSORS[i] == now)
+		_size_buttons[i].disabled = locked
+	_size_note.text = "Room for %d inputs (%d used) and %d letters on its top." % [LogicKeys.input_room(now), _names().size(), VehicleDesign.most_name(now)]
+
+
+## A size button: larger asks first if parts where it grows would be deleted; smaller asks first if
+## inputs past its room would be deleted, or its name shortened.
+func _ask_size(to: StringName) -> void:
+	_take_fields()
+	_show_size()   # (pressed again only once it is that size)
+	var now := _size()
+	if locked or to == now or (is_instance_valid(_dialog) and not _dialog.is_queued_for_deletion()):
+		return
+	var text := ProcessorLibrary.size_text(to)
+	var cost: int = resize_cost.call(cell, to) if resize_cost.is_valid() else -1
+	if cost < 0:
+		_dialog = UiDialog.tell(self, "Not resized", "This processor can't be a Processor %s here." % text)
+		return
+	var warnings := PackedStringArray()
+	var names := _names()
+	var room := LogicKeys.input_room(to)
+	if names.size() > room:
+		var lost := names.slice(room)
+		warnings.append("A Processor %s has room for %d inputs: %s %s deleted, with %s linked to %s." % [text, room,
+			", ".join(lost), "is" if lost.size() == 1 else "are", "what is" if lost.size() == 1 else "what is", "it" if lost.size() == 1 else "them"])
+	var letters := VehicleDesign.most_name(to)
+	if _name.text.strip_edges().length() > letters:
+		warnings.append("Its name is shortened to \"%s\"." % _name.text.substr(0, letters).strip_edges())
+	if cost > 0:
+		warnings.append("%d %s where it grows will be deleted." % [cost, "part" if cost == 1 else "parts"])
+	if warnings.is_empty():
+		_resize_to(to)
+		return
+	var larger := LogicKeys.PROCESSORS.find(to) > LogicKeys.PROCESSORS.find(now)
+	_dialog = UiDialog.ask(self, "Make this processor %s?" % ("larger" if larger else "smaller"), " ".join(warnings),
+		{"Make Larger" if larger else "Make Smaller": _resize_to.bind(to)})
+
+
+func _resize_to(to: StringName) -> void:
+	if not resize.is_valid() or not resize.call(cell, to):
+		_dialog = UiDialog.tell(self, "Not resized", "This processor can't be a Processor %s here." % ProcessorLibrary.size_text(to))
+		_show_size()
+		return
+	var room := LogicKeys.input_room(to)
+	if _inputs.size() > room:   # its own past its room go; what is linked to them is unlinked when it closes
+		_inputs.resize(room)
+		_slots.resize(room)
+	elif _inputs.is_empty():   # named after what is linked: links past its room go now
+		for slot in range(room + 1, LogicKeys.MOST_INPUTS + 1):
+			if design.links.has(LogicKeys.input(cell, slot)):
+				design.apply_extra(["link", LogicKeys.input(cell, slot), ""])
+	_fit_size()
+	_show_inputs()
+	_compile()
+	_status.text = "Now a Processor %s. " % ProcessorLibrary.size_text(to) + _status.text
+
+
+## The name field and the size buttons after its size changed.
+func _fit_size() -> void:
+	var letters := VehicleDesign.most_name(_size())
+	_name.max_length = letters
+	_name.text = _name.text.substr(0, letters).strip_edges()
+	_name.tooltip_text = "Shown on its top: as many letters as its size has room for (%d)." % letters
+	_name.placeholder_text = PartCatalog.title_of(_size())
+	_show_size()
+
+
 # ------------------------------------------------------------------ saving and closing
 
 func _is_changed() -> bool:
@@ -708,9 +817,10 @@ func _inputs_now() -> Array:
 func _save(then := Callable()) -> void:
 	if is_instance_valid(_dialog) and not _dialog.is_queued_for_deletion():
 		return
+	_take_fields()
 	var page := ProcessorLibraryPage.new()
 	page.saving = true
-	page.current = {"name": LogicKeys.clean_name(_name.text), "code": _code.text, "size": _size(), "inputs": _inputs_now()}
+	page.current = {"name": LogicKeys.clean_name(_name.text), "code": _code.text, "inputs": _inputs_now()}
 	page.saved.connect(func(title: String) -> void:
 		_name.text = title.substr(0, VehicleDesign.most_name(_size())).strip_edges()
 		if _inputs.is_empty() and not design.input_names(cell).is_empty():
@@ -735,19 +845,31 @@ func _show_saved() -> void:
 	_dialog = page
 
 
-## Loads a saved processor (ProcessorLibrary.read() or a preset); a larger one makes this one larger
-## first, if the player wants.
+## Loads a saved processor (ProcessorLibrary.read() or a preset). Neither its size nor its layout was
+## saved: this processor stays as large as it is if the program's inputs fit, else it grows to the
+## smallest size they fit in (asking first if parts where it grows would be deleted).
 func _load_asked(data: Dictionary) -> void:
-	var size: StringName = data.get("size", &"")
-	if ProcessorLibrary.cells_of(size) > ProcessorLibrary.cells_of(_size()):
-		_dialog = UiDialog.ask(self, "Make this processor larger?", "\"%s\" was saved from a Processor %s. This one becomes as large: parts where it grows are removed." % [
-			data.name, ProcessorLibrary.size_text(size)], {"Make Larger": func() -> void:
-				if not resize.is_valid() or not resize.call(cell, size):
-					_dialog = UiDialog.tell(self, "Not made larger", "This processor can't grow there.")
-					return
-				load_data(data)})
+	var count := (data.get("inputs", []) as Array).size()
+	var needed := LogicKeys.smallest_for(count)
+	if LogicKeys.PROCESSORS.find(needed) <= LogicKeys.PROCESSORS.find(_size()):
+		load_data(data)
 		return
-	load_data(data)
+	var cost: int = resize_cost.call(cell, needed) if resize_cost.is_valid() else -1
+	var why := "\"%s\" has %d inputs: it needs a Processor %s." % [data.name, count, ProcessorLibrary.size_text(needed)]
+	if cost < 0:
+		_dialog = UiDialog.tell(self, "Not loaded", why + " This processor can't grow here.")
+		return
+	var grow := func() -> void:
+		if not resize.is_valid() or not resize.call(cell, needed):
+			_dialog = UiDialog.tell(self, "Not loaded", why + " This processor can't grow here.")
+			return
+		_fit_size()
+		load_data(data)
+	if cost > 0:
+		_dialog = UiDialog.ask(self, "Make this processor larger?", why + " %d %s where it grows will be deleted." % [cost, "part" if cost == 1 else "parts"],
+			{"Make Larger": grow})
+	else:
+		grow.call()
 
 
 ## Takes the name, code and inputs of a saved processor: its own inputs keep what is linked to them in
@@ -776,6 +898,7 @@ func load_data(data: Dictionary) -> void:
 func ask_close() -> void:
 	if is_instance_valid(_dialog) and not _dialog.is_queued_for_deletion():
 		return
+	_take_fields()
 	if locked or not _is_changed():
 		_close()
 		return
@@ -791,6 +914,7 @@ func _close() -> void:
 
 ## What it became (`finished`). Once the code was changed here, the inputs it uses become its own.
 func result() -> Dictionary:
+	_take_fields()
 	if _tab == 1 and not _board.has_problem():
 		_layout = _board.layout()
 	var out := {"name": LogicKeys.clean_name(_name.text), "code": _code.text, "inputs": [], "slots": [], "unlink": PackedStringArray(), "layout": _layout}

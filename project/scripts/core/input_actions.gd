@@ -236,7 +236,7 @@ static func is_escape(event: InputEvent) -> bool:
 static func _modifiers_matched(event: InputEvent, action: StringName) -> int:
 	var best := -1
 	for bound in InputMap.action_get_events(action):
-		if event.is_match(bound, false) and _has_modifiers(event, bound):
+		if bound.is_match(event, false) and _has_modifiers(event, bound):   # (the binding first: it says by which code it matches)
 			best = maxi(best, _modifier_count(bound))
 	return best
 

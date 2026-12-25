@@ -707,6 +707,7 @@ func open_processor(cell: Vector3i) -> void:
 	var page := ProcessorPage.new()
 	page.setup(design, cell, design.locked)
 	page.resize = resize_processor
+	page.resize_cost = processor_resize_cost
 	page.finished.connect(func(result: Dictionary) -> void:
 		if not LogicKeys.is_processor(design.id_at(cell)) or not _may_change_extras():
 			return
@@ -778,6 +779,23 @@ func resize_processor(cell: Vector3i, size: StringName) -> bool:
 		for i in mini(paint.size(), UnpBuild.get_shape_paints(shape)):
 			build.set_paint(cell, i, paint[i]))
 	return design.id_at(cell) == size
+
+
+## How many other parts making the processor at `cell` that size would delete (where it grows), or -1
+## if it can't be made that size there.
+func processor_resize_cost(cell: Vector3i, size: StringName) -> int:
+	var one := design.build.get_part(cell)
+	if design.locked or one.is_empty() or one.at != cell or not LogicKeys.is_processor(design.id_at(cell)) or not LogicKeys.is_processor(size):
+		return -1
+	var shape := PartCatalog.number_of(size)
+	var test := UnpBuild.new()
+	if not test.take_bytes(design.build.to_bytes()):
+		return -1
+	var before := test.get_count()
+	_clear_for_processor(test, cell, UnpBuild.get_shape_size(shape, int(one.turn)))
+	if not test.why_not(cell, shape, int(one.turn)).is_empty():
+		return -1
+	return before - test.get_count() - 1   # (less the processor itself)
 
 
 ## Removes the processor at `cell` and every part in the cells from it `span` across.
@@ -923,7 +941,8 @@ func _report_lines() -> PackedStringArray:
 
 # ------------------------------------------------------------------ the clipboard
 
-## From the select menu or the keys: &"copy", &"cut", &"paste", &"delete", &"clear", &"all".
+## From the select menu or the keys: &"copy", &"cut", &"paste", &"delete", &"clear", &"all", &"unlink"
+## (the links in and out of the selection).
 func use_clipboard(action: StringName) -> void:
 	if tool != Tool.SELECT:
 		set_tool(Tool.SELECT)
@@ -950,8 +969,31 @@ func use_clipboard(action: StringName) -> void:
 				_delete_selection()
 		&"clear":
 			selection.clear()
+		&"unlink":
+			if selection.is_empty():
+				ui.say("Select parts first.")
+			elif _may_change_extras():
+				var count := _unlink_outside()
+				ui.say("Cleared %d links to parts outside the selection." % count if count > 0 else "No links go in or out of the selection.")
 		&"all":
 			selection.choose_all(design)
+
+
+## Takes away every link between a part in the selection and one outside it; links among the parts
+## in it stay. How many went.
+func _unlink_outside() -> int:
+	var inside := {}
+	for one in selection.parts_in(design):
+		inside[one.at] = true
+	var crossing: Array[String] = []
+	for input: String in design.links:
+		var takes: Variant = design.build.get_part(LogicKeys.cell(input)).get("at")
+		var gives: Variant = design.build.get_part(LogicKeys.cell(design.links[input])).get("at")
+		if inside.has(takes) != inside.has(gives):
+			crossing.append(input)
+	for input in crossing:
+		design.apply_extra(["link", input, ""])
+	return crossing.size()
 
 
 func _delete_selection() -> void:
@@ -976,23 +1018,53 @@ func _paste_at(aim: Dictionary) -> Vector3i:
 	return at
 
 
+## What pasting with the clipboard's low corner at `at` does: {copies: the parts of each copy (the
+## pasted one and its mirror images) that go in, gone: the parts of the vehicle in their way (deleted:
+## what is pasted comes first), refused: parts that can't go there even so (outside the area)}.
+func _paste_plan(at: Vector3i) -> Dictionary:
+	var copies: Array = []
+	for one in selection.pasted_at(at):
+		var images := mirrored(one, true)
+		while copies.size() < images.size():
+			copies.append([])
+		for k in images.size():
+			copies[k].append(images[k])
+	var gone := {}
+	var refused: Array[Dictionary] = []
+	var taken := {}
+	var kept: Array = []
+	for copy: Array in copies:
+		var fits: Array[Dictionary] = []
+		for one: Dictionary in copy:
+			if taken.has(one.at):
+				continue
+			taken[one.at] = true
+			if not design.build.why_not(one.at, one.shape, one.turn).is_empty():
+				var way := design.build.get_in_the_way(one.at, one.shape, one.turn)
+				if way.is_empty():
+					refused.append(one)
+					continue
+				for cell: Vector3i in way:
+					gone[design.build.get_part(cell).get("at", cell)] = true
+			fits.append(one)
+		kept.append(fits)
+	var parts: Array[Dictionary] = []
+	for cell: Vector3i in gone:
+		var one := design.build.get_part(cell)
+		if not one.is_empty():
+			parts.append(one)
+	return {"copies": kept, "gone": parts, "refused": refused}
+
+
 func _paste(aim: Dictionary) -> void:
 	if aim.is_empty() or not _may_change():
 		return
 	var at := _paste_at(aim)
-	# Each copy (the pasted one and its mirror images) is of new bodies of its own, joined to nothing.
-	var copies: Array = []
-	for one in selection.pasted_at(at):
-		var images := mirrored(one, true)
-		copies.resize(images.size())
-		for k in images.size():
-			if copies[k] == null:
-				copies[k] = []
-			copies[k].append(images[k])
+	var plan := _paste_plan(at)
+	# Each copy is of new bodies of its own, joined to nothing.
 	var placed: Array[Dictionary] = []
-	var refused := 0
-	var taken := {}
-	for copy: Array in copies:
+	var refused: int = (plan.refused as Array).size()
+	for copy: Array in plan.copies:
 		var renamed := {}
 		for one: Dictionary in copy:
 			for which: String in ["body", "head"]:
@@ -1002,19 +1074,18 @@ func _paste(aim: Dictionary) -> void:
 				if not renamed.has(was):
 					renamed[was] = design.build.new_body()
 				one[which] = renamed[was]
-			if taken.has(one.at):
-				continue
-			taken[one.at] = true
-			if design.build.why_not(one.at, one.shape, one.turn).is_empty():
-				placed.append(one)
-			else:
-				refused += 1
+			placed.append(one)
 	if placed.is_empty():
 		ui.say("There is no room for this here.")
 		return
+	var gone: Array = plan.gone
 	design.edit(func(build: UnpBuild) -> void:
+		for one: Dictionary in gone:   # what is pasted takes the place of what is in its way
+			build.remove(one.at)
 		for one in placed:
-			if build.place(one.at, one.shape, one.turn, int(one.body), int(one.get("head", 0)), 0xFFFFFF):
+			if not build.place(one.at, one.shape, one.turn, int(one.body), int(one.get("head", 0)), 0xFFFFFF):
+				refused += 1
+			else:
 				var paints: PackedInt32Array = one.paint
 				for i in paints.size():
 					build.set_paint(one.at, i, paints[i])
@@ -1040,6 +1111,8 @@ func _paste(aim: Dictionary) -> void:
 		design.apply_extra(["link", key, links[key]])
 	if refused > 0:
 		ui.say("%d parts had no room and were left out." % refused)
+	elif not gone.is_empty():
+		ui.say("Pasted; %d parts in the way were deleted. Use Merge on the Bodies tool to join it to the vehicle." % gone.size())
 	else:
 		ui.say("Pasted as separate bodies. Use Merge on the Bodies tool to join them to the vehicle.")
 
@@ -1442,7 +1515,7 @@ func _on_press(event: InputEvent) -> void:
 	match tool:
 		Tool.PLACE:
 			if not _aim.is_empty() and _may_change():
-				_press = {"target": target_for(_aim), "sheet": _sheet_facing(_ray(point)[1]), "point": _aim.point, "mouse": point}
+				_press = {"target": target_for(_aim), "point": _aim.point, "mouse": point}
 		Tool.DELETE:
 			if not _aim.is_empty() and not _aim.get("floor", false) and _may_change():
 				_press = {"from": design.build.get_part(_aim.part)}
@@ -1545,11 +1618,14 @@ func _release() -> void:
 ## The parts the drag that began with `_press` makes now (EditorDrag).
 func _dragged(point: Vector2) -> Array[Dictionary]:
 	var ray := _ray(point)
-	return EditorDrag.parts(_press.target, _press.sheet, _press.point, ray, _to_screen, point, _press.mouse,
+	# The sheet goes the way the camera looks now, and the drag is measured from where the first part
+	# is seen now: turning the view while holding the button goes on dragging.
+	var looking := _ray(get_viewport().get_visible_rect().size * 0.5)[1]
+	return EditorDrag.parts(_press.target, _sheet_facing(looking), _press.point, ray, _to_screen, point, _to_screen(_press.point),
 		Input.is_key_pressed(KEY_SHIFT))
 
 
-## The flat sheet a drag spreads over, as the camera looks when it begins: level looking down or
+## The flat sheet a drag spreads over, as the camera looks: level looking down or
 ## up, upright and facing the camera looking ahead. Its normal, a cell step toward the camera.
 static func _sheet_facing(way: Vector3) -> Vector3i:
 	var axis := 0
@@ -1831,10 +1907,13 @@ func _show_aim(point: Vector2) -> void:
 				color = Color.WHITE
 		Tool.SELECT:
 			if _pasting:
-				if not _aim.is_empty():
-					var found := _placeable(selection.pasted_at(_paste_at(_aim)))
-					marked = found[0]
-					refused = found[1]
+				if not _aim.is_empty():   # what goes in, and in red what it deletes (or what can't go in)
+					var plan := _paste_plan(_paste_at(_aim))
+					for copy: Array in plan.copies:
+						marked.append_array(copy)
+					for one: Dictionary in plan.gone:
+						refused.append(one.duplicate())
+					refused.append_array(plan.refused)
 				fill = 0.3
 				color = EditorStage.SELECTION
 			elif _press.has("select"):

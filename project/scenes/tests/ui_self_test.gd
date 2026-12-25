@@ -361,7 +361,7 @@ func _test_vehicles() -> void:
 	_check(editor.is_open() and not player.active and not hud.visible and get_tree().root.disable_3d, "Vehicle editor: opening it didn't take over")
 	_check(editor.design.is_new() and editor.ui._new.disabled, "Vehicle editor: 'New vehicle' isn't greyed out at first")
 	await _test_editor_tools(editor)
-	_test_processor_tools(editor)
+	await _test_processor_tools(editor)
 	_test_tiles()
 	_test_commands()
 	await _test_logic_board(editor)
@@ -602,15 +602,25 @@ func _test_logic() -> void:
 	# Saved programs.
 	var was := ProcessorLibrary.root
 	ProcessorLibrary.root = "user://test_processors"
-	var file := ProcessorLibrary.save("Steering", "output(\"Left\", input(1))", &"processor_1x2", [["Wheel", "Turned by a knob"]])
+	var file := ProcessorLibrary.save("Steering", "output(\"Left\", input(1))", [["Wheel", "Turned by a knob"]])
 	var back := ProcessorLibrary.read(file)
+	var raw := Storage.read_json(ProcessorLibrary.root.path_join(file + ".json"))
 	_check(not file.is_empty() and back.get("code", "") == "output(\"Left\", input(1))" and ProcessorLibrary.find("steering") == file and
-		back.get("size") == &"processor_1x2" and back.get("inputs") == [["Wheel", "Turned by a knob"]] and back.get("outputs") == PackedStringArray(["Left"]),
-		"Logic: a saved processor didn't come back: %s" % back)
-	_check(ProcessorLibrary.save("Steering", "1", &"processor", []).is_empty() == false and ProcessorLibrary.list().size() == 1, "Logic: saving under the same name made another")
+		back.get("size") == &"processor" and back.get("inputs") == [["Wheel", "Turned by a knob"]] and back.get("outputs") == PackedStringArray(["Left"]) and
+		not raw.has("size") and not raw.has("layout"), "Logic: a saved processor didn't come back: %s from %s" % [back, raw])
+	_check(ProcessorLibrary.save("Steering", "1", []).is_empty() == false and ProcessorLibrary.list().size() == 1, "Logic: saving under the same name made another")
 	Storage.write_json(ProcessorLibrary.root.path_join("old.json"), {"format": 1, "name": "Old", "code": "output(\"A\", 1)", "saved": 1.0})
 	var old := ProcessorLibrary.read("old")
-	_check(old.get("size") == &"" and old.get("inputs") == [] and ProcessorLibrary.list().size() == 2, "Logic: a processor saved before 0.1.62 reads as %s" % old)
+	_check(old.get("size") == &"processor" and old.get("inputs") == [] and ProcessorLibrary.list().size() == 2, "Logic: a processor saved before 0.1.62 reads as %s" % old)
+	var many := []
+	for i in 20:
+		many.append(["In %d" % (i + 1), ""])
+	Storage.write_json(ProcessorLibrary.root.path_join("old.json"), {"format": 2, "name": "Old", "code": "output(\"A\", 1)", "size": "processor", "inputs": many, "saved": 1.0})
+	old = ProcessorLibrary.read("old")
+	_check(old.get("size") == &"processor_1x2", "Logic: a program of 20 inputs saved from a 1x1 goes in %s, not the smallest it fits (1x2)" % old.get("size"))
+	_check(LogicKeys.smallest_for(0) == &"processor" and LogicKeys.smallest_for(7) == &"processor" and LogicKeys.smallest_for(16) == &"processor" and
+		LogicKeys.smallest_for(17) == &"processor_1x2" and LogicKeys.smallest_for(25) == &"processor_2x2" and LogicKeys.smallest_for(60) == &"processor_2x2",
+		"Logic: the smallest processors for 0, 7, 16, 17, 25 and 60 inputs are wrong")
 	ProcessorLibrary.delete("old")
 	ProcessorLibrary.delete(file)
 	for preset in ProcessorLibrary.presets():
@@ -618,7 +628,7 @@ func _test_logic() -> void:
 		var names := PackedStringArray()
 		for entry: Array in preset.inputs:
 			names.append(entry[0])
-		_check(program.compile(preset.code, names) and not preset.outputs.is_empty() and preset.name.length() <= VehicleDesign.most_name(preset.size),
+		_check(program.compile(preset.code, names) and not preset.outputs.is_empty() and preset.size == LogicKeys.smallest_for(names.size()),
 			"Logic: the preset %s: %s" % [preset.name, program.get_error()])
 	for example: Array in ProcessorPage.EXAMPLES + [["The code of a new processor", LogicKeys.DEFAULT_CODE]]:
 		var program := UnpProgram.new()
@@ -1092,6 +1102,20 @@ func _test_logic_board(editor: VehicleEditor) -> void:
 	_check(board.has_problem() and board.graph.tiles.is_empty(), "Logic: code with a mistake was shown as tiles")
 	page._code.text = "output(\"A\", 1)\n"
 	page._show_tab(1)
+	# The board reaches a few slots past the furthest tile, and the view stops at its edge.
+	var edge := board.board_slots()
+	_check(edge == LogicBoard.SMALLEST, "Logic: one tile's board is %s slots, not %s" % [edge, LogicBoard.SMALLEST])
+	var far: Dictionary = board.graph.tiles.values()[0]
+	var was_at: Vector2i = far.at
+	far.at = LogicGraph.at_of(Vector2i(10, 12))
+	_check(board.board_slots() == Vector2i(11, 13) + LogicBoard.MARGIN, "Logic: a tile at slot (10, 12) makes the board %s" % board.board_slots())
+	board._offset = Vector2(-1e6, -1e6)
+	board._keep_in_view()
+	var corner := board._to_screen(Vector2(board.board_slots() * LogicGraph.STEP))
+	var stop := (board._canvas.size - Vector2.ONE * LogicBoard.VIEW_PAD).min(Vector2(board.board_slots() * LogicGraph.STEP) * LogicBoard.CELL * board._zoom + Vector2.ONE * LogicBoard.VIEW_PAD)
+	_check(corner.x >= stop.x - 1.0 and corner.y >= stop.y - 1.0,
+		"Logic: the view went past the board's edge: its corner is at %s (view %s, zoom %s, offset %s)" % [corner, board._canvas.size, board._zoom, board._offset])
+	far.at = was_at
 	var result := page.result()
 	_check(result.has("layout") and (result.layout as Dictionary).has("out:A"), "Logic: closing gave the layout %s" % result.get("layout"))
 	# Only to look at: nothing changes.
@@ -1173,7 +1197,7 @@ func _test_processor_tools(editor: VehicleEditor) -> void:
 	editor.choose_program(preset)
 	_check(editor.part == preset.size and not editor._program.is_empty(), "Processors: choosing a preset chose %s" % editor.part)
 	editor._place_parts([{"at": Vector3i(0, 1, 4), "shape": PartCatalog.number_of(preset.size), "turn": 0, "body": 0}])
-	_check(design.name_of(Vector3i(0, 1, 4)) == preset.name and design.get_setting(Vector3i(0, 1, 4), &"code") == preset.code and design.own_inputs(Vector3i(0, 1, 4)) == preset.inputs,
+	_check(design.name_of(Vector3i(0, 1, 4)) == preset.name.substr(0, VehicleDesign.most_name(preset.size)) and design.get_setting(Vector3i(0, 1, 4), &"code") == preset.code and design.own_inputs(Vector3i(0, 1, 4)) == preset.inputs,
 		"Processors: a placed preset is %s" % design.settings.get(key.call(Vector3i(0, 1, 4))))
 	editor.choose_part(&"block")
 	_check(editor._program.is_empty(), "Processors: choosing a part kept the preset")
@@ -1194,7 +1218,69 @@ func _test_processor_tools(editor: VehicleEditor) -> void:
 	page._rename_input(0, "Throttle")
 	_check(page._code.text.contains("input(\"Throttle\")") and page._inputs[0][0] == "Throttle", "Processors: renaming an input left the code: %s" % page._code.text)
 	page.free()
+	await _test_processor_page(editor, chip, knob)
 	design.reset()
+
+
+## The processor page on the screen: names typed and then moved or saved, its size changed on the
+## Overview (with what that deletes), and a saved program loaded into a smaller processor.
+func _test_processor_page(editor: VehicleEditor, chip: Vector3i, knob: Vector3i) -> void:
+	var design := editor.design
+	var block := chip + UnpBuild.get_shape_size(PartCatalog.number_of(&"processor_1x2"), 0) - Vector3i.ONE   # where a 1x2 grows to
+	design.edit(func(build: UnpBuild) -> void: build.place(block, PartCatalog.number_of(&"block"), 0, 0, 0, 0xFFFFFF))
+	editor.set_inputs(chip, [["A", ""], ["B", ""], ["C", ""]], [1, 0, 0])
+	design.set_setting(chip, &"code", "output(\"Out\", input(\"A\") + input(\"B\"))")
+	# Clear Links: links between the selection and the rest go, links within it stay.
+	_check(design.links.get(LogicKeys.input(chip, 1)) == VehicleDesign.key_of(knob), "Processors: the knob isn't linked to input 1: %s" % design.links)
+	editor.selection.low = chip.min(knob)
+	editor.selection.high = chip.max(knob) + Vector3i.ONE
+	_check(editor._unlink_outside() == 0 and design.links.has(LogicKeys.input(chip, 1)), "Processors: Clear Links took a link within the selection")
+	editor.selection.choose(design.build.get_part(chip))
+	_check(editor._unlink_outside() == 1 and not design.links.has(LogicKeys.input(chip, 1)), "Processors: Clear Links left the link from outside: %s" % design.links)
+	editor.selection.clear()
+	editor.open_processor(chip)
+	await get_tree().process_frame
+	var page: ProcessorPage = null
+	for child in editor.ui.find_children("*", "ProcessorPage", true, false):
+		page = child
+	if page == null:
+		_check(false, "Processors: the page didn't open")
+		return
+	# A name typed (not yet entered) in the first row, then the row moved down: the typed name goes
+	# with its own input, not the one that took its place.
+	var first: LineEdit = page._input_rows.get_child(0).get_child(1)
+	first.grab_focus()
+	first.text = "Throttle"
+	page._move_input(0, 1)
+	await get_tree().process_frame
+	_check(page._names() == PackedStringArray(["B", "Throttle", "C"]) and page._code.text.contains("input(\"Throttle\")"),
+		"Processors: a name typed then moved became %s" % page._names())
+	# Typed, then saved straight away: what is saved has the new name.
+	var second: LineEdit = page._input_rows.get_child(2).get_child(1)
+	second.grab_focus()
+	second.text = "Brake"
+	page._take_fields()
+	_check(page._inputs_now()[2][0] == "Brake", "Processors: a name still being typed wasn't taken before saving: %s" % [page._inputs_now()])
+	# Larger: the block where it grows is counted first; smaller: inputs past its room go.
+	_check(editor.processor_resize_cost(chip, &"processor_1x2") == 1, "Processors: growing to 1x2 would delete %d parts, not 1" % editor.processor_resize_cost(chip, &"processor_1x2"))
+	page._resize_to(&"processor_1x2")
+	_check(design.id_at(chip) == &"processor_1x2" and page._size_buttons[1].button_pressed and page._name.max_length == 8, "Processors: the Overview didn't make it 1x2")
+	var many := []
+	for i in 20:
+		many.append(["In %d" % (i + 1), ""])
+	page._inputs = many.duplicate(true)
+	page._slots.assign(range(20).map(func(_i: int) -> int: return 0))
+	page._resize_to(&"processor")
+	_check(design.id_at(chip) == &"processor" and page._inputs.size() == 16 and page._slots.size() == 16, "Processors: made smaller, it kept %d inputs" % page._inputs.size())
+	# Loaded: a program of 20 inputs makes a 1x1 a 1x2; one of 1 input keeps a 1x2 as it is.
+	page._load_asked({"name": "Wide", "code": "output(\"A\", 1)", "inputs": many, "size": LogicKeys.smallest_for(20)})
+	_check(design.id_at(chip) == &"processor_1x2" and page._inputs.size() == 20, "Processors: loading 20 inputs left it %s with %d" % [design.id_at(chip), page._inputs.size()])
+	page._load_asked({"name": "Small", "code": "output(\"A\", 1)", "inputs": [["X", ""]], "size": &"processor"})
+	_check(design.id_at(chip) == &"processor_1x2" and page._inputs.size() == 1, "Processors: loading a small program shrank it to %s" % design.id_at(chip))
+	page._close()
+	await get_tree().process_frame
+	editor._set_tuned(null)   # (closing the page shows the processor's settings)
+	editor.ui.part_panel.close()
 
 
 func _test_editor_tools(editor: VehicleEditor) -> void:
@@ -1206,6 +1292,24 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	_check(build.get_count() == 1, "Vehicle editor: Ctrl+Z didn't undo")
 	await _key(KEY_Y, false, true)
 	_check(build.get_count() == 2, "Vehicle editor: Ctrl+Y didn't redo")
+	# Ctrl + a tool's key is not that tool: Ctrl+C copies and Ctrl+X cuts, they don't choose Paint or Delete.
+	editor.set_tool(VehicleEditor.Tool.SELECT)
+	editor.selection.choose_all(editor.design)
+	await _key(KEY_C, false, true)
+	_check(editor.tool == VehicleEditor.Tool.SELECT and editor.selection.clipboard.size() == 2, "Vehicle editor: Ctrl+C chose tool %d and copied %d parts" % [editor.tool, editor.selection.clipboard.size()])
+	# Pasted over parts: they are deleted first and shown so; the paste takes their place.
+	var plan: Dictionary = editor._paste_plan(Vector3i.ZERO)
+	_check((plan.gone as Array).size() == 2 and (plan.copies[0] as Array).size() == 2, "Vehicle editor: pasting over the parts would delete %s" % [plan.gone])
+	editor._pasting = true
+	editor._paste({"free": Vector3i.UP, "side": Vector3i.DOWN, "part": Vector3i.UP})   # (its low corner where the parts were)
+	_check(build.get_count() == 2, "Vehicle editor: pasting over two parts left %d" % build.get_count())
+	editor.undo()
+	_check(build.get_count() == 2 and build.get_part(Vector3i.ZERO).get("body", -1) == 0, "Vehicle editor: undoing a paste over parts didn't bring them back")
+	await _key(KEY_ESCAPE)
+	await _key(KEY_X, false, true)
+	_check(editor.tool == VehicleEditor.Tool.SELECT and build.get_count() == 0, "Vehicle editor: Ctrl+X chose tool %d and left %d parts" % [editor.tool, build.get_count()])
+	editor.undo()
+	editor.set_tool(VehicleEditor.Tool.PLACE)
 	# A tool's key chooses it and puts it away again; only one menu is open.
 	for entry: Array in [[KEY_X, VehicleEditor.Tool.DELETE], [KEY_X, VehicleEditor.Tool.PLACE], [KEY_C, VehicleEditor.Tool.PAINT],
 			[KEY_V, VehicleEditor.Tool.SELECT], [KEY_H, VehicleEditor.Tool.PLACE]]:

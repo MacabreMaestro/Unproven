@@ -3,13 +3,15 @@ extends RefCounted
 ## Processors saved apart from vehicles, to use again in any processor (ProcessorPage, the
 ## Processors tab of the parts), and the presets that come with the game:
 ##
-##   <root>/<name>.json   {format, name, code, size, inputs, saved}
+##   <root>/<name>.json   {format, name, code, inputs, saved}
 ##
-## `size` is the part it was saved from (LogicKeys.PROCESSORS), `inputs` its own inputs
-## ([[name, description], …], LogicKeys). Files of format 1 have neither: any size, inputs named
-## after what is linked.
+## `inputs` are its own inputs ([[name, description], …], LogicKeys). Neither the size of the
+## processor nor where its tiles were is kept: placed or loaded, a program goes in the smallest
+## processor with room for its inputs (LogicKeys.smallest_for()), or stays in a larger one,
+## and its tiles are laid out anew. Files of format 2 also have the size they were saved from, which
+## is left aside; those of format 1 have no inputs either (named after what is linked).
 
-const FORMAT := 2
+const FORMAT := 3
 
 static var root := "user://processors"
 static var _seen := {}             # file -> [modified time, read()]
@@ -52,7 +54,7 @@ static func find(title: String) -> String:
 
 
 ## Saves a processor under its name (over one of the same name). The file, or "" if it failed.
-static func save(title: String, code: String, size: StringName, inputs: Array) -> String:
+static func save(title: String, code: String, inputs: Array) -> String:
 	title = LogicKeys.clean_name(title)
 	var own: Variant = LogicKeys.clean_inputs(inputs)
 	if title.is_empty() or code.length() > LogicKeys.MOST_CODE or own == null:
@@ -61,14 +63,13 @@ static func save(title: String, code: String, size: StringName, inputs: Array) -
 	var file := find(title)
 	if file.is_empty():
 		file = Storage.free_file(root, title, "processor", "json")
-	var data := {"format": FORMAT, "name": title, "code": code, "size": String(size if LogicKeys.is_processor(size) else &"processor"),
-		"inputs": own, "saved": Storage.now()}
+	var data := {"format": FORMAT, "name": title, "code": code, "inputs": own, "saved": Storage.now()}
 	_seen.erase(file)
 	return file if Storage.write_json(root.path_join(file + ".json"), data) == OK else ""
 
 
-## {name, code, size, inputs, saved, file, outputs} of a saved one, {} if it can't be read. `size`
-## is &"" and `inputs` [] for one of format 1.
+## {name, code, size, inputs, saved, file, outputs} of a saved one, {} if it can't be read. `size`:
+## the smallest processor it goes in (LogicKeys.smallest_for()). `inputs` is [] for one of format 1.
 static func read(file: String) -> Dictionary:
 	return _fitted(Storage.read_json(root.path_join(file + ".json")), file)
 
@@ -76,12 +77,13 @@ static func read(file: String) -> Dictionary:
 static func _fitted(data: Dictionary, file: String) -> Dictionary:
 	if not (data.get("name") is String and data.get("code") is String) or (data.code as String).length() > LogicKeys.MOST_CODE:
 		return {}
-	var size := StringName(str(data.get("size", "")))
 	var inputs: Variant = LogicKeys.clean_inputs(data.get("inputs", []))
 	var program := UnpProgram.new()
 	program.compile(data.code, PackedStringArray())
-	return {"name": LogicKeys.clean_name(data.name), "code": data.code, "size": size if LogicKeys.is_processor(size) else &"",
-		"inputs": inputs if inputs != null else [], "saved": float(data.get("saved", 0.0)), "file": file, "outputs": program.get_outputs()}
+	var own: Array = inputs if inputs != null else []
+	var title := LogicKeys.clean_name(data.name)
+	return {"name": title, "code": data.code, "size": LogicKeys.smallest_for(own.size()), "inputs": own,
+		"saved": float(data.get("saved", 0.0)), "file": file, "outputs": program.get_outputs()}
 
 
 static func delete(file: String) -> Error:
@@ -94,9 +96,9 @@ static func cells_of(size: StringName) -> int:
 	return {&"processor": 1, &"processor_1x2": 2, &"processor_2x2": 4}.get(size, 0)
 
 
-## "1x1", "1x2", "2x2", or "Any size" for one of format 1.
+## "1x1", "1x2" or "2x2".
 static func size_text(size: StringName) -> String:
-	return {&"processor": "1x1", &"processor_1x2": "1x2", &"processor_2x2": "2x2"}.get(size, "Any size")
+	return {&"processor": "1x1", &"processor_1x2": "1x2", &"processor_2x2": "2x2"}.get(size, "1x1")
 
 
 # ------------------------------------------------------------------ presets
@@ -105,25 +107,25 @@ static func size_text(size: StringName) -> String:
 static func presets() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for one: Array in PRESETS:
-		out.append(_fitted({"name": one[0], "size": String(one[1]), "inputs": one[2], "code": one[3]}, ""))
+		out.append(_fitted({"name": one[0], "inputs": one[1], "code": one[2]}, ""))
 	return out
 
 
-## [name (as many letters as its size shows), size, inputs, code]
+## [name, inputs, code]
 const PRESETS := [
-	["Add", &"processor", [["A", ""], ["B", ""]], "# Gives the sum of its two inputs.\noutput(\"Sum\", input(\"A\") + input(\"B\"))\n"],
-	["Sub", &"processor", [["A", ""], ["B", "Taken away from A"]], "# Gives A less B.\noutput(\"Difference\", input(\"A\") - input(\"B\"))\n"],
-	["Mult", &"processor", [["A", ""], ["B", ""]], "# Gives its two inputs multiplied.\noutput(\"Product\", input(\"A\") * input(\"B\"))\n"],
-	["Pick", &"processor", [["Switch", "Gives A while on, B while off"], ["A", ""], ["B", ""]],
+	["Add", [["A", ""], ["B", ""]], "# Gives the sum of its two inputs.\noutput(\"Sum\", input(\"A\") + input(\"B\"))\n"],
+	["Sub", [["A", ""], ["B", "Taken away from A"]], "# Gives A less B.\noutput(\"Difference\", input(\"A\") - input(\"B\"))\n"],
+	["Mult", [["A", ""], ["B", ""]], "# Gives its two inputs multiplied.\noutput(\"Product\", input(\"A\") * input(\"B\"))\n"],
+	["Pick", [["Switch", "Gives A while on, B while off"], ["A", ""], ["B", ""]],
 		"# Gives A while the switch is on (above 0.5), else B.\nif input(\"Switch\") > 0.5 {\n\toutput(\"Out\", input(\"A\"))\n} else {\n\toutput(\"Out\", input(\"B\"))\n}\n"],
-	["Scale", &"processor_1x2", [["Value", "0 to 100, as a knob gives"]],
+	["Scale", [["Value", "0 to 100, as a knob gives"]],
 		"# Turns 0 to 100 into 0 to 180, for a servo. Change the numbers to suit.\nlet low = 0\nlet high = 180\noutput(\"Angle\", low + (high - low) * input(\"Value\") / 100)\n"],
-	["Smooth", &"processor_1x2", [["Value", "Followed smoothly"]],
+	["Smooth", [["Value", "Followed smoothly"]],
 		"# Follows its input smoothly: a larger speed follows faster.\nlet speed = 3\nkeep now = 0\nnow += (input(\"Value\") - now) * min(1, dt() * speed)\noutput(\"Smooth\", now)\n"],
-	["Blinker", &"processor_1x2", [["On", "Blinks while this is on"]],
+	["Blinker", [["On", "Blinks while this is on"]],
 		"# On for half a second, off for half a second, while its input is on.\nif input(\"On\") > 0.5 {\n\toutput(\"Blink\", floor(time() * 2) % 2)\n} else {\n\toutput(\"Blink\", 0)\n}\n"],
-	["Light Test", &"processor_2x2", [["Red", "0 to 255: a knob or slider set from 0 to 255"], ["Green", "0 to 255"], ["Blue", "0 to 255"]],
+	["Light Test", [["Red", "0 to 255: a knob or slider set from 0 to 255"], ["Green", "0 to 255"], ["Blue", "0 to 255"]],
 		"# A colour for lights and dial backlights, from three knobs or sliders of 0 to 255.\n# Link its Colour output to a light's Colour or a dial's Backlight.\noutput(\"Colour\", rgb(input(\"Red\"), input(\"Green\"), input(\"Blue\")))\n"],
-	["Colour", &"processor_1x2", [],
+	["Colour", [],
 		"# One colour for lights and dial backlights: change the three numbers (0 to 255).\noutput(\"Colour\", rgb(255, 180, 90))\n"],
 ]

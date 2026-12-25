@@ -301,7 +301,8 @@ func _takes(key: String) -> bool:
 	if LogicKeys.is_processor(id):
 		var slot := LogicKeys.slot(key)
 		var at := cell_of(key)
-		return slot >= 1 and slot <= (own_inputs(at).size() if has_own_inputs(at) else processor_inputs(at).size() + 1)
+		var most := own_inputs(at).size() if has_own_inputs(at) else mini(processor_inputs(at).size() + 1, LogicKeys.input_room(id))
+		return slot >= 1 and slot <= most
 	return not LogicPorts.find(id, setting_of(cell_of(key)), "in", LogicKeys.suffix(key)).is_empty()
 
 

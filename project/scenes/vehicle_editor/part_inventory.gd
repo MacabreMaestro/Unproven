@@ -195,9 +195,9 @@ func _program_slot(one: Dictionary) -> Button:
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(column)
-	var picture := ProcessorPicture.new(SLOT_SIDE - 30)
+	var picture := ProcessorPicture.new(Vector2.ONE * (SLOT_SIDE - 30))
 	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	picture.show_processor(one.size, one.name, one.inputs.size())
+	picture.show_program(one.code, one.inputs)
 	column.add_child(picture)
 	var title := Label.new()
 	title.theme_type_variation = &"Caption"
@@ -222,7 +222,7 @@ func _describe_program(one: Dictionary) -> void:
 		lines.append("%s%s" % [entry[0], (": " + entry[1]) if not str(entry[1]).is_empty() else ""])
 	_text.text = "Inputs:\n%s\nOutputs: %s" % ["\n".join(lines) if not lines.is_empty() else "named after what is linked",
 		", ".join(one.outputs) if not (one.outputs as PackedStringArray).is_empty() else "none"]
-	_facts.text = "Processor %s. Click to place processors with this program." % ProcessorLibrary.size_text(size)
+	_facts.text = "Fits a Processor %s, the smallest with room for its inputs. Click to place processors with this program." % ProcessorLibrary.size_text(size)
 
 
 func count() -> int:

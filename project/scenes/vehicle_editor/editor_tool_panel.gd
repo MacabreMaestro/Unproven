@@ -10,7 +10,7 @@ extends HBoxContainer
 signal tool_chosen(tool: int)      # VehicleEditor.Tool, or MIRROR
 signal changed                     # the mirror, the paint
 signal centre_wanted
-signal clipboard_wanted(action: StringName)   # &"copy", &"cut", &"paste", &"delete", &"clear", &"all"
+signal clipboard_wanted(action: StringName)   # &"copy", &"cut", &"paste", &"delete", &"clear", &"all", &"unlink"
 signal plane_moving(axis: int)     # the mirror plane that is dragged with its arrow, -1: none
 
 const MIRROR := 100                # as a tool: only the menu
@@ -340,7 +340,8 @@ func _build_select(page: VBoxContainer) -> void:
 	grid.add_theme_constant_override(&"v_separation", 6)
 	page.add_child(grid)
 	for entry: Array in [[&"copy", "Copy", &"editor_copy"], [&"cut", "Cut", &"editor_cut"], [&"paste", "Paste", &"editor_paste"],
-			[&"delete", "Delete", &"editor_clear_selection"], [&"all", "Whole Vehicle", &""], [&"clear", "Reset Grid", &""]]:
+			[&"delete", "Delete", &"editor_clear_selection"], [&"unlink", "Clear Links", &""], [&"all", "Whole Vehicle", &""],
+			[&"clear", "Reset Grid", &""]]:
 		var button := Button.new()
 		button.text = entry[1]
 		button.theme_type_variation = &"SmallButton"
@@ -349,7 +350,8 @@ func _build_select(page: VBoxContainer) -> void:
 		if entry[2] != &"":
 			button.tooltip_text = InputActions.text(entry[2])
 		else:
-			button.tooltip_text = "Select every part." if entry[0] == &"all" else "Clear the selection box."
+			button.tooltip_text = {&"all": "Select every part.", &"clear": "Clear the selection box.",
+				&"unlink": "Remove every logic link between the selection and the rest of the vehicle. Links inside the selection stay."}[entry[0]]
 		button.pressed.connect(func() -> void: clipboard_wanted.emit(entry[0]))
 		grid.add_child(button)
 		if entry[0] == &"paste":
@@ -358,7 +360,7 @@ func _build_select(page: VBoxContainer) -> void:
 	var keys := Label.new()
 	keys.theme_type_variation = &"Caption"
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	keys.text = "While pasting: %s / %s / %s turn it, %s / %s / %s mirror it, Esc stops." % [InputActions.text(&"editor_rotate_x"),
+	keys.text = "While pasting: %s / %s / %s turn it, %s / %s / %s mirror it, Esc stops. Parts in the way are shown in red and replaced." % [InputActions.text(&"editor_rotate_x"),
 		InputActions.text(&"editor_rotate_y"), InputActions.text(&"editor_rotate_z"), InputActions.text(&"editor_flip_x"),
 		InputActions.text(&"editor_flip_y"), InputActions.text(&"editor_flip_z")]
 	page.add_child(keys)

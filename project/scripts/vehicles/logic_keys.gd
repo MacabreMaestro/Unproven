@@ -34,6 +34,21 @@ static func is_processor(id: StringName) -> bool:
 	return id in PROCESSORS
 
 
+## How many inputs a processor of this size has room for: a pin for each, four along each side of
+## each block (PartVisuals.PINS_EACH).
+static func input_room(id: StringName) -> int:
+	return {&"processor": 16, &"processor_1x2": 24, &"processor_2x2": 32}.get(id, MOST_INPUTS)
+
+
+## The smallest processor with room for `inputs` inputs: a saved program goes in the smallest that
+## fits it (its name is shortened to what that size shows).
+static func smallest_for(inputs: int) -> StringName:
+	for id in PROCESSORS:
+		if inputs <= input_room(id):
+			return id
+	return PROCESSORS[PROCESSORS.size() - 1]
+
+
 ## "x,y,z" of the part, whatever the key is.
 static func part(key: String) -> String:
 	var slash := key.find("/")

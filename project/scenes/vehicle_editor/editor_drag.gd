@@ -21,7 +21,7 @@ const REACH := 30.0                # metres from the first part a sheet goes at 
 
 ## `start`: the first part ({at, shape, turn}); `side`: the normal of the sheet to spread over (a
 ## cell step); `point`: where it was clicked (metres); `ray`: [from, way] under the mouse now; `screen`:
-## metres -> pixels; `mouse`, `mouse_start`: pixels. `deep`: Shift.
+## metres -> pixels; `mouse`: pixels; `mouse_start`: where the click is seen now (pixels). `deep`: Shift.
 static func parts(start: Dictionary, side: Vector3i, point: Vector3, ray: Array, screen: Callable, mouse: Vector2,
 		mouse_start: Vector2, deep: bool) -> Array[Dictionary]:
 	var id := PartCatalog.id_of(start.shape)
