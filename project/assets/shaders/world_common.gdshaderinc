@@ -83,6 +83,12 @@ float detail_distance(vec2 flat_at) {
 	return length(vec2(distance(flat_at, world_place.xz), world_place.y));
 }
 
+// The same for the sea: by the camera's height above the sea, not above the ground (over deep
+// water the floor is far down), as UnpTerrainView lays out the sea's squares.
+float sea_detail_distance(vec2 flat_at) {
+	return length(vec2(distance(flat_at, world_place.xz), abs(world_view.w)));
+}
+
 // 0..1: how far the camera is out of the air. LightingRig.SPACE_FROM, SPACE_TO.
 float in_space() {
 	return smoothstep(40000.0, 200000.0, world_view.w);

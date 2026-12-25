@@ -13,6 +13,7 @@ constexpr double kAhead = 1.15;       // load a little further than is drawn
 constexpr int kKeepRounds = 240;      // updates a tile stays loaded after it was last needed
 constexpr float kDeepFloor = -30.0f;  // deeper ground can't be seen through the water
 constexpr double kDeepReach = 600.0;  // except from this close
+constexpr double kDeepDiving = 150.0; // and only with the camera this near the floor (diving): from a ship it is out of sight
 constexpr int kFlatFrom = 4;           // level from which flat ground stays coarse
 constexpr double kFlat = 0.0006;       // metres of detail per metre of distance nobody sees
 constexpr int kCoastCuts = 2;          // times a square of sea is cut to fit the coast
@@ -56,7 +57,7 @@ bool TerrainStreamer::relevant(const ChunkKey &key, double &distance) const {
 	}
 	const double side = double(key.side(m_cells));
 	const float top = m_surface->highest(key.x * side, key.z * side, side);
-	if (top < kDeepFloor && flat > kDeepReach) {
+	if (top < kDeepFloor && (flat > kDeepReach || m_view.above_ground > kDeepDiving)) {
 		return false;
 	}
 	return double(top) >= hidden_height(flat, m_view.eye) || flat < kDeepReach;
@@ -218,7 +219,10 @@ TerrainStreamer::Water TerrainStreamer::water_in(const ChunkKey &key, int cells)
 
 void TerrainStreamer::add_sea(const ChunkKey &key, int cells, int cuts) {
 	double flat = 0.0;
-	const double distance = distance_to(key, cells, flat);
+	distance_to(key, cells, flat);
+	// The sea's detail goes by the height above the sea, not above the ground: over deep water the
+	// floor is hundreds of metres down, and the waves around a ship would be left out.
+	const double distance = std::sqrt(flat * flat + m_view.eye * m_view.eye);
 	const double side = double(key.side(cells));
 	if (flat > m_view.view_distance || hidden_height(flat, m_view.eye) > double(kHighestWave) || !m_surface->has_sea(key.x * side, key.z * side, side)) {
 		return;

@@ -392,7 +392,8 @@ void UnpTerrainView::update_sea(const unp::worldgen::TerrainView &view, float ne
 		const double side = double(key.side(m_sea_cells));
 		const double dx = std::max({ key.x * side - view.x, view.x - (key.x + 1) * side, 0.0 });
 		const double dz = std::max({ key.z * side - view.z, view.z - (key.z + 1) * side, 0.0 });
-		const bool near_tile = std::sqrt(dx * dx + dz * dz + view.above_ground * view.above_ground) < double(near_distance);
+		// By the height above the sea, not above the ground: over deep water the floor is far below.
+		const bool near_tile = std::sqrt(dx * dx + dz * dz + view.eye * view.eye) < double(near_distance);
 		const auto [found, fresh] = m_sea.try_emplace(key);
 		SeaTile &tile = found->second;
 		tile.round = m_round;

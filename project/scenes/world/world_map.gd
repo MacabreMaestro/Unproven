@@ -374,9 +374,16 @@ func _teleport_to_menu() -> void:
 		teleport(target.x, target.y)
 
 
+## On the ground there, or swimming at the surface where it is under the sea, a lake or a river.
 func teleport(x: float, z: float) -> void:
 	var frame := physics_world.frame_at(x, 0.0, z)   # the nearest copy of the place: the shortest way
-	player.spawn(physics_world.put_on_ground(frame.origin, 0.05), player.yaw, player.pitch)
+	var feet := physics_world.put_on_ground(frame.origin, 0.05)
+	var surface := physics_world.get_water_level(feet)
+	var up := physics_world.get_upright(feet).y
+	var below := surface - physics_world.to_world(feet)[1]
+	if below > 1.0:   # deep enough to swim: at the surface, as a swimmer floats
+		feet += up * (below - 1.0)
+	player.spawn(feet, player.yaw, player.pitch)
 	close()
 
 

@@ -120,8 +120,7 @@ public:
 
 	// The sea's waves: their clock (s) and how stormy it is, 0..1. Set every tick.
 	void set_sea_state(double time, float storm, int heading_from = 0, int heading_to = 0, double turned = 1.0);
-	// Altitude of the sea's surface there, waves included.
-	// Altitude of the surface of the sea, lake or river at a position; -1e6 if there is no water.
+	// Altitude of the surface of the sea (waves included), lake or river at a position; -1e6 if there is no water.
 	double get_water_level(const Vector3 &position) const;
 	// All about the water there: level (altitude), flow (m/s east and south), kind (&"sea", &"lake",
 	// &"river"). Empty if there is none.

@@ -36,17 +36,18 @@ void vertex() {
 	vec3 corner = MODEL_MATRIX[3].xyz;
 	float cell = MODEL_MATRIX[0].x;   // the mesh is in cells of this many metres
 	flat_at = corner.xz + VERTEX.xz * cell;
-	float blend = clamp((detail_distance(flat_at) / (lod_range * cell) - 0.85) / 0.15, 0.0, 1.0);
+	float blend = clamp((sea_detail_distance(flat_at) / (lod_range * cell) - 0.85) / 0.15, 0.0, 1.0);
 	flat_at -= fract(VERTEX.xz * 0.5) * 2.0 * cell * blend;   // odd corners slide onto even ones
-	float away = detail_distance(flat_at);
-	floor_depth = sea_depth(flat_at);
+	float away = sea_detail_distance(flat_at);
+	// Past the picture of the depths (5 km across, world_view.gd) the sea counts as deep: waves
+	// go on everywhere out at sea, as high as in open water, and shallows that far off can't be
+	// told apart anyway.
+	vec2 in_depths = abs(flat_at - depth_place.xy) / depth_place.z;
+	floor_depth = mix(sea_depth(flat_at), 64.0, smoothstep(0.4, 0.48, max(in_depths.x, in_depths.y)));
 	float height = 0.0;
 	crest = 0.0;
 	slope = vec2(0.0);
 	float calm = 1.0 - smoothstep(0.55, 1.0, away / waves_to);
-	// They die down before the picture of the depths ends (world_view.gd), not at its square edge.
-	vec2 in_depths = abs(flat_at - depth_place.xy) / depth_place.z;
-	calm *= 1.0 - smoothstep(0.4, 0.48, max(in_depths.x, in_depths.y));
 	drawn = calm;
 	if (calm > 0.0) {
 		// The coarsest squares there may be this far out (each level reaches lod_range times its
@@ -66,7 +67,7 @@ void vertex() {
 void fragment() {
 	bool in_water = world_haze.w > 0.5;
 	// Under the ground (the depth map says land) or seen from below from outside the water.
-	if ((!FRONT_FACING && !in_water) || (floor_depth < 0.02 && detail_distance(flat_at) < depth_place.z * 0.45)) {
+	if ((!FRONT_FACING && !in_water) || (floor_depth < 0.02 && sea_detail_distance(flat_at) < depth_place.z * 0.45)) {
 		discard;
 	}
 	float away = length(VERTEX);

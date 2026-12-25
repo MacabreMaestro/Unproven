@@ -18,7 +18,7 @@ void vertex() {
 	vec3 corner = MODEL_MATRIX[3].xyz;
 	float cell = MODEL_MATRIX[0].x;
 	vec2 flat_at = corner.xz + VERTEX.xz * cell;
-	float blend = clamp((detail_distance(flat_at) / (lod_range * cell) - 0.85) / 0.15, 0.0, 1.0);
+	float blend = clamp((sea_detail_distance(flat_at) / (lod_range * cell) - 0.85) / 0.15, 0.0, 1.0);
 	flat_at -= fract(VERTEX.xz * 0.5) * 2.0 * cell * blend;
 	flat_place = flat_at;
 	world_pos = bend(flat_at, 0.0);
