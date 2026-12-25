@@ -61,11 +61,12 @@ Weather::Weather(std::uint64_t seed, double side, const WorldMap *map, bool stor
 					sum.cold += map->arctic()[p];
 					sum.high += land ? map->rugged()[p] : 0.0f;
 					sum.ground += std::max(map->elevation()[p], 0.0f) * WorldMap::kMaxLandMeters;
+					sum.lush += land ? map->jungle()[p] : 0.0f;
 					++count;
 				}
 			}
 			const float n = 1.0f / float(std::max(count, 1));
-			fine[std::size_t(j) * m_climate_size + i] = { sum.sea * n, sum.dry * n, sum.cold * n, sum.high * n, sum.ground * n };
+			fine[std::size_t(j) * m_climate_size + i] = { sum.sea * n, sum.dry * n, sum.cold * n, sum.high * n, sum.ground * n, sum.lush * n };
 		}
 	}
 	// Softened: the weather doesn't stop at a coast.
@@ -84,6 +85,7 @@ Weather::Weather(std::uint64_t seed, double side, const WorldMap *map, bool stor
 				sum.cold += c.cold * w;
 				sum.high += c.high * w;
 				sum.ground += c.ground * w;
+				sum.lush += c.lush * w;
 			}
 			m_climate[std::size_t(j) * m_climate_size + i] = sum;
 		}
@@ -115,6 +117,7 @@ Weather::Climate Weather::climate(double u, double v) const {
 		out.cold += c.cold * w;
 		out.high += c.high * w;
 		out.ground += c.ground * w;
+		out.lush += c.lush * w;
 	}
 	out.ground /= std::max(1.0f - out.sea, 0.4f); // of the land alone: the sea next to it doesn't pull it down
 	return out;
@@ -261,6 +264,9 @@ WeatherSample Weather::at(const std::vector<Storm> &storms, double x, double z, 
 			push_z += strength * (0.75f * s.vz / speed + 0.45f * dx / distance);
 		}
 	}
+	// Storms rain about a third more over rainforest and a third less over desert (the climate is
+	// softened over the map, so the numbers here are a little higher).
+	out.rain = std::min(out.rain * (1.0f + 0.4f * here.lush) * (1.0f - 0.38f * here.dry), 1.0f);
 	if (wind) {
 		const float usual = kUsualWind * (0.75f + 0.6f * here.sea + 0.35f * here.cold + 0.35f * here.high);
 		const int cells = net_cells(m_side / 70000.0);

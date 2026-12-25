@@ -91,7 +91,8 @@ Cover cover_at(const WorldSurface &surface, double x, double z, const SurfacePoi
 	// commoner in some stretches of country than in others.
 	const float plains = 1.0f - mountains;
 	const float grove = 0.4f * plains * smoothstep(0.56f, 0.76f, noise_at(surface, 8u, x, z, 170.0)) * smoothstep(-0.3f, 0.3f, noise_at(surface, 9u, x, z, 1400.0));
-	const float woods = std::max(0.9f * dense * std::sqrt(dense) * (1.0f - 0.5f * plains), grove) * (0.75f + 0.25f * smoothstep(-0.3f, 0.3f, noise_at(surface, 3u, x, z, 75.0)));
+	// Room between the trees even in deep woods (0.7: a third fewer than they once had).
+	const float woods = 0.7f * std::max(0.9f * dense * std::sqrt(dense) * (1.0f - 0.5f * plains), grove) * (0.75f + 0.25f * smoothstep(-0.3f, 0.3f, noise_at(surface, 3u, x, z, 75.0)));
 	// Nothing with leaves grows out in a desert: the woods give out where it begins.
 	// Out on open land only a tree here and there.
 	const float lone = mix(0.005f, 0.0025f, plains);
@@ -99,7 +100,7 @@ Cover cover_at(const WorldSurface &surface, double x, double z, const SurfacePoi
 	// way to each other, and thin out between them rather than both growing there.
 	const float in_jungle = smoothstep(0.05f, 0.95f, p.jungle);
 	const float jungle = 0.62f + 0.38f * smoothstep(-0.45f, 0.2f, n);
-	const float between = 1.0f - 0.55f * 4.0f * in_jungle * (1.0f - in_jungle);
+	const float between = 1.0f - 0.82f * 4.0f * in_jungle * (1.0f - in_jungle);
 	const float growth = std::max(mix(woods, jungle, in_jungle) * between, lone);
 	const float wooded = (growth * green * green + std::max(0.6f * woods, 0.004f) * p.arctic) * (1.0f - smoothstep(kLeavesUpTo - 0.2f, kLeavesUpTo, p.desert));
 	// Deserts: one or two to be seen, now and then a few together.
@@ -240,8 +241,9 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 				continue;   // nothing with leaves in a desert, also where the woods' edge reaches into one
 			} else if (p.arctic > 0.3f && odd < smoothstep(0.2f, 0.6f, p.arctic)) {
 				item.kind = TreeKind::Spruce;
-			} else if (p.jungle > 0.35f && odd < smoothstep(0.35f, 0.7f, p.jungle)) {
-				// Palms along its shores and here and there among the tall trees.
+			} else if (odd < 0.98f * smoothstep(0.25f, 0.45f, p.jungle)) {
+				// Rainforest has its own trees, hardly any others, and they stop where it ends. Palms
+				// along its shores and here and there among the tall trees.
 				item.kind = (p.height < 14.0f && sort < 0.55f) || sort < 0.08f ? TreeKind::Palm : TreeKind::Jungle;
 			} else if (odd > 0.998f && density < 0.3f) {
 				item.kind = TreeKind::Gnarly;   // now and then in the open

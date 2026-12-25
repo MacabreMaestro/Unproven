@@ -80,7 +80,7 @@ private:
 	};
 	// What a place is like, each 0..1 except the ground's altitude in metres.
 	struct Climate {
-		float sea = 0.0f, dry = 0.0f, cold = 0.0f, high = 0.0f, ground = 0.0f;
+		float sea = 0.0f, dry = 0.0f, cold = 0.0f, high = 0.0f, ground = 0.0f, lush = 0.0f; // lush: rainforest
 		float damp() const;
 	};
 	// Storms that reach into the circle.

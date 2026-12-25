@@ -452,10 +452,17 @@ void make_biomes(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 			// How dry the climate made it, before it was kept from the ice.
 			const float climate = dry[i] + 3.0f * smoothstep(cold_edge - 0.25f, cold_edge, cold[i]);
 			allowed[i] = (1.0f - smoothstep(cold_edge - 0.3f, cold_edge - 0.12f, cold[i])) * (1.0f - smoothstep(dry_edge - 0.32f, dry_edge - 0.12f, climate));
-			lush[i] = -climate - 2.2f * cold[i] + 0.45f * near_sea + 0.25f * gradient_fbm3(jungle_seed, d.x * waves, d.y * waves, d.z * waves, 3);
-			// Open country through it, so that it grows in many clumps of tens of kilometres more than in
-			// a few vast ones.
-			clumps[i] = smoothstep(-0.25f, -0.04f, gradient_fbm3(jungle_seed ^ 0x3C6EF372u, d.x * waves * 2.5f, d.y * waves * 2.5f, d.z * waves * 2.5f, 2));
+			// Rainforest grows as on Earth: along the equator, between the two dry belts, wandering
+			// north and south of it, and most of all where the sea brings rain.
+			const float latitude = std::asin(std::clamp(d.y, -1.0f, 1.0f)) / float(0.5 * kPi);
+			const float off = latitude + 0.12f * gradient_fbm3(jungle_seed + 7u, d.x * 1.2f * rich, d.y * 1.2f * rich, d.z * 1.2f * rich, 2);
+			const float equator = std::exp(-off * off / (0.2f * 0.2f));
+			lush[i] = -climate - 2.2f * cold[i] + 0.6f * equator + 0.45f * near_sea + 0.25f * gradient_fbm3(jungle_seed, d.x * waves, d.y * waves, d.z * waves, 3);
+			// Drier stretches break it up, so that it grows in many clumps of tens of kilometres more
+			// than in a few vast ones: least along the coasts and the equator, most inland.
+			const float wet_coast = std::exp(-std::max(0.0f, coast[i]) / 0.035f);
+			const float drier = gradient_fbm3(jungle_seed ^ 0x3C6EF372u, d.x * waves * 2.5f, d.y * waves * 2.5f, d.z * waves * 2.5f, 2);
+			clumps[i] = smoothstep(-0.2f, 0.02f, drier + 0.35f * wet_coast + 0.15f * equator - 0.3f);
 		}
 	});
 	// The wettest of the warm land where it may grow, as much as its share of all the land.
