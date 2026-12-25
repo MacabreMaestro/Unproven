@@ -1,8 +1,10 @@
 class_name ProcessorPage
 extends Control
 ## A processor's own page over the vehicle editor (the tune tool: double click, or Edit Processor).
-## Three tabs: Overview (its name, its inputs, its outputs), Logic (still to come) and Code (a small
-## code editor with help). Save and Load open ProcessorLibraryPage.
+## Three tabs: Overview (its name, its inputs, its outputs), Logic (the program as tiles on a grid,
+## LogicBoard) and Code (a small code editor with help). Both show the same program: a change in one
+## is in the other when it is opened (Ctrl+E switches between them). Save and Load open
+## ProcessorLibraryPage.
 ##
 ## The page works on a copy; `finished` hands back what it became when it closes, and the editor puts
 ## that on the part. When the code is opened, every linked input it doesn't use yet is added as a line
@@ -14,7 +16,8 @@ extends Control
 ## in the code too.
 
 ## {name, code, inputs (its own, [] for none), slots (for each of its own: the input it was, from 1,
-## or 0 for a new one), unlink (inputs to unlink, while it has none of its own)}
+## or 0 for a new one), unlink (inputs to unlink, while it has none of its own), layout (where the
+## tiles of the Logic tab are, LogicGraph.layout())}
 signal finished(result: Dictionary)
 
 const COMPILE_AFTER := 0.3         # seconds after the last key
@@ -72,6 +75,9 @@ var _input_mode := Label.new()
 var _own_button: Button
 var _add_button: Button
 var _dialog: Control
+var _board := LogicBoard.new()
+var _layout := {}                  # where the tiles are (LogicGraph.layout()), kept with the part
+var _tab := 0
 
 
 ## Shows the processor at `at`: its name and code as they are now.
@@ -87,6 +93,9 @@ func setup(of: VehicleDesign, at: Vector3i, only_look: bool) -> void:
 	_name.text = str(design.get_setting(cell, &"name"))   # "": not named yet
 	_name.placeholder_text = PartCatalog.title_of(_size())
 	_code.text = str(design.get_setting(cell, &"code"))
+	var layout: Variant = design.get_setting(cell, &"layout")
+	_layout = layout if layout is Dictionary else {}
+	_board.locked = locked
 	_saved_code = _code.text
 	_import_inputs()
 	_opened_code = _code.text   # changes from here make its inputs its own
@@ -159,7 +168,7 @@ func _build() -> void:
 	column.add_child(tabs)
 	var group := ButtonGroup.new()
 	for i in 3:
-		var tab := _button(tabs, ["Overview", "Logic", "Code"][i], _show_tab.bind(i), "")
+		var tab := _button(tabs, ["Overview", "Logic", "Code"][i], _show_tab.bind(i), ["", "The program as tiles. Ctrl+E switches between Logic and Code.", "The program as code. Ctrl+E switches between Logic and Code."][i])
 		tab.toggle_mode = true
 		tab.button_group = group
 		_tabs.append(tab)
@@ -221,13 +230,29 @@ func _build_overview() -> Control:
 
 
 func _build_logic() -> Control:
-	var center := CenterContainer.new()
-	var text := Label.new()
-	text.theme_type_variation = &"Body"
-	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	text.text = "Logic bricks, an easier way to put a program together, will come in a later version.\nFor now, write the program in the Code tab."
-	center.add_child(text)
-	return center
+	_board.changed.connect(_take_tiles)
+	_board.moved.connect(func() -> void: _layout = _board.layout())
+	return _board
+
+
+## The tiles were changed: their code becomes the code (one step of the Code tab's undo).
+func _take_tiles(code: String) -> void:
+	_code.begin_complex_operation()
+	_code.select_all()
+	_code.insert_text_at_caret(code)
+	_code.end_complex_operation()
+	_code.deselect()
+	_layout = _board.layout()
+	_compile()
+
+
+## Shows the code as it is now as tiles.
+func _show_tiles() -> void:
+	_compile()
+	var problem := ""
+	if not _program.is_compiled():
+		problem = "Line %d of the code has a mistake: %s\nFix it in the Code tab to see the tiles." % [_program.get_error_line(), _program.get_error()]
+	_board.show_code(_code.text, _names(), _layout, problem)
 
 
 func _build_code() -> Control:
@@ -347,6 +372,11 @@ func _show_commands() -> void:
 # ------------------------------------------------------------------ what it shows
 
 func _show_tab(which: int) -> void:
+	if _tab == 1 and which != 1 and not _board.has_problem():
+		_layout = _board.layout()
+	_tab = which
+	if which == 1:
+		_show_tiles()
 	for i in _pages.size():
 		_pages[i].visible = i == which
 		_tabs[i].set_pressed_no_signal(i == which)
@@ -737,6 +767,9 @@ func load_data(data: Dictionary) -> void:
 	_saved_inputs = _inputs.duplicate(true)
 	_show_inputs()
 	_compile()
+	_layout = {}   # another program: its tiles are laid out anew
+	if _tab == 1:
+		_show_tiles()
 
 
 ## Closes, asking first about changes that aren't saved to the saved processors.
@@ -758,7 +791,9 @@ func _close() -> void:
 
 ## What it became (`finished`). Once the code was changed here, the inputs it uses become its own.
 func result() -> Dictionary:
-	var out := {"name": LogicKeys.clean_name(_name.text), "code": _code.text, "inputs": [], "slots": [], "unlink": PackedStringArray()}
+	if _tab == 1 and not _board.has_problem():
+		_layout = _board.layout()
+	var out := {"name": LogicKeys.clean_name(_name.text), "code": _code.text, "inputs": [], "slots": [], "unlink": PackedStringArray(), "layout": _layout}
 	if not _inputs.is_empty() or _had_own:
 		out.inputs = _inputs.duplicate(true)
 		out.slots = _slots.duplicate()
@@ -796,6 +831,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and InputActions.triggered(event, &"editor_save"):
 		get_viewport().set_input_as_handled()
 		_save()
+	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).ctrl_pressed and (event as InputEventKey).keycode == KEY_E and _tab != 0:
+		get_viewport().set_input_as_handled()   # between the tiles and the code
+		_show_tab(2 if _tab == 1 else 1)
 
 
 func _unhandled_input(event: InputEvent) -> void:

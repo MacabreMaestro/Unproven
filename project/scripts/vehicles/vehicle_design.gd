@@ -203,6 +203,8 @@ func get_setting(cell: Vector3i, setting: StringName) -> Variant:
 			return LogicKeys.DEFAULT_CODE
 		if setting == &"inputs":
 			return []
+		if setting == &"layout":
+			return {}
 	for entry: Array in PART_SETTINGS.get(id, []):
 		if entry[0] == setting:
 			return entry[2]
@@ -449,6 +451,8 @@ static func _fitted(id: StringName, setting: StringName, value: Variant) -> Vari
 		return value if value is String and value.length() <= LogicKeys.MOST_CODE else null
 	if setting == &"inputs" and LogicKeys.is_processor(id):
 		return LogicKeys.clean_inputs(value)
+	if setting == &"layout" and LogicKeys.is_processor(id):
+		return LogicKeys.clean_layout(value)
 	for entry: Array in PART_SETTINGS.get(id, []):
 		if entry[0] != setting:
 			continue

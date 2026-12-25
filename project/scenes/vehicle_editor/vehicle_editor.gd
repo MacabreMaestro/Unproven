@@ -715,6 +715,8 @@ func open_processor(cell: Vector3i) -> void:
 			design.set_setting(cell, &"name", title)
 		if result.code != str(design.get_setting(cell, &"code")):
 			design.set_setting(cell, &"code", result.code)
+		if result.get("layout", {}) != design.get_setting(cell, &"layout"):
+			design.set_setting(cell, &"layout", result.layout)
 		if not (result.inputs as Array).is_empty() or design.has_own_inputs(cell):
 			set_inputs(cell, result.inputs, result.slots)
 		else:

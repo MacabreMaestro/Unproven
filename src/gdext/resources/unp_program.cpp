@@ -83,6 +83,8 @@ Array UnpProgram::get_functions() {
 		one["name"] = String(info.name);
 		one["usage"] = String(info.usage);
 		one["does"] = String(info.does);
+		one["least"] = info.least;
+		one["most"] = info.most;
 		out.push_back(one);
 	}
 	return out;

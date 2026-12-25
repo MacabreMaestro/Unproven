@@ -120,6 +120,19 @@ static func clean_name(text: String) -> String:
 
 ## A processor's own inputs ([[name, description], …]) as they may be kept: names cleaned and made
 ## unique, at most MOST_INPUTS; [] for none (named after what is linked). null if it isn't such a list.
+## Where the tiles of a processor's Logic tab are (LogicGraph.layout()): signature -> [x, y]; null
+## if it isn't one.
+static func clean_layout(value: Variant) -> Variant:
+	if not value is Dictionary or (value as Dictionary).size() > 4000:
+		return null
+	var out := {}
+	for key: Variant in value:
+		var at: Variant = value[key]
+		if key is String and (key as String).length() <= 300 and at is Array and (at as Array).size() == 2 and (at[0] is int or at[0] is float) and (at[1] is int or at[1] is float):
+			out[key] = [clampi(int(at[0]), 0, LogicGraph.MOST.x), clampi(int(at[1]), 0, LogicGraph.MOST.y)]
+	return out
+
+
 static func clean_inputs(value: Variant) -> Variant:
 	if not value is Array or (value as Array).size() > MOST_INPUTS:
 		return null

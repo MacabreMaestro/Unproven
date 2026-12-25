@@ -69,6 +69,7 @@ enum Function : int {
 	kRed,
 	kGreen,
 	kBlue,
+	kChoose,
 };
 
 const std::vector<FunctionInfo> kFunctions = {
@@ -101,6 +102,7 @@ const std::vector<FunctionInfo> kFunctions = {
 	{ "red", 1, 1, "red(colour)", "The red of a colour RRRGGGBBB, 0 to 255." },
 	{ "green", 1, 1, "green(colour)", "The green of a colour RRRGGGBBB, 0 to 255." },
 	{ "blue", 1, 1, "blue(colour)", "The blue of a colour RRRGGGBBB, 0 to 255." },
+	{ "choose", 3, 3, "choose(condition, a, b)", "a while condition is true (not 0), else b." },
 };
 
 constexpr double kDegree = 3.14159265358979323846 / 180.0;
@@ -802,6 +804,7 @@ bool Program::run(State &state, const double *inputs, int input_count, double dt
 					case kRed: out = colour_part(a[0], 1e6); break;
 					case kGreen: out = colour_part(a[0], 1e3); break;
 					case kBlue: out = colour_part(a[0], 1.0); break;
+					case kChoose: out = a[0] != 0.0 ? a[1] : a[2]; break;
 					default: break;
 				}
 				top -= count;

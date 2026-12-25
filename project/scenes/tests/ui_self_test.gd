@@ -362,6 +362,8 @@ func _test_vehicles() -> void:
 	_check(editor.design.is_new() and editor.ui._new.disabled, "Vehicle editor: 'New vehicle' isn't greyed out at first")
 	await _test_editor_tools(editor)
 	_test_processor_tools(editor)
+	_test_tiles()
+	await _test_logic_board(editor)
 	await _test_editor_files(editor)
 	await _key(KEY_ESCAPE)
 	_check(editor.is_open() and editor._is_busy(), "Vehicle editor: Esc left changes that aren't saved without asking")
@@ -622,6 +624,206 @@ func _test_logic() -> void:
 		_check(program.compile(example[1], PackedStringArray(["Steering"])), "Logic: the example \"%s\": %s" % [example[0], program.get_error()])
 	DirAccess.remove_absolute(ProcessorLibrary.root)
 	ProcessorLibrary.root = was
+
+
+## Whether two programs give the same outputs over 60 runs with the same inputs: "" if they do.
+func _runs_alike(a: String, b: String, names: PackedStringArray) -> String:
+	var one := UnpProgram.new()
+	var two := UnpProgram.new()
+	if not one.compile(a, names):
+		return "the code doesn't compile: " + one.get_error()
+	if not two.compile(b, names):
+		return "the tiles' code doesn't compile (line %d: %s)" % [two.get_error_line(), two.get_error()]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for frame in 60:
+		var inputs := PackedFloat64Array()
+		for i in names.size():
+			inputs.append([0.0, 1.0, rng.randf_range(-100, 100), 0.5, 60.0][rng.randi() % 5])
+		one.run(inputs, 0.02)
+		two.run(inputs, 0.02)
+		var values := {}
+		for i in two.get_outputs().size():
+			values[two.get_outputs()[i]] = two.get_output_values()[i]
+		for i in one.get_outputs().size():
+			var name := one.get_outputs()[i]
+			if not values.has(name) or absf(one.get_output_values()[i] - float(values[name])) > 1e-9:
+				return "run %d, %s is %s, not %s" % [frame, name, values.get(name), one.get_output_values()[i]]
+	return ""
+
+
+## Code as tiles (LogicGraph) and back: it runs the same, and reads the same the second time.
+func _test_tiles() -> void:
+	var programs := []
+	for preset in ProcessorLibrary.presets():
+		var names := PackedStringArray()
+		for entry: Array in preset.inputs:
+			names.append(entry[0])
+		programs.append([preset.name, preset.code, names])
+	for example: Array in ProcessorPage.EXAMPLES:
+		programs.append([example[0], example[1], PackedStringArray(["Steering"])])
+	programs.append(["new", LogicKeys.DEFAULT_CODE, PackedStringArray(["A", "B"])])
+	programs.append(["swap", "keep a = 1\nkeep b = 2\nlet t = a\na = b\nb = t\noutput(\"A\", a)\noutput(\"B\", b)\n", PackedStringArray()])
+	programs.append(["nested", "let x = input(1)\nif x > 10 {\n\tif x > 50 {\n\t\toutput(\"Big\", 2)\n\t} else {\n\t\toutput(\"Big\", 1)\n\t}\n\toutput(\"Any\", 1)\n} elif x < -10 {\n\toutput(\"Any\", -1)\n}\n", PackedStringArray(["X"])])
+	programs.append(["shared", "let s = input(1) + input(2)\noutput(\"A\", s * 2)\noutput(\"B\", s - 1)\noutput(\"C\", -(2 ^ 2) + (1 - (2 - 3)) / -4 % 3)\noutput(\"D\", not (1 < 2) and (3 >= 2 or false))\n", PackedStringArray(["P", "Q"])])
+	programs.append(["counter", "keep n = 0\nif input(1) > 0.5 {\n\tn += 1\n}\noutput(\"Count\", n)\n", PackedStringArray(["Go"])])
+	programs.append(["many", "output(\"M\", max(input(1), 3, -2, min(5, input(2))))\noutput(\"T\", time() + dt() * pi)\n", PackedStringArray(["P", "Q"])])
+	programs.append(["again", "let a = input(1)\na = a * 2\na += 1\noutput(\"A\", a)\n", PackedStringArray(["P"])])
+	for entry: Array in programs:
+		var graph := LogicGraph.new()
+		if not graph.from_code(entry[1], entry[2]):
+			_failures.append("Tiles: \"%s\" can't be shown: %s" % [entry[0], graph.problem])
+			continue
+		var code := graph.to_code()
+		var differs := _runs_alike(entry[1], code, entry[2])
+		_check(differs.is_empty(), "Tiles: \"%s\" as tiles: %s\n%s" % [entry[0], differs, code])
+		var again := LogicGraph.new()
+		again.from_code(code, entry[2])
+		_check(again.to_code() == code, "Tiles: \"%s\" reads differently the second time:\n%s\n%s" % [entry[0], code, again.to_code()])
+	# What a person writes comes back as it was.
+	for code: String in ["keep n = 0\nif input(1) > 0.5 {\n\tn += 1\n}\noutput(\"Count\", n)\n",
+			"keep on = 0\nlet value = input(1)\nif value > 50 {\n\ton = 1\n} else if value < 20 {\n\ton = 0\n}\noutput(\"Switch\", on)\n",
+			"# A note\nlet speed = input(\"P\") * 2\n# Before\noutput(\"Out\", speed)\n"]:
+		var graph := LogicGraph.new()
+		graph.from_code(code, PackedStringArray(["P"]))
+		var back := graph.to_code()
+		_check(back.replace("let value = input(1)\nkeep on = 0", "keep on = 0\nlet value = input(1)") == code, "Tiles: written back differently:\n%s\n%s" % [code, back])
+	var looped := LogicGraph.new()
+	_check(not looped.from_code("let i = 0\nwhile i < 3 {\n\ti += 1\n}\noutput(\"A\", i)\n", PackedStringArray()) and looped.problem.contains("while"),
+		"Tiles: a while loop was shown as tiles")
+	# Made from tiles: two inputs added, the sum to an output; a loop is refused; a memory may take its own value.
+	var graph := LogicGraph.new()
+	graph.from_code("", PackedStringArray(["Left", "Right"]))
+	var left := 0
+	var right := 0
+	for tile: Dictionary in graph.tiles.values():
+		if tile.kind == "input":
+			if tile.name == "Left":
+				left = tile.id
+			else:
+				right = tile.id
+	var add := graph.add_tile("op", "+")
+	var out := graph.add_tile("output")
+	graph.tiles[out].name = "Sum"
+	_check(left != 0 and right != 0 and graph.link(left, add, 0).is_empty() and graph.link(right, add, 1).is_empty() and graph.link(add, out, 0).is_empty(),
+		"Tiles: inputs couldn't be linked")
+	_check(graph.to_code().contains("output(\"Sum\", input(\"Left\") + input(\"Right\"))"), "Tiles: the sum is written as\n%s" % graph.to_code())
+	var twice := graph.add_tile("op", "*")
+	graph.link(add, twice, 0)
+	_check(not graph.link(twice, add, 1).is_empty(), "Tiles: a loop was linked")
+	var memory := graph.add_tile("memory")
+	graph.tiles[memory].name = "total"
+	var more := graph.add_tile("op", "+")
+	graph.link(memory, more, 0)
+	graph.set_arg(more, 1, "1")
+	_check(graph.link(more, memory, 1).is_empty() and graph.to_code().contains("total += 1"), "Tiles: a counting memory is\n%s" % graph.to_code())
+	graph.set_command(add, "max")
+	var code := graph.to_code()
+	_check(code.contains("max(input(\"Left\"), input(\"Right\"))") and UnpProgram.new().compile(code, graph.input_names), "Tiles: a changed command is\n%s" % code)
+	graph.remove(add)
+	_check(UnpProgram.new().compile(graph.to_code(), graph.input_names), "Tiles: deleting a tile left code that doesn't compile")
+	# Where they are stays, also after the code is read again.
+	graph = LogicGraph.new()
+	graph.from_code(ProcessorPage.EXAMPLES[1][1], PackedStringArray(["Steering"]))
+	var moved_id: int = graph.tiles.keys()[2]
+	graph.tiles[moved_id].at = Vector2i(200, 150)
+	var kept := graph.layout()
+	var read := LogicGraph.new()
+	read.from_code(graph.to_code(), PackedStringArray(["Steering"]))
+	read.place(kept)
+	_check(read.layout() == kept, "Tiles: where they were wasn't kept: %s, not %s" % [read.layout(), kept])
+	_check(LogicKeys.clean_layout({"a": [1, 2], "b": "x", 3: [1, 1], "c": [9999, -4]}) == {"a": [1, 2], "c": [LogicGraph.MOST.x, 0]}, "Tiles: a layout is cleaned wrong")
+	for command: Dictionary in LogicWords.all():
+		_check(not String(command.title).is_empty() and not String(command.about).is_empty(), "Tiles: the command %s has no title or words" % command.id)
+	_check(LogicWords.search("add")[0].id == "+" and LogicWords.search("limit")[0].id == "clamp" and LogicWords.search("+")[0].id == "+",
+		"Tiles: typing finds %s" % [LogicWords.search("add").map(func(c: Dictionary) -> String: return c.id)])
+
+
+## The Logic tab of a processor's page: a tile made with the hotbar and linked, written into the code;
+## undo; switching tabs keeps both the same; closing hands back where the tiles are.
+func _test_logic_board(editor: VehicleEditor) -> void:
+	var design := editor.design
+	design.reset()
+	var chip := Vector3i(0, 1, 0)
+	design.edit(func(build: UnpBuild) -> void: build.place(chip, PartCatalog.number_of(&"processor"), 0, 0, 0, 0xFFFFFF))
+	design.set_setting(chip, &"code", "output(\"Out\", 1)\n")
+	var hotbar: Variant = Settings.get_value("editor", "logic_hotbar")
+	Settings.set_value("editor", "logic_hotbar", Settings.default_value("editor", "logic_hotbar"), false)
+	var page := ProcessorPage.new()
+	page.setup(design, chip, false)
+	editor.ui.add_child(page)
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	await get_tree().process_frame
+	await _key(KEY_E, false, true)
+	_check(page._tab == 0, "Logic: Ctrl+E on the Overview went to %d" % page._tab)
+	page._show_tab(1)
+	await _key(KEY_E, false, true)
+	_check(page._tab == 2, "Logic: Ctrl+E didn't switch to the code")
+	await _key(KEY_E, false, true)
+	_check(page._tab == 1, "Logic: Ctrl+E didn't switch back")
+	var board := page._board
+	_check(board.graph.tiles.size() == 1 and not board.has_problem(), "Logic: the tiles of output(\"Out\", 1) are %s" % board.graph.tiles)
+	# Slot 1 (Add) makes a tile; its value goes to the output.
+	board._selected = {}
+	await _key(KEY_1)
+	var add := 0
+	var out := 0
+	for tile: Dictionary in board.graph.tiles.values():
+		if tile.op == "+":
+			add = tile.id
+		if tile.kind == "output":
+			out = tile.id
+	_check(add != 0, "Logic: key 1 didn't make an Add tile")
+	board.graph.tiles[add].args = ["2", "3"]
+	board._change(func() -> String: return board.graph.link(add, out, 0))
+	_check(page._code.text.contains("output(\"Out\", 2 + 3)"), "Logic: the code became\n%s" % page._code.text)
+	# Another command for the chosen tile with a key; undo gives the code back.
+	for tile: Dictionary in board.graph.tiles.values():
+		if tile.op == "+":
+			board._selected = {tile.id: true}
+	await _key(KEY_3)
+	_check(page._code.text.contains("2 * 3"), "Logic: key 3 on a chosen tile gave\n%s" % page._code.text)
+	await _key(KEY_Z, false, true)
+	_check(page._code.text.contains("2 + 3"), "Logic: Ctrl+Z gave\n%s" % page._code.text)
+	# Typing a command: the first that fits is chosen.
+	board._start_blank(Vector2i(40, 40))
+	board._field.text = "limi"
+	board._show_choices()
+	_check(not board._found.is_empty() and board._found[0].id == "clamp", "Logic: typing limi offers %s" % [board._found.map(func(c: Dictionary) -> String: return c.id)])
+	# Dragged from the list onto the last slot of the hotbar, it is kept there.
+	board._choices.item_clicked.emit(0, Vector2.ZERO, MOUSE_BUTTON_LEFT)
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.global_position = board._slots[9].get_global_rect().get_center()
+	board._input(release)
+	_check(board._hotbar()[9] == "clamp", "Logic: a command dragged to the hotbar left it %s" % [board._hotbar()])
+	board._finish_editing(true)
+	_check(board.graph.tiles.values().any(func(t: Dictionary) -> bool: return t.op == "clamp"), "Logic: the typed command made no tile")
+	# Code written in the Code tab shows as tiles, and a mistake as a message.
+	page._show_tab(2)
+	page._code.text = "let a = input(1) * 2\noutput(\"Twice\", a)\n"
+	page._show_tab(1)
+	_check(board.graph.tiles.values().any(func(t: Dictionary) -> bool: return t.kind == "output" and t.name == "Twice"), "Logic: the code's new output isn't a tile")
+	page._show_tab(2)
+	page._code.text = "output(\"A\", \n"
+	page._show_tab(1)
+	_check(board.has_problem() and board.graph.tiles.is_empty(), "Logic: code with a mistake was shown as tiles")
+	page._code.text = "output(\"A\", 1)\n"
+	page._show_tab(1)
+	var result := page.result()
+	_check(result.has("layout") and (result.layout as Dictionary).has("out:A"), "Logic: closing gave the layout %s" % result.get("layout"))
+	# Only to look at: nothing changes.
+	page.queue_free()
+	var looking := ProcessorPage.new()
+	looking.setup(design, chip, true)
+	editor.ui.add_child(looking)
+	looking._show_tab(1)
+	looking._board._use_slot(0)
+	_check(looking._board.graph.tiles.size() == 1 and looking._code.text == "output(\"Out\", 1)\n", "Logic: a locked processor's tiles changed")
+	looking.queue_free()
+	Settings.set_value("editor", "logic_hotbar", hotbar, false)
+	design.reset()
+	await get_tree().process_frame
 
 
 ## A processor's own inputs, made larger, and placed from the Processors tab.

@@ -129,6 +129,8 @@ TEST_CASE("a program that doesn't end is stopped") {
 
 TEST_CASE("colours as one number") {
 	CHECK(run("output(\"a\", rgb(255, 128, 0))")[0] == 255128000.0);
+	CHECK(run("output(\"a\", choose(2 > 1, 5, 6))")[0] == 5.0);
+	CHECK(run("output(\"a\", choose(0, 5, 6))")[0] == 6.0);
 	CHECK(run("output(\"a\", rgb(300, -4, 7.6))")[0] == 255000008.0); // each kept to 0..255
 	CHECK(run("output(\"a\", red(255128007))")[0] == 255.0);
 	CHECK(run("output(\"a\", green(255128007))")[0] == 128.0);
