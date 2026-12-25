@@ -73,7 +73,7 @@ const PUSH_SETTLE := 2.2             # how quickly they come to rest after
 const PUSH_SPRING := 7.0             # radians per second of their swing back
 const CLEAR_WATER := 2.5             # times the object distance up to which you see into the sea
 const WAVES_REACH := 2500.0          # m out to which waves are drawn, at least
-const DEPTH_SIZE := 128              # pixels of the picture of the sea's depth
+const DEPTH_SIZE := 320              # pixels of the picture of the sea's depth: 5 km across, as far as waves are drawn
 const DEPTH_STEP := 16.0             # metres between them
 const _STONES := {
 	UnpTerrainView.SCATTER_ROUND_STONE: ScatterMeshes.Stone.ROUND, UnpTerrainView.SCATTER_FLAT_STONE: ScatterMeshes.Stone.FLAT,

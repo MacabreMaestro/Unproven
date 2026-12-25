@@ -340,11 +340,21 @@ float sea_roughness_at(sampler2D air, vec2 flat_at) {
 	return clamp(length(wind) / 26.0, 0.0, 1.0);
 }
 
-// Whitecaps as seen from afar, 0..1: small flecks of white that appear and die away where they
-// are, as many as the wind makes, none in a light breeze. Nothing drifts or lines up: from afar
-// the sea shows no waves or currents. `pixel`: metres a pixel covers; where it covers more than a
-// fleck they blend into a slightly paler sea.
-float sea_specks(vec2 flat_at, float pixel, float rough) {
+// Which way the wind blows there along the flat plane (x, z), a unit vector: the whitecaps seen
+// from afar lie along it. Along x where nothing is known.
+vec2 sea_wind_way(sampler2D air, vec2 flat_at) {
+	if (world_air_place.w < 0.5) {
+		return vec2(1.0, 0.0);
+	}
+	vec2 wind = textureLod(air, world_air_place.xy + (flat_at - world_view.xz) / world_air_place.z, 0.0).ba;
+	return dot(wind, wind) > 1e-4 ? normalize(wind) : vec2(1.0, 0.0);
+}
+
+// Whitecaps as seen from afar, 0..1: short streaks of white along the crests, across the way the
+// wind blows (`way`, sea_wind_way), that appear and die away where they are, as many as the wind
+// makes, none in a light breeze. `pixel`: metres a pixel covers; where it covers more than a
+// streak they blend into a slightly paler sea.
+float sea_specks(vec2 flat_at, float pixel, float rough, vec2 way) {
 	float share = smoothstep(0.15, 0.45, rough) * mix(0.004, 0.05, rough * sqrt(rough));   // of the surface
 	if (share <= 0.0) {
 		return 0.0;
@@ -353,13 +363,17 @@ float sea_specks(vec2 flat_at, float pixel, float rough) {
 	vec2 p = flat_at / SIDE;
 	vec2 i = floor(p);
 	ivec2 c = ivec2(mod(i, 512.0));
-	vec2 centre = 0.22 + 0.56 * vec2(wrapped_hash(c), wrapped_hash(c + ivec2(1031, 0)));
+	vec2 centre = 0.35 + 0.3 * vec2(wrapped_hash(c), wrapped_hash(c + ivec2(1031, 0)));   // room for a streak
 	float radius = mix(0.6, 1.3, rough);
 	// A fleck lives a share of its 6 s round (600 rounds in the sea's hour), the more the windier.
 	float lives = clamp(share * SIDE * SIDE / (3.1416 * radius * radius), 0.0, 1.0);
 	float life = fract(world_state.x / 6.0 + wrapped_hash(c + ivec2(0, 2053)));
 	float strength = life < lives ? sin(3.1416 * life / lives) : 0.0;
-	float d = length((p - i - centre) * SIDE) / (radius * (0.6 + 0.4 * strength));
+	// A crest runs across the wind: the streak is three times as long that way as it is wide,
+	// and as long as the square leaves room for.
+	vec2 off = (p - i - centre) * SIDE;
+	vec2 streak = vec2(dot(off, way), dot(off, vec2(-way.y, way.x)));
+	float d = length(streak * vec2(1.0, max(0.33, radius / 2.7))) / (radius * (0.6 + 0.4 * strength));
 	float fleck = (1.0 - smoothstep(0.5, 1.0, d)) * strength;
 	return mix(fleck * 0.9, share * 0.7, smoothstep(radius * 0.5, radius * 3.0, pixel)) * (1.0 - in_space());
 }
@@ -379,13 +393,13 @@ vec3 sea_foam(vec3 up) {
 // Open water too far off for its waves, as it is seen: the even colour, the sky mirrored in it at
 // a flat angle (grey in a storm), the sun's glitter and the flecks of white. `eye`: from the surface
 // to the camera. `patches` (sea_cap_patches, 0 for none): the flecks gather where they are high.
-vec3 sea_far(vec3 up, vec3 eye, vec2 flat_at, float pixel, float rough, float patches) {
+vec3 sea_far(vec3 up, vec3 eye, vec2 flat_at, float pixel, float rough, float patches, vec2 way) {
 	float facing = clamp(dot(up, eye), 0.0, 1.0);
 	float mirror = (0.03 + 0.55 * pow(1.0 - facing, 5.0)) * (1.0 - in_space());
 	vec3 sky = mix(world_horizon_color, world_zenith_color, 0.3);
 	sky = mix(sky, world_horizon_color * vec3(0.72, 0.74, 0.76), smoothstep(0.2, 0.9, rough) * 0.6);
 	vec3 water = mix(sea_light(up, flat_at), sky, mirror);
-	float specks = sea_specks(flat_at, pixel, rough) * clamp(1.0 + 1.8 * patches, 0.15, 1.8);
+	float specks = sea_specks(flat_at, pixel, rough, way) * clamp(1.0 + 1.8 * patches, 0.15, 1.8);
 	// The sun (or moon) in it: the waves' slopes, too small to see from here, each turn it toward
 	// the eye somewhere near where a mirror would, so it lies as a path of glitter, narrow on calm
 	// water and wide on rough.

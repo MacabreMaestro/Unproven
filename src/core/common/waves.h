@@ -99,13 +99,14 @@ inline double sea_scale(double storm) {
 }
 
 // How big the waves are over water this deep: none on the beach, at most a little under half the
-// depth close to the shore (they break there), all of sea_scale() far out. The same as
+// depth close to the shore (they break there), half of sea_scale() from 6 m deep, growing to all of
+// it (twice as high) 60 m deep and more. The same as
 // sea_strength() in sea.gdshaderinc.
 inline double wave_strength(double depth, double storm) {
 	const double shore = std::clamp((depth - 0.3) / 1.2, 0.0, 1.0);
 	const double t = std::clamp((depth - 6.0) / 54.0, 0.0, 1.0);
 	const double out_to_sea = t * t * (3.0 - 2.0 * t);
-	return shore * std::min(sea_scale(storm) * (0.6 + 0.4 * out_to_sea), 0.05 + 0.3 * depth);
+	return shore * std::min(sea_scale(storm) * (0.5 + 0.5 * out_to_sea), 0.05 + 0.3 * depth);
 }
 
 // One heading's waves, before wave_strength(): about -0.7..1.6. Sharper at the top than at the

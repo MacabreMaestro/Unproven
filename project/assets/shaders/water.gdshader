@@ -30,6 +30,7 @@ varying vec2 flat_at;
 varying float crest;          // the waves' pattern here (sea_waves), where they are drawn
 varying float drawn;          // how much of the waves is drawn here: 1 close by, 0 where it is flat
 varying float floor_depth;
+varying vec2 slope;           // of the surface along x and z (metres per metre), for the light on it
 
 void vertex() {
 	vec3 corner = MODEL_MATRIX[3].xyz;
@@ -41,14 +42,20 @@ void vertex() {
 	floor_depth = sea_depth(flat_at);
 	float height = 0.0;
 	crest = 0.0;
+	slope = vec2(0.0);
 	float calm = 1.0 - smoothstep(0.55, 1.0, away / waves_to);
+	// They die down before the picture of the depths ends (world_view.gd), not at its square edge.
+	vec2 in_depths = abs(flat_at - depth_place.xy) / depth_place.z;
+	calm *= 1.0 - smoothstep(0.4, 0.48, max(in_depths.x, in_depths.y));
 	drawn = calm;
 	if (calm > 0.0) {
 		// The coarsest squares there may be this far out (each level reaches lod_range times its
 		// cell): the same waves on both sides of a seam between levels.
 		float coarsest = max(2.0, 2.0 * away / lod_range);
-		float up = sea_waves(flat_at, coarsest);
+		vec3 pattern = sea_waves_slope(flat_at, coarsest);
+		float up = pattern.x;
 		height = up * sea_strength(floor_depth) * calm;
+		slope = pattern.yz * sea_strength(floor_depth) * calm;
 		crest = up * calm * smoothstep(1.5, 4.0, floor_depth);   // none in the shallows, where they only run up the beach
 	}
 	world_pos = bend(flat_at, height);
@@ -65,10 +72,10 @@ void fragment() {
 	float away = length(VERTEX);
 	float storm = world_state.y;
 	vec3 up = up_at(world_pos);
-	// (Far off at a flat angle two neighbouring pixels may hold the same place: no slope there.)
-	vec3 across = cross(dFdx(VERTEX), dFdy(VERTEX));
-	vec3 facet = dot(across, across) > 1e-24 ? (INV_VIEW_MATRIX * vec4(normalize(across), 0.0)).xyz : up;
-	facet = dot(facet, up) < 0.0 ? -facet : facet;
+	// The waves' slope, worked out at the mesh's corners and smooth between them, so no triangle
+	// of it shows on its own (the square patchwork of flat facets). The flat plane's x and z are
+	// the world's near the camera, where the waves are.
+	vec3 facet = normalize(up - vec3(slope.x, 0.0, slope.y));
 	// Where a pixel covers more than a wave's slope can show (far off, at a flat angle, which a
 	// zoomed view reaches with near water), the slopes flicker from frame to frame and the sun
 	// catches them in flashes: there the surface is taken as level and rougher.
@@ -86,6 +93,7 @@ void fragment() {
 	ALBEDO = vec3(0.0);
 	ROUGHNESS = mix(0.08, 0.25, max(max(storm, far_share), blur));
 	float rough = mix(storm, sea_roughness_at(sea_air, flat_at), far_share);
+	vec2 wind_way = sea_wind_way(sea_air, flat_at);
 	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.01, 1.0);
 	if (below) {
 		// Straight up you look out; at a flat angle the surface mirrors the deep.
@@ -111,14 +119,20 @@ void fragment() {
 		// Whitecaps: on the highest crests, broken into streaks and flecks by fine patches (2 m)
 		// that drift with them, soft at the edges, never whole sheets. Few at 10 m/s, on most
 		// crests in a gale. Far off, where a pixel covers the streaks, they blend to their share.
-		float tops = mix(0.7, 0.3, storm);
+		// They follow the wind where they are: more where it blows harder than at the camera, fewer
+		// in a lull (the picture of the wind around, which a wind players set doesn't change, so it
+		// only shifts them around the waves' own share).
+		float wind_here = sea_roughness_at(sea_air, flat_at);
+		float wind_camera = sea_roughness_at(sea_air, world_view.xz);
+		float capping = clamp(storm * clamp(wind_here / max(wind_camera, 0.05), 0.6, 1.4), 0.0, 1.0);
+		float tops = mix(0.7, 0.3, capping);
 		float fine = mix(sea_foam_patches(flat_at, 2048.0), 0.5, blur);
-		float caps = smoothstep(0.15, 0.45, storm) * smoothstep(tops, tops + 0.35, crest + patches * 0.45);
+		float caps = smoothstep(0.15, 0.45, capping) * smoothstep(tops, tops + 0.35, crest + patches * 0.45);
 		caps *= smoothstep(0.4, 0.75, fine + patches * 0.3 + caps * 0.15);
 		// Where the waves are no longer drawn: the flecks seen from afar, gathered in the same
 		// patches, as in the far sea it turns into (sea_far).
-		float flecks = drawn < 1.0 ? min(sea_specks(flat_at, pixel, rough) * clamp(1.0 + 1.8 * patches, 0.15, 1.8), 1.0) : 0.0;
-		caps = mix(flecks, caps * mix(0.6, 0.85, storm), drawn);
+		float flecks = drawn < 1.0 ? min(sea_specks(flat_at, pixel, rough, wind_way) * clamp(1.0 + 1.8 * patches, 0.15, 1.8), 1.0) : 0.0;
+		caps = mix(flecks, caps * mix(0.6, 0.85, capping), drawn);
 		foam = max(foam, caps * (1.0 - far_share));
 		// The sky in the surface: little looking down, most of it at a flat angle, so the facets
 		// turned away from the eye shine pale and the ones turned toward it are dark water. That
@@ -134,7 +148,7 @@ void fragment() {
 		float body = 1.0 - foam;
 		float cover = 1.0 - clear * body * (1.0 - mirror);
 		vec3 light = color * (1.0 - clear) * body * (1.0 - mirror) + sky * mirror + foam * vec3(0.8, 0.85, 0.87) * daylight * 1.2;
-		vec3 far_sea = far_share > 0.0 ? sea_far(up, eye, flat_at, pixel, rough, patches) : vec3(0.0);
+		vec3 far_sea = far_share > 0.0 ? sea_far(up, eye, flat_at, pixel, rough, patches, wind_way) : vec3(0.0);
 		EMISSION = far_share >= 1.0 ? far_sea : mix(light / max(cover, 0.01), far_sea, far_share);
 		// The sun (or the moon) glinting off the facets that turn it toward the eye: one path of
 		// light on still water, broken into sparkles over a wider stretch on rough, none where foam
@@ -151,7 +165,7 @@ void fragment() {
 		// Never a broken value: one pixel of it lit up the sea as a glowing spot with a black
 		// middle (the glow spreading what the tonemap can't show) far off at a flat angle.
 		if (!(EMISSION.r + EMISSION.g + EMISSION.b < 60.0) || !(ALPHA >= 0.0 && ALPHA <= 1.0)) {
-			EMISSION = sea_far(up, eye, flat_at, pixel, rough, patches);
+			EMISSION = sea_far(up, eye, flat_at, pixel, rough, patches, wind_way);
 			ALPHA = 1.0;
 		}
 	}
