@@ -28,6 +28,7 @@ const ORIGIN_STEP := 4096            # texture patterns and waves repeat in this
 const SHIFT_BEYOND := 3000.0         # from high up, further: nothing near shows the difference
 const PLANET_RADIUS := 40.0e6 / TAU
 const NORMAL_FOV := 75.0             # zoom 1
+const GLOBE_LAYER := 1 << 19         # render layer of the globe only: what must not stop the rain (WeatherEffects)
 const MAX_DETAIL_ZOOM := 2.0         # zooming further than this doesn't load finer ground
 const ARRIVED := 300.0               # m: somewhere new can be seen once the ground below is in pieces this fine
 const ARRIVE_LONGEST := 1.0          # seconds
@@ -700,6 +701,7 @@ func _build_globe() -> void:
 	_globe.mesh = mesh
 	_globe.material_override = _globe_material
 	_globe.custom_aabb = AABB(Vector3.ONE * -2e7, Vector3.ONE * 4e7)
+	_globe.layers = GLOBE_LAYER
 	_globe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_globe.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(_globe)

@@ -13,6 +13,10 @@ extends Node3D
 ## draws the same particles further along the view (streak.gdshader), so a magnified view is just
 ## as full and as calm as the normal one.
 ##
+## Drops that land on the ground or a roof splash there for a moment (SPLASH_TIME, the same
+## particles), and the water shaders draw rings where they fall on water and dull what it mirrors
+## (the global `world_rain`).
+##
 ## Under water, in whatever kind, the same boxes hold dark specks that drift with the current and
 ## sink slowly to the bottom, so swimming feels like moving.
 ##
@@ -25,6 +29,7 @@ extends Node3D
 
 const RAIN_SPEED := 9.0             # m/s, falling
 const RAIN_COLOR := Color(0.7, 0.76, 0.84, 0.34)
+const SPLASH_TIME := 0.14          # seconds a landed drop splashes
 const RAIN_SHINE := 2.6             # times as bright as the sky: drops gather its light. As bright as the clouds they couldn't be seen
 const SAND_COLOR := Color(0.8, 0.68, 0.5, 0.75)
 const SNOW_COLOR := Color(0.95, 0.97, 1.0, 0.75)
@@ -162,6 +167,9 @@ func _build_layers() -> void:
 	_collider.resolution = GPUParticlesCollisionHeightField3D.RESOLUTION_256
 	_collider.update_mode = GPUParticlesCollisionHeightField3D.UPDATE_MODE_ALWAYS
 	_collider.follow_camera_enabled = true
+	# Not grass and stones (UnpTerrainView's layer 2): drops land on the ground. Not the globe, which
+	# lies around the camera in a shader of its own.
+	_collider.heightfield_mask = 0xFFFFF & ~2 & ~WorldView.GLOBE_LAYER
 	add_child(_collider)
 
 
@@ -224,6 +232,8 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	# Up in the clouds it gets less and less: the heavier the rain, the higher it reaches.
 	rain *= 1.0 - smoothstep(CLOUD_BASE, CLOUD_BASE + maxf((CLOUD_TOP - CLOUD_BASE) * 0.8 * look.rain, 1.0), view.altitude)
 	var wet_light := (sky * lerpf(1.0, RAIN_SHINE, smoothstep(0.1, 0.6, look.rain))).max(Vector3.ONE * 0.09)   # at night a glint
+	RenderingServer.global_shader_parameter_set(&"world_rain", rain / maxf(_quality_scale, 0.01))   # whatever the quality
+	(_layers["rain"][1] as ShaderMaterial).set_shader_parameter(&"splash_time", SPLASH_TIME if _effects and not _lowest else 0.0)
 	for layer: String in ["rain", "rain_fine"]:
 		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"floor_", view.water_top - view.altitude)   # none into the water
 		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"floor_fade", 0.15)
@@ -266,6 +276,10 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"ceiling_", view.under_by - 0.05)
 		_drive(layer, camera, upright, upright * (SPECK_DRIFT + Vector3(flow.x, 0.0, flow.y)), specks, SPECK_COLOR, sky, zoom, 0.1, 0.0)
 	_collider.visible = rain > 0.01 or dust > 0.01   # it costs a pass of its own
+	# It follows the camera across by itself, not up and down: kept at its height (in steps, so it
+	# isn't drawn anew for every small rise), or the ground and roofs would be out of its box
+	# anywhere but near the sea.
+	_collider.global_position.y = snappedf(camera.global_position.y, 4.0)
 
 	_spray.emitting = weather.sea_state > SPRAY_FROM and view.altitude < SPRAY_REACH and not view.underwater and not _lowest and _effects
 	# The higher the waves and the stronger the wind, the more is torn off them.
@@ -338,6 +352,7 @@ func _drive(layer: String, camera: Camera3D, upright: Basis, velocity: Vector3, 
 	draw.set_shader_parameter(&"zoom", maxf(zoom, 1.0))
 	draw.set_shader_parameter(&"zoom_eye", _zoom_view[0])
 	draw.set_shader_parameter(&"zoom_forward", _zoom_view[1])
+	draw.set_shader_parameter(&"box_basis", upright)   # which way is up, for splashes
 	if rise > 0.0:
 		draw.set_shader_parameter(&"box_centre", centre)
 		draw.set_shader_parameter(&"box_basis", upright)

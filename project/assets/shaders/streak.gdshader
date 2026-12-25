@@ -3,6 +3,8 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabl
 // A raindrop, a grain of dust or a snowflake from drifting_particles.gdshader, drawn as a thin
 // streak along the way it moves and turned to face the camera. It always lies in the world's
 // directions, however the camera turns. Lit by the light of the sky (`tint`), so it is dark at night.
+// A drop that has landed (COLOR.b below 1: how far along, drifting_particles.gdshader) is drawn as a
+// small splash instead: a ring that widens upward from where it hit and fades.
 //
 // Zoom: a camera that magnifies Z times sees a cone Z times narrower. Drawing every particle Z times
 // further along the view than it is fills that cone exactly as the normal view is filled: as many
@@ -27,11 +29,13 @@ uniform vec3 box_centre = vec3(0.0);    // the particles' box (drifting_particle
 uniform mat3 box_basis = mat3(1.0);
 
 varying float alpha;
+varying float splash;   // -1: a streak or dot; else how far along the splash is
 
 void vertex() {
 	vec3 centre = MODEL_MATRIX[3].xyz;
 	float behind = 0.0;
-	if (zoom > 1.001) {
+	splash = COLOR.b < 0.99 ? COLOR.b : -1.0;
+	if (zoom > 1.001 && splash < 0.0) {   // a splash stays where it is (and fades in a zoomed view)
 		bool given = dot(zoom_forward, zoom_forward) > 0.5;
 		vec3 forward = given ? zoom_forward : -INV_VIEW_MATRIX[2].xyz;
 		float ahead = dot(centre - (given ? zoom_eye : CAMERA_POSITION_WORLD), forward);
@@ -47,18 +51,38 @@ void vertex() {
 	vec3 along = MODEL_MATRIX[1].xyz;
 	float size = length(MODEL_MATRIX[0].xyz);
 	vec3 to_camera = CAMERA_POSITION_WORLD - centre;
-	vec3 side = cross(along, to_camera);
-	side = length(side) > 1e-6 ? normalize(side) : INV_VIEW_MATRIX[0].xyz;
 	float w = width * size;
-	vec3 at = centre + side * VERTEX.x * w + along * VERTEX.y * mix(1.0, w / max(length(along), 1e-4), round_);
+	vec3 at;
+	if (splash >= 0.0) {
+		// Up from where it hit, wider than high, growing as it goes.
+		vec3 up = box_basis[1];
+		vec3 side = cross(up, to_camera);
+		side = length(side) > 1e-6 ? normalize(side) : INV_VIEW_MATRIX[0].xyz;
+		float wide = 0.04 + 0.1 * sqrt(splash);
+		at = centre + side * VERTEX.x * wide * 2.0 + up * (VERTEX.y + 0.5) * wide;
+	} else {
+		vec3 side = cross(along, to_camera);
+		side = length(side) > 1e-6 ? normalize(side) : INV_VIEW_MATRIX[0].xyz;
+		at = centre + side * VERTEX.x * w + along * VERTEX.y * mix(1.0, w / max(length(along), 1e-4), round_);
+	}
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(at, 1.0);
 	float away = length(to_camera);
 	alpha = COLOR.a * smoothstep(near_fade * zoom, near_fade * zoom * 4.0, away) * (1.0 - behind);
+	if (splash >= 0.0) {
+		alpha = COLOR.a * smoothstep(0.3, 1.2, away) * (1.0 - smoothstep(1.2, 2.0, zoom));
+	}
 }
 
 void fragment() {
 	float across = abs(UV.x * 2.0 - 1.0);
 	float shape = round_ > 0.5 ? 1.0 - smoothstep(0.4, 1.0, length(UV * 2.0 - 1.0)) : (1.0 - across) * smoothstep(0.0, 0.25, UV.y) * smoothstep(0.0, 0.25, 1.0 - UV.y);
+	if (splash >= 0.0) {
+		// The rim of a crown seen from the side: an arc open at the top, thin, fading as it widens.
+		vec2 p = vec2(UV.x * 2.0 - 1.0, UV.y * 2.0);   // y: 0 top .. 2 bottom (where it hit at 2)
+		float r = length(vec2(p.x, (p.y - 2.0) * 1.6));
+		float rim = 1.0 - smoothstep(0.0, 0.25, abs(r - 0.8));
+		shape = rim * step(1.0, p.y) * (1.0 - splash) * 1.6;
+	}
 	ALBEDO = tint.rgb;
 	ALPHA = tint.a * alpha * shape;
 }

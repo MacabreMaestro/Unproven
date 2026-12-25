@@ -14,6 +14,7 @@ render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_di
 // CUSTOM1: lake 1 / river 0, arctic, oasis, how steep it falls.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
+#include "res://assets/shaders/rain_ripples.gdshaderinc"
 
 uniform vec2 turn = vec2(1.0);          // -1 in a copy of the map that is turned half way round
 uniform float far_from = 600.0;         // metres
@@ -145,6 +146,8 @@ void fragment() {
 		}
 		ripple *= fade;
 	}
+	ripple += rain_ripples(flat_at, away);
+	float disturbed = max(ruffled, 0.8 * world_rain);   // what the surface still mirrors
 	float steep = kind.w;
 	float falling;
 	// White where it falls, streaks where it runs fast.
@@ -198,7 +201,7 @@ void fragment() {
 		if (lake > 0.5) {
 			// Ruffled by the wind it still mirrors the sky, unevenly from wave to wave, which is
 			// how its waves show; only the land in it breaks up.
-			mirror = (0.03 + 0.85 * pow(1.0 - facing, 4.0)) * mix(1.0, 0.6, ruffled) * (1.0 - 0.75 * oasis);
+			mirror = (0.03 + 0.85 * pow(1.0 - facing, 4.0)) * mix(1.0, 0.6, disturbed) * (1.0 - 0.75 * oasis);
 			vec3 way = reflect(-to_eye, world_normal);
 			way = normalize(way + up * max(0.02 - dot(way, up), 0.0));   // never down into the water
 			float rise = max(dot(way, up), 0.0);
@@ -210,7 +213,7 @@ void fragment() {
 			// The land around, wherever it isn't on the screen.
 			vec4 land_there = textureLod(around, vec2(atan(way.z, way.x) / 6.2831853 + 0.5, 0.5), 0.0);
 			float edge = 0.012 + 0.1 * land_there.a;
-			float sharp_land = 1.0 - smoothstep(0.3, 0.7, ruffled);
+			float sharp_land = 1.0 - smoothstep(0.3, 0.7, disturbed);
 			sky = mix(land_there.rgb * daylight * 1.5, sky, mix(1.0, smoothstep(land_there.a - edge, land_there.a + edge, rise + 0.3 * edge * ripple.x), 0.3 + 0.7 * sharp_land));
 			// What stands on the screen, mirrored: only on fairly still water. Choppy, its ripples
 			// pick far apart places from pixel to pixel and it flickers.

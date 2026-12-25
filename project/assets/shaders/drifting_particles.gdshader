@@ -4,7 +4,9 @@ shader_type particles;
 // They fill a box around the camera and move with the world, not with the camera. A particle
 // that leaves the box comes back in on the other side, so walking or flying through them looks
 // like moving through weather that goes on everywhere, and there are always the same number.
-// Rain that lands on a roof or the ground (the height-field collider) starts again at the top.
+// Rain that lands on a roof or the ground (the height-field collider) lies there as a little splash
+// for a moment (`splash_time`; streak.gdshader draws it, told by COLOR.b) and starts again at the
+// top. That needs nothing more than the drops there already are.
 //
 // Dust and snow (`rise` > 0) keep to the ground: their heights are counted from the ground under
 // them (`ground_map`, made by WeatherEffects), so they are blown up and over hills, and most of
@@ -27,6 +29,7 @@ uniform float ceiling_ = 1e9;           // none higher than this over the camera
 uniform float floor_ = -1e9;           // none lower than this over the camera: the water's surface
 uniform float floor_fade = 1.5;        // metres above it over which they fade out
 uniform float length_ = 0.5;           // metres the streak of a particle is long at most
+uniform float splash_time = 0.0;       // seconds a drop that lands splashes; 0: none
 
 float random(uint seed) {
 	seed = (seed ^ 61u) ^ (seed >> 16u);
@@ -97,9 +100,29 @@ void process() {
 			above = dust_height(CUSTOM.x, random(NUMBER * 7u + uint(TIME * 10.0)));
 		}
 		local.y = ground + above;
+	} else if (CUSTOM.w > 0.0) {
+		// Splashing where it landed (CUSTOM.w: how far along, 0..1); then again from the top.
+		VELOCITY = vec3(0.0);
+		v = vec3(0.0);
+		if (frozen < 0.5) {
+			CUSTOM.w += DELTA / splash_time;
+		}
+		if (CUSTOM.w >= 1.0) {
+			CUSTOM.w = 0.0;
+			local.y = half_size.y * 0.999;   // just inside: the top edge itself wraps round to the bottom
+		}
+		local = mod(local + half_size, 2.0 * half_size) - half_size;
 	} else {
 		if (COLLIDED && frozen < 0.5) {
-			local.y = half_size.y;   // landed: again from the top
+			// Only one that has just come down onto it splashes, not one that started inside it.
+			if (splash_time > 0.0 && COLLISION_DEPTH < 0.4 && local.y < half_size.y - 0.5) {
+				CUSTOM.w = 0.001;   // lies on what it hit
+				VELOCITY = vec3(0.0);
+				v = vec3(0.0);
+				local += (COLLISION_NORMAL * COLLISION_DEPTH) * box_basis;
+			} else {
+				local.y = half_size.y * 0.999;   // landed: again from the top (just inside it: the edge wraps round)
+			}
 		}
 		// Out of the box on one side: in on the other.
 		local = mod(local + half_size, 2.0 * half_size) - half_size;
@@ -113,5 +136,6 @@ void process() {
 	// Fade at the edges of a ball inside the box, so nothing pops in or out; dust only at the
 	// sides, as it keeps to the ground.
 	float edge = rise > 0.0 ? length(local.xz / half_size.xz) : length(local / half_size);
+	COLOR.b = CUSTOM.w > 0.0 ? min(CUSTOM.w, 0.98) : 1.0;   // < 1: a splash this far along
 	COLOR.a = (1.0 - smoothstep(0.7, 0.98, edge)) * step(local.y, ceiling_) * smoothstep(floor_, floor_ + floor_fade, local.y);
 }

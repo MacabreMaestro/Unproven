@@ -14,6 +14,7 @@ render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_di
 // From below the surface it is bright where you look up through it.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
+#include "res://assets/shaders/rain_ripples.gdshaderinc"
 #include "res://assets/shaders/sea.gdshaderinc"
 
 uniform sampler2D sea_air : filter_linear, repeat_disable;   // the wind around (sea_roughness_at)
@@ -73,7 +74,8 @@ void fragment() {
 	float pixel = length(fwidth(world_pos));
 	float blur = smoothstep(0.25, 1.5, pixel);
 	facet = normalize(mix(facet, up, blur));
-	vec3 world_normal = facet;
+	vec2 drops = rain_ripples(flat_at, length(VERTEX));
+	vec3 world_normal = normalize(facet + vec3(drops.x, 0.0, drops.y));
 	// Patches for the foam, drifting with the waves (whole turns of 4096 m in the sea's hour).
 	float patches = sea_cap_patches(flat_at);
 	float far_share = smoothstep(far_from, far_to, away);
@@ -126,7 +128,8 @@ void fragment() {
 		float rise = max(dot(way, up), 0.0);
 		vec3 sky = mix(world_zenith_color, world_horizon_color, exp(-rise * 4.0));
 		sky = mix(sky, world_horizon_color * vec3(0.72, 0.74, 0.76), smoothstep(0.2, 0.9, storm) * 0.6);
-		float mirror = (0.03 + 0.7 * pow(1.0 - clamp(dot(world_normal, eye), 0.0, 1.0), 5.0)) * (1.0 - foam);
+		// Heavy rain dulls it: the drops break up what it mirrors.
+		float mirror = (0.03 + 0.7 * pow(1.0 - clamp(dot(world_normal, eye), 0.0, 1.0), 5.0)) * (1.0 - foam) * (1.0 - 0.35 * world_rain);
 		float body = 1.0 - foam;
 		float cover = 1.0 - clear * body * (1.0 - mirror);
 		vec3 light = color * (1.0 - clear) * body * (1.0 - mirror) + sky * mirror + foam * vec3(0.8, 0.85, 0.87) * daylight * 1.2;

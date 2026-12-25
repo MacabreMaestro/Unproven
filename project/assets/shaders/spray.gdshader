@@ -24,7 +24,7 @@ void start() {
 	float depth = sea_depth(at);
 	float up = sea_waves(at, 1.0);
 	// Only where a crest breaks: off the tops of the highest waves, more of them the rougher it is.
-	float size = depth > 3.0 && up > mix(0.55, 0.32, world_state.y) ? 0.35 + 0.6 * random(seed + 3u) : 0.0;
+	float size = depth > 3.0 && up > mix(0.55, 0.32, world_state.y) ? 0.25 + 0.4 * random(seed + 3u) : 0.0;
 	TRANSFORM = mat4(1.0);
 	TRANSFORM[3].xyz = bend(at, up * sea_strength(depth) + 0.1);
 	VELOCITY = vec3(wind.x * 0.55, 1.6 + 1.6 * random(seed + 2u), wind.y * 0.55);
