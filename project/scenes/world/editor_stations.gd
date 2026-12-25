@@ -1,7 +1,8 @@
 class_name EditorStations
 extends Node3D
 ## The vehicle editors of this world, where vehicles are built. Each is a green console on a dark
-## plinth, its screen turned to the building area (-z), with a mast and a yellow beacon to be found
+## plinth, its screen (-z) turned to the one using it and the building area behind it (+z), so that
+## what is built stands in front of them beyond the console; with a mast and a yellow beacon to be found
 ## from afar; solid as a cube of SIZE (the mast is only to be seen). A new world starts with one in
 ## front of the character; they are saved with the world and stand where they are.
 ##
@@ -129,11 +130,12 @@ func position_of(index: int) -> Vector3:
 
 
 ## Where things are built at one, in the scene: the middle of the area's near edge, -z away from it
-## (VehicleDesign). Level with the bottom of the vehicle editor.
+## (VehicleDesign), on the side of it away from its screen. Level with the bottom of the vehicle editor.
 func area_of(index: int) -> Transform3D:
 	var at := position_of(index)
 	var turn := _turn_of(index)
-	return Transform3D(turn, at - turn.y * SIZE * 0.5 - turn.z * (SIZE * 0.5 + VehicleDesign.FRONT))
+	var back := turn * Basis(Vector3.UP, PI)   # facing away from the screen
+	return Transform3D(back, at - turn.y * SIZE * 0.5 + turn.z * (SIZE * 0.5 + VehicleDesign.FRONT))
 
 
 ## The one whose building area `at` is in, up to `margin` metres outside it; the nearest if the areas
@@ -153,15 +155,15 @@ func area_holding(at: Vector3, margin := 2.0) -> int:
 	return best
 
 
-## Where one stands to use it: in front of its screen, between it and its area, looking at the
-## screen. {feet, look}.
+## Where one stands to use it: half a metre in front of its screen, looking at it and the area
+## beyond. {feet, look}.
 func front_of(index: int) -> Dictionary:
 	return stand_at(area_of(index))
 
 
 ## The same for the area of one, given as area_of gives it.
 static func stand_at(area: Transform3D) -> Dictionary:
-	return {"feet": area * Vector3(0.0, 0.5, VehicleDesign.FRONT * 0.5), "look": area.basis.z}
+	return {"feet": area * Vector3(0.0, 0.5, VehicleDesign.FRONT + SIZE + 0.5), "look": -area.basis.z}
 
 
 func clear() -> void:

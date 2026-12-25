@@ -22,7 +22,7 @@ const BUTTONS: Array = [
 	[4, "tune", "Tune", &"editor_tune", "Part options: names, speed, strength, ranges, processor code."],
 	[5, "bodies", "Bodies", &"editor_bodies", "Physics bodies: see, merge, primary or secondary."],
 	[6, "select", "Select", &"editor_select", "Select, copy, cut and paste parts."],
-	[7, "move", "Move", &"editor_move_tool", "Where the vehicle spawns in front of the editor."],
+	[7, "move", "Move", &"editor_move_tool", "Where the vehicle spawns, beyond the editor."],
 	[MIRROR, "mirror", "Mirror", &"editor_mirror", "Build both sides at once."],
 ]
 const SWATCHES: Array[int] = [0xFFFFFF, 0xC4C8CE, 0x7C828C, 0x3A3F48, 0x15181D, 0x7A2E22, 0xC23B2E, 0xE67E30, 0xF0C23C, 0x8FBF4A,

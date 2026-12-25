@@ -325,7 +325,7 @@ func _build_top() -> void:
 	row.add_theme_constant_override(&"separation", 10)
 	bar.add_child(row)
 	_spawn = _add_button(row, "Spawn", _editor.spawn)
-	_spawn.tooltip_text = "Places the vehicle in the world in front of the editor (%s)." % InputActions.text(&"editor_spawn")
+	_spawn.tooltip_text = "Places the vehicle in the world beyond the editor (%s)." % InputActions.text(&"editor_spawn")
 	var leave := _add_button(row, "Exit", _editor.ask_close)
 	leave.tooltip_text = "Back to the world (Esc)."
 	var gap := Control.new()

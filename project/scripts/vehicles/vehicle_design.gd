@@ -4,8 +4,8 @@ extends RefCounted
 ## stands, and what is set for its parts (`settings`) and how they are linked (`links`). No drawing
 ## here, so the editor, files, other players and the vehicles in the world all use the same thing.
 ##
-## The area: AREA cells each way, its near edge FRONT metres in front of the editor, its bottom level
-## with it. Its frame has x to the right and -z away from the editor, 0 at the middle of the near edge.
+## The area: AREA cells each way, its near edge FRONT metres behind the editor (the side away from
+## its screen, EditorStations), its bottom level with it. Its frame has x to the right and -z away from the editor, 0 at the middle of the near edge.
 ##
 ## Settings and links are keyed by the cell a part begins in ("x,y,z"; links to and from processors
 ## have more, LogicKeys). They aren't undone with the parts; what belongs to parts that are gone is
