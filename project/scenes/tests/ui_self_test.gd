@@ -449,6 +449,7 @@ func _test_ports() -> void:
 	var chip := Vector3i(6, 1, 0)
 	var dial := Vector3i(9, 1, 0)
 	var push := Vector3i(11, 1, 0)
+	var turn := Vector3i(13, 1, 0)
 	var key := VehicleDesign.key_of
 	design.edit(func(build: UnpBuild) -> void:
 		build.place(panel, PartCatalog.number_of(&"slider"), 0, 0, 0, 0)
@@ -456,9 +457,13 @@ func _test_ports() -> void:
 		build.place(flip, PartCatalog.number_of(&"switch"), 0, 0, 0, 0)
 		build.place(chip, PartCatalog.number_of(&"processor_2x2"), 0, 0, 0, 0)
 		build.place(dial, PartCatalog.number_of(&"dial"), 0, 0, 0, 0)
-		build.place(push, PartCatalog.number_of(&"button"), 0, 0, 0, 0))
+		build.place(push, PartCatalog.number_of(&"button"), 0, 0, 0, 0)
+		build.place(turn, PartCatalog.number_of(&"button"), 0, 0, 0, 0))
+	design.set_setting(turn, &"toggle", true)
 	var pressed := LogicPorts.of(&"button", design.setting_of(push))
-	_check(design.id_at(push) == &"button" and pressed.size() == 1 and pressed[0].kind == LogicPorts.Kind.SWITCH, "Ports: a button gives one switch: %s" % [pressed])
+	var turned := LogicPorts.of(&"button", design.setting_of(turn))
+	_check(design.id_at(push) == &"button" and pressed.size() == 2 and pressed[0].name == "Press" and pressed[1].kind == LogicPorts.Kind.SWITCH and
+		turned[0].name == "Set" and turned[1].name == "On", "Ports: a button's ports: %s, %s" % [pressed, turned])
 	_check(LogicKeys.is_valid("1,2,3/in/Light") and not LogicKeys.is_valid("1,2,3/in/") and LogicKeys.slot("1,2,3/in/Light") == 0 and
 		LogicKeys.input_name("1,2,3/in/Light") == "Light", "Ports: a named input's key")
 	var second: String = key.call(panel) + "/out/Slider 2"
@@ -494,7 +499,8 @@ func _test_ports() -> void:
 	vehicle.links = {key.call(panel): key.call(flip), key.call(flip): second}
 	var controls: Array[Dictionary] = [{"key": key.call(panel), "kind": &"slider", "at": panel, "turn": 0, "body_id": 0},
 		{"key": key.call(flip), "kind": &"switch", "at": flip, "turn": 0, "body_id": 0},
-		{"key": key.call(push), "kind": &"button", "at": push, "turn": 0, "body_id": 0}]
+		{"key": key.call(push), "kind": &"button", "at": push, "turn": 0, "body_id": 0},
+		{"key": key.call(turn), "kind": &"button", "at": turn, "turn": 0, "body_id": 0}]
 	vehicle._infos = [{"id": 0}]
 	vehicle._nodes = [MeshInstance3D.new()]
 	vehicle.knobs[key.call(push)] = 1.0   # saved while it was held
@@ -502,18 +508,26 @@ func _test_ports() -> void:
 	_check(vehicle.value_of(key.call(push)) == 0.0 and vehicle.knob_range(key.call(push)) == Vector2(0, 1), "Ports: a button saved while held wasn't up")
 	vehicle.set_knob(key.call(push), 1.0)
 	_check(vehicle.tip_of(key.call(push)) == "Button: pressed", "Ports: a button's tip: %s" % vehicle.tip_of(key.call(push)))
+	vehicle.links[key.call(push)] = key.call(flip)   # its Press input: held while the switch is on
+	vehicle.set_knob(key.call(push), 0.0)            # the player lets go
+	_check(vehicle.value_of(key.call(push)) == 0.0, "Ports: a push button stayed down when let go")
+	_check(vehicle.press_button(key.call(turn), true) == 1.0 and vehicle.press_button(key.call(turn), true) == 0.0 and vehicle.is_push_button(key.call(push)) and
+		not vehicle.is_push_button(key.call(turn)), "Ports: a toggle button didn't turn over on each press")
 	vehicle.set_knob(key.call(panel), 30.0)
 	vehicle._follow_sets()
 	_check(is_equal_approx(vehicle.value_of(key.call(panel)), 30.0), "Ports: a slider was moved by what it was given at first")
 	vehicle.set_knob(key.call(flip), 1.0)
 	vehicle._follow_sets()
 	_check(is_equal_approx(vehicle.value_of(key.call(panel)), 100.0) and is_equal_approx(vehicle.value_of(second), 0.0), "Ports: a slider didn't follow its Set input: %s" % vehicle.knobs)
+	_check(vehicle.value_of(key.call(push)) == 1.0, "Ports: a push button wasn't held down by its Press input")
 	_check(vehicle.tip_of(key.call(panel)) == "Slider 1 100, Pitch 0", "Ports: a slider panel's tip: %s" % vehicle.tip_of(key.call(panel)))
 	vehicle.turn_knob(second, 1.0, 0.0)
 	_check(is_equal_approx(vehicle.value_of(second), 5.0), "Ports: a slider's step: %s" % vehicle.value_of(second))
 	vehicle.set_knob(second, 0.2)
 	vehicle._follow_sets()
 	_check(is_equal_approx(vehicle.value_of(key.call(flip)), 0.0), "Ports: a switch didn't follow its Set input: %s" % vehicle.knobs)
+	vehicle._follow_sets()
+	_check(vehicle.value_of(key.call(push)) == 0.0, "Ports: a push button stayed down after its Press input went off")
 	vehicle._nodes[0].free()
 	vehicle.free()
 
@@ -603,6 +617,9 @@ func _test_logic() -> void:
 			names.append(entry[0])
 		_check(program.compile(preset.code, names) and not preset.outputs.is_empty() and preset.name.length() <= VehicleDesign.most_name(preset.size),
 			"Logic: the preset %s: %s" % [preset.name, program.get_error()])
+	for example: Array in ProcessorPage.EXAMPLES + [["The code of a new processor", LogicKeys.DEFAULT_CODE]]:
+		var program := UnpProgram.new()
+		_check(program.compile(example[1], PackedStringArray(["Steering"])), "Logic: the example \"%s\": %s" % [example[0], program.get_error()])
 	DirAccess.remove_absolute(ProcessorLibrary.root)
 	ProcessorLibrary.root = was
 

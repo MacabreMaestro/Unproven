@@ -48,6 +48,7 @@ const PART_SETTINGS := {
 		[&"sensitivity", "Sensitivity (per second held)", 50.0, 0.1, 10000.0, 0.1]],
 	&"dial": [[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01]],
 	&"switch": [[&"three", "Three positions", false], [&"start", "Position at spawn", 0.0, 0.0, 2.0, 1.0]],
+	&"button": [[&"toggle", "Toggle (stays on until pressed again)", false]],
 	&"light": [[&"brightness", "Brightness", 50.0, 0.0, 100.0, 1.0], [&"reach", "Reach (metres)", 10.0, 1.0, 40.0, 0.5],
 		[&"spot", "Spotlight", false], [&"angle", "Spotlight width (°)", 40.0, 5.0, 80.0, 1.0]],
 	# Each slider has its own name (&"name", &"name_2", &"name_3": SLIDER_NAMES), lowest, highest and start.

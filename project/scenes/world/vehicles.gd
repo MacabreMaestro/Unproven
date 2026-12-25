@@ -200,9 +200,12 @@ func _use(at: Vector3, vehicle: Vehicle, body: int) -> void:
 		shared.tell_vehicle_knob(vehicle.id, switch, vehicle.flip_switch(switch))
 	elif not button.is_empty():
 		_let_go_of_button()
-		_button = {"vehicle": vehicle, "key": button}
-		vehicle.set_knob(button, 1.0)
-		shared.tell_vehicle_knob(vehicle.id, button, 1.0)
+		if vehicle.is_push_button(button):
+			_button = {"vehicle": vehicle, "key": button}
+			vehicle.press_button(button, true)
+			shared.tell_vehicle_knob(vehicle.id, button, 1.0)
+		else:   # a toggle: others are told where it is now
+			shared.tell_vehicle_knob(vehicle.id, button, vehicle.press_button(button, true))
 	elif vehicle.is_usable(body) and vehicle.knob_at(body, at).is_empty():
 		_set_used(vehicle, body, 0 if vehicle.used[body] != 0 else 1)
 
@@ -213,7 +216,7 @@ func _let_go_of_button() -> void:
 		return
 	var vehicle: Vehicle = _button.vehicle if is_instance_valid(_button.vehicle) else null
 	if vehicle != null and _all.has(vehicle.id):
-		vehicle.set_knob(_button.key, 0.0)
+		vehicle.press_button(_button.key, false)
 		shared.tell_vehicle_knob(vehicle.id, _button.key, 0.0)
 	_button = {}
 

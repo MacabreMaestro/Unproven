@@ -10,7 +10,8 @@ signal processor_wanted(cell: Vector3i)
 
 ## More about some options, shown when the mouse is on them: setting -> text.
 const TIPS := {&"reach": "How far its light reaches.", &"angle": "How wide a spotlight's beam is, edge to edge.",
-	&"brightness": "How bright it is at full colour (255255255); darker colours give less light."}
+	&"brightness": "How bright it is at full colour (255255255); darker colours give less light.",
+	&"toggle": "Off: a push button, down only while held. On: each press turns it on or off."}
 
 var _title := Label.new()
 var _text := Label.new()
@@ -61,6 +62,7 @@ var report_shown := false          # the vehicle report is what it shows
 var _values := {}                  # setting -> [its control, the label of its value or null, its entry in PART_SETTINGS]
 var _shown_count := -1             # sliders shown, for a slider panel
 var _shown_three := -1             # 1 if a switch shown has three positions, 0 if two
+var _shown_toggle := -1            # 1 if a button shown is a toggle, 0 if a push button
 
 
 ## The values of the part's options as they are now (others build along), unless one is being
@@ -100,6 +102,7 @@ func _clear() -> void:
 	_values = {}
 	_shown_count = -1
 	_shown_three = -1
+	_shown_toggle = -1
 	for row in _rows.get_children():
 		_rows.remove_child(row)
 		row.queue_free()
@@ -136,8 +139,11 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 		_rows.add_child(_note("This part has no options."))
 
 
-## Whether what is shown no longer fits the part (a slider panel's count changed): then show it again.
+## Whether what is shown no longer fits the part (a slider panel's count changed, a button became a
+## toggle): then show it again.
 func needs_again(design: VehicleDesign, cell: Vector3i) -> bool:
+	if _shown_toggle >= 0 and design.id_at(cell) == &"button":
+		return int(design.get_setting(cell, &"toggle") == true) != _shown_toggle
 	if _shown_three >= 0 and design.id_at(cell) == &"switch":
 		return int(design.get_setting(cell, &"three") == true) != _shown_three
 	return _shown_count >= 0 and design.id_at(cell) == &"slider" and LogicPorts.slider_count(design.setting_of(cell)) != _shown_count
@@ -280,6 +286,8 @@ func _add_setting(design: VehicleDesign, cell: Vector3i, entry: Array, locked: b
 	if setting == &"sensitivity" and design.id_at(cell) == &"slider":
 		tip = "How much of its travel a slider moves in a second while its key is held."
 	if entry.size() == 3:
+		if setting == &"toggle":
+			_shown_toggle = int(value == true)
 		var check := CheckButton.new()
 		check.text = entry[1]
 		check.focus_mode = Control.FOCUS_NONE

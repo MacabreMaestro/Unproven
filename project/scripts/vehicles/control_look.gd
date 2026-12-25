@@ -8,6 +8,10 @@ extends Node3D
 ##
 ## `flat` (the editor and its pictures): drawn without lights, as the editor draws parts
 ## (control_flat.gdshader), and a light gives none.
+##
+## In the world what moves goes smoothly to where it is put (show_share(), about a tenth of a
+## second), so a switch flips and a button sinks instead of jumping; what the part gives changes at
+## once all the same. Flat ones, and the first place shown, are put there at once.
 
 const KINDS: Array[StringName] = [&"knob", &"dial", &"switch", &"button", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
 const LIGHT_ENERGY := 3.0          # at brightness 100, white
@@ -16,6 +20,7 @@ const LABEL_SEEN_UP_TO := 25.0     # metres
 const LABEL_COLOR := Color(0.93, 0.94, 0.96)
 const NAME_ACROSS := 0.82          # of a processor's top across (less its edges) its name may take
 const NAME_EDGES := 0.28           # cells of the top that aren't flat (parts.cpp)
+const EASING := 25.0               # how fast what moves follows: 1 - e^(-EASING t) of the way after t seconds
 
 static var _materials := {}        # &"glow", &"flat" -> ShaderMaterial
 
@@ -28,6 +33,9 @@ var _lamp: Light3D
 var _name: Label3D
 var _size := Vector3i.ONE          # cells, of the part as it is built (not turned)
 var _count := 1                    # sliders shown
+var _shares: Array[float] = []     # where each of _moving is shown ...
+var _goals: Array[float] = []      # ... and where it is going
+var _placed: Array[bool] = []      # shown somewhere by show_share() yet: the first place isn't eased into
 var _seen_up_to := 400.0
 
 
@@ -58,6 +66,7 @@ static func _material(flat: bool) -> ShaderMaterial:
 
 
 func _dress(setting: Callable) -> void:
+	set_process(false)   # only while something moves (show_share())
 	var own := _material(_flat)
 	if LogicKeys.is_processor(kind):
 		_still = _mesh(ArrayMesh.new(), own if _flat else MaterialLibrary.get_material(&"vehicle"))   # its pins: show_pins()
@@ -93,7 +102,10 @@ func _dress(setting: Callable) -> void:
 		_lamp.visible = false
 		add_child(_lamp)
 	for i in _moving.size():
-		show_share(0.0, i)
+		_shares.append(0.0)
+		_goals.append(0.0)
+		_placed.append(false)
+		_put(i, 0.0)
 
 
 func _mesh(mesh: Mesh, material: Material) -> MeshInstance3D:
@@ -132,8 +144,34 @@ func _label() -> Label3D:
 ## Where what moves is: `share` of the way from its lowest (0) to its highest (1). `i`: which
 ## slider of a panel.
 func show_share(share: float, i := 0) -> void:
-	if i < 0 or i >= _moving.size():
+	if i < 0 or i >= _moving.size() or not is_finite(share):
 		return
+	_goals[i] = share
+	if _flat or not _placed[i] or not is_inside_tree():
+		_placed[i] = true
+		_put(i, share)
+	elif _shares[i] != share:
+		set_process(true)
+
+
+func _process(delta: float) -> void:
+	var moving := false
+	var step := 1.0 - exp(-EASING * delta)
+	for i in _moving.size():
+		if _shares[i] == _goals[i]:
+			continue
+		var next := lerpf(_shares[i], _goals[i], step)
+		if absf(next - _goals[i]) < 0.002:
+			next = _goals[i]
+		else:
+			moving = true
+		_put(i, next)
+	if not moving:
+		set_process(false)
+
+
+func _put(i: int, share: float) -> void:
+	_shares[i] = share
 	var turned := PartVisuals.turned_by(kind, share)
 	if kind == &"slider":
 		turned.origin.x += (PartVisuals.slider_x(i, _count) - 0.5) * UnpBuild.get_grid()

@@ -61,7 +61,14 @@ static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 				("Flips it to 0, 1 or 2 when this changes." if three else "Flips it on (above 0.5) or off when this changes.") + " Players can still flip it."))
 			out.append(_port("out", "", "Position", Kind.NUMBER if three else Kind.SWITCH, "0, 1 or 2." if three else "0 (off) or 1 (on)."))
 		&"button":
-			out.append(_port("out", "", "Pressed", Kind.SWITCH, "1 while it is held down, else 0."))
+			# Controls take one of two kinds of input: Set moves them when what it is given changes
+			# (a switch, a toggle button), Press holds them while it is on (a push button).
+			if setting.call(&"toggle", false) == true:
+				out.append(_port("in", "", "Set", Kind.SWITCH, "Turns it on (above 0.5) or off when this changes. Players can still press it."))
+				out.append(_port("out", "", "On", Kind.SWITCH, "1 while it is on, else 0."))
+			else:
+				out.append(_port("in", "", "Press", Kind.SWITCH, "Holds it down while above 0.5, as if a player held it. Players can still press it."))
+				out.append(_port("out", "", "Pressed", Kind.SWITCH, "1 while it is held down, by a player or this input, else 0."))
 		&"light":
 			out.append(_port("in", "", "Colour", Kind.COLOUR, "Its colour and brightness: RRRGGGBBB, each 0 to 255 (255255255 white, 255000000 red). Dark while not linked or 0."))
 			out.append(_port("in", "/in/On", "On", Kind.SWITCH, "Lit above 0.5, dark below. Not linked: on."))

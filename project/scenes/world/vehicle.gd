@@ -52,6 +52,7 @@ var _knob_rest := {}                  # where held knobs are between their steps
 var _kinds := {}                      # "x,y,z" of a logic part (controls_of()) -> its id
 var _sets := {}                       # an input that moves a knob or slider -> what it was given last
 var _switch_ways := {}                # which way a switch of three positions goes next: 1 or -1
+var _pressed := {}                    # push buttons held down by a player (here or elsewhere): key -> true
 var _processors: Array[Dictionary] = [] # {key, program, inputs (what they take), outputs (names)}, in the order they run
 var _outputs := {}                    # "x,y,z/out/Name" of a processor -> what it gives now
 var _inputs := PackedFloat64Array()   # reused for every processor's inputs
@@ -381,7 +382,8 @@ func tip_of(key: String) -> String:
 			if control.kind == &"switch" and knob_range(key).y < 1.5:
 				return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), "on" if value > 0.5 else "off"]
 			if control.kind == &"button":
-				return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), "pressed" if value > 0.5 else "up"]
+				var words := ["pressed", "up"] if is_push_button(key) else ["on", "off"]
+				return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), words[0] if value > 0.5 else words[1]]
 			return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), _number(value)]
 	for processor in _processors:
 		if processor.key == key:
@@ -467,8 +469,8 @@ func _make_controls(controls: Array) -> void:
 		var one := control.duplicate()
 		one.body = body
 		var key: String = control.key
-		if control.kind == &"button":
-			knobs[key] = 0.0   # up, even if it was saved while held
+		if control.kind == &"button" and _setting_of(key).call(&"toggle", false) != true:
+			knobs[key] = 0.0   # a push button is up, even if it was saved while held
 		for value_key in _values_of(key):   # knobs, switches, buttons and sliders keep their value here
 			if not knobs.has(value_key):
 				var start := float(_setting_of(key).call(_own(value_key, &"start"), 0.0))
@@ -550,6 +552,30 @@ func button_at(body: int, at: Vector3) -> String:
 	return _control_at(body, at, &"button")
 
 
+## Whether a button is a push button (down only while held), not a toggle.
+func is_push_button(key: String) -> bool:
+	return _kinds.get(key) == &"button" and _setting_of(key).call(&"toggle", false) != true
+
+
+## A player presses (`down`) or lets go of a push button: it is down while a player holds it or its
+## Press input is on. A toggle button turns over on each press instead. What it gives now.
+func press_button(key: String, down: bool) -> float:
+	if is_push_button(key):
+		if down:
+			_pressed[key] = true
+		else:
+			_pressed.erase(key)
+		_settle_button(key)
+	elif down and _kinds.get(key) == &"button":
+		_set_value(key, 0.0 if float(knobs.get(key, 0.0)) > 0.5 else 1.0)
+	return float(knobs.get(key, 0.0))
+
+
+func _settle_button(key: String) -> void:
+	var held_by_logic := links.has(key) and value_of(links[key]) > 0.5
+	_set_value(key, 1.0 if _pressed.has(key) or held_by_logic else 0.0)
+
+
 ## Flips a switch to its next position: with three it goes 0, 1, 2 and back. Its new position.
 func flip_switch(key: String) -> float:
 	var last := knob_range(key).y
@@ -596,6 +622,14 @@ func turn_knob(key: String, way: float, delta: float) -> float:
 
 
 func set_knob(key: String, value: float) -> void:
+	if is_push_button(key):   # what a player does to it (told by others too): held or let go
+		if is_finite(value):
+			press_button(key, value > 0.5)
+		return
+	_set_value(key, value)
+
+
+func _set_value(key: String, value: float) -> void:
 	if not is_finite(value) or float(knobs.get(key, NAN)) == value:
 		return
 	knobs[key] = value
@@ -607,13 +641,17 @@ func let_go_of_knob(key: String) -> void:
 	_knob_rest.erase(key)
 
 
-## Knobs, sliders and switches whose "Set" input changed move to where it says, as if a player moved
-## them (in between, players can): a knob or slider 0 to its lowest and 1 to its highest, a switch on
-## above 0.5 (with three positions, to the nearest). What they are given when the vehicle is made only
+## Knobs, sliders, switches and toggle buttons whose "Set" input changed move to where it says, as if
+## a player moved them (in between, players can): a knob or slider 0 to its lowest and 1 to its
+## highest, a switch or toggle button on above 0.5 (with three positions, to the nearest). A push
+## button's "Press" input holds it down for as long as it is on. What they are given when the vehicle is made only
 ## counts from when it changes.
 func _follow_sets() -> void:
 	for control: Dictionary in _controls:
-		if control.kind != &"knob" and control.kind != &"slider" and control.kind != &"switch":
+		if is_push_button(control.key):   # held while its Press input is on: every step, not on a change
+			_settle_button(control.key)
+			continue
+		if control.kind != &"knob" and control.kind != &"slider" and control.kind != &"switch" and control.kind != &"button":
 			continue
 		for value_key in _values_of(control.key):
 			var input: String = control.key + (LogicPorts.slider_suffix("in", LogicPorts.slider_of(LogicKeys.suffix(value_key))) if control.kind == &"slider" else "")
@@ -624,7 +662,7 @@ func _follow_sets() -> void:
 				continue
 			if _sets.has(input) and absf(given - float(_sets[input])) > 0.000001:
 				var span := knob_range(value_key)
-				if control.kind == &"switch":
+				if control.kind == &"switch" or control.kind == &"button":
 					set_knob(value_key, clampf(roundf(given), span.x, span.y) if span.y > 1.5 else (1.0 if given > 0.5 else 0.0))
 				else:
 					set_knob(value_key, lerpf(span.x, span.y, clampf(given, 0.0, 1.0)))
