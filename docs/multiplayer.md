@@ -46,7 +46,7 @@ Everyone is connected to the host only. Steam carries it, encrypted, through Val
 | The clock | every 5 s | about 30 bytes |
 | Lightning (made near each player, once for players close together) | per strike | 28 bytes |
 | Where held vehicles are | 15 times a second while they move, every 2 s at rest | per body |
-| Chat (Local goes to everyone and is shown only within 50 m; at most 5 messages in 5 s) | per message | the text, up to 200 characters |
+| Chat (Local goes to everyone and is shown only within 50 m; at most 5 messages in 5 s; channel 3 is an admin's /announce, taken only from an admin) | per message | the text, up to 200 characters |
 | Voice (only to players within 60 m of the speaker) | while T is held | 16 kB/s per speaker (16 kHz, mu-law) |
 | How everyone is doing (ping, frames, work) | every 2 s | about 60 bytes per player |
 
@@ -74,6 +74,12 @@ A shared world has an id of its own (names may be the same), a number of the pre
 * A new host to whom nobody comes within 35 s, though Steam says the others are still there, gives the ball back and leaves.
 * A host who loses the last guest without a goodbye goes on, but the copy is marked: opening it later asks first.
 * A host who finds the session running elsewhere with a higher turn gives up its ball.
+
+## Chat
+
+* Three tabs: Local (within 50 m), Global (the world can switch it off) and System. Closed, the newest lines show in the corner for a few seconds, each marked with where it came from ("(local) Ada: Hello") and counted as read; open, a line in another tab shows as a red number on it.
+* System lines: notices everyone gets alike (each copy makes its own: a welcome when someone comes in, joins and leaves), lines for one player (what a command says) and an admin's announcements.
+* A line beginning with "/" is a command (`ChatCommands`, in `scripts/ui/chat_commands.gd`), never a message. Typing "/" lists them, /help first; Up and Down choose, Tab or Enter takes one. /help, /help <command>, /clear, /settings (a small window: always show the chat, hide system lines, times, text size; Settings "chat"), /players, and /announce for admins. A new command is one `commands.add()` in `Chat._add_commands()`: /help and the suggestions find it by themselves.
 
 ## Public servers
 `unproven.exe -- --server-setup` (or Multiplayer → Public Servers → *Set Up a Server*) opens a window in which a world, a name, who can join, the number of players and a password are chosen. It starts the server: the same game without a window (`ServerRunner`), which hosts a saved world, and which can be closed only there or by its admin. The programs talk through files in `user://server` (`DedicatedServer`).

@@ -1,14 +1,15 @@
 class_name DetailTip
 extends PanelContainer
-## A small label for what the player looks at or points at: a short line, and if there is one a
-## longer explanation under it (not with tooltips off: Settings "interface", "tooltips"). Shown
-## just below the crosshair or the mouse, or above it where there is no room below. Rounded,
-## slightly see-through, white text.
+## A small label for what the player looks at or points at: a short line, then if there are any a
+## hint (the key that uses it) and a longer explanation. What is given is shown (Settings
+## "interface", "tips" is up to the caller). Shown just below the crosshair or the mouse, or above it
+## where there is no room below. Rounded, slightly see-through, white text.
 
 const GAP := 24.0                  # pixels from the point
 const WIDEST := 360.0              # pixels of a line of the explanation, broken between words
 
 var _title := Label.new()
+var _hint := Label.new()
 var _detail := Label.new()
 
 
@@ -29,11 +30,13 @@ func _init() -> void:
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_theme_constant_override(&"separation", 2)
 	add_child(column)
-	for label: Label in [_title, _detail]:
+	for label: Label in [_title, _hint, _detail]:
 		label.add_theme_color_override(&"font_color", Color.WHITE)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		column.add_child(label)
 	_title.add_theme_font_size_override(&"font_size", 17)
+	_hint.add_theme_font_size_override(&"font_size", 15)
+	_hint.add_theme_color_override(&"font_color", Color(1, 1, 1, 0.9))
 	_detail.add_theme_font_size_override(&"font_size", 14)
 	_detail.add_theme_color_override(&"font_color", Color(1, 1, 1, 0.8))
 
@@ -61,14 +64,19 @@ func _broken(text: String) -> String:
 
 ## `at`: the point on the screen (the crosshair: the middle of the screen). "" hides it.
 func show_tip(title: String, detail := "", at := Vector2(-1, -1)) -> void:
+	show_lines(title, "", detail, at)
+
+
+## The title, then the hint and the explanation where they aren't "".
+func show_lines(title: String, hint: String, detail: String, at := Vector2(-1, -1)) -> void:
 	if title.is_empty():
 		visible = false
 		return
-	if not UI.tooltips:
-		detail = ""
 	var lines := _broken(detail)
-	if _title.text != title or _detail.text != lines:
+	if _title.text != title or _hint.text != hint or _detail.text != lines:
 		_title.text = title
+		_hint.text = hint
+		_hint.visible = not hint.is_empty()
 		_detail.text = lines
 		_detail.visible = not detail.is_empty()
 		reset_size()

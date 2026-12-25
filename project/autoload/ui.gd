@@ -19,7 +19,7 @@ const ROW_TOLERANCE := 24.0
 
 var palette: UiPalette
 var theme: Theme
-var tooltips := true                 # Settings "interface", "tooltips": hover tips in menus, details in the world
+var tooltips := true                 # Settings "interface", "tips" is "all": hover tips in menus
 
 var _focus_scopes: Array[Node] = []
 var _mouse_was_down := false

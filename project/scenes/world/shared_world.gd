@@ -111,6 +111,8 @@ func _on_changed() -> void:
 			other.setup(physics_world, who)
 			add_child(other)
 			_others[who] = other
+			if is_ready:   # came in after this player: everyone welcomes them alike
+				hud.chat.welcome(Net.member_name(who))
 		_others[who].set_title(Net.member_name(who))
 	if not Net.is_online():
 		session_ended()

@@ -51,7 +51,7 @@ var _knob := {}                  # the knob being turned: {vehicle, key, way, he
 var _button := {}                # the button held down: {vehicle, key}
 var _knob_told_in := 0.0
 var _tip_in := INF               # seconds until it looks again whether the tip about R can be shown
-var _part_tip_in := 0.0          # seconds until it looks again which part is looked at (Settings "interface", "part_tips")
+var _part_tip_in := 0.0          # seconds until it looks again which part is looked at (not with Settings "interface", "tips" off)
 
 
 func _ready() -> void:
@@ -439,7 +439,7 @@ func _show_tip() -> void:
 ## The name and value of the part looked at, under the crosshair.
 func _show_part_tip() -> void:
 	var text := ""
-	if player.active and Game.state == Game.State.IN_GAME and bool(Settings.get_value("interface", "part_tips")) and not _all.is_empty():
+	if player.active and Game.state == Game.State.IN_GAME and str(Settings.get_value("interface", "tips")) != "off" and not _all.is_empty():
 		var aim := _aim(PART_TIP_FROM)
 		if not aim.is_empty():
 			var vehicle: Vehicle = aim.vehicle

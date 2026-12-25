@@ -21,7 +21,10 @@ const DEFAULTS := {
 	# color_vision: ColorVision.CHOICES. The hints of the keys stay until F4 hides them.
 	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false, "show_waypoints": true,
 		"show_controls_hint": true, "show_editor_hint": true, "show_vehicles_on_map": true, "color_vision": "standard",
-		"vehicle_tip_shown": false, "tooltips": true, "part_tips": true},
+		"vehicle_tip_shown": false,
+		# tips: "all" (names, what "use" does and hover tips in menus), "names" (what is looked at and
+		# its state only) or "off". hud_*: parts of the HUD in the world.
+		"tips": "all", "hud_crosshair": true, "hud_chat": true},
 	# The vehicle editor. background: "light", "dark" or "world"; hotbar: part ids (PartCatalog), "" = empty;
 	# colors: the player's own paints (0xRRGGBB), -1 = an empty place; paint: what new parts are painted.
 	"editor": {"background": "light", "auto_centre": true, "undo_steps": 100, "gallery": true, "grid": true, "orientation_arrows": true, "orbit": false,
@@ -29,6 +32,8 @@ const DEFAULTS := {
 		"colors": [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1], "paint": 0xFFFFFF,
 		# The hotbar of the Logic tab of a processor's page: command ids (LogicWords), "" = empty.
 		"logic_hotbar": ["+", "-", "*", "/", ">", "<", "choose", "clamp", "memory", "output"]},
+	# The chat in the world (Chat, its /settings window). text_size: pixels.
+	"chat": {"always_show": false, "hide_system": false, "timestamps": false, "text_size": 16},
 	# Read directly by gameplay code (player, world); live changes arrive through `changed`.
 	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0,
 		"autosave_minutes": 5, "autosave_keep": 10, "pause_on_focus_loss": true},
@@ -164,8 +169,8 @@ func _apply(section: String, key: String) -> void:
 					UI.set_palette_by_name(str(get_value("interface", "palette")))
 				"ui_scale":
 					get_tree().root.content_scale_factor = clampf(float(value), 0.5, 2.0)
-				"tooltips":
-					UI.set_tooltips(bool(value))
+				"tips":
+					UI.set_tooltips(str(value) == "all")
 
 
 ## Menus have nothing that moves fast: they are drawn at most MENU_FPS times a second.

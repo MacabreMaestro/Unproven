@@ -1,14 +1,17 @@
 class_name Hud
 extends Control
 ## In-game HUD, built from the UI template (palette + theme variations), all mouse-transparent:
-## crosshair, what can be used (a DetailTip under the crosshair), the keys (KeyHints, bottom left),
-## toasts. The weather is for looking at, or in GameSettings.
+## crosshair, what is looked at and what "use" does with it (one DetailTip under the crosshair), the
+## keys (KeyHints, bottom left), toasts. The weather is for looking at, or in GameSettings. Settings
+## "interface": "tips" says what the tip shows, "hud_crosshair" and "hud_chat" hide those.
 
 var _hint := KeyHints.new("show_controls_hint")
 var _toast: Label
 var _toast_tween: Tween
-var _usable := DetailTip.new()
-var _part_tip := DetailTip.new()   # the part of a vehicle looked at (Vehicles), under the other
+var _tip := DetailTip.new()
+var _use_text := ""                # what "use" does with what is looked at (Reach)
+var _use_detail := ""
+var _name_text := ""               # the name and state of the part of a vehicle looked at (Vehicles)
 var _crosshair: Control
 ## Text chat, bottom left above the keys; the names over other players.
 var chat := Chat.new()
@@ -23,37 +26,57 @@ func _ready() -> void:
 	add_child(_hint)
 	_refresh_hint()
 	_build_toast()
-	add_child(_usable)
-	add_child(_part_tip)
+	add_child(_tip)
 	add_child(chat)
 	_place_chat()
 	_hint.resized.connect(_place_chat)
 	_hint.visibility_changed.connect(_place_chat)
-	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
+	Settings.changed.connect(func(section: String, key: String, _value: Variant) -> void:
 		if section == "controls":
-			_refresh_hint())
+			_refresh_hint()
+		elif section == "interface" and (key.begins_with("hud_") or key == "tips"):
+			_apply_parts())
+	_apply_parts()
 	visibility_changed.connect(func() -> void:
 		if not is_visible_in_tree():
-			_usable.hide_tip()
-			_part_tip.hide_tip())
+			_tip.hide_tip())
 
 
-## Names what the character can use right now ("" = nothing), with more about it under that.
+func _apply_parts() -> void:
+	_crosshair.visible = bool(Settings.get_value("interface", "hud_crosshair"))
+	chat.shows_new = bool(Settings.get_value("interface", "hud_chat"))
+	_refresh_tip()
+
+
+## What the character can use right now and what "use" does ("" = nothing), with more about it.
 func show_usable(text: String, detail := "") -> void:
-	if text.is_empty() or not is_visible_in_tree():
-		_usable.hide_tip()
-	else:
-		_usable.show_tip("%s: %s" % [InputActions.text(&"use"), text], detail)
+	_use_text = text
+	_use_detail = detail
 	_crosshair.modulate.a = 0.45 if text.is_empty() else 1.0
+	_refresh_tip()
 
 
-## The name and value of the part of a vehicle looked at ("" = none), under what can be used.
+## The name and state of the part of a vehicle looked at ("" = none), such as "Lights: on".
 func show_part_tip(text: String) -> void:
-	if text.is_empty() or not is_visible_in_tree():
-		_part_tip.hide_tip()
+	_name_text = text
+	_refresh_tip()
+
+
+## The name and state first, then the key and what it does, then more about it: as much as Settings
+## "interface", "tips" asks for.
+func _refresh_tip() -> void:
+	var mode := str(Settings.get_value("interface", "tips"))
+	if not is_visible_in_tree() or mode == "off" or (mode == "names" and _name_text.is_empty()):
+		_tip.hide_tip()
 		return
-	var centre := get_viewport_rect().size * 0.5
-	_part_tip.show_tip(text, "", centre + Vector2(0.0, _usable.size.y + 8.0 if _usable.visible else 0.0))
+	if mode == "names":
+		_tip.show_lines(_name_text, "", "")
+		return
+	var hint := "" if _use_text.is_empty() else "%s to %s" % [InputActions.text(&"use"), _use_text.left(1).to_lower() + _use_text.substr(1)]
+	if _name_text.is_empty():
+		_tip.show_lines(hint, "", _use_detail)
+	else:
+		_tip.show_lines(_name_text, hint, _use_detail)
 
 
 ## Above the keys, where they show.

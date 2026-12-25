@@ -387,13 +387,13 @@ func tip_of(key: String) -> String:
 				shown.append("%s %s" % [LogicPorts.slider_name(_setting_of(key), i), _number(float(knobs.get(values[i], 0.0)))])
 			return ", ".join(shown)
 		if control.key == key and control.kind == &"light":
-			return "%s: %s" % [_name_of(key, "Light"), ("lit (%d)" % LogicPorts.number_of(_light_color(key))) if _is_lit(key) else "dark"]
+			return "%s: %s" % [_name_of(key, "Light"), ("Lit (%d)" % LogicPorts.number_of(_light_color(key))) if _is_lit(key) else "Dark"]
 		if control.key == key and not LogicKeys.is_processor(control.kind):
 			var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
 			if control.kind == &"switch" and knob_range(key).y < 1.5:
-				return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), "on" if value > 0.5 else "off"]
+				return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), "On" if value > 0.5 else "Off"]
 			if control.kind == &"button":
-				var words := ["pressed", "up"] if is_push_button(key) else ["on", "off"]
+				var words := ["Pressed", "Up"] if is_push_button(key) else ["On", "Off"]
 				return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), words[0] if value > 0.5 else words[1]]
 			return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), _number(value)]
 	for processor in _processors:
@@ -402,13 +402,13 @@ func tip_of(key: String) -> String:
 			var outputs := PackedStringArray()
 			for name: String in processor.outputs:
 				outputs.append("%s %s" % [name, _number(value_of(LogicKeys.output(at, name)))])
-			return "%s: %s" % [_name_of(key, "Processor"), ", ".join(outputs) if not outputs.is_empty() else "no outputs"]
+			return "%s: %s" % [_name_of(key, "Processor"), ", ".join(outputs) if not outputs.is_empty() else "No outputs"]
 	if settings.has(key) and settings[key] is Dictionary and (settings[key] as Dictionary).has(&"code"):   # a processor linked to nothing
 		return _name_of(key, "Processor")
 	var body := _keys.find(key)
 	if body > 0 and _hinges[body] >= 0:
 		var given := value_of(links[key]) if links.has(key) else float(used[body]) * OPEN_ANGLE
-		return "%s: given %s, at %s°" % ["Servo" if _infos[body].kind == &"servo" else "Hinge", _number(given), _number(angle_of(body))]
+		return "%s: Given %s, at %s°" % ["Servo" if _infos[body].kind == &"servo" else "Hinge", _number(given), _number(angle_of(body))]
 	return ""
 
 
@@ -464,7 +464,17 @@ func part_at(body: int, at: Vector3, way: Vector3) -> String:
 		return ""
 	var here := _now[body].affine_inverse() * (at + way.normalized() * 0.02)   # just inside what was hit
 	var part := _cells.get_part(Vector3i((here / UnpBuild.get_grid()).floor()))
-	return key_of(part.at) if not part.is_empty() else ""
+	if not part.is_empty():
+		return key_of(part.at)
+	# What stands on a control above its cell (a switch's rocker, a button's cap, a knob): that control.
+	var best := ""
+	var nearest := UnpBuild.get_grid() * 0.9
+	for control: Dictionary in _controls:
+		var middle := (Vector3(control.at) + Vector3(0.5, 0.5, 0.5)) * UnpBuild.get_grid()
+		if control.body == body and here.distance_to(middle) < nearest:
+			nearest = here.distance_to(middle)
+			best = control.key
+	return best
 
 
 # ------------------------------------------------------------------ knobs, dials, sliders, lights

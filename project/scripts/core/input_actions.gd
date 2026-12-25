@@ -154,7 +154,7 @@ const _TOGETHER: Array[Array] = [["movement", "camera", "interaction", "vehicles
 
 const _MODIFIERS: Array[String] = ["ctrl", "shift", "alt", "meta"]
 const _MODIFIER_KEYS: Array[int] = [KEY_CTRL, KEY_SHIFT, KEY_ALT, KEY_META]
-const _MOUSE_NAMES: Array[String] = ["", "Left mouse", "Right mouse", "Middle mouse", "Wheel up", "Wheel down",
+const _MOUSE_NAMES: Array[String] = ["", "LMB", "RMB", "MMB", "Wheel up", "Wheel down",
 	"Wheel left", "Wheel right", "Mouse 4", "Mouse 5"]
 
 

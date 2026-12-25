@@ -339,12 +339,37 @@ func _test_controls() -> void:
 				_check(others.is_empty(), "Controls: default %s of %s is shared with %s" % [InputActions.binding_text(binding), action, others])
 
 
+## The chat's commands (ChatCommands): finding them by name or short form, what is suggested, help.
+func _test_chat_commands() -> void:
+	var commands := ChatCommands.new()
+	var ran: Array[String] = []
+	var help := commands.add("help", ["h", "?"], "[command]", "Lists the commands.", "", func(args: PackedStringArray) -> void: ran.append("help " + " ".join(args)))
+	help.completes = commands.names_beginning
+	commands.add("clear", ["cl"], "", "Clears this tab.", "Only here.", func(_args: PackedStringArray) -> void: ran.append("clear"))
+	var secret := commands.add("announce", ["a"], "<message>", "Tells everyone.", "", func(_args: PackedStringArray) -> void: ran.append("announce"))
+	var allowed := [false]
+	secret.allowed = func() -> bool: return allowed[0]
+	_check(commands.find("/H") == help and commands.find("cl") != null and commands.find("announce") == null, "Chat commands: found by the wrong names")
+	var first: Array[String] = []
+	for one: Array in commands.suggestions("/"):
+		first.append(str(one[0]))
+	_check(first == ["/help ", "/clear "], "Chat commands: / suggests %s" % [first])
+	_check(commands.suggestions("/c").size() == 1 and str(commands.suggestions("/help c")[0][0]) == "/help clear", "Chat commands: the suggestions after /help are wrong")
+	_check(commands.run("/help clear").is_empty() and commands.run("/cl").is_empty() and ran == ["help clear", "clear"], "Chat commands: ran %s" % [ran])
+	_check(not commands.run("/nothing").is_empty() and not commands.run("/announce hi").is_empty(), "Chat commands: an unknown or forbidden command ran")
+	allowed[0] = true
+	_check(commands.run("/a hi").is_empty() and ran.back() == "announce" and commands.help_lines().size() == 3, "Chat commands: an allowed command didn't run")
+	_check(commands.help_about("clear").contains("Only here.") and commands.help_about("clear").contains("/cl"), "Chat commands: /help clear says %s" % commands.help_about("clear"))
+	_check(not ChatCommands.is_command("hello /x") and ChatCommands.is_command(" /x"), "Chat commands: what is a command is wrong")
+
+
 ## Building a vehicle: the catalogue and the files, then the editor with its tools, keys and questions.
 ## (What parts do together is tested in C++: tests/test_building.cpp.)
 func _test_vehicles() -> void:
 	VehicleLibrary.root = "user://test_vehicles"
 	_clear_vehicles()
 	_test_export()
+	_test_chat_commands()
 	_test_part_catalog()
 	_test_vehicle_files()
 	_test_logic()
@@ -511,7 +536,7 @@ func _test_ports() -> void:
 	vehicle._make_controls(controls)
 	_check(vehicle.value_of(key.call(push)) == 0.0 and vehicle.knob_range(key.call(push)) == Vector2(0, 1), "Ports: a button saved while held wasn't up")
 	vehicle.set_knob(key.call(push), 1.0)
-	_check(vehicle.tip_of(key.call(push)) == "Button: pressed", "Ports: a button's tip: %s" % vehicle.tip_of(key.call(push)))
+	_check(vehicle.tip_of(key.call(push)) == "Button: Pressed", "Ports: a button's tip: %s" % vehicle.tip_of(key.call(push)))
 	vehicle.links[key.call(push)] = key.call(flip)   # its Press input: held while the switch is on
 	vehicle.set_knob(key.call(push), 0.0)            # the player lets go
 	_check(vehicle.value_of(key.call(push)) == 0.0, "Ports: a push button stayed down when let go")

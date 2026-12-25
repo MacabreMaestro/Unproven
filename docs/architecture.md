@@ -75,8 +75,8 @@ From space the planet is a globe with the map on it once, whatever the world's s
 | `tracks.gd` | Footprints and slide marks in sand and snow: a depth map around the camera that the terrain shader shades as dents, filled in faster the windier it is (3 minutes in still air, under one in a gale). Prints press in over 0.3 s. Every print is also noted, so a trail is there again when one comes back, until its ground is beyond the widest map (about the "Object distance"). Marks go through `press()`, so skis and wheels can use the same system. Puffs have the ground's colour (`WorldView.ground_color`). Visual only |
 | `scripts/game/camera_zoom.gd` | `CameraZoom`: smooth zoom for any camera (player, later camera parts and screens) |
 | `scripts/render/moon_surface.gd` | `MoonSurface`: the moon's cratered texture, generated once |
-| `chat.gd`, `name_tags.gd`, `voice.gd` | `Chat` (Local, Global and System tabs over the key hints), `NameTags` (names, Local chat, typing dots and a speaker over other players, drawn flat over the view), `Voice` (push to talk, played at the speaker) |
-| `hud.gd`, `pause_menu.gd` | HUD (controls help, what can be used, part tips, toasts) and the pause overlay. Paused alone, the world is one picture behind the menu and isn't drawn (`Settings._apply_frame_limit`: 30 fps paused, nothing drawn behind another window when nothing goes on) |
+| `chat.gd`, `name_tags.gd`, `voice.gd` | `Chat` (Local, Global and System tabs over the key hints; commands typed after "/", `ChatCommands`, with suggestions, /help, /settings in a `UiWindow`), `NameTags` (names, Local chat, typing dots and a speaker over other players, drawn flat over the view), `Voice` (push to talk, played at the speaker) |
+| `hud.gd`, `pause_menu.gd` | HUD (controls help; one tip under the crosshair: the name and state of what is looked at, then "LMB to …", as Settings "interface", "tips" asks; toasts; the crosshair and chat lines can be hidden) and the pause overlay. Paused alone, the world is one picture behind the menu and isn't drawn (`Settings._apply_frame_limit`: 30 fps paused, nothing drawn behind another window when nothing goes on) |
 | `scripts/game/` | `WorldConfig` (game-mode presets, linked day/month/size scaling, seed parsing), `SaveSystem` (one folder per world: versioned JSON + compressed map, atomic writes) |
 
 ### The ground
@@ -94,7 +94,7 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.1.76)
+## What exists today (v0.1.77)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |
