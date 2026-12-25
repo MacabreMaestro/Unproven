@@ -180,6 +180,17 @@ static func box_of(part: Dictionary) -> Vector3i:
 	return size if size != Vector3i.ZERO else UnpBuild.get_shape_size(int(part.shape), int(part.turn))
 
 
+## A part's box ({shape, turn, size?}) as it is before it is turned: what stays the same when it is
+## turned another way.
+static func own_box_of(part: Dictionary) -> Vector3i:
+	return Vector3i((UnpBuild.get_turn_basis(int(part.turn)).inverse() * Vector3(box_of(part))).round().abs())
+
+
+## The box `own` (own_box_of()) turned by `turn`.
+static func turned_box(own: Vector3i, turn: int) -> Vector3i:
+	return Vector3i((UnpBuild.get_turn_basis(turn) * Vector3(own)).round().abs())
+
+
 ## What a part is known by: where its box begins and its turn (two can begin in one cell).
 static func spot_of(part: Dictionary) -> Vector4i:
 	var at: Vector3i = part.at

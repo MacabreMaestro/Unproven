@@ -716,3 +716,67 @@ TEST_CASE("building: a stretched part and its other half make one block") {
 		CHECK(pair.why_not({ 0, 1, 2 }, find_shape("wedge"), turn) == Build::Refusal::kTaken);
 	}
 }
+
+TEST_CASE("building: no collision shape reaches past its part's box, alone or among others") {
+	// Each side of a piece moves in by kGive, or out where the build goes on behind it; that must
+	// never let the sides next to it carry a tip or an edge out of the part's box (a corner beside
+	// other parts once grew a sliver along its top).
+	for (std::size_t shape = 0; shape < shapes().size(); ++shape) {
+		const Shape &form = shapes()[shape];
+		if (form.solid || form.box_collision) {
+			continue;
+		}
+		for (int turn = 0; turn < kTurns; ++turn) {
+			for (const bool among : { false, true }) {
+				INFO(form.name << " turn " << turn << (among ? " among blocks" : " alone"));
+				Build build;
+				Part part = make(form.name.c_str(), turn);
+				const Cell size = part.turned().size;
+				REQUIRE(build.place({ 0, 0, 0 }, part));
+				if (among) {
+					for (int z = -1; z <= size.z; ++z) {
+						for (int y = -1; y <= size.y; ++y) {
+							for (int x = -1; x <= size.x; ++x) {
+								if (x < 0 || y < 0 || z < 0 || x >= size.x || y >= size.y || z >= size.z) {
+									build.place({ x, y, z }, make("block"));
+								}
+							}
+						}
+					}
+				}
+				const float reach = among ? Build::kGive + 0.002f : 0.002f;
+				for (const Solid &solid : build.body_solids(build.bodies(), 0)) {
+					if (solid.box) {
+						continue; // the blocks
+					}
+					for (const Point &p : solid.points) {
+						for (int axis = 0; axis < 3; ++axis) {
+							const float v = p[axis] / kCell;
+							CHECK(v >= -reach);
+							CHECK(v <= float(size[axis]) + reach);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+TEST_CASE("building: stretched parts may touch but never overlap") {
+	Part wedge = make("wedge");
+	wedge.size = { 1, 2, 3 }; // rising 2 over 3 toward +z
+	Build build;
+	REQUIRE(build.place({ 0, 0, 0 }, wedge));
+	CHECK(build.why_not({ 1, 0, 0 }, wedge.shape, 0, wedge.size) == Build::Refusal::kNone);  // side by side
+	CHECK(build.why_not({ 0, 0, 3 }, wedge.shape, 0, wedge.size) == Build::Refusal::kNone);  // end to end
+	CHECK(build.why_not({ 0, 1, 0 }, find_shape("block"), 0) == Build::Refusal::kNone);      // above the low end of the slope
+	CHECK(build.why_not({ 0, 0, 2 }, find_shape("block"), 0) == Build::Refusal::kTaken);     // under it
+	CHECK(build.why_not({ 0, 1, 2 }, find_shape("block"), 0) == Build::Refusal::kTaken);     // the slope goes through it
+	CHECK(build.why_not({ 0, 2, 0 }, wedge.shape, 0, wedge.size) == Build::Refusal::kNone);  // on top, its box above
+	CHECK(build.why_not({ 0, 0, 1 }, wedge.shape, 0, wedge.size) == Build::Refusal::kTaken); // one cell along: overlaps
+	// A block stretched along the slope's foot, under the slope where it is low enough: no room.
+	Part slab = make("block");
+	slab.size = { 1, 1, 3 };
+	CHECK(build.why_not({ 0, 0, -3 }, slab.shape, 0, slab.size) == Build::Refusal::kNone);
+	CHECK(build.why_not({ 0, 1, 1 }, slab.shape, 0, slab.size) == Build::Refusal::kTaken);
+}

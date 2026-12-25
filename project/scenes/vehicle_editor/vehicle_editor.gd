@@ -57,6 +57,7 @@ var _dialog: Control               # a question or the list of vehicles over the
 
 var _turn := 0                     # how the part is turned (0..23)
 var _turned_by_hand := false       # else POINTING parts turn by themselves
+var _stretch := Vector3i.ZERO      # the part is placed stretched to this box before it is turned (Ctrl + click on a stretched one), or as it is
 var _aim := {}                     # UnpBuild.cast() under the mouse (or the floor of an empty editor)
 var _press := {}                   # what the mouse went down on, while it is held; see _press_*()
 var _held_mouse := Vector2(-1, -1)  # where the mouse was when the view began to turn during a drag
@@ -363,7 +364,8 @@ func target_for(aim: Dictionary) -> Dictionary:
 	var shape := PartCatalog.number_of(part)
 	var side: Vector3i = aim.side
 	var turn := _turn_for(side)
-	var size := UnpBuild.get_shape_size(shape, turn)
+	var stretched := VehicleDesign.turned_box(_stretch, turn) if _stretch != Vector3i.ZERO else Vector3i.ZERO
+	var size := stretched if stretched != Vector3i.ZERO else UnpBuild.get_shape_size(shape, turn)
 	var at: Vector3i = aim.free
 	for axis in 3:
 		if side[axis] < 0:
@@ -375,12 +377,12 @@ func target_for(aim: Dictionary) -> Dictionary:
 	# On a slope: in the room the part leaves in its own cells, if this one fits there (turned as it
 	# is, or unless it was turned by hand the first way that fits), the two sharing those cells.
 	var front: Vector3i = aim.get("front", aim.free)
-	if not on.is_empty() and front != aim.free and size == Vector3i.ONE:
+	if not on.is_empty() and front != aim.free and size == Vector3i.ONE and stretched == Vector3i.ZERO:
 		var turns: Array = [turn] if _turned_by_hand else [turn] + range(24)
 		for tried: int in turns:
 			if design.build.why_not(front, shape, tried).is_empty():
 				return {"at": front, "shape": shape, "turn": tried, "body": body}
-	return {"at": at, "shape": shape, "turn": turn, "body": body}
+	return {"at": at, "shape": shape, "turn": turn, "body": body, "size": stretched}
 
 
 ## The part a ray found (or {}): with its turn, as more than one can begin in a cell.
@@ -769,6 +771,10 @@ func pick_part() -> void:
 		_turn = int(one.turn)
 		_turned_by_hand = true
 	ui.show_readout(id)
+	if bool(one.stretched):   # placed as it is stretched, however it is turned
+		_stretch = VehicleDesign.own_box_of(one)
+		var box := VehicleDesign.box_of(one)
+		ui.say("Placing it stretched: %d by %d by %d cells. Choose it again from the parts for its own size." % [box.x, box.y, box.z])
 
 
 # ------------------------------------------------------------------ turning parts
@@ -795,9 +801,12 @@ func flip_part(axis: int) -> void:
 		_turn = _turn_for(_aim.side)
 	var shape := PartCatalog.number_of(part)
 	var other := PartCatalog.id_of(UnpBuild.get_mirrored_shape(shape, _turn, axis))
+	var box := VehicleDesign.turned_box(_stretch, _turn)   # a mirror image takes up the same box
 	_turn = UnpBuild.get_mirrored_turn(shape, _turn, axis)
 	if not other.is_empty():
 		part = other
+	if _stretch != Vector3i.ZERO:
+		_stretch = VehicleDesign.own_box_of({"shape": PartCatalog.number_of(part), "turn": _turn, "size": box})
 	_turned_by_hand = true
 	refresh_tools()
 
@@ -806,6 +815,7 @@ func choose_part(id: StringName) -> void:
 	if not PartCatalog.PARTS.has(id) and not PartCatalog.HANDS.has(id):
 		return
 	_program = {}
+	_stretch = Vector3i.ZERO
 	if id != part:
 		part = id
 		_turned_by_hand = false

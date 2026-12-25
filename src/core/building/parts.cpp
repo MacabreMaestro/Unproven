@@ -776,7 +776,7 @@ std::vector<Shape> make_all() {
 		tube.group = 0;
 		tube.ends_apart = true;
 		Options options;
-		options.boxed = true;
+		options.boxed = options.box_collision = true; // to the physics and the editor its whole cell
 		out.push_back(make(kind, { 1, 1, 1 }, { tube }, 2, options));
 		out.push_back(make(kind + "_bend", { 1, 1, 1 }, elbow(half), -1, options));
 	}
@@ -802,7 +802,8 @@ std::vector<Shape> make_all() {
 	out.push_back(make("slider", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its tracks and knobs: PartVisuals
 	out.push_back(make("button", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its cap: PartVisuals
 	for (Shape &shape : out) { // what can be stretched: neither joints, controls, lights nor bends
-		shape.stretchy = shape.joint == Joint::kNone && !shape.box_collision && (!shape.boxed || shape.turned[0].run_axis >= 0);
+		const bool straight_pipe = shape.name == "pipe_small" || shape.name == "pipe_large"; // along its length
+		shape.stretchy = shape.joint == Joint::kNone && (!shape.boxed || straight_pipe);
 	}
 	for (std::size_t i = 0; i < out.size(); ++i) {
 		find_mirrors(out[i], int(i), out[i], int(i));

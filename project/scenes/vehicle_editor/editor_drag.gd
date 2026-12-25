@@ -10,9 +10,10 @@ extends RefCounted
 ##   wedges       side by side along their width, or one after another up and down their slope so
 ##                that the slopes join; Shift does both, a whole sloping face.
 ##   pyramids     along a diagonal of their slanted face, with inverse pyramids in the gaps; Shift
-##                fills the triangle below that diagonal, with blocks inside.
+##                fills the triangle below that diagonal, with blocks inside. Stretched, as most parts.
 ##
-## Lines go the way the mouse goes on the screen. Parts are {at, shape, turn} in cells.
+## Lines go the way the mouse goes on the screen. Parts are {at, shape, turn, size?} in cells: a
+## stretched part is placed stretched, each its box from the last.
 
 const MOST := 4096                 # parts in one drag
 const STILL := 6.0                 # pixels: less, and it is still the one part
@@ -29,7 +30,7 @@ static func parts(start: Dictionary, side: Vector3i, point: Vector3, ray: Array,
 		return [start]
 	if PartCatalog.family_of(id) in [&"corner", &"inner_corner"]:
 		return [start]
-	if id == &"pyramid":
+	if id == &"pyramid" and Vector3i(start.get("size", Vector3i.ZERO)) == Vector3i.ZERO:
 		return _pyramids(start, screen, mouse, deep)
 	if PartCatalog.family_of(id) == &"wedge":
 		return _wedges(start, screen, mouse, deep)
@@ -38,7 +39,7 @@ static func parts(start: Dictionary, side: Vector3i, point: Vector3, ray: Array,
 
 ## A line or an area on the face, or a box.
 static func _boxes(start: Dictionary, side: Vector3i, point: Vector3, ray: Array, deep: bool) -> Array[Dictionary]:
-	var size := UnpBuild.get_shape_size(start.shape, start.turn)
+	var size := VehicleDesign.box_of(start)
 	var grid := VehicleDesign.GRID
 	var centre := (Vector3(start.at) + Vector3(size) * 0.5) * grid
 	var normal := Vector3(side)
@@ -78,7 +79,7 @@ static func _turned(turn: int, local: Vector3i) -> Vector3i:
 
 ## Which of `ways` (cells) the mouse went along on the screen, and how many steps: [way, steps].
 static func _along(start: Dictionary, ways: Array[Vector3i], screen: Callable, mouse: Vector2) -> Array:
-	var size := UnpBuild.get_shape_size(start.shape, start.turn)
+	var size := VehicleDesign.box_of(start)
 	var centre := (Vector3(start.at) + Vector3(size) * 0.5) * VehicleDesign.GRID
 	var from: Vector2 = screen.call(centre)
 	var best: Array = [Vector3i.ZERO, 0]
@@ -99,7 +100,7 @@ static func _along(start: Dictionary, ways: Array[Vector3i], screen: Callable, m
 
 ## How far along two ways (cells) the mouse is on the screen: [steps along the first, along the second].
 static func _across(start: Dictionary, first: Vector3i, second: Vector3i, screen: Callable, mouse: Vector2) -> Vector2i:
-	var size := UnpBuild.get_shape_size(start.shape, start.turn)
+	var size := VehicleDesign.box_of(start)
 	var centre := (Vector3(start.at) + Vector3(size) * 0.5) * VehicleDesign.GRID
 	var from: Vector2 = screen.call(centre)
 	var a: Vector2 = (screen.call(centre + Vector3(first) * VehicleDesign.GRID) as Vector2) - from
@@ -112,9 +113,9 @@ static func _across(start: Dictionary, first: Vector3i, second: Vector3i, screen
 
 
 static func _wedges(start: Dictionary, screen: Callable, mouse: Vector2, deep: bool) -> Array[Dictionary]:
-	var length := UnpBuild.get_shape_size(start.shape, 0).z
-	var sideways := _turned(start.turn, Vector3i(1, 0, 0))
-	var up_slope := _turned(start.turn, Vector3i(0, 1, length))
+	var own := VehicleDesign.own_box_of(start)
+	var sideways := _turned(start.turn, Vector3i(own.x, 0, 0))
+	var up_slope := _turned(start.turn, Vector3i(0, own.y, own.z))
 	var out: Array[Dictionary] = []
 	if deep:
 		var steps := _across(start, sideways, up_slope, screen, mouse)

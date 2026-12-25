@@ -12,7 +12,7 @@ extends Node
 ## speaker meanwhile.
 ##
 ## In a vehicle editor shared with others (SharedBuild) there is a voice channel of its own:
-## "editor_talk" (Z, held) talks to those who build along, wherever they are, and only they hear it.
+## "editor_talk" (`, held) talks to those who build along, wherever they are, and only they hear it.
 
 const RATE := 16000                # samples a second, sent
 const PACKET := 0.04               # seconds of sound in one message
