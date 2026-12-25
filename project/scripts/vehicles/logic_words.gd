@@ -71,7 +71,8 @@ const FUNCTIONS := {
 ## Tiles of their own: id -> [title, nodes, find, about].
 const SPECIAL := {
 	"output": ["Output", ["Value", "When"], "output send give result", "Sets an output of the processor, the ring others link to. With When, only while When is on; otherwise it keeps what it was set to last."],
-	"memory": ["Memory", ["Start", "New Value", "When"], "memory keep remember store state", "A value kept from one run to the next. It gives what it held at the start of this run (Start at the first); New Value is what it holds next, only while When is on if When is linked."],
+	"memory": ["Memory", ["Start", "New Value", "When", "Start When"], "memory keep remember store state", "A value kept from one run to the next. It gives what it held at the start of this run (Start at the first, or the first time Start When is on); New Value is what it holds next, only while When is on if When is linked. Inside a loop it is kept from one round to the next: Start each time the loop begins, and tiles after the loop take what it held at the end."],
+	"loop": ["Loop", ["While", "Stop"], "loop while repeat again until break for each", "Does the tiles in its frame again and again in one run: a round while While is on (checked before each round), until Stop is on (checked after a round). A Memory in the frame carries a value from one round to the next."],
 	"number": ["Number", [], "number constant value fixed", "A number of its own, to use in several places."],
 	"input": ["Input", [], "input in", "One of the inputs of the processor: what is linked to it."],
 	"input_at": ["Input Number", ["Number"], "input by number", "The input of that number, from 1; 0 if there is none."],
@@ -85,7 +86,7 @@ static var _by_id := {}
 ## Every command, in the order they are offered.
 static func all() -> Array[Dictionary]:
 	if _all.is_empty():
-		for id: String in ["output", "memory", "number"]:
+		for id: String in ["output", "memory", "number", "loop"]:
 			_add({"id": id, "title": SPECIAL[id][0], "nodes": SPECIAL[id][1], "least": 0, "kind": N, "kinds": [], "noun": "value",
 				"find": SPECIAL[id][2], "about": SPECIAL[id][3]})
 		for id: String in OPERATORS:
@@ -130,8 +131,8 @@ static func of(id: String) -> Dictionary:
 ## The kind of what goes into node `i` of a command.
 static func node_kind(command: Dictionary, i: int) -> int:
 	var kinds: Array = command.get("kinds", [])
-	if command.get("id", "") in ["output", "memory"]:
-		return S if (command.nodes as Array)[i] == "When" else N
+	if command.get("id", "") in ["output", "memory", "loop"]:
+		return S if (command.nodes as Array)[i] in ["When", "Start When", "While", "Stop"] else N
 	return int(kinds[i]) if i < kinds.size() else N
 
 

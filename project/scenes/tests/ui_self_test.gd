@@ -689,9 +689,7 @@ func _test_tiles() -> void:
 		graph.from_code(code, PackedStringArray(["P"]))
 		var back := graph.to_code()
 		_check(back.replace("let value = input(1)\nkeep on = 0", "keep on = 0\nlet value = input(1)") == code, "Tiles: written back differently:\n%s\n%s" % [code, back])
-	var looped := LogicGraph.new()
-	_check(not looped.from_code("let i = 0\nwhile i < 3 {\n\ti += 1\n}\noutput(\"A\", i)\n", PackedStringArray()) and looped.problem.contains("while"),
-		"Tiles: a while loop was shown as tiles")
+	_test_loop_tiles()
 	# Made from tiles: two inputs added, the sum to an output; a loop is refused; a memory may take its own value.
 	var graph := LogicGraph.new()
 	graph.from_code("", PackedStringArray(["Left", "Right"]))
@@ -741,13 +739,162 @@ func _test_tiles() -> void:
 		"Tiles: typing finds %s" % [LogicWords.search("add").map(func(c: Dictionary) -> String: return c.id)])
 
 
+## Loops, breaks, and lets and keeps inside blocks as tiles and back; random programs too.
+func _test_loop_tiles() -> void:
+	var names := PackedStringArray(["A", "B"])
+	# Written back as they were.
+	for code: String in ["let i = 0\nwhile i < 3 {\n\ti += 1\n}\noutput(\"A\", i)\n",
+			"let i = 0\nwhile true {\n\ti += 1\n\tif i > 5 {\n\t\tbreak\n\t}\n}\noutput(\"I\", i)\n",
+			"let n = 0\nlet a = 0\nwhile a < 3 {\n\tlet b = 0\n\twhile b < a {\n\t\tn += a * b\n\t\tb += 1\n\t}\n\ta += 1\n}\noutput(\"N\", n)\n",
+			"output(\"O\", 1)\nlet i = 0\nwhile i < input(1) and i < 4 {\n\toutput(\"O\", i * 10)\n\ti += 1\n}\noutput(\"P\", i)\n",
+			"let i = 0\noutput(\"Before\", i)\nwhile i < 3 {\n\ti += 1\n}\noutput(\"After\", i)\n",
+			"keep total = 0\ntotal += input(1) * 7\nwhile total > 360 {\n\ttotal -= 360\n}\noutput(\"Angle\", total)\n",
+			"keep x = 0\nif input(1) > 0.5 {\n\tx = input(2) * 2\n}\noutput(\"X\", x)\n"]:
+		var graph := LogicGraph.new()
+		_check(graph.from_code(code, names), "Loops: can't be shown as tiles (%s):\n%s" % [graph.problem, code])
+		_check(graph.to_code() == code, "Loops: written back differently:\n%s\n%s" % [code, graph.to_code()])
+	# Run the same, and read the same the second time.
+	var cases: Array[String] = ["let i = 0\nwhile true {\n\tif i > 5 {\n\t\tbreak\n\t}\n\ti += 1\n}\noutput(\"I\", i)\n",
+		"let a = 1\nlet b = 2\nlet i = 0\nwhile i < 3 {\n\tlet t = a\n\ta = b\n\tb = t + a\n\ti += 1\n}\noutput(\"A\", a)\noutput(\"B\", b)\n",
+		"let i = 0\nif input(1) > 0.5 {\n\twhile i < 4 {\n\t\ti += 2\n\t}\n}\noutput(\"I\", i)\n",
+		"if input(1) > 0.5 {\n\tlet x = input(2) * 2\n}\noutput(\"X\", x)\n",
+		"let i = 0\nwhile i < 3 {\n\tlet last = i * 5\n\ti += 1\n}\noutput(\"L\", last)\n",
+		"if input(1) > 0.5 {\n\tkeep start = input(2)\n\tstart += 1\n}\noutput(\"S\", start)\n",
+		"let i = 0\nlet s = 0\nwhile i < 10 {\n\tif i % 2 == 0 {\n\t\ts += i\n\t} else if i > 6 {\n\t\tbreak\n\t}\n\ti += 1\n}\noutput(\"S\", s)\noutput(\"I\", i)\n",
+		"let i = 0\nwhile i < 2 {\n\toutput(\"O\", i)\n\ti += 1\n}\noutput(\"O\", 99)\n"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026
+	for n in 250:
+		cases.append(_random_program(rng))
+	var shown := 0
+	for code in cases:
+		var graph := LogicGraph.new()
+		if not graph.from_code(code, names):
+			_check(graph.problem.contains("keep inside a while"), "Loops: can't be shown as tiles (%s):\n%s" % [graph.problem, code])
+			continue
+		shown += 1
+		var back := graph.to_code()
+		var differs := _runs_alike(code, back, names)
+		_check(differs.is_empty(), "Loops: runs differently as tiles (%s):\n%s\n%s" % [differs, code, back])
+		var again := LogicGraph.new()
+		again.from_code(back, names)
+		_check(again.to_code() == back, "Loops: reads differently the second time:\n%s\n%s" % [back, again.to_code()])
+		again.lay_out()
+		var fits := again._frames_fit()
+		for tile: Dictionary in again.tiles.values():
+			fits = fits and (again._scope_of_frame(tile) if tile.kind == "loop" else again.scope_at(LogicGraph.slot_of(tile.at))) == tile.in
+		_check(fits, "Loops: laid out outside their frames:\n%s" % back)
+	_check(shown > 200, "Loops: only %d of %d programs could be shown as tiles" % [shown, cases.size()])
+	var refused := LogicGraph.new()
+	_check(not refused.from_code("let i = 0\nwhile i < 3 {\n\tkeep k = 1\n\ti += 1\n}\n", names) and refused.problem.contains("keep inside a while"),
+		"Loops: a keep inside a loop was shown as tiles")
+	# Made on the board: a loop round a counter, moving tiles in and out of its frame, its size.
+	var graph := LogicGraph.new()
+	graph.from_code("", names)
+	graph.lay_out()
+	var loop := graph.add_tile("loop", "", LogicGraph.at_of(Vector2i(4, 4)))
+	var counter := graph.add_tile("memory", "", LogicGraph.at_of(Vector2i(4, 5)))
+	graph.tiles[counter].name = "i"
+	_check(graph.tiles[counter].in == loop and graph.scope_at(Vector2i(4, 4)) == 0, "Loops: a tile in a frame isn't in its loop")
+	var step := graph.add_tile("op", "+", LogicGraph.at_of(Vector2i(5, 5)))
+	var check := graph.add_tile("op", "<", LogicGraph.at_of(Vector2i(6, 5)))
+	var out := graph.add_tile("output", "", LogicGraph.at_of(Vector2i(9, 4)))
+	graph.tiles[out].name = "Count"
+	graph.set_arg(step, 1, "1")
+	graph.set_arg(check, 1, "5")
+	_check(graph.link(counter, step, 0).is_empty() and graph.link(step, counter, 1).is_empty() and graph.link(counter, check, 0).is_empty() \
+		and graph.link(check, loop, 0).is_empty() and graph.link(counter, out, 0).is_empty(), "Loops: a counting loop couldn't be linked")
+	var code := graph.to_code()
+	_check(code.contains("while i < 5 {") and code.contains("i += 1") and code.contains("output(\"Count\", i)"), "Loops: a counting loop is written as\n%s" % code)
+	var program := UnpProgram.new()
+	_check(program.compile(code, names), "Loops: a counting loop doesn't compile:\n%s" % code)
+	program.run(PackedFloat64Array([0, 0]), 0.02)
+	_check(program.get_output_values().size() == 1 and program.get_output_values()[0] == 5.0, "Loops: a counting loop gives %s" % program.get_output_values())
+	_check(not graph.link(step, out, 0).is_empty(), "Loops: a value inside a loop was linked outside it")
+	_check(graph.move_tiles({out: LogicGraph.at_of(Vector2i(5, 6))}).is_empty() and graph.tiles[out].in == loop, "Loops: an output couldn't be moved into a loop")
+	_check(graph.move_tiles({out: LogicGraph.at_of(Vector2i(9, 4))}).is_empty() and graph.tiles[out].in == 0, "Loops: an output couldn't be moved out of a loop")
+	_check(not graph.move_tiles({step: LogicGraph.at_of(Vector2i(12, 12))}).is_empty() and graph.tiles[step].in == loop, "Loops: a tile taken out of its loop left a link from inside")
+	_check(not graph.can_resize(loop, Vector2i(1, 2)) and graph.can_resize(loop, Vector2i(4, 4)), "Loops: a frame's size is checked wrong")
+	_check(graph.free_rect(0, Vector2i(4, 4), LogicGraph.LOOP_SIZE) != Vector2i(4, 4) and graph.free_rect(0, Vector2i(4, 4), LogicGraph.LOOP_SIZE).x >= 0,
+		"Loops: room for a new loop is found wrong")
+	graph.remove(loop)
+	_check(graph.tiles[counter].in == 0 and UnpProgram.new().compile(graph.to_code(), names), "Loops: deleting a loop left\n%s" % graph.to_code())
+	_check(LogicKeys.clean_layout({"loop/1": [10, 20, 3, 4], "x": [1, 2, 3]}) == {"loop/1": [10, 20, 3, 4]}, "Loops: a loop's place is cleaned wrong")
+
+
+## A random program that compiles: lets, sets, outputs, ifs, while loops that end (counters), breaks,
+## keeps (not in loops).
+func _random_program(rng: RandomNumberGenerator) -> String:
+	var made: Array[String] = []
+	var counters := {}
+	var lines := _random_block(rng, made, counters, 0, false, 6)
+	return "\n".join(lines) + "\n"
+
+
+func _random_block(rng: RandomNumberGenerator, made: Array[String], counters: Dictionary, depth: int, in_loop: bool, most: int) -> Array[String]:
+	var out: Array[String] = []
+	var t := "\t".repeat(depth)
+	for i in rng.randi_range(1, most):
+		var pick := rng.randi() % 10
+		var settable := made.filter(func(name: String) -> bool: return not counters.has(name))
+		if pick <= 1 or made.is_empty():
+			out.append("%slet v%d = %s" % [t, made.size(), _random_expression(rng, made, 2)])
+			made.append("v%d" % made.size())
+		elif pick == 2 and not settable.is_empty():
+			out.append("%s%s %s %s" % [t, settable[rng.randi() % settable.size()], ["=", "+=", "-=", "*="][rng.randi() % 4], _random_expression(rng, made, 2)])
+		elif pick <= 4 and depth < 3:
+			out.append("%sif %s {" % [t, _random_condition(rng, made)])
+			out.append_array(_random_block(rng, made, counters, depth + 1, in_loop, 3))
+			if rng.randf() < 0.4:
+				out.append("%s} else {" % t)
+				out.append_array(_random_block(rng, made, counters, depth + 1, in_loop, 2))
+			out.append("%s}" % t)
+		elif pick == 5 and depth < 3:
+			var counter := "i%d" % made.size()
+			made.append(counter)
+			counters[counter] = true
+			out.append("%slet %s = 0" % [t, counter])
+			out.append("%swhile %s < %d%s {" % [t, counter, rng.randi_range(0, 4), "" if rng.randf() < 0.6 else " and " + _random_condition(rng, made)])
+			out.append_array(_random_block(rng, made, counters, depth + 1, true, 3))
+			out.append("%s\t%s += 1" % [t, counter])
+			out.append("%s}" % t)
+		elif pick == 6 and in_loop:
+			out.append("%sif %s {" % [t, _random_condition(rng, made)])
+			out.append("%s\tbreak" % t)
+			out.append("%s}" % t)
+		elif pick == 7 and not in_loop:
+			out.append("%skeep k%d = %s" % [t, made.size(), _random_expression(rng, made, 1)])
+			made.append("k%d" % made.size())
+		else:
+			out.append("%soutput(\"O%d\", %s)" % [t, rng.randi() % 3, _random_expression(rng, made, 2)])
+	return out
+
+
+func _random_condition(rng: RandomNumberGenerator, made: Array[String]) -> String:
+	var condition := "%s %s %s" % [_random_expression(rng, made, 1), ["<", ">", "==", "!=", "<=", ">="][rng.randi() % 6], _random_expression(rng, made, 1)]
+	return "not (%s)" % condition if rng.randf() < 0.15 else condition
+
+
+func _random_expression(rng: RandomNumberGenerator, made: Array[String], depth: int) -> String:
+	match rng.randi() % (6 if depth > 0 else 3):
+		0:
+			return ["0", "1", "2", "0.5", "-1"][rng.randi() % 5]
+		1:
+			return "input(%d)" % rng.randi_range(1, 2) if rng.randf() < 0.5 else "input(\"B\")"
+		2:
+			return made[rng.randi() % made.size()] if not made.is_empty() else "1"
+		3, 4:
+			return "(%s %s %s)" % [_random_expression(rng, made, depth - 1), ["+", "-", "*", "/", "%"][rng.randi() % 5], _random_expression(rng, made, depth - 1)]
+	return ["min(%s, %s)", "max(%s, %s)", "choose(%s, %s, 1)"][rng.randi() % 3] % [_random_expression(rng, made, depth - 1), _random_expression(rng, made, depth - 1)]
+
+
 ## Every command, as a tile with numbers in its nodes, gives what the same command written as code
 ## gives; and that code, as tiles and back, gives it too.
 func _test_commands() -> void:
 	var values := ["0.7", "2.5", "4"]
 	for command: Dictionary in LogicWords.all():
 		var id: String = command.id
-		if id in ["output", "memory", "number", "input"]:
+		if id in ["output", "memory", "number", "input", "loop"]:
 			continue
 		var count := int(command.least)
 		var args := PackedStringArray(values.slice(0, count)) if id != "input_at" else PackedStringArray(["1"])
@@ -894,6 +1041,36 @@ func _test_logic_board(editor: VehicleEditor) -> void:
 	var number_at: Vector2i = board.graph.tiles[number].at
 	_board_drag(board, board._tile_rect(board.graph.tiles[number]).get_center(), board._tile_rect(board.graph.tiles[output]).get_center())
 	_check(board.graph.tiles[number].at == output_at and board.graph.tiles[output].at == number_at, "Logic: dropped on another tile, they didn't swap")
+	# A loop: made with the Loop command, a tile dragged into its frame goes into the loop, the frame
+	# moves with what it holds, its corner makes it larger, deleted it leaves the tile in the program.
+	board._blank = {"at": LogicGraph.at_of(Vector2i(10, 2))}
+	board._choose("loop")
+	var loop := 0
+	for tile: Dictionary in board.graph.tiles.values():
+		if tile.kind == "loop":
+			loop = tile.id
+	_check(loop != 0 and page._code.text.contains("while 0 {"), "Logic: the Loop command gave\n%s" % page._code.text)
+	if loop != 0:
+		var frame: Vector2i = LogicGraph.slot_of(board.graph.tiles[loop].at)
+		var inside := board._to_screen(Vector2(LogicGraph.at_of(frame + Vector2i(1, 1))) + Vector2(LogicGraph.WIDTH, LogicGraph.HEIGHT) * 0.5)
+		_board_drag(board, board._tile_rect(board.graph.tiles[number]).get_center(), inside)
+		for tile: Dictionary in board.graph.tiles.values():
+			if tile.kind == "number":
+				number = tile.id
+			if tile.kind == "loop":
+				loop = tile.id
+		_check(board.graph.tiles[number].in == loop and page._code.text.contains("while 0 {\n\tlet value_number = 5.6\n}"), "Logic: a tile dragged into a loop gave\n%s" % page._code.text)
+		var heading := board._tile_rect(board.graph.tiles[loop]).get_center()
+		_board_drag(board, heading, heading + Vector2(0, LogicGraph.STEP.y * 2) * LogicBoard.CELL * board._zoom)
+		_check(LogicGraph.slot_of(board.graph.tiles[loop].at) == frame + Vector2i(0, 2) and LogicGraph.slot_of(board.graph.tiles[number].at) == frame + Vector2i(1, 3),
+			"Logic: a moved loop is in %s, what it holds in %s" % [LogicGraph.slot_of(board.graph.tiles[loop].at), LogicGraph.slot_of(board.graph.tiles[number].at)])
+		var size: Vector2i = board.graph.tiles[loop].size
+		var corner := board._corner_at(board.graph.tiles[loop])
+		_board_drag(board, corner, corner + Vector2(LogicGraph.STEP.x * 2, 0) * LogicBoard.CELL * board._zoom)
+		_check(board.graph.tiles[loop].size == size + Vector2i(2, 0), "Logic: a frame dragged by its corner is %s, not %s" % [board.graph.tiles[loop].size, size + Vector2i(2, 0)])
+		board._delete([loop])
+		_check(not page._code.text.contains("while") and page._code.text.contains("let value_number = 5.6") and UnpProgram.new().compile(page._code.text, PackedStringArray()),
+			"Logic: deleting a loop gave\n%s" % page._code.text)
 	# The right button puts New Tile away.
 	board.set_tool("new")
 	var right := InputEventMouseButton.new()

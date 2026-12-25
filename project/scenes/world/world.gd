@@ -813,6 +813,14 @@ func _check_logic(failures: PackedStringArray) -> void:
 	await _physics_frames(5)
 	if not lit or made._is_lit(key.call(light)):
 		failures.append("logic: holding the button lit the light: %s, letting go put it out: %s" % [lit, not made._is_lit(key.call(light))])
+	# Held by another player too: it stays down until both let go, or that player leaves.
+	made.press_button(key.call(button), true)
+	made.set_knob(key.call(button), 1.0, 7)
+	made.press_button(key.call(button), false)
+	var held: bool = float(made.knobs.get(key.call(button), 0.0)) > 0.5
+	vehicles.player_left(7)
+	if not held or float(made.knobs.get(key.call(button), 0.0)) > 0.5:
+		failures.append("logic: a button held by two players (down after one let go: %s) stayed down after the other left" % held)
 	# Standing still, nothing of it is awake (it costs nothing to the physics).
 	await _physics_frames(240)
 	var awake: Array = physics_world.get_awake_bodies()

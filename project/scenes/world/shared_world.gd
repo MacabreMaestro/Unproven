@@ -125,6 +125,7 @@ func player_left(who: int) -> void:
 	_keys.erase(who)
 	_strides.erase(who)
 	building.player_left(who)
+	vehicles.player_left(who)
 	hud.chat.player_left(who)
 	voice.player_left(who)
 
@@ -348,7 +349,7 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 				return vehicles.take_locked(data.decode_s32(0), data[4] != 0, _keys.get(from, ""))
 			if data.size() == 14:   # a knob
 				var key := "%d,%d,%d" % [data.decode_s16(4), data.decode_s16(6), data.decode_s16(8)]
-				return vehicles.take_knob(data.decode_s32(0), key, data.decode_float(10))
+				return vehicles.take_knob(data.decode_s32(0), key, data.decode_float(10), from)
 		Kind.VEHICLE_MOVES: return vehicles.take_moves(from, data)
 		Kind.VEHICLE_HOLDERS:
 			if from == Net.host_member and Net.role == Net.Role.GUEST and data.size() % 8 == 0:

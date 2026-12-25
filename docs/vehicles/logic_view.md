@@ -45,6 +45,29 @@ parts; nodes are the rings on parts).
   The board has 36 by 133 slots.
 * A processor only looked at (a locked vehicle) can be looked at but not changed.
 
+## Loops
+
+A **Loop** tile (green) heads a **frame**: the tiles inside the frame are what the loop does again
+and again in one run, a round at a time. It is a `while` loop in the code.
+
+* **While** (checked before each round; empty is "always") and **Stop** (checked after a round, the
+  `break` of the code; empty is "never"). A new Loop holds 0 in While, so it does nothing until
+  While is linked.
+* A **Memory inside the frame** carries a value from one round to the next: **Start** is what it
+  holds when the loop begins, **New Value** what it holds in the next round. Tiles after the loop
+  take what it held when the loop ended. This is a variable the loop changes (`i += 1`).
+* A tile takes values from its own frame and the frames around it, and from a loop's memories once
+  the loop is over; nothing from inside a loop it isn't in. The board refuses a link that breaks
+  this, and says why.
+* Drag a tile into a frame to put it in the loop, out of it to take it out (refused if a link would
+  then break the rule above). Drag the Loop tile to move the frame with all it holds; drag the
+  corner at its bottom right to make the frame larger or smaller. A frame can't be put down over
+  other tiles. Deleting a Loop leaves what it held in the program.
+* An output set inside a loop is a tile in the frame; the same output set before or after the loop
+  is a tile of its own outside it.
+* A Memory outside loops has a fourth node, **Start When**: empty, it starts at the first run;
+  linked, the first time Start When is on (a `keep` inside an `if`).
+
 ## How it works
 
 The **code stays what is kept**. `LogicGraph` reads code that compiles into tiles (`from_code`) and
@@ -57,14 +80,19 @@ a signature for each tile → its cell). Tiles that come from new code are place
   Functions come from `UnpProgram.get_functions()`, so a new function in C++ shows as a tile by
   itself (with a title and node names from its usage until it's given better ones in `FUNCTIONS`).
 * `LogicGraph`: the tiles. Values flow along links; `if` becomes Choose tiles (and When on outputs
-  and memories); `keep` becomes a Memory. Written back, they become `let`, `keep`, `if` / `else if`,
-  `x += 1` and `output(...)` lines much as a person would write them.
+  and memories); `keep` becomes a Memory (inside an `if`: with Start When); `while` becomes a Loop
+  with a Memory in its frame for each variable it changes, `break` its Stop (what follows a `break`
+  that may have happened takes place only where it didn't). A variable made inside an `if` or a loop
+  and used after it is kept from one run to the next in the code, so it is a Memory starting at 0.
+  Written back, they become `let`, `keep`, `if` / `else if`, `while`, `break`, `x += 1` and
+  `output(...)` lines much as a person would write them.
 * `LogicBoard`: the board (drawing, mouse, keys, typing, hotbar, undo).
 
 The UI self test turns every preset, every example and other programs into tiles and back, checks
 that the new code runs exactly like the old over 60 runs with the same inputs and reads the same a
 second time, makes and edits tiles through the board (double click, panel, dragging, swapping, the
-right button), and checks every command: as a tile with numbers in its nodes it gives what the same
+right button, a loop made, filled, moved and made larger), turns 250 random programs with nested
+ifs, loops, breaks and keeps into tiles and back the same way, and checks every command: as a tile with numbers in its nodes it gives what the same
 command written as code gives, and that code as tiles and back gives it too. The world smoke test
 builds a vehicle with a knob, a slider, a processor (A times B), a dial, a button, a light and a
 servo, and checks that 6 times 7 reaches the dial and turns the servo to 42 degrees, that the button
@@ -72,8 +100,13 @@ lights the light, and that the vehicle goes to sleep when nothing moves.
 
 ## Limits
 
-* A program with a `while` loop, a `keep` inside an `if`, or a variable made inside an `if` and used
-  after it can't be shown as tiles yet: the Logic tab says so and the Code tab works as always.
+* A `keep` inside a `while` loop can't be shown as tiles (it would be a memory that starts again
+  each time the loop gets to it): the Logic tab says so and the Code tab works as always. Every
+  other program that compiles is shown.
+* A loop with no end (While always on and nothing to Stop it) is allowed, as in the code: the
+  processor stops it after 20000 steps and says so.
 * Code changed on the Logic tab is written anew: spacing, the order of independent lines, and
   comments in the middle of a line may change (comments stay, attached to the line after them).
-  What the program does never changes.
+  What the program does never changes. Code with ifs and loops may come back in another form that
+  does the same (an `if` inside a loop as a condition with a name, a variable a loop changes under a
+  new name where the old value is still used).

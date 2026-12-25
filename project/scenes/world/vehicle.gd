@@ -52,7 +52,8 @@ var _knob_rest := {}                  # where held knobs are between their steps
 var _kinds := {}                      # "x,y,z" of a logic part (controls_of()) -> its id
 var _sets := {}                       # an input that moves a knob or slider -> what it was given last
 var _switch_ways := {}                # which way a switch of three positions goes next: 1 or -1
-var _pressed := {}                    # push buttons held down by a player (here or elsewhere): key -> true
+const HERE := -1                      # "who" of what is done on this computer
+var _pressed := {}                    # push buttons held down by players: key -> {who (Net member, HERE for this computer): true}
 var _processors: Array[Dictionary] = [] # {key, program, inputs (what they take), outputs (names)}, in the order they run
 var _outputs := {}                    # "x,y,z/out/Name" of a processor -> what it gives now
 var _inputs := PackedFloat64Array()   # reused for every processor's inputs
@@ -569,17 +570,28 @@ func is_push_button(key: String) -> bool:
 
 ## A player presses (`down`) or lets go of a push button: it is down while a player holds it or its
 ## Press input is on. A toggle button turns over on each press instead. What it gives now.
-func press_button(key: String, down: bool) -> float:
+func press_button(key: String, down: bool, who := HERE) -> float:
 	if is_push_button(key):
+		var holders: Dictionary = _pressed.get(key, {})
 		if down:
-			_pressed[key] = true
+			holders[who] = true
+			_pressed[key] = holders
 		else:
-			_pressed.erase(key)
+			holders.erase(who)
+			if holders.is_empty():
+				_pressed.erase(key)
 		_changed = true
 		_settle_button(key)
 	elif down and _kinds.get(key) == &"button":
 		_set_value(key, 0.0 if float(knobs.get(key, 0.0)) > 0.5 else 1.0)
 	return float(knobs.get(key, 0.0))
+
+
+## A player who has gone lets go of every button they held.
+func let_go_for(who: int) -> void:
+	for key: String in _pressed.keys():
+		if (_pressed[key] as Dictionary).has(who):
+			press_button(key, false, who)
 
 
 func _settle_button(key: String) -> void:
@@ -632,10 +644,10 @@ func turn_knob(key: String, way: float, delta: float) -> float:
 	return next
 
 
-func set_knob(key: String, value: float) -> void:
+func set_knob(key: String, value: float, who := HERE) -> void:
 	if is_push_button(key):   # what a player does to it (told by others too): held or let go
 		if is_finite(value):
-			press_button(key, value > 0.5)
+			press_button(key, value > 0.5, who)
 		return
 	_set_value(key, value)
 

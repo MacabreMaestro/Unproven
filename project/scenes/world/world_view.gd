@@ -121,6 +121,7 @@ var globe_right := Vector3.RIGHT
 var _globe_place := Vector2(INF, INF)   # km on the map, last frame
 var _globe_offset := Quaternion.IDENTITY   # from the map's place to where the flight has carried it, on the globe
 var _clouds: CloudLayer
+var _waterline := Waterline.new()
 var _mist: ColorRect                 # over the view when it has just come somewhere new
 var _view_distance := 150000.0
 var _object_distance := 250.0
@@ -149,6 +150,7 @@ var _depth_next := Vector2.ZERO
 
 
 func _ready() -> void:
+	add_child(_waterline)
 	process_priority = 100
 	get_tree().process_frame.connect(_keep_near_origin)
 	_terrain = UnpTerrainView.new()
@@ -295,6 +297,26 @@ func get_terrain() -> UnpTerrainView:
 	return _terrain
 
 
+## The view split along the water's surface while it crosses the camera's lens. The surface's tilt
+## comes from the water level a little to either side (the waves).
+func _show_waterline(camera: Camera3D, at: Vector3, up: Vector3, below_surface: float, water: bool) -> void:
+	if not water or absf(below_surface) > 1.0 or _collider_view:
+		_waterline.visible = false
+		return
+	var side := camera.global_basis.x - up * camera.global_basis.x.dot(up)
+	side = side.normalized() if side.length_squared() > 1e-6 else up.cross(Vector3.FORWARD).normalized()
+	var ahead := up.cross(side)
+	var level := physics_world.get_water_level(at)
+	var normal := up
+	var across := physics_world.get_water_level(at + side * 0.5)
+	var along := physics_world.get_water_level(at + ahead * 0.5)
+	if across > -1e5 and along > -1e5:
+		normal = (up - side * (across - level) * 2.0 - ahead * (along - level) * 2.0).normalized()
+	var density := WATER_HAZE * (1.5 if _water_kind == &"river" else 1.0)
+	var color: Vector3 = WATER_COLORS[_water_kind] * clampf((lighting.horizon_color.x + lighting.horizon_color.y + lighting.horizon_color.z) * 0.6, 0.02, 1.0)
+	_waterline.show_for(camera, below_surface, normal, up, underwater, density, color)
+
+
 ## Distance to the horizon, over the sea, from this altitude.
 static func horizon_distance(eye: float) -> float:
 	var h := maxf(eye, 0.0)
@@ -329,9 +351,13 @@ func _process(delta: float) -> void:
 	var ground_height := altitude - ground_below
 	water_top = float(water_here.level) if water_here.has("level") else (0.0 if ground_height > -2.0 else -1e6)
 	_water_kind = water_here.get("kind", &"sea")
-	# A little either way before it counts: a camera right at the surface doesn't flicker in and out.
-	underwater = below_surface > (-UNDER_MARGIN if underwater else UNDER_MARGIN)
+	# Under water once all of the camera's lens is (Waterline draws the part of the view below the
+	# surface until then), with a little either way so that it doesn't flicker in and out.
+	var up := physics_world.get_upright(at).y
+	var lens := Waterline.reach(camera, up).x
+	underwater = below_surface > lens + (UNDER_MARGIN * 0.3 if underwater else UNDER_MARGIN)
 	underwater = underwater and ground_below > -0.5   # inside the ground (photo mode) isn't in the sea
+	_show_waterline(camera, at, up, below_surface, water_here.has("level") and ground_below > -0.5)
 	var above_ground := maxf(0.0, ground_below)
 	_inside_ground = ground_below < -0.5
 	altitude_above_ground = above_ground

@@ -588,12 +588,19 @@ static func _clean_links(said: Variant) -> Dictionary:
 	return out
 
 
-func take_knob(id: int, key: String, value: float) -> bool:
+## A player has gone: the push buttons they held come up.
+func player_left(who: int) -> void:
+	for vehicle: Vehicle in _all.values():
+		if is_instance_valid(vehicle):
+			vehicle.let_go_for(who)
+
+
+func take_knob(id: int, key: String, value: float, from: int) -> bool:
 	var vehicle: Vehicle = _all.get(id)
 	if vehicle == null or not is_finite(value) or not _is_key(key):
 		return false
 	if vehicle.is_made():
-		vehicle.set_knob(key, value)
+		vehicle.set_knob(key, value, from)
 	else:
 		vehicle.knobs[key] = value
 	return true

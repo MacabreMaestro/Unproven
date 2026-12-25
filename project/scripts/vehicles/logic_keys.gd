@@ -120,16 +120,21 @@ static func clean_name(text: String) -> String:
 
 ## A processor's own inputs ([[name, description], …]) as they may be kept: names cleaned and made
 ## unique, at most MOST_INPUTS; [] for none (named after what is linked). null if it isn't such a list.
-## Where the tiles of a processor's Logic tab are (LogicGraph.layout()): signature -> [x, y]; null
-## if it isn't one.
+## Where the tiles of a processor's Logic tab are (LogicGraph.layout()): signature -> [x, y] (or
+## [x, y, width, height] for a loop); null if it isn't one.
 static func clean_layout(value: Variant) -> Variant:
 	if not value is Dictionary or (value as Dictionary).size() > 4000:
 		return null
 	var out := {}
 	for key: Variant in value:
 		var at: Variant = value[key]
-		if key is String and (key as String).length() <= 300 and at is Array and (at as Array).size() == 2 and (at[0] is int or at[0] is float) and (at[1] is int or at[1] is float):
-			out[key] = [clampi(int(at[0]), 0, LogicGraph.MOST.x), clampi(int(at[1]), 0, LogicGraph.MOST.y)]
+		if not key is String or (key as String).length() > 300 or not at is Array or not (at as Array).size() in [2, 4]:
+			continue
+		if not (at as Array).all(func(n: Variant) -> bool: return n is int or n is float):
+			continue
+		out[key] = [clampi(int(at[0]), 0, LogicGraph.MOST.x), clampi(int(at[1]), 0, LogicGraph.MOST.y)]
+		if (at as Array).size() == 4:   # a loop's frame: its size in slots too
+			out[key] += [clampi(int(at[2]), 1, LogicGraph.SLOTS.x), clampi(int(at[3]), 2, LogicGraph.SLOTS.y)]
 	return out
 
 
