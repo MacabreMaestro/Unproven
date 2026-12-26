@@ -122,10 +122,6 @@ func show_as(shown: bool, shadow: GeometryInstance3D.ShadowCastingSetting) -> vo
 		body.set_shadow(shadow)
 
 
-func is_fully_shown() -> bool:
-	return visible and _shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-
-
 ## Once a frame. `motion`: velocity over what they stand on, in the parent's frame (m/s), if known
 ## (the player); Vector3.INF to measure it here (everyone else). `look_yaw`, `look_pitch`: where
 ## they look, about the parent's way up. `move`: Player.move_state.
