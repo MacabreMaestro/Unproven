@@ -1,22 +1,25 @@
 shader_type spatial;
-// People (HumanBody): by the red of the mesh's colour (0 to 4/255): skin, underwear, hair, eyes, lips.
+// People (HumanBody): by the red of the mesh's colour (0 to 3/255): skin, underwear, hair, the mouth.
 // Light wraps a little round the shaded side, as it does on skin, so the body isn't half black in low
-// sun. The sun's shadow of the body is cast from a little behind it: the world's shadow bias is set
-// for the ground, and on a body this small its large flat faces would speckle with their own shadow.
+// sun. The light of the sky comes from above: faces turned down get less of it, so under a grey sky
+// (where it is all the light there is) the body still has its shape. The sun's shadow of the body is
+// cast from a few centimetres behind it: the world's shadow bias is set for the ground, and on a body
+// this small its flat faces would speckle with their own shadow. The air between it and the camera
+// (haze, storm, under water) is the world's own (world_common).
+
+#include "res://assets/shaders/world_common.gdshaderinc"
 
 uniform vec3 skin : source_color = vec3(0.74, 0.53, 0.38);
 uniform vec3 cloth : source_color = vec3(0.52, 0.56, 0.64);
 uniform vec3 hair : source_color = vec3(0.14, 0.1, 0.08);
-uniform float shadow_bias = 0.6;   // metres, from the hips up (less down to the feet)
+uniform float shadow_bias = 0.08;   // metres
 
 void vertex() {
 	// Only the sun's shadow is drawn with a projection that has no perspective. There the body is
-	// pushed away from the sun, along its rays: its shadow on the ground keeps its shape, but it
-	// doesn't fall on the body itself. The feet aren't pushed, so the shadow still meets them.
+	// pushed a little away from the sun, along its rays: its shadow keeps its shape.
 	if (PROJECTION_MATRIX[3][3] == 1.0) {
 		vec3 away = -INV_VIEW_MATRIX[2].xyz;   // the way the sun shines, in the world
-		float push = shadow_bias * smoothstep(0.0, 0.8, VERTEX.y);   // the feet are at 0
-		VERTEX += inverse(mat3(MODEL_MATRIX)) * away * push;
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * away * shadow_bias;
 	}
 }
 
@@ -31,14 +34,15 @@ void fragment() {
 		colour = hair;
 		rough = 0.92;
 	} else if (paint == 3) {
-		colour = vec3(0.05, 0.04, 0.04);   // eyes
-		rough = 0.3;
-	} else if (paint == 4) {
-		colour = skin * vec3(0.82, 0.62, 0.6);   // lips
+		colour = skin * vec3(0.18, 0.1, 0.1);   // inside the mouth
 	}
 	ALBEDO = colour;
+	vec3 up = normalize(MODEL_MATRIX[1].xyz);
+	vec3 facing_up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	AO = 0.42 + 0.58 * pow(0.5 + 0.5 * dot(facing_up, up), 1.5);   // the sky's light, from above
+	FOG = world_haze_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);   // the air between, as on everything else
 	ROUGHNESS = rough;
-	SPECULAR = mix(0.4, 0.2, step(0.8, rough));
+	SPECULAR = mix(0.25, 0.1, step(0.8, rough));
 }
 
 void light() {

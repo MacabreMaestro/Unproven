@@ -1,7 +1,7 @@
 class_name HumanBody
 extends Node3D
 ## A person 1.7 m tall: the low-poly body of assets/characters/human_body.res (flat faces; the
-## underwear raised a little, the hair a mesh of its own), skinned to a skeleton of 39 bones (spine,
+## underwear raised a little, the hair a mesh of its own, a mouth that opens), skinned to a skeleton of 39 bones (spine,
 ## head, legs and feet, arms, hands and two bones for each finger and the thumb).
 ##
 ## The skeleton's rest pose is the model's own pose: arms out a little below level, feet apart.
@@ -20,15 +20,17 @@ const PELVIS_LENGTH := 0.16      # up to the waist
 const SPINE_SHARE := 0.35        # of the way from the waist to the neck: the spine, then the chest
 const CHEST_LENGTH := 0.38       # waist to neck
 const NECK := 0.08
-const SHOULDER_WIDTH := 0.17
-const SHOULDER_DROP := 0.07      # below the neck's root
+const SHOULDER_WIDTH := 0.192
+const SHOULDER_DROP := 0.061     # below the neck's root
 const UPPER_ARM := 0.29
 const FOREARM := 0.23
+const SHRUG := 0.1               # radians the collarbones turn up from the model's
 
 const SKIN := Color(0.74, 0.53, 0.38)
 const HAIR := Color(0.14, 0.1, 0.08)
 const BODY_SHADER := preload("res://assets/shaders/body.gdshader")
-const MESH := preload("res://assets/characters/human_body.res")   # surfaces: the body, the hair
+# Surfaces: the body, the hair. One blend shape, the mouth open: the lower lip and the chin come down.
+const MESH := preload("res://assets/characters/human_body.res")
 
 enum { PELVIS, SPINE, CHEST, NECK_B, HEAD, THIGH_L, SHIN_L, FOOT_L, THIGH_R, SHIN_R, FOOT_R,
 	CLAVICLE_L, UPPER_ARM_L, FOREARM_L, HAND_L, FINGERS_L,
@@ -42,13 +44,13 @@ const _HIP := Vector3(0.085, 0.88, 0.05)
 const _KNEE := Vector3(0.12, 0.47, 0.06)
 const _ANKLE := Vector3(0.16, 0.09, 0.09)
 const _TOES := Vector3(0.19, 0.02, -0.08)
-const _SHOULDER := Vector3(0.17, 1.37, 0.08)
-const _ELBOW := Vector3(0.44, 1.27, 0.09)
-const _WRIST := Vector3(0.655, 1.195, 0.06)
-const _KNUCKLES := Vector3(0.73, 1.16, 0.045)
+const _SHOULDER := Vector3(0.192, 1.382, 0.08)
+const _ELBOW := Vector3(0.462, 1.282, 0.09)
+const _WRIST := Vector3(0.677, 1.207, 0.06)
+const _KNUCKLES := Vector3(0.752, 1.172, 0.045)
 const _FINGER_ACROSS: Array[float] = [0.0, -0.035, -0.012, 0.012, 0.035]   # from the knuckles' middle, toward the back
 const _FINGER_LENGTH: Array[float] = [0.06, 0.075, 0.08, 0.075, 0.065]
-const _THUMB := Vector3(0.69, 1.16, 0.005)
+const _THUMB := Vector3(0.712, 1.172, 0.005)
 const _THUMB_WAY := Vector3(0.45, -0.5, -0.74)
 
 var skeleton: Skeleton3D
@@ -70,6 +72,11 @@ func setup(cloth: Color) -> void:
 
 func set_shadow(mode: GeometryInstance3D.ShadowCastingSetting) -> void:
 	_mesh.cast_shadow = mode
+
+
+## How far the mouth is open, 0 (shut) to 1.
+func set_mouth(open: float) -> void:
+	_mesh.set_blend_shape_value(0, clampf(open, 0.0, 1.0))
 
 
 # ------------------------------------------------------------------ the skeleton
@@ -202,22 +209,26 @@ func pose(j: PackedVector3Array, curl: float) -> void:
 	var front := j[CharacterRig.FRONT]
 	_place(PELVIS, Transform3D(frame(j[CharacterRig.WAIST_J] - j[CharacterRig.PELVIS_J], front), j[CharacterRig.PELVIS_J]))
 	var spine := j[CharacterRig.NECK_J] - j[CharacterRig.WAIST_J]
-	_aim(SPINE, spine)
-	_aim(CHEST, spine)
-	var head_up := j[CharacterRig.HEAD_UP]
-	_aim(NECK_B, spine.normalized() + head_up.normalized() + front.normalized() * 0.12)   # a neck leans forward a little
-	_set_basis(HEAD, frame(head_up, j[CharacterRig.HEAD_FRONT]))
+	var chest_front := j[CharacterRig.CHEST_FRONT]
+	# The chest twists from the hips, the spine half as far.
+	_set_basis(SPINE, frame(spine, front.normalized() + chest_front.normalized()))
+	_set_basis(CHEST, frame(spine, chest_front))
+	_set_basis(NECK_B, frame(j[CharacterRig.NECK_UP], j[CharacterRig.NECK_FRONT]))
+	_set_basis(HEAD, frame(j[CharacterRig.HEAD_UP], j[CharacterRig.HEAD_FRONT]))
+	var chest: Transform3D = _global[CHEST]
 	for i in 2:
 		var at := 0 if i == 0 else 3
 		_aim(THIGH_L + at, j[CharacterRig.KNEE_L + at] - j[CharacterRig.HIP_L + at])
 		_aim(SHIN_L + at, j[CharacterRig.ANKLE_L + at] - j[CharacterRig.KNEE_L + at])
 		_set_basis(FOOT_L + at, frame(j[CharacterRig.FOOT_L + i], j[CharacterRig.SOLE_L + i]))
 		var arm := 0 if i == 0 else CLAVICLE_R - CLAVICLE_L
-		_aim(CLAVICLE_L + arm, Vector3.ZERO)
+		var side := -1.0 if i == 0 else 1.0
+		# Shoulders held up a little, not slumped.
+		var clavicle_way := (_local_rest[CLAVICLE_L + arm] as Transform3D).basis.y
+		_aim(CLAVICLE_L + arm, chest.basis * (Basis(Vector3.BACK, -side * SHRUG) * clavicle_way))
 		_aim(UPPER_ARM_L + arm, j[CharacterRig.ELBOW_L + at] - j[CharacterRig.SHOULDER_L + at])
 		_aim(FOREARM_L + arm, j[CharacterRig.WRIST_L + at] - j[CharacterRig.ELBOW_L + at])
 		_aim(HAND_L + arm, Vector3.ZERO)
-		var side := -1.0 if i == 0 else 1.0
 		var hand: Transform3D = _global[HAND_L + arm]
 		for f in 5:
 			var first := FINGERS_L + arm + f * 2

@@ -35,6 +35,12 @@ const WIND_EFFECT := 0.022        # share of the speed lost or won per m/s of wi
 const MOST_SLOWED := 0.5
 const MOST_PUSHED := 0.25
 const MOUSE_DEGREES_PER_PIXEL := 0.1
+# On the ground the keys don't set the speed at once: the legs speed up, slow down and turn the
+# way a person does, so the walk starts, stops and turns with them (CharacterRig steps with it).
+const SPEED_UP := 6.0             # m/s^2: a walk in a quarter of a second, a run in three quarters
+const SLOW_DOWN := 9.0
+const VEER := 7.0                 # rad/s the way they go turns toward the way the keys ask
+const JUMP_CROUCH := 0.12         # s the knees bend before a jump leaves the ground
 const HELD: Array[StringName] = [&"move_forward", &"sprint", &"crouch", &"zoom"]
 ## move_state: the way the keys move them, in 16ths of a turn from the look (bits 0-3); keys held
 ## (bit 4); the pace, 0 walk 1 run 2 sprint (bits 5-6); sliding down a slope (bit 7). One byte,
@@ -77,6 +83,8 @@ var _shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 var _eye := EYE_HEIGHT            # eases between standing and crouching
 var _camera_rise := 0.0           # third person: how far the camera lags behind the feet, up or down
 var _last_feet := Vector3.ZERO
+var _going := Vector3.ZERO        # what the legs give along the ground, eased (as the keys' way below)
+var _jump_wait := -1.0            # s since the knees began to bend for a jump; -1: not
 
 
 func _ready() -> void:
@@ -262,9 +270,31 @@ func _physics_process(delta: float) -> void:
 		speed *= CROUCHED_SPEED
 	if not is_swimming():   # wind holds them back or helps, but never moves them by itself
 		speed *= 1.0 + clampf(wind.dot(Vector2(way.x, way.z).normalized()) * WIND_EFFECT, -MOST_SLOWED, MOST_PUSHED)
-	var jump := controlled and (Input.is_action_pressed(&"jump") or Input.is_action_just_pressed(&"jump"))   # however short
+	var jump_key := controlled and (Input.is_action_pressed(&"jump") or Input.is_action_just_pressed(&"jump"))   # however short
+	# On the ground a jump waits a moment while the knees bend; in the water the key swims up at once.
+	var jump := false
+	if is_swimming():
+		jump = jump_key
+		_jump_wait = -1.0
+	elif _jump_wait >= 0.0:
+		_jump_wait += delta
+		if _jump_wait >= JUMP_CROUCH:
+			jump = true
+			_jump_wait = -1.0
+	elif jump_key and is_on_ground():
+		_jump_wait = 0.0
+	var wanted := way * speed
+	if is_on_ground() and not is_swimming() and not is_sliding():
+		_going = _ease_walk(_going, wanted, delta)
+	else:
+		# Steering in the air or swimming is the physics' own; landing, the legs go on as fast as
+		# the body comes down.
+		var over_ground := global_basis.inverse() * (velocity() - physics_world.get_character_ground_velocity(_handle))
+		_going = Vector3(over_ground.x, 0.0, over_ground.z)
+		if is_swimming():
+			_going = wanted
 	# Along the ground where they stand: the physics turns it to the way up there itself.
-	physics_world.set_character_input(_handle, way * speed, jump, jump, crouch, crouch and pitch < DIVE_PITCH)
+	physics_world.set_character_input(_handle, _going if is_on_ground() and not is_sliding() else wanted, jump, jump_key, crouch, crouch and pitch < DIVE_PITCH)
 
 	var horizontal_speed := velocity().slide(upright.y).length()
 	if is_on_ground() and horizontal_speed > 0.5:
@@ -296,7 +326,24 @@ func _process(delta: float) -> void:
 	_place_camera(feet)
 	# Its legs step as fast as it moves over what it stands on: a moving deck doesn't count.
 	var over_ground := velocity() - physics_world.get_character_ground_velocity(_handle)
+	_rig.jump_crouch = clampf(_jump_wait / JUMP_CROUCH, 0.0, 1.0) if _jump_wait >= 0.0 else 0.0
 	_rig.animate(delta, global_basis.inverse() * over_ground, is_on_ground(), crouched, is_swimming(), yaw, pitch, move_state)
+
+
+## The velocity the legs give, eased toward what the keys ask: it speeds up and slows down over a
+## moment, and turns at most VEER radians a second (slowing down first to go back the other way).
+static func _ease_walk(going: Vector3, wanted: Vector3, delta: float) -> Vector3:
+	var speed := going.length()
+	var target := wanted.length()
+	if speed < 0.3 or target < 0.01:   # from standing, or stopping: straight toward it
+		return going.move_toward(wanted, (SPEED_UP if target > speed else SLOW_DOWN) * delta)
+	var way := going / speed
+	var to := wanted / target
+	if way.dot(to) < -0.2:
+		return going.move_toward(Vector3.ZERO, SLOW_DOWN * delta)
+	var angle := way.angle_to(to)
+	way = to if angle < 0.001 else way.slerp(to, minf(1.0, VEER * delta / angle)).normalized()
+	return way * move_toward(speed, target, (SPEED_UP if target > speed else SLOW_DOWN) * delta)
 
 
 func is_crouched() -> bool:

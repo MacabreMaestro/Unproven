@@ -134,6 +134,11 @@ func _listen(delta: float) -> void:
 
 ## Sound at the mix rate (stereo frames), to be sent. Also for tests.
 func feed(frames: PackedVector2Array) -> void:
+	if player and player.rig() and not frames.is_empty():   # their own mouth moves with it (third person)
+		var power := 0.0
+		for frame in frames:
+			power += frame.x * frame.x
+		player.rig().hear(sqrt(power / frames.size()))
 	for frame in frames:
 		_sum += (frame.x + frame.y) * 0.5
 		_taken += 1.0
@@ -186,7 +191,7 @@ func take(from: int, data: PackedByteArray) -> void:
 		node.position.y = Player.EYE_HEIGHT
 		other.add_child(node)
 		node.play()
-		voice = {"node": node, "playback": node.get_stream_playback(), "last": -INF}
+		voice = {"node": node, "playback": node.get_stream_playback(), "last": -INF, "rig": other.rig()}
 		_voices[from] = voice
 	other.talking = true
 	_play(voice, data)
@@ -226,10 +231,14 @@ func _play(voice: Dictionary, data: PackedByteArray) -> void:
 	voice.last = now
 	var frames := PackedVector2Array()
 	frames.resize(mini(data.size(), playback.get_frames_available()))
+	var power := 0.0
 	for i in frames.size():
 		var sample := _decoded[data[i]]
 		frames[i] = Vector2(sample, sample)
+		power += sample * sample
 	playback.push_buffer(frames)
+	if voice.has("rig") and is_instance_valid(voice.rig) and not frames.is_empty():
+		(voice.rig as CharacterRig).hear(sqrt(power / frames.size()))
 
 
 ## Those who stopped talking.

@@ -372,7 +372,9 @@ func _test_together(port: int) -> void:
 	# Voice: what Ada's microphone would give comes out at her head here.
 	_say("listen")
 	await _until(func() -> bool: return ada.talking and _world.shared.voice._voices.has(there.member), "Maker doesn't hear Ada talk")
+	await _until(func() -> bool: return ada.rig()._mouth > 0.3, "Ada's mouth doesn't move as she talks")
 	await _until(func() -> bool: return not ada.talking, "Ada still seems to talk after she stopped")
+	await _until(func() -> bool: return ada.rig()._mouth < 0.01, "Ada's mouth stays open after she stopped")
 
 	# Vehicles: one made, pushed and opened here, one made and taken away by Ada.
 	var van: int = await _make_van("Maker's van", 0.0)
