@@ -172,6 +172,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		(_controls.follow as CheckButton).button_pressed = detached
 	elif InputActions.triggered(event, &"photo_teleport"):
 		bring_character()
+	elif InputActions.triggered(event, &"photo_reset"):
+		reset_view()
 	elif event is InputEventMouseButton and event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 		var fov := _controls.fov as HSlider   # it sets the camera's
 		fov.value = clampf(fov.value * (1.0 / ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else ZOOM_STEP), fov.min_value, fov.max_value)
@@ -255,6 +257,18 @@ func bring_character() -> void:
 	player.spawn(feet, _yaw, _pitch)
 	_followed = player.global_position
 	_say("Character teleported")
+
+
+## The camera back where it was when photo mode opened: at the character's view, looking where
+## they look, with the field of view the game uses.
+func reset_view() -> void:
+	camera.global_transform = player.camera.global_transform
+	_yaw = player.yaw
+	_pitch = player.pitch
+	_followed = player.global_position
+	(_controls.fov as HSlider).value = float(Settings.get_value("gameplay", "fov"))
+	_turn()
+	_say("View reset")
 
 
 ## Saves what the camera sees, without the panel, in the pictures folder. Reading the picture back
@@ -476,6 +490,7 @@ func _build_panel() -> void:
 	_add_switch(column, "hide", "Hide character", func(on: bool) -> void: _show_character(not on))
 	_add_switch(column, "follow", "Follow character", func(on: bool) -> void: detached = not on)
 	_add_button(column, "Teleport to Current Location", bring_character)
+	_add_button(column, "Reset View", reset_view)
 	_add_button(column, "Take Picture", func() -> void: take_picture())
 	_add_button(column, "Open Pictures Folder", func() -> void:
 		DirAccess.make_dir_recursive_absolute(PICTURES)
@@ -514,11 +529,11 @@ func _build_panel() -> void:
 
 func _refresh_hint() -> void:
 	var keys: Array = [&"fly_forward", &"fly_left", &"fly_back", &"fly_right", &"fly_down", &"fly_up", &"fly_fast", &"fly_faster", &"fly_slow",
-		&"photo_look", &"photo_freeze", &"photo_panel", &"photo_capture", &"photo_detach", &"photo_teleport", &"photo_mode"].map(
+		&"photo_look", &"photo_freeze", &"photo_panel", &"photo_capture", &"photo_detach", &"photo_teleport", &"photo_reset", &"photo_mode"].map(
 		func(a: StringName) -> String: return InputActions.text(a))
 	_hint_label.text = ("%s %s %s %s: Fly  ·  %s / %s: Down / Up  ·  %s, %s or both: Fly faster  ·  %s: Fly slower\n"
 		+ "%s (hold): Look around  ·  %s: Pause or resume world  ·  %s: Toggle panel  ·  %s: Take picture\n"
-		+ "%s: Follow character or fly free  ·  %s: Teleport to current location  ·  %s: Exit photo mode") % keys
+		+ "%s: Follow character or fly free  ·  %s: Teleport to current location  ·  %s: Reset view  ·  %s: Exit photo mode") % keys
 
 
 ## Nothing in the panel takes the keyboard: the keys fly the camera.

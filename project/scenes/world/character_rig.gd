@@ -73,6 +73,18 @@ const RAY_WITHIN := 120.0        # m from the camera: feet on what is below them
 const TOE_OUT := 0.08            # radians each foot points outward
 const BODY_LAG := 10.0           # 1/s: how quickly the body's height catches up with the capsule's
 const MOST_LAG := 0.3            # m it may be behind
+const LAND_HOLD := 0.05          # s on the ground, after a fall, before the legs take it as landed
+const MOST_TURN_SPEED := 10.0    # rad/s the hips turn at most (a flung mouse: they don't overshoot)
+const FOOT_TWIST := 0.7          # radians a foot on the ground may be turned from the body at most
+const FEET_OUT := 0.17           # m a foot may be out to its side from its place, at most
+const FEET_IN := 0.06            # and in toward the other
+const FEET_ALONG := 0.5          # ahead or behind, walking (more running: FEET_ALONG_RUN)
+const FEET_ALONG_RUN := 0.78
+const FOOT_LOST := 0.35          # m above or below the slope: a foot standing there is put down again
+const REACH_DOWN := 16.0         # 1/s: the hips lower this quickly for a foot further down,
+const REACH_UP := 6.0            # and come back up this quickly
+const STROKE_RATE := 1.6         # 1/s: from treading water to swimming and back
+const LIE_RATE := 2.5            # 1/s: how quickly the body lies down in the water or rises
 
 ## A foot came down on something (footprints: Tracks): where the middle of its sole is and the way
 ## it points, in the scene; how fast they go.
@@ -126,6 +138,11 @@ var _duty := 0.58                # share of the cycle a foot is down, easing
 var _arm_swing := 0.0            # how far the arms swing, easing
 var _flight := 0.0               # 0..1: in the air from a run (the stride held), else hanging
 var _air_time := 0.0             # s off the ground
+var _ground_time := 0.0          # s on it
+var _reach_drop := 0.0           # m the hips are lowered for the legs to reach the feet, easing
+var _wave := 0.0                 # the arms' waving, falling (cycles)
+var _stroke := 0.0               # 0 treading water, 1 swimming, easing
+var _lie := 0.15                 # radians the body lies forward in the water, easing
 var _was_free := false
 var _turning := false            # standing: the hips catching up with the look
 var _last_look := 0.0
@@ -150,6 +167,7 @@ var _air := 0.0
 var _prepare := 0.0
 var _kick := 0.0
 var _paddle := 0.0
+var _stroke_phase := 0.0         # through the breaststroke (cycles)
 var _curl := 0.03
 var _loud := 0.0                 # how far the voice would open the mouth, fading unless heard again
 var _mouth := 0.0
@@ -234,6 +252,10 @@ func animate(delta: float, motion: Vector3, on_ground: bool, crouched: bool, swi
 		_started = true
 	_frames.clear()
 
+	# Touching the ground for a moment while falling (a frame's contact, fast) isn't landing: after
+	# a while in the air it counts once it has lasted LAND_HOLD.
+	_ground_time = _ground_time + delta if on_ground else 0.0
+	on_ground = on_ground and (_air_time < 0.25 or _ground_time >= LAND_HOLD)
 	_crouch = move_toward(_crouch, 1.0 if crouched and not swimming else 0.0, POSE_RATE * delta)
 	_slide = move_toward(_slide, 1.0 if sliding else 0.0, POSE_RATE * delta)
 	_swim = move_toward(_swim, 1.0 if swimming else 0.0, SWIM_RATE * delta)
@@ -250,7 +272,7 @@ func animate(delta: float, motion: Vector3, on_ground: bool, crouched: bool, swi
 	elif was_up and _air <= 0.5:   # landed: the knees give with the fall
 		_dip_speed = -minf(maxf(-_rising, 0.0) * 0.4, 2.5)
 	# The body's height follows the capsule's smoothly (it climbs steps at once); far off, it jumps.
-	if absf(up_now - _height) > 1.0 or swimming:
+	if absf(up_now - _height) > 1.0:
 		_height = up_now
 	_height = lerpf(_height, up_now, 1.0 - exp(-(BODY_LAG if on_ground else 40.0) * delta))
 	_height = clampf(_height, up_now - MOST_LAG, up_now + MOST_LAG)
@@ -274,7 +296,7 @@ func animate(delta: float, motion: Vector3, on_ground: bool, crouched: bool, swi
 	var land := _on_land(delta, walking, look, look_pitch)
 	var joints := land
 	if _swim > 0.001:
-		var water := _in_water(delta, moved if keys else 0.0, look_pitch, look)
+		var water := _in_water(delta, keys, clampi((move >> 5) & 3, 0, 2), look_pitch, look)
 		joints = PackedVector3Array()
 		joints.resize(JOINTS)
 		for i in JOINTS:
@@ -433,6 +455,7 @@ func _turn(delta: float, keys: bool, walk_way: float, look_yaw: float, swimming:
 		_yaw = wrapf(look_yaw - signf(look) * most, -PI, PI)
 		if signf(look_speed) == signf(look):
 			_yaw_speed = look_speed
+	_yaw_speed = clampf(_yaw_speed, -MOST_TURN_SPEED, MOST_TURN_SPEED)
 
 
 # ------------------------------------------------------------------ on land
@@ -467,11 +490,19 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 	# The cycle.
 	var homes: Array[Vector3] = []
 	for i in 2:
-		homes.append(Vector3((-1.0 if i == 0 else 1.0) * lerpf(FEET_APART, 0.075, running), 0.0, -FEET_AHEAD))
+		homes.append(_home(i, running))
 	if free:
 		_stepping = false
 	else:
 		for i in 2:
+			var foot := _feet[i]
+			if foot.planted and not foot.swinging:
+				# Standing far above or below the slope it is on (put down on nothing below it while
+				# the body was still coming down, or the ground went): down again under the body.
+				var local := global_transform.affine_inverse() * _scene_of(foot.anchor, foot.at)
+				if absf(local.y - _slope_at(local)) > FOOT_LOST:
+					foot.planted = false
+					foot.loose = Vector3.ZERO
 			if not _feet[i].planted:   # put down where it is
 				var local := _feet[i].loose + Vector3.FORWARD * HEEL if _feet[i].loose != Vector3.ZERO else homes[i]   # the ankle's: the sole's middle
 				_landing(_feet[i], Vector3(local.x, 0.0, local.z), homes[i])
@@ -513,9 +544,8 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 					# Where it lands: under where the hip will be halfway through its next stance.
 					var ahead := body_velocity * (maxf(left, 0.0) * (1.0 - foot.swing_from) * cycle + (duty * cycle * 0.45 if walking else 0.0))
 					ahead.x *= 0.7   # side steps are shorter
-					var target := homes[i] + ahead.limit_length(REACH)
+					var target := _bounded(i, homes[i] + ahead.limit_length(REACH), homes[i], running)
 					var side := -1.0 if i == 0 else 1.0
-					target.x = side * maxf(side * target.x, 0.05)   # never across the other
 					_landing(foot, target, homes[i])
 					if left <= 0.0:
 						_plant(foot, foot.to_at, global_basis * _toed(side), foot.to_normal, foot.to_anchor)
@@ -550,7 +580,13 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 			var side := -1.0 if i == 0 else 1.0
 			var across := Vector2(sway + side * HumanBody.HIP_WIDTH - feet[i].x, CROUCHED_BACK * _crouch + 0.02 - feet[i].z).limit_length(0.12)
 			straight = minf(straight, feet[i].y + sqrt((LEG - 0.0003) ** 2 - across.length_squared()) + HumanBody.HIP_DROP)
-		height = clampf(straight, height - 0.15, height)
+		# Eased, so the hips don't jump each time the lower foot changes (up a slope, over steps):
+		# the heel comes up for what is left over.
+		var drop := height - clampf(straight, height - 0.15, height)
+		_reach_drop = lerpf(_reach_drop, drop, 1.0 - exp(-(REACH_DOWN if drop > _reach_drop else REACH_UP) * delta))
+		height -= _reach_drop
+	else:
+		_reach_drop = lerpf(_reach_drop, 0.0, 1.0 - exp(-REACH_UP * delta))
 	height += _height - global_position.dot(global_basis.y)   # behind the capsule
 	# Never so low that a leg folds up into the body.
 	if not free:
@@ -583,7 +619,9 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 	j[HEAD_FRONT] = head * Vector3.FORWARD
 
 	# The legs. In the air they hang, pushed straight when going up fast, the knees giving a
-	# little at the top, reaching down for the ground when falling.
+	# little at the top; falling a while, the knees come up a little and the legs paddle slowly.
+	var falling := smoothstep(2.0, 9.0, -_rising) * _air if free else 0.0
+	_wave = fposmod(_wave + delta * 0.8, 1.0)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var hip := pelvis + spine * Vector3(side * HumanBody.HIP_WIDTH, -HumanBody.HIP_DROP, 0.0)
@@ -592,8 +630,10 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 		var way := ways[i]
 		var sole := soles[i]
 		if free:
-			var stretch := clampf(absf(_rising) / 3.0, 0.0, 1.0)
+			var stretch := clampf(_rising / 3.0, 0.0, 1.0)
 			var hanging := hip + Vector3(side * 0.02, -lerpf(0.7, 0.79, stretch), lerpf(0.07, 0.02, stretch) + (-0.07 if i == 0 else 0.04))
+			var w := TAU * (_wave + 0.5 * i)
+			hanging = hanging.lerp(hip + Vector3(side * 0.05, -0.6 + 0.04 * sin(w), (0.1 if i == 0 else -0.03) + 0.05 * cos(w)), falling * (1.0 - _flight))
 			# From a run, the stride is held: the leg in front reaching, the one behind folded up.
 			var ahead := _forward_of(i, duty)
 			hanging = hanging.lerp(hip + Vector3(side * 0.02, -(0.66 + 0.06 * ahead), -0.3 * ahead), _flight)
@@ -646,14 +686,15 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 	var swinging_arms := _walk if not free else _flight
 	_arm_swing = move_toward(_arm_swing, lerpf(0.28, 0.62, sprinting) * swinging_arms, 0.8 * delta)
 	var bend := lerpf(lerpf(0.2 + (0.95 + 0.35 * sprinting) * running * _walk + 0.35 * _crouch, 0.5, _air * (1.0 - _flight)), 0.5, _slide)
-	var falling := clampf(-_rising / 8.0, 0.0, 1.0) * _air
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var shoulder := j[NECK_J] + upper * Vector3(side * HumanBody.SHOULDER_WIDTH, -HumanBody.SHOULDER_DROP, 0.0)
 		var angle := _arm_swing * _forward_of(1 - i, duty) + 0.08 * running * _walk + 0.3 * _crouch - 0.5 * _prepare
 		var out := 0.13
-		angle = lerpf(lerpf(angle, 0.25 + 0.4 * falling, _air * (1.0 - _flight)), 0.35 - side * 0.3, _slide)
-		out = lerpf(lerpf(out, 0.4 + 0.5 * falling, _air * (1.0 - _flight)), 0.75, _slide)
+		# Falling, the arms go out and wave slowly for balance, each its own way.
+		var w := TAU * (_wave + 0.3 * i)
+		angle = lerpf(lerpf(angle, 0.25 + 0.4 * falling + 0.3 * falling * sin(w), _air * (1.0 - _flight)), 0.35 - side * 0.3, _slide)
+		out = lerpf(lerpf(out, 0.4 + 0.5 * falling + 0.15 * falling * cos(w * 1.3), _air * (1.0 - _flight)), 0.75, _slide)
 		var elbow := shoulder + upper * _arm(side, out, angle) * HumanBody.UPPER_ARM
 		var at := 0 if i == 0 else 3
 		j[SHOULDER_L + at] = shoulder
@@ -721,6 +762,20 @@ func _foot_now(i: int, running: float, feet: Array[Vector3], soles: Array[Vector
 	var forward := global_basis.inverse() * way
 	forward = forward - sole * forward.dot(sole)
 	forward = forward.normalized() if forward.length_squared() > 1e-6 else _toed(side)
+	# Never far from under its hip, nor turned far from the body (a fast spin, a sharp turn at a
+	# run, a flung mouse): a foot on the ground slides and turns with it, rather than the leg
+	# stretching off to the side or twisting round.
+	var bounded := _bounded(i, local, _home(i, running), running)
+	var toed := _toed(side)
+	var turned := Vector2(toed.x, toed.z).angle_to(Vector2(forward.x, forward.z))
+	if absf(turned) > FOOT_TWIST:
+		forward = forward.rotated(Vector3.UP, turned - signf(turned) * FOOT_TWIST)
+		forward = (forward - sole * forward.dot(sole)).normalized()
+	if not foot.swinging and (bounded.distance_squared_to(local) > 1e-6 or absf(turned) > FOOT_TWIST):
+		var back := _frame(foot.anchor).affine_inverse()
+		foot.at = back * (global_transform * bounded)
+		foot.way = back.basis * (global_basis * forward)
+	local = bounded
 	if pitch > 0.0:   # the heel still up from leaving the ground, or the toes down in a run's swing
 		var axis := sole.cross(forward).normalized()
 		forward = forward.rotated(axis, pitch)
@@ -771,6 +826,27 @@ func _offset(i: int, home: Vector3) -> float:
 	return Vector2(at.x - home.x, at.z - home.z).length()
 
 
+## Where foot `i` stands, in the body's frame, standing still (the middle of its sole).
+func _home(i: int, running: float) -> Vector3:
+	return Vector3((-1.0 if i == 0 else 1.0) * lerpf(FEET_APART, 0.075, running), 0.0, -FEET_AHEAD)
+
+
+## A place for foot `i` (the body's frame) brought within the legs' range round its home: a little
+## out to its side, less in toward the other (never across it), further ahead and behind.
+func _bounded(i: int, local: Vector3, home: Vector3, running: float) -> Vector3:
+	var side := -1.0 if i == 0 else 1.0
+	var off := Vector2(local.x - home.x, local.z - home.z)
+	var across := FEET_OUT if off.x * side > 0.0 else FEET_IN
+	var along := lerpf(FEET_ALONG, FEET_ALONG_RUN, running)
+	var reach := Vector2(off.x / across, off.y / along)
+	var out := local
+	if reach.length_squared() > 1.0:
+		reach = reach.normalized()
+		out = Vector3(home.x + reach.x * across, local.y, home.z + reach.y * along)
+	out.x = side * maxf(side * out.x, 0.05)
+	return out
+
+
 ## Turns direction `a` toward `b` by `t` (0..1). Vector3.slerp loses its axis when the two are
 ## almost the same (an error each time); nearly opposite, it has none to turn about either.
 static func _blend(a: Vector3, b: Vector3, t: float) -> Vector3:
@@ -790,16 +866,23 @@ static func _toed(side: float) -> Vector3:
 
 # ------------------------------------------------------------------ in the water
 
-## Treading water when still; when swimming, lying forward with the head up, paddling with the
-## hands in front and kicking.
-func _in_water(delta: float, speed: float, look_pitch: float, look: float) -> PackedVector3Array:
+## Treading water when still or going slowly (at the walk pace); swimming, a breaststroke: lying
+## forward with the head up, the arms reaching forward together, sweeping out wide, drawn in under
+## the chin and shot forward again, while the legs draw up, kick out and back, and glide together.
+## From one to the other it eases (STROKE_RATE), and so does how far it lies down.
+func _in_water(delta: float, keys: bool, pace: int, look_pitch: float, look: float) -> PackedVector3Array:
 	var j := PackedVector3Array()
 	j.resize(JOINTS)
-	var swimming := smoothstep(0.3, 1.2, speed)
-	_kick = fposmod(_kick + delta * lerpf(0.8, 1.8, swimming), 1.0)
-	_paddle = fposmod(_paddle + delta * lerpf(0.6, 1.3, swimming), 1.0)
-	var lying := clampf(0.75 - look_pitch * 0.6, 0.35, 1.6)
-	var tilt := lerpf(0.15, lying, swimming)
+	_stroke = move_toward(_stroke, 1.0 if keys and pace > 0 else 0.0, STROKE_RATE * delta)
+	var swimming := smoothstep(0.0, 1.0, _stroke)
+	var wading := 1.0 if keys else 0.0   # treading, going along: a little more forward
+	_kick = fposmod(_kick + delta * lerpf(0.8, 1.1, wading), 1.0)
+	_paddle = fposmod(_paddle + delta * lerpf(0.6, 0.8, wading), 1.0)
+	_stroke_phase = fposmod(_stroke_phase + delta * (0.95 if pace == 2 else 0.7), 1.0)
+	var c := _stroke_phase
+	_lie = lerpf(_lie, lerpf(0.15 + 0.15 * wading, clampf(1.15 - look_pitch * 0.4, 0.85, 1.45), swimming), 1.0 - exp(-LIE_RATE * delta))
+	var breath := 0.5 - 0.5 * cos(TAU * c)   # the chest comes up as the hands come in
+	var tilt := _lie - 0.14 * swimming * breath
 	var turn := Basis(Vector3.RIGHT, -tilt)
 	var pivot := Vector3(0.0, SWIM_PIVOT, 0.0)
 	var pelvis := Vector3(0.0, PELVIS, 0.0)
@@ -817,36 +900,74 @@ func _in_water(delta: float, speed: float, look_pitch: float, look: float) -> Pa
 		var side := -1.0 if i == 0 else 1.0
 		var k := TAU * (_kick + 0.5 * i)
 		var hip := pelvis + Vector3(side * HumanBody.HIP_WIDTH, -HumanBody.HIP_DROP, 0.0)
-		# Kicking like a frog that pedals: knees come up and push back; still, slow circles.
-		var kicking := Vector3(side * 0.04, -0.7 + 0.1 * cos(k), 0.05 + 0.2 * sin(k))
+		# Treading: the feet go round in slow circles, one after the other.
 		var treading := Vector3(side * 0.04, -0.66 + 0.07 * cos(k), -0.08 + 0.13 * sin(k))
+		# The kick: both legs together, from the hip (x out to its side, y down, z back).
+		var kick := _cyclic(_KICK, c)
+		var kicking := Vector3(side * kick.x, kick.y, kick.z)
 		var ankle := hip + treading.lerp(kicking, swimming)
 		var at := 0 if i == 0 else 3
 		j[HIP_L + at] = hip
-		j[KNEE_L + at] = _knee(hip, ankle, Vector3(side * 0.04, 0.0, -1.0))
+		# Knees forward treading; down and out, drawn up for the kick.
+		var pole := Vector3(side * 0.04, 0.0, -1.0).lerp(Vector3(side * 0.7, 0.0, -1.0), swimming)
+		j[KNEE_L + at] = _knee(hip, ankle, pole)
 		j[ANKLE_L + at] = ankle
-		j[FOOT_L + i] = Vector3(0.0, -0.6, -0.8).normalized()
-		j[SOLE_L + i] = Vector3(0.0, 0.8, -0.6).normalized()
+		# Treading the feet point down a little; swimming, pointed straight, turned out as they kick.
+		var pointed := lerpf(0.93, lerpf(1.65, 0.95, kick.w), swimming)
+		var foot := Basis(Vector3.UP, -side * 0.6 * kick.w * swimming) * Basis(Vector3.RIGHT, -pointed)
+		j[FOOT_L + i] = foot * Vector3.FORWARD
+		j[SOLE_L + i] = foot * Vector3.UP
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var shoulder := j[NECK_J] + Vector3(side * HumanBody.SHOULDER_WIDTH, -HumanBody.SHOULDER_DROP, 0.0)
-		# Dog paddle: each hand goes round in front of the chest, reaching and pulling, one after
-		# the other. Treading: the hands sweep to and fro out in front.
+		# Treading: the hands sweep to and fro out in front.
 		var round := TAU * (_paddle + 0.5 * i)
-		var reach_out := lerpf(1.05, 1.35, swimming) + lerpf(0.2, 0.35, swimming) * sin(round)
-		var bend := lerpf(1.0, 0.85, swimming) - lerpf(0.25, 0.45, swimming) * cos(round)
-		var out := lerpf(0.45, 0.22, swimming) + 0.08 * cos(round)
-		var elbow := shoulder + _arm(side, out, reach_out) * HumanBody.UPPER_ARM
+		var tread_up := Vector2(0.45 + 0.08 * cos(round), 1.05 + 0.2 * sin(round))   # out, angle
+		var tread_fore := Vector2(0.135, tread_up.y + 1.0 - 0.25 * cos(round))
+		# The stroke: the upper arm's angle and how far out, the forearm's (both from hanging down).
+		var arm := _cyclic(_STROKE, c)
+		var up_way := _arm(side, tread_up.x, tread_up.y).lerp(_arm(side, arm.y, arm.x), swimming).normalized()
+		var fore_way := _arm(side, tread_fore.x, tread_fore.y).lerp(_arm(side, arm.w, arm.z), swimming).normalized()
+		var elbow := shoulder + up_way * HumanBody.UPPER_ARM
 		var at := 0 if i == 0 else 3
 		j[SHOULDER_L + at] = shoulder
 		j[ELBOW_L + at] = elbow
-		j[WRIST_L + at] = elbow + _arm(side, out * 0.3, reach_out + bend) * HumanBody.FOREARM
+		j[WRIST_L + at] = elbow + fore_way * HumanBody.FOREARM
 	# The whole body turns about the chest to lie in the water.
 	for i: int in [PELVIS_J, WAIST_J, NECK_J, HIP_L, KNEE_L, ANKLE_L, HIP_R, KNEE_R, ANKLE_R, SHOULDER_L, ELBOW_L, WRIST_L, SHOULDER_R, ELBOW_R, WRIST_R]:
 		j[i] = pivot + turn * (j[i] - pivot)
 	for i: int in [FRONT, HEAD_UP, HEAD_FRONT, FOOT_L, FOOT_R, SOLE_L, SOLE_R, CHEST_FRONT, NECK_UP, NECK_FRONT]:
 		j[i] = turn * j[i]
 	return j
+
+
+# The breaststroke's arms through one stroke (evenly spaced, round again): the upper arm's angle
+# forward from hanging down (past a right angle: over the head, which lying is ahead) and how far
+# out; the forearm's angle and how far out (less than nothing: in toward the other hand).
+const _STROKE: Array[Vector4] = [
+	Vector4(2.95, 0.1, 3.0, -0.05),    # gliding, reaching ahead, the hands together
+	Vector4(2.85, 0.45, 2.95, 0.3),    # the hands part
+	Vector4(2.45, 0.85, 2.25, 0.55),   # wide, the forearms pulling back
+	Vector4(1.6, 0.55, 2.85, -0.55),   # in under the chest, the hands together under the chin
+	Vector4(2.4, 0.2, 2.95, -0.15),    # shot forward
+	Vector4(2.95, 0.08, 3.0, -0.05)]
+# Its legs, at the same times: where the ankle is from the hip (out, down, back), and how far the
+# feet turn out (0 pointed, 1 turned out and flexed).
+const _KICK: Array[Vector4] = [
+	Vector4(0.06, -0.8, 0.03, 0.0),    # straight, together, gliding
+	Vector4(0.06, -0.8, 0.03, 0.0),
+	Vector4(0.08, -0.7, 0.12, 0.3),    # drawing up
+	Vector4(0.15, -0.46, 0.3, 1.0),    # the heels up behind, the knees down and out
+	Vector4(0.3, -0.64, 0.15, 0.8),    # kicked out wide
+	Vector4(0.08, -0.79, 0.05, 0.1)]   # swept back together
+
+
+## Through evenly spaced keys that go round (0..1 once round), smoothly (Catmull-Rom).
+static func _cyclic(keys: Array[Vector4], t: float) -> Vector4:
+	var n := keys.size()
+	var f := fposmod(t, 1.0) * n
+	var k := int(f)
+	return keys[k % n].cubic_interpolate(keys[(k + 1) % n], keys[(k + n - 1) % n], keys[(k + 2) % n], f - k)
 
 
 # ------------------------------------------------------------------ limbs

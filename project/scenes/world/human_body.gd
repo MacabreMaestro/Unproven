@@ -1,8 +1,9 @@
 class_name HumanBody
 extends Node3D
 ## A person 1.7 m tall: the low-poly body of assets/characters/human_body.res (flat faces; the
-## underwear raised a little, the hair a mesh of its own, a mouth that opens), skinned to a skeleton of 39 bones (spine,
-## head, legs and feet, arms, hands and two bones for each finger and the thumb).
+## underwear raised a little, the hair a mesh of its own, a mouth that opens), skinned to a skeleton of 41 bones (spine,
+## head, legs and feet, arms, hands, two bones for each finger and the thumb, and at each elbow one turned half as far
+## as the forearm, which the skin round the joint follows, so a bent elbow keeps its outside full).
 ##
 ## The skeleton's rest pose is the model's own pose: arms out a little below level, feet apart.
 ## CharacterRig works out where the joints go each frame and calls pose().
@@ -34,7 +35,8 @@ const MESH := preload("res://assets/characters/human_body.res")
 
 enum { PELVIS, SPINE, CHEST, NECK_B, HEAD, THIGH_L, SHIN_L, FOOT_L, THIGH_R, SHIN_R, FOOT_R,
 	CLAVICLE_L, UPPER_ARM_L, FOREARM_L, HAND_L, FINGERS_L,
-	CLAVICLE_R = FINGERS_L + 10, UPPER_ARM_R, FOREARM_R, HAND_R, FINGERS_R, BONES = FINGERS_R + 10 }
+	CLAVICLE_R = FINGERS_L + 10, UPPER_ARM_R, FOREARM_R, HAND_R, FINGERS_R,
+	ELBOW_MID_L = FINGERS_R + 10, ELBOW_MID_R, BONES }
 
 const _FINGER_NAMES: Array[String] = ["thumb", "index", "middle", "ring", "little"]
 
@@ -156,7 +158,14 @@ static func _rest_pose() -> Array:
 			var first := FINGERS_L + arm + f * 2
 			place.call(first, base * side, middle * side, front)
 			place.call(first + 1, middle * side, (base + way * _FINGER_LENGTH[f]) * side, front)
+		rest[ELBOW_MID_L + i] = _halfway(rest[UPPER_ARM_L + arm], rest[FOREARM_L + arm])
 	return rest
+
+
+## At the elbow, turned half as far as the forearm from the upper arm.
+static func _halfway(upper: Transform3D, forearm: Transform3D) -> Transform3D:
+	var q := upper.basis.get_rotation_quaternion().slerp(forearm.basis.get_rotation_quaternion(), 0.5)
+	return Transform3D(Basis(q), forearm.origin)
 
 
 static func _parents() -> PackedInt32Array:
@@ -181,6 +190,7 @@ static func _parents() -> PackedInt32Array:
 			var first := FINGERS_L + arm + f * 2
 			parent[first] = HAND_L + arm
 			parent[first + 1] = first
+		parent[ELBOW_MID_L + i] = UPPER_ARM_L + arm
 	return parent
 
 
@@ -206,6 +216,7 @@ static func _names() -> Array[String]:
 		for f in 5:
 			names[FINGERS_L + arm + f * 2] = _FINGER_NAMES[f] + "1" + suffix
 			names[FINGERS_L + arm + f * 2 + 1] = _FINGER_NAMES[f] + "2" + suffix
+		names[ELBOW_MID_L + i] = "elbow" + suffix
 	return names
 
 
@@ -246,6 +257,7 @@ func pose(j: PackedVector3Array, curl: float) -> void:
 		_aim(CLAVICLE_L + arm, chest.basis * (Basis(Vector3.BACK, -side * SHRUG) * clavicle_way))
 		_aim(UPPER_ARM_L + arm, j[CharacterRig.ELBOW_L + at] - j[CharacterRig.SHOULDER_L + at])
 		_aim(FOREARM_L + arm, j[CharacterRig.WRIST_L + at] - j[CharacterRig.ELBOW_L + at])
+		_global[ELBOW_MID_L + i] = _halfway(_global[UPPER_ARM_L + arm], _global[FOREARM_L + arm])
 		_aim(HAND_L + arm, Vector3.ZERO)
 		var hand: Transform3D = _global[HAND_L + arm]
 		for f in 5:

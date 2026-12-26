@@ -123,6 +123,7 @@ const GROUPS := {
 		&"photo_freeze": ["Pause / resume world", "key:Space"],
 		&"photo_detach": ["Follow character / fly free", "key:X"],
 		&"photo_teleport": ["Teleport to current location", "key:T"],
+		&"photo_reset": ["Reset view", "key:R"],
 	}},
 	"map_editor": {"title": "Map editor", "actions": {
 		&"map_paint": ["Paint / set start location", "mouse:1"],
