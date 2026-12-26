@@ -15,8 +15,10 @@ namespace unp::physics {
 namespace {
 constexpr float kSlipFromDegrees = 41.0f; // feet begin to slip on ground this steep
 constexpr float kSlipSpeed = 2.4f;        // m/s, just before it is too steep to stand on
+constexpr float kSlideFrom = 0.35f;       // of the way from slipping to too steep: shown sliding, and no way up
 constexpr float kSlideSpeed = 4.0f;       // m/s at most, sliding down ground too steep to stand on
-constexpr float kUphill = 0.3f;           // share of the speed lost walking up a 45 degree slope (less on gentler ones)
+constexpr float kUphill = 0.5f;           // share of the speed lost walking up a 45 degree slope (less on gentler ones)
+constexpr float kDownhill = 0.25f;        // and walking down one (keeping their footing)
 constexpr double kAirHeight = 8000.0;     // metres over which the air gets 2.7 times thinner
 } // namespace
 
@@ -173,21 +175,29 @@ void CharacterController::update(float dt) {
 	} else if (grounded && !moving_away) {
 		const JPH::Vec3 normal = m_character->GetGroundNormal();
 		const float cosine = normal.Dot(up);
-		// Uphill is harder going: slower, the steeper the way they walk rises. Downhill as on the flat.
+		// Slopes are slower going, the steeper the way they walk rises or falls; up more than down.
 		JPH::Vec3 walk = desired;
 		const float wanted = desired.Length();
 		if (wanted > 1.0e-3f) {
 			const float rise = -normal.Dot(desired / wanted) / std::max(cosine, 0.2f); // metres up per metre along
-			walk *= 1.0f - kUphill * std::clamp(rise, 0.0f, 1.0f);
+			walk *= 1.0f - kUphill * std::clamp(rise, 0.0f, 1.0f) - kDownhill * std::clamp(-rise, 0.0f, 1.0f);
 		}
-		velocity = m_character->GetGroundVelocity() + walk + 0.35f * drift;
-		// Feet slip on steep ground, the more the closer it is to too steep to stand on.
+		// Feet slip on steep ground, the more the closer it is to too steep to stand on; slipping, they
+		// can't walk up it (across and down, they still can), and once they are sliding not at all.
 		const float grip = std::cos(JPH::DegreesToRadians(kSlipFromDegrees));
 		const float none = std::cos(JPH::DegreesToRadians(m_settings.max_slope_degrees));
+		const JPH::Vec3 downhill = (normal - up * cosine).NormalizedOr(JPH::Vec3::sZero());
+		float share = 0.0f;
 		if (cosine < grip) {
-			const float share = std::min((grip - cosine) / (grip - none), 1.0f);
-			velocity += (normal - up * cosine).NormalizedOr(JPH::Vec3::sZero()) * (kSlipSpeed * share);
-			m_sliding = share > 0.35f;
+			share = std::min((grip - cosine) / (grip - none), 1.0f);
+			const float climbing = -walk.Dot(downhill);
+			if (climbing > 0.0f) {
+				walk += downhill * climbing * std::min(share / kSlideFrom, 1.0f);
+			}
+		}
+		velocity = m_character->GetGroundVelocity() + walk + 0.35f * drift + downhill * (kSlipSpeed * share);
+		if (cosine < grip) {
+			m_sliding = share > kSlideFrom;
 		}
 		if (m_input.jump && (!m_jump_held || m_landed_for >= m_settings.jump_pause)) {
 			velocity += up * m_settings.jump_speed;
@@ -201,7 +211,11 @@ void CharacterController::update(float dt) {
 		if (speed > kSlideSpeed) {
 			velocity *= kSlideSpeed / speed;
 		}
-		velocity += 0.3f * desired * dt - normal * 0.5f; // a little steering; pressed on, to stay on it
+		// A little steering, never up it; pressed on, to stay on it.
+		JPH::Vec3 steer = 0.3f * desired * dt;
+		const JPH::Vec3 down_it = (normal - up * normal.Dot(up)).NormalizedOr(JPH::Vec3::sZero());
+		steer += down_it * std::max(-steer.Dot(down_it), 0.0f);
+		velocity += steer - normal * 0.5f;
 		m_sliding = true;
 	} else {
 		velocity = fly(current, desired, up, gravity.Length(), place.altitude, dt);

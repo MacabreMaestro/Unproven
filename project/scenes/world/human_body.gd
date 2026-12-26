@@ -1,7 +1,7 @@
 class_name HumanBody
 extends Node3D
 ## A person 1.7 m tall: the low-poly body of assets/characters/human_body.res (flat faces; the
-## underwear raised a little, the hair a mesh of its own, a mouth that opens), skinned to a skeleton of 41 bones (spine,
+## underwear raised a little, the hair a mesh of its own, a mouth that opens; clothes over it, wear()), skinned to a skeleton of 41 bones (spine,
 ## head, legs and feet, arms, hands, two bones for each finger and the thumb, and at each elbow one turned half as far
 ## as the forearm, which the skin round the joint follows, so a bent elbow keeps its outside full).
 ##
@@ -26,13 +26,22 @@ const SHOULDER_DROP := 0.061     # below the neck's root
 const UPPER_ARM := 0.29
 const FOREARM := 0.23
 const SHRUG := 0.1               # radians the collarbones turn up from the model's
-const RAISED_SHRUG := 0.32       # and further, the arm raised over the head (the shoulder blade turns up with it)
+const RAISED_SHRUG := 0.2        # and further, the arm raised over the head (the shoulder blade turns up with it)
 
 const SKIN := Color(0.74, 0.53, 0.38)
 const HAIR := Color(0.14, 0.1, 0.08)
 const BODY_SHADER := preload("res://assets/shaders/body.gdshader")
 # Surfaces: the body, the hair. One blend shape, the mouth open: the lower lip and the chin come down.
 const MESH := preload("res://assets/characters/human_body.res")
+## The clothes there are: each a mesh of its own over the body, skinned as the body under it is (made
+## with the body, from its surface: body.py, bake.gd). wear() puts them on.
+const CLOTHES := {
+	&"shirt": preload("res://assets/characters/clothes/shirt.res"),
+	&"pants": preload("res://assets/characters/clothes/pants.res"),
+}
+const COVERS := {&"shirt": 1, &"pants": 2}   # the bits of the body's triangles each hides (its mesh's blue)
+const WORN := [&"shirt", &"pants"]           # what everyone wears, for now
+const TROUSERS := Color(0.22, 0.26, 0.34)
 
 enum { PELVIS, SPINE, CHEST, NECK_B, HEAD, THIGH_L, SHIN_L, FOOT_L, THIGH_R, SHIN_R, FOOT_R,
 	CLAVICLE_L, UPPER_ARM_L, FOREARM_L, HAND_L, FINGERS_L,
@@ -64,20 +73,46 @@ var _rest := []                  # global rest transforms (Transform3D), by bone
 var _local_rest := []            # rest relative to the parent
 var _global := []                # this frame's
 var _look: ShaderMaterial
+var _clothes := {}               # worn: name -> its MeshInstance3D
 var _first_person := false
 
 
-## `cloth`: the colour of their underwear.
+## `cloth`: the colour of their underwear and shirt.
 func setup(cloth: Color) -> void:
 	skeleton = Skeleton3D.new()
 	skeleton.name = "Skeleton"
 	add_child(skeleton)
 	_make_skeleton()
 	_make_mesh(cloth)
+	wear(WORN)
 
 
 func set_shadow(mode: GeometryInstance3D.ShadowCastingSetting) -> void:
 	_mesh.cast_shadow = mode
+	for worn: MeshInstance3D in _clothes.values():
+		worn.cast_shadow = mode
+
+
+## Puts on these clothes (names from CLOTHES) and takes off any others; [] for none.
+func wear(clothes: Array) -> void:
+	for name: StringName in _clothes.keys():
+		if not name in clothes:
+			(_clothes[name] as MeshInstance3D).free()
+			_clothes.erase(name)
+	var covered := 0
+	for name: StringName in clothes:
+		if not CLOTHES.has(name):
+			push_error("HumanBody.wear: no such clothes: %s" % name)
+			continue
+		covered |= COVERS[name]
+		if not _clothes.has(name):
+			_clothes[name] = _add_mesh(CLOTHES[name], String(name).capitalize())
+	_look.set_shader_parameter(&"covered", covered)
+
+
+## What they wear (names from CLOTHES).
+func wearing() -> Array:
+	return _clothes.keys()
 
 
 ## First person: the head and neck fold down into a smooth cap over the neck, for the camera only
@@ -320,11 +355,21 @@ func _make_mesh(cloth: Color) -> void:
 	_look.set_shader_parameter(&"skin", SKIN)
 	_look.set_shader_parameter(&"cloth", cloth)
 	_look.set_shader_parameter(&"hair", HAIR)
-	_mesh = MeshInstance3D.new()
-	_mesh.name = "Mesh"
-	_mesh.mesh = MESH
-	_mesh.material_override = _look
-	_mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED   # or its colours would light the ground, even unseen
-	_mesh.extra_cull_margin = 2.0   # the pose takes it out of its rest box
-	skeleton.add_child(_mesh)
-	_mesh.skeleton = NodePath("..")
+	_look.set_shader_parameter(&"shirt", cloth)
+	_look.set_shader_parameter(&"trousers", TROUSERS)
+	_mesh = _add_mesh(MESH, "Mesh")
+
+
+## A mesh skinned to the skeleton, drawn with the body's look.
+func _add_mesh(mesh: Mesh, called: String) -> MeshInstance3D:
+	var shown := MeshInstance3D.new()
+	shown.name = called
+	shown.mesh = mesh
+	shown.material_override = _look
+	shown.gi_mode = GeometryInstance3D.GI_MODE_DISABLED   # or its colours would light the ground, even unseen
+	shown.extra_cull_margin = 2.0   # the pose takes it out of its rest box
+	if _mesh != null:
+		shown.cast_shadow = _mesh.cast_shadow
+	skeleton.add_child(shown)
+	shown.skeleton = NodePath("..")
+	return shown

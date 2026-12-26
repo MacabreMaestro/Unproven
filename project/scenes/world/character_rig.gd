@@ -35,6 +35,9 @@ extends Node3D
 const STEP_HEIGHT := 0.45        # CharacterSettings::step_height: how far below the body to look for ground
 const PELVIS := HumanBody.STANDING_PELVIS   # at most: lower if the legs can't reach (their straight length)
 const LEG := HumanBody.THIGH + HumanBody.SHIN
+const SOFT_FROM := 0.992         # of a leg's length: further, it straightens less and less (_soft_reach)
+const ANKLE_DOWN := 0.95         # radians the foot points down from square to the shin, at most,
+const ANKLE_UP := 0.6            # and up
 const WALK_DIP := 0.045          # m the hips are lower walking (knees softer), more running
 const RUN_DIP := 0.08
 const WALK_REACH := 0.75         # m a foot goes back under the body while it is down, walking
@@ -81,8 +84,8 @@ const FEET_IN := 0.06            # and in toward the other
 const FEET_ALONG := 0.5          # ahead or behind, walking (more running: FEET_ALONG_RUN)
 const FEET_ALONG_RUN := 0.78
 const FOOT_LOST := 0.35          # m above or below the slope: a foot standing there is put down again
-const REACH_DOWN := 16.0         # 1/s: the hips lower this quickly for a foot further down,
-const REACH_UP := 6.0            # and come back up this quickly
+const REACH_DOWN := 10.0         # 1/s: the hips lower this quickly for a foot further down,
+const REACH_UP := 1.6            # and come back up this slowly (so on a slope they stay down, step to step)
 const STROKE_RATE := 1.6         # 1/s: from treading water to swimming and back
 const LIE_RATE := 2.5            # 1/s: how quickly the body lies down in the water or rises
 const NECK_TWIST := 0.55         # of the head's turn from the chest that the neck takes
@@ -206,7 +209,7 @@ static func standing_pose() -> PackedVector3Array:
 		var at := 0 if i == 0 else 3
 		var hip := pelvis + Vector3(side * HumanBody.HIP_WIDTH, -HumanBody.HIP_DROP, 0.0)
 		var ankle := Vector3(side * FEET_APART, HumanBody.ANKLE, HEEL - FEET_AHEAD)
-		ankle = hip + (ankle - hip).limit_length(LEG - 0.0001)
+		ankle = hip + (ankle - hip).limit_length(LEG * SOFT_FROM)
 		j[HIP_L + at] = hip
 		j[KNEE_L + at] = _knee(hip, ankle, _toed(side))
 		j[ANKLE_L + at] = ankle
@@ -486,7 +489,7 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 	var aside := absf(body_velocity.x) / maxf(body_velocity.length(), 0.01)
 	var backward := clampf(body_velocity.z / maxf(body_velocity.length(), 0.01), 0.0, 1.0)
 	var step_reach := lerpf(WALK_REACH, RUN_REACH, running) * lerpf(1.0, 0.45, aside) * lerpf(1.0, 0.7, backward) * lerpf(1.0, 0.5, _crouch)
-	var steps := clampf(_speed * duty * 2.0 / step_reach, 1.6, 3.9)
+	var steps := clampf(_speed * duty * 2.0 / step_reach, 1.6, 3.6)
 	var cycle := 2.0 / steps if walking else STEP_TIME / (1.0 - duty)
 	# Off the ground (more than a moment: not a bump), swimming or sliding, the feet let go.
 	var free := _air_time > 0.06 or _swim > 0.6 or _slide > 0.5
@@ -589,18 +592,24 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 		for i in 2:
 			var side := -1.0 if i == 0 else 1.0
 			var across := Vector2(sway + side * HumanBody.HIP_WIDTH - feet[i].x, CROUCHED_BACK * _crouch + 0.02 - feet[i].z).limit_length(0.12)
-			straight = minf(straight, feet[i].y + sqrt((LEG - 0.0003) ** 2 - across.length_squared()) + HumanBody.HIP_DROP)
+			straight = minf(straight, feet[i].y + sqrt((LEG * SOFT_FROM) ** 2 - across.length_squared()) + HumanBody.HIP_DROP)
 		# Eased, so the hips don't jump each time the lower foot changes (up a slope, over steps):
 		# the heel comes up for what is left over.
 		var drop := height - clampf(straight, height - 0.15, height)
 		_reach_drop = lerpf(_reach_drop, drop, 1.0 - exp(-(REACH_DOWN if drop > _reach_drop else REACH_UP) * delta))
 		height -= _reach_drop
 	else:
-		_reach_drop = lerpf(_reach_drop, 0.0, 1.0 - exp(-REACH_UP * delta))
+		_reach_drop = lerpf(_reach_drop, 0.0, 1.0 - exp(-6.0 * delta))
 	height += _height - global_position.dot(global_basis.y)   # behind the capsule
-	# Never so low that a leg folds up into the body.
+	# Never so low that a leg folds up into the body: a foot on the ground holds the hips up; a
+	# swinging foot (up a slope, over a step) stays below them instead of lifting them.
 	if not free:
-		height = maxf(height, maxf(feet[0].y, feet[1].y) + HumanBody.HIP_DROP + LEAST_LEG)
+		for i in 2:
+			if not _feet[i].swinging:
+				height = maxf(height, feet[i].y + HumanBody.HIP_DROP + LEAST_LEG)
+		for i in 2:
+			if _feet[i].swinging:
+				feet[i].y = minf(feet[i].y, height - HumanBody.HIP_DROP - LEAST_LEG)
 	var lean := lerpf(0.04 + 0.1 * running * _walk, CROUCHED_LEAN - 0.15 * _walk, _crouch) + 0.15 * _prepare
 	lean = lerpf(lean, 0.3, _slide)
 	var pelvis := Vector3(sway, height, CROUCHED_BACK * _crouch + 0.04 * _prepare)
@@ -662,7 +671,7 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 		else:
 			_feet[i].loose = ankle
 			# Too far from the hip (the foot behind, the body risen): the heel comes up, the toes stay.
-			var reach := LEG - 0.0001
+			var reach := LEG * SOFT_FROM
 			if hip.distance_to(ankle) > reach:
 				var axis := sole.cross(way).normalized()
 				var toe := ankle + way * FOOT_LENGTH - sole * TOE_DROP
@@ -681,10 +690,22 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 			else:
 				_feet[i].pitch = 0.0
 		j[HIP_L + at] = hip
-		var reach_to := hip + (ankle - hip).limit_length(LEG - 0.0001)
+		var reach_to := _soft_reach(hip, ankle)
 		# The knee bends the way the foot points.
 		var pole := way * Vector3(1.0, 0.0, 1.0)
-		j[KNEE_L + at] = _knee(hip, reach_to, pole if pole.length_squared() > 0.01 else Vector3.FORWARD)
+		var knee := _knee(hip, reach_to, pole if pole.length_squared() > 0.01 else Vector3.FORWARD)
+		j[KNEE_L + at] = knee
+		# The ankle bends only so far (a slope, the heel up behind on it, a swing): from square to
+		# the shin, down at most ANKLE_DOWN, up at most ANKLE_UP.
+		var shin := (reach_to - knee).normalized()
+		var axis := shin.cross(way)
+		if axis.length_squared() > 1e-6:
+			axis = axis.normalized()
+			var flex := asin(clampf(way.dot(shin), -1.0, 1.0))
+			var past := flex - clampf(flex, -ANKLE_UP, ANKLE_DOWN)
+			if past != 0.0:
+				way = way.rotated(axis, past)
+				sole = sole.rotated(axis, past)
 		j[ANKLE_L + at] = reach_to
 		j[SOLE_L + i] = sole
 		j[FOOT_L + i] = way
@@ -767,7 +788,7 @@ func _foot_now(i: int, running: float, feet: Array[Vector3], soles: Array[Vector
 		# Running, the heel comes up high behind early in the swing, then the foot reaches forward.
 		var lift := lerpf(0.06, 0.3, running) * (1.0 - 0.3 * _crouch) * (1.0 if _walk > 0.3 else 0.7)
 		var climb := maxf(0.0, (foot.to_at - from).dot(global_basis.y))
-		up = sin(PI * s) * (1.0 + 0.8 * running * (1.0 - s)) / (1.0 + 0.4 * running) * lift + climb * sin(PI * minf(s * 1.5, 1.0)) * 0.6
+		up = sin(PI * s) * (1.0 + 0.5 * running * (1.0 - s)) / (1.0 + 0.4 * running) * lift + climb * sin(PI * minf(s * 1.5, 1.0)) * 0.6
 		pitch = foot.from_pitch * (1.0 - smoothstep(0.0, 0.5, s)) + 0.15 * sin(PI * s) * running
 	else:
 		at = _scene_of(foot.anchor, foot.at)
@@ -937,7 +958,7 @@ func _in_water(delta: float, keys: bool, pace: int, look_pitch: float, look: flo
 		j[KNEE_L + at] = _knee(hip, ankle, Vector3(side * 0.04, 0.0, -1.0))
 		j[ANKLE_L + at] = ankle
 		# Pointed: down a little treading, straight on from the shin swimming (never bent back).
-		var foot := Basis(Vector3.RIGHT, -lerpf(0.93, 1.5, swimming))
+		var foot := Basis(Vector3.RIGHT, -lerpf(0.55, 1.35, swimming))
 		j[FOOT_L + i] = foot * Vector3.FORWARD
 		j[SOLE_L + i] = foot * Vector3.UP
 	for i in 2:
@@ -1019,6 +1040,19 @@ static func _cyclic(keys: Array[Vector4], t: float, turning := false) -> Vector4
 # ------------------------------------------------------------------ limbs
 
 ## The knee, for a hip and an ankle within reach, bending toward `pole`.
+## Where a leg from `hip` reaches toward `ankle`: all the way up to SOFT_FROM of its length, past
+## that less and less further, never quite straight (else a little further wants a lot more of the
+## knee, and it snaps straight and back each stride).
+static func _soft_reach(hip: Vector3, ankle: Vector3) -> Vector3:
+	var to := ankle - hip
+	var d := to.length()
+	var soft := LEG * SOFT_FROM
+	if d <= soft:
+		return ankle
+	var room := LEG - soft
+	return hip + to / d * (soft + room * (1.0 - exp(-(d - soft) / room)))
+
+
 static func _knee(hip: Vector3, ankle: Vector3, pole: Vector3) -> Vector3:
 	var to := ankle - hip
 	var way := to.normalized() if to.length_squared() > 1e-8 else Vector3.DOWN
