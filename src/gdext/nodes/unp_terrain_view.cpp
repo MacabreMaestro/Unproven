@@ -68,7 +68,7 @@ void UnpTerrainView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_sea_visible", "visible"), &UnpTerrainView::set_sea_visible);
 	ClassDB::bind_method(D_METHOD("set_scatter_visible", "visible"), &UnpTerrainView::set_scatter_visible);
 	ClassDB::bind_method(D_METHOD("has_stone_at", "x", "z", "margin"), &UnpTerrainView::has_stone_at);
-	ClassDB::bind_method(D_METHOD("get_stone_top", "x", "z"), &UnpTerrainView::get_stone_top);
+	ClassDB::bind_method(D_METHOD("cast_down_on_scatter", "from", "depth"), &UnpTerrainView::cast_down_on_scatter);
 	ClassDB::bind_method(D_METHOD("get_sea_count"), &UnpTerrainView::get_sea_count);
 	ClassDB::bind_method(D_METHOD("get_sea_base_range", "zoom"), &UnpTerrainView::get_sea_base_range);
 	ClassDB::bind_method(D_METHOD("get_base_range", "zoom"), &UnpTerrainView::get_base_range);
@@ -452,7 +452,7 @@ bool UnpTerrainView::has_stone_at(double x, double z, double margin) const {
 			}
 			const double cx = x - double(key.x + dx) * kSide;
 			const double cz = z - double(key.z + dz) * kSide;
-			for (const Vector4 &stone : found->second.stones) {
+			for (const Vector3 &stone : found->second.stones) {
 				const double r = double(stone.z) + margin;
 				const double ex = cx - double(stone.x);
 				const double ez = cz - double(stone.y);
@@ -465,30 +465,80 @@ bool UnpTerrainView::has_stone_at(double x, double z, double margin) const {
 	return false;
 }
 
-double UnpTerrainView::get_stone_top(double x, double z) const {
+Dictionary UnpTerrainView::cast_down_on_scatter(const Vector3 &from, double depth) const {
+	Dictionary out;
+	out["hit"] = false;
 	constexpr double kSide = unp::worldgen::ScatterCell::kSide;
+	const double x = double(from.x) + m_origin_x;
+	const double z = double(from.z) + m_origin_z;
 	const unp::worldgen::ScatterKey key{ std::int32_t(std::floor(x / kSide)), std::int32_t(std::floor(z / kSide)) };
-	double top = 0.0;
+	float best = -1.0f;   // how far down the hit is, as a share of depth (the first: the highest)
+	Vector3 best_normal;
 	for (int dz = -1; dz <= 1; ++dz) {
 		for (int dx = -1; dx <= 1; ++dx) {
 			const auto found = m_cells.find({ key.x + dx, key.z + dz });
 			if (found == m_cells.end()) {
 				continue;
 			}
-			const double cx = x - double(key.x + dx) * kSide;
-			const double cz = z - double(key.z + dz) * kSide;
-			for (const Vector4 &stone : found->second.stones) {
-				const double r = double(stone.z);
-				const double ex = cx - double(stone.x);
-				const double ez = cz - double(stone.y);
-				const double near = (ex * ex + ez * ez) / (r * r);
-				if (near < 1.0) {
-					top = std::max(top, double(stone.w) * std::sqrt(1.0 - near));
+			// The ray in the cell's frame (its items are placed from its corner).
+			const Vector3 start(float(x - double(key.x + dx) * kSide), from.y, float(z - double(key.z + dz) * kSide));
+			const Vector3 end = start - Vector3(0.0f, float(depth), 0.0f);
+			for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
+				const std::vector<Vector3> &triangles = m_solid_triangles[kind];
+				const PackedFloat32Array &buffer = found->second.buffer[kind];
+				if (triangles.empty() || buffer.is_empty()) {
+					continue;
+				}
+				const float *row = buffer.ptr();
+				for (int64_t n = buffer.size() / 16; n > 0; --n, row += 16) {
+					Transform3D place;
+					place.basis.rows[0] = Vector3(row[0], row[1], row[2]);
+					place.basis.rows[1] = Vector3(row[4], row[5], row[6]);
+					place.basis.rows[2] = Vector3(row[8], row[9], row[10]);
+					place.origin = Vector3(row[3], row[7], row[11]);
+					const float reach = m_solid_reach[kind] * std::max(place.basis.get_column(0).length(), place.basis.get_column(2).length());
+					if (Vector2(start.x - place.origin.x, start.z - place.origin.z).length() > reach) {
+						continue;
+					}
+					const Transform3D back = place.affine_inverse();
+					const Vector3 a = back.xform(start);
+					const Vector3 way = back.xform(end) - a;
+					for (std::size_t t = 0; t + 2 < triangles.size(); t += 3) {
+						// Moller-Trumbore, either face.
+						const Vector3 e1 = triangles[t + 1] - triangles[t];
+						const Vector3 e2 = triangles[t + 2] - triangles[t];
+						const Vector3 h = way.cross(e2);
+						const float det = e1.dot(h);
+						if (std::fabs(det) < 1e-9f) {
+							continue;
+						}
+						const Vector3 s = a - triangles[t];
+						const float u = s.dot(h) / det;
+						if (u < 0.0f || u > 1.0f) {
+							continue;
+						}
+						const Vector3 q = s.cross(e1);
+						const float v = way.dot(q) / det;
+						if (v < 0.0f || u + v > 1.0f) {
+							continue;
+						}
+						const float along = e2.dot(q) / det;
+						if (along >= 0.0f && along <= 1.0f && (best < 0.0f || along < best)) {
+							best = along;
+							Vector3 normal = place.basis.inverse().transposed().xform(e1.cross(e2)).normalized();
+							best_normal = normal.y < 0.0f ? -normal : normal;
+						}
+					}
 				}
 			}
 		}
 	}
-	return top;
+	if (best >= 0.0f) {
+		out["hit"] = true;
+		out["position"] = from - Vector3(0.0f, float(depth) * best, 0.0f);
+		out["normal"] = best_normal;
+	}
+	return out;
 }
 
 void UnpTerrainView::set_scatter_visible(bool visible) {
@@ -510,6 +560,24 @@ void UnpTerrainView::set_scatter_mesh(int kind, const Ref<Mesh> &mesh, const Ref
 	ERR_FAIL_INDEX(kind, unp::worldgen::kScatterKinds);
 	m_scatter_mesh[kind] = mesh;
 	m_scatter_far_mesh[kind] = far_mesh;
+	m_solid_triangles[kind].clear();
+	m_solid_reach[kind] = 0.0f;
+	if (!unp::worldgen::is_stone(unp::worldgen::ScatterKind(kind)) || mesh.is_null()) {
+		return;
+	}
+	for (int32_t surface = 0; surface < mesh->get_surface_count(); ++surface) {
+		const Array arrays = mesh->surface_get_arrays(surface);
+		const PackedVector3Array points = arrays[Mesh::ARRAY_VERTEX];
+		const PackedInt32Array indices = arrays[Mesh::ARRAY_INDEX];
+		const int64_t count = indices.is_empty() ? points.size() : indices.size();
+		for (int64_t i = 0; i + 2 < count; i += 3) {
+			for (int k = 0; k < 3; ++k) {
+				const Vector3 p = points[indices.is_empty() ? i + k : indices[i + k]];
+				m_solid_triangles[kind].push_back(p);
+				m_solid_reach[kind] = std::max(m_solid_reach[kind], Vector2(p.x, p.z).length());
+			}
+		}
+	}
 }
 
 void UnpTerrainView::set_scatter_shadow(int kind, const Ref<Material> &material, float distance) {
@@ -618,11 +686,8 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data, bool simple)
 	for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
 		const std::vector<unp::worldgen::ScatterItem> &items = data.items[kind];
 		if (unp::worldgen::is_stone(unp::worldgen::ScatterKind(kind))) {
-			// How tall each shape is for its size (ScatterMeshes.stone): round, flat, tall, pointed.
-			constexpr float kTall[4] = { 0.72f, 0.4f, 1.05f, 1.2f };
-			const float tall = kTall[std::clamp(kind - int(unp::worldgen::ScatterKind::RoundStone), 0, 3)];
 			for (const unp::worldgen::ScatterItem &item : items) {
-				cell.stones.push_back(Vector4(item.x, item.z, item.scale * 0.85f, item.scale * tall));   // about the stone's base
+				cell.stones.push_back(Vector3(item.x, item.z, item.scale * 0.85f));   // about the stone's base
 			}
 		}
 		if (items.empty() || m_scatter_mesh[kind].is_null()) {

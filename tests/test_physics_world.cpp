@@ -366,6 +366,24 @@ TEST_CASE("character crouches under a roof, dives in the sea, and its ground nev
 	CHECK(double(swimmer.get_feet_position().GetY()) < -2.8); // well under; it floats back up when let go
 }
 
+TEST_CASE("a body the wind can't move falls asleep in it; wind that could move it wakes it") {
+	unp::physics::PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(20, 1, 20));
+	const JPH::BodyID heavy = world.create_dynamic_box(JPH::RVec3(0, 0.5, 0), JPH::Vec3(1.0f, 0.5f, 1.0f),
+			JPH::Quat::sIdentity(), unp::physics::BodyMaterial{ 2600.0f, 0.8f, 0.0f });
+	// A breeze every step, as the world gives it: the box doesn't move, so it must still sleep.
+	for (int i = 0; i < 300; ++i) {
+		world.apply_wind(JPH::Vec3(12, 0, 0));
+		world.step(1.0f / 60.0f);
+	}
+	CHECK(world.awake_bodies().empty());
+	// A storm strong enough to shift it wakes it.
+	world.apply_wind(JPH::Vec3(60, 0, 0), 40.0f);
+	world.step(1.0f / 60.0f);
+	CHECK(world.awake_bodies().size() == 1);
+	(void)heavy;
+}
+
 TEST_CASE("taking away a block wakes what stands on it, and a body can be put somewhere at rest") {
 	unp::physics::PhysicsWorld world;
 	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(20, 1, 20));

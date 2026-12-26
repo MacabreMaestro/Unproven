@@ -69,6 +69,7 @@ class Layer extends RefCounted:
 var _pixels := -1
 var _layers: Array[Layer] = []
 var _kick := GroundKick.new()
+var _held := false
 var _feet: Array[ImageTexture] = []    # right, left
 var _dab: ImageTexture
 var _fade_due := 0.0           # steps of 1/255 the wind has filled in and that haven't been taken off yet
@@ -161,8 +162,14 @@ func _read_quality() -> void:
 			layer.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
+## The world stands still (photo mode's pause): no new prints, none fades or fills in, the dust hangs.
+func set_held(on: bool) -> void:
+	_held = on
+	_kick.set_held(on)
+
+
 func _process(delta: float) -> void:
-	if player == null or not player.is_inside_tree():
+	if _held or player == null or not player.is_inside_tree():
 		return
 	var started := PerfStats.begin()
 	_update(delta)
@@ -410,8 +417,8 @@ func _fill_in(delta: float) -> void:
 		layer.fade.color = Color(amount, amount, amount, 1.0)   # the alpha says how much of it is taken off
 
 
-
-## The walk, as two feet (see the class description).
+## What the body does to the ground besides its steps (those come from the rig: foot_down): grooves
+## when sliding, the water stirred when wading or swimming.
 func _footsteps(feet: Vector3, flat: Vector2, delta: float) -> void:
 	if _last_feet == Vector3.INF or feet.distance_to(_last_feet) > 3.0:   # teleported
 		_last_feet = feet
@@ -554,23 +561,20 @@ func _draw_stamps(layer: Layer) -> void:
 	layer.new_stamps = []
 
 
-## A bare foot, toe up: five toes, the big one inside, a broad ball, the outer edge of the foot
-## (the arch inside stands off the ground), a round heel, and a rim of pushed-aside sand round it.
-## Red = depth, green = rim.
+## A bare foot, toe up: five toes, the big one inside, and one flat sole from the ball to the heel,
+## bowed a little to the outside where the arch stands off the ground; a rim of pushed-aside sand
+## round it. Red = depth, green = rim.
 static func _make_bare_foot(left: bool) -> Image:
 	var width := FOOT_PIXELS.x
 	var height := FOOT_PIXELS.y
 	var image := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
-	# Ovals that press in: middle across (+ outside), middle along (0 toe .. 1 heel), half sizes, depth.
-	var parts := [
-		[-0.42, 0.1, 0.2, 0.075, 1.0],    # big toe
-		[-0.08, 0.07, 0.13, 0.055, 0.85],
-		[0.18, 0.09, 0.12, 0.05, 0.8],
-		[0.4, 0.125, 0.11, 0.045, 0.75],
-		[0.58, 0.17, 0.1, 0.04, 0.7],     # little toe
-		[-0.02, 0.32, 0.66, 0.12, 1.0],   # ball
-		[0.36, 0.55, 0.3, 0.2, 0.75],     # outer edge
-		[0.06, 0.82, 0.44, 0.14, 1.0],    # heel
+	# Toes: middle across (+ outside), middle along (0 toe .. 1 heel), half sizes, depth.
+	var toes := [
+		[-0.4, 0.1, 0.19, 0.075, 1.0],    # big toe
+		[-0.08, 0.075, 0.12, 0.055, 0.85],
+		[0.17, 0.095, 0.11, 0.05, 0.8],
+		[0.38, 0.13, 0.1, 0.045, 0.75],
+		[0.56, 0.175, 0.09, 0.04, 0.7],   # little toe
 	]
 	for y in height:
 		for x in width:
@@ -578,12 +582,23 @@ static func _make_bare_foot(left: bool) -> Image:
 			if left:
 				u = -u
 			var v := ((y + 0.5) / height - 0.07) / 0.86   # 0 toe .. 1 heel (with room for the rim)
-			var depth := 0.0
-			var near := -1.0                              # > 0 inside a part; toward -1 away from them all
-			for part: Array in parts:
-				var d := Vector2((u - float(part[0])) / float(part[2]), (v - float(part[1])) / float(part[3])).length()
-				near = maxf(near, 1.0 - d)
-				depth = maxf(depth, float(part[4]) * smoothstep(0.0, 0.25, 1.0 - d))
+			# The sole: one flat shape from the ball to the heel, its middle bowed a little to the
+			# outside (the arch side curves in), narrower at the heel, round at both ends.
+			var t := clampf((v - 0.3) / 0.6, 0.0, 1.0)
+			var middle := 0.02 + 0.1 * sin(PI * t)
+			var half := lerpf(0.6, 0.4, t) * (1.0 - 0.08 * sin(PI * t))
+			var beyond := 0.0
+			if v < 0.36:
+				beyond = (0.36 - v) / 0.13
+			elif v > 0.8:
+				beyond = (v - 0.8) / 0.13
+			var d := Vector2((u - middle) / half, beyond).length()
+			var near := 1.0 - d                           # > 0 inside; toward -1 away from it all
+			var depth := 0.9 * smoothstep(0.0, 0.2, near)
+			for toe: Array in toes:
+				var e := Vector2((u - float(toe[0])) / float(toe[2]), (v - float(toe[1])) / float(toe[3])).length()
+				near = maxf(near, 1.0 - e)
+				depth = maxf(depth, float(toe[4]) * smoothstep(0.0, 0.25, 1.0 - e))
 			var rim := smoothstep(-0.6, -0.1, near) * (1.0 - smoothstep(-0.1, 0.05, near)) * 0.7
 			image.set_pixel(x, y, Color(depth, rim, 0.0, 1.0))
 	return image

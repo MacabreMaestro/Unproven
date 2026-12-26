@@ -81,6 +81,7 @@ func work() -> void:
 	_step(&"ground")
 	surface = UnpWorldSurface.new()
 	surface.create(map)
+	HumanBody.shared_mesh()   # people's mesh: built once, about a second
 	if DisplayServer.get_name() != "headless":
 		_step(&"sky")
 		StarCatalog.star_map()

@@ -213,7 +213,7 @@ func _build_world(pictures: Dictionary) -> void:
 	if drawn:
 		await get_tree().process_frame
 	view.setup(surface, world_map, pictures)
-	CharacterRig.stones = view.get_terrain()   # feet step on the stones lying about
+	CharacterRig.scatter = view.get_terrain()   # feet step on the stones lying about
 	if drawn:
 		await get_tree().process_frame
 	icebergs.setup(surface, world_map)

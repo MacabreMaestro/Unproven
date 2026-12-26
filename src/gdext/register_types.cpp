@@ -6,6 +6,7 @@
 #include "gdext/nodes/unp_physics_world.h"
 #include "gdext/nodes/unp_terrain_view.h"
 #include "gdext/resources/unp_baked_vehicle.h"
+#include "gdext/resources/unp_body_shape.h"
 #include "gdext/resources/unp_build.h"
 #include "gdext/resources/unp_program.h"
 #include "gdext/resources/unp_weather.h"
@@ -49,6 +50,7 @@ void initialize_unproven(ModuleInitializationLevel level) {
 	GDREGISTER_CLASS(unp::gdext::UnpBakedVehicle);
 	GDREGISTER_CLASS(unp::gdext::UnpBuild);
 	GDREGISTER_CLASS(unp::gdext::UnpProgram);
+	GDREGISTER_CLASS(unp::gdext::UnpBodyShape);
 
 	// --- Engine singletons ---
 	g_info = memnew(unp::gdext::UnpInfo);

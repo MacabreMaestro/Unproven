@@ -44,6 +44,7 @@ static var _remembered := {}     # get_options() when photo mode was last left
 @export var view: WorldView
 @export var hud: Hud
 @export var physics_world: UnpPhysicsWorld
+@export var tracks: Tracks
 
 var active := false
 var camera: Camera3D
@@ -327,6 +328,7 @@ func is_saving() -> bool:
 
 ## Leaving the world waits for a picture that is still being written.
 func _exit_tree() -> void:
+	CharacterRig.held = false   # shared by all bodies: not left on for the next world
 	if _saving >= 0:
 		WorkerThreadPool.wait_for_task_completion(_saving)
 		_saving = -1
@@ -370,6 +372,8 @@ func set_frozen(on: bool) -> void:
 	physics_world.simulating = not on
 	weather.set_physics_process(not on)
 	weather_effects.set_frozen(on)
+	tracks.set_held(on)
+	CharacterRig.held = on
 
 
 func _show_character(on: bool) -> void:

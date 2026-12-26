@@ -173,7 +173,7 @@ script = ExtResource("40_map")
 physics_world = NodePath("../UnpPhysicsWorld")
 editor_stations = NodePath("../EditorStations")
 
-[node name="PhotoMode" type="Node" parent="." node_paths=PackedStringArray("player", "weather", "weather_effects", "lighting", "view", "hud", "physics_world")]
+[node name="PhotoMode" type="Node" parent="." node_paths=PackedStringArray("player", "weather", "weather_effects", "lighting", "view", "hud", "physics_world", "tracks")]
 script = ExtResource("11_photo")
 player = NodePath("../Player")
 weather = NodePath("../Weather")
@@ -182,6 +182,7 @@ lighting = NodePath("../LightingRig")
 view = NodePath("../View")
 hud = NodePath("../HUD/Hud")
 physics_world = NodePath("../UnpPhysicsWorld")
+tracks = NodePath("../Tracks")
 
 [node name="VehicleEditor" type="CanvasLayer" parent="."]
 script = ExtResource("20_vehicles")

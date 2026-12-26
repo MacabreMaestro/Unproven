@@ -10,6 +10,7 @@
 #include <godot_cpp/classes/material.hpp>
 #include <godot_cpp/classes/multi_mesh.hpp>
 #include <godot_cpp/classes/node3d.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 
 #include "core/worldgen/scatter.h"
@@ -83,8 +84,10 @@ public:
 	// Whether a loaded stone covers this place (world metres, UnpPhysicsWorld.to_world): feet on it
 	// leave no print. Stones have no colliders; the character is taken to step over them.
 	bool has_stone_at(double x, double z, double margin) const;
-	// How high the stones there reach above the ground (0: none): each as a dome over its base.
-	double get_stone_top(double x, double z) const;
+	// What a foot stands on among the small things on the ground, by their own models: a ray from
+	// `from` (in the scene) straight down `depth` metres against the stones there (grass and bushes
+	// give way: they are left out). {hit, position, normal}, the highest hit; hit false if none.
+	Dictionary cast_down_on_scatter(const Vector3 &from, double depth) const;
 	int get_triangle_count() const;
 
 protected:
@@ -110,8 +113,8 @@ private:
 		bool simple = false; // shows the far meshes
 		std::chrono::steady_clock::time_point since; // its plants and stones come up one after another
 		Transform3D at;
-		// Stones: x, z from the cell's corner (world metres), radius, height. For has_stone_at(), get_stone_top().
-		std::vector<Vector4> stones;
+		// Stones: x, z from the cell's corner (world metres), radius. For has_stone_at().
+		std::vector<Vector3> stones;
 	};
 	struct SeaTile {
 		RID instance;
@@ -141,6 +144,10 @@ private:
 	std::unordered_map<unp::worldgen::ScatterKey, Cell, unp::worldgen::ScatterKeyHash> m_cells;
 	Ref<Mesh> m_scatter_mesh[unp::worldgen::kScatterKinds];
 	Ref<Mesh> m_scatter_far_mesh[unp::worldgen::kScatterKinds];
+	// Of the kinds one can stand on (stones): their near model's triangles, three points each, and
+	// how far it reaches out from its foot sideways (at scale 1).
+	std::vector<Vector3> m_solid_triangles[unp::worldgen::kScatterKinds];
+	float m_solid_reach[unp::worldgen::kScatterKinds] = {};
 	Ref<Material> m_shadow_material[unp::worldgen::kScatterKinds];
 	float m_shadow_distance[unp::worldgen::kScatterKinds] = {};
 	float m_scatter_reach[unp::worldgen::kScatterKinds] = {}; // 0: as far as they are loaded

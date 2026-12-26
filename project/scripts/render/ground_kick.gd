@@ -15,6 +15,12 @@ var _emitters: Array[GPUParticles3D] = []
 var _next := 0
 
 
+## The world stands still (photo mode's pause): the grains hang where they are.
+func set_held(on: bool) -> void:
+	for one in _emitters:
+		one.speed_scale = 0.0 if on else 1.0
+
+
 func _ready() -> void:
 	for i in EMITTERS:
 		var process := ShaderMaterial.new()

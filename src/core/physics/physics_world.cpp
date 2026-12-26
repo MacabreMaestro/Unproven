@@ -598,7 +598,10 @@ void PhysicsWorld::apply_wind(const std::function<JPH::Vec3(const Place &)> &win
 		if (!active && force < 0.1f * mass * 9.81f) {
 			continue;
 		}
-		bi.AddForce(id, wind_dir * force, JPH::EActivation::Activate);
+		// Waking what is awake already starts its time to fall asleep again (Jolt resets the sleep
+		// timer on every activation): pushed so each step, a vehicle the wind can't move would stay
+		// awake for good. So only what is asleep is woken; the rest is pushed as it is.
+		bi.AddForce(id, wind_dir * force, active ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
 	}
 }
 
