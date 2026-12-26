@@ -1,12 +1,11 @@
 class_name HumanBody
 extends Node3D
-## A person 1.7 m tall: the low-poly body of HumanModel (about 1,200 flat faces, hair and underwear
-## painted on), skinned to a skeleton of 39 bones (spine, head, legs and feet, arms, hands and two
-## bones for each finger and the thumb).
+## A person 1.7 m tall: the low-poly body of assets/characters/human_body.res (flat faces; the
+## underwear raised a little, the hair a mesh of its own), skinned to a skeleton of 39 bones (spine,
+## head, legs and feet, arms, hands and two bones for each finger and the thumb).
 ##
 ## The skeleton's rest pose is the model's own pose: arms out a little below level, feet apart.
-## Each point of the model follows the bones nearest it (shared across a joint, so knees, elbows and
-## the waist bend smoothly). CharacterRig works out where the joints go each frame and calls pose().
+## CharacterRig works out where the joints go each frame and calls pose().
 ##
 ## Frames: x to the right, y up, -z forward. A bone's y runs along it.
 
@@ -29,8 +28,7 @@ const FOREARM := 0.23
 const SKIN := Color(0.74, 0.53, 0.38)
 const HAIR := Color(0.14, 0.1, 0.08)
 const BODY_SHADER := preload("res://assets/shaders/body.gdshader")
-const HumanModel := preload("res://scenes/world/human_model.gd")
-const BLEND := 0.025             # metres: how far beyond the nearest bone others still share a point
+const MESH := preload("res://assets/characters/human_body.res")   # surfaces: the body, the hair
 
 enum { PELVIS, SPINE, CHEST, NECK_B, HEAD, THIGH_L, SHIN_L, FOOT_L, THIGH_R, SHIN_R, FOOT_R,
 	CLAVICLE_L, UPPER_ARM_L, FOREARM_L, HAND_L, FINGERS_L,
@@ -52,8 +50,6 @@ const _FINGER_ACROSS: Array[float] = [0.0, -0.035, -0.012, 0.012, 0.035]   # fro
 const _FINGER_LENGTH: Array[float] = [0.06, 0.075, 0.08, 0.075, 0.065]
 const _THUMB := Vector3(0.69, 1.16, 0.005)
 const _THUMB_WAY := Vector3(0.45, -0.5, -0.74)
-
-static var _shared: ArrayMesh
 
 var skeleton: Skeleton3D
 var _mesh: MeshInstance3D
@@ -79,7 +75,7 @@ func set_shadow(mode: GeometryInstance3D.ShadowCastingSetting) -> void:
 # ------------------------------------------------------------------ the skeleton
 
 func _make_skeleton() -> void:
-	_rest = _rest_and_ends()[0]
+	_rest = _rest_pose()
 	_parent = _parents()
 	var names := _names()
 	_local_rest.resize(BONES)
@@ -96,17 +92,13 @@ func _make_skeleton() -> void:
 	skeleton.reset_bone_poses()
 
 
-## Where every bone is at rest, in the body's frame (feet at the origin), and where each ends:
-## [transforms, ends].
-static func _rest_and_ends() -> Array:
+## Where every bone is at rest, in the body's frame (feet at the origin).
+static func _rest_pose() -> Array:
 	var rest := []
-	var ends := []
 	rest.resize(BONES)
-	ends.resize(BONES)
 	var front := Vector3.FORWARD
 	var place := func(b: int, from: Vector3, to: Vector3, facing: Vector3) -> void:
 		rest[b] = Transform3D(frame(to - from, facing), from)
-		ends[b] = to
 	var pelvis := Vector3(0.0, STANDING_PELVIS, _CENTRE_Z)
 	var waist := pelvis + Vector3.UP * PELVIS_LENGTH
 	var chest := waist + Vector3.UP * CHEST_LENGTH * SPINE_SHARE
@@ -124,7 +116,8 @@ static func _rest_and_ends() -> Array:
 		var at := 0 if i == 0 else 3
 		place.call(THIGH_L + at, _HIP * side, _KNEE * side, front)
 		place.call(SHIN_L + at, _KNEE * side, _ANKLE * side, front)
-		place.call(FOOT_L + at, _ANKLE * side, _TOES * side, Vector3.UP)
+		# The foot lies level, as CharacterRig sets it (along the ground), so the sole is flat.
+		place.call(FOOT_L + at, _ANKLE * side, (_ANKLE + (_TOES - _ANKLE) * Vector3(1.0, 0.0, 1.0)) * side, Vector3.UP)
 		var arm := 0 if i == 0 else CLAVICLE_R - CLAVICLE_L
 		var shoulder := _SHOULDER * side
 		place.call(CLAVICLE_L + arm, Vector3(side.x * 0.025, shoulder.y, shoulder.z), shoulder, front)
@@ -138,7 +131,7 @@ static func _rest_and_ends() -> Array:
 			var first := FINGERS_L + arm + f * 2
 			place.call(first, base * side, middle * side, front)
 			place.call(first + 1, middle * side, (base + way * _FINGER_LENGTH[f]) * side, front)
-	return [rest, ends]
+	return rest
 
 
 static func _parents() -> PackedInt32Array:
@@ -266,101 +259,6 @@ func _place(b: int, transform: Transform3D) -> void:
 
 # ------------------------------------------------------------------ the mesh
 
-## The mesh every body shares (made the first time one is needed).
-static func shared_mesh() -> ArrayMesh:
-	if _shared != null:
-		return _shared
-	var points := PackedVector3Array()
-	var values := HumanModel.POINTS
-	for k in range(0, values.size(), 3):
-		points.append(Vector3(values[k], values[k + 1], values[k + 2]))
-	var skin := _weights(points)
-	var bones: PackedInt32Array = skin[0]
-	var weights: PackedFloat32Array = skin[1]
-	var triangles := HumanModel.TRIANGLES
-	var corners := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	var corner_bones := PackedInt32Array()
-	var corner_weights := PackedFloat32Array()
-	for t in range(0, triangles.size(), 3):
-		var a := points[triangles[t]]
-		var normal := (points[triangles[t + 2]] - a).cross(points[triangles[t + 1]] - a).normalized()
-		var paint := Color(HumanModel.PAINT[t / 3] / 255.0, 0.0, 0.0)
-		for k in 3:
-			var p: int = triangles[t + k]
-			corners.append(points[p])
-			normals.append(normal)
-			colors.append(paint)
-			for w in 4:
-				corner_bones.append(bones[p * 4 + w])
-				corner_weights.append(weights[p * 4 + w])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = corners
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_BONES] = corner_bones
-	arrays[Mesh.ARRAY_WEIGHTS] = corner_weights
-	_shared = ArrayMesh.new()
-	_shared.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return _shared
-
-
-## The bones each point follows, four to a point, and how much: [bones, weights]. A point goes
-## with the bones nearest it; those within about BLEND of the nearest share it.
-static func _weights(points: PackedVector3Array) -> Array:
-	var both: Array = _rest_and_ends()
-	var rest: Array = both[0]
-	var ends: Array = both[1]
-	var bones := PackedInt32Array()
-	var weights := PackedFloat32Array()
-	for p in points:
-		var near: Array[Vector2] = []   # (bone, distance)
-		for b in BONES:
-			if not _may_take(b, p):
-				continue
-			var from: Vector3 = (rest[b] as Transform3D).origin
-			var to: Vector3 = ends[b]
-			var along := clampf((p - from).dot(to - from) / maxf((to - from).length_squared(), 1e-8), 0.0, 1.0)
-			near.append(Vector2(b, p.distance_to(from.lerp(to, along))))
-		near.sort_custom(func(x: Vector2, y: Vector2) -> bool: return x.y < y.y)
-		var share: Array[float] = []
-		var total := 0.0
-		for k in 4:
-			var w := exp(-(near[k].y - near[0].y) / BLEND) if k < near.size() else 0.0
-			share.append(w if w > 0.02 else 0.0)
-			total += share[k]
-		for k in 4:
-			bones.append(int(near[k].x) if share[k] > 0.0 else 0)
-			weights.append(share[k] / total)
-	return [bones, weights]
-
-
-## Whether a bone may move a point at all: no bone of one side takes a point of the other; legs
-## take only what is below the hips, arms what is beyond the shoulder, fingers what is beyond the
-## knuckles (the thumb: beyond the wrist).
-static func _may_take(b: int, p: Vector3) -> bool:
-	if b <= HEAD:
-		return true
-	var right := (b >= THIGH_R and b <= FOOT_R) or b >= CLAVICLE_R
-	var x := p.x if right else -p.x
-	if x < -0.02:
-		return false
-	if b <= FOOT_R:
-		return p.y < _HIP.y + 0.06
-	var limb := b - (CLAVICLE_R - CLAVICLE_L if right else 0)
-	if limb == CLAVICLE_L:
-		return x > 0.02
-	if limb < FINGERS_L:
-		return x > _SHOULDER.x - 0.06
-	var hand_way := (_KNUCKLES - _WRIST).normalized()
-	var mirrored := Vector3(x, p.y, p.z)
-	if limb < FINGERS_L + 2:   # the thumb
-		return (mirrored - _WRIST).dot(hand_way) > 0.02
-	return (mirrored - _KNUCKLES).dot(hand_way) > -0.012
-
-
 func _make_mesh(cloth: Color) -> void:
 	var look := ShaderMaterial.new()
 	look.shader = BODY_SHADER
@@ -369,7 +267,7 @@ func _make_mesh(cloth: Color) -> void:
 	look.set_shader_parameter(&"hair", HAIR)
 	_mesh = MeshInstance3D.new()
 	_mesh.name = "Mesh"
-	_mesh.mesh = shared_mesh()
+	_mesh.mesh = MESH
 	_mesh.material_override = look
 	_mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED   # or its colours would light the ground, even unseen
 	_mesh.extra_cull_margin = 2.0   # the pose takes it out of its rest box

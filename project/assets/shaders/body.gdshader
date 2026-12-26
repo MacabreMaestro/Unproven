@@ -1,5 +1,5 @@
 shader_type spatial;
-// People (HumanBody): skin, underwear and hair, by the red of the mesh's colour (0, 1/255, 2/255).
+// People (HumanBody): by the red of the mesh's colour (0 to 4/255): skin, underwear, hair, eyes, lips.
 // Light wraps a little round the shaded side, as it does on skin, so the body isn't half black in low
 // sun. The sun's shadow of the body is cast from a little behind it: the world's shadow bias is set
 // for the ground, and on a body this small its large flat faces would speckle with their own shadow.
@@ -21,12 +21,24 @@ void vertex() {
 }
 
 void fragment() {
-	float paint = round(COLOR.r * 255.0);
-	float worn = step(0.5, paint) * step(paint, 1.5);
-	float haired = step(1.5, paint);
-	ALBEDO = mix(mix(skin, cloth, worn), hair, haired);
-	ROUGHNESS = mix(0.6, 0.92, max(worn, haired));
-	SPECULAR = mix(0.4, 0.2, max(worn, haired));
+	int paint = int(round(COLOR.r * 255.0));
+	vec3 colour = skin;
+	float rough = 0.6;
+	if (paint == 1) {
+		colour = cloth;
+		rough = 0.92;
+	} else if (paint == 2) {
+		colour = hair;
+		rough = 0.92;
+	} else if (paint == 3) {
+		colour = vec3(0.05, 0.04, 0.04);   // eyes
+		rough = 0.3;
+	} else if (paint == 4) {
+		colour = skin * vec3(0.82, 0.62, 0.6);   // lips
+	}
+	ALBEDO = colour;
+	ROUGHNESS = rough;
+	SPECULAR = mix(0.4, 0.2, step(0.8, rough));
 }
 
 void light() {
