@@ -50,7 +50,6 @@ JPH::RefConst<JPH::Shape> CharacterController::make_shape(float height) const {
 void CharacterController::set_input(const CharacterInput &input) {
 	const bool jump = m_input.jump || input.jump;
 	m_input = input;
-	m_input.horizontal = JPH::Vec3(input.horizontal.GetX(), 0.0f, input.horizontal.GetZ());
 	m_input.jump = jump;
 }
 
@@ -144,7 +143,8 @@ void CharacterController::update(float dt) {
 	m_sliding = !m_swimming && m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnSteepGround &&
 			m_character->GetLinearVelocity().Length() > 1.0f;
 
-	const JPH::Vec3 desired = level * m_input.horizontal;
+	// Along the ground; only swimming may it go up or down too.
+	const JPH::Vec3 desired = level * (m_swimming ? m_input.horizontal : JPH::Vec3(m_input.horizontal.GetX(), 0.0f, m_input.horizontal.GetZ()));
 	const JPH::Vec3 current = m_character->GetLinearVelocity();
 	const bool grounded = m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround &&
 			!m_character->IsSlopeTooSteep(m_character->GetGroundNormal());
@@ -155,12 +155,21 @@ void CharacterController::update(float dt) {
 
 	JPH::Vec3 velocity;
 	if (m_swimming) {
-		// Floats up until the head is out; rise swims up faster, dive swims down.
-		float target = std::clamp((-0.78f * m_settings.height - feet) * 2.0f, -1.0f, m_input.rise ? 3.0f : 1.2f);
+		// Floats up until the head is out; rise swims up faster, dive swims down. Swimming the way
+		// they look goes up or down with it (game code gives the way a slope up or down): down as
+		// deep as they like, up at least as fast as they float, but never out past the surface.
+		const float surface = (-0.78f * m_settings.height - feet) * 2.0f;
+		float target = std::clamp(surface, -1.0f, m_input.rise ? 3.0f : 1.2f);
+		const float swum = 0.55f * desired.Dot(up);
 		if (m_input.dive && !m_input.rise) {
 			target = -1.6f;
+		} else if (swum < -0.05f && !m_input.rise) {
+			target = swum;
+		} else if (swum > 0.05f) {
+			target = std::min(std::max(swum, target), std::max(surface, target));
 		}
-		velocity = current + (0.55f * desired + drift + up * target - current) * std::min(1.0f, 4.0f * dt);
+		const JPH::Vec3 along = desired - up * desired.Dot(up);
+		velocity = current + (0.55f * along + drift + up * target - current) * std::min(1.0f, 4.0f * dt);
 	} else if (grounded && !moving_away) {
 		const JPH::Vec3 normal = m_character->GetGroundNormal();
 		const float cosine = normal.Dot(up);

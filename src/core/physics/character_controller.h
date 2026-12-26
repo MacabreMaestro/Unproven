@@ -36,7 +36,7 @@ struct CharacterSettings {
 
 // What the player asks for this tick.
 struct CharacterInput {
-	JPH::Vec3 horizontal = JPH::Vec3::sZero(); // velocity along the ground: x and z where the character is
+	JPH::Vec3 horizontal = JPH::Vec3::sZero(); // velocity along the ground: x and z where the character is (swimming, y too: up or down)
 	bool jump = false;   // held: jumps again and again, whenever there is ground to jump from
 	bool rise = false;   // in the water: swim up
 	bool crouch = false; // lower and slower; stands up again only where there is room

@@ -26,6 +26,7 @@ const SHOULDER_DROP := 0.061     # below the neck's root
 const UPPER_ARM := 0.29
 const FOREARM := 0.23
 const SHRUG := 0.1               # radians the collarbones turn up from the model's
+const RAISED_SHRUG := 0.32       # and further, the arm raised over the head (the shoulder blade turns up with it)
 
 const SKIN := Color(0.74, 0.53, 0.38)
 const HAIR := Color(0.14, 0.1, 0.08)
@@ -252,9 +253,12 @@ func pose(j: PackedVector3Array, curl: float) -> void:
 		_set_basis(FOOT_L + at, frame(j[CharacterRig.FOOT_L + i], j[CharacterRig.SOLE_L + i]))
 		var arm := 0 if i == 0 else CLAVICLE_R - CLAVICLE_L
 		var side := -1.0 if i == 0 else 1.0
-		# Shoulders held up a little, not slumped.
+		# Shoulders held up a little, not slumped; more, the higher the arm is raised (or the armpit
+		# would stretch out flat).
 		var clavicle_way := (_local_rest[CLAVICLE_L + arm] as Transform3D).basis.y
-		_aim(CLAVICLE_L + arm, chest.basis * (Basis(Vector3.BACK, -side * SHRUG) * clavicle_way))
+		var raised := (chest.basis.inverse() * (j[CharacterRig.ELBOW_L + at] - j[CharacterRig.SHOULDER_L + at])).normalized().y
+		var shrug := SHRUG + RAISED_SHRUG * smoothstep(-0.2, 0.9, raised)
+		_aim(CLAVICLE_L + arm, chest.basis * (Basis(Vector3.BACK, -side * shrug) * clavicle_way))
 		_aim(UPPER_ARM_L + arm, j[CharacterRig.ELBOW_L + at] - j[CharacterRig.SHOULDER_L + at])
 		_aim(FOREARM_L + arm, j[CharacterRig.WRIST_L + at] - j[CharacterRig.ELBOW_L + at])
 		_global[ELBOW_MID_L + i] = _halfway(_global[UPPER_ARM_L + arm], _global[FOREARM_L + arm])

@@ -39,11 +39,11 @@ const WALK_DIP := 0.045          # m the hips are lower walking (knees softer), 
 const RUN_DIP := 0.08
 const WALK_REACH := 0.75         # m a foot goes back under the body while it is down, walking
 const RUN_REACH := 0.95
-const CROUCHED_PELVIS := 0.47
-const CROUCHED_BACK := 0.12      # m the hips go back, crouched, over the feet
-const CROUCHED_LEAN := 0.45      # radians forward
+const CROUCHED_PELVIS := 0.37
+const CROUCHED_BACK := 0.15      # m the hips go back, crouched, over the feet
+const CROUCHED_LEAN := 0.55      # radians forward
 const SLIDING_PELVIS := 0.72
-const LEAST_LEG := 0.34          # m from hip to ankle at the least: the legs never fold into the body
+const LEAST_LEG := 0.25          # m from hip to ankle at the least: the legs never fold into the body
 const POSE_RATE := 2.6           # 1/s: a pose (crouched, sliding) is reached in under half a second
 const SWIM_RATE := 1.7
 const HEAD_TURN := 1.45          # radians the head turns from the chest at most (the neck, nearly a right angle)
@@ -85,6 +85,7 @@ const REACH_DOWN := 16.0         # 1/s: the hips lower this quickly for a foot f
 const REACH_UP := 6.0            # and come back up this quickly
 const STROKE_RATE := 1.6         # 1/s: from treading water to swimming and back
 const LIE_RATE := 2.5            # 1/s: how quickly the body lies down in the water or rises
+const NECK_TWIST := 0.55         # of the head's turn from the chest that the neck takes
 
 ## A foot came down on something (footprints: Tracks): where the middle of its sole is and the way
 ## it points, in the scene; how fast they go.
@@ -141,6 +142,7 @@ var _air_time := 0.0             # s off the ground
 var _ground_time := 0.0          # s on it
 var _reach_drop := 0.0           # m the hips are lowered for the legs to reach the feet, easing
 var _wave := 0.0                 # the arms' waving, falling (cycles)
+var _reach := 0.0                # 0..1: the arms reaching up, going up in a jump, easing
 var _stroke := 0.0               # 0 treading water, 1 swimming, easing
 var _lie := 0.15                 # radians the body lies forward in the water, easing
 var _was_free := false
@@ -167,7 +169,9 @@ var _air := 0.0
 var _prepare := 0.0
 var _kick := 0.0
 var _paddle := 0.0
-var _stroke_phase := 0.0         # through the breaststroke (cycles)
+var _stroke_phase := 0.0         # through the arms' stroke (cycles)
+var _flutter := 0.0              # through the kick (cycles)
+var _crawl := 0.0                # 0 breaststroke, 1 front crawl, easing
 var _curl := 0.03
 var _loud := 0.0                 # how far the voice would open the mouth, fading unless heard again
 var _mouth := 0.0
@@ -429,7 +433,13 @@ func _turn(delta: float, keys: bool, walk_way: float, look_yaw: float, swimming:
 	var look := wrapf(look_yaw - _yaw, -PI, PI)
 	var target := _yaw
 	var spring := TURN_SPRING
-	if keys and not swimming:
+	if keys and swimming:
+		# Swimming, the body faces the way it swims (keys that go back: it treads, facing the look).
+		var way := wrapf(walk_way, -PI, PI)
+		_backward = false
+		target = look_yaw + (way if absf(way) < BACK_FROM else 0.0)
+		_turning = false
+	elif keys:
 		# The hips face the way it goes; keys that go back walk backwards, the hips facing away
 		# from it (a little either way of the line between, it keeps to what it was doing).
 		var way := wrapf(walk_way, -PI, PI)
@@ -565,7 +575,7 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 	var turn_hips := _walk * 0.08 * -cos(TAU * (_phase - (1.0 + duty) * 0.5))
 	_dip_speed += (-150.0 * _dip - 2.0 * sqrt(150.0) * _dip_speed) * minf(delta, 0.05)
 	_dip += _dip_speed * minf(delta, 0.05)
-	var height := lerpf(PELVIS - _walk * lerpf(WALK_DIP, RUN_DIP, running), CROUCHED_PELVIS + 0.1 * _walk, _crouch)
+	var height := lerpf(PELVIS - _walk * lerpf(WALK_DIP, RUN_DIP, running), CROUCHED_PELVIS + 0.08 * _walk, _crouch)
 	height = lerpf(height, SLIDING_PELVIS, _slide) - 0.1 * _prepare + bob + _dip
 	var feet: Array[Vector3] = []
 	var soles: Array[Vector3] = []
@@ -612,7 +622,7 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 	var head_turn := clampf(look - chest_turn, -HEAD_TURN, HEAD_TURN) + chest_turn
 	# The neck points with the chest, but twists a little of the way with the head (the skin
 	# between them would crease).
-	j[NECK_FRONT] = Basis(Vector3.UP, lerpf(chest_turn, head_turn, 0.35)) * Vector3.FORWARD
+	j[NECK_FRONT] = Basis(Vector3.UP, lerpf(chest_turn, head_turn, NECK_TWIST)) * Vector3.FORWARD
 	var nod := clampf(look_pitch + chest_lean, -0.7, 0.95) - chest_lean   # as far as the neck lets it
 	var head := Basis(Vector3.UP, head_turn) * Basis(Vector3.RIGHT, nod)
 	j[HEAD_UP] = head * Vector3.UP
@@ -686,6 +696,10 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 	var swinging_arms := _walk if not free else _flight
 	_arm_swing = move_toward(_arm_swing, lerpf(0.28, 0.62, sprinting) * swinging_arms, 0.8 * delta)
 	var bend := lerpf(lerpf(0.2 + (0.95 + 0.35 * sprinting) * running * _walk + 0.35 * _crouch, 0.5, _air * (1.0 - _flight)), 0.5, _slide)
+	# Going up in a jump the arms reach up (half as far from a run), easing up and back down.
+	var reaching := (1.0 - 0.5 * _flight) * (1.0 - _slide) if free and _rising > 0.8 and _swim < 0.5 else 0.0
+	_reach = move_toward(_reach, reaching, (2.6 if reaching > _reach else 1.6) * delta)
+	var reach := smoothstep(0.0, 1.0, _reach)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var shoulder := j[NECK_J] + upper * Vector3(side * HumanBody.SHOULDER_WIDTH, -HumanBody.SHOULDER_DROP, 0.0)
@@ -695,11 +709,14 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 		var w := TAU * (_wave + 0.3 * i)
 		angle = lerpf(lerpf(angle, 0.25 + 0.4 * falling + 0.3 * falling * sin(w), _air * (1.0 - _flight)), 0.35 - side * 0.3, _slide)
 		out = lerpf(lerpf(out, 0.4 + 0.5 * falling + 0.15 * falling * cos(w * 1.3), _air * (1.0 - _flight)), 0.75, _slide)
+		var fore := lerpf(angle + bend + maxf(angle, 0.0) * 0.4, 2.75, reach)
+		angle = lerpf(angle, 2.5, reach)
+		out = lerpf(out, 0.24, reach)
 		var elbow := shoulder + upper * _arm(side, out, angle) * HumanBody.UPPER_ARM
 		var at := 0 if i == 0 else 3
 		j[SHOULDER_L + at] = shoulder
 		j[ELBOW_L + at] = elbow
-		j[WRIST_L + at] = elbow + upper * _arm(side, out * 0.5, angle + bend + maxf(angle, 0.0) * 0.4) * HumanBody.FOREARM
+		j[WRIST_L + at] = elbow + upper * _arm(side, out * 0.5, fore) * HumanBody.FOREARM
 	return j
 
 
@@ -866,68 +883,76 @@ static func _toed(side: float) -> Vector3:
 
 # ------------------------------------------------------------------ in the water
 
-## Treading water when still or going slowly (at the walk pace); swimming, a breaststroke: lying
-## forward with the head up, the arms reaching forward together, sweeping out wide, drawn in under
-## the chin and shot forward again, while the legs draw up, kick out and back, and glide together.
-## From one to the other it eases (STROKE_RATE), and so does how far it lies down.
+## Treading water when still or going slowly (the walk pace). Swimming at a jog, a breaststroke:
+## the arms reach forward together, sweep out wide, come in under the chin and shoot forward
+## again. Sprinting, a front crawl: each arm in turn pulls back under the body to the hip, comes
+## out with the elbow high as that shoulder rolls up, and reaches forward into the water again.
+## Both kick the same way, the legs straight and the feet pointed, beating up and down. The body
+## lies along the way it swims, head down for a dive, and every change eases (STROKE_RATE,
+## LIE_RATE).
 func _in_water(delta: float, keys: bool, pace: int, look_pitch: float, look: float) -> PackedVector3Array:
 	var j := PackedVector3Array()
 	j.resize(JOINTS)
 	_stroke = move_toward(_stroke, 1.0 if keys and pace > 0 else 0.0, STROKE_RATE * delta)
+	_crawl = move_toward(_crawl, 1.0 if keys and pace == 2 else 0.0, STROKE_RATE * delta)
 	var swimming := smoothstep(0.0, 1.0, _stroke)
+	var crawl := smoothstep(0.0, 1.0, _crawl)
 	var wading := 1.0 if keys else 0.0   # treading, going along: a little more forward
 	_kick = fposmod(_kick + delta * lerpf(0.8, 1.1, wading), 1.0)
 	_paddle = fposmod(_paddle + delta * lerpf(0.6, 0.8, wading), 1.0)
-	_stroke_phase = fposmod(_stroke_phase + delta * (0.95 if pace == 2 else 0.7), 1.0)
+	_stroke_phase = fposmod(_stroke_phase + delta * lerpf(0.7, 0.62, crawl), 1.0)
+	_flutter = fposmod(_flutter + delta * lerpf(1.5, 1.9, crawl), 1.0)
 	var c := _stroke_phase
-	_lie = lerpf(_lie, lerpf(0.15 + 0.15 * wading, clampf(1.15 - look_pitch * 0.4, 0.85, 1.45), swimming), 1.0 - exp(-LIE_RATE * delta))
-	var breath := 0.5 - 0.5 * cos(TAU * c)   # the chest comes up as the hands come in
+	# Along the way it swims: level at the surface, pointing down to dive, up to surface.
+	var going := Basis(Vector3.UP, -_yaw) * _velocity
+	var climb := atan2(going.y, maxf(Vector2(going.x, going.z).length(), 0.05)) * smoothstep(0.3, 1.0, going.length())
+	var lying := clampf(lerpf(1.2, 1.45, crawl) - climb, 0.05, 3.05)
+	_lie = lerpf(_lie, lerpf(0.15 + 0.15 * wading, lying, swimming), 1.0 - exp(-LIE_RATE * delta))
+	var breath := (0.5 - 0.5 * cos(TAU * c)) * (1.0 - crawl)   # breaststroke: the chest comes up as the hands come in
 	var tilt := _lie - 0.14 * swimming * breath
 	var turn := Basis(Vector3.RIGHT, -tilt)
+	# The crawl rolls the body toward the arm that pulls, so the other shoulder comes up.
+	var roll := 0.42 * sin(TAU * (c - 0.5)) * crawl * swimming
+	var shoulders := Basis(Vector3.UP, roll)
+	var hips := Basis(Vector3.UP, roll * 0.4)
 	var pivot := Vector3(0.0, SWIM_PIVOT, 0.0)
 	var pelvis := Vector3(0.0, PELVIS, 0.0)
 	j[PELVIS_J] = pelvis
 	j[WAIST_J] = pelvis + Vector3.UP * HumanBody.PELVIS_LENGTH
 	j[NECK_J] = j[WAIST_J] + Vector3.UP * HumanBody.CHEST_LENGTH
-	j[FRONT] = Vector3.FORWARD
-	j[CHEST_FRONT] = Vector3.FORWARD
-	j[NECK_UP] = Basis(Vector3.RIGHT, 0.35 * tilt) * Vector3.UP   # the head held up out of the water
-	j[NECK_FRONT] = Vector3.FORWARD
-	var head := Basis(Vector3.UP, clampf(look, -HEAD_TURN, HEAD_TURN)) * Basis(Vector3.RIGHT, clampf(tilt * 0.8 + look_pitch * 0.3, -0.3, 1.1))
-	j[HEAD_UP] = head * Vector3.UP
-	j[HEAD_FRONT] = head * Vector3.FORWARD
+	j[FRONT] = hips * Vector3.FORWARD
+	j[CHEST_FRONT] = shoulders * Vector3.FORWARD
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var k := TAU * (_kick + 0.5 * i)
-		var hip := pelvis + Vector3(side * HumanBody.HIP_WIDTH, -HumanBody.HIP_DROP, 0.0)
+		var hip := pelvis + hips * Vector3(side * HumanBody.HIP_WIDTH, -HumanBody.HIP_DROP, 0.0)
 		# Treading: the feet go round in slow circles, one after the other.
 		var treading := Vector3(side * 0.04, -0.66 + 0.07 * cos(k), -0.08 + 0.13 * sin(k))
-		# The kick: both legs together, from the hip (x out to its side, y down, z back).
-		var kick := _cyclic(_KICK, c)
-		var kicking := Vector3(side * kick.x, kick.y, kick.z)
+		# The kick: the legs nearly straight, beating in turn; the knee gives a little going up.
+		var beat := sin(TAU * (_flutter + 0.5 * i))
+		var kicking := Vector3(side * 0.05, -0.78 + 0.035 * maxf(beat, 0.0), 0.11 * beat)
 		var ankle := hip + treading.lerp(kicking, swimming)
 		var at := 0 if i == 0 else 3
 		j[HIP_L + at] = hip
-		# Knees forward treading; down and out, drawn up for the kick.
-		var pole := Vector3(side * 0.04, 0.0, -1.0).lerp(Vector3(side * 0.7, 0.0, -1.0), swimming)
-		j[KNEE_L + at] = _knee(hip, ankle, pole)
+		j[KNEE_L + at] = _knee(hip, ankle, Vector3(side * 0.04, 0.0, -1.0))
 		j[ANKLE_L + at] = ankle
-		# Treading the feet point down a little; swimming, pointed straight, turned out as they kick.
-		var pointed := lerpf(0.93, lerpf(1.65, 0.95, kick.w), swimming)
-		var foot := Basis(Vector3.UP, -side * 0.6 * kick.w * swimming) * Basis(Vector3.RIGHT, -pointed)
+		# Pointed: down a little treading, straight on from the shin swimming (never bent back).
+		var foot := Basis(Vector3.RIGHT, -lerpf(0.93, 1.5, swimming))
 		j[FOOT_L + i] = foot * Vector3.FORWARD
 		j[SOLE_L + i] = foot * Vector3.UP
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
-		var shoulder := j[NECK_J] + Vector3(side * HumanBody.SHOULDER_WIDTH, -HumanBody.SHOULDER_DROP, 0.0)
+		var shoulder := j[NECK_J] + shoulders * Vector3(side * HumanBody.SHOULDER_WIDTH, -HumanBody.SHOULDER_DROP, 0.0)
 		# Treading: the hands sweep to and fro out in front.
 		var round := TAU * (_paddle + 0.5 * i)
-		var tread_up := Vector2(0.45 + 0.08 * cos(round), 1.05 + 0.2 * sin(round))   # out, angle
-		var tread_fore := Vector2(0.135, tread_up.y + 1.0 - 0.25 * cos(round))
-		# The stroke: the upper arm's angle and how far out, the forearm's (both from hanging down).
-		var arm := _cyclic(_STROKE, c)
-		var up_way := _arm(side, tread_up.x, tread_up.y).lerp(_arm(side, arm.y, arm.x), swimming).normalized()
-		var fore_way := _arm(side, tread_fore.x, tread_fore.y).lerp(_arm(side, arm.w, arm.z), swimming).normalized()
+		var tread_up := _arm(side, 0.45 + 0.08 * cos(round), 1.05 + 0.2 * sin(round))
+		var tread_fore := _arm(side, 0.135, 2.05 + 0.2 * sin(round) - 0.25 * cos(round))
+		# The strokes: the upper arm's angle forward from hanging down and how far out, then the
+		# forearm's (lying, past a right angle is ahead of the head).
+		var breast := _cyclic(_BREASTSTROKE, c)
+		var front := _cyclic(_CRAWL, c + 0.5 * i, true)
+		var up_way := _blend(tread_up, _blend(_arm(side, breast.y, breast.x), shoulders * _arm(side, front.y, front.x), crawl), swimming)
+		var fore_way := _blend(tread_fore, _blend(_arm(side, breast.w, breast.z), shoulders * _arm(side, front.w, front.z), crawl), swimming)
 		var elbow := shoulder + up_way * HumanBody.UPPER_ARM
 		var at := 0 if i == 0 else 3
 		j[SHOULDER_L + at] = shoulder
@@ -936,38 +961,59 @@ func _in_water(delta: float, keys: bool, pace: int, look_pitch: float, look: flo
 	# The whole body turns about the chest to lie in the water.
 	for i: int in [PELVIS_J, WAIST_J, NECK_J, HIP_L, KNEE_L, ANKLE_L, HIP_R, KNEE_R, ANKLE_R, SHOULDER_L, ELBOW_L, WRIST_L, SHOULDER_R, ELBOW_R, WRIST_R]:
 		j[i] = pivot + turn * (j[i] - pivot)
-	for i: int in [FRONT, HEAD_UP, HEAD_FRONT, FOOT_L, FOOT_R, SOLE_L, SOLE_R, CHEST_FRONT, NECK_UP, NECK_FRONT]:
+	for i: int in [FRONT, FOOT_L, FOOT_R, SOLE_L, SOLE_R, CHEST_FRONT]:
 		j[i] = turn * j[i]
+	# The head looks where they look, as far as the neck lets it from the chest lying as it does
+	# (turned about the chest's own way up, so it turns rather than rolls). The neck takes some.
+	var chest := turn * shoulders
+	var seen := chest.inverse() * (Basis(Vector3.UP, look) * Basis(Vector3.RIGHT, look_pitch) * Vector3.FORWARD)
+	var head_turn := clampf(atan2(-seen.x, -seen.z), -HEAD_TURN, HEAD_TURN)
+	var head_nod := clampf(asin(clampf(seen.y, -1.0, 1.0)), -0.5, lerpf(1.25, 0.8, crawl * swimming))
+	var head := chest * Basis(Vector3.UP, head_turn) * Basis(Vector3.RIGHT, head_nod)
+	j[HEAD_UP] = head * Vector3.UP
+	j[HEAD_FRONT] = head * Vector3.FORWARD
+	j[NECK_UP] = chest * (Basis(Vector3.RIGHT, 0.4 * head_nod) * Vector3.UP)
+	j[NECK_FRONT] = chest * (Basis(Vector3.UP, head_turn * NECK_TWIST) * Vector3.FORWARD)
 	return j
 
 
 # The breaststroke's arms through one stroke (evenly spaced, round again): the upper arm's angle
 # forward from hanging down (past a right angle: over the head, which lying is ahead) and how far
-# out; the forearm's angle and how far out (less than nothing: in toward the other hand).
-const _STROKE: Array[Vector4] = [
-	Vector4(2.95, 0.1, 3.0, -0.05),    # gliding, reaching ahead, the hands together
-	Vector4(2.85, 0.45, 2.95, 0.3),    # the hands part
-	Vector4(2.45, 0.85, 2.25, 0.55),   # wide, the forearms pulling back
+# out; the forearm's angle and how far out (less than nothing: in toward the other hand). Ahead,
+# the arms stay a little short of straight up, or the armpits would stretch out flat.
+const _BREASTSTROKE: Array[Vector4] = [
+	Vector4(2.72, 0.16, 2.95, -0.05),  # gliding, reaching ahead, the hands together
+	Vector4(2.68, 0.45, 2.9, 0.3),     # the hands part
+	Vector4(2.4, 0.85, 2.25, 0.55),    # wide, the forearms pulling back
 	Vector4(1.6, 0.55, 2.85, -0.55),   # in under the chest, the hands together under the chin
-	Vector4(2.4, 0.2, 2.95, -0.15),    # shot forward
-	Vector4(2.95, 0.08, 3.0, -0.05)]
-# Its legs, at the same times: where the ankle is from the hip (out, down, back), and how far the
-# feet turn out (0 pointed, 1 turned out and flexed).
-const _KICK: Array[Vector4] = [
-	Vector4(0.06, -0.8, 0.03, 0.0),    # straight, together, gliding
-	Vector4(0.06, -0.8, 0.03, 0.0),
-	Vector4(0.08, -0.7, 0.12, 0.3),    # drawing up
-	Vector4(0.15, -0.46, 0.3, 1.0),    # the heels up behind, the knees down and out
-	Vector4(0.3, -0.64, 0.15, 0.8),    # kicked out wide
-	Vector4(0.08, -0.79, 0.05, 0.1)]   # swept back together
+	Vector4(2.35, 0.22, 2.9, -0.15),   # shot forward
+	Vector4(2.72, 0.15, 2.95, -0.05)]
+# The crawl's arm, the same way, one arm's whole round: the upper arm goes on round over the back
+# (its angle runs on down past hanging, through behind, to ahead again: a turn less), the elbow
+# high and out; the forearm hangs from it and swings forward.
+const _CRAWL: Array[Vector4] = [
+	Vector4(2.75, 0.22, 2.9, 0.18),    # in the water ahead of its shoulder, reaching
+	Vector4(2.45, 0.2, 2.05, 0.0),     # the catch: elbow high, the forearm down
+	Vector4(1.8, 0.28, 1.3, -0.15),    # pulling under the chest
+	Vector4(0.95, 0.22, 0.65, 0.0),    # pushing back
+	Vector4(0.2, 0.15, 0.12, 0.05),    # the hand by the thigh
+	Vector4(-0.75, 0.55, 0.25, 0.3),   # out: the elbow comes up
+	Vector4(-1.75, 0.95, 1.35, 0.6),   # over, high and wide, the hand hanging near the water
+	Vector4(-2.7, 0.75, 2.5, 0.5)]     # reaching forward beside the head to go in
 
 
-## Through evenly spaced keys that go round (0..1 once round), smoothly (Catmull-Rom).
-static func _cyclic(keys: Array[Vector4], t: float) -> Vector4:
+## Through evenly spaced keys that go round (0..1 once round), smoothly (Catmull-Rom). `turning`:
+## the keys' first value is an angle that goes a whole turn down each time round.
+static func _cyclic(keys: Array[Vector4], t: float, turning := false) -> Vector4:
 	var n := keys.size()
 	var f := fposmod(t, 1.0) * n
 	var k := int(f)
-	return keys[k % n].cubic_interpolate(keys[(k + 1) % n], keys[(k + n - 1) % n], keys[(k + 2) % n], f - k)
+	var at := func(m: int) -> Vector4:
+		var key: Vector4 = keys[posmod(m, n)]
+		if turning:
+			key.x -= TAU * floorf(float(m) / n)
+		return key
+	return (at.call(k) as Vector4).cubic_interpolate(at.call(k + 1), at.call(k - 1), at.call(k + 2), f - k)
 
 
 # ------------------------------------------------------------------ limbs

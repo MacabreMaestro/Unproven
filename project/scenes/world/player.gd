@@ -22,6 +22,7 @@ const CROUCHED_HEIGHT := 0.9      # the same as CharacterSettings::crouched_heig
 const CROUCHED_EYE := 0.74
 const CROUCHED_SPEED := 0.7       # share of the speed left while crouching
 const DIVE_PITCH := -0.25         # radians: crouching and looking further down than this swims down
+const SWIM_LEVEL := 0.2           # radians either way of level the look can be and still swim level
 const RADIUS := 0.175            # the same as CharacterSettings::radius: through 0.4 m doorways
 const WALK_SPEED := 1.6          # holding the walk key
 const RUN_SPEED := 4.5           # the usual pace: a jog
@@ -267,6 +268,11 @@ func _physics_process(delta: float) -> void:
 	if input.length() > 0.1:
 		move_state |= MOVING | (roundi(fposmod(atan2(-input.x, -input.y), TAU) / TAU * 16.0) % 16)
 	var way := Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)
+	if is_swimming():
+		# Swimming goes the way they look, up or down too: straight down to dive, up to surface.
+		# Within SWIM_LEVEL of level it stays level, so looking about at the surface doesn't sink them.
+		var slope := signf(pitch) * maxf(absf(pitch) - SWIM_LEVEL, 0.0) * (PI * 0.5) / (PI * 0.5 - SWIM_LEVEL)
+		way = Basis(Vector3.UP, yaw) * (Basis(Vector3.RIGHT, slope) * Vector3(input.x, 0.0, input.y))
 	var crouch := controlled and InputActions.held(&"crouch")
 	if is_crouched():
 		speed *= CROUCHED_SPEED
