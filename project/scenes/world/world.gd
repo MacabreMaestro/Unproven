@@ -1052,7 +1052,7 @@ func _run_smoke_test() -> void:
 	photo_mode.leave()
 	await _physics_frames(3)
 	if player.is_body_shown():
-		failures.append("the body shows in first person")
+		failures.append("the head shows in first person")
 	player.third_person = true
 	photo_mode.enter()
 	photo_mode.leave()

@@ -3,11 +3,20 @@ extends Node3D
 ## Another player, as this machine shows them: a body that follows what their machine says, a little
 ## late so that it moves smoothly. Their name over them is drawn by NameTags. Their own machine moves
 ## them and checks what they bump into; here nothing is pushed by them and they push nothing.
-## Their body is a CharacterRig, its underwear in their colour; its legs step as their keys move
-## them (their move state, one byte), so on a moving deck they only walk when they walk.
+## Their body is a CharacterRig, its underwear in their colour; its legs step exactly as fast as
+## they move over what they stand on (their machine says so with every position), so on a moving
+## deck they only walk when they walk.
+##
+## Each position comes with the time it was said by their clock. It is played back on that clock,
+## a little late (enough for the unevenness of the network, measured as it goes), so it moves at
+## the pace it was said however unevenly the news comes; between positions along a smooth curve;
+## and if news is late, on the way it was going for a moment.
 
-const DELAY := 0.14        # seconds behind what was received last
-const KEPT := 12           # positions remembered
+const KEPT := 16           # positions remembered
+const LEAST_DELAY := 0.07  # s behind their clock, at least and at most
+const MOST_DELAY := 0.35
+const AHEAD := 0.25        # s it goes on past the last news, the way it was going
+const HELD_FOR := 0.35     # s without news (longer than news lost or late): they stood still
 const JUMP := 12.0         # metres between two positions: they were moved, not walking
 const SHOWN_WITHIN := 4000.0
 
@@ -27,9 +36,15 @@ var typing := false
 var talking := false
 
 var _physics: UnpPhysicsWorld
-var _states: Array[Dictionary] = []   # oldest first: at (s), place, yaw, pitch, crouched, ground, swimming
+var _states: Array[Dictionary] = []   # oldest first: at (s, their clock), place, yaw, pitch, crouched, ground, swimming, ...
 var _rig: CharacterRig
 var _squat := 1.0
+var _said := -1            # their clock (ms, unwrapped) of the latest news
+var _heard := 0.0          # ours, when it came
+var _offset := INF         # s: our clock less theirs, for the quickest news yet
+var _played := INF         # the offset played back by: follows _offset smoothly
+var _jitter := 0.0         # s later than that news usually comes
+var _delay := 0.12
 
 
 func setup(physics_world: UnpPhysicsWorld, who: int) -> void:
@@ -60,31 +75,94 @@ func is_known() -> bool:
 	return not _states.is_empty()
 
 
-## What their machine said last.
-func take(state: Dictionary) -> void:
-	state["at"] = Time.get_ticks_msec() / 1000.0
+## What their machine said, at `said` by its clock (ms, wrapping at 65536).
+func take(state: Dictionary, said: int) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _heard > 20.0:   # nothing for a long time: start over
+		_said = -1
+		_offset = INF
+		_played = INF
+	_heard = now
+	var ms := said
+	if _said >= 0:
+		ms = _said + ((said - _said) % 65536 + 65536 + 32768) % 65536 - 32768
+		if ms <= _said:
+			_insert(state, ms / 1000.0)   # it came after later news (the fast way may change the order)
+			return
+	_said = ms
+	var theirs := ms / 1000.0
+	var late := now - theirs
+	if late < _offset:
+		_offset = late
+	else:
+		_offset += (late - _offset) * 0.01   # clocks drift and routes change: it follows slowly
+	_jitter = lerpf(_jitter, late - _offset, 0.1)
+	if absf(_played - _offset) > 0.5:
+		_played = _offset
+	state["at"] = theirs   # kept on their clock: always in the order said
 	if not _states.is_empty():
-		var last: PackedFloat64Array = _states[-1].place
-		if Vector3(state.place[0] - last[0], state.place[1] - last[1], state.place[2] - last[2]).length() > JUMP:
+		var last: Dictionary = _states[-1]
+		var was: PackedFloat64Array = last.place
+		if Vector3(state.place[0] - was[0], state.place[1] - was[1], state.place[2] - was[2]).length() > JUMP:
 			_states.clear()
+		elif float(state.at) - float(last.at) > HELD_FOR:
+			# Nothing is said while nothing changes: it stood as it was until just before this.
+			var held := last.duplicate()
+			held["at"] = float(state.at) - SharedWorld.PLAYER_EVERY
+			_states.append(held)
 	_states.append(state)
 	if _states.size() > KEPT:
 		_states.pop_front()
 	place = state.place
 
 
+## News older than the latest: in its place, if it is still to be played and not had already.
+func _insert(state: Dictionary, at: float) -> void:
+	state["at"] = at
+	for i in range(_states.size() - 1, -1, -1):
+		var other_at := float(_states[i].at)
+		if absf(other_at - at) < 0.0005:
+			return
+		if other_at < at:
+			_states.insert(i + 1, state)
+			return
+
+
 func _process(delta: float) -> void:
 	if _states.is_empty():
 		return
-	var now := Time.get_ticks_msec() / 1000.0 - DELAY
-	while _states.size() > 2 and _states[1].at <= now:
+	_delay = move_toward(_delay, clampf(SharedWorld.PLAYER_EVERY + 2.5 * _jitter + 0.02, LEAST_DELAY, MOST_DELAY), 0.1 * delta)
+	_played = move_toward(_played, _offset, 0.1 * delta)   # never a jump in time
+	var now := Time.get_ticks_msec() / 1000.0 - _played - _delay   # by their clock
+	while _states.size() > 3 and float(_states[2].at) <= now:
 		_states.pop_front()
-	var a := _states[0]
-	var b := _states[mini(1, _states.size() - 1)]
-	var t := clampf((now - float(a.at)) / maxf(float(b.at) - float(a.at), 0.001), 0.0, 1.0)
-	var p: PackedFloat64Array = a.place
-	var q: PackedFloat64Array = b.place
-	var frame := _physics.frame_at(lerpf(p[0], q[0], t), lerpf(p[1], q[1], t), lerpf(p[2], q[2], t))
+	var k := -1   # the last position said by now
+	for i in _states.size():
+		if float(_states[i].at) <= now:
+			k = i
+	var a: Dictionary = _states[maxi(k, 0)]
+	var b: Dictionary = a
+	var t := 0.0
+	var at: PackedFloat64Array = a.place
+	if k >= 0 and k < _states.size() - 1:
+		b = _states[k + 1]
+		var before: Dictionary = _states[maxi(k - 1, 0)]
+		var after: Dictionary = _states[mini(k + 2, _states.size() - 1)]
+		var span := maxf(float(b.at) - float(a.at), 0.001)
+		t = clampf((now - float(a.at)) / span, 0.0, 1.0)
+		at = PackedFloat64Array()
+		for axis in 3:
+			at.append(_curve(before, a, b, after, axis, t, span))
+	elif k == _states.size() - 1 and k > 0:
+		# No news yet for now: on the way it was going, for a moment.
+		var last: Dictionary = _states[k]
+		var prior: Dictionary = _states[k - 1]
+		var span := float(last.at) - float(prior.at)
+		if span > 0.001 and span < 0.3:
+			var on := minf(now - float(last.at), AHEAD) / span
+			var p: PackedFloat64Array = prior.place
+			at = PackedFloat64Array([at[0] + (at[0] - p[0]) * on, at[1] + (at[1] - p[1]) * on, at[2] + (at[2] - p[2]) * on])
+	var frame := _physics.frame_at(at[0], at[1], at[2])
 	feet = frame.origin
 	yaw = lerp_angle(a.yaw, b.yaw, t)
 	pitch = lerpf(a.pitch, b.pitch, t)
@@ -97,4 +175,18 @@ func _process(delta: float) -> void:
 		return
 	global_transform = frame   # the body turns after their look itself (CharacterRig)
 	_squat = move_toward(_squat, Player.CROUCHED_HEIGHT / Player.HEIGHT if b.crouched else 1.0, delta * 3.0)
-	_rig.animate(delta, Vector3.INF, on_ground, bool(b.crouched), swimming, yaw, pitch, int(b.get("move", 0)))
+	_rig.jump_crouch = move_toward(_rig.jump_crouch, 1.0 if b.get("preparing", false) else 0.0, delta / Player.JUMP_CROUCH)
+	var motion: Vector3 = (a.get("motion", Vector3.ZERO) as Vector3).lerp(b.get("motion", Vector3.ZERO), t)
+	_rig.animate(delta, motion, on_ground, bool(b.crouched), swimming, yaw, pitch, int(b.get("move", 0)))
+
+
+## Along a smooth curve from `a` to `b` (`t` 0..1 of `span` seconds), one axis of the place: it
+## leaves each position going the way the ones either side of it lie.
+static func _curve(before: Dictionary, a: Dictionary, b: Dictionary, after: Dictionary, axis: int, t: float, span: float) -> float:
+	var pa: float = a.place[axis]
+	var pb: float = b.place[axis]
+	var leaving := (pb - float(before.place[axis])) / maxf(float(b.at) - float(before.at), 0.001)
+	var arriving := (float(after.place[axis]) - pa) / maxf(float(after.at) - float(a.at), 0.001)
+	var t2 := t * t
+	var t3 := t2 * t
+	return (2.0 * t3 - 3.0 * t2 + 1.0) * pa + (t3 - 2.0 * t2 + t) * span * leaving + (-2.0 * t3 + 3.0 * t2) * pb + (t3 - t2) * span * arriving

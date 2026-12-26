@@ -6,20 +6,29 @@ shader_type spatial;
 // cast from a few centimetres behind it: the world's shadow bias is set for the ground, and on a body
 // this small its flat faces would speckle with their own shadow. The air between it and the camera
 // (haze, storm, under water) is the world's own (world_common).
+// The mesh's green says how much of a corner is the head and neck: in first person the camera's view
+// folds them down into a smooth cap over the neck (the sun's shadow still has its head).
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 
 uniform vec3 skin : source_color = vec3(0.74, 0.53, 0.38);
 uniform vec3 cloth : source_color = vec3(0.52, 0.56, 0.64);
 uniform vec3 hair : source_color = vec3(0.14, 0.1, 0.08);
-uniform float shadow_bias = 0.08;   // metres
+uniform float shadow_bias = 0.12;   // metres
+uniform float first_person = 0.0;   // 1: the player's own body seen from inside its head
+uniform vec3 neck_point = vec3(0.0, 1.46, 0.03);   // in the mesh's frame (HumanBody)
+uniform vec3 neck_up = vec3(0.0, 1.0, 0.0);
 
 void vertex() {
-	// Only the sun's shadow is drawn with a projection that has no perspective. There the body is
-	// pushed a little away from the sun, along its rays: its shadow keeps its shape.
-	if (PROJECTION_MATRIX[3][3] == 1.0) {
+	// For the sun's shadow the body is pushed a little away from the sun, along its rays: its
+	// shadow keeps its shape.
+	if (IN_SHADOW_PASS) {
 		vec3 away = -INV_VIEW_MATRIX[2].xyz;   // the way the sun shines, in the world
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * away * shadow_bias;
+	} else if (first_person > 0.5) {
+		float fold = COLOR.g;
+		VERTEX = mix(VERTEX, neck_point, fold);
+		NORMAL = normalize(mix(NORMAL, neck_up, fold));
 	}
 }
 

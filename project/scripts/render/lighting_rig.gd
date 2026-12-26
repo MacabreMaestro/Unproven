@@ -19,6 +19,8 @@ extends Node3D
 
 enum Preset { MENU, OUTDOOR }
 
+const CLOUD_DIMS := 0.7          # share of the sun's light a cloud in front of it takes away
+const SHADOW_STEP := 0.0015      # radians (0.09°) the sun or moon moves before its light turns with it
 const SHADOW_DISTANCES: Array[float] = [1.0, 60.0, 160.0, 280.0]   # m, per Settings.SHADOW_LEVELS
 
 const SKY_SHADER := preload("res://assets/shaders/sky.gdshader")
@@ -59,6 +61,9 @@ var fill: DirectionalLight3D
 
 ## 0 = clear, 1 = full storm (set by WorldView from the weather).
 var storm_level := 0.0
+## 0..1: how much a cloud is in front of the sun, seen from the camera (CloudLayer sets it): the
+## sunlight dims, shadows fade and the sun's rays go.
+var sun_covered := 0.0
 
 ## 0 = midnight, 0.5 = noon. Set with set_sun().
 var time_of_day := 0.5
@@ -78,6 +83,7 @@ var _light_energy := 1.0                   # of the sun or moon before the storm
 var _ambient := 0.75
 var _exposure := 1.0
 var _shadow_height := 0.0         # see set_shadow_reach_above()
+var _aimed := Vector3.ZERO        # the way the shadowed light was last turned to (see SHADOW_STEP)
 var _space := 0.0             # 0..1: how far the camera is out of the air
 var _altitude := 0.0
 var _humidity := 0.0               # 0..1: how close and damp the air is where the camera is (set_humidity)
@@ -201,8 +207,13 @@ func _build() -> void:
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.2
-	sun.shadow_blur = 1.0
+	sun.shadow_blur = 0.6
 	sun.directional_shadow_blend_splits = true
+	# The nearest of the shadow's pictures covers less ground, so what is close by (people,
+	# vehicles, what is being built) has sharp shadows; the farther ones cover the rest.
+	sun.directional_shadow_split_1 = 0.05
+	sun.directional_shadow_split_2 = 0.15
+	sun.directional_shadow_split_3 = 0.4
 	sun.light_volumetric_fog_energy = 1.6   # god rays through the storm fog
 	add_child(sun)
 
@@ -276,8 +287,13 @@ func _point_sun(toward_sun: Vector3) -> void:
 	var toward_light := toward_sun if day else toward_moon
 	_light_height = height if day else toward_moon.y
 	_apply_bias()
-	var up := Vector3.UP if absf(toward_light.y) < 0.99 else Vector3.RIGHT
-	sun.basis = Basis.looking_at(-toward_light, up)
+	# The light turns only in small steps: turned a little every frame (the sun moving, the way up
+	# changing as the camera goes over the globe), every shadow's edge would shimmer, the shadow
+	# drawn afresh at a slightly different angle each time.
+	if _aimed == Vector3.ZERO or toward_light.angle_to(_aimed) > SHADOW_STEP:
+		_aimed = toward_light
+		var up := Vector3.UP if absf(toward_light.y) < 0.99 else Vector3.RIGHT
+		sun.basis = Basis.looking_at(-toward_light, up)
 	if day:
 		# Through more and more air the lower it is: dimmer, then yellow, orange and red.
 		var way := lerpf(minf(1.0 / maxf(height + 0.05, 0.01), LONGEST_WAY), 1.0, _space)
@@ -367,11 +383,11 @@ func _apply_outdoor() -> void:
 	_ambient *= lerpf(1.0, 0.7 + 0.5 * moonlight, smoothstep(-0.05, -0.2, height))
 
 	_ambient *= lerpf(1.0, SPACE_AMBIENT, _space)
-	sun.light_energy = _light_energy * lerpf(1.0, 0.2, s)
+	sun.light_energy = _light_energy * lerpf(1.0, 0.2, s) * (1.0 - CLOUD_DIMS * sun_covered)
 	sun.visible = sun.light_energy > 0.001
 	sun.light_color = (_base.sun_color as Color).lerp(Color(0.62, 0.68, 0.76), s)
 	environment.ambient_light_color = zenith.lerp(horizon, 0.4)
-	environment.ambient_light_energy = _ambient * lerpf(1.0, lerpf(1.2, 2.4, daylight), s)   # the grey sky is all the light there is
+	environment.ambient_light_energy = _ambient * lerpf(1.0, lerpf(1.0, 1.7, daylight), s)   # the grey sky is all the light there is
 	environment.fog_light_color = horizon
 	environment.volumetric_fog_albedo = horizon.lerp(Color.WHITE, 0.4)
 	# Thin air high up, none in space. A little haze in the low morning and evening sun everywhere,
@@ -398,7 +414,7 @@ static func _key_share(key: int, height: float) -> float:
 func sun_rays() -> float:
 	if preset != Preset.OUTDOOR or not _base.has("toward_sun") or light_direction() != _base.toward_sun:
 		return 0.0
-	return 1.0 - smoothstep(8000.0, 30000.0, _altitude)
+	return (1.0 - smoothstep(8000.0, 30000.0, _altitude)) * (1.0 - sun_covered)
 
 
 ## How strongly the sun shines in beams through gaps near the camera (clouds_on_screen.gdshader):
@@ -407,7 +423,7 @@ func beam_strength() -> float:
 	if not _base.has("toward_sun"):
 		return 0.0
 	var height := _sun_height(_base.toward_sun)
-	return lerpf(0.3, 1.0, _humidity) * (1.0 + 0.6 * (1.0 - smoothstep(0.1, 0.45, height))) * smoothstep(-0.02, 0.08, height) * (1.0 - storm_level)
+	return lerpf(0.3, 1.0, _humidity) * (1.0 + 0.6 * (1.0 - smoothstep(0.1, 0.45, height))) * smoothstep(-0.02, 0.08, height) * (1.0 - storm_level) * (1.0 - sun_covered)
 
 
 static func _linear(color: Color) -> Vector3:

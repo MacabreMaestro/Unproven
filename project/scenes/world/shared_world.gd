@@ -23,7 +23,7 @@ extends Node3D
 enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT, VOICE, BUILD_TALK }
 
 const MOST_BYTES := 65536          # in one message
-const PLAYER_EVERY := 1.0 / 15.0
+const PLAYER_EVERY := 1.0 / 20.0
 const PLAYER_AT_LEAST := 1.0       # seconds: said again even if nothing changed
 const CLOCK_EVERY := 5.0
 const WEATHER_EVERY := 10.0        # seconds: said again, in case someone came in between
@@ -427,7 +427,8 @@ func _reader(data: PackedByteArray) -> StreamPeerBuffer:
 # ------------------------------------------------------------------ players
 
 func _write_player() -> PackedByteArray:
-	var place := physics_world.to_world(player.feet_position())
+	# Where the body is drawn (between physics steps), so it matches the time it is said at.
+	var place := physics_world.to_world(player.global_position)
 	var buffer := StreamPeerBuffer.new()
 	buffer.put_double(place[0])
 	buffer.put_double(place[2])
@@ -435,14 +436,19 @@ func _write_player() -> PackedByteArray:
 	buffer.put_half(player.yaw)
 	buffer.put_half(player.pitch)
 	buffer.put_u8((1 if player.is_crouched() else 0) | (2 if player.is_on_ground() else 0) | (4 if player.is_swimming() else 0)
-		| (8 if hud.chat.is_typing_nearby() else 0))
+		| (8 if hud.chat.is_typing_nearby() else 0) | (16 if player.is_preparing_jump() else 0))
 	buffer.put_u8(player.move_state)   # how the legs go: Player.move_state
+	for axis in 3:   # and exactly how fast they step (Player.motion)
+		buffer.put_half(player.motion[axis])
+	# Last, when it was said (ms, wrapping): the others play it back at the pace it was said,
+	# however unevenly it reaches them. Not part of telling whether anything changed.
+	buffer.put_u16(Time.get_ticks_msec() & 0xffff)
 	return buffer.data_array
 
 
 func _receive_player(from: int, data: PackedByteArray) -> bool:
 	var other: OtherPlayer = _others.get(from)
-	if data.size() != 26 or other == null:
+	if data.size() != 34 or other == null:
 		return false
 	var buffer := _reader(data)
 	var x := buffer.get_double()
@@ -452,10 +458,13 @@ func _receive_player(from: int, data: PackedByteArray) -> bool:
 	var pitch := buffer.get_half()
 	var flags := buffer.get_u8()
 	var move := buffer.get_u8()
-	if not _is_sane(place) or not is_finite(yaw) or not is_finite(pitch):
+	var motion := Vector3(buffer.get_half(), buffer.get_half(), buffer.get_half())
+	var said := buffer.get_u16()
+	if not _is_sane(place) or not is_finite(yaw) or not is_finite(pitch) or not motion.is_finite():
 		return false
 	other.take({"place": place, "yaw": yaw, "pitch": clampf(pitch, -1.6, 1.6),
-		"crouched": flags & 1 != 0, "ground": flags & 2 != 0, "swimming": flags & 4 != 0, "typing": flags & 8 != 0, "move": move})
+		"crouched": flags & 1 != 0, "ground": flags & 2 != 0, "swimming": flags & 4 != 0, "typing": flags & 8 != 0,
+		"preparing": flags & 16 != 0, "move": move, "motion": motion.limit_length(20.0)}, said)
 	return true
 
 
@@ -631,7 +640,7 @@ func _physics_process(delta: float) -> void:
 	if _player_in <= 0.0 and not Net.is_server(Net.member):
 		_player_in = PLAYER_EVERY
 		var now := _write_player()
-		if now != _last_player or _since_player > PLAYER_AT_LEAST:
+		if now.slice(0, -2) != _last_player.slice(0, -2) or _since_player > PLAYER_AT_LEAST:
 			_last_player = now
 			_since_player = 0.0
 			Net.send_fast(Kind.PLAYER, now)

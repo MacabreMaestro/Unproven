@@ -19,7 +19,7 @@ uniform vec2 sun_at = vec2(0.5);     // where the sun is on the screen
 uniform float rays = 0.0;            // 0 = it isn't in front of the camera
 uniform float near_rays = 0.0;       // beams through gaps in what is near (LightingRig.beam_strength); 0: none
 uniform float shade = 0.5;           // how much of the light a cloud takes away
-uniform float shade_here = 0.0;      // share of that already missing from the light (bad weather)
+uniform float shade_here = 0.0;      // share of that already missing from the light (bad weather, a cloud over the sun)
 
 uniform float foggy = 0.0;           // 1: there is fog somewhere around
 uniform float raining = 0.0;         // at the camera
@@ -192,7 +192,8 @@ void fragment() {
 	float hazy = 1.0;
 	if (behind < FURTHEST) {
 		hazy = world_haze_at(world_view.xyz + ray * behind).a;
-		stay = min(1.0, (1.0 - shade * cloud_shadow(ray, behind)) / (1.0 - shade * shade_here));
+		// Out of the shadow it may be lighter than here: under a cloud the sun is dimmed everywhere.
+		stay = min(1.35, (1.0 - shade * cloud_shadow(ray, behind)) / (1.0 - shade * shade_here));
 		stay = mix(stay, 1.0, hazy);
 	}
 	if (cover > 0.003) {

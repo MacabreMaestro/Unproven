@@ -34,7 +34,7 @@ script = ExtResource("1_world")
 script = ExtResource("2_rig")
 sun_rotation_degrees = Vector3(-38, -35, 0)
 sun_energy = 2.2
-sun_angular_size = 1.0
+sun_angular_size = 0.6
 
 [node name="View" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "lighting", "weather")]
 script = ExtResource("10_view")

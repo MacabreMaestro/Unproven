@@ -13,7 +13,8 @@ extends Node3D
 ## doesn't bob with the steps and follows jumps and falls a little late, so they look smooth.
 ##
 ## The body is a CharacterRig over the collision capsule; the capsule itself is drawn only in the
-## collider view (F3).
+## collider view (F3). In first person the camera is where the body's eyes are (the body's head and
+## neck fold away for it: HumanBody.set_first_person), so looking down shows the body.
 
 const EYE_HEIGHT := 1.55
 const HEIGHT := 1.68              # the collision capsule (CharacterSettings::height); the body is 1.7 m
@@ -75,16 +76,19 @@ var _invert_y := false
 var _fov := 75.0
 var _zoom := CameraZoom.new(75.0, ZOOM_FOV)
 var _zoom_steps := 0          # zoomed in with the wheel, ZOOM_STEPS = fully; stays until undone
-var _bob_time := 0.0
 var _body: MeshInstance3D         # the collision capsule, drawn in the collider view
 var _rig: CharacterRig
 var _collider_view := false
-var _shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+var _inside := false              # first person: the camera is in the body's head
+var _view_eye := Vector3(0.0, EYE_HEIGHT, 0.0)   # first person: where the camera is, in this frame (eased)
 var _eye := EYE_HEIGHT            # eases between standing and crouching
 var _camera_rise := 0.0           # third person: how far the camera lags behind the feet, up or down
 var _last_feet := Vector3.ZERO
 var _going := Vector3.ZERO        # what the legs give along the ground, eased (as the keys' way below)
 var _jump_wait := -1.0            # s since the knees began to bend for a jump; -1: not
+## How they move over what they stand on, in their own frame (m/s): what their legs step to, here
+## and on other machines (SharedWorld sends it).
+var motion := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -171,20 +175,19 @@ func look_direction() -> Vector3:
 	return -camera.global_basis.z
 
 
-## Whether the camera sees the body itself, not only its shadow.
+## Whether the camera sees all of the body, its head too (first person folds the head away).
 func is_body_shown() -> bool:
-	return (_body.visible or _rig.visible) and _shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return (_body.visible or _rig.visible) and not _inside
 
 
-## In first person only the body's shadow is visible; photo mode shows or hides all of it. Worked
-## out every frame, so no change of view can leave it wrong.
+## In first person the body shows without its head (the camera is in it); photo mode shows or hides
+## all of it. Worked out every frame, so no change of view can leave it wrong.
 func _show_body() -> void:
 	var shown: bool = in_picture != false
-	_shadow = (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if third_person or in_picture == true
-		else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+	_inside = not third_person and in_picture == null
 	_body.visible = shown and _collider_view
-	_body.cast_shadow = _shadow
-	_rig.show_as(shown and not _collider_view, _shadow)
+	_rig.show_as(shown and not _collider_view, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+	_rig.body.set_first_person(_inside)
 
 
 ## The scene's origin moved (WorldView.origin_shifted).
@@ -263,7 +266,6 @@ func _physics_process(delta: float) -> void:
 	move_state = (pace << 5) | (SLIDING if is_sliding() else 0)
 	if input.length() > 0.1:
 		move_state |= MOVING | (roundi(fposmod(atan2(-input.x, -input.y), TAU) / TAU * 16.0) % 16)
-	var upright := physics_world.get_upright(_curr_feet)
 	var way := Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)
 	var crouch := controlled and InputActions.held(&"crouch")
 	if is_crouched():
@@ -296,12 +298,6 @@ func _physics_process(delta: float) -> void:
 	# Along the ground where they stand: the physics turns it to the way up there itself.
 	physics_world.set_character_input(_handle, _going if is_on_ground() and not is_sliding() else wanted, jump, jump_key, crouch, crouch and pitch < DIVE_PITCH)
 
-	var horizontal_speed := velocity().slide(upright.y).length()
-	if is_on_ground() and horizontal_speed > 0.5:
-		_bob_time += delta * horizontal_speed * 1.8
-	else:
-		_bob_time = lerpf(_bob_time, roundf(_bob_time / PI) * PI, 0.2)   # settle at a neutral phase
-
 
 func _process(delta: float) -> void:
 	if _handle < 0:
@@ -323,11 +319,21 @@ func _process(delta: float) -> void:
 	_camera_rise -= (feet - _last_feet).dot(up) if _last_feet.distance_to(feet) < 5.0 else 0.0
 	_camera_rise = clampf(_camera_rise * exp(-delta * THIRD_PERSON_LAG), -0.8, 0.8)
 	_last_feet = feet
+	# First person: the camera goes with the body's eyes (as it was posed last frame, a little eased);
+	# swimming, at the capsule's eye height as before, so it doesn't dip in and out of the water.
+	var eyes := _rig.eyes() if not is_swimming() else Vector3(0.0, _eye, 0.0)
+	_view_eye = _view_eye.lerp(eyes, 1.0 - exp(-25.0 * delta)) if _view_eye.distance_to(eyes) < 1.0 else eyes
 	_place_camera(feet)
 	# Its legs step as fast as it moves over what it stands on: a moving deck doesn't count.
 	var over_ground := velocity() - physics_world.get_character_ground_velocity(_handle)
 	_rig.jump_crouch = clampf(_jump_wait / JUMP_CROUCH, 0.0, 1.0) if _jump_wait >= 0.0 else 0.0
-	_rig.animate(delta, global_basis.inverse() * over_ground, is_on_ground(), crouched, is_swimming(), yaw, pitch, move_state)
+	motion = global_basis.inverse() * over_ground
+	_rig.animate(delta, motion, is_on_ground(), crouched, is_swimming(), yaw, pitch, move_state)
+
+
+## The knees are bending for a jump (the moment before it leaves the ground).
+func is_preparing_jump() -> bool:
+	return _jump_wait >= 0.0
 
 
 ## The velocity the legs give, eased toward what the keys ask: it speeds up and slows down over a
@@ -352,7 +358,31 @@ func is_crouched() -> bool:
 
 ## Where the character's eyes are: what it aims from, in first and third person.
 func eye_position() -> Vector3:
-	return global_transform * Vector3(0.0, _eye, 0.0)
+	return global_transform * (_first_person_eye() if not third_person else Vector3(0.0, _eye, 0.0))
+
+
+# The first-person camera, in this frame: at the body's eyes, but not in a wall the head leans
+# toward, nor up in something low overhead (crouched, the body's head is above the capsule).
+func _first_person_eye() -> Vector3:
+	if physics_world == null:
+		return _view_eye
+	var eye := _view_eye
+	var top := (CROUCHED_HEIGHT if is_crouched() else HEIGHT) - 0.1
+	if eye.y > top:
+		var low := Vector3(eye.x, top, eye.z)
+		eye = low + Vector3.UP * _room(low, Vector3.UP, eye.y - top)
+	var middle := Vector3(0.0, eye.y, 0.0)
+	var out := Vector3(eye.x, 0.0, eye.z)
+	if out.length() > 0.001:
+		eye = middle + out.normalized() * _room(middle, out.normalized(), out.length())
+	return eye
+
+
+# How far it is clear from `from` along `way` (this frame), up to `most`, keeping 0.1 m off.
+func _room(from: Vector3, way: Vector3, most: float) -> float:
+	var start := global_transform * from
+	var hit := physics_world.raycast(start, global_transform * (from + way * (most + 0.1)), -1)
+	return most if not hit.get("hit", false) else clampf(start.distance_to(hit.position) - 0.1, 0.0, most)
 
 
 func set_third_person(on: bool) -> void:
@@ -376,7 +406,7 @@ func _place_camera(feet: Vector3) -> void:
 	global_transform = Transform3D(physics_world.get_upright(feet), feet)
 	camera.rotation = Vector3(pitch, yaw, 0.0)
 	if not third_person:
-		camera.position = Vector3(0.0, _eye + sin(_bob_time) * 0.035, 0.0)
+		camera.position = _first_person_eye()
 		return
 	# Behind and above the head, pulled in where the ground or something solid is in the way.
 	var eye := Vector3(0.0, _eye + THIRD_PERSON_RISE + _camera_rise, 0.0)

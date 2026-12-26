@@ -52,6 +52,7 @@ const _FINGER_ACROSS: Array[float] = [0.0, -0.035, -0.012, 0.012, 0.035]   # fro
 const _FINGER_LENGTH: Array[float] = [0.06, 0.075, 0.08, 0.075, 0.065]
 const _THUMB := Vector3(0.712, 1.172, 0.005)
 const _THUMB_WAY := Vector3(0.45, -0.5, -0.74)
+const _EYES := Vector3(0.0, 1.605, -0.08)   # between the eyes, at the face (first person: the camera)
 
 var skeleton: Skeleton3D
 var _mesh: MeshInstance3D
@@ -59,6 +60,8 @@ var _parent := PackedInt32Array()
 var _rest := []                  # global rest transforms (Transform3D), by bone
 var _local_rest := []            # rest relative to the parent
 var _global := []                # this frame's
+var _look: ShaderMaterial
+var _first_person := false
 
 
 ## `cloth`: the colour of their underwear.
@@ -72,6 +75,21 @@ func setup(cloth: Color) -> void:
 
 func set_shadow(mode: GeometryInstance3D.ShadowCastingSetting) -> void:
 	_mesh.cast_shadow = mode
+
+
+## First person: the head and neck fold down into a smooth cap over the neck, for the camera only
+## (the shadow keeps its head), so the camera inside the head sees the body below it.
+func set_first_person(on: bool) -> void:
+	if on == _first_person:
+		return
+	_first_person = on
+	_look.set_shader_parameter(&"first_person", 1.0 if on else 0.0)
+	_fold_head()
+
+
+## Between the eyes, in this node's frame, as posed.
+func eyes() -> Vector3:
+	return (_global[HEAD] as Transform3D) * ((_rest[HEAD] as Transform3D).affine_inverse() * _EYES)
 
 
 ## How far the mouth is open, 0 (shut) to 1.
@@ -117,7 +135,7 @@ static func _rest_pose() -> Array:
 	place.call(NECK_B, neck, head, front)
 	place.call(HEAD, head, head + Vector3.UP * 0.2, front)
 	var hand_way := (_KNUCKLES - _WRIST).normalized()
-	var finger_way := (hand_way + Vector3.DOWN * 0.6).normalized()   # the fingers hang a little
+	var finger_way := hand_way   # the fingers run straight on from the hand
 	for i in 2:
 		var side := Vector3(-1.0 if i == 0 else 1.0, 1.0, 1.0)
 		var at := 0 if i == 0 else 3
@@ -241,6 +259,16 @@ func pose(j: PackedVector3Array, curl: float) -> void:
 		var local: Transform3D = _global[b] if _parent[b] < 0 else (_global[_parent[b]] as Transform3D).affine_inverse() * (_global[b] as Transform3D)
 		skeleton.set_bone_pose_position(b, local.origin)
 		skeleton.set_bone_pose_rotation(b, local.basis.get_rotation_quaternion())
+	_fold_head()
+
+
+# Where first person folds the head to: just above the neck's root, as posed.
+func _fold_head() -> void:
+	if not _first_person:
+		return
+	var neck: Transform3D = _global[NECK_B]
+	_look.set_shader_parameter(&"neck_point", neck.origin + neck.basis.y * 0.02)
+	_look.set_shader_parameter(&"neck_up", neck.basis.y)
 
 
 ## A bone turned the least way from its rest to point along `way` (zero: as at rest), carried
@@ -271,15 +299,15 @@ func _place(b: int, transform: Transform3D) -> void:
 # ------------------------------------------------------------------ the mesh
 
 func _make_mesh(cloth: Color) -> void:
-	var look := ShaderMaterial.new()
-	look.shader = BODY_SHADER
-	look.set_shader_parameter(&"skin", SKIN)
-	look.set_shader_parameter(&"cloth", cloth)
-	look.set_shader_parameter(&"hair", HAIR)
+	_look = ShaderMaterial.new()
+	_look.shader = BODY_SHADER
+	_look.set_shader_parameter(&"skin", SKIN)
+	_look.set_shader_parameter(&"cloth", cloth)
+	_look.set_shader_parameter(&"hair", HAIR)
 	_mesh = MeshInstance3D.new()
 	_mesh.name = "Mesh"
 	_mesh.mesh = MESH
-	_mesh.material_override = look
+	_mesh.material_override = _look
 	_mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED   # or its colours would light the ground, even unseen
 	_mesh.extra_cull_margin = 2.0   # the pose takes it out of its rest box
 	skeleton.add_child(_mesh)

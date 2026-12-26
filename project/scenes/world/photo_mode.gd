@@ -18,6 +18,7 @@ const SPEED := 12.0              # m/s; the two speed controls multiply it
 const FAST := 6.0
 const FASTER := 80.0
 const FASTEST := 800.0
+const SLOW := 0.15                # the slow control: on its own, and over the others
 const LOWEST := -500.0
 const HIGHEST := 35.0e6           # far enough to see the whole planet
 const CALM_SPEED_UP_TO := 2000.0  # above this altitude it flies faster the higher it is
@@ -229,7 +230,10 @@ func _turn() -> void:
 func speed() -> float:
 	var fast := InputActions.held(&"fly_fast")
 	var faster := InputActions.held(&"fly_faster")
-	return SPEED * maxf(1.0, physics_world.get_altitude(camera.global_position) / CALM_SPEED_UP_TO) * (FASTEST if fast and faster else (FASTER if faster else (FAST if fast else 1.0)))
+	var times := FASTEST if fast and faster else (FASTER if faster else (FAST if fast else 1.0))
+	if Input.is_action_pressed(&"fly_slow"):   # wins: a speed key bound to either Shift is held too
+		times = SLOW
+	return SPEED * maxf(1.0, physics_world.get_altitude(camera.global_position) / CALM_SPEED_UP_TO) * times
 
 
 ## Moves the camera: x, z over the ground, y up, whichever way up is there. It goes through
@@ -509,10 +513,10 @@ func _build_panel() -> void:
 
 
 func _refresh_hint() -> void:
-	var keys: Array = [&"fly_forward", &"fly_left", &"fly_back", &"fly_right", &"fly_down", &"fly_up", &"fly_fast", &"fly_faster",
+	var keys: Array = [&"fly_forward", &"fly_left", &"fly_back", &"fly_right", &"fly_down", &"fly_up", &"fly_fast", &"fly_faster", &"fly_slow",
 		&"photo_look", &"photo_freeze", &"photo_panel", &"photo_capture", &"photo_detach", &"photo_teleport", &"photo_mode"].map(
 		func(a: StringName) -> String: return InputActions.text(a))
-	_hint_label.text = ("%s %s %s %s: Fly  ·  %s / %s: Down / Up  ·  %s, %s or both: Fly faster\n"
+	_hint_label.text = ("%s %s %s %s: Fly  ·  %s / %s: Down / Up  ·  %s, %s or both: Fly faster  ·  %s: Fly slower\n"
 		+ "%s (hold): Look around  ·  %s: Pause or resume world  ·  %s: Toggle panel  ·  %s: Take picture\n"
 		+ "%s: Follow character or fly free  ·  %s: Teleport to current location  ·  %s: Exit photo mode") % keys
 

@@ -10,7 +10,7 @@ Up to 32 players in one world, over Steam. One hosts it; friends join from their
 | `autoload/net.gd` (`Net`) | the session: who is there, versions, password, removing players, changing the host. Carries messages, knows nothing about the world |
 | `scripts/net/world_share.gd` (`WorldShare`) | one world on many computers: who has "the ball", the turns so far, which copy may be opened |
 | `scenes/world/shared_world.gd` (`SharedWorld`) | what is said about the world, and checking what is received |
-| `scenes/world/other_player.gd` (`OtherPlayer`) | another player as they are shown here |
+| `scenes/world/other_player.gd` (`OtherPlayer`) | another player as they are shown here: played back a little behind what was said, on the sender's own clock (each update carries its time), along a smooth curve through the updates; the delay follows how unevenly they arrive (0.07 to 0.35 s), late ones are slotted in, and it guesses ahead at most 0.25 s when they stop coming |
 | `scenes/world/chat.gd` (`Chat`), `voice.gd` (`Voice`), `name_tags.gd` (`NameTags`) | text chat, push-to-talk voice, names and Local chat over players |
 | `scripts/net/dedicated_server.gd` (`DedicatedServer`), `scenes/server/` | a public server on this computer, and the window that sets it up |
 | `scenes/menus/multiplayer_page.gd` (`MultiplayerPage`) | the page |
@@ -41,7 +41,7 @@ Everyone is connected to the host only. Steam carries it, encrypted, through Val
 ## What is sent
 | What | How often | Size |
 |---|---|---|
-| Where a player is and looks | 15 times a second while it changes, else once a second | 25 bytes |
+| Where a player is and looks, how it moves (its motion over the ground, keys, crouched, on the ground, swimming, bending to jump) and when it was said | 20 times a second while it changes, else once a second | 34 bytes |
 | Weather someone set around them | when it changes or they have gone 3 km, and every 10 s | 80 bytes for each patch |
 | The clock | every 5 s | about 30 bytes |
 | Lightning (made near each player, once for players close together) | per strike | 28 bytes |

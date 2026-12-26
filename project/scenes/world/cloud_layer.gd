@@ -34,7 +34,10 @@ const WHOLE_SIZE := 256
 const WHOLE_EVERY := 6.0
 const BLOW_REPEAT := 240.0       # seconds (cloud_cover.gdshaderinc)
 const RAIN_FROM := 1500.0        # altitude of the clouds' undersides
-const SHADE := 0.62              # share of the daylight a cloud keeps off the ground
+const CLOUD_BOTTOM := 1500.0     # the clouds' layer, as in cloud_cover.gdshaderinc
+const CLOUD_TOP := 3300.0
+const SHADE := 0.75              # share of the daylight a cloud keeps off the ground
+const COVER_RATE := 0.8          # 1/s: how quickly the sunlight follows a cloud's edge going over
 ## Per graphics quality: how much smaller than the screen, steps along the view.
 const _QUALITY: Array[Array] = [[6, 14], [5, 20], [4, 28], [3, 36]]
 const KEEP := 0.85               # share of what the frame before saw that is kept
@@ -75,6 +78,10 @@ var _whole_age := INF
 var _drift := Vector2.ZERO   # m/s
 var _jumps := 0              # Weather.jumps the pictures know of
 var _blown := 0.0            # how much clouds go by the wind players have set (cloud_cover.gdshaderinc)
+# The same pictures the shaders read, to work out here whether a cloud is in front of the sun.
+var _cover_image: Image          # the cloud pattern, a little blurred (as the shadow's is)
+var _weather_images: Array[Image] = [null, null]
+var _covered := 0.0
 
 
 ## The shapes of the clouds of a world. Takes a while; made on a worker.
@@ -83,7 +90,7 @@ static func make_pictures(world_seed: int) -> Dictionary:
 	cover.generate_mipmaps()
 	var billows := ImageTexture3D.new()
 	billows.create(Image.FORMAT_L8, BILLOW_SIZE, BILLOW_SIZE, BILLOW_SIZE, false, UnpWorldSurface.make_cloud_billows(world_seed, BILLOW_SIZE))
-	return {"cover": ImageTexture.create_from_image(cover), "billows": billows}
+	return {"cover": ImageTexture.create_from_image(cover), "cover_image": cover, "billows": billows}
 
 
 func _init(pictures: Dictionary, side_m: float) -> void:
@@ -94,6 +101,9 @@ func _init(pictures: Dictionary, side_m: float) -> void:
 	if _small == Vector2i.ZERO:
 		_small.x = 1
 	cover_texture = pictures.cover
+	_cover_image = (pictures.cover_image as Image).duplicate()
+	_cover_image.clear_mipmaps()
+	_cover_image.resize(COVER_SIZE / 2, COVER_SIZE / 2, Image.INTERPOLATE_BILINEAR)
 	for texture: ImageTexture in [_weather_textures[0], _weather_textures[1], whole_texture, whole_globe_texture]:
 		texture.set_image(Image.create_empty(4, 4, true, Image.FORMAT_RGBA8))
 	for texture in _air_textures:
@@ -201,6 +211,46 @@ func _moved(turns: Vector2, metres: Vector2) -> Vector2:
 	return Vector2(fposmod(metres.x * turns.x / _side, 1.0), fposmod(metres.y * turns.y / _side, 1.0))
 
 
+## How much of a cloud is between the camera and the sun, 0..1: what clouds_on_screen.gdshader's
+## cloud_shadow() works out for each place on the screen, here for the camera's own (the patterns
+## not carried by players' winds). `sun`: toward it, with +y up where the camera is.
+func _sun_covered(sun: Vector3, altitude: float, back: Vector2, slower: Vector2, blend: float, place: PackedFloat64Array) -> float:
+	if _weather_images[0] == null or _weather_images[1] == null or altitude > CLOUD_TOP:
+		return 0.0
+	var at := Vector2(sun.x, sun.z) * maxf(CLOUD_BOTTOM + 500.0 - altitude, 0.0) / maxf(sun.y, 0.12)
+	var here := Vector2(place[0], place[2]) + at
+	var weather := _sample(_weather_images[0], (here - _centres[0]) / _extents[0] + Vector2(0.5, 0.5), false).lerp(
+			_sample(_weather_images[1], (here - _centres[1]) / _extents[1] + Vector2(0.5, 0.5), false), blend)
+	var turns := _broad / _side
+	var broad := _moved(Vector2.ONE * _broad, back) + at * turns
+	var lag := _moved(Vector2.ONE * _broad, slower) + at * turns
+	var small_turns := Vector2(_small) / _side
+	var small := Vector2(fposmod((back.x * _small.x - back.y * _small.y) / _side, 1.0), fposmod((back.x * _small.y + back.y * _small.x) / _side, 1.0)) \
+			+ Vector2(at.x * small_turns.x - at.y * small_turns.y, at.x * small_turns.y + at.y * small_turns.x)
+	var pattern := (_sample(_cover_image, broad, true).r + _sample(_cover_image, lag + Vector2(0.37, 0.61), true).r
+			+ _sample(_cover_image, small, true).r) / 3.0
+	var group := _moved(Vector2.ONE * _group, back) + at * (_group / _side)
+	var grouping := (_sample(_cover_image, Vector2(group.y, group.x) + Vector2(0.71, 0.19), true).r - 0.5) * 0.32
+	var share := clampf(weather.r, 0.004, 0.996)
+	var edge := 0.5 + 0.1 * log((1.0 - share) / share) - grouping
+	var body := smoothstep(edge - 0.02, edge + 0.16, pattern) * smoothstep(0.0, 0.03, weather.r)
+	return maxf(body, 0.9 * smoothstep(0.1, 0.4, weather.b)) * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_TOP, altitude))
+
+
+# A picture at `uv` (0..1 across it), blended between its pixels; repeating or held at the edges.
+static func _sample(image: Image, uv: Vector2, repeat: bool) -> Color:
+	var size := image.get_size()
+	var p := uv * Vector2(size) - Vector2(0.5, 0.5)
+	var x0 := floori(p.x)
+	var y0 := floori(p.y)
+	var f := p - Vector2(x0, y0)
+	var pick := func(x: int, y: int) -> Color:
+		return image.get_pixel(posmod(x, size.x) if repeat else clampi(x, 0, size.x - 1), posmod(y, size.y) if repeat else clampi(y, 0, size.y - 1))
+	var top: Color = (pick.call(x0, y0) as Color).lerp(pick.call(x0 + 1, y0), f.x)
+	var bottom: Color = (pick.call(x0, y0 + 1) as Color).lerp(pick.call(x0 + 1, y0 + 1), f.x)
+	return top.lerp(bottom, f.y)
+
+
 ## `place`: x, altitude, z in world metres (UnpPhysicsWorld.to_world).
 func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather: Weather, lighting: LightingRig, underwater: bool, delta: float) -> void:
 	var altitude: float = place[1]
@@ -247,6 +297,9 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 		material.set_shader_parameter(&"drift", _drift)
 		material.set_shader_parameter(&"blown", _blown)
 		material.set_shader_parameter(&"blow_time", fposmod(weather.clock, BLOW_REPEAT))
+	var covered := _sun_covered(to_local * sun, altitude, back, slower, blend, place) if solid and sun.dot(upright.y) > -0.05 else 0.0
+	_covered = move_toward(_covered, covered, COVER_RATE * delta)
+	lighting.sun_covered = _covered * strength
 	_material.set_shader_parameter(&"view_to_local", to_local * camera.global_basis.orthonormalized())
 	_material.set_shader_parameter(&"view_slope", Vector2(slope * screen.x / maxf(screen.y, 1.0), slope))
 	_material.set_shader_parameter(&"pixel_angle", slope * 2.0 / size.y)
@@ -264,8 +317,10 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	_screen_material.set_shader_parameter(&"net_at", Vector2(fposmod(place[0] / _side + 0.5, 2.0), fposmod(place[2] / _side + 0.5, 2.0)))
 	_screen_material.set_shader_parameter(&"foggy", 1.0 if _foggy[0] or _foggy[1] else 0.0)
 	_screen_material.set_shader_parameter(&"raining", weather.look.rain)
-	_screen_material.set_shader_parameter(&"shade", SHADE * lighting.shadow_strength() * strength)
-	_screen_material.set_shader_parameter(&"shade_here", lighting.storm_level)
+	# How strong the sun would be with no cloud in front of it: the shadows elsewhere are of that.
+	var unclouded := minf(lighting.shadow_strength() / maxf(1.0 - LightingRig.CLOUD_DIMS * lighting.sun_covered, 0.1), 1.0)
+	_screen_material.set_shader_parameter(&"shade", SHADE * unclouded * strength)
+	_screen_material.set_shader_parameter(&"shade_here", maxf(lighting.storm_level, lighting.sun_covered))
 	var far_sun := camera.global_position + sun * camera.far * 0.5
 	var in_front := not camera.is_position_behind(far_sun)
 	_screen_material.set_shader_parameter(&"rays", smoothstep(0.0, 0.3, -camera.global_basis.z.dot(sun)) * lighting.sun_rays() if in_front else 0.0)
@@ -342,6 +397,7 @@ func _take_pictures() -> void:
 	var near: Image = _result.near
 	older.set_image(near)
 	_weather_textures = [_weather_textures[1], older]
+	_weather_images = [_weather_images[1], near]
 	var older_air: ImageTexture = _air_textures[0]
 	older_air.set_image(_result.air)
 	_air_textures = [_air_textures[1], older_air]
@@ -363,6 +419,7 @@ func _take_pictures() -> void:
 	if _restart:   # both the same, until the next
 		_restart = false
 		_weather_textures[0].set_image(near)
+		_weather_images[0] = near
 		_air_textures[0].set_image(air)
 		_foggy[0] = _foggy[1]
 		_centres[0] = _centres[1]
