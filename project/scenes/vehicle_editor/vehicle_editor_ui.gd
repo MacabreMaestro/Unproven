@@ -487,10 +487,9 @@ func _build_settings() -> void:
 	_add_switch(column, "Orbit mode", "orbit",
 		"On: W and S move closer to the point in the middle of the screen and further away, A and D go around it, Q and E over and under it. The middle mouse button pans.\nOff: the keys fly the camera the way it looks, and the middle mouse button orbits.",
 		func() -> void: _editor.refresh_tools.call_deferred())
-	_add_switch(column, "Show grid", "grid", "Thin lines on the borders of the cells, on flat and sloping faces.")
-	_add_switch(column, "Orientation arrows", "orientation_arrows",
-		"Arrows on servos and hinges for the way they turn: one color for a positive angle (clockwise, right, up), another for a negative one. Settings, Accessibility sets the colors.")
-	_add_switch(column, "Glass outlines", "glass_lines", "Thin blue lines on the edges of every glass part, whatever its shape, to help place panes.")
+	_add_switch(column, "Show grid", "grid", "Thin lines on the borders of the blocks, on flat and sloping faces.")
+	_add_switch(column, "Placement Indicators", "placement_indicators",
+		"Arrows on servos, hinges and carriages for the way they move: one color for a positive angle or ahead (clockwise, right, up), another for the other way. Settings, Accessibility sets the colors. And thin blue lines on the edges of every glass part, to help place panes.")
 	var steps := Label.new()
 	steps.theme_type_variation = &"Body"
 	column.add_child(steps)

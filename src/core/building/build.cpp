@@ -110,33 +110,38 @@ float Part::volume() const {
 	return out;
 }
 
-bool Build::track_under(const Cell &at, int shape, int turn, std::uint32_t body, bool any_body, int &back, int &ahead) const {
+bool Build::track_under(const Cell &at, int shape, int turn, std::uint32_t body, int &back, int &ahead) const {
 	back = ahead = 0;
 	const Shape &form = shapes()[std::size_t(shape)];
 	const Turned &turned = form.turned[std::size_t(turn)];
 	if (form.rides <= 0) {
 		return false;
 	}
-	const auto whole = [](const Point &p) { return Cell{ int(std::lround(p.x)), int(std::lround(p.y)), int(std::lround(p.z)) }; };
-	const Cell down = whole(turned.joint_down), way = whole(turned.joint_axis);
+	const auto whole = [](const Point &p) { return Cell{ int(std::floor(p.x)), int(std::floor(p.y)), int(std::floor(p.z)) }; };
+	const Cell way{ int(std::lround(turned.joint_axis.x)), int(std::lround(turned.joint_axis.y)), int(std::lround(turned.joint_axis.z)) };
 	int axis = 0;
 	while (axis < 2 && way[axis] == 0) {
 		++axis;
 	}
-	// A cell of a run of track of its kind along `way` (of its body, unless any will do).
+	// Track of its kind and body in this cell, running along `way` with its middle in line: a track,
+	// or another carriage's own.
 	const auto on_track = [&](const Cell &cell) {
 		bool found = false;
 		each_in(cell, [&](const Spot &spot) {
 			const Part &part = m_parts.at(spot);
-			found = found || (part.form().track == form.rides && part.turned().run_axis == axis && (any_body || part.body == body));
+			const Turned &other = part.turned();
+			const bool along = part.is_joint() ? std::fabs(other.joint_axis[axis]) > 0.5f : other.run_axis == axis;
+			const Cell middle = whole(to_point(spot.at) + other.track_at);
+			bool in_line = true;
+			for (int k = 0; k < 3; ++k) {
+				in_line = in_line && (k == axis || middle[k] == cell[k]);
+			}
+			found = found || (part.form().track == form.rides && part.body == body && along && in_line);
 		});
 		return found;
 	};
-	const Cell under = at + down;
-	if (!on_track(under)) {
-		return false;
-	}
-	const auto step = [&](int n) { return Cell{ under.x + way.x * n, under.y + way.y * n, under.z + way.z * n }; };
+	const Cell own = whole(to_point(at) + turned.track_at);
+	const auto step = [&](int n) { return Cell{ own.x + way.x * n, own.y + way.y * n, own.z + way.z * n }; };
 	constexpr int kMost = 2 * kReach;
 	while (ahead < kMost && on_track(step(ahead + 1))) {
 		++ahead;
@@ -169,10 +174,6 @@ Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Cell &s
 		if (!(leaving_out && *leaving_out == other)) {
 			return Refusal::kTaken;
 		}
-	}
-	int back = 0, ahead = 0;
-	if (shapes()[std::size_t(shape)].rides > 0 && !track_under(at, shape, turn, 0, true, back, ahead)) {
-		return Refusal::kNotOnTrack;
 	}
 	if (shapes()[std::size_t(shape)].frame) {
 		const Turned &frame = turned_of(shape, turn, size);
@@ -911,11 +912,10 @@ std::vector<BodyPlan> Build::bodies() const {
 				body.large = part.turned().size.x * part.turned().size.y * part.turned().size.z > 1;
 				body.torque = part.form().torque;
 				body.shape = part.shape;
-				if (body.kind == Joint::kSlider) { // as far as its track goes either way: none off one
+				body.paint.assign(part.paint.begin(), part.paint.begin() + part.form().paints);
+				if (body.kind == Joint::kSlider) { // as far as its track and the tracks in line with it go
 					int back = 0, ahead = 0;
-					if (!track_under(cell, part.shape, part.turn, part.body, false, back, ahead)) {
-						back = ahead = 0;
-					}
+					track_under(cell, part.shape, part.turn, part.body, back, ahead);
 					body.low = -float(back) * kCell;
 					body.high = float(ahead) * kCell;
 				}

@@ -420,11 +420,10 @@ func _test_part_catalog() -> void:
 	_check(PartCatalog.torque_of(&"hinge_heavy") < PartCatalog.torque_of(&"hinge_3x3") and PartCatalog.torque_of(&"hinge_heavy") > PartCatalog.torque_of(&"hinge"), "Parts: the small heavy duty hinge is not between the small and large hinges")
 	_check(PartCatalog.torque_of(&"hinge_heavy_large") > 3.0 * PartCatalog.torque_of(&"hinge_3x3"), "Parts: the large heavy duty hinge is not far stronger than the large hinge")
 	_check(UnpBuild.get_shape_rods(PartCatalog.number_of(&"hinge_heavy_large"), 7).size() == 2, "Parts: the large heavy duty hinge has no pistons")
-	for id: StringName in [&"servo_heavy", &"servo_heavy_large"]:   # racks that move with the head, built turned or not
-		var rods := UnpBuild.get_shape_rods(PartCatalog.number_of(id), 0)
-		var turned := UnpBuild.get_shape_rods(PartCatalog.number_of(StringName(String(id) + "_turned_left")), 0)
-		_check(not rods.is_empty() and float(rods[0].rack) != 0.0 and float(rods[0].phase) == 0.0 and float(turned[0].phase) != 0.0, "Parts: '%s' has no racks, or none built turned" % id)
-	# Carriages: a force, their ports a position in cells, and tracks that stretch.
+	for id: StringName in [&"servo_heavy", &"servo_heavy_large"]:   # cylinders of their own, no pistons drawn by the game
+		_check(UnpBuild.get_shape_rods(PartCatalog.number_of(id), 0).is_empty() and UnpBuild.get_shape_rods(PartCatalog.number_of(&"hinge_heavy"), 0).size() == 1,
+			"Parts: '%s' has pistons drawn by the game, or the heavy duty hinge has none" % id)
+	# Carriages: a force, their ports a position in blocks, and tracks that stretch.
 	_check(PartCatalog.strength_text(&"carriage", 100.0).begins_with("8,000 N:") and PartCatalog.torque_of(&"carriage_heavy") > PartCatalog.torque_of(&"carriage"),
 		"Parts: a carriage's strength reads " + PartCatalog.strength_text(&"carriage", 100.0))
 	var carriage_ports := LogicPorts.of(&"carriage_heavy", func(_name: StringName, otherwise: Variant) -> Variant: return otherwise)

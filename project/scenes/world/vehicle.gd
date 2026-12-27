@@ -146,7 +146,7 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, 
 		_before.append(frame)
 		_now.append(frame)
 	for i in range(1, bodies.size()):   # what only shows how heavy duty joints move
-		for look in PistonLook.make_all(int(_infos[i].get("shape", -1)), _infos[i].joint, int(_infos[i].get("joint_turn", 0)), false, SEEN_UP_TO):
+		for look in PistonLook.make_all(int(_infos[i].get("shape", -1)), _infos[i].joint, int(_infos[i].get("joint_turn", 0)), _infos[i].get("paint", PackedInt32Array()), false, SEEN_UP_TO):
 			look.top_level = true
 			add_child(look)
 			look.global_transform = Transform3D.IDENTITY
@@ -248,7 +248,7 @@ func use(body: int, state: int) -> void:
 	_drive(true)
 
 
-## Degrees from how it was built (servos: as far round as it went); a carriage: cells along its track.
+## Degrees from how it was built (servos: as far round as it went); a carriage: blocks along its track.
 func angle_of(body: int) -> float:
 	if body <= 0 or body >= _hinges.size() or _hinges[body] < 0:
 		return 0.0
@@ -468,7 +468,7 @@ func tip_of(key: String) -> String:
 	var body := _keys.find(key)
 	if body > 0 and _hinges[body] >= 0 and slides(body):
 		var to := value_of(links[key]) if links.has(key) else _slide_end(body, used[body]) / VehicleDesign.GRID
-		return "Carriage: Given %s, at %s cells" % [_number(to), _number(angle_of(body))]
+		return "Carriage: Given %s, at %s blocks" % [_number(to), _number(angle_of(body))]
 	if body > 0 and _hinges[body] >= 0:
 		var given := value_of(links[key]) if links.has(key) else float(used[body]) * OPEN_ANGLE
 		return "%s: Given %s, at %s°" % ["Servo" if _infos[body].kind == &"servo" else "Hinge", _number(given), _number(angle_of(body))]

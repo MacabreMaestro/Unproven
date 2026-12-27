@@ -27,7 +27,7 @@ const DEFAULTS := {
 		"tips": "all", "hud_crosshair": true, "hud_chat": true},
 	# The vehicle editor. background: "light", "dark" or "world"; hotbar: part ids (PartCatalog), "" = empty;
 	# colors: the player's own paints (0xRRGGBB), -1 = an empty place; paint: what new parts are painted.
-	"editor": {"background": "light", "auto_centre": true, "undo_steps": 100, "gallery": true, "grid": true, "orientation_arrows": true, "glass_lines": true, "orbit": false,
+	"editor": {"background": "light", "auto_centre": true, "undo_steps": 100, "gallery": true, "grid": true, "placement_indicators": true, "orbit": false,
 		"hotbar": ["block", "wedge", "corner", "inner_corner", "pyramid", "inverse_pyramid", "pipe_small", "pipe_large", "servo", "hinge"],
 		"colors": [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1], "paint": 0xFFFFFF,
 		# The hotbar of the Logic tab of a processor's page: command ids (LogicWords), "" = empty.

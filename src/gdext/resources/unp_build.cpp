@@ -232,8 +232,7 @@ Array UnpBuild::get_shape_rods(int shape, int turn) {
 		one["cylinder"] = rod.cylinder;
 		one["rod"] = rod.rod;
 		one["axis"] = from_point(rod.axis);
-		one["rack"] = rod.rack;
-		one["phase"] = rod.phase;
+		one["paint"] = rod.paint;
 		out.push_back(one);
 	}
 	return out;
@@ -292,7 +291,6 @@ String refusal_text(Build::Refusal refusal) {
 		case Build::Refusal::kTooFar: return "That is outside the building area.";
 		case Build::Refusal::kTooMany: return String("A vehicle can have {0} parts.").format(Array::make(int64_t(Build::kMostParts)));
 		case Build::Refusal::kNotOnGlass: return "A frame goes on the edge of glass.";
-		case Build::Refusal::kNotOnTrack: return "A carriage goes on top of a track of its kind, along it.";
 		default: return "There is no such part.";
 	}
 }
@@ -692,6 +690,11 @@ TypedArray<Dictionary> UnpBuild::get_bodies() const {
 		one["large"] = body.large;
 		one["shape"] = body.shape;
 		one["joint_turn"] = body.joint_turn;
+		PackedInt32Array paint;
+		for (const std::uint32_t color : body.paint) {
+			paint.push_back(int32_t(color));
+		}
+		one["paint"] = paint;
 		one["hinge"] = from_point(body.hinge);
 		one["axis"] = from_point(body.axis);
 		one["volume"] = body.volume;

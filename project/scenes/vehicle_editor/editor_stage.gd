@@ -211,7 +211,7 @@ func set_grid(on: bool) -> void:
 	request_draw()
 
 
-## Light blue lines on the edges of every glass part (Settings "editor", "glass_lines"), to help
+## Light blue lines on the edges of every glass part (Settings "editor", "placement_indicators"), to help
 ## put panes where they should go, whatever their shape.
 func set_glass_lines(on: bool) -> void:
 	_glass_lines_shown = on
@@ -666,7 +666,7 @@ func show_controls(controls: Array) -> void:
 	request_draw()
 
 
-## The pistons of heavy duty joints, as built. `joints`: [{shape, at, turn}].
+## The pistons of heavy duty joints, as built. `joints`: [{shape, at, turn, paint}].
 func show_pistons(joints: Array) -> void:
 	var key := str(joints)
 	if key == _pistons_key:
@@ -675,12 +675,12 @@ func show_pistons(joints: Array) -> void:
 	for old in _pistons.get_children():
 		old.queue_free()
 	for joint: Dictionary in joints:
-		for look in PistonLook.make_all(int(joint.shape), joint.at, int(joint.turn), true):
+		for look in PistonLook.make_all(int(joint.shape), joint.at, int(joint.turn), joint.get("paint", PackedInt32Array()), true):
 			_pistons.add_child(look)
 	request_draw()
 
 
-## Which way servos and hinges turn (Settings "editor", "orientation_arrows"): green for a positive
+## Which way servos, hinges and carriages move (Settings "editor", "placement_indicators"): green for a positive
 ## angle, red for a negative one. `joints`: [{point, axis, up, radius, low, high}]: metres, and the
 ## angles it can turn to (Vehicle.angle_of: degrees, clockwise looking at the head).
 func show_turns(joints: Array) -> void:
@@ -696,11 +696,23 @@ func show_ghost_turns(joints: Array) -> void:
 		_fill_turns(_ghost_turns, joints)
 
 
-## {point, axis, up, radius, low, high}: an arrow each way a joint turns, on top of everything.
+## {point, axis, up, radius, low, high}: an arrow each way a joint turns, on top of everything; with
+## `slides` (a carriage), straight arrows both ways along `axis` from `point`, green ahead.
 func _fill_turns(holder: Node3D, joints: Array) -> void:
 	for old in holder.get_children():
 		old.queue_free()
 	for joint: Dictionary in joints:
+		if joint.get("slides", false):
+			for way: int in [1, -1]:
+				var line := MeshInstance3D.new()
+				line.mesh = _line_mesh(joint.axis * float(way), float(joint.radius))
+				var look := _overlay_material(ColorVision.positive() if way > 0 else ColorVision.negative(), 0.95)
+				look.grow = false
+				look.render_priority = 2
+				line.material_override = look
+				line.position = joint.point
+				holder.add_child(line)
+			continue
 		var both := float(joint.low) < -0.1 and float(joint.high) > 0.1
 		var ways: Array = [1, -1] if both else ([1] if float(joint.high) > 0.1 else [-1])
 		for way: int in ways:   # a positive angle turns the other way round the axis (clockwise)
@@ -752,6 +764,29 @@ static func _arc_mesh(axis: Vector3, up: Vector3, radius: float, way: int) -> Ar
 		var p := base + (a * cos(t0) + end_out * sin(t0)) * thick * 2.6
 		var q := base + (a * cos(t1) + end_out * sin(t1)) * thick * 2.6
 		for corner: Vector3 in [p, q, tip, q, p, base]:
+			tool.add_vertex(corner)
+	return tool.commit()
+
+
+## A straight arrow along `way` from near 0 to `length`: a round tube with a cone at its end.
+static func _line_mesh(way: Vector3, length: float) -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var a := way.normalized()
+	var u := a.cross(Vector3.UP if absf(a.y) < 0.9 else Vector3.RIGHT).normalized()
+	var v := a.cross(u)
+	var thick := clampf(length * 0.06, 0.006, 0.016)
+	const SIDES := 8
+	var start := length * 0.15
+	var end := length - thick * 6.0
+	for k in SIDES:
+		var t0 := TAU * k / SIDES
+		var t1 := TAU * (k + 1) / SIDES
+		var p := (u * cos(t0) + v * sin(t0)) * thick
+		var q := (u * cos(t1) + v * sin(t1)) * thick
+		for corner: Vector3 in [a * start + p, a * start + q, a * end + q, a * start + p, a * end + q, a * end + p]:
+			tool.add_vertex(corner)
+		for corner: Vector3 in [a * end + p * 2.6, a * end + q * 2.6, a * length, a * end + q * 2.6, a * end + p * 2.6, a * end]:
 			tool.add_vertex(corner)
 	return tool.commit()
 

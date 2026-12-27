@@ -393,12 +393,6 @@ func target_for(aim: Dictionary) -> Dictionary:
 			at[axis] = roundi(aim.point[axis] / VehicleDesign.GRID - size[axis] * 0.5)
 	var on: Dictionary = {} if aim.get("floor", false) else _part_at(aim)
 	var body := int(on.get("head", 0)) if aim.moving else int(on.get("body", 0))
-	# A carriage turned by itself goes along the track it is put on, whichever way that runs.
-	if not _turned_by_hand and stretched == Vector3i.ZERO and int(UnpBuild.get_shape_info(shape).get("rides", 0)) > 0 and not design.build.why_not(at, shape, turn).is_empty():
-		var up := UnpBuild.get_turn_basis(turn) * Vector3.UP
-		for tried in 24:
-			if (UnpBuild.get_turn_basis(tried) * Vector3.UP).dot(up) > 0.9 and design.build.why_not(at, shape, tried).is_empty():
-				return {"at": at, "shape": shape, "turn": tried, "body": body, "size": stretched}
 	# On a slope: in the room the part leaves in its own cells, if this one fits there (turned as it
 	# is, or unless it was turned by hand the first way that fits), the two sharing those cells.
 	var front: Vector3i = aim.get("front", aim.free)
@@ -746,7 +740,7 @@ func _stretch_to(at: Vector3i, size: Vector3i) -> void:
 	_stretching = design.build.get_part(at, int(_stretching.turn))
 	_set_alone()
 	_show_editable()
-	ui.say("%d by %d by %d cells." % [size.x, size.y, size.z])
+	ui.say("%d by %d by %d blocks." % [size.x, size.y, size.z])
 
 
 # ------------------------------------------------------------------ paint
@@ -813,7 +807,7 @@ func pick_part() -> void:
 	if bool(one.stretched):   # placed as it is stretched, however it is turned
 		_stretch = VehicleDesign.own_box_of(one)
 		var box := VehicleDesign.box_of(one)
-		ui.say("Placing it stretched: %d by %d by %d cells. Choose it again from the parts for its own size." % [box.x, box.y, box.z])
+		ui.say("Placing it stretched: %d by %d by %d blocks. Choose it again from the parts for its own size." % [box.x, box.y, box.z])
 
 
 # ------------------------------------------------------------------ turning parts
@@ -2523,7 +2517,7 @@ func _show_controls() -> void:
 	for body: Dictionary in design.build.get_bodies():
 		var shape := int(body.get("shape", -1))
 		if shape >= 0 and not UnpBuild.get_shape_rods(shape, 0).is_empty():
-			pistons.append({"shape": shape, "at": body.joint, "turn": int(body.joint_turn)})
+			pistons.append({"shape": shape, "at": body.joint, "turn": int(body.joint_turn), "paint": body.get("paint", PackedInt32Array())})
 	stage.show_pistons(pistons)
 
 
@@ -2535,20 +2529,23 @@ static func _share_at_spawn(setting: Callable, low_name: StringName, high_name: 
 	return 0.5 if absf(high - low) < 0.000001 else (value - minf(low, high)) / absf(high - low)
 
 
-## Which way servos and hinges turn (Settings "editor", "orientation_arrows").
+## Which way servos, hinges and carriages move (Settings "editor", "placement_indicators").
 func _show_turns() -> void:
 	var joints: Array = []
 	if _shows_turns():
 		for body: Dictionary in _bodies_now():
-			if StringName(body.kind) in [&"main", &"loose", &"carriage"]:   # (a carriage's arrows are on its sides)
+			if StringName(body.kind) in [&"main", &"loose"]:
 				continue
 			var turn := int(design.build.get_part(body.joint).get("turn", 0))
+			if StringName(body.kind) == &"carriage":
+				joints.append(_slide_mark(body.hinge, body.axis, turn))
+				continue
 			joints.append(_turn_mark(body.hinge, body.axis, StringName(body.kind) == &"servo", float(body.low), float(body.high), bool(body.large), turn))
 	stage.show_turns(joints)
 
 
 func _shows_turns() -> bool:
-	return bool(Settings.get_value("editor", "orientation_arrows")) and tool != Tool.LOGIC
+	return bool(Settings.get_value("editor", "placement_indicators")) and tool != Tool.LOGIC
 
 
 ## The arrows of a joint (EditorStage.show_turns()), its line through `point` (metres) along `axis`.
@@ -2567,6 +2564,13 @@ static func _turn_mark(point: Vector3, axis: Vector3, servo: bool, low: float, h
 		"low": -1e9 if servo else -rad_to_deg(high), "high": 1e9 if servo else -rad_to_deg(low)}
 
 
+## A carriage's arrows (EditorStage.show_turns()): along `axis` both ways, just over the top of its
+## block, which stands on `point` (metres, where it meets its track) on the part's own up (`turn`).
+static func _slide_mark(point: Vector3, axis: Vector3, turn: int) -> Dictionary:
+	var up := UnpBuild.get_turn_basis(turn) * Vector3.UP
+	return {"point": point + up * (VehicleDesign.GRID + 0.02), "axis": axis.normalized(), "radius": VehicleDesign.GRID * 0.9, "slides": true}
+
+
 ## The arrows of the servos and hinges about to be placed.
 func _show_ghost_turns(parts: Array[Dictionary]) -> void:
 	var joints: Array = []
@@ -2575,9 +2579,10 @@ func _show_ghost_turns(parts: Array[Dictionary]) -> void:
 			if not UnpBuild.is_joint(one.shape):
 				continue
 			var info := UnpBuild.get_shape_info(one.shape)
-			if info.joint == &"carriage":
-				continue
 			var line := UnpBuild.get_joint_line(one.shape, one.turn)
+			if info.joint == &"carriage":
+				joints.append(_slide_mark((Vector3(one.at) + (line[0] as Vector3)) * VehicleDesign.GRID, line[1], int(one.turn)))
+				continue
 			var size := UnpBuild.get_shape_size(one.shape, one.turn)
 			joints.append(_turn_mark((Vector3(one.at) + (line[0] as Vector3)) * VehicleDesign.GRID, line[1], info.joint == &"servo",
 				float(info.low), float(info.high), size.x * size.y * size.z > 1, int(one.turn)))
@@ -2595,7 +2600,7 @@ func refresh_tools() -> void:
 func _show_settings() -> void:
 	stage.set_background(str(Settings.get_value("editor", "background")), _player.camera if _area_frame.is_valid() else null)
 	stage.set_grid(bool(Settings.get_value("editor", "grid")))
-	stage.set_glass_lines(bool(Settings.get_value("editor", "glass_lines")))
+	stage.set_glass_lines(bool(Settings.get_value("editor", "placement_indicators")))
 	ui.tools.set_color(int(Settings.get_value("editor", "paint")))
 	ui.show_settings()
 	_show_turns()

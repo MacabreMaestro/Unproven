@@ -113,6 +113,11 @@ Dictionary UnpBakedVehicle::get_body(int index) const {
 	out["torque"] = body.plan.torque;
 	out["shape"] = body.plan.shape;
 	out["joint_turn"] = body.plan.joint_turn;
+	PackedInt32Array paint; // its joint part's colours, 0xRRGGBB (its pistons')
+	for (const std::uint32_t color : body.plan.paint) {
+		paint.push_back(int32_t(color));
+	}
+	out["paint"] = paint;
 	out["primary"] = body.plan.main || body.plan.loose || body.plan.primary;
 	out["joint"] = Vector3i(body.plan.joint.x, body.plan.joint.y, body.plan.joint.z);
 	out["key"] = unp::building::body_key(body.plan.id);

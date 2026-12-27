@@ -1,40 +1,29 @@
 class_name PistonLook
 extends Node3D
-## A piston of a heavy duty joint (Rod in parts.h, UnpBuild.get_shape_rods()), only drawn, in one of
-## two kinds:
-##   a pivoting piston (heavy duty hinges): a cylinder that pivots in a clevis where it is held on
-##     what the joint stands on and points at the eye of its rod on what the joint turns, and the
-##     rod, which points back. Each keeps its length, so the rod slides out of the cylinder as the
-##     joint opens and back in as it closes, at any angle.
-##   a rack and pinion (heavy duty servos): a cylinder at each end of a line on what the joint
-##     stands on, and between them a toothed bar that moves along it as far as the head has turned
-##     (Rod.rack cells per radian), from where it stands as built (Rod.phase: a servo built turned).
-## Neither collides. The same in the vehicle editor (EditorStage, as built) and the world (Vehicle,
-## as it is: place() with the frames of the two bodies every time they are drawn). Each piston is
-## two or three meshes, its brackets part of them.
+## A piston of a heavy duty hinge (Rod in parts.h, UnpBuild.get_shape_rods()), only drawn: a cylinder
+## that pivots on a pin where it is held on what the joint stands on and points at the eye of its rod
+## on what the joint turns, and the rod, which points back. Each keeps its length, so the rod slides
+## out of the cylinder as the joint opens and back in as it closes, at any angle. It doesn't collide.
+## The same in the vehicle editor (EditorStage, as built) and the world (Vehicle, as it is: place()
+## with the frames of the two bodies every time they are drawn). Drawn in the part's colour for its
+## pistons (Rod.paint, the colour of the pins they pivot on): the cylinder in it, the rod lighter, the
+## clevis darker. Each piston is two meshes, its brackets part of them.
 ##
 ## Its own frame is that of the vehicle as built (the editor's frame, or the world with top_level),
 ## and its meshes are placed in it.
 
-const CYLINDER_COLOR := Color(0.3, 0.32, 0.35)
-const ROD_COLOR := Color(0.8, 0.82, 0.85)
-const BRACKET_COLOR := Color(0.22, 0.23, 0.25)
 const SIDES := 8
-const TEETH := 7                   # on each side of a rack's bar
 
-var _base_point := Vector3.ZERO    # metres, as built: where the cylinder is held (a rack: one end of its line)
-var _head_point := Vector3.ZERO    # the eye of the rod (a rack: the other end)
-var _axis := Vector3.UP            # what the joint turns about, as built
-var _rack := 0.0                   # metres the bar moves per radian, 0 for a pivoting piston
-var _phase := 0.0                  # radians: where the bar stands as built
+var _base_point := Vector3.ZERO    # metres, as built: where the cylinder is held
+var _head_point := Vector3.ZERO    # the eye of the rod
+var _axis := Vector3.RIGHT         # what the joint turns about, as built (the pins lie along it)
 var _cylinder := MeshInstance3D.new()
-var _other := MeshInstance3D.new() # a rack's second cylinder
 var _rod := MeshInstance3D.new()
 
 
-## The pistons of the joint of shape `shape` that begins at `at`, turned by `turn`; none for a part
-## with none. `flat`: drawn as the editor draws (unlit).
-static func make_all(shape: int, at: Vector3i, turn: int, flat: bool, seen_up_to := 400.0) -> Array[PistonLook]:
+## The pistons of the joint of shape `shape` that begins at `at`, turned by `turn`, in the part's
+## colours `paint` (0xRRGGBB each); none for a part with none. `flat`: drawn as the editor draws (unlit).
+static func make_all(shape: int, at: Vector3i, turn: int, paint: PackedInt32Array, flat: bool, seen_up_to := 400.0) -> Array[PistonLook]:
 	var out: Array[PistonLook] = []
 	if shape < 0:
 		return out
@@ -44,19 +33,12 @@ static func make_all(shape: int, at: Vector3i, turn: int, flat: bool, seen_up_to
 		look._base_point = (Vector3(at) + (rod.base as Vector3)) * g
 		look._head_point = (Vector3(at) + (rod.head as Vector3)) * g
 		look._axis = (rod.axis as Vector3).normalized()
-		look._rack = float(rod.rack) * g
-		look._phase = float(rod.phase)
+		var i := int(rod.paint)
+		var color := Color.hex((paint[i] << 8) | 0xFF) if i >= 0 and i < paint.size() else Color(0.3, 0.32, 0.35)
 		var radius := float(rod.radius) * g
-		var nodes: Array[MeshInstance3D] = [look._cylinder, look._rod]
-		if look._rack != 0.0:
-			look._cylinder.mesh = _rack_cylinder(radius, float(rod.cylinder) * g)
-			look._other.mesh = look._cylinder.mesh
-			look._rod.mesh = _rack_bar(radius * 0.5, float(rod.rod) * g)
-			nodes.append(look._other)
-		else:
-			look._cylinder.mesh = _cylinder_mesh(radius, float(rod.cylinder) * g)
-			look._rod.mesh = _rod_mesh(radius * 0.5, float(rod.rod) * g)
-		for node in nodes:
+		look._cylinder.mesh = _cylinder_mesh(radius, float(rod.cylinder) * g, color)
+		look._rod.mesh = _rod_mesh(radius * 0.5, float(rod.rod) * g, color)
+		for node: MeshInstance3D in [look._cylinder, look._rod]:
 			node.material_override = ControlLook.material_of(flat)
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
@@ -70,9 +52,6 @@ static func make_all(shape: int, at: Vector3i, turn: int, flat: bool, seen_up_to
 ## Puts the piston where it is with what the joint stands on at `base` and what it turns at `head`
 ## (each the frame of its body, from how it was built).
 func place(base: Transform3D, head: Transform3D) -> void:
-	if _rack != 0.0:
-		_place_rack(base, head)
-		return
 	var from := base * _base_point
 	var to := head * _head_point
 	var way := to - from
@@ -84,21 +63,7 @@ func place(base: Transform3D, head: Transform3D) -> void:
 	_rod.transform = Transform3D(turned, to)
 
 
-func _place_rack(base: Transform3D, head: Transform3D) -> void:
-	var way := (_head_point - _base_point).normalized()
-	var along := _frame(way, _axis)
-	_cylinder.transform = base * Transform3D(along, _base_point)
-	_other.transform = base * Transform3D(_frame(-way, _axis), _head_point)
-	# How far the head has turned on the base about the joint's axis, the right-hand way.
-	var turned := base.basis.inverse() * head.basis
-	var across := _axis.cross(Vector3.UP if absf(_axis.y) < 0.9 else Vector3.RIGHT).normalized()
-	var now := turned * across
-	var angle := atan2(_axis.dot(across.cross(now)), across.dot(now))
-	var middle := (_base_point + _head_point) * 0.5 + way * (_rack * (angle + _phase))
-	_rod.transform = base * Transform3D(along, middle)
-
-
-## A frame whose y is `way` and whose x is as near `pin` as it can be (where brackets' pins lie).
+## A frame whose y is `way` and whose x is as near `pin` as it can be (where the pins lie).
 static func _frame(way: Vector3, pin: Vector3) -> Basis:
 	var x := pin - way * pin.dot(way)
 	if x.length() < 1e-4:
@@ -107,45 +72,22 @@ static func _frame(way: Vector3, pin: Vector3) -> Basis:
 	return Basis(x, way, x.cross(way))
 
 
-## A pivoting piston's cylinder along y from 0 to `length`, in a clevis at 0.
-static func _cylinder_mesh(radius: float, length: float) -> ArrayMesh:
+## A cylinder along y from 0 to `length`, in a clevis on its pin (along x) at 0.
+static func _cylinder_mesh(radius: float, length: float, color: Color) -> ArrayMesh:
 	var made := _Made.new()
-	made.tube(radius, 0.0, length, SIDES, CYLINDER_COLOR)
-	made.tube(radius * 1.12, length - radius * 0.5, length, SIDES, CYLINDER_COLOR)   # the gland the rod comes out of
-	# The clevis: two cheeks either side of the pin, which lies along x.
-	for side: float in [-1.0, 1.0]:
-		made.box(Vector3(side * radius * 0.85, 0.0, 0.0), Vector3(radius * 0.18, radius * 0.75, radius * 0.6), BRACKET_COLOR)
-	made.box(Vector3.ZERO, Vector3(radius * 1.1, radius * 0.22, radius * 0.22), ROD_COLOR)   # the pin
+	made.tube(radius, 0.0, length, SIDES, color)
+	made.tube(radius * 1.125, length - radius * 0.5, length, SIDES, color)   # the gland the rod comes out of
+	var dark := color.darkened(0.35)
+	for side: float in [-1.0, 1.0]:   # the clevis: a round cheek either side of the pin
+		made.tube_x(radius * 0.75, side * radius * 0.75, side * radius, SIDES, dark)
 	return made.mesh()
 
 
-## Its rod along y from 0 to -`length`, with an eye at 0.
-static func _rod_mesh(radius: float, length: float) -> ArrayMesh:
+## Its rod along y from 0 to -`length`, with a round eye on its pin (along x) at 0.
+static func _rod_mesh(radius: float, length: float, color: Color) -> ArrayMesh:
 	var made := _Made.new()
-	made.tube(radius, -length, 0.0, SIDES, ROD_COLOR)
-	made.box(Vector3.ZERO, Vector3(radius * 1.3, radius * 1.6, radius * 1.6), BRACKET_COLOR)   # the eye
-	made.box(Vector3.ZERO, Vector3(radius * 1.9, radius * 0.45, radius * 0.45), ROD_COLOR)    # its pin
-	return made.mesh()
-
-
-## A rack's cylinder along y from 0 to `length`, with a flange at its outer end.
-static func _rack_cylinder(radius: float, length: float) -> ArrayMesh:
-	var made := _Made.new()
-	made.tube(radius, 0.0, length, SIDES, CYLINDER_COLOR)
-	made.box(Vector3(0.0, radius * 0.25, 0.0), Vector3(radius * 1.2, radius * 0.25, radius * 1.2), BRACKET_COLOR)
-	made.tube(radius * 1.1, length - radius * 0.4, length, SIDES, CYLINDER_COLOR)
-	return made.mesh()
-
-
-## A rack's bar, square, `length` long along y about 0, with teeth on its sides across x.
-static func _rack_bar(half: float, length: float) -> ArrayMesh:
-	var made := _Made.new()
-	made.box(Vector3.ZERO, Vector3(half, length * 0.5, half), ROD_COLOR)
-	var gap := length * 0.5 / TEETH
-	for i in TEETH:
-		var y := -length * 0.25 + (float(i) + 0.5) * gap
-		for side: float in [-1.0, 1.0]:
-			made.box(Vector3(0.0, y, side * half * 1.2), Vector3(half * 0.8, gap * 0.25, half * 0.25), CYLINDER_COLOR)
+	made.tube(radius, -length + radius * 1.5, -radius * 1.5, SIDES, color.lightened(0.45))
+	made.tube_x(radius * 1.5, -radius, radius, SIDES, color.darkened(0.35))   # the eye, round so the head's edge passes it
 	return made.mesh()
 
 
@@ -184,6 +126,15 @@ class _Made:
 			_triangle(pa + low, pb + high, pa + high, n, color)
 			_triangle(high, pa + high, pb + high, Vector3.UP, color)
 			_triangle(low, pb + low, pa + low, Vector3.DOWN, color)
+
+	## A closed tube of `sides` flat sides along x from `x0` to `x1`.
+	func tube_x(radius: float, x0: float, x1: float, sides: int, color: Color) -> void:
+		var turn := Basis(Vector3(0, -1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1))   # y to x, turned
+		var start := points.size()
+		tube(radius, x0, x1, sides, color)
+		for i in range(start, points.size()):
+			points[i] = turn * points[i]
+			normals[i] = turn * normals[i]
 
 	## A box about `middle`, `half` of it each way.
 	func box(middle: Vector3, half: Vector3, color: Color) -> void:

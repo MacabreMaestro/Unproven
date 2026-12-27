@@ -23,7 +23,7 @@ const BUTTONS: Array = [
 	[5, "bodies", "Bodies", &"editor_bodies", "Physics bodies: see, merge, primary or secondary."],
 	[6, "select", "Select", &"editor_select", "Select, copy, cut and paste parts."],
 	[7, "move", "Move", &"editor_move_tool", "Where the vehicle spawns, beyond the editor."],
-	[8, "stretch", "Stretch", &"editor_stretch", "Stretch a part's flat sides, a cell at a time."],
+	[8, "stretch", "Stretch", &"editor_stretch", "Stretch a part's flat sides, a block at a time."],
 	[9, "volumes", "Volume", &"editor_volumes", "Closed spaces: see them, and make them rooms, solid or hidden."],
 	[MIRROR, "mirror", "Mirror", &"editor_mirror", "Build both sides at once."],
 ]
@@ -91,7 +91,7 @@ func _init() -> void:
 	_build_hint(_pages[5], "Each body has its own color. Click one to see it on the left, set it primary or secondary, or merge it into another.")
 	_build_select(_pages[6])
 	_build_move(_pages[7])
-	_build_hint(_pages[8], "Click a part to work on it: the rest of the vehicle turns see-through. Drag one of its flat sides to stretch it out or in, a cell at a time; it stops at other parts.\n\nBlocks, wedges, corners and pyramids stretch every way, straight pipes along their length. Joints, controls, lights, processors and pipe bends keep their size.\n\nClick empty space or press Esc to let the part go.")
+	_build_hint(_pages[8], "Click a part to work on it: the rest of the vehicle turns see-through. Drag one of its flat sides to stretch it out or in, a block at a time; it stops at other parts.\n\nBlocks, wedges, corners and pyramids stretch every way, straight pipes along their length. Joints, controls, lights, processors and pipe bends keep their size.\n\nClick empty space or press Esc to let the part go.")
 	_build_volumes(_pages[9])
 	_build_mirror(_pages[MIRROR])
 	var bar := VBoxContainer.new()
@@ -339,7 +339,7 @@ func _build_hint(page: VBoxContainer, text: String) -> void:
 
 
 func _build_volumes(page: VBoxContainer) -> void:
-	_build_hint(page, "Every space closed off on all sides has a color of its own; the vehicle turns see-through. Click a space to see it on the left and choose what it becomes.\n\nAir goes around parts as they look, so thin walls, slopes and wedges laid over a hole all close a space, and a gap narrower than a quarter of a cube is closed too. The turning heads of servos and hinges close nothing, and neither do pipes; controls close their whole cell. Doors close what they cover as built.\n\nThis changes the vehicle in the world only. In the editor everything stays as built.")
+	_build_hint(page, "Every space closed off on all sides has a color of its own; the vehicle turns see-through. Click a space to see it on the left and choose what it becomes.\n\nAir goes around parts as they look, so thin walls, slopes and wedges laid over a hole all close a space, and a gap narrower than a quarter of a cube is closed too. The turning heads of servos and hinges close nothing, and neither do pipes; controls close their whole block. Doors close what they cover as built.\n\nThis changes the vehicle in the world only. In the editor everything stays as built.")
 	for label: Label in [_volume_count, _volume_under]:
 		label.theme_type_variation = &"Caption"
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

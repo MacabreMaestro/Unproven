@@ -48,8 +48,8 @@ static func has_ports(id: StringName) -> bool:
 static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if id in CARRIAGES:
-		out.append(_port("in", "", "Position", Kind.NUMBER, "Where to slide to, in cells from where it was built (ahead: the way its arrows point)."))
-		out.append(_port("out", "", "Position", Kind.NUMBER, "Where it is now, in cells."))
+		out.append(_port("in", "", "Position", Kind.NUMBER, "Where to slide to, in blocks from where it was built (ahead: the way its green arrow points)."))
+		out.append(_port("out", "", "Position", Kind.NUMBER, "Where it is now, in blocks."))
 	elif id in JOINTS:
 		var spins := id in [&"servo", &"servo_3x3"]
 		out.append(_port("in", "", "Angle", Kind.NUMBER, "The angle to turn to, in degrees%s." % (" (with free spin: its speed, -100 to 100)" if spins else "")))
@@ -150,7 +150,7 @@ static func describe(id: StringName, suffix: String, setting: Callable) -> Strin
 			span = "0 or 1"
 		_:
 			if id in CARRIAGES:
-				span = "cells"
+				span = "blocks"
 			elif id in JOINTS:
 				span = "degrees"
 	return "(%s, %s%s)" % [title, port.name, ", " + span if not span.is_empty() else ""]

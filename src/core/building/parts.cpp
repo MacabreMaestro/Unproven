@@ -14,10 +14,6 @@ Point Point::normalized() const {
 	return l > 0 ? *this * (1.0f / l) : *this;
 }
 
-Point Rod::built_at() const {
-	return rack == 0.0f ? base : (base + head) * 0.5f + (head - base).normalized() * (rack * phase);
-}
-
 namespace {
 
 constexpr float kClose = 1e-3f;
@@ -220,6 +216,7 @@ struct Body { // one convex piece as drawn up below
 	int group = -1;          // pieces of one group have one colour; -1: every face one of its own
 	bool ends_apart = false; // but its faces on the sides of the box have one each (the ends of a pipe)
 	int inside_group = -1;   // its faces inside the box (on none of its sides) have this group's colour
+	bool grid = false;       // the editor draws the grid on it even if it turns in a boxed part (a head's top)
 	bool glass = false;      // a pane: its faces are glass (Face::glass)
 	Point sheet;             // a pane's outward normal: its inside face collides where it is (Plane::kept)
 	bool joint = false;      // a frame's end (Piece::joint)
@@ -231,8 +228,11 @@ struct Options {
 	float low = 0, high = 0; // a hinge's limits, radians
 	float torque = 0;        // N m at strength 100 (Shape::torque)
 	std::vector<Rod> rods;   // Turned::rods
+	int rod_group = -1;      // the group whose colour they are drawn in (Rod::paint)
 	int track = 0, rides = 0; // Shape::track, rides
-	Point head_low, head_high; // Turned::head_low, head_high
+	Point track_at;          // Turned::track_at
+	int hand = 0;            // Turned::hand
+	Point head_low, head_high, base_low, base_high; // Turned::head_low, head_high, base_low, base_high
 	bool boxed = false;
 	bool box_collision = false;
 	bool pipe = false;  // hollow and round: closes no space (Shape::closes); stretched only along a straight run
@@ -272,9 +272,12 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	base.joint_point = options.point;
 	base.joint_axis = options.axis;
 	base.rods = options.rods;
-	base.joint_down = options.rides > 0 ? Point{ 0, -1, 0 } : Point{};
+	base.track_at = options.track_at;
+	base.hand = options.hand;
 	base.head_low = options.head_low;
 	base.head_high = options.head_high;
+	base.base_low = options.base_low;
+	base.base_high = options.base_high;
 	for (const Body &body : bodies) {
 		Piece piece;
 		piece.planes = hull_planes(body.points);
@@ -304,12 +307,14 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	std::array<float, kSides> filled{};
 	std::array<int, kSides> glass_on{}; // bits: 1 glass, 2 not
 	std::array<int, kSides> group_on;
+	std::array<int, kSides> moving_on{}; // bits: 1 what stays, 2 what turns: a side of both is no one face
 	group_on.fill(-2);
 	for (std::size_t i = 0; i < base.pieces.size(); ++i) {
 		for (const Piece::Plane &plane : base.pieces[i].planes) {
 			if (plane.side >= 0) {
 				filled[plane.side] += area(plane.points);
 				glass_on[plane.side] |= bodies[i].glass ? 1 : 2;
+				moving_on[plane.side] |= base.pieces[i].moving ? 2 : 1;
 				group_on[plane.side] = group_on[plane.side] == -2 || group_on[plane.side] == bodies[i].group ? bodies[i].group : -1;
 			}
 		}
@@ -319,7 +324,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	std::vector<std::pair<int, int>> keys;
 	for (int side = 0; side < kSides; ++side) {
 		const int a = (side / 2 + 1) % 3, b = (side / 2 + 2) % 3;
-		full[side] = std::fabs(filled[side] - float(size[a] * size[b])) < 0.01f && glass_on[side] != 3;
+		full[side] = std::fabs(filled[side] - float(size[a] * size[b])) < 0.01f && glass_on[side] != 3 && moving_on[side] != 3;
 		if (!full[side]) {
 			continue;
 		}
@@ -358,7 +363,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 				face.joint = bodies[i].joint;
 				face.piece = int(i);
 				// The editor's grid: not on what is round or sunk inside a boxed part, nor on what turns.
-				face.grid = !options.boxed || (plane.side >= 0 && !piece.moving);
+				face.grid = !options.boxed || (plane.side >= 0 && !piece.moving) || bodies[i].grid;
 				base.faces.push_back(face);
 				const Body &body = bodies[i];
 				const int group = body.inside_group >= 0 && plane.side < 0 ? body.inside_group : body.group;
@@ -374,6 +379,12 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		base.faces[i].paint = std::min(int(std::lower_bound(known.begin(), known.end(), keys[i]) - known.begin()), kPaints - 1);
 	}
 	shape.paints = std::max(1, std::min(int(known.size()), kPaints));
+	if (options.rod_group >= 0) {
+		const int paint = int(std::lower_bound(known.begin(), known.end(), std::pair<int, int>{ 1, options.rod_group }) - known.begin());
+		for (Rod &rod : base.rods) {
+			rod.paint = std::min(paint, shape.paints - 1);
+		}
+	}
 	if (options.added_group >= 0) {
 		const auto index_of = [&](int group) {
 			return int(std::lower_bound(known.begin(), known.end(), std::pair<int, int>{ 1, group }) - known.begin());
@@ -408,16 +419,22 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		out.size = { std::abs(far.x), std::abs(far.y), std::abs(far.z) };
 		out.joint_point = move(base.joint_point);
 		out.joint_axis = image(m, base.joint_axis);
-		out.joint_down = image(m, base.joint_down);
+		out.track_at = move(base.track_at);
 		for (Rod &rod : out.rods) {
 			rod.base = move(rod.base);
 			rod.head = move(rod.head);
 			rod.axis = image(m, rod.axis);
 		}
+		const auto box_of = [&](const Point &low, const Point &high, Point &out_low, Point &out_high) {
+			const Point a = move(low), b = move(high);
+			out_low = { std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z) };
+			out_high = { std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z) };
+		};
 		if (base.has_head_box()) {
-			const Point a = move(base.head_low), b = move(base.head_high);
-			out.head_low = { std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z) };
-			out.head_high = { std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z) };
+			box_of(base.head_low, base.head_high, out.head_low, out.head_high);
+		}
+		if (base.has_base_box()) {
+			box_of(base.base_low, base.base_high, out.base_low, out.base_high);
 		}
 		for (Face &face : out.faces) {
 			for (Point &p : face.points) {
@@ -457,7 +474,12 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			const bool whole = std::any_of(out.faces.begin(), out.faces.end(), [&](const Face &face) { return face.side == side && face.whole; });
 			out.covers[side].assign(std::size_t(out.size[a] * out.size[b]), whole);
 		}
-		if (shape.boxed || shape.solid) {
+		if (shape.boxed && out.has_base_box()) { // only its two boxes
+			for (const auto &[low, high] : { std::pair{ out.base_low, out.base_high }, std::pair{ out.head_low, out.head_high } }) {
+				const std::vector<Point> corners = box(low.x, low.y, low.z, high.x, high.y, high.z);
+				out.hulls.push_back(make_hull(corners, hull_planes(corners)));
+			}
+		} else if (shape.boxed || shape.solid) {
 			out.hulls = { make_hull(box(0, 0, 0, float(out.size.x), float(out.size.y), float(out.size.z)), hull_planes(box(0, 0, 0, float(out.size.x), float(out.size.y), float(out.size.z)))) };
 		} else {
 			for (const Piece &piece : out.pieces) {
@@ -1111,7 +1133,7 @@ Shape large_servo() {
 	slab.group = 0;
 	slab.inside_group = 1;
 	bodies.push_back(slab);
-	for (Body piece : rim(3, 1.05f, 0.5f, 1.0f, 0)) { // around the hollow the head turns in
+	for (Body piece : rim(3, 1.125f, 0.5f, 1.0f, 0)) { // around the hollow the head turns in
 		piece.inside_group = 1;
 		bodies.push_back(piece);
 	}
@@ -1136,12 +1158,15 @@ Shape large_servo() {
 // `half`: it turns only toward +z (bent: from there up), and a cover closes the other side, so that
 // the hinge is flush there. The side plates then reach to the cover.
 Shape hinge(bool bent, bool half) {
-	const std::vector<std::pair<float, float>> plate = half ? std::vector<std::pair<float, float>>{ { 0.2f, 0.2f }, { 0.7f, 0.2f }, { 0.7f, 0.5f }, { 0.6f, 0.7f }, { 0.2f, 0.8f } }
-														  : std::vector<std::pair<float, float>>{ { 0.3f, 0.2f }, { 0.7f, 0.2f }, { 0.7f, 0.5f }, { 0.6f, 0.7f }, { 0.4f, 0.7f }, { 0.3f, 0.5f } };
-	Body base{ along_x(0, 1, { { half ? 0.2f : 0.0f, 0 }, { 1, 0 }, { 0.8f, 0.2f }, { 0.2f, 0.2f } }) };
-	Body left{ along_x(0, 0.1f, plate) }, right{ along_x(0.9f, 1, plate) };
-	Body pin{ octagon_along_x(0.1f, 0.9f, 0.5f, 0.5f, 0.15f) }, knuckle{ box(0.1f, 0.5f, 0.4f, 0.9f, 0.8f, 0.6f) };
-	Body head{ along_x(0, 1, { { 0.2f, 0.8f }, { 0.8f, 0.8f }, { 1, 1 }, { 0, 1 } }) };
+	// In quarters and eighths of a block: leaves a quarter thick, plates an eighth, a pin a quarter
+	// across. No point of a plate is further from the pin than the leaves' insides are (a quarter),
+	// so a leaf never touches one, however far it turns.
+	const std::vector<std::pair<float, float>> plate = half ? std::vector<std::pair<float, float>>{ { 0.25f, 0.25f }, { 0.625f, 0.25f }, { 0.625f, 0.625f }, { 0.25f, 0.75f } }
+														  : std::vector<std::pair<float, float>>{ { 0.375f, 0.25f }, { 0.625f, 0.25f }, { 0.625f, 0.625f }, { 0.375f, 0.625f } };
+	Body base{ along_x(0, 1, { { half ? 0.25f : 0.0f, 0 }, { 1, 0 }, { 0.75f, 0.25f }, { 0.25f, 0.25f } }) };
+	Body left{ along_x(0, 0.125f, plate) }, right{ along_x(0.875f, 1, plate) };
+	Body pin{ octagon_along_x(0.125f, 0.875f, 0.5f, 0.5f, 0.125f) }, knuckle{ box(0.125f, 0.5f, 0.375f, 0.875f, 0.75f, 0.625f) };
+	Body head{ along_x(0, 1, { { 0.25f, 0.75f }, { 0.75f, 0.75f }, { 1, 1 }, { 0, 1 } }) };
 	base.group = 0;
 	left.group = 1;
 	right.group = 5; // each side plate its own colour (group 5 is newer than the others)
@@ -1155,7 +1180,7 @@ Shape hinge(bool bent, bool half) {
 	}
 	std::vector<Body> bodies{ base, left, right, pin, knuckle, head };
 	if (half) {
-		Body cover{ along_x(0, 1, { { 0, 0 }, { 0.2f, 0 }, { 0.2f, 0.8f }, { 0, 1 } }) }; // under the edge of the top leaf
+		Body cover{ along_x(0, 1, { { 0, 0 }, { 0.25f, 0 }, { 0.25f, 0.75f }, { 0, 1 } }) }; // under the edge of the top leaf
 		cover.group = 4;
 		bodies.push_back(cover);
 	}
@@ -1208,62 +1233,49 @@ Shape large_hinge() {
 }
 
 // Heavy duty hinges: a base `base` cells long and a head `head` long, side by side along z, `width`
-// across (x) and `height` high (y). Their tops are one flat face, the sealed side; the head turns
-// about the line where the two meet on it, up to 90 degrees toward that side, so that the face
-// folds into an L and stays closed at the fold. A head turned the other way would go through the
-// base. Underneath, in the open: on each piston's line a cylinder that pivots on a lug at the far
-// end of the base and a rod to a lug on the head near the fold (both drawn by the game: Rod),
-// knuckles of the base and the head beside those lugs, and side walls. To the physics the base and
-// the head are whole cells (Turned::head_low, head_high).
+// across (x) and `height` high (y), both solid blocks to look at. Their tops are one flat face, the
+// sealed side; the head turns about the line where the two meet on it, up to 90 degrees toward that
+// side, so that the face folds into an L and stays closed at the fold. A head turned the other way
+// would go through the base. Under the base, on each piston's line (`pistons`, x), a channel a little
+// wider than the piston, closed at the far end and open toward the head, for a cylinder that pivots
+// on a pin there and a rod to an eye just off the head's face (both drawn by the game: Rod, in the
+// pins' colour). Lengths are quarters, eighths and sixteenths of the height. To the physics the base
+// and the head are whole cells (Turned::head_low, head_high).
 Shape heavy_hinge(const std::string &name, float width, float height, float base, float head, const std::vector<float> &pistons, float torque) {
-	const float s = height, top = height - 0.15f * s, cut = 0.08f; // the plates' underside, side walls
-	const float end = base + head;
+	const float s = height, end = base + head;
+	const float back = 0.25f * s, roof = 0.75f * s, half = 0.25f * s; // the channel's closed end, its roof, its half width
+	const Point pin{ 0, 0.1875f * s, 0.375f * s };                    // where each cylinder pivots (y, z)
 	std::vector<Body> bodies;
 	const auto add = [&](std::vector<Point> points, int group, bool moving) {
 		Body body{ std::move(points) };
 		body.group = group;
 		body.moving = moving;
 		bodies.push_back(body);
+		return &bodies.back();
 	};
-	// The base: its plate (thinner under the fold, for the rods), the block at its far end and walls.
-	add(along_x(0, width, { { 0, top }, { 0, height }, { base, height }, { base, height - 0.05f * s }, { base - 0.4f * s, top } }), 0, false);
-	add(box(0, 0, 0, width, top, 0.4f * s), 1, false);
-	add(box(0, 0, 0.4f * s, cut, top, base), 1, false);
-	add(box(width - cut, 0, 0.4f * s, width, top, base), 1, false);
-	// The head: its plate, the wall at its end and its own walls.
-	add(box(0, top, base, width, height, end), 2, true);
-	add(box(0, 0, end - 0.15f * s, width, top, end), 3, true);
-	add(box(0, 0, base, cut, top, end - 0.15f * s), 3, true);
-	add(box(width - cut, 0, base, width, top, end - 0.15f * s), 3, true);
-	// On each piston's line, a lug at the far end of the base for its cylinder and one on the head by
-	// the fold for its rod; the base's knuckles fill what is between them under the fold.
+	add(box(0, 0, 0, width, s, back), 0, false);       // the closed end
+	add(box(0, roof, back, width, s, base), 0, false); // over the channels
+	float from = 0;                                    // and beside them
 	Options options;
-	float from = cut;
 	for (const float x : pistons) {
-		const float half = 0.22f * s;
-		add(box(x - half, 0.08f * s, 0.4f * s, x + half, 0.36f * s, 0.62f * s), 1, false);
-		add(box(x - half, 0.15f * s, base + 0.05f * s, x + half, top, base + 0.32f * s), 3, true);
-		if (x - half - 0.02f > from + 0.05f) {
-			add(box(from, height - 0.45f * s, base - 0.3f * s, x - half - 0.02f, top, base), 1, false);
+		if (x - half > from) {
+			add(box(from, 0, back, x - half, roof, base), 0, false);
 		}
-		from = x + half + 0.02f;
+		from = x + half;
+		add(octagon_along_x(x - half, x + half, pin.y, pin.z, 0.0625f * s), 1, false); // the pin it pivots on
 		Rod rod;
-		rod.base = { x, 0.22f * s, 0.55f * s };
-		rod.head = { x, height - 0.75f * s, base + 0.15f * s };
+		rod.base = { x, pin.y, pin.z };
+		rod.head = { x, 0.25f * s, base - 0.125f * s };
 		rod.axis = { 1, 0, 0 };
-		rod.radius = 0.14f * s * (s > 1.5f ? 0.8f : 1.0f);
-		rod.cylinder = s > 1.5f ? 1.9f : 1.3f;
-		rod.rod = s > 1.5f ? 2.0f : 1.2f;
+		rod.radius = 0.125f * s;
+		rod.cylinder = rod.rod = (rod.head - rod.base).length(); // closed, each reaches the other's end
 		options.rods.push_back(rod);
 	}
-	if (width - cut > from + 0.05f) {
-		add(box(from, height - 0.45f * s, base - 0.3f * s, width - cut, top, base), 1, false);
+	if (width > from) {
+		add(box(from, 0, back, width, roof, base), 0, false);
 	}
-	if (width > 2.0f) { // the large one: a web down the middle of the base and a rib down the head
-		const float c = width * 0.5f;
-		add(box(c - 0.08f, 0.35f * s, 0.4f * s, c + 0.08f, top, base - 0.3f * s), 1, false);
-		add(box(c - 0.08f, 0.35f * s, base + 0.32f * s, c + 0.08f, top, end - 0.15f * s), 3, true);
-	}
+	add(box(0, 0, base, width, s, end), -1, true)->grid = true; // the head: a block, each face its own colour
+	options.rod_group = 1;
 	options.joint = Joint::kHinge;
 	options.point = { width * 0.5f, height, base };
 	options.axis = { 1, 0, 0 };
@@ -1276,143 +1288,180 @@ Shape heavy_hinge(const std::string &name, float width, float height, float base
 	return make(name, { int(width), int(height), int(end) }, bodies, -1, options);
 }
 
-// Heavy duty servos: a turntable `size` cells square and `height` high that turns at most 90 degrees
-// either way, by racks and pinion, as hydraulic rotary actuators do. On a base plate a cylinder at
-// each end of each rack pushes it to and fro (`racks`: one, or two on opposite sides of the pinion,
-// which then turn it together), and the rack turns a pinion under the head, a round top flush with
-// the top of its box. Cylinders and racks are drawn by the game (Rod); here are the plate, the
-// saddles the cylinders lie in, the boss the pinion turns on and, on the large one, posts in the
-// corners. `turned` -1 or 1: built turned all the way one way (the racks at one end), so that it
-// turns 180 degrees the other way and no further: a servo that must start turned.
-Shape heavy_servo(const std::string &name, int size, float height, int racks, float pinion, int turned, float torque) {
-	const float n = float(size), c = n * 0.5f, s = height;
-	const float plate = 0.25f * s, middle = plate + 0.24f * s, top = height - 0.34f * s;
-	const float radius = size > 3 ? 0.22f : 0.14f;          // of the cylinders
-	const float stroke = pinion * kQuarter;                  // each way
-	const float cylinder = stroke * 2.0f + 0.06f;            // holds the bar's end at either end of its stroke
-	const float edge = 0.1f;
+// Heavy duty servos: a head that turns at most 90 degrees either way, in a base closed all round
+// like the 3x3 servo's but with room round the head, where two pairs of hydraulic cylinders lie, one
+// pair on each side of it, their rods meeting at the pinion under the head (as rotary actuators turn).
+// The cylinders are the part's own, in one colour of their own. 3x3: a round head flush with the top
+// in a base one high. 5x5: a base 5x5x1 with the cylinders lower in it, and a square 3x3x1 head on
+// it on a pinion; to the physics and what else may go there only those two boxes (Turned::base_low,
+// base_high), so the corners over the base are free. `hand` -1 or 1: built turned all the way one
+// way, so that it turns 180 degrees the other way and no further: a servo that must start turned.
+Shape heavy_servo(const std::string &name, int size, int hand, float torque) {
+	const bool large = size > 3;
+	const float n = float(size), c = n * 0.5f, wall = 0.25f, floor = 0.25f, top = 1.0f;
+	const float radius = large ? 0.25f : 0.125f, rod = radius * 0.5f;     // the cylinders and their rods
+	const float pinion = large ? 1.625f : 0.75f;                          // the rods touch it
+	const float line = pinion + rod;                                      // the rods' lines, either side of the middle
+	const float inner = large ? 0.875f : 0.375f;                          // where the cylinders begin, from the middle
+	const float y = floor + radius;
 	std::vector<Body> bodies;
 	const auto add = [&](std::vector<Point> points, int group, bool moving) {
 		Body body{ std::move(points) };
 		body.group = group;
 		body.moving = moving;
 		bodies.push_back(body);
+		return &bodies.back();
 	};
-	add(box(0, 0, 0, n, plate, n), 0, false);
-	add(upright_octagon(c, c, pinion + 0.12f, plate, plate + 0.07f * s), 1, false);
+	add(box(0, 0, 0, n, floor, n), 0, false);
+	add(box(0, floor, 0, n, top, wall), 0, false);
+	add(box(0, floor, n - wall, n, top, n), 0, false);
+	add(box(0, floor, wall, wall, top, n - wall), 0, false);
+	add(box(n - wall, floor, wall, n, top, n - wall), 0, false);
+	for (const float side : { -1.0f, 1.0f }) {
+		const float z = c + side * line;
+		for (const float way : { -1.0f, 1.0f }) { // a cylinder from the wall in, a cap at the wall
+			const float a = c + way * inner, b = c + way * (c - wall - 0.125f), w = c + way * (c - wall);
+			add(octagon_along_x(std::min(a, b), std::max(a, b), y, z, radius), 1, false);
+			add(octagon_along_x(std::min(b, w), std::max(b, w), y, z, radius + 0.0625f), 1, false);
+		}
+		add(octagon_along_x(c - inner, c + inner, y, z, rod), 1, false); // the rods, through to the pinion
+	}
 	Options options;
-	for (int i = 0; i < racks; ++i) {
-		const float side = i == 0 ? -1.0f : 1.0f;            // the rack's side of the pinion
-		const float z = c + side * (pinion + 0.09f * s);
-		for (const float x0 : { edge, n - edge - cylinder }) { // saddles under both cylinders
-			add(box(x0 + 0.1f, plate, z - radius * 0.8f, x0 + cylinder - 0.1f, middle - radius * 0.85f, z + radius * 0.8f), 1, false);
-		}
-		Rod rod;
-		rod.base = { edge, middle, z };
-		rod.head = { n - edge, middle, z };
-		rod.axis = { 0, 1, 0 };
-		rod.radius = radius;
-		rod.cylinder = cylinder;
-		rod.rod = n - 2.0f * edge - 2.0f * cylinder + 2.0f * stroke + 0.04f; // past the pinion by a stroke each way
-		// The teeth that touch it move with the pinion's rim: about +y that is -x on the -z side.
-		rod.rack = side * pinion;
-		rod.phase = float(turned) * kQuarter;
-		options.rods.push_back(rod);
+	if (large) {
+		add(upright_octagon(c, c, pinion, floor, top), 2, true);
+		add(box(1, 1, 1, 4, 2, 4), -1, true)->grid = true;
+		options.head_low = { 1, 1, 1 };
+		options.head_high = { 4, 2, 4 };
+		options.base_low = { 0, 0, 0 };
+		options.base_high = { n, 1, n };
+	} else {
+		add(upright_octagon(c, c, pinion, floor, top), 2, true)->grid = true;
 	}
-	if (size > 3) { // posts in the corners, tied to the plate, round the head
-		for (const float x : { 0.0f, n - 0.4f }) {
-			for (const float z : { 0.0f, n - 0.4f }) {
-				add(box(x, plate, z, x + 0.4f, top - 0.05f, z + 0.4f), 1, false);
-			}
-		}
-	}
-	// The head: the pinion and, over the racks and cylinders, the round top.
-	add(upright_octagon(c, c, pinion, plate + 0.07f * s, top), 2, true);
-	add(upright_octagon(c, c, size > 3 ? 1.8f : 1.0f, top, height), 3, true);
 	options.joint = Joint::kHinge; // a hinge about y: it has ends, unlike servos
-	options.point = { c, plate, c };
+	options.point = { c, floor, c };
 	options.axis = { 0, 1, 0 };
-	// Built turned: the racks stand at the end `turned` gives; the head goes 180 degrees the other way.
-	options.low = turned > 0 ? -2.0f * kQuarter : turned < 0 ? 0.0f : -kQuarter;
-	options.high = turned > 0 ? 0.0f : turned < 0 ? 2.0f * kQuarter : kQuarter;
+	// Built turned: the head goes 180 degrees the other way.
+	options.hand = hand;
+	options.low = hand > 0 ? -2.0f * kQuarter : hand < 0 ? 0.0f : -kQuarter;
+	options.high = hand > 0 ? 0.0f : hand < 0 ? 2.0f * kQuarter : kQuarter;
 	options.torque = torque;
 	options.boxed = options.box_collision = true;
-	return make(name, { size, int(height), size }, bodies, -1, options);
+	return make(name, { size, large ? 2 : 1, size }, bodies, -1, options);
 }
 
-// Tracks, along x, stretched to any length: what carriages ride (`heavy`: a heavy duty one, which is a
-// rodless hydraulic cylinder, a tube with a sealed slot along its top). To the physics and the editor
-// a whole cell each, closing no space, as straight pipes are.
-Shape track(bool heavy) {
-	std::vector<Body> bodies;
+// The pieces of a track along x, in cells of its own (z across, y up), from x 0 to 1.
+//   1, a rail: a plate the whole cell wide a quarter high, so that it closes against blocks; on it
+//      a web a quarter thick, and the rail a half wide and a half high, which a carriage's wheels
+//      run under.
+//   2, heavy duty, three wide: a floor and side walls a quarter thick, and in them two cylinders
+//      side by side whose round tops meet in the middle, filled below so that nothing is closed in.
+//      Their colour is one; the walls and floor are another.
+std::vector<Body> track_pieces(int kind) {
+	std::vector<Body> out;
 	const auto add = [&](std::vector<Point> points, int group) {
 		Body body{ std::move(points) };
 		body.group = group;
-		bodies.push_back(body);
+		out.push_back(body);
 	};
-	if (heavy) {
-		add(box(0, 0, 0.05f, 1, 0.12f, 0.95f), 0);             // the foot
-		add(box(0, 0.12f, 0.18f, 1, 0.34f, 0.82f), 0);         // the saddle the tube lies in
-		add(octagon_along_x(0, 1, 0.62f, 0.5f, 0.36f), 1);     // the tube
-		add(box(0, 0.97f, 0.44f, 1, 1.0f, 0.56f), 2);          // the seal over its slot
-	} else {
-		add(box(0, 0, 0.1f, 1, 0.15f, 0.9f), 0);               // the foot
-		add(box(0, 0.15f, 0.42f, 1, 0.75f, 0.58f), 0);         // the web
-		add(box(0, 0.75f, 0.25f, 1, 1.0f, 0.75f), 1);          // the head it runs on
+	if (kind == 1) {
+		add(box(0, 0, 0, 1, 0.25f, 1), 0);
+		add(box(0, 0.25f, 0.375f, 1, 0.5f, 0.625f), 0);
+		add(box(0, 0.5f, 0.25f, 1, 1, 0.75f), 1);
+		return out;
 	}
-	Options options;
-	options.boxed = options.box_collision = options.pipe = true;
-	options.track = heavy ? 2 : 1;
-	return make(heavy ? "track_heavy" : "track", { 1, 1, 1 }, bodies, 0, options);
+	add(box(0, 0, 0, 1, 0.25f, 3), 0);
+	add(box(0, 0.25f, 0, 1, 1, 0.25f), 0);
+	add(box(0, 0.25f, 2.75f, 1, 1, 3), 0);
+	add(box(0, 0.25f, 0.25f, 1, 0.375f, 2.75f), 1);
+	for (const float z : { 0.875f, 2.125f }) { // their upper halves; the lower ones are filled
+		std::vector<std::pair<float, float>> outline;
+		for (int i = 0; i <= 8; ++i) {
+			outline.push_back({ z + 0.625f * std::cos(float(i) * kQuarter * 0.25f), 0.375f + 0.625f * std::sin(float(i) * kQuarter * 0.25f) });
+		}
+		add(along_x(0, 1, outline), 1);
+	}
+	return out;
 }
 
-// Carriages: a cell on top of a track that slides along it (Joint::kSlider), all of it the head. The
-// track's end and anything else in the way bound how far (Build::bodies()). `heavy`: rides a heavy duty
-// track, pushed by the oil in it, with the ports it takes on its sides.
-Shape carriage(bool heavy) {
-	std::vector<Body> bodies;
+// A track (`kind` as for track_pieces()), stretched to any length along x: what carriages slide
+// along. To the physics and the editor its whole box, closing no space, as straight pipes are.
+Shape track(int kind) {
+	Options options;
+	options.boxed = options.box_collision = options.pipe = true;
+	options.track = kind;
+	options.track_at = { 0.5f, 0.5f, kind == 1 ? 0.5f : 1.5f };
+	options.fixed_axes = kind == 1 ? 0 : 2 | 4; // the heavy duty one only longer
+	return make(kind == 1 ? "track" : "track_heavy", { 1, 1, kind == 1 ? 1 : 3 }, track_pieces(kind), 0, options);
+}
+
+// A carriage: a cell of track (`kind`) and on it a block that slides along it and the tracks of its
+// kind in line with it (Joint::kSlider), as far as they go (Build::bodies()). The block is the
+// head, each face its own colour, and the rest of what moves has one colour.
+//   1: two skirts a quarter thick hang from the block either side of the rail, and on them four
+//      small wheels run under the rail's head.
+//   2, three wide: the block over the middle, and under it a shoe that fills the groove between
+//      the track's cylinders, cut to their round tops. Only the track and the block are the part's
+//      (Turned::base_low, base_high), so the cells beside the block are free.
+Shape carriage(int kind) {
+	std::vector<Body> bodies = track_pieces(kind);
 	const auto add = [&](std::vector<Point> points, int group) {
 		Body body{ std::move(points) };
 		body.group = group;
 		body.moving = true;
 		bodies.push_back(body);
+		return &bodies.back();
 	};
-	// Arrows on both sides: the way it goes ahead (Vehicle._slide_end(), its logic position).
-	const auto arrows = [&](float y0, float y1, float inside, float outside) {
-		for (const auto &[z0, z1] : { std::pair{ 1 - inside, 1 - outside }, std::pair{ outside, inside } }) {
-			std::vector<Point> points;
-			for (const float z : { z0, z1 }) {
-				points.push_back({ 0.28f, y0, z });
-				points.push_back({ 0.28f, y1, z });
-				points.push_back({ 0.72f, 0.5f * (y0 + y1), z });
+	const float c = kind == 1 ? 0.5f : 1.5f;
+	add(box(0, 1, c - 0.5f, 1, 2, c + 0.5f), -1)->grid = true;
+	if (kind == 1) {
+		for (const float z : { 0.0f, 0.75f }) {
+			add(box(0, 0.25f, z, 1, 1, z + 0.25f), 2);
+		}
+		for (const float x : { 0.25f, 0.75f }) {
+			for (const float z : { 0.25f, 0.625f }) { // under the rail's head, beside the web
+				std::vector<Point> wheel;
+				for (int i = 0; i < 8; ++i) {
+					float u, v;
+					octagon(i, 0.125f, u, v);
+					wheel.push_back({ x + u, 0.375f + v, z });
+					wheel.push_back({ x + u, 0.375f + v, z + 0.125f });
+				}
+				add(wheel, 2);
 			}
-			add(points, 2);
 		}
-	};
-	add(box(0, 0.75f, 0, 1, 1, 1), 1);                         // the deck, to build on
-	if (heavy) {
-		add(box(0.04f, 0, 0.32f, 0.96f, 0.12f, 0.68f), 2);     // the shoe over the slot
-		add(box(0, 0.12f, 0.05f, 1, 0.75f, 0.95f), 0);         // the body
-		for (const float x : { 0.18f, 0.66f }) {                // oil ports, on both sides
-			add(box(x, 0.32f, 0.95f, x + 0.16f, 0.5f, 1.0f), 3);
-			add(box(x, 0.32f, 0, x + 0.16f, 0.5f, 0.05f), 3);
-		}
-		arrows(0.53f, 0.73f, 0.05f, 0.005f);
 	} else {
-		add(box(0.04f, 0, 0.22f, 0.96f, 0.1f, 0.78f), 2);      // the slide on the track's head
-		add(box(0.04f, 0.1f, 0.08f, 0.96f, 0.75f, 0.92f), 0);  // the body
-		arrows(0.24f, 0.62f, 0.08f, 0.01f);
+		// The groove: between the two cylinders' outlines (track_pieces()), from where they meet up to
+		// the top, under the block; in slabs, each between two corners of the outlines, so each is convex.
+		const auto left = [](int i) { // corner i of the left cylinder's outline, from where they meet (0) up
+			return std::pair<float, float>{ 0.875f + 0.625f * std::cos(float(i) * kQuarter * 0.25f), 0.375f + 0.625f * std::sin(float(i) * kQuarter * 0.25f) };
+		};
+		for (int i = 0; i < 3; ++i) {
+			const auto [z0, y0] = left(i);
+			const auto [z1, y1] = left(i + 1);
+			std::vector<std::pair<float, float>> outline{ { z0, y0 }, { 3 - z0, y0 }, { 3 - z1, y1 }, { z1, y1 } };
+			if (i == 0) {
+				outline.erase(outline.begin()); // they meet in a point
+			}
+			add(along_x(0, 1, outline), 2);
+		}
+		const auto [z3, y3] = left(3);
+		const auto [z4, y4] = left(4);
+		const float edge = y3 + (y4 - y3) * (z3 - 1.0f) / (z3 - z4); // the outline where the block's side is
+		add(along_x(0, 1, { { z3, y3 }, { 3 - z3, y3 }, { 2, edge }, { 2, 1 }, { 1, 1 }, { 1, edge } }), 2);
 	}
 	Options options;
 	options.joint = Joint::kSlider;
-	options.point = { 0.5f, 0, 0.5f };
+	options.point = { 0.5f, 1, c };
 	options.axis = { 1, 0, 0 };
-	options.rides = heavy ? 2 : 1;
-	options.torque = heavy ? kHeavyCarriageForce : kCarriageForce;
-	options.head_low = { 0, 0, 0 };
-	options.head_high = { 1, 1, 1 };
+	options.track = options.rides = kind;
+	options.track_at = { 0.5f, 0.5f, c };
+	options.torque = kind == 1 ? kCarriageForce : kHeavyCarriageForce;
+	options.head_low = { 0, 1, c - 0.5f };
+	options.head_high = { 1, 2, c + 0.5f };
+	options.base_low = { 0, 0, 0 };
+	options.base_high = { 1, 1, kind == 1 ? 1.0f : 3.0f };
 	options.boxed = options.box_collision = true;
-	return make(heavy ? "carriage_heavy" : "carriage", { 1, 1, 1 }, bodies, -1, options);
+	return make(kind == 1 ? "carriage" : "carriage_heavy", { 1, 2, kind == 1 ? 1 : 3 }, bodies, -1, options);
 }
 
 // A block with a shallow round (octagonal) hollow on top, for a pointer (drawn by the game, not here).
@@ -1479,9 +1528,9 @@ bool mirror_fits(const Turned &from, int axis, const Turned &other, Shape::Mirro
 		}
 		mirror.paint[std::size_t(face.paint)] = found->paint;
 	}
-	// And its pistons, where they are as built: a servo built turned one way is the mirror image of
-	// the one built turned the other, not of itself.
-	if (other.rods.size() != from.rods.size()) {
+	// A servo built turned one way is the mirror image of the one built turned the other, not of
+	// itself; and its pistons are where the image's are.
+	if (other.hand != -from.hand || other.rods.size() != from.rods.size()) {
 		return false;
 	}
 	const auto flipped = [&](Point p) {
@@ -1490,10 +1539,8 @@ bool mirror_fits(const Turned &from, int axis, const Turned &other, Shape::Mirro
 	};
 	const auto near = [](const Point &a, const Point &b) { return (a - b).length() < 1e-3f; };
 	for (const Rod &rod : from.rods) {
-		const Point a = flipped(rod.base), b = flipped(rod.head), at = flipped(rod.built_at());
-		const bool found = std::any_of(other.rods.begin(), other.rods.end(), [&](const Rod &theirs) {
-			return ((near(theirs.base, a) && near(theirs.head, b)) || (theirs.rack != 0.0f && near(theirs.base, b) && near(theirs.head, a))) && near(theirs.built_at(), at);
-		});
+		const Point a = flipped(rod.base), b = flipped(rod.head);
+		const bool found = std::any_of(other.rods.begin(), other.rods.end(), [&](const Rod &theirs) { return near(theirs.base, a) && near(theirs.head, b); });
 		if (!found) {
 			return false;
 		}
@@ -1659,14 +1706,14 @@ std::vector<Shape> make_all() {
 	}
 	out.push_back(heavy_hinge("hinge_heavy", 1, 1, 2, 1, { 0.5f }, kHeavyTorque));
 	out.push_back(heavy_hinge("hinge_heavy_large", 3, 2, 3, 2, { 0.75f, 2.25f }, kLargeHeavyTorque));
-	for (const auto &[suffix, turned] : { std::pair{ "", 0 }, std::pair{ "_turned_left", 1 }, std::pair{ "_turned_right", -1 } }) {
-		out.push_back(heavy_servo(std::string("servo_heavy") + suffix, 3, 1, 1, 0.3f, turned, kHeavyServoTorque));
-		out.push_back(heavy_servo(std::string("servo_heavy_large") + suffix, 5, 2, 2, 0.5f, turned, kLargeHeavyServoTorque));
+	for (const auto &[suffix, hand] : { std::pair{ "", 0 }, std::pair{ "_turned_left", 1 }, std::pair{ "_turned_right", -1 } }) {
+		out.push_back(heavy_servo(std::string("servo_heavy") + suffix, 3, hand, kHeavyServoTorque));
+		out.push_back(heavy_servo(std::string("servo_heavy_large") + suffix, 5, hand, kLargeHeavyServoTorque));
 	}
-	out.push_back(track(false));
-	out.push_back(track(true));
-	out.push_back(carriage(false));
-	out.push_back(carriage(true));
+	out.push_back(track(1));
+	out.push_back(track(2));
+	out.push_back(carriage(1));
+	out.push_back(carriage(2));
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
 	//              along its length; not joints, controls, lights, bends or junctions
