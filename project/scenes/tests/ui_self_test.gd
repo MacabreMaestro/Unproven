@@ -419,7 +419,7 @@ func _test_part_catalog() -> void:
 		for id: StringName in PartCatalog.FAMILIES[family]:
 			_check(PartCatalog.PARTS.has(id) and PartCatalog.family_of(id) == family, "Parts: '%s' isn't of the family '%s'" % [id, family])
 	for query: Array in [["door", [&"hinge"]], ["turntable", [&"servo_3x3"]], ["elbow", [&"pipe_small_bend", &"pipe_large_bend"]],
-			["banana", []], ["WEDGE 1x8", [&"wedge_1x8"]]]:
+			["banana", []], ["WEDGE 1x8", [&"wedge_1x8", &"glass_slope_1x8"]], ["frame", [&"glass_frame_edge", &"glass_frame_sides", &"glass_frame_corner", &"glass_frame_end", &"glass_frame_all"]]]:
 		_check(PartCatalog.search(query[0]) == Array(query[1], TYPE_STRING_NAME, &"", null), "Parts: '%s' finds %s" % [query[0], PartCatalog.search(query[0])])
 	_check(PartCatalog.search_families("ramp") == Array([&"wedge"], TYPE_STRING_NAME, &"", null), "Parts: 'ramp' finds the families %s" % [PartCatalog.search_families("ramp")])
 	_check(PartCatalog.search("", "Controls").size() == 9 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")

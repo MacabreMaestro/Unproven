@@ -16,6 +16,7 @@
 //
 // Everything else is convex pieces: each of their flat sides moves in by kGive, or out by as much
 // where the build goes on behind it, so that it reaches into what is left of the neighbour.
+// The two faces of a pane (glass) stay where they are: it is thinner than kGive.
 namespace unp::building {
 
 namespace {
@@ -301,7 +302,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 				const Piece::Plane &plane = list[i].piece.piece->planes[k];
 				const bool far_end = run >= 0 && plane.side == run * 2 + 1;
 				const std::uint32_t behind = far_end ? list[last].behind : list[i].behind;
-				float offset = plane.offset + (plane.inner ? 0.0f : behind & (1u << k) ? kGive : -kGive);
+				float offset = plane.offset + (plane.inner || plane.kept ? 0.0f : behind & (1u << k) ? kGive : -kGive);
 				offset += far_end ? float(list[last].along - list[i].along) : 0.0f;
 				sides.push_back({ plane.normal, offset });
 			}

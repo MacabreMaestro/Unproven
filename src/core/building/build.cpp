@@ -865,7 +865,7 @@ static bool same_points(const std::vector<Point> &a, const Point &shift, const s
 }
 
 // (The turning half of a joint that nothing is built on is a body of its own all the same.)
-bool Build::outline_behind(const Spot &spot, const Part &part, int side, const std::vector<Point> &points, bool moving) const {
+bool Build::outline_behind(const Spot &spot, const Part &part, int side, const std::vector<Point> &points, bool moving, bool with_glass) const {
 	bool found = false;
 	const Cell &at = spot.at;
 	each_under(at, part.turned().size, side, points, [&](const Cell &c) {
@@ -876,7 +876,7 @@ bool Build::outline_behind(const Spot &spot, const Part &part, int side, const s
 			const Part &other = m_parts.at(other_spot);
 			const Point shift = to_point(at - other_spot.at);
 			for (const Face &face : other.turned().faces) {
-				if (found || face.side != (side ^ 1) || part.body_of(moving) != other.body_of(face.moving)) {
+				if (found || face.side != (side ^ 1) || part.body_of(moving) != other.body_of(face.moving) || (face.glass && !with_glass)) {
 					continue;
 				}
 				found |= same_points(points, shift, face.points);
@@ -886,7 +886,7 @@ bool Build::outline_behind(const Spot &spot, const Part &part, int side, const s
 	return found;
 }
 
-bool Build::face_against(const Spot &spot, const Part &part, const Face &face) const {
+bool Build::face_against(const Spot &spot, const Part &part, const Face &face, bool with_glass) const {
 	bool found = false;
 	std::vector<Spot> tried;
 	each_cell(spot.at, part.turned().size, [&](const Cell &c) {
@@ -898,7 +898,7 @@ bool Build::face_against(const Spot &spot, const Part &part, const Face &face) c
 			const Part &other = m_parts.at(other_spot);
 			const Point shift = to_point(spot.at - other_spot.at);
 			for (const Face &theirs : other.turned().faces) {
-				if (!found && theirs.normal.dot(face.normal) < -0.9999f && part.body_of(face.moving) == other.body_of(theirs.moving)) {
+				if (!found && theirs.normal.dot(face.normal) < -0.9999f && part.body_of(face.moving) == other.body_of(theirs.moving) && (with_glass || !theirs.glass)) {
 					found = same_points(face.points, shift, theirs.points);
 				}
 			}
@@ -907,7 +907,7 @@ bool Build::face_against(const Spot &spot, const Part &part, const Face &face) c
 	return found;
 }
 
-bool Build::side_filled(const Cell &behind, int side, std::int64_t body) const {
+bool Build::side_filled(const Cell &behind, int side, std::int64_t body, bool with_glass) const {
 	const int axis = side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
 	const float plane = float(behind[axis] + side % 2); // where that side of the cell is
 	bool covers = false;
@@ -918,12 +918,12 @@ bool Build::side_filled(const Cell &behind, int side, std::int64_t body) const {
 		if (covers || (body != kAnyBody && std::int64_t(other.body) != body)) {
 			return;
 		}
-		if (other.turned().covers_at(side, behind - other_at)) {
+		if ((with_glass || !other.form().glass) && other.turned().covers_at(side, behind - other_at)) {
 			covers = true;
 			return;
 		}
 		for (const Face &face : other.turned().faces) { // parts can't overlap, so faces on one plane don't either
-			if (face.side != side || face.moving || std::abs(face.points[0][axis] + float(other_at[axis]) - plane) > kClose) {
+			if (face.side != side || face.moving || (face.glass && !with_glass) || std::abs(face.points[0][axis] + float(other_at[axis]) - plane) > kClose) {
 				continue;
 			}
 			std::vector<Point> placed;
@@ -936,21 +936,23 @@ bool Build::side_filled(const Cell &behind, int side, std::int64_t body) const {
 	return covers || area > 1.0f - kClose;
 }
 
-bool Build::hidden(const Spot &spot, const Part &part, const Face &face) const {
+bool Build::hidden(const Spot &spot, const Part &part, const Face &face, bool drawing) const {
+	const bool with_glass = !drawing || face.glass;
 	if (face.side < 0) {
-		return face_against(spot, part, face);
+		return face_against(spot, part, face, with_glass);
 	}
 	bool all = true;
 	each_under(spot.at, part.turned().size, face.side, face.points, [&](const Cell &c) {
-		all = all && side_filled(c + side_step(face.side), face.side ^ 1, part.body_of(face.moving));
+		all = all && side_filled(c + side_step(face.side), face.side ^ 1, part.body_of(face.moving), with_glass);
 	});
-	return all || outline_behind(spot, part, face.side, face.points, face.moving);
+	return all || outline_behind(spot, part, face.side, face.points, face.moving, with_glass);
 }
 
 struct Build::Drawn {
 	// Whole squares by the plane they are on: (side, place along it, colour, body) -> (a, b).
 	std::map<std::tuple<int, int, std::uint32_t, float>, std::vector<std::pair<int, int>>> squares;
 	Mesh mesh;
+	Drawn *glass = nullptr; // where glass goes (it may be this one); none: it isn't drawn
 };
 
 // `moving`: 0 only what stands still, 1 only what turns, 2 both. With `low` and `high`, only what
@@ -961,9 +963,10 @@ void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low
 	// A hidden space: nothing of a wall's face that is inside it (Filling).
 	const auto hidden_in = [&](const Cell &c) { return filling != nullptr && filling->hides(filling->volumes.at(c)); };
 	for (const Face &face : turned.faces) {
-		if (moving != 2 && face.moving != (moving == 1)) {
+		if ((moving != 2 && face.moving != (moving == 1)) || (face.glass && out.glass == nullptr)) {
 			continue;
 		}
+		Drawn &to = face.glass ? *out.glass : out;
 		if (filling != nullptr && !face.whole) {
 			bool all = true;
 			if (face.side >= 0) {
@@ -988,26 +991,26 @@ void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low
 				if (low && (c.x < low->x || c.y < low->y || c.z < low->z || c.x > high->x || c.y > high->y || c.z > high->z)) {
 					return;
 				}
-				if (side_filled(c + side_step(face.side), face.side ^ 1, part.body_of(face.moving)) || hidden_in(c + side_step(face.side))) {
+				if (side_filled(c + side_step(face.side), face.side ^ 1, part.body_of(face.moving), face.glass) || hidden_in(c + side_step(face.side))) {
 					return;
 				}
-				out.squares[{ face.side, c[axis] + face.side % 2, color, body }].push_back({ c[a], c[b] });
+				to.squares[{ face.side, c[axis] + face.side % 2, color, body }].push_back({ c[a], c[b] });
 			});
 			continue;
 		}
-		if ((low && (at.x < low->x || at.y < low->y || at.z < low->z || at.x > high->x || at.y > high->y || at.z > high->z)) || hidden(spot, part, face)) {
+		if ((low && (at.x < low->x || at.y < low->y || at.z < low->z || at.x > high->x || at.y > high->y || at.z > high->z)) || hidden(spot, part, face, true)) {
 			continue;
 		}
-		const std::int32_t first = std::int32_t(out.mesh.points.size());
+		const std::int32_t first = std::int32_t(to.mesh.points.size());
 		for (const Point &p : face.points) {
-			out.mesh.points.push_back((p + to_point(at)) * kCell);
-			out.mesh.normals.push_back(face.normal);
-			out.mesh.colors.push_back(color);
-			out.mesh.bodies.push_back(body);
-			out.mesh.grid.push_back(face.grid ? 1.0f : 0.0f);
+			to.mesh.points.push_back((p + to_point(at)) * kCell);
+			to.mesh.normals.push_back(face.normal);
+			to.mesh.colors.push_back(color);
+			to.mesh.bodies.push_back(body);
+			to.mesh.grid.push_back(face.grid ? 1.0f : 0.0f);
 		}
 		for (std::int32_t i = 2; i < std::int32_t(face.points.size()); ++i) { // Godot: clockwise
-			out.mesh.indices.insert(out.mesh.indices.end(), { first, first + i, first + i - 1 });
+			to.mesh.indices.insert(to.mesh.indices.end(), { first, first + i, first + i - 1 });
 		}
 	}
 }
@@ -1075,19 +1078,24 @@ Mesh Build::finish(const Drawn &drawn) {
 	return mesh;
 }
 
-Mesh Build::chunk_mesh(const Cell &chunk) const {
+Mesh Build::chunk_mesh(const Cell &chunk, Mesh *glass) const {
 	const Cell low{ chunk.x * kChunk, chunk.y * kChunk, chunk.z * kChunk };
 	const Cell high = low + Cell{ kChunk - 1, kChunk - 1, kChunk - 1 };
-	Drawn drawn;
+	Drawn drawn, glassy;
+	drawn.glass = glass != nullptr ? &glassy : nullptr;
 	for (const Spot &at : parts_in(low, high)) {
 		draw(at, m_parts.at(at), 2, &low, &high, drawn);
+	}
+	if (glass != nullptr) {
+		*glass = finish(glassy);
 	}
 	return finish(drawn);
 }
 
-Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling) const {
+Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling, Mesh *glass) const {
 	const BodyPlan &own = plan[std::size_t(body)];
-	Drawn drawn;
+	Drawn drawn, glassy;
+	drawn.glass = glass != nullptr ? &glassy : nullptr;
 	for (const auto &[at, part] : m_parts) {
 		const bool foot = own.has(part.body), turning = part.is_joint() && own.has(part.head);
 		if (filling != nullptr) {
@@ -1099,6 +1107,9 @@ Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling
 		if (foot || turning) {
 			draw(at, part, !part.is_joint() || (foot && turning) ? 2 : turning ? 1 : 0, nullptr, nullptr, drawn, filling);
 		}
+	}
+	if (glass != nullptr) {
+		*glass = finish(glassy);
 	}
 	return finish(drawn);
 }
@@ -1115,7 +1126,19 @@ Mesh Build::part_mesh(const Part &given) {
 	Part part = given;
 	part.body = part.head = 0; // a joint with no head of its own: both halves are drawn as the main body
 	one.put({}, part);
-	return one.body_mesh(one.bodies(), 0);
+	// Its glass too, in the same picture (as the pictures of parts and the ghost show it).
+	Mesh glass;
+	Mesh mesh = one.body_mesh(one.bodies(), 0, nullptr, &glass);
+	const std::int32_t shift = std::int32_t(mesh.points.size());
+	mesh.points.insert(mesh.points.end(), glass.points.begin(), glass.points.end());
+	mesh.normals.insert(mesh.normals.end(), glass.normals.begin(), glass.normals.end());
+	mesh.colors.insert(mesh.colors.end(), glass.colors.begin(), glass.colors.end());
+	mesh.bodies.insert(mesh.bodies.end(), glass.bodies.begin(), glass.bodies.end());
+	mesh.grid.insert(mesh.grid.end(), glass.grid.begin(), glass.grid.end());
+	for (const std::int32_t i : glass.indices) {
+		mesh.indices.push_back(i + shift);
+	}
+	return mesh;
 }
 
 float body_key(std::uint32_t body) {

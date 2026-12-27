@@ -134,6 +134,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("cast", "from", "way"), &UnpBuild::cast);
 	ClassDB::bind_method(D_METHOD("get_chunks"), &UnpBuild::get_chunks);
 	ClassDB::bind_method(D_METHOD("get_chunk_mesh", "chunk"), &UnpBuild::get_chunk_mesh);
+	ClassDB::bind_method(D_METHOD("get_chunk_meshes", "chunk"), &UnpBuild::get_chunk_meshes);
 	ClassDB::bind_method(D_METHOD("get_bodies"), &UnpBuild::get_bodies);
 	ClassDB::bind_method(D_METHOD("get_body_mesh", "body"), &UnpBuild::get_body_mesh);
 	ClassDB::bind_method(D_METHOD("get_volumes"), &UnpBuild::get_volumes);
@@ -606,6 +607,15 @@ TypedArray<Vector3i> UnpBuild::get_chunks() const {
 }
 
 Array UnpBuild::get_chunk_mesh(const Vector3i &chunk) const { return to_arrays(m_build.chunk_mesh(to_cell(chunk))); }
+
+Array UnpBuild::get_chunk_meshes(const Vector3i &chunk) const {
+	unp::building::Mesh glass;
+	const unp::building::Mesh mesh = m_build.chunk_mesh(to_cell(chunk), &glass);
+	Array out;
+	out.push_back(to_arrays(mesh));
+	out.push_back(to_arrays(glass));
+	return out;
+}
 
 TypedArray<Dictionary> UnpBuild::get_bodies() const {
 	TypedArray<Dictionary> out;

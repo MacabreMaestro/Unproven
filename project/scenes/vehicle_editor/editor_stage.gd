@@ -41,6 +41,8 @@ var block_material: Material
 
 var _chunks := {}                  # Vector3i -> MeshInstance3D
 var _depths := {}                  # the same in the overlay
+var _glasses := {}                 # the same for glass (see-through, drawn apart)
+var _glass_material := ShaderMaterial.new()
 var _environment := Environment.new()
 var _eye := Camera3D.new()         # of the overlay
 var _over := Node3D.new()          # the vehicle's frame in the overlay
@@ -86,6 +88,7 @@ func _init() -> void:
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 	_environment.background_mode = Environment.BG_COLOR
 	_plain_material.shader = preload("res://assets/shaders/vehicle_block.gdshader")
+	_glass_material.shader = preload("res://assets/shaders/editor_glass.gdshader")
 	_see_through_material.shader = preload("res://assets/shaders/vehicle_block_see_through.gdshader")
 	_depth_material.shader = preload("res://assets/shaders/editor_depth.gdshader")
 	_depth_material.render_priority = -100   # before everything else of the overlay
@@ -351,14 +354,19 @@ func show_all(build: UnpBuild, colors := {}) -> void:
 		chunk.queue_free()
 	for depth: MeshInstance3D in _depths.values():
 		depth.queue_free()
+	for glass: MeshInstance3D in _glasses.values():
+		glass.queue_free()
 	_chunks.clear()
 	_depths.clear()
+	_glasses.clear()
 	show_chunks(build, build.get_chunks(), colors)
 
 
 func show_chunks(build: UnpBuild, chunks: Array, colors := {}) -> void:
 	for at: Vector3i in chunks:
-		var arrays := build.get_chunk_mesh(at)
+		var both := build.get_chunk_meshes(at)
+		var arrays: Array = both[0]
+		_show_glass(at, both[1], colors)
 		if arrays.is_empty():
 			for nodes: Dictionary in [_chunks, _depths]:
 				if nodes.has(at):
@@ -382,6 +390,24 @@ func show_chunks(build: UnpBuild, chunks: Array, colors := {}) -> void:
 		(_chunks[at] as MeshInstance3D).mesh = mesh
 		(_depths[at] as MeshInstance3D).mesh = mesh
 	request_draw()
+
+
+func _show_glass(at: Vector3i, arrays: Array, colors: Dictionary) -> void:
+	if arrays.is_empty():
+		if _glasses.has(at):
+			_glasses[at].queue_free()
+			_glasses.erase(at)
+		return
+	if not colors.is_empty():
+		arrays = _colored_by_body(arrays, colors)
+	if not _glasses.has(at):
+		var node := MeshInstance3D.new()
+		node.material_override = _glass_material
+		frame.add_child(node)
+		_glasses[at] = node
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	(_glasses[at] as MeshInstance3D).mesh = mesh
 
 
 static func _colored_by_body(arrays: Array, colors: Dictionary) -> Array:

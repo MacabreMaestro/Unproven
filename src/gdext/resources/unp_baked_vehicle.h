@@ -26,7 +26,7 @@ class UnpBakedVehicle : public RefCounted {
 public:
 	struct Body {
 		unp::building::BodyPlan plan;
-		unp::building::Mesh mesh;
+		unp::building::Mesh mesh, glass; // glass: its panes, drawn apart (see-through)
 		JPH::RefConst<JPH::Shape> shape; // null: nothing solid
 		int solids = 0;
 		float mass = 0.0f;
@@ -46,6 +46,7 @@ public:
 	//  solids (0: nothing solid, no collision shape), ghost, parts}
 	Dictionary get_body(int body) const;
 	Array get_mesh(int body) const;          // for ArrayMesh
+	Array get_glass_mesh(int body) const;    // the same for its glass ([] if it has none)
 	Array get_collider_mesh(int body) const; // the same for what the physics has
 	AABB get_bounds() const { return m_bounds; } // of all of it
 	// The low corners of parts that stand in hidden spaces: not drawn, nor what they show besides.

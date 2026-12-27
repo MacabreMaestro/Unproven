@@ -20,6 +20,7 @@ void UnpBakedVehicle::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_body_count"), &UnpBakedVehicle::get_body_count);
 	ClassDB::bind_method(D_METHOD("get_body", "body"), &UnpBakedVehicle::get_body);
 	ClassDB::bind_method(D_METHOD("get_mesh", "body"), &UnpBakedVehicle::get_mesh);
+	ClassDB::bind_method(D_METHOD("get_glass_mesh", "body"), &UnpBakedVehicle::get_glass_mesh);
 	ClassDB::bind_method(D_METHOD("get_collider_mesh", "body"), &UnpBakedVehicle::get_collider_mesh);
 	ClassDB::bind_method(D_METHOD("get_bounds"), &UnpBakedVehicle::get_bounds);
 	ClassDB::bind_method(D_METHOD("get_hidden"), &UnpBakedVehicle::get_hidden);
@@ -45,7 +46,7 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, double density, co
 	for (std::size_t i = 0; i < plan.size(); ++i) {
 		Body &body = m_bodies[i];
 		body.plan = plan[i];
-		body.mesh = build.body_mesh(plan, int(i), filling);
+		body.mesh = build.body_mesh(plan, int(i), filling, &body.glass);
 		// Parents come first (Build::bodies()).
 		const int parent = plan[i].parent;
 		carrier[i] = int(i);
@@ -121,6 +122,11 @@ Dictionary UnpBakedVehicle::get_body(int index) const {
 Array UnpBakedVehicle::get_mesh(int body) const {
 	ERR_FAIL_INDEX_V(body, int(m_bodies.size()), Array());
 	return to_arrays(m_bodies[std::size_t(body)].mesh);
+}
+
+Array UnpBakedVehicle::get_glass_mesh(int body) const {
+	ERR_FAIL_INDEX_V(body, int(m_bodies.size()), Array());
+	return to_arrays(m_bodies[std::size_t(body)].glass);
 }
 
 Array UnpBakedVehicle::get_collider_mesh(int body) const {

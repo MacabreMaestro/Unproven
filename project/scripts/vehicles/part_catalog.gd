@@ -9,7 +9,7 @@ extends RefCounted
 
 const ALL := "All"
 ## Tabs of the inventory, in this order.
-const SECTIONS: Array[String] = [ALL, "Blocks", "Mechanical", "Controls", "Pipes"]
+const SECTIONS: Array[String] = [ALL, "Blocks", "Glass", "Mechanical", "Controls", "Pipes"]
 
 ## id -> [name, section, description]
 const PARTS := {
@@ -47,6 +47,19 @@ const PARTS := {
 	&"panel_mitre": ["Mitred Panel", "Blocks", "A thin wall cut at 45 degrees at one end. Two in one cube make the square corner of two walls."],
 	&"panel_slope": ["Sloped Panel", "Blocks", "A thin wall at 45 degrees across a cube, flush with the slope of a wedge. Its ends meet straight panels."],
 	&"panel_tip": ["Panel Corner", "Blocks", "A small triangle, a cube long, that fills the inside corner where two thin walls meet."],
+	&"glass": ["Glass", "Glass", "A clear pane flush with the side of its cube. Stretch it for large windows; panes side by side join with no seam."],
+	&"glass_triangle": ["Triangle Glass", "Glass", "A clear pane in the shape of a right triangle, flush with the side of its cube."],
+	&"glass_slope": ["Sloped Glass 1x1", "Glass", "A clear pane in the place of a wedge's slope, flush with the wedges around it."],
+	&"glass_slope_1x2": ["Sloped Glass 1x2", "Glass", "A clear pane in the place of the slope of a wedge two cubes long."],
+	&"glass_slope_1x4": ["Sloped Glass 1x4", "Glass", "A clear pane in the place of the slope of a wedge four cubes long."],
+	&"glass_slope_1x8": ["Sloped Glass 1x8", "Glass", "A clear pane in the place of the slope of a wedge eight cubes long."],
+	&"glass_corner": ["Corner Glass", "Glass", "Clear panes in the place of the two slopes of a corner block."],
+	&"glass_pyramid": ["Pyramid Glass", "Glass", "A clear pane in the place of the slope of a pyramid."],
+	&"glass_frame_edge": ["Framed Glass, One Edge", "Glass", "Glass with a frame on one edge, a quarter of a cube wide. Paint the frame on its own."],
+	&"glass_frame_sides": ["Framed Glass, Two Sides", "Glass", "Glass with a frame on two opposite edges: a bar between two windows."],
+	&"glass_frame_corner": ["Framed Glass, Corner", "Glass", "Glass with a frame on two edges that meet: the corner of a framed window."],
+	&"glass_frame_end": ["Framed Glass, Three Edges", "Glass", "Glass with a frame on three edges: the end of a framed window one cube wide."],
+	&"glass_frame_all": ["Framed Glass, All Edges", "Glass", "Glass with a frame all round: a small framed window."],
 	&"servo": ["Servo 1x1", "Mechanical", "Turns its round head to an angle, or spins it. What is built on the head moves with it."],
 	&"servo_3x3": ["Servo 3x3", "Mechanical", "A large, strong servo with a head two cubes across. Turntables, wheels, turrets."],
 	&"hinge": ["Hinge 1x1", "Mechanical", "Swings what is built on its top up to 90 degrees either way. Doors, hatches, flaps."],
@@ -97,6 +110,8 @@ const FAMILIES := {
 	&"inverse_pyramid": [&"inverse_pyramid", &"inverse_pyramid_1x2", &"inverse_pyramid_1x4", &"inverse_pyramid_1x8", &"inverse_pyramid_2x2"],
 	&"servo": [&"servo", &"servo_3x3"],
 	&"panel": [&"panel", &"panel_triangle", &"panel_mitre", &"panel_slope", &"panel_tip"],
+	&"glass": [&"glass", &"glass_triangle", &"glass_slope", &"glass_slope_1x2", &"glass_slope_1x4", &"glass_slope_1x8", &"glass_corner", &"glass_pyramid"],
+	&"glass_frame_edge": [&"glass_frame_edge", &"glass_frame_sides", &"glass_frame_corner", &"glass_frame_end", &"glass_frame_all"],
 	&"processor": [&"processor", &"processor_1x2", &"processor_2x2"],
 	&"hinge": [&"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half"],
 	&"pipe_small": [&"pipe_small", &"pipe_small_bend", &"pipe_small_end", &"pipe_small_tee", &"pipe_small_corner", &"pipe_small_cross",

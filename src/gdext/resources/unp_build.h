@@ -111,6 +111,7 @@ public:
 
 	TypedArray<Vector3i> get_chunks() const;
 	Array get_chunk_mesh(const Vector3i &chunk) const; // [] if there is nothing in it
+	Array get_chunk_meshes(const Vector3i &chunk) const; // [what get_chunk_mesh() gives, the same for its glass]
 
 	// The bodies it is made of: {joint: Vector3i, parent, kind: &"main", &"pivot" or &"rotor", hinge, axis, volume, parts}.
 	TypedArray<Dictionary> get_bodies() const;

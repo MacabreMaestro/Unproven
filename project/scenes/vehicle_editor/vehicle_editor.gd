@@ -28,7 +28,8 @@ const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"hinge": V
 	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"processor_1x2": Vector3i.UP,
 	&"processor_2x2": Vector3i.UP, &"knob": Vector3i.UP, &"switch": Vector3i.UP, &"button": Vector3i.UP, &"slider": Vector3i.UP, &"light": Vector3i.UP, &"pipe_small": Vector3i.BACK,
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK,
-	&"panel": Vector3i.BACK, &"panel_triangle": Vector3i.BACK, &"panel_mitre": Vector3i.BACK}
+	&"panel": Vector3i.BACK, &"panel_triangle": Vector3i.BACK, &"panel_mitre": Vector3i.BACK, &"glass": Vector3i.BACK,
+	&"glass_triangle": Vector3i.BACK}
 ## The key of each tool (and of the mirror's menu).
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
 	Tool.BODIES: &"editor_bodies", Tool.SELECT: &"editor_select", Tool.MOVE: &"editor_move_tool", Tool.STRETCH: &"editor_stretch",
@@ -419,7 +420,7 @@ static func pointing_of(id: StringName) -> Variant:
 	id = PartCatalog.HANDS.get(id, id)
 	if POINTING.has(id):
 		return POINTING[id]
-	if PartCatalog.family_of(id) in [&"pipe_small", &"pipe_large"]:
+	if PartCatalog.family_of(id) in [&"pipe_small", &"pipe_large", &"glass_frame_edge"]:
 		return Vector3i.BACK
 	return null
 

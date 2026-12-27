@@ -282,8 +282,9 @@ public:
 	std::vector<BodyPlan> bodies(const Filling *filling) const;
 	// The part of the picture in one chunk, or of one body, in as few triangles as possible.
 	// `filling` (may be null): hidden spaces leave out what stands in them and the walls' inner faces.
-	Mesh chunk_mesh(const Cell &chunk) const;
-	Mesh body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr) const;
+	// Glass (Face::glass) is drawn apart, into `glass` if it is given, else not at all.
+	Mesh chunk_mesh(const Cell &chunk, Mesh *glass = nullptr) const;
+	Mesh body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr, Mesh *glass = nullptr) const;
 	// Collision shapes of one body: few, and kGive smaller all round, so that doors clear their frames.
 	// `filling` (may be null): a filled space of this body is solid, without what stands in it.
 	std::vector<Solid> body_solids(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr) const;
@@ -304,15 +305,16 @@ private:
 	Step revert(const Step &step, bool back);
 	Refusal why_not(const Cell &at, int shape, int turn, const Cell &size, const Spot *leaving_out) const;
 	// Whether something of the same body hides this face.
-	bool hidden(const Spot &at, const Part &part, const Face &face) const;
+	// `drawing`: glass hides only glass, since what is behind it is seen.
+	bool hidden(const Spot &at, const Part &part, const Face &face, bool drawing = false) const;
 	// Whether the parts in `behind` close its side `side`: one covers it, or their faces on it fill
 	// it together (a small wedge on the slope of a long one). Only those of body `body`, if it isn't kAnyBody.
 	static constexpr std::int64_t kAnyBody = -1;
-	bool side_filled(const Cell &behind, int side, std::int64_t body) const;
-	bool outline_behind(const Spot &at, const Part &part, int side, const std::vector<Point> &points, bool moving) const;
+	bool side_filled(const Cell &behind, int side, std::int64_t body, bool with_glass = true) const;
+	bool outline_behind(const Spot &at, const Part &part, int side, const std::vector<Point> &points, bool moving, bool with_glass = true) const;
 	// Whether a face inside the part's box (not on one of its sides) has another part's face against
 	// it, the same outline the other way: the slopes of two wedges that make a block.
-	bool face_against(const Spot &at, const Part &part, const Face &face) const;
+	bool face_against(const Spot &at, const Part &part, const Face &face, bool with_glass = true) const;
 	void draw(const Spot &at, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out, const Filling *filling = nullptr) const;
 	static Mesh finish(const Drawn &drawn);
 

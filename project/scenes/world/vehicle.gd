@@ -21,6 +21,7 @@ const BLOCKED_AFTER := 1.6       # seconds: a joint that hasn't come far by then
 const MOST_SPEED := 12.0         # radians per second, at speed 100
 const MOST_TORQUE := 3000.0      # N m of a small servo or hinge at strength 100; large ones twice that
 const SEEN_UP_TO := 6000.0       # metres
+const GLASS_CLEAR_UP_TO := 80.0  # metres: further away windows are opaque (cheaper, and so it looks from there)
 const MOST_UNPACKED := 16000000  # bytes
 const LINK_DEPTH := 16           # links followed from one input, against loops
 const COLORS: Array[Color] = [Color(0.36, 0.6, 0.86), Color(0.95, 0.75, 0.25)]   # F3: main, the others
@@ -138,6 +139,7 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, 
 		node.visibility_range_end = SEEN_UP_TO
 		node.top_level = true
 		add_child(node)
+		_add_glass(node, baked.get_glass_mesh(i))
 		_nodes.append(node)
 		_before.append(frame)
 		_now.append(frame)
@@ -153,6 +155,21 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, 
 	_drive(true)
 	_draw_at(1.0)
 	return true
+
+
+## A body's windows, which go with it: see-through near, opaque from GLASS_CLEAR_UP_TO on.
+static func _add_glass(to: MeshInstance3D, arrays: Array) -> void:
+	if arrays.is_empty():
+		return
+	var mesh := _mesh(arrays)
+	for far: bool in [false, true]:
+		var glass := MeshInstance3D.new()
+		glass.mesh = mesh
+		glass.material_override = MaterialLibrary.get_material(&"vehicle_glass_far" if far else &"vehicle_glass")
+		glass.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		glass.visibility_range_begin = GLASS_CLEAR_UP_TO if far else 0.0
+		glass.visibility_range_end = SEEN_UP_TO if far else GLASS_CLEAR_UP_TO
+		to.add_child(glass)
 
 
 static func _mesh(arrays: Array) -> ArrayMesh:

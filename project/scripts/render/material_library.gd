@@ -290,6 +290,14 @@ static func _create(material_name: StringName) -> Material:
 			var m := ShaderMaterial.new()
 			m.shader = preload("res://assets/shaders/vehicle.gdshader")
 			return m
+		&"vehicle_glass":   # its windows near, and far away (opaque)
+			var m := ShaderMaterial.new()
+			m.shader = preload("res://assets/shaders/vehicle_glass.gdshader")
+			return m
+		&"vehicle_glass_far":
+			var m := ShaderMaterial.new()
+			m.shader = preload("res://assets/shaders/vehicle_glass_far.gdshader")
+			return m
 		&"player":
 			var m := StandardMaterial3D.new()
 			m.albedo_color = Color(0.78, 0.42, 0.2)

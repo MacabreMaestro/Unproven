@@ -65,6 +65,7 @@ struct Face {
 	bool whole = false;          // a rectangle of whole cells on that side
 	bool moving = false;         // of a servo or hinge: the half that turns
 	bool grid = true;            // the editor may draw the grid on it (not on round things inside a box)
+	bool glass = false;          // seen through: drawn apart (Build::Drawn), hides only other glass
 };
 
 // A convex piece of a part, for collisions.
@@ -75,6 +76,7 @@ struct Piece {
 		std::vector<Point> points;   // the piece's corners on it
 		int side = -1;               // as for a face
 		bool inner = false;          // another piece of the same part is behind it
+		bool kept = false;           // a pane's face: collides where it is, not kGive in (build_solids.cpp)
 	};
 	std::vector<Plane> planes;
 	bool moving = false;
@@ -120,6 +122,8 @@ struct Shape {
 	// Whether it closes off spaces at all: what it looks like does, unless it is a pipe (hollow,
 	// and air goes round it; Options::pipe in parts.cpp).
 	bool closes = true;
+	// Has glass (Face::glass): windows, their panes thin sheets flush with the faces of blocks.
+	bool glass = false;
 	Joint joint = Joint::kNone; // its moving half is the root of a body of its own
 	float low = 0, high = 0;    // radians a hinge turns from how it is built; a servo has no end
 	float volume = 0;    // cells
