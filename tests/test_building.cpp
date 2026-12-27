@@ -825,3 +825,44 @@ TEST_CASE("building: heavy duty hinges") {
 		CHECK(base / cell == doctest::Approx(float(size.x * size.y * size.z - head_cells)).epsilon(0.35));
 	}
 }
+
+TEST_CASE("building: heavy duty servos") {
+	const auto index_of = [](const char *name) {
+		for (std::size_t i = 0; i < shapes().size(); ++i) {
+			if (shapes()[i].name == name) {
+				return int(i);
+			}
+		}
+		return -1;
+	};
+	for (const char *size : { "", "_large" }) {
+		const std::string middle = std::string("servo_heavy") + size, left = middle + "_turned_left", right = middle + "_turned_right";
+		CAPTURE(middle);
+		const Shape &centred = shapes()[std::size_t(index_of(middle.c_str()))];
+		CHECK(centred.low == doctest::Approx(-1.5707963f));
+		CHECK(centred.high == doctest::Approx(1.5707963f));
+		CHECK(centred.torque > kLargeTorque);
+		for (const Rod &rod : centred.turned[0].rods) {
+			CHECK(rod.rack != 0.0f);
+			// The bar stays in its cylinders at both ends of its stroke and never pokes out of them.
+			const float line = (rod.head - rod.base).length(), stroke = std::fabs(rod.rack) * 1.5707963f;
+			CHECK(rod.rod * 0.5f + stroke <= line * 0.5f);
+			CHECK(rod.rod * 0.5f + stroke >= line * 0.5f - rod.cylinder);
+			CHECK(rod.rod * 0.5f - stroke >= line * 0.5f - rod.cylinder - 0.5f * line);
+		}
+		// Built turned one way, it turns 180 degrees the other, and its mirror image is the other one.
+		const Shape &l = shapes()[std::size_t(index_of(left.c_str()))];
+		const Shape &r = shapes()[std::size_t(index_of(right.c_str()))];
+		CHECK(l.high - l.low == doctest::Approx(3.1415926f));
+		CHECK(r.high - r.low == doctest::Approx(3.1415926f));
+		CHECK(l.low == doctest::Approx(-r.high));
+		for (int turn = 0; turn < kTurns; turn += 3) {
+			for (int axis = 0; axis < 3; axis += 2) {
+				CAPTURE(turn);
+				CAPTURE(axis);
+				CHECK(l.mirrors[std::size_t(turn)][std::size_t(axis)].shape == index_of(right.c_str()));
+				CHECK(centred.mirrors[std::size_t(turn)][std::size_t(axis)].shape < 0);
+			}
+		}
+	}
+}

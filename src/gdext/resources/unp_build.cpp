@@ -229,6 +229,9 @@ Array UnpBuild::get_shape_rods(int shape, int turn) {
 		one["radius"] = rod.radius;
 		one["cylinder"] = rod.cylinder;
 		one["rod"] = rod.rod;
+		one["axis"] = from_point(rod.axis);
+		one["rack"] = rod.rack;
+		one["phase"] = rod.phase;
 		out.push_back(one);
 	}
 	return out;

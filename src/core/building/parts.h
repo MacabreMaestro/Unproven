@@ -107,15 +107,27 @@ inline constexpr float kLargeTorque = 24000.0f;
 // Heavy duty hinges: the small one a little less than a large hinge, the large one four times that.
 inline constexpr float kHeavyTorque = 20000.0f;
 inline constexpr float kLargeHeavyTorque = 96000.0f;
+// Heavy duty servos: twice a large servo, and the large one over three times that.
+inline constexpr float kHeavyServoTorque = 48000.0f;
+inline constexpr float kLargeHeavyServoTorque = 160000.0f;
 
-// A piston of a joint, only drawn (Vehicle, EditorStage: PistonLook): a cylinder from `base` (on what
-// the joint stands on) toward `head` (on what it turns), and a rod from `head` back toward `base`,
-// each `cylinder` and `rod` long, so that the two slide into each other as the joint turns. Points
-// in cells of the part. Neither collides or closes anything.
+// A piston of a joint, only drawn (Vehicle, EditorStage: PistonLook), in cells of the part. Neither
+// collides or closes anything.
+//   rack 0 (heavy duty hinges): a cylinder from `base` (on what the joint stands on) toward `head`
+//          (on what it turns), and a rod from `head` back toward `base`, each `cylinder` and `rod`
+//          long, so that the two slide into each other as the joint turns.
+//   rack not 0 (heavy duty servos): a rack and pinion. A cylinder `cylinder` long at each end of the
+//          line from `base` to `head`, both on what the joint stands on, pointing in, and between
+//          them a toothed bar `rod` long that turns the head: it moves `rack` cells along the line
+//          (from base toward head) for each radian the head turns, and stands `rack` * `phase` from
+//          the middle as built (a servo built turned to one end).
+// `axis`: what the joint turns about (the pins of the brackets at the ends lie along it).
 struct Rod {
-	Point base, head;
+	Point base, head, axis;
 	float radius = 0.1f; // of the cylinder; the rod is half as thick
 	float cylinder = 1.0f, rod = 1.0f;
+	float rack = 0.0f, phase = 0.0f;
+	Point built_at() const; // the middle of a rack's bar as built; the base of a piston
 };
 
 // A part turned one of the 24 ways, with the low corner of its box at 0.

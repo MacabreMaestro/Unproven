@@ -42,8 +42,9 @@ public:
 	static double get_body_key(int64_t body);
 	// What the turning half of a servo or hinge turns around in this turn: [point, axis], in cells.
 	static Array get_joint_line(int shape, int turn);
-	// The pistons of a joint, only drawn (Rod in parts.h): {base, head (cells of the part turned so),
-	// radius, cylinder, rod (cells)} each; none for other parts.
+	// The pistons of a joint, only drawn (Rod in parts.h): {base, head, axis (cells of the part turned
+	// so), radius, cylinder, rod (cells), rack (cells per radian, 0 for a pivoting piston), phase
+	// (radians, as built)} each; none for other parts.
 	static Array get_shape_rods(int shape, int turn);
 	static int turn_around(int turn, int axis, bool back);
 	static Basis get_turn_basis(int turn); // what a turn does to a part (about its own corner)

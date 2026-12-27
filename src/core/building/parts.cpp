@@ -14,6 +14,10 @@ Point Point::normalized() const {
 	return l > 0 ? *this * (1.0f / l) : *this;
 }
 
+Point Rod::built_at() const {
+	return rack == 0.0f ? base : (base + head) * 0.5f + (head - base).normalized() * (rack * phase);
+}
+
 namespace {
 
 constexpr float kClose = 1e-3f;
@@ -403,6 +407,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		for (Rod &rod : out.rods) {
 			rod.base = move(rod.base);
 			rod.head = move(rod.head);
+			rod.axis = image(m, rod.axis);
 		}
 		if (base.has_head_box()) {
 			const Point a = move(base.head_low), b = move(base.head_high);
@@ -1240,6 +1245,7 @@ Shape heavy_hinge(const std::string &name, float width, float height, float base
 		Rod rod;
 		rod.base = { x, 0.22f * s, 0.55f * s };
 		rod.head = { x, height - 0.75f * s, base + 0.15f * s };
+		rod.axis = { 1, 0, 0 };
 		rod.radius = 0.14f * s * (s > 1.5f ? 0.8f : 1.0f);
 		rod.cylinder = s > 1.5f ? 1.9f : 1.3f;
 		rod.rod = s > 1.5f ? 2.0f : 1.2f;
@@ -1263,6 +1269,70 @@ Shape heavy_hinge(const std::string &name, float width, float height, float base
 	options.head_high = { width, height, end };
 	options.boxed = options.box_collision = true;
 	return make(name, { int(width), int(height), int(end) }, bodies, -1, options);
+}
+
+// Heavy duty servos: a turntable `size` cells square and `height` high that turns at most 90 degrees
+// either way, by racks and pinion, as hydraulic rotary actuators do. On a base plate a cylinder at
+// each end of each rack pushes it to and fro (`racks`: one, or two on opposite sides of the pinion,
+// which then turn it together), and the rack turns a pinion under the head, a round top flush with
+// the top of its box. Cylinders and racks are drawn by the game (Rod); here are the plate, the
+// saddles the cylinders lie in, the boss the pinion turns on and, on the large one, posts in the
+// corners. `turned` -1 or 1: built turned all the way one way (the racks at one end), so that it
+// turns 180 degrees the other way and no further: a servo that must start turned.
+Shape heavy_servo(const std::string &name, int size, float height, int racks, float pinion, int turned, float torque) {
+	const float n = float(size), c = n * 0.5f, s = height;
+	const float plate = 0.25f * s, middle = plate + 0.24f * s, top = height - 0.34f * s;
+	const float radius = size > 3 ? 0.22f : 0.14f;          // of the cylinders
+	const float stroke = pinion * kQuarter;                  // each way
+	const float cylinder = stroke * 2.0f + 0.06f;            // holds the bar's end at either end of its stroke
+	const float edge = 0.1f;
+	std::vector<Body> bodies;
+	const auto add = [&](std::vector<Point> points, int group, bool moving) {
+		Body body{ std::move(points) };
+		body.group = group;
+		body.moving = moving;
+		bodies.push_back(body);
+	};
+	add(box(0, 0, 0, n, plate, n), 0, false);
+	add(upright_octagon(c, c, pinion + 0.12f, plate, plate + 0.07f * s), 1, false);
+	Options options;
+	for (int i = 0; i < racks; ++i) {
+		const float side = i == 0 ? -1.0f : 1.0f;            // the rack's side of the pinion
+		const float z = c + side * (pinion + 0.09f * s);
+		for (const float x0 : { edge, n - edge - cylinder }) { // saddles under both cylinders
+			add(box(x0 + 0.1f, plate, z - radius * 0.8f, x0 + cylinder - 0.1f, middle - radius * 0.85f, z + radius * 0.8f), 1, false);
+		}
+		Rod rod;
+		rod.base = { edge, middle, z };
+		rod.head = { n - edge, middle, z };
+		rod.axis = { 0, 1, 0 };
+		rod.radius = radius;
+		rod.cylinder = cylinder;
+		rod.rod = n - 2.0f * edge - 2.0f * cylinder + 2.0f * stroke + 0.04f; // past the pinion by a stroke each way
+		// The teeth that touch it move with the pinion's rim: about +y that is -x on the -z side.
+		rod.rack = side * pinion;
+		rod.phase = float(turned) * kQuarter;
+		options.rods.push_back(rod);
+	}
+	if (size > 3) { // posts in the corners, tied to the plate, round the head
+		for (const float x : { 0.0f, n - 0.4f }) {
+			for (const float z : { 0.0f, n - 0.4f }) {
+				add(box(x, plate, z, x + 0.4f, top - 0.05f, z + 0.4f), 1, false);
+			}
+		}
+	}
+	// The head: the pinion and, over the racks and cylinders, the round top.
+	add(upright_octagon(c, c, pinion, plate + 0.07f * s, top), 2, true);
+	add(upright_octagon(c, c, size > 3 ? 1.8f : 1.0f, top, height), 3, true);
+	options.joint = Joint::kHinge; // a hinge about y: it has ends, unlike servos
+	options.point = { c, plate, c };
+	options.axis = { 0, 1, 0 };
+	// Built turned: the racks stand at the end `turned` gives; the head goes 180 degrees the other way.
+	options.low = turned > 0 ? -2.0f * kQuarter : turned < 0 ? 0.0f : -kQuarter;
+	options.high = turned > 0 ? 0.0f : turned < 0 ? 2.0f * kQuarter : kQuarter;
+	options.torque = torque;
+	options.boxed = options.box_collision = true;
+	return make(name, { size, int(height), size }, bodies, -1, options);
 }
 
 // A block with a shallow round (octagonal) hollow on top, for a pointer (drawn by the game, not here).
@@ -1328,6 +1398,25 @@ bool mirror_fits(const Turned &from, int axis, const Turned &other, Shape::Mirro
 			return false;
 		}
 		mirror.paint[std::size_t(face.paint)] = found->paint;
+	}
+	// And its pistons, where they are as built: a servo built turned one way is the mirror image of
+	// the one built turned the other, not of itself.
+	if (other.rods.size() != from.rods.size()) {
+		return false;
+	}
+	const auto flipped = [&](Point p) {
+		p[axis] = float(from.size[axis]) - p[axis];
+		return p;
+	};
+	const auto near = [](const Point &a, const Point &b) { return (a - b).length() < 1e-3f; };
+	for (const Rod &rod : from.rods) {
+		const Point a = flipped(rod.base), b = flipped(rod.head), at = flipped(rod.built_at());
+		const bool found = std::any_of(other.rods.begin(), other.rods.end(), [&](const Rod &theirs) {
+			return ((near(theirs.base, a) && near(theirs.head, b)) || (theirs.rack != 0.0f && near(theirs.base, b) && near(theirs.head, a))) && near(theirs.built_at(), at);
+		});
+		if (!found) {
+			return false;
+		}
 	}
 	return true;
 }
@@ -1490,6 +1579,10 @@ std::vector<Shape> make_all() {
 	}
 	out.push_back(heavy_hinge("hinge_heavy", 1, 1, 2, 1, { 0.5f }, kHeavyTorque));
 	out.push_back(heavy_hinge("hinge_heavy_large", 3, 2, 3, 2, { 0.75f, 2.25f }, kLargeHeavyTorque));
+	for (const auto &[suffix, turned] : { std::pair{ "", 0 }, std::pair{ "_turned_left", 1 }, std::pair{ "_turned_right", -1 } }) {
+		out.push_back(heavy_servo(std::string("servo_heavy") + suffix, 3, 1, 1, 0.3f, turned, kHeavyServoTorque));
+		out.push_back(heavy_servo(std::string("servo_heavy_large") + suffix, 5, 2, 2, 0.5f, turned, kLargeHeavyServoTorque));
+	}
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
 	//              along its length; not joints, controls, lights, bends or junctions

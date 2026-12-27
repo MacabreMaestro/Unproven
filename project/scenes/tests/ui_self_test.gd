@@ -413,12 +413,17 @@ func _test_part_catalog() -> void:
 		_check(PartCatalog.description_of(id).length() < 125, "Parts: the description of '%s' is long" % id)
 		_check(PartCatalog.search(PartCatalog.title_of(id))[0] == id, "Parts: searching for '%s' finds something else first" % PartCatalog.title_of(id))
 	_check(is_equal_approx(PartCatalog.BLOCK_MASS, Vehicles.DENSITY * pow(VehicleDesign.GRID, 3)), "Parts: a block's mass in strengths is not what the world weighs it")
-	for id: StringName in [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half", &"hinge_heavy", &"hinge_heavy_large"]:
+	for id: StringName in [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half", &"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right",
+			&"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right"]:
 		_check(PartCatalog.torque_of(id) > 0.0, "Parts: '%s' has no strength" % id)
 	_check(PartCatalog.torque_of(&"servo_3x3") >= 2.0 * PartCatalog.torque_of(&"servo"), "Parts: the large servo is not twice as strong as the small one")
 	_check(PartCatalog.torque_of(&"hinge_heavy") < PartCatalog.torque_of(&"hinge_3x3") and PartCatalog.torque_of(&"hinge_heavy") > PartCatalog.torque_of(&"hinge"), "Parts: the small heavy duty hinge is not between the small and large hinges")
 	_check(PartCatalog.torque_of(&"hinge_heavy_large") > 3.0 * PartCatalog.torque_of(&"hinge_3x3"), "Parts: the large heavy duty hinge is not far stronger than the large hinge")
 	_check(UnpBuild.get_shape_rods(PartCatalog.number_of(&"hinge_heavy_large"), 7).size() == 2, "Parts: the large heavy duty hinge has no pistons")
+	for id: StringName in [&"servo_heavy", &"servo_heavy_large"]:   # racks that move with the head, built turned or not
+		var rods := UnpBuild.get_shape_rods(PartCatalog.number_of(id), 0)
+		var turned := UnpBuild.get_shape_rods(PartCatalog.number_of(StringName(String(id) + "_turned_left")), 0)
+		_check(not rods.is_empty() and float(rods[0].rack) != 0.0 and float(rods[0].phase) == 0.0 and float(turned[0].phase) != 0.0, "Parts: '%s' has no racks, or none built turned" % id)
 	_check(PartCatalog.strength_text(&"hinge", 100.0).begins_with("12,000 N m"), "Parts: the strength of a hinge reads " + PartCatalog.strength_text(&"hinge", 100.0))
 	var frames := 0   # every frame of every edge of glass, which the inventory knows as the frame
 	for name: String in UnpBuild.get_shapes():
