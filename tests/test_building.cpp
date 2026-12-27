@@ -167,6 +167,9 @@ TEST_CASE("building: collisions are a tenth of a cell smaller all round, and few
 	REQUIRE(two.size() == 2);
 	// Every part leaves something that collides, inside what is seen.
 	for (const Shape &shape : shapes()) {
+		if (shape.frame) {
+			continue; // they go only into glass, and don't collide (tests/test_glass.cpp)
+		}
 		Build one;
 		one.place({}, make(shape.name.c_str()));
 		const std::vector<Solid> rest = one.body_solids(one.bodies(), 0);
@@ -723,7 +726,7 @@ TEST_CASE("building: no collision shape reaches past its part's box, alone or am
 	// other parts once grew a sliver along its top).
 	for (std::size_t shape = 0; shape < shapes().size(); ++shape) {
 		const Shape &form = shapes()[shape];
-		if (form.solid || form.box_collision) {
+		if (form.solid || form.box_collision || form.frame) {
 			continue;
 		}
 		for (int turn = 0; turn < kTurns; ++turn) {

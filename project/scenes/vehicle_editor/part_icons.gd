@@ -9,6 +9,7 @@ const COLUMNS := 8
 
 var _places := {}      # part id -> number
 var _material := ShaderMaterial.new()
+var _glass := StandardMaterial3D.new()   # see-through, in the paint
 var _tint := 0xFFFFFF
 
 
@@ -26,6 +27,10 @@ func _init() -> void:
 	camera.position = Vector3(COLUMNS * 0.5, -rows * 0.5, 10.0)
 	add_child(camera)
 	_material.shader = preload("res://assets/shaders/vehicle_block.gdshader")
+	_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_glass.cull_mode = BaseMaterial3D.CULL_DISABLED   # its far side through its near one
+	_glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED   # (there are no lights here)
+	_set_glass_tint(_tint)
 	var turn := Basis.from_euler(Vector3(deg_to_rad(28.0), 0.0, 0.0)) * Basis.from_euler(Vector3(0.0, deg_to_rad(-122.0), 0.0))
 	for id: StringName in PartCatalog.PARTS:
 		var number := _places.size()
@@ -33,9 +38,12 @@ func _init() -> void:
 		var shape := PartCatalog.number_of(id)
 		var picture := MeshInstance3D.new()
 		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, UnpBuild.get_shape_mesh(shape, 0))
+		var meshes := UnpBuild.get_shape_meshes(shape, 0)   # glass apart, to be seen through
+		for k in 2:
+			if not (meshes[k] as Array).is_empty():
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, meshes[k])
+				mesh.surface_set_material(mesh.get_surface_count() - 1, _material if k == 0 else _glass)
 		picture.mesh = mesh
-		picture.material_override = _material
 		# The shader goes by the part's own directions, so a part keeps its light however it is turned.
 		var middle := Vector3(UnpBuild.get_shape_size(shape, 0)) * VehicleDesign.GRID * 0.5
 		var scaled := turn * (0.66 / (middle.length() * 2.0 * 0.82))
@@ -54,7 +62,12 @@ func set_tint(color: int) -> void:
 		return
 	_tint = color
 	_material.set_shader_parameter(&"tint", Color.hex((color << 8) | 0xFF))
+	_set_glass_tint(color)
 	render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func _set_glass_tint(color: int) -> void:
+	_glass.albedo_color = Color(Color.hex((color << 8) | 0xFF).lerp(Color(0.85, 0.93, 1.0), 0.4), 0.4)
 
 
 func get_icon(id: StringName) -> Texture2D:

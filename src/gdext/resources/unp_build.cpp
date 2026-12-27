@@ -82,6 +82,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_paints", "shape"), &UnpBuild::get_shape_paints);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_volume", "shape"), &UnpBuild::get_shape_volume);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_mesh", "shape", "turn", "size"), &UnpBuild::get_shape_mesh, DEFVAL(Vector3i()));
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_meshes", "shape", "turn"), &UnpBuild::get_shape_meshes);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("can_stretch", "shape", "turn", "size"), &UnpBuild::can_stretch);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_most_stretch"), &UnpBuild::get_most_stretch);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("is_joint", "shape"), &UnpBuild::is_joint);
@@ -135,11 +136,13 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_chunks"), &UnpBuild::get_chunks);
 	ClassDB::bind_method(D_METHOD("get_chunk_mesh", "chunk"), &UnpBuild::get_chunk_mesh);
 	ClassDB::bind_method(D_METHOD("get_chunk_meshes", "chunk"), &UnpBuild::get_chunk_meshes);
+	ClassDB::bind_method(D_METHOD("get_frame_for", "point"), &UnpBuild::get_frame_for);
 	ClassDB::bind_method(D_METHOD("get_bodies"), &UnpBuild::get_bodies);
 	ClassDB::bind_method(D_METHOD("get_body_mesh", "body"), &UnpBuild::get_body_mesh);
 	ClassDB::bind_method(D_METHOD("get_volumes"), &UnpBuild::get_volumes);
 	ClassDB::bind_method(D_METHOD("is_too_large_for_volumes"), &UnpBuild::is_too_large_for_volumes);
 	ClassDB::bind_method(D_METHOD("get_volume_mesh", "volume", "outer"), &UnpBuild::get_volume_mesh, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("get_volume_edges", "volume", "outer"), &UnpBuild::get_volume_edges, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("get_volume_at", "cell"), &UnpBuild::get_volume_at);
 	ClassDB::bind_method(D_METHOD("get_volume_along", "from", "way"), &UnpBuild::get_volume_along);
 	ClassDB::bind_method(D_METHOD("bake", "density", "fills"), &UnpBuild::bake, DEFVAL(Dictionary()));
@@ -177,6 +180,18 @@ Array UnpBuild::get_shape_mesh(int shape, int turn, const Vector3i &size) {
 	return to_arrays(Build::part_mesh(part));
 }
 
+Array UnpBuild::get_shape_meshes(int shape, int turn) {
+	if (!is_shape(shape) || !is_turn(turn)) {
+		return Array();
+	}
+	unp::building::Part part;
+	part.shape = std::uint16_t(shape);
+	part.turn = std::uint8_t(turn);
+	unp::building::Mesh glass;
+	const unp::building::Mesh solid = Build::part_mesh(part, &glass);
+	return Array::make(solid.indices.empty() ? Array() : to_arrays(solid), glass.indices.empty() ? Array() : to_arrays(glass));
+}
+
 bool UnpBuild::can_stretch(int shape, int turn, const Vector3i &size) { return unp::building::can_stretch(shape, turn, to_cell(size)); }
 
 bool UnpBuild::is_joint(int shape) { return is_shape(shape) && unp::building::shapes()[std::size_t(shape)].joint != unp::building::Joint::kNone; }
@@ -189,6 +204,8 @@ Dictionary UnpBuild::get_shape_info(int shape) {
 	out["boxed"] = of.boxed;
 	out["solid"] = of.solid;
 	out["stretchy"] = of.stretchy;
+	out["glass"] = of.glass;
+	out["frame"] = of.frame;
 	out["low"] = of.low;
 	out["high"] = of.high;
 	return out;
@@ -252,6 +269,7 @@ String refusal_text(Build::Refusal refusal) {
 		case Build::Refusal::kTaken: return "Something is in the way.";
 		case Build::Refusal::kTooFar: return "That is outside the building area.";
 		case Build::Refusal::kTooMany: return String("A vehicle can have {0} parts.").format(Array::make(int64_t(Build::kMostParts)));
+		case Build::Refusal::kNotOnGlass: return "A frame goes on the edge of glass.";
 		default: return "There is no such part.";
 	}
 }
@@ -608,6 +626,19 @@ TypedArray<Vector3i> UnpBuild::get_chunks() const {
 
 Array UnpBuild::get_chunk_mesh(const Vector3i &chunk) const { return to_arrays(m_build.chunk_mesh(to_cell(chunk))); }
 
+Dictionary UnpBuild::get_frame_for(const Vector3 &point) const {
+	Dictionary out;
+	Build::FrameSpot spot;
+	const float cell = unp::building::kCell;
+	if (m_build.frame_for({ float(point.x) / cell, float(point.y) / cell, float(point.z) / cell }, spot)) {
+		out["at"] = Vector3i(spot.at.x, spot.at.y, spot.at.z);
+		out["shape"] = spot.shape;
+		out["turn"] = spot.turn;
+		out["size"] = Vector3i(spot.size.x, spot.size.y, spot.size.z);
+	}
+	return out;
+}
+
 Array UnpBuild::get_chunk_meshes(const Vector3i &chunk) const {
 	unp::building::Mesh glass;
 	const unp::building::Mesh mesh = m_build.chunk_mesh(to_cell(chunk), &glass);
@@ -673,6 +704,14 @@ TypedArray<Dictionary> UnpBuild::get_volumes() const {
 bool UnpBuild::is_too_large_for_volumes() const { return volumes().too_large; }
 
 Array UnpBuild::get_volume_mesh(int volume, bool outer) const { return to_arrays(m_build.volume_mesh(volumes(), volume, outer)); }
+
+PackedVector3Array UnpBuild::get_volume_edges(int volume, bool outer) const {
+	PackedVector3Array out;
+	for (const unp::building::Point &p : m_build.volume_edges(volumes(), volume, outer)) {
+		out.push_back(Vector3(p.x, p.y, p.z));
+	}
+	return out;
+}
 
 int UnpBuild::get_volume_at(const Vector3i &cell) const { return volumes().at(to_cell(cell)); }
 

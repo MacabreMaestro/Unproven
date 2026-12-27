@@ -9,7 +9,7 @@ extends RefCounted
 
 const ALL := "All"
 ## Tabs of the inventory, in this order.
-const SECTIONS: Array[String] = [ALL, "Blocks", "Glass", "Mechanical", "Controls", "Pipes"]
+const SECTIONS: Array[String] = [ALL, "Blocks", "Decoration", "Mechanical", "Controls", "Fluid"]
 
 ## id -> [name, section, description]
 const PARTS := {
@@ -47,19 +47,15 @@ const PARTS := {
 	&"panel_mitre": ["Mitred Panel", "Blocks", "A thin wall cut at 45 degrees at one end. Two in one cube make the square corner of two walls."],
 	&"panel_slope": ["Sloped Panel", "Blocks", "A thin wall at 45 degrees across a cube, flush with the slope of a wedge. Its ends meet straight panels."],
 	&"panel_tip": ["Panel Corner", "Blocks", "A small triangle, a cube long, that fills the inside corner where two thin walls meet."],
-	&"glass": ["Glass", "Glass", "A clear pane flush with the side of its cube. Stretch it for large windows; panes side by side join with no seam."],
-	&"glass_triangle": ["Triangle Glass", "Glass", "A clear pane in the shape of a right triangle, flush with the side of its cube."],
-	&"glass_slope": ["Sloped Glass 1x1", "Glass", "A clear pane in the place of a wedge's slope, flush with the wedges around it."],
-	&"glass_slope_1x2": ["Sloped Glass 1x2", "Glass", "A clear pane in the place of the slope of a wedge two cubes long."],
-	&"glass_slope_1x4": ["Sloped Glass 1x4", "Glass", "A clear pane in the place of the slope of a wedge four cubes long."],
-	&"glass_slope_1x8": ["Sloped Glass 1x8", "Glass", "A clear pane in the place of the slope of a wedge eight cubes long."],
-	&"glass_corner": ["Corner Glass", "Glass", "Clear panes in the place of the two slopes of a corner block."],
-	&"glass_pyramid": ["Pyramid Glass", "Glass", "A clear pane in the place of the slope of a pyramid."],
-	&"glass_frame_edge": ["Framed Glass, One Edge", "Glass", "Glass with a frame on one edge, a quarter of a cube wide. Paint the frame on its own."],
-	&"glass_frame_sides": ["Framed Glass, Two Sides", "Glass", "Glass with a frame on two opposite edges: a bar between two windows."],
-	&"glass_frame_corner": ["Framed Glass, Corner", "Glass", "Glass with a frame on two edges that meet: the corner of a framed window."],
-	&"glass_frame_end": ["Framed Glass, Three Edges", "Glass", "Glass with a frame on three edges: the end of a framed window one cube wide."],
-	&"glass_frame_all": ["Framed Glass, All Edges", "Glass", "Glass with a frame all round: a small framed window."],
+	&"glass": ["Glass", "Decoration", "A clear pane flush with the side of its cube. Stretch it for large windows; panes side by side join with no seam."],
+	&"glass_triangle": ["Triangle Glass", "Decoration", "A clear pane in the shape of a right triangle, flush with the side of its cube."],
+	&"glass_slope": ["Sloped Glass 1x1", "Decoration", "A clear pane in the place of a wedge's slope, flush with the wedges around it."],
+	&"glass_slope_1x2": ["Sloped Glass 1x2", "Decoration", "A clear pane in the place of the slope of a wedge two cubes long."],
+	&"glass_slope_1x4": ["Sloped Glass 1x4", "Decoration", "A clear pane in the place of the slope of a wedge four cubes long."],
+	&"glass_slope_1x8": ["Sloped Glass 1x8", "Decoration", "A clear pane in the place of the slope of a wedge eight cubes long."],
+	&"glass_corner": ["Corner Glass", "Decoration", "Clear panes in the place of the two slopes of a corner block."],
+	&"glass_pyramid": ["Pyramid Glass", "Decoration", "A clear pane in the place of the slope of a pyramid."],
+	&"frame": ["Frame", "Decoration", "A window frame. Put it on an edge of glass, flat or sloped; frames join at the corners."],
 	&"servo": ["Servo 1x1", "Mechanical", "Turns its round head to an angle, or spins it. What is built on the head moves with it."],
 	&"servo_3x3": ["Servo 3x3", "Mechanical", "A large, strong servo with a head two cubes across. Turntables, wheels, turrets."],
 	&"hinge": ["Hinge 1x1", "Mechanical", "Swings what is built on its top up to 90 degrees either way. Doors, hatches, flaps."],
@@ -76,24 +72,24 @@ const PARTS := {
 	&"processor": ["Processor", "Controls", "A small computer: a program of your own works out what it gives from what it takes."],
 	&"processor_1x2": ["Processor 1x2", "Controls", "A larger processor, one cube by two, with room for a longer name."],
 	&"processor_2x2": ["Processor 2x2", "Controls", "A large processor, two cubes by two, with room for many pins."],
-	&"pipe_small": ["Small Pipe", "Pipes", "A thin round tube, 0.1 m across. Rails, handles, masts."],
-	&"pipe_small_bend": ["Small Pipe Bend", "Pipes", "Turns a thin round tube by 90 degrees. An elbow."],
-	&"pipe_large": ["Large Pipe", "Pipes", "A thick round tube, 0.2 m across. Axles, barrels, chimneys."],
-	&"pipe_large_bend": ["Large Pipe Bend", "Pipes", "Turns a thick round tube by 90 degrees. An elbow."],
-	&"pipe_small_end": ["Small Pipe End", "Pipes", "A thin pipe junction: closes a pipe with a round knot."],
-	&"pipe_small_tee": ["Small Pipe Tee", "Pipes", "A thin pipe junction: a straight run with one branch to the side."],
-	&"pipe_small_corner": ["Small Pipe Corner", "Pipes", "A thin pipe junction: three ways at right angles to each other."],
-	&"pipe_small_cross": ["Small Pipe Cross", "Pipes", "A thin pipe junction: four ways in one flat cross."],
-	&"pipe_small_tee_corner": ["Small Pipe Tee Corner", "Pipes", "A thin pipe junction: a straight run with two branches at right angles to each other."],
-	&"pipe_small_five": ["Small Pipe 5-Way", "Pipes", "A thin pipe junction: five ways: all but one side."],
-	&"pipe_small_six": ["Small Pipe 6-Way", "Pipes", "A thin pipe junction: all six ways."],
-	&"pipe_large_end": ["Large Pipe End", "Pipes", "A thick pipe junction: closes a pipe with a round knot."],
-	&"pipe_large_tee": ["Large Pipe Tee", "Pipes", "A thick pipe junction: a straight run with one branch to the side."],
-	&"pipe_large_corner": ["Large Pipe Corner", "Pipes", "A thick pipe junction: three ways at right angles to each other."],
-	&"pipe_large_cross": ["Large Pipe Cross", "Pipes", "A thick pipe junction: four ways in one flat cross."],
-	&"pipe_large_tee_corner": ["Large Pipe Tee Corner", "Pipes", "A thick pipe junction: a straight run with two branches at right angles to each other."],
-	&"pipe_large_five": ["Large Pipe 5-Way", "Pipes", "A thick pipe junction: five ways: all but one side."],
-	&"pipe_large_six": ["Large Pipe 6-Way", "Pipes", "A thick pipe junction: all six ways."],
+	&"pipe_small": ["Small Pipe", "Fluid", "A thin round tube, 0.1 m across. Rails, handles, masts."],
+	&"pipe_small_bend": ["Small Pipe Bend", "Fluid", "Turns a thin round tube by 90 degrees. An elbow."],
+	&"pipe_large": ["Large Pipe", "Fluid", "A thick round tube, 0.2 m across. Axles, barrels, chimneys."],
+	&"pipe_large_bend": ["Large Pipe Bend", "Fluid", "Turns a thick round tube by 90 degrees. An elbow."],
+	&"pipe_small_end": ["Small Pipe End", "Fluid", "A thin pipe junction: closes a pipe with a round knot."],
+	&"pipe_small_tee": ["Small Pipe Tee", "Fluid", "A thin pipe junction: a straight run with one branch to the side."],
+	&"pipe_small_corner": ["Small Pipe Corner", "Fluid", "A thin pipe junction: three ways at right angles to each other."],
+	&"pipe_small_cross": ["Small Pipe Cross", "Fluid", "A thin pipe junction: four ways in one flat cross."],
+	&"pipe_small_tee_corner": ["Small Pipe Tee Corner", "Fluid", "A thin pipe junction: a straight run with two branches at right angles to each other."],
+	&"pipe_small_five": ["Small Pipe 5-Way", "Fluid", "A thin pipe junction: five ways: all but one side."],
+	&"pipe_small_six": ["Small Pipe 6-Way", "Fluid", "A thin pipe junction: all six ways."],
+	&"pipe_large_end": ["Large Pipe End", "Fluid", "A thick pipe junction: closes a pipe with a round knot."],
+	&"pipe_large_tee": ["Large Pipe Tee", "Fluid", "A thick pipe junction: a straight run with one branch to the side."],
+	&"pipe_large_corner": ["Large Pipe Corner", "Fluid", "A thick pipe junction: three ways at right angles to each other."],
+	&"pipe_large_cross": ["Large Pipe Cross", "Fluid", "A thick pipe junction: four ways in one flat cross."],
+	&"pipe_large_tee_corner": ["Large Pipe Tee Corner", "Fluid", "A thick pipe junction: a straight run with two branches at right angles to each other."],
+	&"pipe_large_five": ["Large Pipe 5-Way", "Fluid", "A thick pipe junction: five ways: all but one side."],
+	&"pipe_large_six": ["Large Pipe 6-Way", "Fluid", "A thick pipe junction: all six ways."],
 }
 
 ## The other hand of a part that isn't its own mirror image: made by mirroring, not listed.
@@ -111,7 +107,6 @@ const FAMILIES := {
 	&"servo": [&"servo", &"servo_3x3"],
 	&"panel": [&"panel", &"panel_triangle", &"panel_mitre", &"panel_slope", &"panel_tip"],
 	&"glass": [&"glass", &"glass_triangle", &"glass_slope", &"glass_slope_1x2", &"glass_slope_1x4", &"glass_slope_1x8", &"glass_corner", &"glass_pyramid"],
-	&"glass_frame_edge": [&"glass_frame_edge", &"glass_frame_sides", &"glass_frame_corner", &"glass_frame_end", &"glass_frame_all"],
 	&"processor": [&"processor", &"processor_1x2", &"processor_2x2"],
 	&"hinge": [&"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half"],
 	&"pipe_small": [&"pipe_small", &"pipe_small_bend", &"pipe_small_end", &"pipe_small_tee", &"pipe_small_corner", &"pipe_small_cross",
@@ -132,13 +127,21 @@ static func number_of(id: StringName) -> int:
 	return _numbers.get(id, -1)
 
 
+## The id the inventory knows a part by: the other hand of a part (HANDS) is the part, and every
+## frame (frame_*, one for each edge of each glass in C++) is the frame.
+static func catalog_id(id: StringName) -> StringName:
+	if String(id).begins_with("frame_"):
+		return &"frame"
+	return HANDS.get(id, id)
+
+
 static func title_of(id: StringName) -> String:
-	id = HANDS.get(id, id)
+	id = catalog_id(id)
 	return PARTS[id][0] if PARTS.has(id) else ""
 
 
 static func description_of(id: StringName) -> String:
-	id = HANDS.get(id, id)
+	id = catalog_id(id)
 	return PARTS[id][2] if PARTS.has(id) else ""
 
 
@@ -150,7 +153,7 @@ static func id_of(number: int) -> StringName:
 
 ## The family a part is of (the id of its first), or the part itself.
 static func family_of(id: StringName) -> StringName:
-	id = HANDS.get(id, id)
+	id = catalog_id(id)
 	for family: StringName in FAMILIES:
 		if id in FAMILIES[family]:
 			return family

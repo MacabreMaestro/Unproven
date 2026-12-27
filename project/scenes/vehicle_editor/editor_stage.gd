@@ -67,6 +67,7 @@ var _volumes := Node3D.new()              # closed spaces (the volume tool)
 var _volume_looks: Array[ShaderMaterial] = []
 var _volume_alphas: PackedFloat32Array = []
 var _volume_lit := -1
+var _edge_look: StandardMaterial3D        # their edges
 var _others := {}                  # member -> Node3D: the cameras of those who build along
 var _plain_material := ShaderMaterial.new()
 var _see_through_material := ShaderMaterial.new()
@@ -265,7 +266,31 @@ func show_volumes(volumes: Array) -> void:
 		node.material_override = look
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_volumes.add_child(node)
+		var edges: PackedVector3Array = one[3]   # black lines where its walls fold, seen through all
+		if edges.is_empty():
+			continue
+		var lines := []
+		lines.resize(Mesh.ARRAY_MAX)
+		lines[Mesh.ARRAY_VERTEX] = edges
+		var line_mesh := ArrayMesh.new()
+		line_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, lines)
+		var outline := MeshInstance3D.new()
+		outline.mesh = line_mesh
+		outline.material_override = _volume_edge_look()
+		outline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_volumes.add_child(outline)
 	request_draw()
+
+
+func _volume_edge_look() -> StandardMaterial3D:
+	if _edge_look == null:
+		_edge_look = StandardMaterial3D.new()
+		_edge_look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_edge_look.albedo_color = Color(0, 0, 0, 0.85)
+		_edge_look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_edge_look.no_depth_test = true
+		_edge_look.render_priority = 11   # over the spaces
+	return _edge_look
 
 
 ## Makes one of the spaces shown stand out (-1: none).

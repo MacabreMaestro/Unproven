@@ -140,6 +140,7 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, 
 		node.top_level = true
 		add_child(node)
 		_add_glass(node, baked.get_glass_mesh(i))
+		_add_glass(node, baked.get_dark_glass_mesh(i), true)
 		_nodes.append(node)
 		_before.append(frame)
 		_now.append(frame)
@@ -158,16 +159,17 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, 
 
 
 ## A body's windows, which go with it: see-through near, opaque from GLASS_CLEAR_UP_TO on.
-static func _add_glass(to: MeshInstance3D, arrays: Array) -> void:
+## `dark`: those in the walls of hidden spaces, opaque from any distance.
+static func _add_glass(to: MeshInstance3D, arrays: Array, dark := false) -> void:
 	if arrays.is_empty():
 		return
 	var mesh := _mesh(arrays)
-	for far: bool in [false, true]:
+	for far: bool in [true] if dark else [false, true]:
 		var glass := MeshInstance3D.new()
 		glass.mesh = mesh
 		glass.material_override = MaterialLibrary.get_material(&"vehicle_glass_far" if far else &"vehicle_glass")
 		glass.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-		glass.visibility_range_begin = GLASS_CLEAR_UP_TO if far else 0.0
+		glass.visibility_range_begin = GLASS_CLEAR_UP_TO if far and not dark else 0.0
 		glass.visibility_range_end = SEEN_UP_TO if far else GLASS_CLEAR_UP_TO
 		to.add_child(glass)
 

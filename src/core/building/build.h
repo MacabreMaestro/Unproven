@@ -188,7 +188,8 @@ public:
 	// What collisions leave out of every surface, inside and out: a tenth of a cell.
 	static constexpr float kGive = 0.1f;
 
-	enum class Refusal { kNone, kTaken, kTooFar, kTooMany, kNoSuchPart };
+	// kNotOnGlass: a frame (Shape::frame) goes only into glass.
+	enum class Refusal { kNone, kTaken, kTooFar, kTooMany, kNoSuchPart, kNotOnGlass };
 	// `size`: its box if it is stretched, {0, 0, 0} if not (can_stretch()).
 	Refusal why_not(const Cell &at, int shape, int turn, const Cell &size = {}) const;
 	// Why two bodies can't become one: they are the same, one turns on a joint of the other, or joints
@@ -235,6 +236,15 @@ public:
 	// as a removal and a placing in one step, or nothing if it can't be (why_not() of the new one,
 	// leaving the part itself out).
 	bool reshape(const Spot &at, const Cell &to, const Cell &size);
+	// Where a frame goes on the glass at `hit` (a point on it, cells) nearest it: along the edge of a
+	// pane or across it on a line of cells, of the frames made for that glass (Shape::frames), turned
+	// and stretched to lie in it. False if there is no glass there or that frame is there already.
+	struct FrameSpot {
+		Cell at;
+		int shape = -1, turn = 0;
+		Cell size;
+	};
+	bool frame_for(const Point &hit, FrameSpot &out) const;
 	Refusal why_not_reshape(const Spot &at, const Cell &to, const Cell &size) const;
 	// Two bodies become one, the main one if either is (why_not_merge()). How many parts changed.
 	int merge_bodies(std::uint32_t a, std::uint32_t b);
@@ -268,6 +278,10 @@ public:
 	// space takes in, out to the outside of its own walls (those of no other space) and the inside
 	// of walls it shares with another space.
 	Mesh volume_mesh(const Volumes &volumes, int volume, bool outer = false) const;
+	// The edges of a mesh where it folds or ends, not those between triangles of one flat face, as
+	// pairs of points (their ends).
+	static std::vector<Point> edges_of(const Mesh &mesh);
+	std::vector<Point> volume_edges(const Volumes &volumes, int volume, bool outer = false) const; // of volume_mesh(), on the walls
 	// The spaces, each what the mark in it says (a cell in it, and what it becomes; of several
 	// marks in one space the last kind of Fill counts), else a room.
 	Filling filling(const std::vector<std::pair<Cell, Fill>> &marks) const;
@@ -282,14 +296,16 @@ public:
 	std::vector<BodyPlan> bodies(const Filling *filling) const;
 	// The part of the picture in one chunk, or of one body, in as few triangles as possible.
 	// `filling` (may be null): hidden spaces leave out what stands in them and the walls' inner faces.
-	// Glass (Face::glass) is drawn apart, into `glass` if it is given, else not at all.
+	// Glass (Face::glass) is drawn apart, into `glass` if it is given, else not at all; with `dark`,
+	// the glass in the walls of hidden spaces there, which isn't seen through.
 	Mesh chunk_mesh(const Cell &chunk, Mesh *glass = nullptr) const;
-	Mesh body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr, Mesh *glass = nullptr) const;
+	Mesh body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr, Mesh *glass = nullptr, Mesh *dark = nullptr) const;
 	// Collision shapes of one body: few, and kGive smaller all round, so that doors clear their frames.
 	// `filling` (may be null): a filled space of this body is solid, without what stands in it.
 	std::vector<Solid> body_solids(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr) const;
 	static Mesh part_mesh(int shape, int turn);
-	static Mesh part_mesh(const Part &part); // with its paint, both halves of a joint, its low corner at 0
+	// With its paint, both halves of a joint, its low corner at 0; its glass in it, or in `glass`.
+	static Mesh part_mesh(const Part &part, Mesh *glass = nullptr);
 
 	std::vector<std::uint8_t> to_bytes() const;
 	bool take_bytes(const std::uint8_t *data, std::size_t size); // false, with nothing changed, if it can't be read
@@ -305,16 +321,30 @@ private:
 	Step revert(const Step &step, bool back);
 	Refusal why_not(const Cell &at, int shape, int turn, const Cell &size, const Spot *leaving_out) const;
 	// Whether something of the same body hides this face.
-	// `drawing`: glass hides only glass, since what is behind it is seen.
+	// `drawing`: glass hides only glass, since what is behind it is seen. Not drawing (collisions),
+	// frames hide nothing: they don't collide.
 	bool hidden(const Spot &at, const Part &part, const Face &face, bool drawing = false) const;
+	// What is seen of a face of glass or a frame (in cells, convex pieces): all of it but where
+	// something touches it from in front, or it is inside something (glass in a frame, a frame in
+	// another at a corner), or a frame lies on it (glass under a frame; of two frames, the one that
+	// comes first is seen). Glass cuts only glass, so a frame inside glass is seen through it.
+	std::vector<std::vector<Point>> trimmed(const Spot &at, const Part &part, const Face &face) const;
+	// Whether a frame would lie in glass there, and whether a frame is there already along the
+	// same edge (they may meet, not lie along each other).
+	bool in_glass(const Cell &at, const Turned &frame, const Spot *leaving_out) const;
+	bool frame_there(const Cell &at, int shape, const Turned &frame) const;
+	// Frames between `low` and `high` that no longer lie in glass go too, in the step before its
+	// change at `before`.
+	void drop_loose_frames(const Cell &low, const Cell &high, std::size_t before);
 	// Whether the parts in `behind` close its side `side`: one covers it, or their faces on it fill
 	// it together (a small wedge on the slope of a long one). Only those of body `body`, if it isn't kAnyBody.
 	static constexpr std::int64_t kAnyBody = -1;
-	bool side_filled(const Cell &behind, int side, std::int64_t body, bool with_glass = true) const;
-	bool outline_behind(const Spot &at, const Part &part, int side, const std::vector<Point> &points, bool moving, bool with_glass = true) const;
+	bool side_filled(const Cell &behind, int side, std::int64_t body, bool with_glass = true, bool with_frames = true) const;
+	bool outline_behind(const Spot &at, const Part &part, int side, const std::vector<Point> &points, bool moving, bool with_glass = true,
+			bool with_frames = true) const;
 	// Whether a face inside the part's box (not on one of its sides) has another part's face against
 	// it, the same outline the other way: the slopes of two wedges that make a block.
-	bool face_against(const Spot &at, const Part &part, const Face &face, bool with_glass = true) const;
+	bool face_against(const Spot &at, const Part &part, const Face &face, bool with_glass = true, bool with_frames = true) const;
 	void draw(const Spot &at, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out, const Filling *filling = nullptr) const;
 	static Mesh finish(const Drawn &drawn);
 
@@ -325,6 +355,7 @@ private:
 	mutable Cell m_low, m_high;
 	mutable bool m_bounds_known = true;
 	Step m_step;
+	bool m_holding_frames = false; // reshape(): frames wait until the glass is in its new place
 	std::vector<Step> m_done, m_undone;
 	mutable std::uint64_t m_seed = 0x2545F4914F6CDD1Dull; // for new_body()
 };

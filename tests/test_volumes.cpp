@@ -458,3 +458,28 @@ TEST_CASE("volumes: panel walls meet at a corner with two mitred panels or one a
 	CHECK(!closing("panel_slope", {}).empty()); // across the corner, the room on one side of it
 	CHECK(!closing("panel_tip", {}).empty()); // in the inside of the corner, against both walls' ends
 }
+
+TEST_CASE("volumes: the edges of a space are where its walls fold, not between triangles of a wall") {
+	Mesh square; // two triangles, and a third along one side of them in two halves of it
+	square.points = { { 0, 0, 0 }, { 1, 0, 0 }, { 1, 1, 0 }, { 0, 1, 0 }, { 0, 2, 0 }, { 0.5f, 1, 0 } };
+	square.indices = { 0, 1, 2, 0, 2, 3, 3, 5, 4, 5, 2, 4 };
+	const std::vector<Point> flat = Build::edges_of(square);
+	float length = 0;
+	for (std::size_t i = 0; i + 1 < flat.size(); i += 2) {
+		length += (flat[i + 1] - flat[i]).length();
+	}
+	CHECK(length == doctest::Approx(1 + 1 + 2 + std::sqrt(2.0f))); // round the outside only
+	Build b;
+	for (int z = -1; z <= 1; ++z) {
+		for (int y = -1; y <= 1; ++y) {
+			for (int x = -1; x <= 1; ++x) {
+				if (x != 0 || y != 0 || z != 0) {
+					REQUIRE(b.place({ x, y, z }, make("block")));
+				}
+			}
+		}
+	}
+	const Volumes v = b.volumes();
+	REQUIRE(v.list.size() == 1);
+	CHECK(b.volume_edges(v, 0).size() == 24); // a cube's twelve
+}

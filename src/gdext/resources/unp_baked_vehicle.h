@@ -26,7 +26,7 @@ class UnpBakedVehicle : public RefCounted {
 public:
 	struct Body {
 		unp::building::BodyPlan plan;
-		unp::building::Mesh mesh, glass; // glass: its panes, drawn apart (see-through)
+		unp::building::Mesh mesh, glass, dark; // glass: its panes, drawn apart (see-through); dark: those of hidden spaces' walls
 		JPH::RefConst<JPH::Shape> shape; // null: nothing solid
 		int solids = 0;
 		float mass = 0.0f;
@@ -47,6 +47,7 @@ public:
 	Dictionary get_body(int body) const;
 	Array get_mesh(int body) const;          // for ArrayMesh
 	Array get_glass_mesh(int body) const;    // the same for its glass ([] if it has none)
+	Array get_dark_glass_mesh(int body) const; // its glass that isn't seen through: in the walls of hidden spaces
 	Array get_collider_mesh(int body) const; // the same for what the physics has
 	AABB get_bounds() const { return m_bounds; } // of all of it
 	// The low corners of parts that stand in hidden spaces: not drawn, nor what they show besides.

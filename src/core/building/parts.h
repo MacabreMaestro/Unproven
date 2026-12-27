@@ -76,7 +76,7 @@ struct Piece {
 		std::vector<Point> points;   // the piece's corners on it
 		int side = -1;               // as for a face
 		bool inner = false;          // another piece of the same part is behind it
-		bool kept = false;           // a pane's face: collides where it is, not kGive in (build_solids.cpp)
+		bool kept = false;           // a pane's inside face: collides where it is, not kGive in (build_solids.cpp)
 	};
 	std::vector<Plane> planes;
 	bool moving = false;
@@ -122,8 +122,16 @@ struct Shape {
 	// Whether it closes off spaces at all: what it looks like does, unless it is a pipe (hollow,
 	// and air goes round it; Options::pipe in parts.cpp).
 	bool closes = true;
-	// Has glass (Face::glass): windows, their panes thin sheets flush with the faces of blocks.
+	// Has glass (Face::glass): windows, their panes a quarter of a cell thick, flush with the faces of
+	// blocks. `frames`: the frames made for it.
 	bool glass = false;
+	std::vector<int> frames;
+	// A window's frame: a strip of the glass it goes on (`frame_of`) along one edge, in a colour of its
+	// own. It goes only into glass (Build::why_not()) and with it; it doesn't collide (the glass does)
+	// or close spaces. Its faces and the glass's are cut where they meet (Build::trimmed()).
+	bool frame = false;
+	int frame_of = -1;
+	int frame_turn = 0; // how it is made turned from the glass: on glass of turn t, it has turn_after(t, turn_back(this))
 	Joint joint = Joint::kNone; // its moving half is the root of a body of its own
 	float low = 0, high = 0;    // radians a hinge turns from how it is built; a servo has no end
 	float volume = 0;    // cells
@@ -160,5 +168,7 @@ bool can_stretch(int shape, int turn, const Cell &size);
 Point turn_point(int turn, const Point &p);
 // The turn that is `first` followed by a quarter turn around an axis.
 int quarter_turn(int first, int axis, bool back);
+int turn_after(int second, int first); // `first` and then `second`
+int turn_back(int turn);               // the turn that undoes it
 
 } // namespace unp::building

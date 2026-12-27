@@ -16,7 +16,7 @@
 //
 // Everything else is convex pieces: each of their flat sides moves in by kGive, or out by as much
 // where the build goes on behind it, so that it reaches into what is left of the neighbour.
-// The two faces of a pane (glass) stay where they are: it is thinner than kGive.
+// The inside face of a pane (glass) stays where it is, so that what collides is thick enough.
 namespace unp::building {
 
 namespace {
@@ -160,7 +160,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 	for (const auto &[spot, part] : m_parts) {
 		const Cell &at = spot.at;
 		const bool mine = own.has(part.body);
-		if (filled_over(spot, part)) {
+		if (filled_over(spot, part) || part.form().frame) { // a frame: the glass it is on collides
 			continue;
 		}
 		if (part.form().solid || part.form().box_collision) { // what is a box to the physics

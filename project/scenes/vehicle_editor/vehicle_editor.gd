@@ -375,6 +375,13 @@ func redo() -> void:
 func target_for(aim: Dictionary) -> Dictionary:
 	var shape := PartCatalog.number_of(part)
 	var side: Vector3i = aim.side
+	if PartCatalog.catalog_id(part) == &"frame":   # on the edge of the glass under the mouse, or nowhere
+		var on_glass := design.build.get_frame_for(aim.point) if not aim.get("floor", false) else {}
+		if not on_glass.is_empty():
+			var under := _part_at(aim)
+			on_glass.body = int(under.get("head", 0)) if aim.moving else int(under.get("body", 0))
+			return on_glass
+		return {"at": aim.free, "shape": shape, "turn": _turn, "body": 0}   # refused: not on glass
 	var turn := _turn_for(side)
 	var stretched := VehicleDesign.turned_box(_stretch, turn) if _stretch != Vector3i.ZERO else Vector3i.ZERO
 	var size := stretched if stretched != Vector3i.ZERO else UnpBuild.get_shape_size(shape, turn)
@@ -417,10 +424,10 @@ func _turn_for(side: Vector3i) -> int:
 ## Which way a part points (POINTING), so that it stands on what it is put on; null if it doesn't.
 ## Every pipe and junction points along its first way (-z goes into the face).
 static func pointing_of(id: StringName) -> Variant:
-	id = PartCatalog.HANDS.get(id, id)
+	id = PartCatalog.catalog_id(id)
 	if POINTING.has(id):
 		return POINTING[id]
-	if PartCatalog.family_of(id) in [&"pipe_small", &"pipe_large", &"glass_frame_edge"]:
+	if PartCatalog.family_of(id) in [&"pipe_small", &"pipe_large"]:
 		return Vector3i.BACK
 	return null
 
@@ -770,7 +777,8 @@ func _paint_face(build: UnpBuild, image: Dictionary) -> void:
 		build.set_paint(image.at, image.paint_at, ui.tools.color, image.turn)
 
 
-## The colour of the face under the mouse becomes the paint.
+## The colour of the face under the mouse becomes the paint: of the paint tool, of what is placed,
+## and of the pictures of parts in the inventory and the hotbar.
 func pick_color() -> void:
 	if _aim.is_empty() or _aim.get("floor", false):
 		return
@@ -778,6 +786,7 @@ func pick_color() -> void:
 	if _aim.paint >= 0 and _aim.paint < paints.size():
 		ui.tools.set_color(paints[_aim.paint])
 		ui.tools.keep_color()
+		ui.tools.changed.emit()
 		ui.say("Color #%06X" % paints[_aim.paint])
 
 
@@ -839,7 +848,7 @@ func flip_part(axis: int) -> void:
 
 
 func choose_part(id: StringName) -> void:
-	if not PartCatalog.PARTS.has(id) and not PartCatalog.HANDS.has(id):
+	if not PartCatalog.PARTS.has(PartCatalog.catalog_id(id)) or PartCatalog.number_of(id) < 0:
 		return
 	_program = {}
 	_stretch = Vector3i.ZERO
@@ -1306,6 +1315,9 @@ func _paste_plan(at: Vector3i) -> Dictionary:
 			if taken.has(VehicleDesign.spot_of(one)):
 				continue
 			taken[VehicleDesign.spot_of(one)] = true
+			if bool(UnpBuild.get_shape_info(int(one.shape)).frame):   # on glass that may come with it: tried after the rest
+				fits.append(one)
+				continue
 			if not _why_not(one).is_empty():
 				var way := design.build.get_in_the_way(one.at, one.shape, one.turn, one.size)
 				if way.is_empty():
@@ -1383,6 +1395,10 @@ func _paste_into(at: Vector3i) -> void:
 					renamed[was] = design.build.new_body()
 				one[which] = renamed[was]
 			placed.append(one)
+	# Frames after the rest: they go only on glass, which may be in the paste.
+	var is_frame := func(one: Dictionary) -> bool: return bool(UnpBuild.get_shape_info(int(one.shape)).frame)
+	var rest: Array = placed.filter(func(one: Dictionary) -> bool: return not is_frame.call(one))
+	placed.assign(rest + placed.filter(is_frame))
 	if placed.is_empty():
 		ui.say("There is no room for this here.")
 		return
@@ -1795,7 +1811,7 @@ func _take_part(event: InputEvent) -> bool:
 ## start: wedge 1x1, 1x2, 1x4, 1x8. It goes in the hotbar slot the part is in, if it is in one.
 func step_size(way: int) -> void:
 	var sizes := PartCatalog.variants_of(part)
-	var at := sizes.find(PartCatalog.HANDS.get(part, part))
+	var at := sizes.find(PartCatalog.catalog_id(part))
 	if sizes.size() < 2 or at < 0:
 		return
 	var next := sizes[posmod(at + way, sizes.size())]
@@ -2366,7 +2382,7 @@ func _show_volumes() -> void:
 	var shown := []
 	for i in mini(spaces.size(), MOST_VOLUMES):
 		# A hidden space takes in its own walls, out to their outside.
-		shown.append([build.get_volume_mesh(i, kinds[i] == 2), body_color(i), VOLUME_ALPHA[kinds[i]]])
+		shown.append([build.get_volume_mesh(i, kinds[i] == 2), body_color(i), VOLUME_ALPHA[kinds[i]], build.get_volume_edges(i, kinds[i] == 2)])
 	stage.show_volumes(shown)
 	ui.tools.show_volumes(spaces.size(), build.is_too_large_for_volumes())
 	_volume_under = -1

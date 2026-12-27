@@ -412,14 +412,21 @@ func _test_part_catalog() -> void:
 		_check(PartCatalog.SECTIONS.has(PartCatalog.PARTS[id][1]), "Parts: '%s' is in no tab" % id)
 		_check(PartCatalog.description_of(id).length() < 125, "Parts: the description of '%s' is long" % id)
 		_check(PartCatalog.search(PartCatalog.title_of(id))[0] == id, "Parts: searching for '%s' finds something else first" % PartCatalog.title_of(id))
-	_check(UnpBuild.get_shapes().size() == PartCatalog.PARTS.size() + PartCatalog.HANDS.size(), "Parts: %d shapes, %d in the inventory" % [UnpBuild.get_shapes().size(), PartCatalog.PARTS.size()])
+	var frames := 0   # every frame of every edge of glass, which the inventory knows as the frame
+	for name: String in UnpBuild.get_shapes():
+		if name.begins_with("frame_"):
+			frames += 1
+			_check(PartCatalog.catalog_id(StringName(name)) == &"frame" and UnpBuild.get_shape_info(PartCatalog.number_of(StringName(name))).frame, "Parts: '%s' isn't a frame" % name)
+	_check(frames > 20, "Parts: %d frames" % frames)
+	_check(UnpBuild.get_shapes().size() == PartCatalog.PARTS.size() + PartCatalog.HANDS.size() + frames, "Parts: %d shapes, %d in the inventory" % [UnpBuild.get_shapes().size(), PartCatalog.PARTS.size()])
 	for hand: StringName in PartCatalog.HANDS:
 		_check(PartCatalog.number_of(hand) >= 0 and PartCatalog.title_of(hand) == PartCatalog.title_of(PartCatalog.HANDS[hand]), "Parts: '%s' isn't the other hand of '%s'" % [hand, PartCatalog.HANDS[hand]])
 	for family: StringName in PartCatalog.FAMILIES:
 		for id: StringName in PartCatalog.FAMILIES[family]:
 			_check(PartCatalog.PARTS.has(id) and PartCatalog.family_of(id) == family, "Parts: '%s' isn't of the family '%s'" % [id, family])
 	for query: Array in [["door", [&"hinge"]], ["turntable", [&"servo_3x3"]], ["elbow", [&"pipe_small_bend", &"pipe_large_bend"]],
-			["banana", []], ["WEDGE 1x8", [&"wedge_1x8", &"glass_slope_1x8"]], ["frame", [&"glass_frame_edge", &"glass_frame_sides", &"glass_frame_corner", &"glass_frame_end", &"glass_frame_all"]]]:
+			["banana", []], ["WEDGE 1x8", [&"wedge_1x8", &"glass_slope_1x8"]], ["window frame", [&"frame"]],
+			["decoration", []]]:
 		_check(PartCatalog.search(query[0]) == Array(query[1], TYPE_STRING_NAME, &"", null), "Parts: '%s' finds %s" % [query[0], PartCatalog.search(query[0])])
 	_check(PartCatalog.search_families("ramp") == Array([&"wedge"], TYPE_STRING_NAME, &"", null), "Parts: 'ramp' finds the families %s" % [PartCatalog.search_families("ramp")])
 	_check(PartCatalog.search("", "Controls").size() == 9 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
@@ -1701,7 +1708,9 @@ func _test_shared_and_stretched(editor: VehicleEditor) -> void:
 						b.place(Vector3i(x, y, z), 0, 0, 0, 0, 0xFFFFFF))
 	await _key(KEY_Y)
 	_check(editor.tool == VehicleEditor.Tool.VOLUMES, "Volume tool: its key (Y) chose tool %d" % editor.tool)
-	_check(editor.stage._seeing_through and editor.stage._volumes.get_child_count() == 1, "Volume tool: the box isn't see-through with its space shown")
+	_check(editor.stage._seeing_through and editor.stage._volumes.get_child_count() == 2, "Volume tool: the box isn't see-through with its space shown")
+	var edges: MeshInstance3D = editor.stage._volumes.get_child(1)   # a cube's twelve, in black
+	_check(edges.mesh.surface_get_primitive_type(0) == Mesh.PRIMITIVE_LINES and edges.mesh.surface_get_array_len(0) == 24, "Volume tool: the edges of the space aren't drawn")
 	var spaces := build.get_volumes()
 	_check(spaces.size() == 1 and int(spaces[0].cells) == 27, "Volume tool: the box has %s" % [spaces])
 	var ray := editor._ray(editor._to_screen(Vector3(0.1, 0.5, 0.1)))

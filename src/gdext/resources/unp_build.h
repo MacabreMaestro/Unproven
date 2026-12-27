@@ -32,6 +32,7 @@ public:
 	static int get_shape_paints(int shape);
 	static double get_shape_volume(int shape); // m^3
 	static Array get_shape_mesh(int shape, int turn, const Vector3i &size); // for ArrayMesh, the low corner at 0
+	static Array get_shape_meshes(int shape, int turn); // [the same but its glass, its glass] ([] where it has none)
 	// Whether a part can be stretched to that box (Vector3i.ZERO: as it is).
 	static bool can_stretch(int shape, int turn, const Vector3i &size);
 	static int get_most_stretch() { return unp::building::kMostStretch; }
@@ -112,6 +113,8 @@ public:
 	TypedArray<Vector3i> get_chunks() const;
 	Array get_chunk_mesh(const Vector3i &chunk) const; // [] if there is nothing in it
 	Array get_chunk_meshes(const Vector3i &chunk) const; // [what get_chunk_mesh() gives, the same for its glass]
+	// Where a frame goes on the glass at `point` (metres, on it): {at, shape, turn, size}, {} if none.
+	Dictionary get_frame_for(const Vector3 &point) const;
 
 	// The bodies it is made of: {joint: Vector3i, parent, kind: &"main", &"pivot" or &"rotor", hinge, axis, volume, parts}.
 	TypedArray<Dictionary> get_bodies() const;
@@ -124,6 +127,7 @@ public:
 	TypedArray<Dictionary> get_volumes() const;
 	bool is_too_large_for_volumes() const;
 	Array get_volume_mesh(int volume, bool outer = false) const; // its walls from inside (outer: a hidden one's own walls taken in), for ArrayMesh
+	PackedVector3Array get_volume_edges(int volume, bool outer = false) const; // where those walls fold or end: pairs of ends, metres
 	int get_volume_at(const Vector3i &cell) const; // -1: none
 	int get_volume_along(const Vector3 &from, const Vector3 &way) const; // the first on a ray, metres; -1: none
 

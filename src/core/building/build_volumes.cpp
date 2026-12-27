@@ -22,6 +22,7 @@ constexpr int kFine = Volumes::kFine;
 constexpr int kFineAll = kFine * kFine * kFine;
 static_assert(kFineAll <= 64, "the small cells of a cell are bits of one number");
 constexpr float kProbe = 0.13f; // cells in front of a face where what is there is looked at
+constexpr float kLift = 0.03f;  // cells: how far a space's walls are drawn in front of them
 
 Point to_point(const Cell &c) { return { float(c.x), float(c.y), float(c.z) }; }
 
@@ -103,7 +104,7 @@ std::vector<Point> in_box(std::vector<Point> poly, const Point &low, const Point
 
 void add_polygon(Mesh &mesh, const std::vector<Point> &points, const Point &normal, float body) {
 	const std::int32_t first = std::int32_t(mesh.points.size());
-	const Point lift = normal * 0.03f; // a little inside the wall, off its face
+	const Point lift = normal * kLift; // a little inside the wall, off its face
 	for (const Point &p : points) {
 		mesh.points.push_back((p + lift) * kCell);
 		mesh.normals.push_back(normal);
@@ -632,6 +633,86 @@ Filling Build::filling(const std::vector<std::pair<Cell, Fill>> &marks) const {
 		const std::int32_t v = out.volumes.at(cell);
 		if (v >= 0) {
 			out.kinds[std::size_t(v)] = std::max(out.kinds[std::size_t(v)], kind);
+		}
+	}
+	return out;
+}
+
+std::vector<Point> Build::volume_edges(const Volumes &volumes, int volume, bool outer) const {
+	Mesh walls = volume_mesh(volumes, volume, outer);
+	for (std::size_t i = 0; i < walls.points.size(); ++i) { // on the walls, where they meet
+		walls.points[i] = walls.points[i] - walls.normals[i] * (kLift * kCell);
+	}
+	return edges_of(walls);
+}
+
+std::vector<Point> Build::edges_of(const Mesh &mesh) {
+	// Every side of every triangle, on its line: where along it, the triangle's way (its normal) and
+	// on which side of the line it lies. Where, along a line, each way has as many triangles on one
+	// side as on the other, it is inside a flat face; elsewhere it is an edge. So triangles of
+	// other sizes meeting along a line (one long side against two short ones) still join.
+	constexpr float kSnap = 1e4f; // a tenth of a millimetre
+	using Key = std::array<std::int64_t, 6>; // the line: its way and where it passes nearest 0
+	using Way = std::array<std::int64_t, 3>;
+	struct Side {
+		float from, to;
+		Way normal;
+		int sign;
+	};
+	const auto snap = [&](float x) { return std::int64_t(std::llround(double(x) * kSnap)); };
+	std::map<Key, std::pair<Point, std::vector<Side>>> lines;
+	for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+		const Point corner[3] = { mesh.points[std::size_t(mesh.indices[i])], mesh.points[std::size_t(mesh.indices[i + 1])],
+			mesh.points[std::size_t(mesh.indices[i + 2])] };
+		const Point cross = (corner[1] - corner[0]).cross(corner[2] - corner[0]);
+		if (cross.length() < 1e-9f) {
+			continue;
+		}
+		const Point n = cross.normalized();
+		for (int k = 0; k < 3; ++k) {
+			const Point p = corner[k], q = corner[(k + 1) % 3], r = corner[(k + 2) % 3];
+			Point way = (q - p).normalized();
+			if (way.x < -1e-6f || (std::fabs(way.x) <= 1e-6f && (way.y < -1e-6f || (std::fabs(way.y) <= 1e-6f && way.z < 0)))) {
+				way = way * -1.0f;
+			}
+			const Point nearest = p - way * way.dot(p);
+			auto &line = lines[Key{ snap(way.x), snap(way.y), snap(way.z), snap(nearest.x), snap(nearest.y), snap(nearest.z) }];
+			line.first = way;
+			const float a = way.dot(p), b = way.dot(q);
+			line.second.push_back({ std::min(a, b), std::max(a, b), Way{ snap(n.x), snap(n.y), snap(n.z) }, (r - p).dot(n.cross(way)) > 0 ? 1 : -1 });
+		}
+	}
+	std::vector<Point> out;
+	for (const auto &[key, line] : lines) {
+		const Point way = line.first;
+		const Point nearest{ float(key[3]) / kSnap, float(key[4]) / kSnap, float(key[5]) / kSnap };
+		std::vector<float> stops;
+		for (const Side &side : line.second) {
+			stops.push_back(side.from);
+			stops.push_back(side.to);
+		}
+		std::sort(stops.begin(), stops.end());
+		stops.erase(std::unique(stops.begin(), stops.end(), [](float a, float b) { return std::fabs(a - b) < 1e-4f; }), stops.end());
+		float start = 0;
+		bool open = false;
+		for (std::size_t s = 0; s + 1 < stops.size(); ++s) {
+			const float middle = 0.5f * (stops[s] + stops[s + 1]);
+			std::map<Way, int> balance;
+			for (const Side &side : line.second) {
+				if (side.from < middle && side.to > middle) {
+					balance[side.normal] += side.sign;
+				}
+			}
+			const bool edge = std::any_of(balance.begin(), balance.end(), [](const auto &one) { return one.second != 0; });
+			if (edge && !open) {
+				start = stops[s];
+				open = true;
+			}
+			if (open && (!edge || s + 2 == stops.size())) {
+				out.push_back(nearest + way * start);
+				out.push_back(nearest + way * (edge ? stops[s + 1] : stops[s]));
+				open = false;
+			}
 		}
 	}
 	return out;

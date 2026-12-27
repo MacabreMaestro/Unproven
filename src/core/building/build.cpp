@@ -119,6 +119,15 @@ Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Cell &s
 			return Refusal::kTaken;
 		}
 	}
+	if (shapes()[std::size_t(shape)].frame) {
+		const Turned &frame = turned_of(shape, turn, size);
+		if (!in_glass(at, frame, leaving_out)) {
+			return Refusal::kNotOnGlass;
+		}
+		if (frame_there(at, shape, frame)) {
+			return Refusal::kTaken;
+		}
+	}
 	return m_parts.size() >= kMostParts + (leaving_out ? 1 : 0) ? Refusal::kTooMany : Refusal::kNone;
 }
 
@@ -137,7 +146,12 @@ std::vector<Spot> Build::in_the_way(const Cell &at, int shape, int turn, const C
 				out.push_back(other_at);
 				return;
 			}
-			const Turned &other = m_parts.at(other_at).turned();
+			const Part &theirs = m_parts.at(other_at);
+			const Shape &own = shapes()[std::size_t(shape)];
+			if ((own.frame && (theirs.form().glass || theirs.form().frame)) || (theirs.form().frame && (own.glass || own.frame))) {
+				return; // frames go into glass, and into each other where they meet
+			}
+			const Turned &other = theirs.turned();
 			for (const Hull &a : mine.hulls) {
 				for (const Hull &b : other.hulls) {
 					if (overlap(a, to_point(at), b, to_point(other_at.at))) {
@@ -307,8 +321,14 @@ bool Build::remove(const Spot &at) {
 	change.turn = at.turn;
 	change.had = true;
 	change.before = *old;
+	const std::size_t mark = m_step.size();
 	m_step.push_back(change);
+	const bool glass = old->form().glass;
+	const Cell low = at.at, high = at.at + old->turned().size - Cell{ 1, 1, 1 };
 	drop(at);
+	if (glass && !m_holding_frames) {
+		drop_loose_frames(low, high, mark);
+	}
 	return true;
 }
 
@@ -334,7 +354,11 @@ bool Build::reshape(const Spot &at, const Cell &to, const Cell &size) {
 	if (to == at.at && now.turned().size == part(at)->turned().size) {
 		return false; // as it was
 	}
+	const Cell old_low = at.at, old_high = at.at + part(at)->turned().size - Cell{ 1, 1, 1 };
+	const std::size_t mark = m_step.size();
+	m_holding_frames = true;
 	remove(at);
+	m_holding_frames = false;
 	put(to, now);
 	Change change;
 	change.at = to;
@@ -342,6 +366,9 @@ bool Build::reshape(const Spot &at, const Cell &to, const Cell &size) {
 	change.has = true;
 	change.after = m_parts.at({ to, now.turn });
 	m_step.push_back(change);
+	if (now.form().glass) {
+		drop_loose_frames(old_low, old_high, mark);
+	}
 	return true;
 }
 
@@ -865,7 +892,8 @@ static bool same_points(const std::vector<Point> &a, const Point &shift, const s
 }
 
 // (The turning half of a joint that nothing is built on is a body of its own all the same.)
-bool Build::outline_behind(const Spot &spot, const Part &part, int side, const std::vector<Point> &points, bool moving, bool with_glass) const {
+bool Build::outline_behind(const Spot &spot, const Part &part, int side, const std::vector<Point> &points, bool moving, bool with_glass,
+		bool with_frames) const {
 	bool found = false;
 	const Cell &at = spot.at;
 	each_under(at, part.turned().size, side, points, [&](const Cell &c) {
@@ -875,6 +903,9 @@ bool Build::outline_behind(const Spot &spot, const Part &part, int side, const s
 		each_in(c + side_step(side), [&](const Spot &other_spot) { // every part there: a cell can be shared
 			const Part &other = m_parts.at(other_spot);
 			const Point shift = to_point(at - other_spot.at);
+			if (other.form().frame && !with_frames) {
+				return;
+			}
 			for (const Face &face : other.turned().faces) {
 				if (found || face.side != (side ^ 1) || part.body_of(moving) != other.body_of(face.moving) || (face.glass && !with_glass)) {
 					continue;
@@ -886,7 +917,7 @@ bool Build::outline_behind(const Spot &spot, const Part &part, int side, const s
 	return found;
 }
 
-bool Build::face_against(const Spot &spot, const Part &part, const Face &face, bool with_glass) const {
+bool Build::face_against(const Spot &spot, const Part &part, const Face &face, bool with_glass, bool with_frames) const {
 	bool found = false;
 	std::vector<Spot> tried;
 	each_cell(spot.at, part.turned().size, [&](const Cell &c) {
@@ -896,6 +927,9 @@ bool Build::face_against(const Spot &spot, const Part &part, const Face &face, b
 			}
 			tried.push_back(other_spot);
 			const Part &other = m_parts.at(other_spot);
+			if (other.form().frame && !with_frames) {
+				return;
+			}
 			const Point shift = to_point(spot.at - other_spot.at);
 			for (const Face &theirs : other.turned().faces) {
 				if (!found && theirs.normal.dot(face.normal) < -0.9999f && part.body_of(face.moving) == other.body_of(theirs.moving) && (with_glass || !theirs.glass)) {
@@ -907,7 +941,7 @@ bool Build::face_against(const Spot &spot, const Part &part, const Face &face, b
 	return found;
 }
 
-bool Build::side_filled(const Cell &behind, int side, std::int64_t body, bool with_glass) const {
+bool Build::side_filled(const Cell &behind, int side, std::int64_t body, bool with_glass, bool with_frames) const {
 	const int axis = side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
 	const float plane = float(behind[axis] + side % 2); // where that side of the cell is
 	bool covers = false;
@@ -915,7 +949,7 @@ bool Build::side_filled(const Cell &behind, int side, std::int64_t body, bool wi
 	each_in(behind, [&](const Spot &other_spot) {
 		const Part &other = m_parts.at(other_spot);
 		const Cell &other_at = other_spot.at;
-		if (covers || (body != kAnyBody && std::int64_t(other.body) != body)) {
+		if (covers || (body != kAnyBody && std::int64_t(other.body) != body) || (other.form().frame && !with_frames)) {
 			return;
 		}
 		if ((with_glass || !other.form().glass) && other.turned().covers_at(side, behind - other_at)) {
@@ -937,15 +971,15 @@ bool Build::side_filled(const Cell &behind, int side, std::int64_t body, bool wi
 }
 
 bool Build::hidden(const Spot &spot, const Part &part, const Face &face, bool drawing) const {
-	const bool with_glass = !drawing || face.glass;
+	const bool with_glass = !drawing || face.glass, with_frames = drawing;
 	if (face.side < 0) {
-		return face_against(spot, part, face, with_glass);
+		return face_against(spot, part, face, with_glass, with_frames);
 	}
 	bool all = true;
 	each_under(spot.at, part.turned().size, face.side, face.points, [&](const Cell &c) {
-		all = all && side_filled(c + side_step(face.side), face.side ^ 1, part.body_of(face.moving), with_glass);
+		all = all && side_filled(c + side_step(face.side), face.side ^ 1, part.body_of(face.moving), with_glass, with_frames);
 	});
-	return all || outline_behind(spot, part, face.side, face.points, face.moving, with_glass);
+	return all || outline_behind(spot, part, face.side, face.points, face.moving, with_glass, with_frames);
 }
 
 struct Build::Drawn {
@@ -953,7 +987,333 @@ struct Build::Drawn {
 	std::map<std::tuple<int, int, std::uint32_t, float>, std::vector<std::pair<int, int>>> squares;
 	Mesh mesh;
 	Drawn *glass = nullptr; // where glass goes (it may be this one); none: it isn't drawn
+	Drawn *dark = nullptr;  // glass in the walls of a hidden space (Filling), which isn't seen through; none: with the rest
 };
+
+namespace {
+
+// A convex outline (cells) of `poly` on its plane less the convex outline `cut` on the same plane:
+// the convex pieces left. `u`, `v`: two ways along the plane.
+std::vector<std::vector<Point>> less(const std::vector<Point> &poly, const std::vector<Point> &cut, const Point &u, const Point &v) {
+	const auto keep = [&](const std::vector<Point> &in, const Point &p, const Point &q, float sign) { // the side of p -> q
+		std::vector<Point> out;
+		const auto side = [&](const Point &x) {
+			const float ax = (q - p).dot(u), ay = (q - p).dot(v), bx = (x - p).dot(u), by = (x - p).dot(v);
+			return sign * (ax * by - ay * bx);
+		};
+		for (std::size_t i = 0; i < in.size(); ++i) {
+			const Point a = in[i], b = in[(i + 1) % in.size()];
+			const float da = side(a), db = side(b);
+			if (da >= 0) {
+				out.push_back(a);
+			}
+			if ((da >= 0) != (db >= 0)) {
+				out.push_back(a + (b - a) * (da / (da - db)));
+			}
+		}
+		return out;
+	};
+	const auto area = [&](const std::vector<Point> &in) {
+		float twice = 0;
+		for (std::size_t i = 0; i + 2 < in.size(); ++i) {
+			const Point a = in[i + 1] - in[0], b = in[i + 2] - in[0];
+			twice += a.dot(u) * b.dot(v) - a.dot(v) * b.dot(u);
+		}
+		return twice * 0.5f;
+	};
+	const float turning = area(cut) >= 0 ? 1.0f : -1.0f; // which side of its edges is inside it
+	std::vector<std::vector<Point>> out;
+	std::vector<Point> rest = poly;
+	for (std::size_t i = 0; i < cut.size() && rest.size() >= 3; ++i) {
+		const Point p = cut[i], q = cut[(i + 1) % cut.size()];
+		const std::vector<Point> outside = keep(rest, p, q, -turning);
+		if (outside.size() >= 3 && std::fabs(area(outside)) > 1e-6f) {
+			out.push_back(outside);
+		}
+		rest = keep(rest, p, q, turning);
+	}
+	return out;
+}
+
+// The convex outline (in order round it) of points on a plane.
+std::vector<Point> round_outline(std::vector<Point> points, const Point &u, const Point &v) {
+	std::vector<Point> unique;
+	for (const Point &p : points) {
+		if (std::none_of(unique.begin(), unique.end(), [&](const Point &q) { return (q - p).length() < 1e-4f; })) {
+			unique.push_back(p);
+		}
+	}
+	if (unique.size() < 3) {
+		return {};
+	}
+	Point middle;
+	for (const Point &p : unique) {
+		middle = middle + p;
+	}
+	middle = middle * (1.0f / float(unique.size()));
+	std::sort(unique.begin(), unique.end(), [&](const Point &p, const Point &q) {
+		return std::atan2((p - middle).dot(v), (p - middle).dot(u)) < std::atan2((q - middle).dot(v), (q - middle).dot(u));
+	});
+	// Corners on a straight line between others go.
+	std::vector<Point> out;
+	for (std::size_t i = 0; i < unique.size(); ++i) {
+		const Point a = unique[(i + unique.size() - 1) % unique.size()], b = unique[i], c = unique[(i + 1) % unique.size()];
+		const Point ab = b - a, bc = c - b;
+		if (std::fabs(ab.dot(u) * bc.dot(v) - ab.dot(v) * bc.dot(u)) > 1e-7f) {
+			out.push_back(b);
+		}
+	}
+	return out.size() >= 3 ? out : std::vector<Point>{};
+}
+
+} // namespace
+
+std::vector<std::vector<Point>> Build::trimmed(const Spot &spot, const Part &part, const Face &face) const {
+	constexpr float kOn = 1e-3f;
+	const Point n = face.normal;
+	const Point u = (std::fabs(n.x) < 0.9f ? Point{ 1, 0, 0 } : Point{ 0, 1, 0 }).cross(n).normalized(), v = n.cross(u);
+	std::vector<Point> poly;
+	for (const Point &p : face.points) {
+		poly.push_back(p + to_point(spot.at));
+	}
+	const float plane = n.dot(poly[0]);
+	const std::uint32_t body = part.body_of(face.moving);
+	Point low = poly[0], high = poly[0];
+	for (const Point &p : poly) {
+		for (int axis = 0; axis < 3; ++axis) {
+			low[axis] = std::min(low[axis], p[axis]);
+			high[axis] = std::max(high[axis], p[axis]);
+		}
+	}
+	std::vector<Spot> near;
+	for (int z = int(std::floor(low.z - kOn)); z <= int(std::floor(high.z + kOn)); ++z) {
+		for (int y = int(std::floor(low.y - kOn)); y <= int(std::floor(high.y + kOn)); ++y) {
+			for (int x = int(std::floor(low.x - kOn)); x <= int(std::floor(high.x + kOn)); ++x) {
+				each_in(Cell{ x, y, z }, [&](const Spot &other) {
+					if (!(other == spot) && std::find(near.begin(), near.end(), other) == near.end()) {
+						near.push_back(other);
+					}
+				});
+			}
+		}
+	}
+	const auto first = [](const Spot &a, const Spot &b) { return std::tie(a.at.x, a.at.y, a.at.z, a.turn) < std::tie(b.at.x, b.at.y, b.at.z, b.turn); };
+	std::vector<std::vector<Point>> pieces = { poly };
+	for (const Spot &other_spot : near) {
+		const Part &other = m_parts.at(other_spot);
+		if (!face.glass && other.form().glass) {
+			continue; // glass cuts only glass
+		}
+		for (const Piece &piece : other.turned().pieces) {
+			if (other.body_of(piece.moving) != body || pieces.empty()) {
+				continue;
+			}
+			// Where the piece is next to the plane, and what it has on it.
+			float nearest = 1e9f, furthest = -1e9f;
+			std::vector<Point> on;
+			for (const Piece::Plane &side : piece.planes) {
+				for (std::size_t i = 0; i < side.points.size(); ++i) {
+					const Point a = side.points[i] + to_point(other_spot.at), b = side.points[(i + 1) % side.points.size()] + to_point(other_spot.at);
+					const float da = n.dot(a) - plane, db = n.dot(b) - plane;
+					nearest = std::min(nearest, da);
+					furthest = std::max(furthest, da);
+					if (std::fabs(da) <= kOn) {
+						on.push_back(a);
+					} else if ((da > kOn && db < -kOn) || (da < -kOn && db > kOn)) {
+						on.push_back(a + (b - a) * (da / (da - db)));
+					}
+				}
+			}
+			if (nearest > kOn || furthest < -kOn) {
+				continue; // it doesn't reach the plane
+			}
+			if (furthest <= kOn) {
+				// Behind it, its face on the plane facing the same way: one of the two is seen. A frame
+				// over glass; of two frames, the one that comes first.
+				const bool cuts = (face.glass && !other.form().glass) || (part.form().frame && other.form().frame && first(other_spot, spot));
+				if (!cuts) {
+					continue;
+				}
+			}
+			// In front of it touching it, or through it (it is inside the piece there): cut.
+			const std::vector<Point> cut = round_outline(on, u, v);
+			if (cut.empty()) {
+				continue;
+			}
+			std::vector<std::vector<Point>> left;
+			for (const std::vector<Point> &one : pieces) {
+				for (std::vector<Point> &rest : less(one, cut, u, v)) {
+					left.push_back(std::move(rest));
+				}
+			}
+			pieces = std::move(left);
+		}
+	}
+	return pieces;
+}
+
+bool Build::in_glass(const Cell &at, const Turned &frame, const Spot *leaving_out) const {
+	std::vector<Spot> glass;
+	each_cell(at, frame.size, [&](const Cell &c) {
+		each_in(c, [&](const Spot &other) {
+			if (m_parts.at(other).form().glass && !(leaving_out && *leaving_out == other) && std::find(glass.begin(), glass.end(), other) == glass.end()) {
+				glass.push_back(other);
+			}
+		});
+	});
+	for (const Piece &piece : frame.pieces) {
+		for (const Piece::Plane &side : piece.planes) {
+			for (const Point &corner : side.points) {
+				const Point p = corner + to_point(at);
+				bool inside = false;
+				for (const Spot &g : glass) {
+					for (const Piece &pane : m_parts.at(g).turned().pieces) {
+						inside = inside || std::all_of(pane.planes.begin(), pane.planes.end(), [&](const Piece::Plane &bound) {
+							return bound.normal.dot(p - to_point(g.at)) <= bound.offset + 1e-3f;
+						});
+					}
+				}
+				if (!inside) {
+					return false;
+				}
+			}
+		}
+	}
+	return !glass.empty();
+}
+
+bool Build::frame_there(const Cell &at, int shape, const Turned &frame) const {
+	// The same corners as a frame there: the same frame (it may have another turn that looks alike).
+	std::vector<Point> mine;
+	for (const Piece &piece : frame.pieces) {
+		for (const Piece::Plane &side : piece.planes) {
+			for (const Point &p : side.points) {
+				mine.push_back(p + to_point(at));
+			}
+		}
+	}
+	bool found = false;
+	each_cell(at, frame.size, [&](const Cell &c) {
+		each_in(c, [&](const Spot &other) {
+			const Part &theirs = m_parts.at(other);
+			if (found || !theirs.form().frame) {
+				return;
+			}
+			// The middle of a piece of one inside the other: along the same edge (frames only meet
+			// at their ends otherwise).
+			const auto middle_in = [](const Turned &a, const Cell &a_at, const Turned &b, const Cell &b_at) {
+				for (const Piece &piece : a.pieces) {
+					Point middle;
+					int n = 0;
+					for (const Piece::Plane &side : piece.planes) {
+						for (const Point &p : side.points) {
+							middle = middle + p;
+							++n;
+						}
+					}
+					middle = middle * (1.0f / float(n)) + to_point(a_at);
+					for (const Piece &into : b.pieces) {
+						if (std::all_of(into.planes.begin(), into.planes.end(), [&](const Piece::Plane &bound) {
+								return bound.normal.dot(middle - to_point(b_at)) < bound.offset - 1e-3f;
+							})) {
+							return true;
+						}
+					}
+				}
+				return false;
+			};
+			found = middle_in(frame, at, theirs.turned(), other.at) || middle_in(theirs.turned(), other.at, frame, at);
+		});
+	});
+	return found;
+}
+
+void Build::drop_loose_frames(const Cell &low, const Cell &high, std::size_t before) {
+	std::vector<Spot> loose;
+	for (const Spot &spot : parts_in(low - Cell{ 1, 1, 1 }, high + Cell{ 1, 1, 1 })) {
+		const Part &part = m_parts.at(spot);
+		if (part.form().frame && !in_glass(spot.at, part.turned(), nullptr)) {
+			loose.push_back(spot);
+		}
+	}
+	const std::size_t from = m_step.size();
+	for (const Spot &spot : loose) {
+		remove(spot);
+	}
+	// Before the change to the glass in the step: undone, the glass is back before they are.
+	std::rotate(m_step.begin() + std::ptrdiff_t(before), m_step.begin() + std::ptrdiff_t(from), m_step.end());
+}
+
+bool Build::frame_for(const Point &hit, FrameSpot &out) const {
+	const Cell cell{ int(std::floor(hit.x)), int(std::floor(hit.y)), int(std::floor(hit.z)) };
+	float best = 1e9f;
+	bool free = false; // the nearest is: none there yet
+	std::vector<Spot> tried;
+	for (int dz = -1; dz <= 1; ++dz) { // the glass hit: in the cell of the point or next to it, on its surface
+		for (int dy = -1; dy <= 1; ++dy) {
+			for (int dx = -1; dx <= 1; ++dx) {
+				each_in(cell + Cell{ dx, dy, dz }, [&](const Spot &g) {
+					const Part &glass = m_parts.at(g);
+					if (!glass.form().glass || std::find(tried.begin(), tried.end(), g) != tried.end()) {
+						return;
+					}
+					tried.push_back(g);
+					const Cell gsize = glass.turned().size;
+					for (const int shape : glass.form().frames) {
+						{ // turned as the glass is (Shape::frame_turn)
+							const int turn = turn_after(glass.turn, turn_back(shapes()[std::size_t(shape)].frame_turn));
+							const Turned &base = turned_of(shape, turn, {});
+							// Stretched along its edge as far as the glass goes; else its own size.
+							Cell size = base.size;
+							const int run = base.run_axis;
+							if (run >= 0 && shapes()[std::size_t(shape)].stretchy) {
+								size[run] = gsize[run];
+							}
+							if (size.x > gsize.x || size.y > gsize.y || size.z > gsize.z || !can_stretch(shape, turn, size)) {
+								continue;
+							}
+							const Turned &frame = turned_of(shape, turn, size);
+							// Where it begins: so that it is in the glass's box and has the cell hit in it,
+							// where it can.
+							Cell first, last;
+							for (int axis = 0; axis < 3; ++axis) {
+								first[axis] = std::max(g.at[axis], std::min(cell[axis], g.at[axis] + gsize[axis] - 1) - size[axis] + 1);
+								last[axis] = std::min(g.at[axis] + gsize[axis] - size[axis], std::max(g.at[axis], cell[axis]));
+							}
+							for (int z = first.z; z <= last.z; ++z) {
+								for (int y = first.y; y <= last.y; ++y) {
+									for (int x = first.x; x <= last.x; ++x) {
+										const Cell at{ x, y, z };
+										// How far the point is from it: the most it is outside one of its planes.
+										float far = 1e9f;
+										for (const Piece &piece : frame.pieces) {
+											float outside = -1e9f;
+											for (const Piece::Plane &side : piece.planes) {
+												outside = std::max(outside, side.normal.dot(hit - to_point(at)) - side.offset);
+											}
+											far = std::min(far, outside);
+										}
+										if (far >= best) {
+											continue;
+										}
+										const Refusal why = why_not(at, shape, turn, size);
+										if (why != Refusal::kNone && !(why == Refusal::kTaken && in_glass(at, frame, nullptr) && frame_there(at, shape, frame))) {
+											continue;
+										}
+										best = far;
+										free = why == Refusal::kNone;
+										out = { at, shape, turn, size };
+									}
+								}
+							}
+						}
+					}
+				});
+			}
+		}
+	}
+	return best < 1e8f && free;
+}
 
 // `moving`: 0 only what stands still, 1 only what turns, 2 both. With `low` and `high`, only what
 // starts in those cells.
@@ -962,11 +1322,22 @@ void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low
 	const Turned &turned = part.turned();
 	// A hidden space: nothing of a wall's face that is inside it (Filling).
 	const auto hidden_in = [&](const Cell &c) { return filling != nullptr && filling->hides(filling->volumes.at(c)); };
+	// Glass in the wall of a hidden space isn't seen through (Drawn::dark).
+	bool dark = false;
+	if (filling != nullptr && part.form().glass && out.dark != nullptr) {
+		const auto walls = filling->volumes.walling.find(spot);
+		if (walls != filling->volumes.walling.end()) {
+			for (const std::int32_t volume : walls->second) {
+				dark = dark || filling->hides(volume);
+			}
+		}
+	}
+	const bool trim = part.form().glass || part.form().frame;
 	for (const Face &face : turned.faces) {
 		if ((moving != 2 && face.moving != (moving == 1)) || (face.glass && out.glass == nullptr)) {
 			continue;
 		}
-		Drawn &to = face.glass ? *out.glass : out;
+		Drawn &to = face.glass ? (dark ? *out.dark : *out.glass) : out;
 		if (filling != nullptr && !face.whole) {
 			bool all = true;
 			if (face.side >= 0) {
@@ -985,6 +1356,32 @@ void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low
 		}
 		const std::uint32_t color = part.paint[std::size_t(face.paint)];
 		const float body = body_key(part.body_of(face.moving));
+		if (trim) { // glass and frames: what nothing covers (trimmed()), all of it from where the part begins
+			if (low && (at.x < low->x || at.y < low->y || at.z < low->z || at.x > high->x || at.y > high->y || at.z > high->z)) {
+				continue;
+			}
+			if (filling != nullptr && face.whole) {
+				bool all = true;
+				each_under(at, turned.size, face.side, face.points, [&](const Cell &c) { all = all && hidden_in(c + side_step(face.side)); });
+				if (all) {
+					continue;
+				}
+			}
+			for (const std::vector<Point> &piece : trimmed(spot, part, face)) {
+				const std::int32_t first = std::int32_t(to.mesh.points.size());
+				for (const Point &p : piece) {
+					to.mesh.points.push_back(p * kCell);
+					to.mesh.normals.push_back(face.normal);
+					to.mesh.colors.push_back(color);
+					to.mesh.bodies.push_back(body);
+					to.mesh.grid.push_back(face.grid ? 1.0f : 0.0f);
+				}
+				for (std::int32_t i = 2; i < std::int32_t(piece.size()); ++i) { // Godot: clockwise
+					to.mesh.indices.insert(to.mesh.indices.end(), { first, first + i, first + i - 1 });
+				}
+			}
+			continue;
+		}
 		if (face.whole) {
 			const int axis = face.side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
 			each_under(at, turned.size, face.side, face.points, [&](const Cell &c) {
@@ -1092,10 +1489,11 @@ Mesh Build::chunk_mesh(const Cell &chunk, Mesh *glass) const {
 	return finish(drawn);
 }
 
-Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling, Mesh *glass) const {
+Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling, Mesh *glass, Mesh *dark) const {
 	const BodyPlan &own = plan[std::size_t(body)];
-	Drawn drawn, glassy;
+	Drawn drawn, glassy, darker;
 	drawn.glass = glass != nullptr ? &glassy : nullptr;
+	drawn.dark = dark != nullptr ? &darker : nullptr;
 	for (const auto &[at, part] : m_parts) {
 		const bool foot = own.has(part.body), turning = part.is_joint() && own.has(part.head);
 		if (filling != nullptr) {
@@ -1111,6 +1509,9 @@ Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling
 	if (glass != nullptr) {
 		*glass = finish(glassy);
 	}
+	if (dark != nullptr) {
+		*dark = finish(darker);
+	}
 	return finish(drawn);
 }
 
@@ -1121,12 +1522,15 @@ Mesh Build::part_mesh(int shape, int turn) {
 	return part_mesh(part);
 }
 
-Mesh Build::part_mesh(const Part &given) {
+Mesh Build::part_mesh(const Part &given, Mesh *glass_apart) {
 	Build one;
 	Part part = given;
 	part.body = part.head = 0; // a joint with no head of its own: both halves are drawn as the main body
 	one.put({}, part);
-	// Its glass too, in the same picture (as the pictures of parts and the ghost show it).
+	if (glass_apart != nullptr) {
+		return one.body_mesh(one.bodies(), 0, nullptr, glass_apart);
+	}
+	// Its glass too, in the same picture (as the ghost shows it).
 	Mesh glass;
 	Mesh mesh = one.body_mesh(one.bodies(), 0, nullptr, &glass);
 	const std::int32_t shift = std::int32_t(mesh.points.size());
