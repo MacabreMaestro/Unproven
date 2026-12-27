@@ -298,7 +298,8 @@ public:
 	// `filling` (may be null): hidden spaces leave out what stands in them and the walls' inner faces.
 	// Glass (Face::glass) is drawn apart, into `glass` if it is given, else not at all; with `dark`,
 	// the glass in the walls of hidden spaces there, which isn't seen through.
-	Mesh chunk_mesh(const Cell &chunk, Mesh *glass = nullptr) const;
+	// `glass_lines`: the outlines of each glass part's faces there (edges_of()), metres, as pairs of points.
+	Mesh chunk_mesh(const Cell &chunk, Mesh *glass = nullptr, std::vector<Point> *glass_lines = nullptr) const;
 	Mesh body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr, Mesh *glass = nullptr, Mesh *dark = nullptr) const;
 	// Collision shapes of one body: few, and kGive smaller all round, so that doors clear their frames.
 	// `filling` (may be null): a filled space of this body is solid, without what stands in it.
@@ -333,6 +334,12 @@ private:
 	// same edge (they may meet, not lie along each other).
 	bool in_glass(const Cell &at, const Turned &frame, const Spot *leaving_out) const;
 	bool frame_there(const Cell &at, int shape, const Turned &frame) const;
+	// Whether a piece of a frame (its end: Piece::joint) has another frame of the same body in it: it
+	// is then a block of its own colour where they meet, else the colour of the rest of its frame.
+	bool joined(const Spot &at, const Part &part, int piece) const;
+	// The colour a face is drawn in and painted as: a frame's end that meets no other frame is in
+	// that of the rest of its frame.
+	int paint_of(const Spot &at, const Part &part, const Face &face) const;
 	// Frames between `low` and `high` that no longer lie in glass go too, in the step before its
 	// change at `before`.
 	void drop_loose_frames(const Cell &low, const Cell &high, std::size_t before);

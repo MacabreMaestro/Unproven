@@ -17,6 +17,8 @@
 // Everything else is convex pieces: each of their flat sides moves in by kGive, or out by as much
 // where the build goes on behind it, so that it reaches into what is left of the neighbour.
 // The inside face of a pane (glass) stays where it is, so that what collides is thick enough.
+// Pieces in a row along a part's length are one; those that are boxes (flat panes, panels), side by
+// side so that together they are a box, are one too: a sheet of glass is one shape.
 namespace unp::building {
 
 namespace {
@@ -134,6 +136,32 @@ std::vector<Point> corners(const std::vector<Side> &sides) {
 	return out;
 }
 
+// Boxes (low, high) that together are a box become one, along each axis in turn.
+void join_boxes(std::vector<std::pair<Point, Point>> &boxes) {
+	constexpr float kSame = 1e-4f;
+	for (int pass = 0; pass < 6; ++pass) {
+		const int axis = pass % 3, a = (axis + 1) % 3, b = (axis + 2) % 3;
+		std::sort(boxes.begin(), boxes.end(), [&](const auto &p, const auto &q) {
+			const auto key = [&](const std::pair<Point, Point> &box) { return std::make_tuple(box.first[a], box.second[a], box.first[b], box.second[b], box.first[axis]); };
+			return key(p) < key(q);
+		});
+		std::vector<std::pair<Point, Point>> out;
+		for (const auto &box : boxes) {
+			if (!out.empty()) {
+				auto &last = out.back();
+				const bool across = std::fabs(last.first[a] - box.first[a]) < kSame && std::fabs(last.second[a] - box.second[a]) < kSame &&
+						std::fabs(last.first[b] - box.first[b]) < kSame && std::fabs(last.second[b] - box.second[b]) < kSame;
+				if (across && box.first[axis] <= last.second[axis] + kSame) {
+					last.second[axis] = std::max(last.second[axis], box.second[axis]);
+					continue;
+				}
+			}
+			out.push_back(box);
+		}
+		boxes = std::move(out);
+	}
+}
+
 } // namespace
 
 std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int body, const Filling *filling) const {
@@ -248,6 +276,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 		std::uint32_t behind; // sides where the build goes on
 	};
 	std::map<Kind, std::vector<Row>> rows;
+	std::vector<std::pair<Point, Point>> flat; // pieces that are boxes (metres)
 	int loose = 0;
 	for (const Wedged &wedged : pieces) {
 		const Turned &turned = wedged.part->turned();
@@ -311,11 +340,30 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			for (const Point &p : corners(sides)) {
 				one.points.push_back(Point{ p.x + float(at.x), p.y + float(at.y), p.z + float(at.z) } * kCell);
 			}
-			if (one.points.size() >= 4) {
+			const bool boxy = std::all_of(sides.begin(), sides.end(), [](const Side &side) {
+				return std::fabs(side.normal.x) > 0.9999f || std::fabs(side.normal.y) > 0.9999f || std::fabs(side.normal.z) > 0.9999f;
+			});
+			if (one.points.size() >= 4 && boxy) {
+				Point low = one.points[0], high = one.points[0];
+				for (const Point &p : one.points) {
+					for (int axis = 0; axis < 3; ++axis) {
+						low[axis] = std::min(low[axis], p[axis]);
+						high[axis] = std::max(high[axis], p[axis]);
+					}
+				}
+				flat.push_back({ low, high });
+			} else if (one.points.size() >= 4) {
 				out.push_back(one);
 			}
 			i = last + 1;
 		}
+	}
+	join_boxes(flat);
+	for (const auto &[low, high] : flat) {
+		Solid one;
+		one.middle = (low + high) * 0.5f;
+		one.half = (high - low) * 0.5f;
+		out.push_back(one);
 	}
 	return out;
 }

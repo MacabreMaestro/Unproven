@@ -2581,6 +2581,7 @@ func refresh_tools() -> void:
 func _show_settings() -> void:
 	stage.set_background(str(Settings.get_value("editor", "background")), _player.camera if _area_frame.is_valid() else null)
 	stage.set_grid(bool(Settings.get_value("editor", "grid")))
+	stage.set_glass_lines(bool(Settings.get_value("editor", "glass_lines")))
 	ui.tools.set_color(int(Settings.get_value("editor", "paint")))
 	ui.show_settings()
 	_show_turns()

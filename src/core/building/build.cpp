@@ -93,7 +93,21 @@ float area_in_square(const std::vector<Point> &points, int axis, float low_a, fl
 
 float Part::volume() const {
 	const Cell own = form().turned[turn].size, now = turned().size;
-	return form().volume * float(now.x * now.y * now.z) / float(own.x * own.y * own.z);
+	if (form().window < 0 || !stretched()) {
+		return form().volume * float(now.x * now.y * now.z) / float(own.x * own.y * own.z);
+	}
+	// Glass and frames are made anew stretched (Shape::window): pyramids from 0 over every plane.
+	float out = 0;
+	for (const Piece &piece : turned().pieces) {
+		for (const Piece::Plane &plane : piece.planes) {
+			Point twice;
+			for (std::size_t i = 2; i < plane.points.size(); ++i) {
+				twice = twice + (plane.points[i - 1] - plane.points[0]).cross(plane.points[i] - plane.points[0]);
+			}
+			out += plane.offset * 0.5f * twice.length() / 3.0f;
+		}
+	}
+	return out;
 }
 
 Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Cell &size) const {
@@ -621,7 +635,13 @@ bool Build::cast(const Point &from, const Point &way, Hit &out) const {
 			next[axis] = enter + (dir[axis] > 0 ? float(cell[axis] + 1) - entry[axis] : entry[axis] - float(cell[axis])) * gap[axis];
 		}
 	}
+	// A frame is hit a little before what it lies in (it is in glass, face to face with it), so that
+	// it is easy to paint; of things alike as near, the one that is drawn (Build::trimmed()).
+	constexpr float kPrefer = 0.05f; // cells
 	float best = 1e9f;
+	int best_rank = 3; // 0: a frame's end, 1: a frame, 2: anything else
+	Spot best_spot;
+	const auto earlier = [](const Spot &a, const Spot &b) { return std::tie(a.at.x, a.at.y, a.at.z, a.turn) < std::tie(b.at.x, b.at.y, b.at.z, b.turn); };
 	std::vector<Spot> tried, here;
 	while (true) {
 		const float until = std::min({ next.x, next.y, next.z });
@@ -645,7 +665,10 @@ bool Build::cast(const Point &from, const Point &way, Hit &out) const {
 					continue;
 				}
 				const float t = (face.normal.dot(face.points[0]) - face.normal.dot(local)) / against;
-				if (t < 0.0f || t >= best) {
+				const bool frame = part.form().frame;
+				const float score = t - (frame ? kPrefer : 0.0f);
+				const int rank = frame ? (face.joint ? 0 : 1) : 2;
+				if (t < 0.0f || score > best + 1e-4f || (score > best - 1e-4f && (rank > best_rank || (rank == best_rank && !earlier(spot, best_spot))))) {
 					continue;
 				}
 				const Point p = local + dir * t;
@@ -657,10 +680,12 @@ bool Build::cast(const Point &from, const Point &way, Hit &out) const {
 				if (!inside) {
 					continue;
 				}
-				best = t;
+				best = score;
+				best_rank = rank;
+				best_spot = spot;
 				out.part = at;
 				out.turn = spot.turn;
-				out.paint = face.paint;
+				out.paint = paint_of(spot, part, face);
 				out.moving = face.moving;
 				out.distance = t * kCell;
 				out.point = (p + to_point(at)) * kCell;
@@ -684,7 +709,7 @@ bool Build::cast(const Point &from, const Point &way, Hit &out) const {
 				out.front = { int(std::floor(front.x)), int(std::floor(front.y)), int(std::floor(front.z)) };
 			}
 		}
-		if (best <= until + 1e-3f) {
+		if (best + kPrefer <= until + 1e-3f) {
 			return true;
 		}
 		const int axis = next.x <= next.y && next.x <= next.z ? 0 : next.y <= next.z ? 1 : 2;
@@ -1129,8 +1154,10 @@ std::vector<std::vector<Point>> Build::trimmed(const Spot &spot, const Part &par
 			}
 			if (furthest <= kOn) {
 				// Behind it, its face on the plane facing the same way: one of the two is seen. A frame
-				// over glass; of two frames, the one that comes first.
-				const bool cuts = (face.glass && !other.form().glass) || (part.form().frame && other.form().frame && first(other_spot, spot));
+				// over glass; of two frames, an end (where frames meet, Piece::joint) over the rest of
+				// one, else the one that comes first.
+				const bool cuts = (face.glass && !other.form().glass) ||
+						(part.form().frame && other.form().frame && (piece.joint != face.joint ? piece.joint : first(other_spot, spot)));
 				if (!cuts) {
 					continue;
 				}
@@ -1199,10 +1226,13 @@ bool Build::frame_there(const Cell &at, int shape, const Turned &frame) const {
 			if (found || !theirs.form().frame) {
 				return;
 			}
-			// The middle of a piece of one inside the other: along the same edge (frames only meet
-			// at their ends otherwise).
+			// The middle of a piece of one inside the other, but for their ends: along the same edge
+			// (frames only meet at their ends otherwise, or cross).
 			const auto middle_in = [](const Turned &a, const Cell &a_at, const Turned &b, const Cell &b_at) {
 				for (const Piece &piece : a.pieces) {
+					if (piece.joint) {
+						continue;
+					}
 					Point middle;
 					int n = 0;
 					for (const Piece::Plane &side : piece.planes) {
@@ -1226,6 +1256,42 @@ bool Build::frame_there(const Cell &at, int shape, const Turned &frame) const {
 		});
 	});
 	return found;
+}
+
+bool Build::joined(const Spot &spot, const Part &part, int piece) const {
+	const Turned &turned = part.turned();
+	if (!part.form().frame || piece < 0 || piece >= int(turned.hulls.size())) {
+		return false;
+	}
+	const Hull &mine = turned.hulls[std::size_t(piece)];
+	Point low{ 1e9f, 1e9f, 1e9f }, high{ -1e9f, -1e9f, -1e9f };
+	for (const Point &p : mine.points) {
+		for (int axis = 0; axis < 3; ++axis) {
+			low[axis] = std::min(low[axis], p[axis]);
+			high[axis] = std::max(high[axis], p[axis]);
+		}
+	}
+	bool found = false;
+	for (int z = int(std::floor(low.z)); z <= int(std::floor(high.z)) && !found; ++z) {
+		for (int y = int(std::floor(low.y)); y <= int(std::floor(high.y)) && !found; ++y) {
+			for (int x = int(std::floor(low.x)); x <= int(std::floor(high.x)) && !found; ++x) {
+				each_in(spot.at + Cell{ x, y, z }, [&](const Spot &other_spot) {
+					const Part &other = m_parts.at(other_spot);
+					if (found || other_spot == spot || !other.form().frame || other.body != part.body) {
+						return;
+					}
+					for (const Hull &theirs : other.turned().hulls) {
+						found = found || overlap(mine, to_point(spot.at), theirs, to_point(other_spot.at));
+					}
+				});
+			}
+		}
+	}
+	return found;
+}
+
+int Build::paint_of(const Spot &spot, const Part &part, const Face &face) const {
+	return face.joint && !joined(spot, part, face.piece) ? 0 : face.paint;
 }
 
 void Build::drop_loose_frames(const Cell &low, const Cell &high, std::size_t before) {
@@ -1263,11 +1329,13 @@ bool Build::frame_for(const Point &hit, FrameSpot &out) const {
 						{ // turned as the glass is (Shape::frame_turn)
 							const int turn = turn_after(glass.turn, turn_back(shapes()[std::size_t(shape)].frame_turn));
 							const Turned &base = turned_of(shape, turn, {});
-							// Stretched along its edge as far as the glass goes; else its own size.
+							// As large as the glass every way but those it is fixed along: across the face of a
+							// pane that is the same cell after cell (Turned::uniform_axes), it is one cell wide.
 							Cell size = base.size;
-							const int run = base.run_axis;
-							if (run >= 0 && shapes()[std::size_t(shape)].stretchy) {
-								size[run] = gsize[run];
+							for (int axis = 0; axis < 3; ++axis) {
+								if (!(base.fixed_axes & (1 << axis))) {
+									size[axis] = gsize[axis];
+								}
 							}
 							if (size.x > gsize.x || size.y > gsize.y || size.z > gsize.z || !can_stretch(shape, turn, size)) {
 								continue;
@@ -1354,7 +1422,7 @@ void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low
 				continue;
 			}
 		}
-		const std::uint32_t color = part.paint[std::size_t(face.paint)];
+		const std::uint32_t color = part.paint[std::size_t(face.joint ? paint_of(spot, part, face) : face.paint)];
 		const float body = body_key(part.body_of(face.moving));
 		if (trim) { // glass and frames: what nothing covers (trimmed()), all of it from where the part begins
 			if (low && (at.x < low->x || at.y < low->y || at.z < low->z || at.x > high->x || at.y > high->y || at.z > high->z)) {
@@ -1475,13 +1543,21 @@ Mesh Build::finish(const Drawn &drawn) {
 	return mesh;
 }
 
-Mesh Build::chunk_mesh(const Cell &chunk, Mesh *glass) const {
+Mesh Build::chunk_mesh(const Cell &chunk, Mesh *glass, std::vector<Point> *glass_lines) const {
 	const Cell low{ chunk.x * kChunk, chunk.y * kChunk, chunk.z * kChunk };
 	const Cell high = low + Cell{ kChunk - 1, kChunk - 1, kChunk - 1 };
 	Drawn drawn, glassy;
 	drawn.glass = glass != nullptr ? &glassy : nullptr;
 	for (const Spot &at : parts_in(low, high)) {
-		draw(at, m_parts.at(at), 2, &low, &high, drawn);
+		const Part &part = m_parts.at(at);
+		draw(at, part, 2, &low, &high, drawn);
+		if (glass_lines != nullptr && part.form().glass) { // its own outline, apart from the next pane's
+			Drawn alone;
+			alone.glass = &alone;
+			draw(at, part, 2, &low, &high, alone);
+			const std::vector<Point> lines = edges_of(finish(alone));
+			glass_lines->insert(glass_lines->end(), lines.begin(), lines.end());
+		}
 	}
 	if (glass != nullptr) {
 		*glass = finish(glassy);

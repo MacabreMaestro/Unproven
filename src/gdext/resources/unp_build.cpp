@@ -641,10 +641,16 @@ Dictionary UnpBuild::get_frame_for(const Vector3 &point) const {
 
 Array UnpBuild::get_chunk_meshes(const Vector3i &chunk) const {
 	unp::building::Mesh glass;
-	const unp::building::Mesh mesh = m_build.chunk_mesh(to_cell(chunk), &glass);
+	std::vector<unp::building::Point> lines;
+	const unp::building::Mesh mesh = m_build.chunk_mesh(to_cell(chunk), &glass, &lines);
 	Array out;
 	out.push_back(to_arrays(mesh));
 	out.push_back(to_arrays(glass));
+	PackedVector3Array outline;
+	for (const unp::building::Point &p : lines) {
+		outline.push_back(Vector3(p.x, p.y, p.z));
+	}
+	out.push_back(outline);
 	return out;
 }
 

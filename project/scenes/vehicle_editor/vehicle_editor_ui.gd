@@ -490,6 +490,7 @@ func _build_settings() -> void:
 	_add_switch(column, "Show grid", "grid", "Thin lines on the borders of the cells, on flat and sloping faces.")
 	_add_switch(column, "Orientation arrows", "orientation_arrows",
 		"Arrows on servos and hinges for the way they turn: one color for a positive angle (clockwise, right, up), another for a negative one. Settings, Accessibility sets the colors.")
+	_add_switch(column, "Glass outlines", "glass_lines", "Thin blue lines on the edges of every glass part, whatever its shape, to help place panes.")
 	var steps := Label.new()
 	steps.theme_type_variation = &"Body"
 	column.add_child(steps)

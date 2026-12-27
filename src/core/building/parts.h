@@ -66,6 +66,8 @@ struct Face {
 	bool moving = false;         // of a servo or hinge: the half that turns
 	bool grid = true;            // the editor may draw the grid on it (not on round things inside a box)
 	bool glass = false;          // seen through: drawn apart (Build::Drawn), hides only other glass
+	bool joint = false;          // of a frame's end, where another frame may meet it (Piece::joint)
+	int piece = -1;              // the piece it is a side of; -1: a whole side of the box
 };
 
 // A convex piece of a part, for collisions.
@@ -80,6 +82,9 @@ struct Piece {
 	};
 	std::vector<Plane> planes;
 	bool moving = false;
+	// A frame's end: where it meets another frame there, it is a block of its own colour (a corner of
+	// the frames); else it is the colour of the rest of the frame (Build::joined()).
+	bool joint = false;
 };
 
 // A convex piece as far as what else may go there is concerned: its corners, the ways its faces
@@ -101,6 +106,7 @@ struct Turned {
 	std::array<std::vector<bool>, kSides> covers; // per side and cell on it: hides what is behind
 	int run_axis = -1;                            // parts in a row along it can be one piece
 	int fixed_axes = 0;                           // bits of the axes it isn't stretched along (a panel's thickness)
+	int uniform_axes = 0;                         // of glass: bits of the axes it is the same cell after cell along (a flat pane's face)
 	Point joint_point, joint_axis;                // of a servo or hinge: what its moving half turns around
 	std::vector<Hull> hulls;                      // where nothing else may be
 	bool covers_at(int side, const Cell &cell) const;
@@ -132,6 +138,11 @@ struct Shape {
 	bool frame = false;
 	int frame_of = -1;
 	int frame_turn = 0; // how it is made turned from the glass: on glass of turn t, it has turn_after(t, turn_back(this))
+	int frame_edge = -1; // which edge of the glass's outside (parts.cpp: window_edges())
+	// Glass and frames: what kind of window they are made from (parts.cpp: Pane), -1 for other parts.
+	// Stretched, they are made anew at that size (turned_of()), not scaled: a pane stays a quarter of a
+	// cell thick where it meets the sides of its box, whatever its slope.
+	int window = -1;
 	Joint joint = Joint::kNone; // its moving half is the root of a body of its own
 	float low = 0, high = 0;    // radians a hinge turns from how it is built; a servo has no end
 	float volume = 0;    // cells
@@ -157,8 +168,9 @@ constexpr int kMostStretch = 16; // cells a stretched part's box reaches along a
 
 // A part turned, with its box `size` in cells: {0, 0, 0} or its own size is the part as it is; any
 // other is it stretched to that box, every corner scaled along the axes (flat sides stay flat,
-// convex pieces convex, so it shares cells, collides and is drawn as any part). The same object for
-// the same arguments, for as long as the program runs.
+// convex pieces convex, so it shares cells, collides and is drawn as any part); glass and frames
+// are made anew at that size (Shape::window). The same object for the same arguments, for as long
+// as the program runs.
 const Turned &turned_of(int shape, int turn, const Cell &size);
 // Whether a part can have that box: its own, or a stretch of it (Shape::stretchy, 1..kMostStretch
 // along each axis, a straight pipe only along its length, none along its fixed_axes).

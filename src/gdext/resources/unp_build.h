@@ -112,7 +112,8 @@ public:
 
 	TypedArray<Vector3i> get_chunks() const;
 	Array get_chunk_mesh(const Vector3i &chunk) const; // [] if there is nothing in it
-	Array get_chunk_meshes(const Vector3i &chunk) const; // [what get_chunk_mesh() gives, the same for its glass]
+	// [what get_chunk_mesh() gives, the same for its glass, the outlines of its glass parts (pairs of points)]
+	Array get_chunk_meshes(const Vector3i &chunk) const;
 	// Where a frame goes on the glass at `point` (metres, on it): {at, shape, turn, size}, {} if none.
 	Dictionary get_frame_for(const Vector3 &point) const;
 

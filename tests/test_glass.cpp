@@ -157,8 +157,8 @@ TEST_CASE("glass: what is behind it is drawn, and its edges only where nothing c
 	CHECK(area_facing(panes, { 1, 0, 0 }) == doctest::Approx(0.25f));
 	CHECK(area_facing(panes, { -1, 0, 0 }) == doctest::Approx(0.25f));
 
-	// A flat pane under a sloped one: the flat one's top edge is under the slope's foot, so it goes;
-	// of the slope's foot only what the flat one doesn't cover is left.
+	// A flat pane under a sloped one: the flat one's top edge is under the slope's foot, so it goes,
+	// and the slope's foot is a quarter of a cell deep along it too, so it goes as well.
 	const Shape &slope = shape_of("glass_slope");
 	int turn = -1; // the slope's outside facing -z and up, its foot on the cell below's top
 	for (int t = 0; t < kTurns && turn < 0; ++t) {
@@ -172,9 +172,8 @@ TEST_CASE("glass: what is behind it is drawn, and its edges only where nothing c
 	REQUIRE(canopy.place({ 0, 1, 0 }, make("glass_slope", turn)));
 	Mesh both;
 	canopy.chunk_mesh({ 0, 0, 0 }, &both);
-	const float foot = 0.25f * std::sqrt(2.0f);
 	CHECK(area_facing(both, { 0, 1, 0 }) == doctest::Approx(0.0f));
-	CHECK(area_facing(both, { 0, -1, 0 }) == doctest::Approx(0.25f + (foot - 0.25f))); // the flat one's foot, and what is left of the slope's
+	CHECK(area_facing(both, { 0, -1, 0 }) == doctest::Approx(0.25f)); // the flat one's foot; the slope's is as deep, all on it
 }
 
 TEST_CASE("glass: a pane collides a quarter of a cell deep from kGive in, and closes a space") {
@@ -184,6 +183,10 @@ TEST_CASE("glass: a pane collides a quarter of a cell deep from kGive in, and cl
 	REQUIRE(!solids.empty());
 	float low = 1e9f, high = -1e9f;
 	for (const Solid &solid : solids) {
+		if (solid.box) {
+			low = std::min(low, solid.middle.z - solid.half.z);
+			high = std::max(high, solid.middle.z + solid.half.z);
+		}
 		for (const Point &p : solid.points) {
 			low = std::min(low, p.z);
 			high = std::max(high, p.z);
@@ -324,4 +327,183 @@ TEST_CASE("glass: in the wall of a hidden space it isn't seen through") {
 	CHECK(clear.indices.empty());
 	CHECK(area_facing(dark, { 0, 0, 1 }) == doctest::Approx(1.0f)); // its outside; its inside is in the space
 	CHECK(area_facing(dark, { 0, 0, -1 }) == doctest::Approx(0.0f));
+}
+
+
+
+TEST_CASE("glass: sloped panes are a quarter of a cell deep where they meet a side, however long") {
+	// Its foot on the floor and its top under a roof: kPane along the floor and down from the top.
+	for (const int length : { 1, 2, 3, 4, 8, 16 }) {
+		CAPTURE(length);
+		Build build;
+		const Cell size{ 1, 1, length };
+		const Part pane = make("glass_slope", 0, size);
+		REQUIRE(can_stretch(pane.shape, 0, size));
+		REQUIRE(build.place({ 0, 0, 0 }, pane));
+		Mesh glass;
+		build.chunk_mesh({ 0, 0, 0 }, &glass);
+		CHECK(area_facing(glass, { 0, -1, 0 }) == doctest::Approx(0.25f).epsilon(0.01));
+		CHECK(area_facing(glass, { 0, 0, 1 }) == doctest::Approx(0.25f).epsilon(0.01));
+	}
+	// Stretched corners and pyramids are made anew, not scaled: as deep at their ends.
+	for (const auto &[name, size] : { std::pair{ "glass_corner", Cell{ 2, 1, 3 } }, std::pair{ "glass_pyramid", Cell{ 1, 1, 4 } }, std::pair{ "glass_pyramid", Cell{ 3, 2, 1 } } }) {
+		CAPTURE(name);
+		const Part pane = make(name, 0, size);
+		REQUIRE(can_stretch(pane.shape, 0, size));
+		const Turned &turned = pane.turned();
+		CHECK(turned.size == size);
+		CHECK(pane.volume() > 0.1f);
+		CHECK(pane.volume() < float(size.x * size.y * size.z) * 0.5f);
+	}
+	// A pane on the floor meets the foot of a slope on it flush: the slope's foot is all on it.
+	Build build;
+	REQUIRE(build.place({ 0, 0, -1 }, make("glass", 0)));
+	const Shape &slope = shape_of("glass_slope");
+	CHECK(slope.turned[0].fixed_axes == 0); // every way
+}
+
+TEST_CASE("glass: a sloped pane closes a space as a wall does, stretched too") {
+	for (const int length : { 1, 3 }) {
+		CAPTURE(length);
+		// A tunnel along z, closed at one end; the slope across it closes the other.
+		Build room;
+		for (int z = -2; z <= length; ++z) {
+			for (int y = -1; y <= 1; ++y) {
+				for (int x = -1; x <= 1; ++x) {
+					if (x != 0 || y != 0 || z == -2) {
+						REQUIRE(room.place({ x, y, z }, make("block")));
+					}
+				}
+			}
+		}
+		REQUIRE(room.volumes().list.empty());
+		REQUIRE(room.place({ 0, 0, 0 }, make("glass_slope", 0, { 1, 1, length })));
+		CHECK(room.volumes().list.size() == 1);
+	}
+}
+
+TEST_CASE("glass: frames that meet make a block of their own colour where they do") {
+	Build build;
+	REQUIRE(build.place({ 0, 0, 0 }, make("glass")));
+	REQUIRE(put_frame(build, { 0.5f, 0.1f, 0.0f })); // along the foot
+	// Alone, its ends are the colour of the rest of it.
+	Hit hit;
+	REQUIRE(build.cast(Point{ 0.1f, 0.1f, -1.0f } * kCell, { 0, 0, 1 }, hit));
+	CHECK(build.part(Spot{ hit.part, hit.turn })->form().frame); // a frame before the glass it is in
+	CHECK(hit.paint == 0);
+	REQUIRE(put_frame(build, { 0.1f, 0.5f, 0.0f })); // up the side: they meet in the corner
+	REQUIRE(build.cast(Point{ 0.1f, 0.1f, -1.0f } * kCell, { 0, 0, 1 }, hit));
+	CHECK(build.part(Spot{ hit.part, hit.turn })->form().frame);
+	const int corner = hit.paint;
+	CHECK(corner != 0);
+	const Spot owner{ hit.part, hit.turn };
+	REQUIRE(build.cast(Point{ 0.5f, 0.1f, -1.0f } * kCell, { 0, 0, 1 }, hit));
+	CHECK(hit.paint == 0); // the middle of the one along the foot
+	// Painted, the corner alone changes: drawn once, in its own colour.
+	build.begin();
+	REQUIRE(build.set_paint(owner, corner, 0xFF0000));
+	build.end(100);
+	Mesh glass;
+	const Mesh frames = build.chunk_mesh({ 0, 0, 0 }, &glass);
+	float red = 0;
+	for (std::size_t i = 0; i + 2 < frames.indices.size(); i += 3) {
+		const std::size_t a = std::size_t(frames.indices[i]);
+		if (frames.colors[a] == 0xFF0000 && frames.normals[a].z < -0.999f) {
+			const Point p = frames.points[a], q = frames.points[std::size_t(frames.indices[i + 1])], r = frames.points[std::size_t(frames.indices[i + 2])];
+			red += 0.5f * (q - p).cross(r - p).length() / (kCell * kCell);
+		}
+	}
+	CHECK(red == doctest::Approx(0.0625f)); // a quarter of a cell each way
+	CHECK(area_facing(frames, { 0, 0, -1 }) == doctest::Approx(0.25f + 0.25f - 0.0625f));
+}
+
+TEST_CASE("glass: frames go on stretched slopes and triangles, and their mirror images on the mirror image") {
+	// Every edge of a long slope, a stretched triangle's long side and a stretched corner.
+	for (const auto &[name, size] : { std::pair{ "glass_slope", Cell{ 2, 1, 5 } }, std::pair{ "glass_triangle", Cell{ 3, 2, 1 } }, std::pair{ "glass_corner", Cell{ 2, 2, 2 } } }) {
+		CAPTURE(name);
+		Build build;
+		REQUIRE(build.place({ 0, 0, 0 }, make(name, 0, size)));
+		int framed = 0;
+		for (const int frame : shape_of(name).frames) {
+			CAPTURE(shapes()[std::size_t(frame)].name);
+			const Shape &bar = shapes()[std::size_t(frame)];
+			const int turn = turn_after(0, turn_back(bar.frame_turn));
+			Cell want = bar.turned[std::size_t(turn)].size;
+			for (int axis = 0; axis < 3; ++axis) {
+				if (!(bar.turned[std::size_t(turn)].fixed_axes & (1 << axis))) {
+					want[axis] = size[axis];
+				}
+			}
+			Part part;
+			part.shape = std::uint16_t(frame);
+			part.turn = std::uint8_t(turn);
+			part.size = want;
+			framed += build.place({ 0, 0, 0 }, part) ? 1 : 0;
+		}
+		CHECK(framed == int(shape_of(name).frames.size()));
+	}
+	// Mirrored: the glass and its frames across each axis, as the editor's mirror does.
+	for (const char *name : kGlass) {
+		for (int turn = 0; turn < kTurns; turn += 5) {
+			CAPTURE(name);
+			CAPTURE(turn);
+			const Part glass = make(name, turn);
+			for (int axis = 0; axis < 3; ++axis) {
+				Build build;
+				REQUIRE(build.place({ 0, 0, 0 }, glass));
+				const Shape::Mirror &image = glass.form().mirrors[std::size_t(turn)][std::size_t(axis)];
+				Part other = glass;
+				other.shape = std::uint16_t(image.shape < 0 ? glass.shape : image.shape);
+				other.turn = std::uint8_t(image.turn);
+				Cell at;
+				at[axis] = -glass.turned().size[axis] - 4;
+				REQUIRE(build.place(at, other));
+				for (const int frame : glass.form().frames) {
+					Part bar;
+					bar.shape = std::uint16_t(frame);
+					bar.turn = std::uint8_t(turn_after(turn, turn_back(shapes()[std::size_t(frame)].frame_turn)));
+					REQUIRE(build.place({ 0, 0, 0 }, bar));
+					const Shape::Mirror &mirrored = bar.form().mirrors[bar.turn][std::size_t(axis)];
+					Part copy = bar;
+					copy.shape = std::uint16_t(mirrored.shape < 0 ? bar.shape : mirrored.shape);
+					copy.turn = std::uint8_t(mirrored.turn);
+					Cell there;
+					there[axis] = -bar.turned().size[axis] - 4;
+					CHECK(build.why_not(there, copy.shape, copy.turn) == Build::Refusal::kNone);
+					CHECK(build.place(there, copy));
+				}
+			}
+		}
+	}
+}
+
+TEST_CASE("glass: a sheet of flat panes is one shape to the physics") {
+	Build build;
+	for (int y = 0; y < 3; ++y) {
+		for (int x = 0; x < 4; ++x) {
+			REQUIRE(build.place({ x, y, 0 }, make("glass")));
+		}
+	}
+	const std::vector<Solid> solids = build.body_solids(build.bodies(), 0);
+	REQUIRE(solids.size() == 1);
+	CHECK(solids[0].box);
+	CHECK(solids[0].half.x * 2 == doctest::Approx((4 - 2 * Build::kGive) * kCell));
+	CHECK(solids[0].half.z * 2 == doctest::Approx((0.25f - Build::kGive) * kCell));
+}
+
+TEST_CASE("glass: the outline of each glass part, for the editor") {
+	Build build;
+	REQUIRE(build.place({ 0, 0, 0 }, make("glass")));
+	REQUIRE(build.place({ 1, 0, 0 }, make("glass")));
+	std::vector<Point> lines;
+	Mesh glass;
+	build.chunk_mesh({ 0, 0, 0 }, &glass, &lines);
+	REQUIRE(lines.size() % 2 == 0);
+	float length = 0;
+	for (std::size_t i = 0; i < lines.size(); i += 2) {
+		length += (lines[i + 1] - lines[i]).length() / kCell;
+	}
+	// Each a box 1 by 1 by a quarter, its face against the other's not drawn: 12 edges less what
+	// that face had alone (its 4 edges are those of the faces round it, still drawn).
+	CHECK(length == doctest::Approx(2 * (4 * 1 + 4 * 1 + 4 * 0.25f)));
 }

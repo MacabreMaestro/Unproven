@@ -43,6 +43,9 @@ var _chunks := {}                  # Vector3i -> MeshInstance3D
 var _depths := {}                  # the same in the overlay
 var _glasses := {}                 # the same for glass (see-through, drawn apart)
 var _glass_material := ShaderMaterial.new()
+var _glass_lines := {}             # the same for the outlines of glass parts (set_glass_lines())
+var _glass_line_material := ShaderMaterial.new()
+var _glass_lines_shown := true
 var _environment := Environment.new()
 var _eye := Camera3D.new()         # of the overlay
 var _over := Node3D.new()          # the vehicle's frame in the overlay
@@ -90,6 +93,7 @@ func _init() -> void:
 	_environment.background_mode = Environment.BG_COLOR
 	_plain_material.shader = preload("res://assets/shaders/vehicle_block.gdshader")
 	_glass_material.shader = preload("res://assets/shaders/editor_glass.gdshader")
+	_glass_line_material.shader = preload("res://assets/shaders/editor_glass_lines.gdshader")
 	_see_through_material.shader = preload("res://assets/shaders/vehicle_block_see_through.gdshader")
 	_depth_material.shader = preload("res://assets/shaders/editor_depth.gdshader")
 	_depth_material.render_priority = -100   # before everything else of the overlay
@@ -201,6 +205,15 @@ func _set_materials() -> void:
 func set_grid(on: bool) -> void:
 	for material: ShaderMaterial in [_plain_material, _see_through_material]:
 		material.set_shader_parameter(&"grid", 1.0 if on else 0.0)
+	request_draw()
+
+
+## Light blue lines on the edges of every glass part (Settings "editor", "glass_lines"), to help
+## put panes where they should go, whatever their shape.
+func set_glass_lines(on: bool) -> void:
+	_glass_lines_shown = on
+	for lines: MeshInstance3D in _glass_lines.values():
+		lines.visible = on
 	request_draw()
 
 
@@ -381,9 +394,12 @@ func show_all(build: UnpBuild, colors := {}) -> void:
 		depth.queue_free()
 	for glass: MeshInstance3D in _glasses.values():
 		glass.queue_free()
+	for lines: MeshInstance3D in _glass_lines.values():
+		lines.queue_free()
 	_chunks.clear()
 	_depths.clear()
 	_glasses.clear()
+	_glass_lines.clear()
 	show_chunks(build, build.get_chunks(), colors)
 
 
@@ -392,6 +408,7 @@ func show_chunks(build: UnpBuild, chunks: Array, colors := {}) -> void:
 		var both := build.get_chunk_meshes(at)
 		var arrays: Array = both[0]
 		_show_glass(at, both[1], colors)
+		_show_glass_lines(at, both[2])
 		if arrays.is_empty():
 			for nodes: Dictionary in [_chunks, _depths]:
 				if nodes.has(at):
@@ -433,6 +450,27 @@ func _show_glass(at: Vector3i, arrays: Array, colors: Dictionary) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	(_glasses[at] as MeshInstance3D).mesh = mesh
+
+
+func _show_glass_lines(at: Vector3i, points: PackedVector3Array) -> void:
+	if points.is_empty():
+		if _glass_lines.has(at):
+			_glass_lines[at].queue_free()
+			_glass_lines.erase(at)
+		return
+	if not _glass_lines.has(at):
+		var node := MeshInstance3D.new()
+		node.material_override = _glass_line_material
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visible = _glass_lines_shown
+		frame.add_child(node)
+		_glass_lines[at] = node
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	(_glass_lines[at] as MeshInstance3D).mesh = mesh
 
 
 static func _colored_by_body(arrays: Array, colors: Dictionary) -> Array:

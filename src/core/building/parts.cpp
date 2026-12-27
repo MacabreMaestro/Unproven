@@ -83,6 +83,12 @@ Point image(const Matrix &m, const Point &p) {
 	return out;
 }
 
+bool same_outline(const std::vector<Point> &a, const std::vector<Point> &b) {
+	return a.size() == b.size() && std::all_of(a.begin(), a.end(), [&](const Point &p) {
+		return std::any_of(b.begin(), b.end(), [&](const Point &q) { return (p - q).length() < kClose; });
+	});
+}
+
 // The flat sides of the smallest convex body around the points, each counterclockwise.
 std::vector<Piece::Plane> hull_planes(const std::vector<Point> &points) {
 	std::vector<Piece::Plane> out;
@@ -141,7 +147,13 @@ std::vector<Piece::Plane> hull_planes(const std::vector<Point> &points) {
 					}
 				}
 				plane.points = corners;
-				out.push_back(plane);
+				// Corners nearly in one plane can give it more than once, a little turned: once.
+				const bool again = std::any_of(out.begin(), out.end(), [&](const Piece::Plane &other) {
+					return other.normal.dot(plane.normal) > 0.99f && same_outline(other.points, plane.points);
+				});
+				if (!again && plane.points.size() >= 3) {
+					out.push_back(plane);
+				}
 			}
 		}
 	}
@@ -154,12 +166,6 @@ float area(const std::vector<Point> &points) {
 		sum = sum + (points[i - 1] - points[0]).cross(points[i] - points[0]);
 	}
 	return 0.5f * sum.length();
-}
-
-bool same_outline(const std::vector<Point> &a, const std::vector<Point> &b) {
-	return a.size() == b.size() && std::all_of(a.begin(), a.end(), [&](const Point &p) {
-		return std::any_of(b.begin(), b.end(), [&](const Point &q) { return (p - q).length() < kClose; });
-	});
 }
 
 int side_of(const Point &normal, float offset, const Cell &size) {
@@ -212,6 +218,7 @@ struct Body { // one convex piece as drawn up below
 	int inside_group = -1;   // its faces inside the box (on none of its sides) have this group's colour
 	bool glass = false;      // a pane: its faces are glass (Face::glass)
 	Point sheet;             // a pane's outward normal: its inside face collides where it is (Plane::kept)
+	bool joint = false;      // a frame's end (Piece::joint)
 };
 
 struct Options {
@@ -223,6 +230,7 @@ struct Options {
 	bool pipe = false;  // hollow and round: closes no space (Shape::closes); stretched only along a straight run
 	bool frame = false; // a window's frame (Shape::frame)
 	int fixed_axes = 0; // bits of the axes it can't be stretched along (Turned::fixed_axes)
+	int uniform_axes = 0; // Turned::uniform_axes
 	// A group added since files of format 3: their colour for it is that of `copied_group`.
 	int added_group = -1, copied_group = -1;
 };
@@ -249,12 +257,14 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	base.size = size;
 	base.run_axis = run_axis;
 	base.fixed_axes = options.fixed_axes;
+	base.uniform_axes = options.uniform_axes;
 	base.joint_point = options.point;
 	base.joint_axis = options.axis;
 	for (const Body &body : bodies) {
 		Piece piece;
 		piece.planes = hull_planes(body.points);
 		piece.moving = body.moving;
+		piece.joint = body.joint;
 		for (Piece::Plane &plane : piece.planes) {
 			plane.side = side_of(plane.normal, plane.offset, size);
 			plane.kept = body.glass && plane.normal.dot(body.sheet) < -0.999f; // its inside face
@@ -267,7 +277,9 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			for (std::size_t k = 0; k < base.pieces.size(); ++k) {
 				for (const Piece::Plane &other : base.pieces[k].planes) {
 					plane.inner |= k != i && base.pieces[k].moving == base.pieces[i].moving && plane.normal.dot(other.normal) < -0.9999f &&
-							same_outline(plane.points, other.points);
+							(same_outline(plane.points, other.points) ||
+									// two panes of one window where they part: one glass, however their outlines meet
+									(bodies[i].glass && bodies[k].glass && plane.side < 0 && std::fabs(plane.offset + other.offset) < kClose));
 				}
 			}
 		}
@@ -328,6 +340,8 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 				face.side = plane.side;
 				face.moving = piece.moving;
 				face.glass = bodies[i].glass;
+				face.joint = bodies[i].joint;
+				face.piece = int(i);
 				// The editor's grid: not on what is round or sunk inside a boxed part, nor on what turns.
 				face.grid = !options.boxed || (plane.side >= 0 && !piece.moving);
 				base.faces.push_back(face);
@@ -403,13 +417,14 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			out.run_axis = to.x ? 0 : to.y ? 1 : 2;
 		}
 		out.fixed_axes = 0;
+		out.uniform_axes = 0;
 		for (int axis = 0; axis < 3; ++axis) {
-			if (base.fixed_axes & (1 << axis)) {
-				Cell across;
-				across[axis] = 1;
-				const Cell to = apply(m, across);
-				out.fixed_axes |= 1 << (to.x ? 0 : to.y ? 1 : 2);
-			}
+			Cell across;
+			across[axis] = 1;
+			const Cell to = apply(m, across);
+			const int bit = 1 << (to.x ? 0 : to.y ? 1 : 2);
+			out.fixed_axes |= base.fixed_axes & (1 << axis) ? bit : 0;
+			out.uniform_axes |= base.uniform_axes & (1 << axis) ? bit : 0;
 		}
 		for (int side = 0; side < kSides; ++side) {
 			const int a = (side / 2 + 1) % 3, b = (side / 2 + 2) % 3;
@@ -597,10 +612,12 @@ Shape panel(const std::string &name, Thin kind) {
 	return make(name, { 1, 1, 1 }, { { points } }, 1, options);
 }
 
-// Rises toward +z over its length.
-// Windows: panes of glass a quarter of a cell thick, their outside flush with a side of the cell or
-// with the slope of the block they take the place of. Glass is a wall like any other to the physics
-// and to closed spaces; it is only drawn apart (Face::glass). Frames (frame()) are as deep as a pane.
+// Windows: panes of glass, their outside flush with a side of the cell or with the slope of the
+// block they take the place of. Glass is a wall like any other to the physics and to closed spaces;
+// it is only drawn apart (Face::glass). A pane is a quarter of a cell thick where it meets a side of
+// its box (kPane): a sloping pane's foot on the floor, its top under a roof, so that panes meet
+// panes and frames meet frames flush whatever their slopes; between them it is as thick as that
+// makes it. Frames (frame_shape()) are as deep as the pane they lie in.
 constexpr float kPane = 0.25f;
 
 // The corners of a convex solid (`points`) cut by the half-spaces normal.dot(p) <= offset.
@@ -620,7 +637,9 @@ std::vector<Point> clipped(const std::vector<Point> &points, const std::vector<s
 				}
 				const Point p = (b.cross(c) * all[i].second + c.cross(a) * all[j].second + a.cross(b) * all[k].second) * (1.0f / det);
 				const bool inside = std::all_of(all.begin(), all.end(), [&](const auto &cut) { return cut.first.dot(p) <= cut.second + 1e-4f; });
-				if (inside && std::none_of(out.begin(), out.end(), [&](const Point &q) { return (q - p).length() < 1e-4f; })) {
+				// Corners closer than this are one (the first found): a sliver between them would be
+				// a face too small to draw that its neighbours can't meet exactly.
+				if (inside && std::none_of(out.begin(), out.end(), [&](const Point &q) { return (q - p).length() < 3e-3f; })) {
 					out.push_back(p);
 				}
 			}
@@ -629,20 +648,124 @@ std::vector<Point> clipped(const std::vector<Point> &points, const std::vector<s
 	return out;
 }
 
-// Panes just inside the slopes of a solid (its corners `points`, in a box of `size`): one under each
-// of its faces that is on no side of the box, parted from the next where two slopes meet.
-std::vector<Body> panes_under(const std::vector<Point> &points, const Cell &size) {
-	std::vector<Piece::Plane> slopes;
-	for (const Piece::Plane &plane : hull_planes(points)) {
-		if (side_of(plane.normal, plane.offset, size) < 0) {
-			slopes.push_back(plane);
+// Whether points are the corners of something with room inside (not flat, not a line).
+bool has_room(const std::vector<Point> &points) { return points.size() >= 4 && hull_planes(points).size() >= 4; }
+
+// The point on three planes (normal.dot(p) = offset); false where two of them are alike.
+bool meet(const std::pair<Point, float> &a, const std::pair<Point, float> &b, const std::pair<Point, float> &c, Point &out) {
+	const float det = a.first.dot(b.first.cross(c.first));
+	if (std::fabs(det) < 1e-6f) {
+		return false;
+	}
+	out = (b.first.cross(c.first) * a.second + c.first.cross(a.first) * b.second + a.first.cross(b.first) * c.second) * (1.0f / det);
+	return true;
+}
+
+// Panes in the place of the slopes of a solid (its corners `points`, in a box of `size`): one under
+// each of its faces that is on no side of the box. Each lies between that face and a plane through
+// its corners moved kPane into the solid along the sides of the box they are on: along the edge
+// where two sides meet, or across the face's edge on the one side it is on. So where a pane meets a
+// side of its box, it is kPane deep there along the side. Two panes part on the plane through the
+// ridge they meet on and where their insides meet.
+std::vector<Body> panes_in(const std::vector<Point> &points, const Cell &size) {
+	std::vector<Piece::Plane> slopes, sides;
+	for (Piece::Plane plane : hull_planes(points)) {
+		plane.side = side_of(plane.normal, plane.offset, size);
+		(plane.side < 0 ? slopes : sides).push_back(plane);
+	}
+	const auto on = [](const Piece::Plane &plane, const Point &p) { return std::fabs(plane.normal.dot(p) - plane.offset) < kClose; };
+	// Each slope's inside: (outward normal, offset), the pane being where normal.dot(p) >= offset.
+	std::vector<std::pair<Point, float>> insides;
+	for (const Piece::Plane &slope : slopes) {
+		const std::vector<Point> &corners = slope.points; // in order round it
+		std::vector<Point> moved;
+		for (std::size_t i = 0; i < corners.size(); ++i) {
+			const Point v = corners[i];
+			std::vector<const Piece::Plane *> at;
+			for (const Piece::Plane &side : sides) {
+				if (on(side, v)) {
+					at.push_back(&side);
+				}
+			}
+			if (at.size() == 2) { // along the edge of the box the two sides meet in, into the box
+				int axis = 3 - at[0]->side / 2 - at[1]->side / 2;
+				if (axis < 0 || axis > 2 || at[0]->side / 2 == at[1]->side / 2) {
+					continue;
+				}
+				Point m = v;
+				m[axis] += v[axis] < float(size[axis]) * 0.5f ? kPane : -kPane;
+				moved.push_back(m);
+			} else if (at.size() == 1) { // across the slope's edge on that side
+				const Point before = corners[(i + corners.size() - 1) % corners.size()], after = corners[(i + 1) % corners.size()];
+				const Point other = on(*at[0], after) ? after : before;
+				if (!on(*at[0], other)) {
+					continue;
+				}
+				const Point edge = (other - v).normalized(), in = slope.normal * -1.0f, n = at[0]->normal;
+				const Point way = (in - edge * edge.dot(in) - n * n.dot(in)).normalized();
+				moved.push_back(v + way * kPane);
+			}
 		}
+		// The plane through the three moved corners furthest apart.
+		Point normal = slope.normal;
+		float most = 0;
+		for (std::size_t a = 0; a < moved.size(); ++a) {
+			for (std::size_t b = a + 1; b < moved.size(); ++b) {
+				for (std::size_t c = b + 1; c < moved.size(); ++c) {
+					const Point cross = (moved[b] - moved[a]).cross(moved[c] - moved[a]);
+					if (cross.length() > most) {
+						most = cross.length();
+						normal = cross.normalized();
+					}
+				}
+			}
+		}
+		if (most < 1e-4f) { // too few: as deep as kPane, across the face
+			insides.push_back({ slope.normal, slope.offset - kPane });
+			continue;
+		}
+		if (normal.dot(slope.normal) < 0) {
+			normal = normal * -1.0f;
+		}
+		insides.push_back({ normal, normal.dot(moved[0]) });
 	}
 	std::vector<Body> out;
-	for (const Piece::Plane &slope : slopes) {
-		std::vector<std::pair<Point, float>> cuts = { { slope.normal * -1.0f, kPane - slope.offset } };
-		for (const Piece::Plane &other : slopes) {
-			if (&other != &slope) { // nearer this slope than that one
+	for (std::size_t s = 0; s < slopes.size(); ++s) {
+		const Piece::Plane &slope = slopes[s];
+		std::vector<std::pair<Point, float>> cuts = { { insides[s].first * -1.0f, -insides[s].second } };
+		Point middle;
+		for (const Point &p : slope.points) {
+			middle = middle + p;
+		}
+		middle = middle * (1.0f / float(slope.points.size())) - slope.normal * 0.01f; // just inside this one's face
+		for (std::size_t o = 0; o < slopes.size(); ++o) {
+			if (o == s) {
+				continue;
+			}
+			const Piece::Plane &other = slopes[o];
+			std::vector<Point> ridge;
+			for (const Point &p : slope.points) {
+				if (on(other, p)) {
+					ridge.push_back(p);
+				}
+			}
+			Point inner;
+			bool parted = false;
+			if (ridge.size() == 2) {
+				const Point way = (ridge[1] - ridge[0]).normalized(), mid = (ridge[0] + ridge[1]) * 0.5f;
+				if (meet(insides[s], insides[o], { way, way.dot(mid) }, inner)) {
+					Point normal = way.cross(inner - mid);
+					if (normal.length() > 1e-5f) {
+						normal = normal.normalized();
+						if (normal.dot(middle) > normal.dot(mid)) {
+							normal = normal * -1.0f;
+						}
+						cuts.push_back({ normal, normal.dot(mid) });
+						parted = true;
+					}
+				}
+			}
+			if (!parted) { // nearer this slope than that one
 				cuts.push_back({ other.normal - slope.normal, other.offset - slope.offset });
 			}
 		}
@@ -651,49 +774,99 @@ std::vector<Body> panes_under(const std::vector<Point> &points, const Cell &size
 		pane.group = 0;
 		pane.glass = true;
 		pane.sheet = slope.normal; // outward
-		out.push_back(pane);
+		if (has_room(pane.points)) {
+			out.push_back(pane);
+		}
 	}
 	return out;
 }
 
+// The kinds of window, each made at any size (window_of()), so stretched it is made anew.
+enum class Pane { kFlat, kTriangle, kSlope, kCorner, kPyramid };
+
 // A window as made: its panes, its box, and how it is stretched.
 struct Window {
 	std::string name;
+	Pane kind = Pane::kFlat;
 	Cell size;
 	std::vector<Body> panes;
 	int run_axis = -1;
 	int fixed_axes = 0;
+	int uniform_axes = 0; // Turned::uniform_axes
 };
 
-// A pane on the -z side of its cell: square, or a right triangle (its right angle at x = y = 0).
-// Stretched along its face.
-Window flat_window(const std::string &name, bool triangle) {
-	Body pane;
-	pane.points = triangle ? std::vector<Point>{ { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, kPane }, { 1, 0, kPane }, { 0, 1, kPane } } : box(0, 0, 0, 1, 1, kPane);
-	pane.group = 0;
-	pane.glass = true;
-	pane.sheet = { 0, 0, -1 }; // outward
-	return { name, { 1, 1, 1 }, { pane }, triangle ? -1 : 0, 1 << 2 };
+//   flat      a pane on the -z side of its cell, stretched along its face
+//   triangle  the same, a right triangle (its right angle at x = y = 0)
+//   slope     where a wedge's slope would be (wedge()): rising toward +y over z, the same along x
+//   corner    where a corner's slopes would be (corner())
+//   pyramid   where a pyramid's slope would be (pyramid())
+// All but flat panes can be stretched every way, their slopes with them.
+Window window_of(Pane kind, const std::string &name, const Cell &size) {
+	const float x = float(size.x), y = float(size.y), z = float(size.z);
+	Window out;
+	out.name = name;
+	out.kind = kind;
+	out.size = size;
+	switch (kind) {
+		case Pane::kFlat:
+		case Pane::kTriangle: {
+			Body pane;
+			pane.points = kind == Pane::kTriangle ? std::vector<Point>{ { 0, 0, 0 }, { x, 0, 0 }, { 0, y, 0 }, { 0, 0, kPane }, { x, 0, kPane }, { 0, y, kPane } } : box(0, 0, 0, x, y, kPane);
+			pane.group = 0;
+			pane.glass = true;
+			pane.sheet = { 0, 0, -1 }; // outward
+			out.panes = { pane };
+			out.run_axis = kind == Pane::kTriangle ? -1 : 0;
+			out.fixed_axes = 1 << 2;
+			out.uniform_axes = kind == Pane::kTriangle ? 0 : 3;
+			break;
+		}
+		case Pane::kSlope:
+			out.panes = panes_in({ { 0, 0, 0 }, { x, 0, 0 }, { 0, 0, z }, { x, 0, z }, { 0, y, z }, { x, y, z } }, size);
+			out.run_axis = 0;
+			out.uniform_axes = 1;
+			break;
+		case Pane::kCorner:
+			out.panes = panes_in({ { 0, 0, 0 }, { x, 0, 0 }, { 0, 0, z }, { x, 0, z }, { x, y, z } }, size);
+			break;
+		case Pane::kPyramid:
+			out.panes = panes_in({ { 0, 0, 0 }, { x, 0, 0 }, { 0, 0, z }, { 0, y, 0 } }, size);
+			break;
+	}
+	return out;
 }
 
 Shape glass(const Window &window) {
 	Options options;
 	options.fixed_axes = window.fixed_axes;
-	return make(window.name, window.size, window.panes, window.run_axis, options);
+	options.uniform_axes = window.uniform_axes;
+	Shape out = make(window.name, window.size, window.panes, window.run_axis, options);
+	out.window = int(window.kind);
+	return out;
 }
 
-// The frames of a window: one along each edge of the outside of its panes, a pane's thickness wide
-// in the pane's plane and as deep as the pane, cut from the pane itself so that it lies in it
-// exactly (Shape::frame). An edge two panes share (a corner's ridge) has one frame over both. Each
-// is made turned from its pane (Shape::frame_turn), each edge's frame another way and none as the
-// pane: a part is known by where it begins and its turn, so frames on the edges of a pane, which
-// may all begin where it does, have turns of their own (Build::frame_for()). One along an edge the
-// window is stretched along is stretched with it.
-std::vector<Shape> frames_of(const Window &window) {
-	struct Edge {
-		Point a, b;
-		std::vector<std::pair<std::size_t, Point>> on; // pane, the way into it from the edge
+// What is within kPane of an edge of a pane's outside, in its plane: in.dot(p) <= offset.
+struct Strip {
+	Point in; // into the pane, across the edge
+	float offset = 0;
+	std::pair<Point, float> within() const { return { in, offset }; }
+	std::pair<Point, float> beyond() const { return { in * -1.0f, -offset }; }
+};
+
+// An edge of the outside of a window's panes, and the panes it is on: each with its strip along
+// the edge and those along its edges before and after it (at the edge's ends a and b).
+struct Edge {
+	Point a, b;
+	struct On {
+		std::size_t pane;
+		Strip own, at_a, at_b;
 	};
+	std::vector<On> on;
+};
+
+// The edges of a window, always in the same order for the same kind of window: a stretched one's
+// are those of the one made (scaled, as its outside is).
+std::vector<Edge> window_edges(const Window &window) {
 	std::vector<Edge> edges;
 	for (std::size_t i = 0; i < window.panes.size(); ++i) {
 		const Body &pane = window.panes[i];
@@ -713,70 +886,119 @@ std::vector<Shape> frames_of(const Window &window) {
 			std::sort(round.begin(), round.end(), [&](const Point &p, const Point &q) {
 				return std::atan2((p - middle).dot(v), (p - middle).dot(u)) < std::atan2((q - middle).dot(v), (q - middle).dot(u));
 			});
-			for (std::size_t k = 0; k < round.size(); ++k) {
-				const Point a = round[k], b = round[(k + 1) % round.size()];
+			const std::size_t count = round.size();
+			std::vector<Strip> strips(count);
+			for (std::size_t k = 0; k < count; ++k) {
+				const Point a = round[k], b = round[(k + 1) % count];
 				Point in = n.cross((b - a).normalized());
 				if (in.dot(middle - a) < 0) {
 					in = in * -1.0f;
 				}
+				strips[k] = { in, kPane + in.dot(a) };
+			}
+			for (std::size_t k = 0; k < count; ++k) {
+				const Point a = round[k], b = round[(k + 1) % count];
+				const Strip &own = strips[k], &before = strips[(k + count - 1) % count], &after = strips[(k + 1) % count];
 				const auto same = std::find_if(edges.begin(), edges.end(), [&](const Edge &e) {
 					return ((e.a - a).length() < 1e-4f && (e.b - b).length() < 1e-4f) || ((e.a - b).length() < 1e-4f && (e.b - a).length() < 1e-4f);
 				});
-				if (same != edges.end()) {
-					same->on.push_back({ i, in });
-				} else {
-					edges.push_back({ a, b, { { i, in } } });
+				if (same == edges.end()) {
+					edges.push_back({ a, b, { { i, own, before, after } } });
+				} else if ((same->a - a).length() < 1e-4f) {
+					same->on.push_back({ i, own, before, after });
+				} else { // the other way round
+					same->on.push_back({ i, own, after, before });
 				}
 			}
 		}
 	}
-	std::vector<Shape> out;
-	static constexpr int kMade[] = { 2, 1, 3, 4, 5, 6, 7, 8 }; // the turns they are made in, none 0
-	for (std::size_t k = 0; k < edges.size() && k < std::size(kMade); ++k) {
-		const Edge &edge = edges[k];
-		const int made = kMade[k];
-		// Turned, then moved back into a box from 0.
-		const Point box = turn_point(made, Point{ float(window.size.x), float(window.size.y), float(window.size.z) });
-		const Point shift{ std::max(0.0f, -box.x), std::max(0.0f, -box.y), std::max(0.0f, -box.z) };
-		const Cell size{ int(std::lround(std::fabs(box.x))), int(std::lround(std::fabs(box.y))), int(std::lround(std::fabs(box.z))) };
-		std::vector<Body> bars;
-		for (const auto &[pane, in] : edge.on) {
+	return edges;
+}
+
+// A frame along one edge of a window: a strip of each pane the edge is on, kPane wide in the
+// pane's plane and as deep as the pane, cut from the pane itself so that it lies in it exactly
+// (Shape::frame). An edge two panes share (a corner's ridge) has one frame over both. Each strip
+// is three pieces: its ends, where the frames along the next edges would cross it (Piece::joint,
+// a colour each), and the rest.
+//
+// It is made turned from its pane (Shape::frame_turn), each edge's frame another way and none as the
+// pane: a part is known by where it begins and its turn, so frames on the edges of a pane, which may
+// all begin where it does, have turns of their own (Build::frame_for()). Its box is the window's;
+// along an edge the window is stretched cell after cell along (Window::uniform_axes), it is
+// stretched with it, and across such an edge it is a cell wide, so that it goes on any line of cells
+// across the window.
+Shape frame_shape(const Window &window, const Edge &edge, int made, const std::string &name) {
+	// Turned, then moved back into a box from 0.
+	const Point box = turn_point(made, Point{ float(window.size.x), float(window.size.y), float(window.size.z) });
+	const Point shift{ std::max(0.0f, -box.x), std::max(0.0f, -box.y), std::max(0.0f, -box.z) };
+	const Cell size{ int(std::lround(std::fabs(box.x))), int(std::lround(std::fabs(box.y))), int(std::lround(std::fabs(box.z))) };
+	std::vector<Body> bars;
+	for (const Edge::On &on : edge.on) {
+		const std::vector<Point> &pane = window.panes[on.pane].points;
+		struct Bit {
+			int group;
+			std::vector<std::pair<Point, float>> cuts;
+		};
+		const Bit bits[] = {
+			{ 0, { on.own.within(), on.at_a.beyond(), on.at_b.beyond() } }, // the middle
+			{ 1, { on.own.within(), on.at_a.within() } },                   // the end at a
+			{ 2, { on.own.within(), on.at_b.within(), on.at_a.beyond() } }, // the end at b
+		};
+		for (const Bit &bit : bits) {
 			Body bar;
-			bar.points = clipped(window.panes[pane].points, { { in, kPane + in.dot(edge.a) } });
+			bar.points = clipped(pane, bit.cuts);
+			if (!has_room(bar.points)) {
+				continue;
+			}
 			for (Point &p : bar.points) {
 				p = turn_point(made, p) + shift;
 			}
-			bar.group = 0;
+			bar.group = bit.group;
+			bar.joint = bit.group != 0;
 			bars.push_back(bar);
 		}
-		const Point along = turn_point(made, (edge.b - edge.a).normalized());
-		int axis = -1, fixed = 0;
-		for (int i = 0; i < 3; ++i) {
-			const Point own = turn_point(made, Point{ i == 0 ? 1.0f : 0.0f, i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f });
-			for (int j = 0; j < 3; ++j) {
-				fixed |= std::fabs(own[j]) > 0.5f && (window.fixed_axes & (1 << i)) ? 1 << j : 0;
-			}
+	}
+	// The axes of the window, as they are in the frame.
+	const auto in_frame = [&](int axis) {
+		const Point own = turn_point(made, Point{ axis == 0 ? 1.0f : 0.0f, axis == 1 ? 1.0f : 0.0f, axis == 2 ? 1.0f : 0.0f });
+		return std::fabs(own.x) > 0.5f ? 0 : std::fabs(own.y) > 0.5f ? 1 : 2;
+	};
+	const Point along = (edge.b - edge.a).normalized();
+	int run = -1; // the window's axis the edge runs along, if any
+	for (int i = 0; i < 3; ++i) {
+		run = std::fabs(along[i]) > 0.999f ? i : run;
+	}
+	int fixed = 0;
+	for (int i = 0; i < 3; ++i) {
+		if ((window.fixed_axes & (1 << i)) || ((window.uniform_axes & (1 << i)) && i != run)) {
+			fixed |= 1 << in_frame(i);
 		}
-		for (int i = 0; i < 3; ++i) {
-			axis = std::fabs(along[i]) > 0.999f && !(fixed & (1 << i)) ? i : axis;
-		}
-		Options options;
-		options.frame = true;
-		options.fixed_axes = axis < 0 ? 7 : 7 & ~(1 << axis);
+	}
+	const int axis = run >= 0 && !(fixed & (1 << in_frame(run))) ? in_frame(run) : -1;
+	Options options;
+	options.frame = true;
+	options.fixed_axes = fixed;
+	Shape out = make(name, size, bars, axis, options);
+	out.frame_turn = made;
+	out.window = int(window.kind);
+	return out;
+}
+
+// The frames of a window, one for each edge of it (window_edges()).
+std::vector<Shape> frames_of(const Window &window) {
+	std::vector<Shape> out;
+	static constexpr int kMade[] = { 2, 1, 3, 4, 5, 6, 7, 8 }; // the turns they are made in, none 0
+	const std::vector<Edge> edges = window_edges(window);
+	for (std::size_t k = 0; k < edges.size() && k < std::size(kMade); ++k) {
 		// The first, of a square pane's edge, is the frame of the inventory (part_catalog.gd).
 		const std::string name = window.name == "glass" && k == 0 ? "frame" : "frame_" + window.name + "_" + std::to_string(k + 1);
-		out.push_back(make(name, size, bars, axis, options));
-		out.back().frame_turn = made;
+		out.push_back(frame_shape(window, edges[k], kMade[k], name));
+		out.back().frame_edge = int(k);
 	}
 	return out;
 }
 
-// A pane in the place of the slopes of a block (`solid`, its corners): a wedge's, a corner's, a
-// pyramid's. Not stretched, but for a wedge's along its width: its slopes would change.
-Window slope_window(const std::string &name, const Cell &size, const std::vector<Point> &solid, int run_axis, int fixed_axes) {
-	return { name, size, panes_under(solid, size), run_axis, fixed_axes };
-}
-
+// Rises toward +z over its length.
 Shape wedge(const std::string &name, int length) {
 	const float l = float(length);
 	return make(name, { 1, 1, length }, { { { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 0, l }, { 1, 0, l }, { 0, 1, l }, { 1, 1, l } } } }, 0);
@@ -1001,40 +1223,75 @@ Shape light() {
 	return make("light", { 1, 1, 1 }, bodies, -1, options);
 }
 
+// Whether `other` is `from` mirrored across an axis of its box, and which paint becomes which.
+bool mirror_fits(const Turned &from, int axis, const Turned &other, Shape::Mirror &mirror) {
+	if (other.size != from.size || other.faces.size() != from.faces.size()) {
+		return false;
+	}
+	for (const Face &face : from.faces) {
+		std::vector<Point> wanted = face.points;
+		for (Point &p : wanted) {
+			p[axis] = float(from.size[axis]) - p[axis];
+		}
+		const auto found = std::find_if(other.faces.begin(), other.faces.end(), [&](const Face &theirs) {
+			return same_outline(theirs.points, wanted) && theirs.moving == face.moving;
+		});
+		if (found == other.faces.end()) {
+			return false;
+		}
+		mirror.paint[std::size_t(face.paint)] = found->paint;
+	}
+	return true;
+}
+
 // The mirror images of one part, found among the turns of `to` (itself, or its other hand).
-void find_mirrors(Shape &shape, int self, const Shape &to, int to_index) {
+// `paired`: of a part that is its own mirror image, turn t's image is k and k's is t, so that what
+// goes on it (frames, find_frame_mirrors()) comes back where it was mirrored twice.
+void find_mirrors(Shape &shape, int self, const Shape &to, int to_index, bool paired = false) {
 	for (int t = 0; t < kTurns; ++t) {
 		for (int axis = 0; axis < 3; ++axis) {
-			if (shape.mirrors[t][axis].turn >= 0) {
-				continue;
-			}
-			const Turned &from = shape.turned[t];
-			std::vector<std::vector<Point>> wanted;
-			for (const Face &face : from.faces) {
-				std::vector<Point> points = face.points;
-				for (Point &p : points) {
-					p[axis] = float(from.size[axis]) - p[axis];
-				}
-				wanted.push_back(points);
-			}
 			for (int k = 0; k < kTurns && shape.mirrors[t][axis].turn < 0; ++k) {
-				const Turned &other = to.turned[k];
-				Shape::Mirror mirror;
-				bool fits = other.size == from.size && other.faces.size() == from.faces.size();
-				for (std::size_t i = 0; fits && i < wanted.size(); ++i) {
-					fits = false;
-					for (const Face &face : other.faces) {
-						if (same_outline(face.points, wanted[i]) && face.moving == from.faces[i].moving) {
-							fits = true;
-							mirror.paint[from.faces[i].paint] = face.paint;
-							break;
-						}
-					}
+				Shape::Mirror mirror, back;
+				if (paired && to_index == self && shape.mirrors[k][axis].turn >= 0) {
+					continue; // k is another's image
 				}
-				if (fits) {
+				if (mirror_fits(shape.turned[t], axis, to.turned[k], mirror)) {
 					mirror.shape = to_index == self ? -1 : to_index;
 					mirror.turn = k;
 					shape.mirrors[t][axis] = mirror;
+					if (paired && to_index == self && mirror_fits(shape.turned[k], axis, shape.turned[t], back)) {
+						back.shape = -1;
+						back.turn = t;
+						shape.mirrors[k][axis] = back;
+					}
+				}
+			}
+		}
+	}
+}
+
+// A frame's mirror image is the frame the mirror image of its glass has there, turned as frames on
+// that glass are (Shape::frame_turn): so it goes where Build::frame_for() would put it, never where
+// another frame of that glass may be.
+void find_frame_mirrors(std::vector<Shape> &all, int self) {
+	Shape &shape = all[std::size_t(self)];
+	const Shape &glass = all[std::size_t(shape.frame_of)];
+	for (int t = 0; t < kTurns; ++t) {
+		const int on = turn_after(t, shape.frame_turn); // the glass's turn
+		for (int axis = 0; axis < 3; ++axis) {
+			const Shape::Mirror &image = glass.mirrors[std::size_t(on)][std::size_t(axis)];
+			if (image.turn < 0) {
+				continue;
+			}
+			const Shape &other = all[std::size_t(image.shape < 0 ? shape.frame_of : image.shape)];
+			for (const int frame : other.frames) {
+				const int turn = turn_after(image.turn, turn_back(all[std::size_t(frame)].frame_turn));
+				Shape::Mirror mirror;
+				if (mirror_fits(shape.turned[t], axis, all[std::size_t(frame)].turned[std::size_t(turn)], mirror)) {
+					mirror.shape = frame == self ? -1 : frame;
+					mirror.turn = turn;
+					shape.mirrors[std::size_t(t)][std::size_t(axis)] = mirror;
+					break;
 				}
 			}
 		}
@@ -1125,14 +1382,12 @@ std::vector<Shape> make_all() {
 	out.push_back(panel("panel_mitre", Thin::kMitre));
 	out.push_back(panel("panel_slope", Thin::kSlope));
 	out.push_back(panel("panel_tip", Thin::kTip));
-	std::vector<Window> windows = { flat_window("glass", false), flat_window("glass_triangle", true) };
-	for (const int length : { 1, 2, 4, 8 }) { // where wedges would be (wedge())
-		const float l = float(length);
-		windows.push_back(slope_window(length == 1 ? "glass_slope" : "glass_slope_1x" + std::to_string(length), { 1, 1, length },
-				{ { 0, 0, 0 }, { 1, 0, 0 }, { 0, 0, l }, { 1, 0, l }, { 0, 1, l }, { 1, 1, l } }, 0, (1 << 1) | (1 << 2)));
+	std::vector<Window> windows = { window_of(Pane::kFlat, "glass", { 1, 1, 1 }), window_of(Pane::kTriangle, "glass_triangle", { 1, 1, 1 }) };
+	for (const int length : { 1, 2, 4, 8 }) { // where wedges would be (wedge()); any other length is one stretched
+		windows.push_back(window_of(Pane::kSlope, length == 1 ? "glass_slope" : "glass_slope_1x" + std::to_string(length), { 1, 1, length }));
 	}
-	windows.push_back(slope_window("glass_corner", { 1, 1, 1 }, { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 0, 1 }, { 1, 0, 1 }, { 1, 1, 1 } }, -1, 7));
-	windows.push_back(slope_window("glass_pyramid", { 1, 1, 1 }, { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 0, 1 }, { 0, 1, 0 } }, -1, 7));
+	windows.push_back(window_of(Pane::kCorner, "glass_corner", { 1, 1, 1 }));
+	windows.push_back(window_of(Pane::kPyramid, "glass_pyramid", { 1, 1, 1 }));
 	std::vector<int> glass_at;
 	for (const Window &window : windows) {
 		glass_at.push_back(int(out.size()));
@@ -1156,13 +1411,21 @@ std::vector<Shape> make_all() {
 		shape.seals_box = shape.boxed && shape.joint == Joint::kNone && !pipe;
 	}
 	for (std::size_t i = 0; i < out.size(); ++i) {
-		find_mirrors(out[i], int(i), out[i], int(i));
+		if (!out[i].frame) {
+			find_mirrors(out[i], int(i), out[i], int(i), out[i].glass);
+		}
 	}
 	for (std::size_t i = 0; i < out.size(); ++i) { // what isn't its own mirror image is another part
 		for (std::size_t k = 0; k < out.size(); ++k) {
-			if (k != i && std::fabs(out[k].volume - out[i].volume) < 1e-4f && out[k].paints == out[i].paints) { // (as cut, alike to a float)
+			if (!out[i].frame && k != i && std::fabs(out[k].volume - out[i].volume) < 1e-4f && out[k].paints == out[i].paints) { // (as cut, alike to a float)
 				find_mirrors(out[i], int(i), out[k], int(k));
 			}
+		}
+	}
+	for (std::size_t i = 0; i < out.size(); ++i) { // frames after their glass
+		if (out[i].frame) {
+			find_frame_mirrors(out, int(i));
+			find_mirrors(out[i], int(i), out[i], int(i)); // (any left: as other parts)
 		}
 	}
 	return out;
@@ -1217,11 +1480,59 @@ Turned stretched(const Turned &base, const Cell &size, bool boxed) {
 
 } // namespace
 
+namespace {
+
+// Glass or a frame (Shape::window) made at another size: `size` is that of its box as it is made
+// (its turn 0). A frame is of its glass at the size that makes its box this one, along the edge of
+// it that is the stretch of its own (the outside of a window stretches as its box does).
+Shape remade(const Shape &form, const Cell &size) {
+	const Pane kind = Pane(form.window);
+	if (form.glass) {
+		return glass(window_of(kind, form.name, size));
+	}
+	const Shape &of = shapes()[std::size_t(form.frame_of)];
+	const Point back = turn_point(turn_back(form.frame_turn), Point{ float(size.x), float(size.y), float(size.z) });
+	const Cell wanted{ int(std::lround(std::fabs(back.x))), int(std::lround(std::fabs(back.y))), int(std::lround(std::fabs(back.z))) };
+	const Window made = window_of(kind, of.name, of.turned[0].size), now = window_of(kind, of.name, wanted);
+	const std::vector<Edge> was = window_edges(made), edges = window_edges(now);
+	if (form.frame_edge < 0 || form.frame_edge >= int(was.size())) {
+		return form;
+	}
+	const auto scaled = [&](const Point &p) {
+		return Point{ p.x * float(wanted.x) / float(made.size.x), p.y * float(wanted.y) / float(made.size.y), p.z * float(wanted.z) / float(made.size.z) };
+	};
+	const Point a = scaled(was[std::size_t(form.frame_edge)].a), b = scaled(was[std::size_t(form.frame_edge)].b);
+	for (const Edge &edge : edges) {
+		if (((edge.a - a).length() < 1e-3f && (edge.b - b).length() < 1e-3f) || ((edge.a - b).length() < 1e-3f && (edge.b - a).length() < 1e-3f)) {
+			Shape out = frame_shape(now, edge, form.frame_turn, form.name);
+			out.frame_of = form.frame_of;
+			out.frame_edge = form.frame_edge;
+			return out;
+		}
+	}
+	return form;
+}
+
+} // namespace
+
 const Turned &turned_of(int shape, int turn, const Cell &size) {
 	const Shape &form = shapes()[std::size_t(shape)];
 	const Turned &own = form.turned[std::size_t(turn)];
 	if (size.x <= 0 || size.y <= 0 || size.z <= 0 || size == own.size) {
 		return own;
+	}
+	if (form.window >= 0) {
+		static std::mutex lock;
+		static std::unordered_map<std::uint64_t, std::unique_ptr<Shape>> made; // (its elements never move)
+		const Point back = turn_point(turn_back(turn), Point{ float(size.x), float(size.y), float(size.z) });
+		const Cell base{ int(std::lround(std::fabs(back.x))), int(std::lround(std::fabs(back.y))), int(std::lround(std::fabs(back.z))) };
+		const std::uint64_t key = std::uint64_t(shape) | std::uint64_t(base.x & 0xFF) << 24 | std::uint64_t(base.y & 0xFF) << 32 | std::uint64_t(base.z & 0xFF) << 40;
+		const std::lock_guard<std::mutex> hold(lock);
+		std::unique_ptr<Shape> &found = made[key];
+		if (!found) {
+			found = std::make_unique<Shape>(remade(form, base));
+		}
+		return found->turned[std::size_t(turn)];
 	}
 	static std::mutex lock;
 	static std::unordered_map<std::uint64_t, std::unique_ptr<Turned>> made; // (its elements never move)
