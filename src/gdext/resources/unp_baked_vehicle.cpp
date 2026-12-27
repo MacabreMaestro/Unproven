@@ -111,6 +111,8 @@ Dictionary UnpBakedVehicle::get_body(int index) const {
 	out["high"] = body.plan.high;
 	out["large"] = body.plan.large;
 	out["torque"] = body.plan.torque;
+	out["shape"] = body.plan.shape;
+	out["joint_turn"] = body.plan.joint_turn;
 	out["primary"] = body.plan.main || body.plan.loose || body.plan.primary;
 	out["joint"] = Vector3i(body.plan.joint.x, body.plan.joint.y, body.plan.joint.z);
 	out["key"] = unp::building::body_key(body.plan.id);

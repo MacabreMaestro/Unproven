@@ -30,9 +30,11 @@ const SHAFT_COLOR := Color(0.38, 0.8, 0.42)        # kept for shafts
 const ELECTRIC_COLOR := Color(1.0, 0.84, 0.25)     # and for electricity
 const FLUID_COLOR := Color(0.25, 0.55, 1.0)        # and for fluids
 const MOST_SLIDERS := 3
-const JOINTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half"]
+const JOINTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half",
+	&"hinge_heavy", &"hinge_heavy_large"]
 ## Parts with ports, processors too.
 const PARTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half",
+	&"hinge_heavy", &"hinge_heavy_large",
 	&"dial", &"knob", &"switch", &"button", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
 
 

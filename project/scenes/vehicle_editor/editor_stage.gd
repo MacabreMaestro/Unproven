@@ -66,6 +66,8 @@ var _clashes: Array[MeshInstance3D] = []   # outlines of parts in the ground or 
 var _solid := Node3D.new()                # parts drawn whole while the rest is see-through
 var _controls := Node3D.new()             # what logic parts show besides their shape (ControlLook)
 var _controls_key := ""
+var _pistons := Node3D.new()              # of heavy duty joints, as built (PistonLook)
+var _pistons_key := ""
 var _volumes := Node3D.new()              # closed spaces (the volume tool)
 var _volume_looks: Array[ShaderMaterial] = []
 var _volume_alphas: PackedFloat32Array = []
@@ -101,6 +103,7 @@ func _init() -> void:
 	add_child(frame)
 	frame.add_child(_solid)
 	frame.add_child(_controls)
+	frame.add_child(_pistons)
 	frame.add_child(_volumes)
 	camera.fov = EditorCamera.FOV
 	camera.near = 0.02
@@ -660,6 +663,20 @@ func show_controls(controls: Array) -> void:
 		look.show_pins(int(control.get("pins", 0)))
 		look.show_name(str(control.get("name", "")))
 		_controls.add_child(look)
+	request_draw()
+
+
+## The pistons of heavy duty joints, as built. `joints`: [{shape, at, turn}].
+func show_pistons(joints: Array) -> void:
+	var key := str(joints)
+	if key == _pistons_key:
+		return
+	_pistons_key = key
+	for old in _pistons.get_children():
+		old.queue_free()
+	for joint: Dictionary in joints:
+		for look in PistonLook.make_all(int(joint.shape), joint.at, int(joint.turn), true):
+			_pistons.add_child(look)
 	request_draw()
 
 

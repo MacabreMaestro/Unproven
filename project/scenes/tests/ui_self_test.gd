@@ -413,9 +413,12 @@ func _test_part_catalog() -> void:
 		_check(PartCatalog.description_of(id).length() < 125, "Parts: the description of '%s' is long" % id)
 		_check(PartCatalog.search(PartCatalog.title_of(id))[0] == id, "Parts: searching for '%s' finds something else first" % PartCatalog.title_of(id))
 	_check(is_equal_approx(PartCatalog.BLOCK_MASS, Vehicles.DENSITY * pow(VehicleDesign.GRID, 3)), "Parts: a block's mass in strengths is not what the world weighs it")
-	for id: StringName in [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half"]:
+	for id: StringName in [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half", &"hinge_heavy", &"hinge_heavy_large"]:
 		_check(PartCatalog.torque_of(id) > 0.0, "Parts: '%s' has no strength" % id)
 	_check(PartCatalog.torque_of(&"servo_3x3") >= 2.0 * PartCatalog.torque_of(&"servo"), "Parts: the large servo is not twice as strong as the small one")
+	_check(PartCatalog.torque_of(&"hinge_heavy") < PartCatalog.torque_of(&"hinge_3x3") and PartCatalog.torque_of(&"hinge_heavy") > PartCatalog.torque_of(&"hinge"), "Parts: the small heavy duty hinge is not between the small and large hinges")
+	_check(PartCatalog.torque_of(&"hinge_heavy_large") > 3.0 * PartCatalog.torque_of(&"hinge_3x3"), "Parts: the large heavy duty hinge is not far stronger than the large hinge")
+	_check(UnpBuild.get_shape_rods(PartCatalog.number_of(&"hinge_heavy_large"), 7).size() == 2, "Parts: the large heavy duty hinge has no pistons")
 	_check(PartCatalog.strength_text(&"hinge", 100.0).begins_with("12,000 N m"), "Parts: the strength of a hinge reads " + PartCatalog.strength_text(&"hinge", 100.0))
 	var frames := 0   # every frame of every edge of glass, which the inventory knows as the frame
 	for name: String in UnpBuild.get_shapes():
@@ -1547,7 +1550,7 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	_check(editor.ui.inventory.visible and editor.ui.inventory.count() == PartCatalog.search_families("").size(), "Vehicle editor: Tab didn't open the parts")
 	editor.ui.inventory.search.text = "hinge"
 	editor.ui.inventory.search.text_changed.emit("hinge")
-	_check(editor.ui.inventory.count() == 1, "Vehicle editor: searching for a hinge shows %d parts" % editor.ui.inventory.count())
+	_check(editor.ui.inventory.count() == 2, "Vehicle editor: searching for a hinge shows %d parts" % editor.ui.inventory.count())   # hinges, heavy duty hinges
 	editor.ui.inventory.search.text_submitted.emit("hinge")
 	_check(not editor.ui.inventory.visible and editor.part == &"hinge", "Vehicle editor: Enter didn't take the part found")
 	editor.ui.inventory.search.text = ""

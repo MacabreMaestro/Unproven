@@ -91,6 +91,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_mirrored_shape", "shape", "turn", "axis"), &UnpBuild::get_mirrored_shape);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_body_key", "body"), &UnpBuild::get_body_key);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_joint_line", "shape", "turn"), &UnpBuild::get_joint_line);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_rods", "shape", "turn"), &UnpBuild::get_shape_rods);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("turn_around", "turn", "axis", "back"), &UnpBuild::turn_around);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("turn_toward", "from", "to", "turn"), &UnpBuild::turn_toward);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_mirrored_turn", "shape", "turn", "axis"), &UnpBuild::get_mirrored_turn);
@@ -216,6 +217,21 @@ Array UnpBuild::get_joint_line(int shape, int turn) {
 	ERR_FAIL_COND_V(!is_shape(shape) || !is_turn(turn), Array());
 	const unp::building::Turned &turned = unp::building::shapes()[std::size_t(shape)].turned[std::size_t(turn)];
 	return Array::make(from_point(turned.joint_point), from_point(turned.joint_axis));
+}
+
+Array UnpBuild::get_shape_rods(int shape, int turn) {
+	Array out;
+	ERR_FAIL_COND_V(!is_shape(shape) || !is_turn(turn), out);
+	for (const unp::building::Rod &rod : unp::building::shapes()[std::size_t(shape)].turned[std::size_t(turn)].rods) {
+		Dictionary one;
+		one["base"] = from_point(rod.base);
+		one["head"] = from_point(rod.head);
+		one["radius"] = rod.radius;
+		one["cylinder"] = rod.cylinder;
+		one["rod"] = rod.rod;
+		out.push_back(one);
+	}
+	return out;
 }
 
 double UnpBuild::get_body_key(int64_t body) { return double(unp::building::body_key(std::uint32_t(body))); }
@@ -668,6 +684,8 @@ TypedArray<Dictionary> UnpBuild::get_bodies() const {
 		one["low"] = body.low;
 		one["high"] = body.high;
 		one["large"] = body.large;
+		one["shape"] = body.shape;
+		one["joint_turn"] = body.joint_turn;
 		one["hinge"] = from_point(body.hinge);
 		one["axis"] = from_point(body.axis);
 		one["volume"] = body.volume;

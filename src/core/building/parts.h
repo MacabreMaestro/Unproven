@@ -104,6 +104,19 @@ enum class Joint { kNone, kServo, kHinge };
 // holds about 550 blocks there (PartCatalog.strength_text()).
 inline constexpr float kSmallTorque = 12000.0f;
 inline constexpr float kLargeTorque = 24000.0f;
+// Heavy duty hinges: the small one a little less than a large hinge, the large one four times that.
+inline constexpr float kHeavyTorque = 20000.0f;
+inline constexpr float kLargeHeavyTorque = 96000.0f;
+
+// A piston of a joint, only drawn (Vehicle, EditorStage: PistonLook): a cylinder from `base` (on what
+// the joint stands on) toward `head` (on what it turns), and a rod from `head` back toward `base`,
+// each `cylinder` and `rod` long, so that the two slide into each other as the joint turns. Points
+// in cells of the part. Neither collides or closes anything.
+struct Rod {
+	Point base, head;
+	float radius = 0.1f; // of the cylinder; the rod is half as thick
+	float cylinder = 1.0f, rod = 1.0f;
+};
 
 // A part turned one of the 24 ways, with the low corner of its box at 0.
 struct Turned {
@@ -115,6 +128,12 @@ struct Turned {
 	int fixed_axes = 0;                           // bits of the axes it isn't stretched along (a panel's thickness)
 	int uniform_axes = 0;                         // of glass: bits of the axes it is the same cell after cell along (a flat pane's face)
 	Point joint_point, joint_axis;                // of a servo or hinge: what its moving half turns around
+	std::vector<Rod> rods;                        // its pistons (Rod)
+	// Of a joint that collides as boxes (Shape::box_collision): the cells of its box that are its
+	// moving half's (heavy duty hinges); none (head_high not above head_low) for the rest, whose
+	// whole box is what they stand on.
+	Point head_low, head_high;
+	bool has_head_box() const { return head_high.x > head_low.x; }
 	std::vector<Hull> hulls;                      // where nothing else may be
 	bool covers_at(int side, const Cell &cell) const;
 };

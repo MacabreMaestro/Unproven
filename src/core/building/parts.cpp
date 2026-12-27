@@ -226,6 +226,8 @@ struct Options {
 	Point point, axis;       // what the moving half turns around
 	float low = 0, high = 0; // a hinge's limits, radians
 	float torque = 0;        // N m at strength 100 (Shape::torque)
+	std::vector<Rod> rods;   // Turned::rods
+	Point head_low, head_high; // Turned::head_low, head_high
 	bool boxed = false;
 	bool box_collision = false;
 	bool pipe = false;  // hollow and round: closes no space (Shape::closes); stretched only along a straight run
@@ -262,6 +264,9 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	base.uniform_axes = options.uniform_axes;
 	base.joint_point = options.point;
 	base.joint_axis = options.axis;
+	base.rods = options.rods;
+	base.head_low = options.head_low;
+	base.head_high = options.head_high;
 	for (const Body &body : bodies) {
 		Piece piece;
 		piece.planes = hull_planes(body.points);
@@ -395,6 +400,15 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		out.size = { std::abs(far.x), std::abs(far.y), std::abs(far.z) };
 		out.joint_point = move(base.joint_point);
 		out.joint_axis = image(m, base.joint_axis);
+		for (Rod &rod : out.rods) {
+			rod.base = move(rod.base);
+			rod.head = move(rod.head);
+		}
+		if (base.has_head_box()) {
+			const Point a = move(base.head_low), b = move(base.head_high);
+			out.head_low = { std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z) };
+			out.head_high = { std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z) };
+		}
 		for (Face &face : out.faces) {
 			for (Point &p : face.points) {
 				p = move(p);
@@ -1183,6 +1197,74 @@ Shape large_hinge() {
 	return make("hinge_3x3", { 3, 1, 3 }, bodies, -1, options);
 }
 
+// Heavy duty hinges: a base `base` cells long and a head `head` long, side by side along z, `width`
+// across (x) and `height` high (y). Their tops are one flat face, the sealed side; the head turns
+// about the line where the two meet on it, up to 90 degrees toward that side, so that the face
+// folds into an L and stays closed at the fold. A head turned the other way would go through the
+// base. Underneath, in the open: on each piston's line a cylinder that pivots on a lug at the far
+// end of the base and a rod to a lug on the head near the fold (both drawn by the game: Rod),
+// knuckles of the base and the head beside those lugs, and side walls. To the physics the base and
+// the head are whole cells (Turned::head_low, head_high).
+Shape heavy_hinge(const std::string &name, float width, float height, float base, float head, const std::vector<float> &pistons, float torque) {
+	const float s = height, top = height - 0.15f * s, cut = 0.08f; // the plates' underside, side walls
+	const float end = base + head;
+	std::vector<Body> bodies;
+	const auto add = [&](std::vector<Point> points, int group, bool moving) {
+		Body body{ std::move(points) };
+		body.group = group;
+		body.moving = moving;
+		bodies.push_back(body);
+	};
+	// The base: its plate (thinner under the fold, for the rods), the block at its far end and walls.
+	add(along_x(0, width, { { 0, top }, { 0, height }, { base, height }, { base, height - 0.05f * s }, { base - 0.4f * s, top } }), 0, false);
+	add(box(0, 0, 0, width, top, 0.4f * s), 1, false);
+	add(box(0, 0, 0.4f * s, cut, top, base), 1, false);
+	add(box(width - cut, 0, 0.4f * s, width, top, base), 1, false);
+	// The head: its plate, the wall at its end and its own walls.
+	add(box(0, top, base, width, height, end), 2, true);
+	add(box(0, 0, end - 0.15f * s, width, top, end), 3, true);
+	add(box(0, 0, base, cut, top, end - 0.15f * s), 3, true);
+	add(box(width - cut, 0, base, width, top, end - 0.15f * s), 3, true);
+	// On each piston's line, a lug at the far end of the base for its cylinder and one on the head by
+	// the fold for its rod; the base's knuckles fill what is between them under the fold.
+	Options options;
+	float from = cut;
+	for (const float x : pistons) {
+		const float half = 0.22f * s;
+		add(box(x - half, 0.08f * s, 0.4f * s, x + half, 0.36f * s, 0.62f * s), 1, false);
+		add(box(x - half, 0.15f * s, base + 0.05f * s, x + half, top, base + 0.32f * s), 3, true);
+		if (x - half - 0.02f > from + 0.05f) {
+			add(box(from, height - 0.45f * s, base - 0.3f * s, x - half - 0.02f, top, base), 1, false);
+		}
+		from = x + half + 0.02f;
+		Rod rod;
+		rod.base = { x, 0.22f * s, 0.55f * s };
+		rod.head = { x, height - 0.75f * s, base + 0.15f * s };
+		rod.radius = 0.14f * s * (s > 1.5f ? 0.8f : 1.0f);
+		rod.cylinder = s > 1.5f ? 1.9f : 1.3f;
+		rod.rod = s > 1.5f ? 2.0f : 1.2f;
+		options.rods.push_back(rod);
+	}
+	if (width - cut > from + 0.05f) {
+		add(box(from, height - 0.45f * s, base - 0.3f * s, width - cut, top, base), 1, false);
+	}
+	if (width > 2.0f) { // the large one: a web down the middle of the base and a rib down the head
+		const float c = width * 0.5f;
+		add(box(c - 0.08f, 0.35f * s, 0.4f * s, c + 0.08f, top, base - 0.3f * s), 1, false);
+		add(box(c - 0.08f, 0.35f * s, base + 0.32f * s, c + 0.08f, top, end - 0.15f * s), 3, true);
+	}
+	options.joint = Joint::kHinge;
+	options.point = { width * 0.5f, height, base };
+	options.axis = { 1, 0, 0 };
+	options.low = -kQuarter; // the right-hand way about +x lifts the head over the top
+	options.high = 0.0f;
+	options.torque = torque;
+	options.head_low = { 0, 0, base };
+	options.head_high = { width, height, end };
+	options.boxed = options.box_collision = true;
+	return make(name, { int(width), int(height), int(end) }, bodies, -1, options);
+}
+
 // A block with a shallow round (octagonal) hollow on top, for a pointer (drawn by the game, not here).
 Shape dial() {
 	Body face{ box(0, 0, 0, 1, 0.8f, 1) };
@@ -1406,6 +1488,8 @@ std::vector<Shape> make_all() {
 			out.push_back(std::move(frame));
 		}
 	}
+	out.push_back(heavy_hinge("hinge_heavy", 1, 1, 2, 1, { 0.5f }, kHeavyTorque));
+	out.push_back(heavy_hinge("hinge_heavy_large", 3, 2, 3, 2, { 0.75f, 2.25f }, kLargeHeavyTorque));
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
 	//              along its length; not joints, controls, lights, bends or junctions

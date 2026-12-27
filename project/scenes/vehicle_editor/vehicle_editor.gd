@@ -2513,6 +2513,12 @@ func _show_controls() -> void:
 				shown.name = str(design.get_setting(at, &"name"))   # blank until it is named
 		controls.append(shown)
 	stage.show_controls(controls)
+	var pistons: Array = []
+	for body: Dictionary in design.build.get_bodies():
+		var shape := int(body.get("shape", -1))
+		if shape >= 0 and not UnpBuild.get_shape_rods(shape, 0).is_empty():
+			pistons.append({"shape": shape, "at": body.joint, "turn": int(body.joint_turn)})
+	stage.show_pistons(pistons)
 
 
 ## Where a knob or slider is at spawn: 0 at its lowest, 1 at its highest.

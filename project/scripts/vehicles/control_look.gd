@@ -56,6 +56,11 @@ static func make(id: StringName, at: Vector3i, turn: int, setting: Callable, see
 	return look
 
 
+## The material of what parts show besides their shape (PistonLook too): `flat` as the editor draws.
+static func material_of(flat: bool) -> ShaderMaterial:
+	return _material(flat)
+
+
 static func _material(flat: bool) -> ShaderMaterial:
 	var name := &"flat" if flat else &"glow"
 	if not _materials.has(name):

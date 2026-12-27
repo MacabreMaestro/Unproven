@@ -192,11 +192,17 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			continue;
 		}
 		if (part.form().solid || part.form().box_collision) { // what is a box to the physics
-			if (mine) {
-				const Cell size = part.turned().size, low = at;
-				for (int z = 0; z < size.z; ++z) {
-					for (int y = 0; y < size.y; ++y) {
-						for (int x = 0; x < size.x; ++x) {
+			// A heavy duty hinge's head is boxes of its own (Turned::head_low, head_high).
+			const Turned &turned = part.turned();
+			const bool headed = part.is_joint() && turned.has_head_box();
+			const Cell size = turned.size, low = at;
+			for (int z = 0; z < size.z; ++z) {
+				for (int y = 0; y < size.y; ++y) {
+					for (int x = 0; x < size.x; ++x) {
+						const Point middle{ float(x) + 0.5f, float(y) + 0.5f, float(z) + 0.5f };
+						const bool head = headed && middle.x > turned.head_low.x && middle.x < turned.head_high.x && middle.y > turned.head_low.y &&
+										  middle.y < turned.head_high.y && middle.z > turned.head_low.z && middle.z < turned.head_high.z;
+						if (head ? own.has(part.head) : mine) {
 							solid.insert(low + Cell{ x, y, z });
 						}
 					}

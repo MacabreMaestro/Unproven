@@ -783,3 +783,45 @@ TEST_CASE("building: stretched parts may touch but never overlap") {
 	CHECK(build.why_not({ 0, 0, -3 }, slab.shape, 0, slab.size) == Build::Refusal::kNone);
 	CHECK(build.why_not({ 0, 1, 1 }, slab.shape, 0, slab.size) == Build::Refusal::kTaken);
 }
+
+TEST_CASE("building: heavy duty hinges") {
+	for (const auto &[name, size, rods, head_cells] : { std::tuple{ "hinge_heavy", Cell{ 1, 1, 3 }, 1, 1 }, std::tuple{ "hinge_heavy_large", Cell{ 3, 2, 5 }, 2, 12 } }) {
+		CAPTURE(name);
+		const Part part = make(name);
+		const Turned &turned = part.turned();
+		CHECK(turned.size == size);
+		CHECK(int(turned.rods.size()) == rods);
+		CHECK(part.form().low == doctest::Approx(-1.5707963f));
+		CHECK(part.form().high == 0.0f);
+		CHECK(part.form().torque > kLargeTorque * 0.8f);
+		// It turns about the line on its top where the base and the head meet.
+		CHECK(turned.joint_point.y == doctest::Approx(float(size.y)));
+		CHECK(turned.joint_point.z == doctest::Approx(float(size.z - (size.z == 3 ? 1 : 2))));
+		// Each piston can reach its rod's eye at both ends of its turn and doesn't poke past it.
+		for (const Rod &rod : turned.rods) {
+			const Point arm = rod.head - turned.joint_point;
+			const Point lifted{ arm.x, -arm.z, arm.y }; // turned -90 degrees about +x: what low gives
+			const float near = (rod.head - rod.base).length(), far = (turned.joint_point + lifted - rod.base).length();
+			CHECK(std::max(rod.cylinder, rod.rod) <= near + 1e-4f);
+			CHECK(rod.cylinder + rod.rod >= far);
+		}
+		// To the physics: the base's cells on what it stands on, the head's on the head.
+		Build build;
+		Part primary = part;
+		primary.flags |= Part::kPrimary;
+		REQUIRE(build.place({ 0, 0, 0 }, primary));
+		const std::vector<BodyPlan> plan = build.bodies();
+		REQUIRE(plan.size() == 2);
+		CHECK(plan[1].torque == part.form().torque);
+		float base = 0, head = 0;
+		for (const Solid &solid : build.body_solids(plan, 0)) {
+			base += 8 * solid.half.x * solid.half.y * solid.half.z;
+		}
+		for (const Solid &solid : build.body_solids(plan, 1)) {
+			head += 8 * solid.half.x * solid.half.y * solid.half.z;
+		}
+		const float cell = kCell * kCell * kCell;
+		CHECK(head / cell == doctest::Approx(float(head_cells)).epsilon(0.35));
+		CHECK(base / cell == doctest::Approx(float(size.x * size.y * size.z - head_cells)).epsilon(0.35));
+	}
+}

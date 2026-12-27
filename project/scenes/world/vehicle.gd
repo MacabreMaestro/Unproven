@@ -45,6 +45,7 @@ var _infos: Array[Dictionary] = []
 var _keys: Array[String] = []         # "x,y,z" of the joint of each body ("" for the main one, "loose:<id>" for loose ones)
 var _controls: Array[Dictionary] = [] # logic parts: {key, kind, at, turn, body, look (ControlLook)}
 var _nodes: Array[MeshInstance3D] = []
+var _pistons: Array = []               # [PistonLook, the body it is held on, the body it turns]
 var _before: Array[Transform3D] = []
 var _now: Array[Transform3D] = []
 var _waits := PackedFloat32Array()    # seconds since "use" moved it, -1: no longer looked at
@@ -143,6 +144,12 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, 
 		_nodes.append(node)
 		_before.append(frame)
 		_now.append(frame)
+	for i in range(1, bodies.size()):   # what only shows how heavy duty joints move
+		for look in PistonLook.make_all(int(_infos[i].get("shape", -1)), _infos[i].joint, int(_infos[i].get("joint_turn", 0)), false, SEEN_UP_TO):
+			look.top_level = true
+			add_child(look)
+			look.global_transform = Transform3D.IDENTITY
+			_pistons.append([look, int(_infos[i].parent), i])
 	_waits.resize(bodies.size())
 	_waits.fill(-1.0)
 	var wanted := used
@@ -814,11 +821,15 @@ func _draw_at(share: float) -> void:
 			at = _nodes[_infos[i].parent].global_transform
 		if _nodes[i].global_transform != at:
 			_nodes[i].global_transform = at
+	for piston: Array in _pistons:
+		(piston[0] as PistonLook).place(_nodes[piston[1]].global_transform, _nodes[piston[2]].global_transform)
 
 
 ## F3: the shapes the physics has. Secondary bodies have none (they touch nothing), so they aren't
 ## there.
 func set_collider_view(on: bool) -> void:
+	for piston: Array in _pistons:
+		(piston[0] as PistonLook).visible = not on
 	for i in _nodes.size():
 		_nodes[i].visible = not on or int(_infos[i].solids) > 0
 		_nodes[i].mesh = _mesh(_baked.get_collider_mesh(i) if on else _baked.get_mesh(i))
