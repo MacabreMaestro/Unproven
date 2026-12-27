@@ -18,7 +18,7 @@ signal closed
 
 ## What a click does. Placing is what happens when no other tool is chosen; the mirror is only a
 ## menu (EditorToolPanel.MIRROR) and leaves placing on.
-enum Tool {PLACE, DELETE, PAINT, LOGIC, TUNE, BODIES, SELECT, MOVE, STRETCH, VOLUMES}
+enum Tool {PLACE, DELETE, PAINT, LOGIC, TUNE, BODIES, SELECT, MOVE, STRETCH, VOLUMES, MATERIAL}
 
 const SLOTS := 10
 const CLASH_EVERY := 1.0           # seconds between looks for parts in the ground (with the world behind)
@@ -33,7 +33,7 @@ const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"servo_hea
 ## The key of each tool (and of the mirror's menu).
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
 	Tool.BODIES: &"editor_bodies", Tool.SELECT: &"editor_select", Tool.MOVE: &"editor_move_tool", Tool.STRETCH: &"editor_stretch",
-	Tool.VOLUMES: &"editor_volumes", EditorToolPanel.MIRROR: &"editor_mirror"}
+	Tool.VOLUMES: &"editor_volumes", Tool.MATERIAL: &"editor_material", EditorToolPanel.MIRROR: &"editor_mirror"}
 const MOST_VOLUMES := 400          # closed spaces the volume tool shows at most
 ## How strongly the volume tool shows a space of each kind (VehicleDesign.VOLUME_KINDS).
 const VOLUME_ALPHA: Array[float] = [0.3, 0.55, 0.78]
@@ -85,6 +85,7 @@ var _parts_changed := false        # what goes by all parts is found again in th
 var _clash_wait := 0.0             # seconds until the parts in the ground or in the way are found again
 var _volumes_key := ""             # what the spaces the volume tool shows are of ("": none shown)
 var _volume_under := -1            # the space under the mouse (the volume tool)
+var _materials_key := ""           # what the material tool shows is of ("": nothing shown)
 var _volume_chosen: Variant = null # the first cell of the space clicked with it, shown on the left
 
 
@@ -300,6 +301,7 @@ func _catch_up() -> void:
 	_show_turns()
 	_show_controls()
 	_show_volumes()
+	_show_materials()
 
 
 func _on_extras_changed() -> void:
@@ -489,12 +491,14 @@ func _placeable(parts: Array[Dictionary]) -> Array:
 	return [out, refused]
 
 
-## Places parts that fit (_placeable()) in one step, in the paint chosen.
+## Places parts that fit (_placeable()) in one step, in the paint and material chosen.
 func _place_parts(parts: Array[Dictionary]) -> void:
 	var color := ui.tools.color
+	var material := ui.tools.made_of
 	design.edit(func(build: UnpBuild) -> void:
 		for one in parts:
-			build.place(one.at, one.shape, one.turn, int(one.get("body", 0)), 0, color, one.get("size", Vector3i.ZERO)))
+			if build.place(one.at, one.shape, one.turn, int(one.get("body", 0)), 0, color, one.get("size", Vector3i.ZERO)) and material != 0:
+				build.set_material(one.at, material, one.turn))
 	if not _program.is_empty() and _may_change_extras():   # chosen from the Processors tab
 		for one in parts:
 			if LogicKeys.is_processor(design.id_at(one.at)):
@@ -547,6 +551,23 @@ func _box_of(from: Dictionary, to: Dictionary) -> Array[Vector3i]:
 	var from_end: Vector3i = from.at + VehicleDesign.box_of(from)
 	var to_end: Vector3i = to.at + VehicleDesign.box_of(to)
 	return [(from.at as Vector3i).min(to.at), from_end.max(to_end)]
+
+
+## The material tool: the parts are made of `material` (PartCatalog.MATERIALS), in one step.
+func set_materials(parts: Array[Dictionary], material: int) -> void:
+	if parts.is_empty():
+		return
+	design.edit(func(build: UnpBuild) -> void:
+		for one in parts:
+			build.set_material(one.at, material, one.turn))
+
+
+## Ctrl + click with the material tool: it takes the material of the part under the mouse.
+func pick_material() -> void:
+	if _aim.is_empty() or _aim.get("floor", false):
+		return
+	ui.tools.set_made_of(int(_part_at(_aim).get("material", 0)))
+	refresh_tools()
 
 
 func delete_parts(parts: Array[Dictionary]) -> void:
@@ -912,6 +933,7 @@ func set_tool(to: Tool) -> void:
 	_volume_under = -1
 	_volume_chosen = null
 	_show_volumes()
+	_show_materials()
 	refresh_tools()
 
 
@@ -1040,7 +1062,8 @@ func resize_processor(cell: Vector3i, size: StringName) -> bool:
 		_clear_for_processor(build, cell, UnpBuild.get_shape_size(shape, turn))
 		build.place(cell, shape, turn, int(one.body), int(one.get("head", 0)), paint[0] if not paint.is_empty() else 0xFFFFFF)
 		for i in mini(paint.size(), UnpBuild.get_shape_paints(shape)):
-			build.set_paint(cell, i, paint[i]))
+			build.set_paint(cell, i, paint[i])
+		build.set_material(cell, int(one.get("material", 0))))
 	return design.id_at(cell) == size
 
 
@@ -1199,7 +1222,7 @@ func _report_lines() -> PackedStringArray:
 		volume += float(body.volume)
 	var bodies := _bodies_now().size() if count > 0 else 0
 	lines.append("Physics bodies: %d (%d on servos, %d on hinges, %d on carriages, %d loose)" % [bodies, kinds[&"servo"], kinds[&"hinge"], kinds[&"carriage"], kinds[&"loose"]])
-	lines.append("Volume: %.2f m³" % volume)
+	lines.append("Volume: %.2f m³   Mass: %s" % [volume, PartCatalog.mass_text(float(build.get_mass().mass))])
 	var spaces := build.get_volumes()
 	if not spaces.is_empty():
 		var space := 0.0
@@ -1414,7 +1437,8 @@ func _paste_into(at: Vector3i) -> void:
 				for i in paints.size():
 					build.set_paint(one.at, i, paints[i], one.turn)
 				if int(one.flags) != 0:
-					build.set_flags(one.at, int(one.flags), one.turn))
+					build.set_flags(one.at, int(one.flags), one.turn)
+				build.set_material(one.at, int(one.get("material", 0)), one.turn))
 	for key: String in selection.clip_settings:   # options and links come along
 		var cell := VehicleDesign.cell_of(key) + at
 		for setting: StringName in selection.clip_settings[key]:
@@ -1768,6 +1792,8 @@ func _take_tool(event: InputEvent) -> bool:
 				selection.choose(_part_at(_aim))
 		elif tool == Tool.PAINT:
 			pick_color()
+		elif tool == Tool.MATERIAL:
+			pick_material()
 		elif tool == Tool.LOGIC and ui.logic_view.hold(_mouse()):
 			if ui.logic_view.is_holding() and not _may_change_extras():
 				ui.logic_view.cancel()
@@ -1883,9 +1909,9 @@ func _on_press(event: InputEvent) -> void:
 		Tool.PLACE:
 			if not _aim.is_empty() and _may_change():
 				_press = {"target": target_for(_aim), "point": _aim.point, "mouse": point}
-		Tool.DELETE:
+		Tool.DELETE, Tool.MATERIAL:
 			if not _aim.is_empty() and not _aim.get("floor", false) and _may_change():
-				_press = {"from": _part_at(_aim)}
+				_press = {"from": _part_at(_aim), "material": tool == Tool.MATERIAL}
 				_press.to = _press.from
 		Tool.PAINT:
 			if _may_change():
@@ -1984,6 +2010,8 @@ func _release() -> void:
 		var box := _box_of(_press.from, _press.to)
 		selection.low = box[0]
 		selection.high = box[1]
+	elif _press.has("from") and _press.get("material", false):
+		set_materials(parts_between(_press.from, _press.to), ui.tools.made_of)
 	elif _press.has("from"):
 		delete_parts(parts_between(_press.from, _press.to))
 	elif _press.has("logic"):
@@ -2277,6 +2305,18 @@ func _show_aim(point: Vector2) -> void:
 			elif not _aim.is_empty() and not _aim.get("floor", false):
 				var one := _part_at(_aim)
 				marked = parts_between(one, one)
+		Tool.MATERIAL:
+			color = PartCatalog.MATERIALS[ui.tools.made_of][2]
+			fill = 0.45
+			edges = true
+			if _press.has("from"):
+				marked = parts_between(_press.from, _press.to)
+				if VehicleDesign.spot_of(_press.to) != VehicleDesign.spot_of(_press.from):
+					box = _box_of(_press.from, _press.to)
+					ui.show_size(design, box[1] - box[0], marked.size())
+			elif not _aim.is_empty() and not _aim.get("floor", false):
+				var one := _part_at(_aim)
+				marked = parts_between(one, one)
 		Tool.BODIES:   # the whole body under the mouse; the chosen one stands out, the others darker
 			fill = 0.0
 			color = Color.WHITE
@@ -2365,6 +2405,39 @@ func _show_aim(point: Vector2) -> void:
 	else:
 		stage.show_arrows(false)
 	stage.set_active_body(active_body)
+
+
+## The material tool: parts of every material but light alloy in its colour, and the middle of the
+## weight. Worked out again only when the parts have changed.
+func _show_materials() -> void:
+	if tool != Tool.MATERIAL:
+		if not _materials_key.is_empty():
+			_materials_key = ""
+			stage.show_materials([], null)
+		return
+	var build := design.build
+	var key := str(build.get_fingerprint())
+	if key == _materials_key:
+		return
+	_materials_key = key
+	var groups := []
+	var counts := []
+	counts.resize(PartCatalog.MATERIALS.size())
+	counts.fill(0)
+	var of := {}
+	if build.get_count() > 0:
+		for part: Dictionary in build.get_parts_in(build.get_low(), build.get_high()):
+			var material := int(part.get("material", 0))
+			counts[material] += 1
+			if material != 0:
+				if not of.has(material):
+					of[material] = []
+				of[material].append(part)
+	for material: int in of:
+		groups.append([of[material], PartCatalog.MATERIALS[material][2]])
+	var mass := build.get_mass()
+	stage.show_materials(groups, mass.centre if build.get_count() > 0 else null)
+	ui.tools.show_mass(float(mass.mass), counts)
 
 
 ## The volume tool: every closed space in a colour of its own, more strongly the more it is filled

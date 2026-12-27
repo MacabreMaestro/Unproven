@@ -29,6 +29,13 @@ namespace unp::building {
 
 constexpr std::uint32_t kWhite = 0xFFFFFF;
 
+// What a part is made of (Part::material): 0 light alloy (a thin skin on a frame: what every part
+// was before materials, and still the default), 1 wood, 2 aluminium, 3 steel, the last three solid.
+constexpr int kMaterials = 4;
+// kg/m^3 of all of a part's volume.
+constexpr float kMaterialDensity[kMaterials] = { 280.0f, 550.0f, 2700.0f, 7850.0f };
+inline float material_density(int material) { return kMaterialDensity[material >= 0 && material < kMaterials ? material : 0]; }
+
 // Where a part is: the low corner of its box, and its turn.
 struct Spot {
 	Cell at;
@@ -51,19 +58,21 @@ struct Part {
 	std::uint32_t body = 0; // the body it (a joint: its foot) belongs to; 0 the main one
 	std::uint32_t head = 0; // a servo or hinge: the body of its turning half, never 0
 	Cell size;              // its box when stretched (can_stretch()); {0, 0, 0}: as it is
+	std::uint8_t material = 0; // kMaterials
 	std::array<std::uint32_t, kPaints> paint; // 0xRRGGBB
 	Part() { paint.fill(kWhite); }
 	bool is_joint() const { return form().joint != Joint::kNone; }
 	// The body of one half: the turning one, or the rest.
 	std::uint32_t body_of(bool moving) const { return moving && is_joint() ? head : body; }
 	bool operator==(const Part &o) const {
-		return shape == o.shape && turn == o.turn && flags == o.flags && body == o.body && (!is_joint() || head == o.head) &&
+		return shape == o.shape && turn == o.turn && flags == o.flags && body == o.body && (!is_joint() || head == o.head) && material == o.material &&
 				turned().size == o.turned().size && std::equal(paint.begin(), paint.begin() + form().paints, o.paint.begin()); // the rest isn't used
 	}
 	const Shape &form() const { return shapes()[shape]; }
 	const Turned &turned() const { return turned_of(shape, turn, size); }
 	bool stretched() const { return size != Cell{} && size != form().turned[turn].size; }
 	float volume() const; // cells
+	float mass() const { return volume() * kCell * kCell * kCell * material_density(material); } // kg
 };
 
 // One part changed: what was at its spot (at, turn) and what is now.
@@ -157,6 +166,7 @@ struct Filling {
 
 struct Solid { // a collision shape, in metres
 	bool box = true;
+	float density = kMaterialDensity[0]; // kg/m^3: of the parts in it (all of one material), for where the mass is
 	Point middle, half;        // a box
 	std::vector<Point> points; // or the corners of something convex
 };
@@ -178,6 +188,7 @@ struct BodyPlan {
 	float torque = 0;      // N m at strength 100 (Shape::torque)
 	int shape = -1;        // of the joint it turns on
 	float volume = 0;      // of its parts, m^3
+	float mass = 0;        // of its parts, kg (Part::mass())
 	int parts = 0;
 	std::vector<std::uint32_t> merged; // other bodies that are part of this one (fixed joints)
 	bool has(std::uint32_t body) const { return body == id || std::find(merged.begin(), merged.end(), body) != merged.end(); }
@@ -239,6 +250,9 @@ public:
 	bool remove(const Cell &at); // part(at)
 	bool set_paint(const Spot &at, int paint, std::uint32_t color);
 	bool set_flags(const Spot &at, std::uint8_t flags);
+	bool set_material(const Spot &at, int material);
+	// The mass of every part (kg) and where its middle is (metres).
+	void mass_of(float &mass, Point &centre) const;
 	// A part's box made another size, its low corner moved to `to` (the part as it was otherwise):
 	// as a removal and a placing in one step, or nothing if it can't be (why_not() of the new one,
 	// leaving the part itself out).

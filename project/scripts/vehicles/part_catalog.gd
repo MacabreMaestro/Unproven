@@ -131,7 +131,15 @@ const FAMILIES := {
 		&"pipe_large_tee_corner", &"pipe_large_five", &"pipe_large_six"],
 }
 
-const BLOCK_MASS := 2.24   # kg of a block in the world: a cube of 0.2 m at Vehicles.DENSITY (280 kg/m^3)
+const BLOCK_MASS := 2.24   # kg of a block in the world: a cube of 0.2 m at Vehicles.DENSITY (280 kg/m^3, light alloy)
+## What parts are made of, by number (UnpBuild.set_material(); how heavy: UnpBuild.get_material_density()):
+## [name, what it is, its color in the Material tool].
+const MATERIALS: Array = [
+	["Light Alloy", "A thin skin on a frame. Light, and what new parts are made of.", Color(0.8, 0.82, 0.86)],
+	["Wood", "Solid wood: about twice as heavy as light alloy. It floats.", Color(0.78, 0.52, 0.26)],
+	["Aluminum", "Solid aluminum: nearly ten times as heavy as light alloy. It sinks.", Color(0.45, 0.78, 1.0)],
+	["Steel", "Solid steel: 28 times as heavy as light alloy. Ballast and keels.", Color(0.95, 0.3, 0.35)],
+]
 static var _numbers := {}   # id -> its number in C++
 
 
@@ -164,12 +172,17 @@ static func torque_of(id: StringName) -> float:
 static func strength_text(id: StringName, strength: float) -> String:
 	var torque := torque_of(id) * clampf(strength, 0.0, 100.0) * 0.01
 	if id in [&"carriage", &"carriage_heavy"]:   # a force, in N: what it pushes straight up
-		return "%s N: pushes about %s blocks straight up." % [_grouped(roundi(torque)), _grouped(roundi(torque / (BLOCK_MASS * 9.81)))]
+		return "%s N: pushes about %s blocks straight up." % [grouped(roundi(torque)), grouped(roundi(torque / (BLOCK_MASS * 9.81)))]
 	var blocks := roundi(torque / (BLOCK_MASS * 9.81))
-	return "%s N m: holds about %s blocks 5 cubes from its axis." % [_grouped(roundi(torque)), _grouped(blocks)]
+	return "%s N m: holds about %s blocks 5 cubes from its axis." % [grouped(roundi(torque)), grouped(blocks)]
 
 
-static func _grouped(number: int) -> String:
+## A mass for people to read: "2,240 kg".
+static func mass_text(kg: float) -> String:
+	return "%s kg" % grouped(roundi(kg))
+
+
+static func grouped(number: int) -> String:
 	var text := str(absi(number))
 	var out := ""
 	while text.length() > 3:

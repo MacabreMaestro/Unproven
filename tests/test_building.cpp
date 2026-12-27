@@ -960,3 +960,65 @@ TEST_CASE("building: tracks and carriages") {
 		}
 	}
 }
+
+TEST_CASE("building: materials weigh what they should, are kept and keep their boxes apart") {
+	Build build;
+	for (int x = 0; x < 4; ++x) {
+		REQUIRE(build.place({ x, 0, 0 }, make("block")));
+	}
+	REQUIRE(build.place({ 0, 1, 0 }, make("wedge")));
+	float mass = 0;
+	Point centre;
+	build.mass_of(mass, centre);
+	const float block = kCell * kCell * kCell * kMaterialDensity[0];
+	CHECK(mass == doctest::Approx(4.5f * block));
+	// Steel at one end: heavier, and its middle moves that way.
+	CHECK(build.set_material({ { 3, 0, 0 }, 0 }, 3));
+	CHECK_FALSE(build.set_material({ { 3, 0, 0 }, 0 }, 3)); // the same again changes nothing
+	CHECK_FALSE(build.set_material({ { 2, 0, 0 }, 0 }, kMaterials));
+	float heavy = 0;
+	Point moved;
+	build.mass_of(heavy, moved);
+	CHECK(heavy == doctest::Approx(3.5f * block + kCell * kCell * kCell * kMaterialDensity[3]));
+	CHECK(moved.x > centre.x + 0.1f);
+	CHECK(build.bodies()[0].mass == doctest::Approx(heavy));
+	// The wedge's middle is low and toward its high side, not the middle of its box.
+	Build wedge;
+	REQUIRE(wedge.place({ 0, 0, 0 }, make("wedge")));
+	float wm = 0;
+	Point wc;
+	wedge.mass_of(wm, wc);
+	CHECK(wc.y < 0.5f * kCell - 0.01f);
+	// Collision: the steel block is a box of its own, as dense as steel, meeting the rest with no gap.
+	const std::vector<Solid> solids = build.body_solids(build.bodies(), 0);
+	int steel = 0;
+	float low_steel = 1e9f, high_rest = -1e9f;
+	for (const Solid &solid : solids) {
+		if (solid.box && solid.density == doctest::Approx(kMaterialDensity[3])) {
+			++steel;
+			low_steel = solid.middle.x - solid.half.x;
+		} else if (solid.box) {
+			high_rest = std::max(high_rest, solid.middle.x + solid.half.x);
+		}
+	}
+	CHECK(steel == 1);
+	CHECK(low_steel == doctest::Approx(high_rest).epsilon(0.0001));
+	// Kept in the bytes and in steps (undo, and other players).
+	const std::vector<std::uint8_t> bytes = build.to_bytes();
+	Build read;
+	REQUIRE(read.take_bytes(bytes.data(), bytes.size()));
+	REQUIRE(read.part({ { 3, 0, 0 }, 0 }) != nullptr);
+	CHECK(read.part({ { 3, 0, 0 }, 0 })->material == 3);
+	CHECK(read.fingerprint() == build.fingerprint());
+	Build other;
+	REQUIRE(other.take_bytes(bytes.data(), bytes.size()));
+	build.begin();
+	CHECK(build.set_material({ { 1, 0, 0 }, 0 }, 1));
+	const std::vector<std::uint8_t> step = Build::step_to_bytes(build.end(100));
+	Step done;
+	REQUIRE(other.take_step(step.data(), step.size(), done));
+	CHECK(other.part({ { 1, 0, 0 }, 0 })->material == 1);
+	CHECK(other.fingerprint() == build.fingerprint());
+	build.undo();
+	CHECK(build.part({ { 1, 0, 0 }, 0 })->material == 0);
+}

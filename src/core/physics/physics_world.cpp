@@ -94,11 +94,14 @@ JPH::RefConst<JPH::Shape> make_hull(const std::vector<HullPart> &parts) {
 		if (part.box) {
 			const float rounding = std::min(0.02f, 0.4f * part.half.ReduceMin());
 			if (rounding > 0.0005f) {
-				all.AddShape(part.middle, JPH::Quat::sIdentity(), new JPH::BoxShape(part.half, rounding));
+				JPH::BoxShape *box = new JPH::BoxShape(part.half, rounding);
+				box->SetDensity(part.density);
+				all.AddShape(part.middle, JPH::Quat::sIdentity(), box);
 			}
 			continue;
 		}
 		JPH::ConvexHullShapeSettings hull(part.points.data(), int(part.points.size()), 0.01f);
+		hull.mDensity = part.density;
 		const JPH::ShapeSettings::ShapeResult shape = hull.Create();
 		if (!shape.HasError()) { // else a sliver
 			all.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), shape.Get());

@@ -166,6 +166,8 @@ func show_hints(tool: int, pasting: bool) -> void:
 				[key.call(&"editor_pick_color"), "Take the part under the mouse"],
 				["%s / %s" % [key.call(&"editor_previous_size"), key.call(&"editor_next_size")], "Other sizes of the part"],
 				["%s / 1-0" % key.call(&"editor_inventory"), "Parts, hotbar"]]
+			if tools.made_of != 0:
+				lines.append([key.call(&"editor_material"), "New parts are %s (Material tool)" % PartCatalog.MATERIALS[tools.made_of][0]])
 		VehicleEditor.Tool.DELETE:
 			lines = [[key.call(&"editor_place"), "Delete; drag over parts for many"], [key.call(&"editor_delete"), "Stop deleting"]]
 		VehicleEditor.Tool.PAINT:
@@ -188,6 +190,9 @@ func show_hints(tool: int, pasting: bool) -> void:
 					[key.call(&"editor_clear_selection"), "Delete the selection"]]
 		VehicleEditor.Tool.MOVE:
 			lines = [[key.call(&"editor_place"), "Drag an arrow"], [key.call(&"editor_move_tool"), "Close"]]
+		VehicleEditor.Tool.MATERIAL:
+			lines = [[key.call(&"editor_place"), "Make a part of the material; drag over parts for many"],
+				[key.call(&"editor_pick_color"), "Take the material of a part"], [key.call(&"editor_material"), "Close"]]
 		VehicleEditor.Tool.VOLUMES:
 			lines = [[key.call(&"editor_place"), "Show the space under the mouse on the left, to choose its kind"], [key.call(&"editor_volumes"), "Close"]]
 		VehicleEditor.Tool.STRETCH:

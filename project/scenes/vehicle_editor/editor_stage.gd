@@ -69,6 +69,7 @@ var _controls_key := ""
 var _pistons := Node3D.new()              # of heavy duty joints, as built (PistonLook)
 var _pistons_key := ""
 var _volumes := Node3D.new()              # closed spaces (the volume tool)
+var _materials := Node3D.new()            # parts of each material but light alloy (the material tool), and the middle of the weight
 var _volume_looks: Array[ShaderMaterial] = []
 var _volume_alphas: PackedFloat32Array = []
 var _volume_lit := -1
@@ -105,6 +106,7 @@ func _init() -> void:
 	frame.add_child(_controls)
 	frame.add_child(_pistons)
 	frame.add_child(_volumes)
+	_over.add_child(_materials)
 	camera.fov = EditorCamera.FOV
 	camera.near = 0.02
 	camera.cull_mask = 0xFFFFF & ~SMALL_THINGS
@@ -258,6 +260,52 @@ func set_see_through(on: bool, build: UnpBuild = null, parts: Array[Dictionary] 
 
 ## Closed spaces (the volume tool): [arrays for ArrayMesh, Color, how strongly it is shown (0..1)]
 ## each, or [] for none.
+## The material tool: [[parts ({at, shape, turn, size}), color]] each drawn over in its color, one
+## mesh for each; `centre` (metres, or null for none) the middle of the weight, seen through all.
+func show_materials(groups: Array, centre: Variant) -> void:
+	for old in _materials.get_children():
+		_materials.remove_child(old)
+		old.queue_free()
+	for group: Array in groups:
+		var tool := SurfaceTool.new()
+		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var any := false
+		for part: Dictionary in group[0]:
+			var meshes := _meshes_of(part.shape, part.turn, VehicleDesign.box_of(part))
+			if (meshes[0] as ArrayMesh).get_surface_count() > 0:
+				tool.append_from(meshes[0], 0, Transform3D(Basis.IDENTITY, Vector3(part.at) * VehicleDesign.GRID))
+				any = true
+		if not any:
+			continue
+		var node := MeshInstance3D.new()
+		node.mesh = tool.commit()
+		node.material_override = _overlay_material(group[1], 0.55)
+		_materials.add_child(node)
+	if centre != null:
+		var mark := MeshInstance3D.new()
+		var ball := SphereMesh.new()
+		ball.radius = 0.06
+		ball.height = 0.12
+		ball.radial_segments = 16
+		ball.rings = 8
+		mark.mesh = ball
+		var look := _overlay_material(Color(1.0, 0.85, 0.2), 0.95)
+		look.no_depth_test = true
+		look.render_priority = 3
+		mark.material_override = look
+		mark.position = centre
+		_materials.add_child(mark)
+		var cross := MeshInstance3D.new()   # and lines through it along the three axes
+		var tool := SurfaceTool.new()
+		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for axis: Vector3 in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
+			_bar(tool, -axis * 0.25, axis * 0.25, 0.008)
+		cross.mesh = tool.commit()
+		cross.material_override = look
+		cross.position = centre
+		_materials.add_child(cross)
+
+
 func show_volumes(volumes: Array) -> void:
 	for old in _volumes.get_children():
 		_volumes.remove_child(old)

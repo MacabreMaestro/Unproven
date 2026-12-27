@@ -13,8 +13,9 @@ namespace unp::building {
 namespace {
 
 constexpr std::uint8_t kMagic[4] = { 'U', 'N', 'P', 'B' };
-constexpr std::uint8_t kFormat = 5;   // 1: before servos and hinges (legacy()); 2: bodies by the cell of their joint;
-                                      // 3: bodies by number; 4: parts of many colours say how many; 5: stretched parts
+constexpr std::uint8_t kFormat = 6;   // 1: before servos and hinges (legacy()); 2: bodies by the cell of their joint;
+                                      // 3: bodies by number; 4: parts of many colours say how many; 5: stretched parts;
+                                      // 6: materials
 
 
 struct Writer {
@@ -299,6 +300,7 @@ std::vector<std::uint8_t> Build::to_bytes() const {
 		write_size(out, *part);
 		out.number(bodies[part->body]);
 		write_paint(out, *part, [&](std::uint32_t c) { return colors[c]; });
+		out.number(part->material);
 		if (part->is_joint()) {
 			out.number(bodies[part->head]);
 			out.number(part->flags);
@@ -372,6 +374,11 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 		part.size = size;
 		part.body = format >= 3 ? bodies[body] : body > 0 ? legacy_body(joints[body - 1]) : 0u;
 		read_paint(in, part, color);
+		if (format >= 6) {
+			const std::uint32_t material = in.number();
+			in.good &= material < std::uint32_t(kMaterials);
+			part.material = std::uint8_t(in.good ? material : 0);
+		}
 		if (part.is_joint()) {
 			if (format >= 3) {
 				const std::uint32_t head = in.number();
@@ -430,6 +437,7 @@ std::vector<std::uint8_t> Build::step_to_bytes(const Step &step) {
 			write_size(out, change.after);
 			out.number(change.after.body);
 			write_paint(out, change.after, [](std::uint32_t c) { return c; });
+			out.number(change.after.material);
 			if (change.after.is_joint()) {
 				out.number(change.after.head);
 				out.number(change.after.flags);
@@ -470,6 +478,9 @@ bool Build::take_step(const std::uint8_t *data, std::size_t size, Step &done) {
 			change.after.size = size;
 			change.after.body = in.number();
 			read_paint(in, change.after, [](std::uint32_t c) { return c & 0xFFFFFF; });
+			const std::uint32_t material = in.number();
+			in.good &= material < std::uint32_t(kMaterials);
+			change.after.material = std::uint8_t(in.good ? material : 0);
 			if (change.after.is_joint()) {
 				change.after.head = in.number();
 				in.good &= change.after.head != 0;

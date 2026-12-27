@@ -277,6 +277,7 @@ std::uint64_t print_of(const Cell &at, const Part &part) {
 	take(part.body);
 	take(part.is_joint() ? part.head : 0x80000000u);
 	take(std::uint32_t(part.shape) << 16 | std::uint32_t(part.flags) << 8 | part.turn);
+	take(part.material);
 	for (int i = 0; i < part.form().paints; ++i) {
 		take(part.paint[std::size_t(i)]);
 	}
@@ -448,6 +449,62 @@ bool Build::set_paint(const Spot &at, int paint, std::uint32_t color) {
 		m_step.push_back(change);
 	}
 	return true;
+}
+
+bool Build::set_material(const Spot &at, int material) {
+	const auto found = m_parts.find(at);
+	if (found == m_parts.end() || material < 0 || material >= kMaterials || found->second.material == material) {
+		return false;
+	}
+	Change change;
+	change.at = at.at;
+	change.turn = at.turn;
+	change.had = change.has = true;
+	change.before = found->second;
+	found->second.material = std::uint8_t(material);
+	change.after = found->second;
+	m_print += print_of(at.at, change.after) - print_of(at.at, change.before);
+	// Just placed or painted in this step: one change.
+	if (!m_step.empty() && m_step.back().spot() == at && m_step.back().has) {
+		m_step.back().after = change.after;
+	} else {
+		m_step.push_back(change);
+	}
+	return true;
+}
+
+void Build::mass_of(float &mass, Point &centre) const {
+	mass = 0;
+	Point moment; // kg m
+	for (const auto &[spot, part] : m_parts) {
+		// The middle of its pieces: each plane with the corner of the part as a pyramid (its volume
+		// offset * area / 3, its middle 3/4 of the way to the plane's), signed by the plane's offset.
+		float volume = 0;
+		Point sum;
+		for (const Piece &piece : part.turned().pieces) {
+			for (const Piece::Plane &plane : piece.planes) {
+				float area = 0;
+				Point middle;
+				for (std::size_t i = 2; i < plane.points.size(); ++i) {
+					const float a = 0.5f * (plane.points[i - 1] - plane.points[0]).cross(plane.points[i] - plane.points[0]).length();
+					area += a;
+					middle = middle + (plane.points[0] + plane.points[i - 1] + plane.points[i]) * (a / 3.0f);
+				}
+				if (area <= 0) {
+					continue;
+				}
+				const float v = plane.offset * area / 3.0f;
+				volume += v;
+				sum = sum + middle * (0.75f * v / area);
+			}
+		}
+		const Cell size = part.turned().size;
+		const Point own = std::fabs(volume) > 1e-6f ? sum * (1.0f / volume) : Point{ float(size.x), float(size.y), float(size.z) } * 0.5f;
+		const float m = part.mass();
+		mass += m;
+		moment = moment + (Point{ float(spot.at.x), float(spot.at.y), float(spot.at.z) } + own) * (m * kCell);
+	}
+	centre = mass > 0 ? moment * (1.0f / mass) : Point{};
 }
 
 bool Build::set_flags(const Spot &at, std::uint8_t flags) {
@@ -940,6 +997,7 @@ std::vector<BodyPlan> Build::bodies() const {
 	for (const auto &[at, part] : m_parts) {
 		BodyPlan &body = all[std::size_t(index[part.body])];
 		body.volume += part.volume() * kCell * kCell * kCell;
+		body.mass += part.mass();
 		body.parts += 1;
 	}
 	std::vector<int> place(all.size());

@@ -110,6 +110,10 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("remove", "at", "turn"), &UnpBuild::remove, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("set_paint", "at", "paint", "color", "turn"), &UnpBuild::set_paint, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("set_flags", "at", "flags", "turn"), &UnpBuild::set_flags, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("set_material", "at", "material", "turn"), &UnpBuild::set_material, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("get_mass"), &UnpBuild::get_mass);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_material_density", "material"), &UnpBuild::get_material_density);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_materials"), &UnpBuild::get_materials);
 	ClassDB::bind_method(D_METHOD("reshape", "at", "turn", "to", "size"), &UnpBuild::reshape);
 	ClassDB::bind_method(D_METHOD("why_not_reshape", "at", "turn", "to", "size"), &UnpBuild::why_not_reshape);
 	ClassDB::bind_method(D_METHOD("merge_bodies", "a", "b"), &UnpBuild::merge_bodies);
@@ -146,7 +150,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_volume_edges", "volume", "outer"), &UnpBuild::get_volume_edges, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("get_volume_at", "cell"), &UnpBuild::get_volume_at);
 	ClassDB::bind_method(D_METHOD("get_volume_along", "from", "way"), &UnpBuild::get_volume_along);
-	ClassDB::bind_method(D_METHOD("bake", "density", "fills"), &UnpBuild::bake, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("bake", "fills"), &UnpBuild::bake, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("to_bytes"), &UnpBuild::to_bytes);
 	ClassDB::bind_method(D_METHOD("take_bytes", "bytes"), &UnpBuild::take_bytes);
 }
@@ -334,6 +338,7 @@ Dictionary UnpBuild::part_info(const Spot &at) const {
 	out["size"] = from_cell(part.turned().size);
 	out["stretched"] = part.stretched();
 	out["flags"] = part.flags;
+	out["material"] = part.material;
 	out["body"] = int64_t(part.body);
 	out["head"] = int64_t(part.is_joint() ? part.head : 0u);
 	out["paint"] = paint;
@@ -392,6 +397,25 @@ bool UnpBuild::set_flags(const Vector3i &at, int flags, int turn) {
 	Spot spot;
 	return spot_of(at, turn, spot) && m_build.set_flags(spot, std::uint8_t(flags & 0xFF));
 }
+
+bool UnpBuild::set_material(const Vector3i &at, int material, int turn) {
+	Spot spot;
+	return spot_of(at, turn, spot) && m_build.set_material(spot, material);
+}
+
+Dictionary UnpBuild::get_mass() const {
+	float mass = 0;
+	unp::building::Point centre;
+	m_build.mass_of(mass, centre);
+	Dictionary out;
+	out["mass"] = mass;
+	out["centre"] = Vector3(centre.x, centre.y, centre.z);
+	return out;
+}
+
+double UnpBuild::get_material_density(int material) { return double(unp::building::material_density(material)); }
+
+int UnpBuild::get_materials() { return unp::building::kMaterials; }
 
 bool UnpBuild::reshape(const Vector3i &at, int turn, const Vector3i &to, const Vector3i &size) {
 	Spot spot;
@@ -698,6 +722,7 @@ TypedArray<Dictionary> UnpBuild::get_bodies() const {
 		one["hinge"] = from_point(body.hinge);
 		one["axis"] = from_point(body.axis);
 		one["volume"] = body.volume;
+		one["mass"] = body.mass;
 		one["parts"] = body.parts;
 		out.push_back(one);
 	}
@@ -753,7 +778,7 @@ int UnpBuild::get_volume_along(const Vector3 &from, const Vector3 &way) const {
 	return volumes().along({ float(from.x), float(from.y), float(from.z) }, { float(way.x), float(way.y), float(way.z) });
 }
 
-Ref<UnpBakedVehicle> UnpBuild::bake(double density, const Dictionary &fills) const {
+Ref<UnpBakedVehicle> UnpBuild::bake(const Dictionary &fills) const {
 	Ref<UnpBakedVehicle> out;
 	out.instantiate();
 	std::vector<std::pair<unp::building::Cell, unp::building::Fill>> marks;
@@ -769,10 +794,10 @@ Ref<UnpBakedVehicle> UnpBuild::bake(double density, const Dictionary &fills) con
 		}
 	}
 	if (marks.empty()) {
-		out->bake(m_build, density, nullptr);
+		out->bake(m_build, nullptr);
 	} else {
 		const unp::building::Filling filling = m_build.filling(marks);
-		out->bake(m_build, density, &filling);
+		out->bake(m_build, &filling);
 	}
 	return out;
 }

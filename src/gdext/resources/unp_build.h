@@ -60,7 +60,7 @@ public:
 	std::int64_t get_fingerprint() const { return std::int64_t(m_build.fingerprint()); }
 	// "" or why a part can't go there.
 	String why_not(const Vector3i &cell, int shape, int turn, const Vector3i &size) const;
-	// What is there: {at, shape, turn, size (its box), stretched, flags, body, head, paint: colours}; {}
+	// What is there: {at, shape, turn, size (its box), stretched, flags, material, body, head, paint: colours}; {}
 	// if nothing. With turn -1 and no part beginning there, a part that has the cell.
 	Dictionary get_part(const Vector3i &cell, int turn) const;
 	Vector3i get_low() const;
@@ -76,6 +76,12 @@ public:
 	bool remove(const Vector3i &at, int turn);
 	bool set_paint(const Vector3i &at, int paint, int color, int turn);
 	bool set_flags(const Vector3i &at, int flags, int turn);
+	// What a part is made of (unp::building::kMaterials; 0 light alloy, 1 wood, 2 aluminium, 3 steel).
+	bool set_material(const Vector3i &at, int material, int turn);
+	// {mass: kg, centre: Vector3, metres} of every part.
+	Dictionary get_mass() const;
+	static double get_material_density(int material); // kg/m^3
+	static int get_materials();
 	// A part stretched: its box made `size`, its low corner moved to `to`, everything else kept.
 	bool reshape(const Vector3i &at, int turn, const Vector3i &to, const Vector3i &size);
 	String why_not_reshape(const Vector3i &at, int turn, const Vector3i &to, const Vector3i &size) const;
@@ -135,10 +141,10 @@ public:
 	int get_volume_at(const Vector3i &cell) const; // -1: none
 	int get_volume_along(const Vector3 &from, const Vector3 &way) const; // the first on a ray, metres; -1: none
 
-	// Makes it ready for the world (density in kg/m^3). Takes a while if it is large; on any thread, as
+	// Makes it ready for the world (each part as heavy as its material). Takes a while if it is large; on any thread, as
 	// long as nothing changes the build meanwhile. `fills`: Vector3i (a cell in a space) -> 1 (solid)
 	// or 2 (solid and hidden); other spaces stay rooms.
-	Ref<UnpBakedVehicle> bake(double density, const Dictionary &fills = Dictionary()) const;
+	Ref<UnpBakedVehicle> bake(const Dictionary &fills = Dictionary()) const;
 
 	PackedByteArray to_bytes() const;
 	bool take_bytes(const PackedByteArray &bytes);

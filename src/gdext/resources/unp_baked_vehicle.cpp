@@ -28,7 +28,7 @@ void UnpBakedVehicle::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_filled"), &UnpBakedVehicle::get_filled);
 }
 
-void UnpBakedVehicle::bake(const unp::building::Build &build, double density, const unp::building::Filling *filling) {
+void UnpBakedVehicle::bake(const unp::building::Build &build, const unp::building::Filling *filling) {
 	const std::vector<unp::building::BodyPlan> plan = build.bodies(filling);
 	m_bodies.assign(plan.size(), {});
 	m_hidden.clear();
@@ -59,6 +59,7 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, double density, co
 				part.box = from.box;
 				part.middle = to_vec3(from.middle);
 				part.half = to_vec3(from.half);
+				part.density = from.density;
 				for (const unp::building::Point &p : from.points) {
 					part.points.push_back(to_vec3(p));
 				}
@@ -81,7 +82,7 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, double density, co
 		} else if (body.shape == nullptr && i > 0) {
 			carrier[i] = carrier[std::size_t(parent)];
 		}
-		m_bodies[std::size_t(carrier[i])].mass += float(density) * plan[i].volume;
+		m_bodies[std::size_t(carrier[i])].mass += plan[i].mass;
 	}
 	unp::building::Cell low, high;
 	build.bounds(low, high);

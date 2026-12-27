@@ -87,6 +87,7 @@ const GROUPS := {
 		&"editor_move_tool": ["Move tool", "key:R"],
 		&"editor_stretch": ["Stretch tool (stretch a part's flat sides)", "key:Z"],
 		&"editor_volumes": ["Volume tool (closed spaces)", "key:Y"],
+		&"editor_material": ["Material tool (what parts are made of)", "key:Period"],
 		&"editor_mirror": ["Mirror tool", "key:H"],
 		&"editor_next_size": ["Next size or kind of the part (wedge 1x1, 1x2, 1x4...)", "key:Right"],
 		&"editor_previous_size": ["Previous size or kind of the part", "key:Left"],

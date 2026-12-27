@@ -25,6 +25,7 @@ const BUTTONS: Array = [
 	[7, "move", "Move", &"editor_move_tool", "Where the vehicle spawns, beyond the editor."],
 	[8, "stretch", "Stretch", &"editor_stretch", "Stretch a part's flat sides, a block at a time."],
 	[9, "volumes", "Volume", &"editor_volumes", "Closed spaces: see them, and make them rooms, solid or hidden."],
+	[10, "material", "Material", &"editor_material", "What parts are made of: how heavy they are, and where the weight is."],
 	[MIRROR, "mirror", "Mirror", &"editor_mirror", "Build both sides at once."],
 ]
 const SWATCHES: Array[int] = [0xFFFFFF, 0xC4C8CE, 0x7C828C, 0x3A3F48, 0x15181D, 0x7A2E22, 0xC23B2E, 0xE67E30, 0xF0C23C, 0x8FBF4A,
@@ -33,6 +34,7 @@ const OWN_COLORS := 20             # two rows
 const SCOPES: Array = [["face", "Face"], ["plane", "Plane"], ["outside", "Outer Faces"], ["same", "Same Color"], ["all", "Everything"]]
 
 var color := 0xFFFFFF              # what is painted, and what new parts are
+var made_of := 0                   # what parts are made of with the Material tool, and what new ones are (PartCatalog.MATERIALS)
 var scope := "face"
 var mirror: Array[bool] = [false, false, false]
 var mirror_at := Vector3i.ZERO     # in half cells: odd = through the middle of a cell
@@ -54,6 +56,8 @@ var _centred: Array[Button] = []
 var _movers: Array[Button] = []
 var _where := Label.new()
 var _paste: Button
+var _materials := {}               # material -> Button
+var _mass := Label.new()
 var _volume_count := Label.new()
 var _volume_under := Label.new()
 
@@ -93,6 +97,7 @@ func _init() -> void:
 	_build_move(_pages[7])
 	_build_hint(_pages[8], "Click a part to work on it: the rest of the vehicle turns see-through. Drag one of its flat sides to stretch it out or in, a block at a time; it stops at other parts.\n\nBlocks, wedges, corners and pyramids stretch every way, straight pipes along their length. Joints, controls, lights, processors and pipe bends keep their size.\n\nClick empty space or press Esc to let the part go.")
 	_build_volumes(_pages[9])
+	_build_materials(_pages[10])
 	_build_mirror(_pages[MIRROR])
 	var bar := VBoxContainer.new()
 	bar.add_theme_constant_override(&"separation", 8)
@@ -336,6 +341,52 @@ func _build_hint(page: VBoxContainer, text: String) -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.text = text
 	page.add_child(hint)
+
+
+func _build_materials(page: VBoxContainer) -> void:
+	var group := ButtonGroup.new()
+	for i in PartCatalog.MATERIALS.size():
+		var entry: Array = PartCatalog.MATERIALS[i]
+		var choice := Button.new()
+		choice.text = "%s   %s kg/m³" % [entry[0], PartCatalog.grouped(roundi(UnpBuild.get_material_density(i)))]
+		choice.theme_type_variation = &"SmallButton"
+		choice.toggle_mode = true
+		choice.button_group = group
+		choice.focus_mode = Control.FOCUS_NONE
+		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		choice.icon = _material_dot(entry[2])
+		choice.button_pressed = i == made_of
+		choice.tooltip_text = entry[1]
+		choice.pressed.connect(func() -> void:
+			made_of = i
+			changed.emit())
+		page.add_child(choice)
+		_materials[i] = choice
+	_build_hint(page, "Click a part, or drag over parts, to make them of the chosen material; new parts are made of it too. Ctrl + click takes the material of a part.\n\nParts of every material but light alloy show in its color, and a mark shows where the middle of the vehicle's weight is. Painting doesn't change.")
+	_mass.theme_type_variation = &"Caption"
+	_mass.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(_mass)
+
+
+## The Material tool's choice, as when one is clicked (`to`: PartCatalog.MATERIALS).
+func set_made_of(to: int) -> void:
+	made_of = clampi(to, 0, PartCatalog.MATERIALS.size() - 1)
+	(_materials[made_of] as Button).set_pressed_no_signal(true)
+
+
+## The vehicle's mass on the Material tool's page: `counts`, parts of each material.
+func show_mass(mass: float, counts: Array) -> void:
+	var lines := ["Mass: %s" % PartCatalog.mass_text(mass)]
+	for i in counts.size():
+		if int(counts[i]) > 0:
+			lines.append("%s: %d %s" % [PartCatalog.MATERIALS[i][0], int(counts[i]), "part" if int(counts[i]) == 1 else "parts"])
+	_mass.text = "\n".join(lines)
+
+
+static func _material_dot(color: Color) -> Texture2D:
+	var image := Image.create(14, 14, false, Image.FORMAT_RGBA8)
+	image.fill(color)
+	return ImageTexture.create_from_image(image)
 
 
 func _build_volumes(page: VBoxContainer) -> void:

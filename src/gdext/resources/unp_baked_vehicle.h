@@ -38,7 +38,7 @@ public:
 		JPH::Vec3 middle = JPH::Vec3::sZero(), half = JPH::Vec3::sZero();
 	};
 	// `filling` (may be null): what its spaces become (Filling, build.h).
-	void bake(const unp::building::Build &build, double density, const unp::building::Filling *filling);
+	void bake(const unp::building::Build &build, const unp::building::Filling *filling);
 	const std::vector<Body> &bodies() const { return m_bodies; }
 
 	int get_body_count() const { return int(m_bodies.size()); }

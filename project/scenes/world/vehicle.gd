@@ -91,7 +91,7 @@ static func bake(packed: PackedByteArray, fills := {}) -> Dictionary:
 	var build := UnpBuild.new()
 	if not build.take_bytes(unpack(packed)):
 		return {"baked": null, "controls": []}
-	var baked := build.bake(Vehicles.DENSITY, fills)
+	var baked := build.bake(fills)
 	var hidden := {}
 	for at: Vector3i in baked.get_hidden():
 		hidden[at] = true

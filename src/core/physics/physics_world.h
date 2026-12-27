@@ -32,6 +32,7 @@ struct HullPart {
 	bool box = true;
 	JPH::Vec3 middle = JPH::Vec3::sZero(), half = JPH::Vec3::sZero(); // a box
 	std::vector<JPH::Vec3> points;                                    // or corners
+	float density = 1000.0f;                                          // kg/m^3: where the mass is (the body's mass is set apart)
 };
 // All of them as one shape, null if nothing is left of them. Can be made on any thread.
 JPH::RefConst<JPH::Shape> make_hull(const std::vector<HullPart> &parts);

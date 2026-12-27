@@ -178,7 +178,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 				own.has(filling->volumes.list[std::size_t(standing->second)].body);
 	};
 
-	std::unordered_set<Cell, CellHash> solid;
+	std::map<int, std::unordered_set<Cell, CellHash>> solid; // by material (Part::material): boxes join only those of one
 	struct Wedged { // a convex piece of a part
 		Cell at;
 		const Part *part;
@@ -209,7 +209,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 							continue;
 						}
 						if (head ? own.has(part.head) : mine) {
-							solid.insert(low + Cell{ x, y, z });
+							solid[part.material].insert(low + Cell{ x, y, z });
 						}
 					}
 				}
@@ -241,46 +241,56 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 				free = free && own.has(part.body) && !part.is_joint();
 			});
 			if (free) {
-				solid.insert(c);
+				solid[0].insert(c);
 			}
 		}
 	}
 
-	std::vector<Cell> fine;
-	fine.reserve(solid.size() * 4);
-	for (const Cell &c : solid) {
-		bool next[8];
-		for (int i = 0; i < 8; ++i) {
-			next[i] = solid.count(c + Cell{ i & 1, (i >> 1) & 1, (i >> 2) & 1 }) > 0;
-		}
-		for (int i = 0; i < 8; ++i) {
-			bool all = true;
-			for (int k = 0; k < 8; ++k) {
-				all &= (k & ~i) != 0 || next[k]; // every neighbour the seam touches
+	// Each cell has the seams toward its neighbours further along each axis, whatever they are made of,
+	// so boxes of two materials meet with no gap.
+	const auto anything = [&](const Cell &c) {
+		return std::any_of(solid.begin(), solid.end(), [&](const auto &one) { return one.second.count(c) > 0; });
+	};
+	for (const auto &[material, cells] : solid) {
+		std::vector<Cell> fine;
+		fine.reserve(cells.size() * 4);
+		for (const Cell &c : cells) {
+			bool next[8];
+			for (int i = 0; i < 8; ++i) {
+				const Cell there = c + Cell{ i & 1, (i >> 1) & 1, (i >> 2) & 1 };
+				next[i] = cells.count(there) > 0 || (solid.size() > 1 && anything(there));
 			}
-			if (all) {
-				fine.push_back({ 2 * c.x + (i & 1), 2 * c.y + ((i >> 1) & 1), 2 * c.z + ((i >> 2) & 1) });
+			for (int i = 0; i < 8; ++i) {
+				bool all = true;
+				for (int k = 0; k < 8; ++k) {
+					all &= (k & ~i) != 0 || next[k]; // every neighbour the seam touches
+				}
+				if (all) {
+					fine.push_back({ 2 * c.x + (i & 1), 2 * c.y + ((i >> 1) & 1), 2 * c.z + ((i >> 2) & 1) });
+				}
 			}
 		}
-	}
-	std::vector<Box> boxes = join(fine, 0);
-	for (int first = 1; first < 3 && fine.size() < 600000; ++first) { // whichever way gives the fewest
-		std::vector<Box> other = join(fine, first);
-		if (other.size() < boxes.size()) {
-			boxes = std::move(other);
+		std::vector<Box> boxes = join(fine, 0);
+		for (int first = 1; first < 3 && fine.size() < 600000; ++first) { // whichever way gives the fewest
+			std::vector<Box> other = join(fine, first);
+			if (other.size() < boxes.size()) {
+				boxes = std::move(other);
+			}
 		}
-	}
-	for (const Box &box : boxes) {
-		Solid one;
-		for (int axis = 0; axis < 3; ++axis) {
-			const float a = begin_of(box.low[axis]) * kCell, b = end_of(box.high[axis]) * kCell;
-			one.middle[axis] = 0.5f * (a + b);
-			one.half[axis] = 0.5f * (b - a);
+		for (const Box &box : boxes) {
+			Solid one;
+			one.density = material_density(material);
+			for (int axis = 0; axis < 3; ++axis) {
+				const float a = begin_of(box.low[axis]) * kCell, b = end_of(box.high[axis]) * kCell;
+				one.middle[axis] = 0.5f * (a + b);
+				one.half[axis] = 0.5f * (b - a);
+			}
+			out.push_back(one);
 		}
-		out.push_back(one);
 	}
 
-	// Pieces in a row, like the parts of a long slope, are one. What they have in common:
+	// Pieces in a row, like the parts of a long slope, are one. What they have in common (the last:
+	// the material):
 	using Kind = std::tuple<int, int, const Piece *, std::uint32_t, int, int, int>;
 	struct Row {
 		int along;           // where it begins
@@ -288,7 +298,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 		std::uint32_t behind; // sides where the build goes on
 	};
 	std::map<Kind, std::vector<Row>> rows;
-	std::vector<std::pair<Point, Point>> flat; // pieces that are boxes (metres)
+	std::map<int, std::vector<std::pair<Point, Point>>> flat; // pieces that are boxes (metres), by material
 	int loose = 0;
 	for (const Wedged &wedged : pieces) {
 		const Turned &turned = wedged.part->turned();
@@ -311,7 +321,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 		}
 		const int run = turned.run_axis;
 		const int a = run < 0 ? ++loose : wedged.at[(run + 1) % 3], b = run < 0 ? 0 : wedged.at[(run + 2) % 3];
-		rows[{ run, run < 0 ? 0 : turned.size[run], wedged.piece, behind & ~ends, a, b, 0 }].push_back({ run < 0 ? 0 : wedged.at[run], wedged, behind });
+		rows[{ run, run < 0 ? 0 : turned.size[run], wedged.piece, behind & ~ends, a, b, int(wedged.part->material) }].push_back({ run < 0 ? 0 : wedged.at[run], wedged, behind });
 	}
 	for (auto &[kind, list] : rows) {
 		const int run = std::get<0>(kind), step = std::get<1>(kind);
@@ -349,6 +359,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			}
 			Solid one;
 			one.box = false;
+			one.density = material_density(std::get<6>(kind));
 			for (const Point &p : corners(sides)) {
 				one.points.push_back(Point{ p.x + float(at.x), p.y + float(at.y), p.z + float(at.z) } * kCell);
 			}
@@ -363,19 +374,22 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 						high[axis] = std::max(high[axis], p[axis]);
 					}
 				}
-				flat.push_back({ low, high });
+				flat[std::get<6>(kind)].push_back({ low, high });
 			} else if (one.points.size() >= 4) {
 				out.push_back(one);
 			}
 			i = last + 1;
 		}
 	}
-	join_boxes(flat);
-	for (const auto &[low, high] : flat) {
-		Solid one;
-		one.middle = (low + high) * 0.5f;
-		one.half = (high - low) * 0.5f;
-		out.push_back(one);
+	for (auto &[material, list] : flat) {
+		join_boxes(list);
+		for (const auto &[low, high] : list) {
+			Solid one;
+			one.density = material_density(material);
+			one.middle = (low + high) * 0.5f;
+			one.half = (high - low) * 0.5f;
+			out.push_back(one);
+		}
 	}
 	return out;
 }

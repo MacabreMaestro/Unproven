@@ -384,7 +384,7 @@ func show_body(body: Dictionary, number: int, color: Color, locked: bool) -> voi
 		lines.append("Not joined to the vehicle: merge it into another body to join it. Until then it is free, and always primary.")
 	else:
 		lines.append("On the %s at %s." % ["servo" if StringName(body.kind) == &"servo" else "hinge", str(body.joint)])
-	lines.append("%d %s, %.2f m³." % [int(body.parts), "part" if int(body.parts) == 1 else "parts", float(body.volume)])
+	lines.append("%d %s, %.2f m³, %s." % [int(body.parts), "part" if int(body.parts) == 1 else "parts", float(body.volume), PartCatalog.mass_text(float(body.get("mass", 0.0)))])
 	lines.append("Primary bodies collide with everything and show in the collider view (%s). Secondary bodies collide with nothing and have no collision shape." % InputActions.text(&"toggle_collider_view"))
 	if not locked:
 		lines.append("Click another body to merge the two. The merged body is primary or secondary as this one is.")
