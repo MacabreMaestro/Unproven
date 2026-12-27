@@ -60,7 +60,14 @@ Spawning leaves, for each body:
 | on a servo | the ground, or everything if primary | a motor to the angle its input asks for (degrees, more than one turn), or at a speed with free spin |
 | on a hinge | the ground, or everything if primary | a motor between -90° and 90° (bent: 0° to 180°) |
 
-Small servos and hinges are half as strong as the 3x3 ones.
+**How servos and hinges move, and how strong they are.** Each joint is a Jolt hinge constraint between the body it is built on and the body on its head (`PhysicsWorld::create_hinge()`), with a velocity motor. Every physics step `PhysicsWorld::drive_hinges()` sets the motor's target speed: for an angle, 6 times how far off it is (radians per second per radian), no faster than its Speed (0 to 100 of `Vehicle.MOST_SPEED`, 12 rad/s); for free spin, its share of that speed. Within 0.2° of where it should be it is held (target speed 0) until it is 1° off again, so that what it moves can sleep. The motor pushes with no more than its torque limit (`SetTorqueLimit`), which is the part's torque at strength 100 (`Shape::torque`, `kSmallTorque` and `kLargeTorque` in `parts.h`) times its Strength setting / 100 (`Vehicle._drive()`):
+
+| part | N m at strength 100 | blocks held level 1 m (5 cubes) from the axis |
+|---|---|---|
+| Servo 1x1, Hinge 1x1 (and bent, one-way) | 12,000 | about 550 |
+| Servo 3x3, Hinge 3x3 | 24,000 | about 1,100 |
+
+A block weighs 2.24 kg in the world (a cube of 0.2 m at `Vehicles.DENSITY`, 280 kg/m^3); held level 1 m from the axis, gravity turns it with 2.24 × 9.81 × 1 = 22 N m. So the number of blocks is the torque / 22 at 1 m, half that at 2 m, and so on; what is held straight up or down weighs on it nothing. The tune tool shows it under Strength as it is set (`PartCatalog.strength_text()`). Measured (0.2.2): a small hinge with a beam of 72 blocks (161 kg, its middle 0.7 m out, 1,105 N m) holds it at strength 11 (1,320 N m) and lets it sink at 8 (960 N m). Since 0.2.2 servos and hinges are four times as strong as before (3,000 and 6,000 N m).
 
 Measured: 37,480 parts (100 m of ship) bake in 0.5 s on a worker thread into 1,164 shapes; a step of the physics takes 3 ms while it settles and nothing once it sleeps.
 

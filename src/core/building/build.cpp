@@ -868,6 +868,7 @@ std::vector<BodyPlan> Build::bodies() const {
 				body.low = part.form().low;
 				body.high = part.form().high;
 				body.large = part.turned().size.x * part.turned().size.y * part.turned().size.z > 1;
+				body.torque = part.form().torque;
 				next.push_back(index[part.head]);
 			}
 		}

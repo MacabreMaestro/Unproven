@@ -225,6 +225,7 @@ struct Options {
 	Joint joint = Joint::kNone;
 	Point point, axis;       // what the moving half turns around
 	float low = 0, high = 0; // a hinge's limits, radians
+	float torque = 0;        // N m at strength 100 (Shape::torque)
 	bool boxed = false;
 	bool box_collision = false;
 	bool pipe = false;  // hollow and round: closes no space (Shape::closes); stretched only along a straight run
@@ -249,6 +250,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	shape.joint = options.joint;
 	shape.low = options.low;
 	shape.high = options.high;
+	shape.torque = options.torque;
 	shape.boxed = options.boxed;
 	shape.box_collision = options.box_collision;
 	shape.closes = !options.pipe && !options.frame;
@@ -1045,6 +1047,7 @@ Shape servo() {
 	options.joint = Joint::kServo;
 	options.point = { 0.5f, 0.5f, 0.5f };
 	options.axis = { 0, 1, 0 };
+	options.torque = kSmallTorque;
 	options.boxed = options.box_collision = true;
 	return make("servo", { 1, 1, 1 }, { foot, head }, -1, options);
 }
@@ -1097,6 +1100,7 @@ Shape large_servo() {
 	options.joint = Joint::kServo;
 	options.point = { c, 0.5f, c };
 	options.axis = { 0, 1, 0 };
+	options.torque = kLargeTorque;
 	options.boxed = options.box_collision = true;
 	return make("servo_3x3", { 3, 1, 3 }, bodies, -1, options);
 }
@@ -1144,6 +1148,7 @@ Shape hinge(bool bent, bool half) {
 		options.low = bent ? -2.0f * kQuarter : -kQuarter;
 		options.high = bent ? 0.0f : kQuarter;
 	}
+	options.torque = kSmallTorque;
 	options.boxed = options.box_collision = true;
 	return make(std::string(bent ? "hinge_bent" : "hinge") + (half ? "_half" : ""), { 1, 1, 1 }, bodies, -1, options);
 }
@@ -1173,6 +1178,7 @@ Shape large_hinge() {
 	options.axis = { 1, 0, 0 };
 	options.low = -kQuarter;
 	options.high = kQuarter;
+	options.torque = kLargeTorque;
 	options.boxed = options.box_collision = true;
 	return make("hinge_3x3", { 3, 1, 3 }, bodies, -1, options);
 }

@@ -19,7 +19,6 @@ extends Node3D
 const OPEN_ANGLE := 90.0         # degrees, what "use" opens to
 const BLOCKED_AFTER := 1.6       # seconds: a joint that hasn't come far by then tries the other way
 const MOST_SPEED := 12.0         # radians per second, at speed 100
-const MOST_TORQUE := 3000.0      # N m of a small servo or hinge at strength 100; large ones twice that
 const SEEN_UP_TO := 6000.0       # metres
 const GLASS_CLEAR_UP_TO := 80.0  # metres: further away windows are opaque (cheaper, and so it looks from there)
 const MOST_UNPACKED := 16000000  # bytes
@@ -302,7 +301,7 @@ func _drive(_all_of_them := false) -> void:
 		var key := _keys[i]
 		var spin: bool = _setting(key, &"spin", false)
 		var speed := clampf(float(_setting(key, &"speed", 30.0)), 0.0, 100.0) * 0.01 * MOST_SPEED
-		var torque := clampf(float(_setting(key, &"strength", 50.0)), 0.0, 100.0) * 0.01 * MOST_TORQUE * (2.0 if _infos[i].large else 1.0)
+		var torque := clampf(float(_setting(key, &"strength", 50.0)), 0.0, 100.0) * 0.01 * float(_infos[i].torque)   # its N m at 100 (UnpBuild.get_shape_info())
 		var value := 0.0
 		if links.has(key):
 			value = value_of(links[key])

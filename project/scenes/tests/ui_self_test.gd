@@ -412,6 +412,11 @@ func _test_part_catalog() -> void:
 		_check(PartCatalog.SECTIONS.has(PartCatalog.PARTS[id][1]), "Parts: '%s' is in no tab" % id)
 		_check(PartCatalog.description_of(id).length() < 125, "Parts: the description of '%s' is long" % id)
 		_check(PartCatalog.search(PartCatalog.title_of(id))[0] == id, "Parts: searching for '%s' finds something else first" % PartCatalog.title_of(id))
+	_check(is_equal_approx(PartCatalog.BLOCK_MASS, Vehicles.DENSITY * pow(VehicleDesign.GRID, 3)), "Parts: a block's mass in strengths is not what the world weighs it")
+	for id: StringName in [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half"]:
+		_check(PartCatalog.torque_of(id) > 0.0, "Parts: '%s' has no strength" % id)
+	_check(PartCatalog.torque_of(&"servo_3x3") >= 2.0 * PartCatalog.torque_of(&"servo"), "Parts: the large servo is not twice as strong as the small one")
+	_check(PartCatalog.strength_text(&"hinge", 100.0).begins_with("12,000 N m"), "Parts: the strength of a hinge reads " + PartCatalog.strength_text(&"hinge", 100.0))
 	var frames := 0   # every frame of every edge of glass, which the inventory knows as the frame
 	for name: String in UnpBuild.get_shapes():
 		if name.begins_with("frame_"):

@@ -173,7 +173,8 @@ struct BodyPlan {
 	Joint kind = Joint::kNone;
 	Point hinge, axis;     // metres, and what it turns around
 	float low = 0, high = 0; // a hinge's limits (radians from how it is built); a servo has none
-	bool large = false;    // a large servo or hinge: twice as strong
+	bool large = false;    // a large servo or hinge (more than one cell)
+	float torque = 0;      // N m at strength 100 (Shape::torque)
 	float volume = 0;      // of its parts, m^3
 	int parts = 0;
 	std::vector<std::uint32_t> merged; // other bodies that are part of this one (fixed joints)

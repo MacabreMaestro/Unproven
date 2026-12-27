@@ -56,11 +56,11 @@ const PARTS := {
 	&"glass_corner": ["Corner Glass", "Decoration", "Clear panes in the place of the two slopes of a corner block. Stretch it to fit larger corners."],
 	&"glass_pyramid": ["Pyramid Glass", "Decoration", "A clear pane in the place of the slope of a pyramid. Stretch it to fit larger pyramids."],
 	&"frame": ["Frame", "Decoration", "A window frame for an edge of glass, or across a pane between cubes. Where two frames meet, the corner can be painted alone."],
-	&"servo": ["Servo 1x1", "Mechanical", "Turns its round head to an angle, or spins it. What is built on the head moves with it."],
-	&"servo_3x3": ["Servo 3x3", "Mechanical", "A large, strong servo with a head two cubes across. Turntables, wheels, turrets."],
-	&"hinge": ["Hinge 1x1", "Mechanical", "Swings what is built on its top up to 90 degrees either way. Doors, hatches, flaps."],
+	&"servo": ["Servo 1x1", "Mechanical", "Turns its round head to an angle, or spins it. Full strength holds about 550 blocks 5 cubes from its axis."],
+	&"servo_3x3": ["Servo 3x3", "Mechanical", "A servo with a head two cubes across, twice as strong: about 1,100 blocks 5 cubes out. Turntables, wheels, turrets."],
+	&"hinge": ["Hinge 1x1", "Mechanical", "Swings what is on its top up to 90 degrees either way: about 550 blocks 5 cubes out at full strength. Doors, hatches."],
 	&"hinge_bent": ["Bent Hinge 1x1", "Mechanical", "A hinge folded at a right angle that opens up to 180 degrees one way. Lids and tailgates."],
-	&"hinge_3x3": ["Hinge 3x3", "Mechanical", "A large, strong hinge: a strip of three that swings up to 90 degrees either way."],
+	&"hinge_3x3": ["Hinge 3x3", "Mechanical", "A strip of three that swings up to 90 degrees either way, twice as strong as a small hinge: about 1,100 blocks 5 cubes out."],
 	&"hinge_half": ["One-Way Hinge 1x1", "Mechanical", "A hinge that swings up to 90 degrees to one side only, closed flush on the other. Paint the cover."],
 	&"hinge_bent_half": ["One-Way Bent Hinge 1x1", "Mechanical", "A hinge folded at a right angle that opens flat and no further, closed flush on its back."],
 	&"dial": ["Dial", "Controls", "A round control with a pointer: turned by the player or by logic, it gives a value."],
@@ -115,6 +115,7 @@ const FAMILIES := {
 		&"pipe_large_tee_corner", &"pipe_large_five", &"pipe_large_six"],
 }
 
+const BLOCK_MASS := 2.24   # kg of a block in the world: a cube of 0.2 m at Vehicles.DENSITY (280 kg/m^3)
 static var _numbers := {}   # id -> its number in C++
 
 
@@ -133,6 +134,29 @@ static func catalog_id(id: StringName) -> StringName:
 	if String(id).begins_with("frame_"):
 		return &"frame"
 	return HANDS.get(id, id)
+
+
+## N m a servo or hinge turns with at strength 100 (Shape::torque in C++), 0 for other parts.
+static func torque_of(id: StringName) -> float:
+	var number := number_of(id)
+	return float(UnpBuild.get_shape_info(number).get("torque", 0.0)) if number >= 0 else 0.0
+
+
+## How strong a servo or hinge is at `strength` (0 to 100), as the tune tool tells it: its torque and
+## roughly how many blocks (BLOCK_MASS each) it holds level 5 cubes (1 m) from its axis.
+static func strength_text(id: StringName, strength: float) -> String:
+	var torque := torque_of(id) * clampf(strength, 0.0, 100.0) * 0.01
+	var blocks := roundi(torque / (BLOCK_MASS * 9.81))
+	return "%s N m: holds about %s blocks 5 cubes from its axis." % [_grouped(roundi(torque)), _grouped(blocks)]
+
+
+static func _grouped(number: int) -> String:
+	var text := str(absi(number))
+	var out := ""
+	while text.length() > 3:
+		out = "," + text.right(3) + out
+		text = text.left(text.length() - 3)
+	return ("-" if number < 0 else "") + text + out
 
 
 static func title_of(id: StringName) -> String:

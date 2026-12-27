@@ -98,6 +98,13 @@ bool overlap(const Hull &a, const Point &at_a, const Hull &b, const Point &at_b)
 // What turns on a servo (around an axis through its head, without end) or a hinge (between limits).
 enum class Joint { kNone, kServo, kHinge };
 
+// N m a servo or hinge turns with at strength 100 (Shape::torque): a small one (1x1), a large one
+// (3x3). A block in the world is 2.24 kg (a cell of 0.2 m at Vehicles.DENSITY, 280 kg/m^3); held
+// level 1 m (5 cells) from the axis it weighs on it with 22 N m, so a small one at full strength
+// holds about 550 blocks there (PartCatalog.strength_text()).
+inline constexpr float kSmallTorque = 12000.0f;
+inline constexpr float kLargeTorque = 24000.0f;
+
 // A part turned one of the 24 ways, with the low corner of its box at 0.
 struct Turned {
 	Cell size;
@@ -145,6 +152,9 @@ struct Shape {
 	int window = -1;
 	Joint joint = Joint::kNone; // its moving half is the root of a body of its own
 	float low = 0, high = 0;    // radians a hinge turns from how it is built; a servo has no end
+	// Of a servo or hinge: N m it turns with at strength 100 (kSmallTorque, kLargeTorque); the
+	// game gives it that share of this its strength setting is.
+	float torque = 0;
 	float volume = 0;    // cells
 	int paints = 1;
 	// Files before format 4 kept only this many colours of it (0: all of them), and the colour it

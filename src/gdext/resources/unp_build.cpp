@@ -208,6 +208,7 @@ Dictionary UnpBuild::get_shape_info(int shape) {
 	out["frame"] = of.frame;
 	out["low"] = of.low;
 	out["high"] = of.high;
+	out["torque"] = of.torque;
 	return out;
 }
 

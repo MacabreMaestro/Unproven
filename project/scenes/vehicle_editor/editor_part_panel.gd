@@ -61,7 +61,7 @@ func _process(_delta: float) -> void:
 
 
 var report_shown := false          # the vehicle report is what it shows
-var _values := {}                  # setting -> [its control, the label of its value or null, its entry in PART_SETTINGS]
+var _values := {}                  # setting -> [its control, the label of its value or null, its entry in PART_SETTINGS, (strength) its note]
 var _shown_count := -1             # sliders shown, for a slider panel
 var _shown_three := -1             # 1 if a switch shown has three positions, 0 if two
 var _shown_toggle := -1            # 1 if a button shown is a toggle, 0 if a push button
@@ -86,6 +86,8 @@ func show_values(design: VehicleDesign, cell: Vector3i) -> void:
 			if not dragged:
 				(control as HSlider).set_value_no_signal(float(value))
 				(shown[1] as Label).text = str(roundi(float(value)))
+				if shown.size() > 3:   # how strong a servo or hinge is at that
+					(shown[3] as Label).text = PartCatalog.strength_text(design.id_at(cell), float(value))
 		elif control is SpinBox and not (control as SpinBox).get_line_edit().has_focus():
 			(control as SpinBox).set_value_no_signal(float(value))
 
@@ -328,6 +330,12 @@ func _add_setting(design: VehicleDesign, cell: Vector3i, entry: Array, locked: b
 		box.add_child(shown)
 		_row(entry[1], box, tip)
 		_values[setting] = [slider, shown, entry]
+		var id := design.id_at(cell)
+		if setting == &"strength" and PartCatalog.torque_of(id) > 0.0:   # what that strength is
+			var strong := _note(PartCatalog.strength_text(id, float(value)))
+			slider.value_changed.connect(func(to: float) -> void: strong.text = PartCatalog.strength_text(id, to))
+			_rows.add_child(strong)
+			_values[setting].append(strong)
 		return
 	var number := SpinBox.new()
 	number.min_value = entry[3]
