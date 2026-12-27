@@ -824,6 +824,8 @@ std::vector<Shape> make_all() {
 	for (Shape &shape : out) { // what can be stretched: neither joints, controls, lights nor bends
 		const bool straight_pipe = shape.name == "pipe_small" || shape.name == "pipe_large"; // along its length
 		shape.stretchy = shape.joint == Joint::kNone && (!shape.boxed || straight_pipe);
+		const bool pipe = shape.name.rfind("pipe_", 0) == 0;
+		shape.seals_box = shape.boxed && shape.joint == Joint::kNone && !pipe;
 	}
 	for (std::size_t i = 0; i < out.size(); ++i) {
 		find_mirrors(out[i], int(i), out[i], int(i));

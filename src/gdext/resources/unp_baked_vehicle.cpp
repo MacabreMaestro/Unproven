@@ -27,7 +27,7 @@ void UnpBakedVehicle::_bind_methods() {
 }
 
 void UnpBakedVehicle::bake(const unp::building::Build &build, double density, const unp::building::Filling *filling) {
-	const std::vector<unp::building::BodyPlan> plan = build.bodies();
+	const std::vector<unp::building::BodyPlan> plan = build.bodies(filling);
 	m_bodies.assign(plan.size(), {});
 	m_hidden.clear();
 	m_filled = 0;

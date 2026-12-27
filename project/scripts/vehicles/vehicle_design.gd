@@ -68,9 +68,9 @@ const PROCESSOR_NAMES := {&"processor": 4, &"processor_1x2": 8, &"processor_2x2"
 ## setting VOLUME of one cell in it (its "first"); a space without one is a room. [id, name, what it is].
 const VOLUME := &"volume"
 const VOLUME_KINDS: Array = [
-	[&"room", "Room", "Can be walked in. Everything inside is drawn and solid."],
-	[&"solid", "Solid", "Filled: the inside is one solid body. Still drawn; doors still open."],
-	[&"hidden", "Hidden", "Filled and not drawn inside: one solid body, and nothing in it is shown. Logic in it still works."],
+	[&"room", "Room", "Can be walked in. Everything inside is drawn and solid, and moves as built."],
+	[&"solid", "Solid", "Filled: the inside and its walls are one solid body, still drawn. Doors in its walls still open; bodies inside become secondary."],
+	[&"hidden", "Hidden", "Filled and not drawn inside: one solid body out to the outside of its walls. Servos and hinges in it or its walls are fixed, unless what they turn is outside it. Logic in it still works."],
 ]
 
 

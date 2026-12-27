@@ -12,8 +12,11 @@ extends RefCounted
 ##   pyramids     along a diagonal of their slanted face, with inverse pyramids in the gaps; Shift
 ##                fills the triangle below that diagonal, with blocks inside. Stretched, as most parts.
 ##
-## Lines go the way the mouse goes on the screen. Parts are {at, shape, turn, size?} in cells: a
-## stretched part is placed stretched, each its box from the last.
+## Lines go the way the mouse goes on the screen. With the mouse over a part (`end`: where the part
+## being placed would go there), the drag goes from the first part to that cell instead, however the
+## camera looks: a line, an area or a box between the two, along the ways the part can be laid side
+## by side (wedges up their slope and along their width, pyramids along a diagonal). Parts are
+## {at, shape, turn, size?} in cells: a stretched part is placed stretched, each its box from the last.
 
 const MOST := 4096                 # parts in one drag
 const STILL := 6.0                 # pixels: less, and it is still the one part
@@ -23,18 +26,51 @@ const REACH := 30.0                # metres from the first part a sheet goes at 
 ## `start`: the first part ({at, shape, turn}); `side`: the normal of the sheet to spread over (a
 ## cell step); `point`: where it was clicked (metres); `ray`: [from, way] under the mouse now; `screen`:
 ## metres -> pixels; `mouse`: pixels; `mouse_start`: where the click is seen now (pixels). `deep`: Shift.
+## `end`: the cell the part would go to on the part under the mouse, null over nothing.
 static func parts(start: Dictionary, side: Vector3i, point: Vector3, ray: Array, screen: Callable, mouse: Vector2,
-		mouse_start: Vector2, deep: bool) -> Array[Dictionary]:
+		mouse_start: Vector2, deep: bool, end: Variant = null) -> Array[Dictionary]:
 	var id := PartCatalog.id_of(start.shape)
-	if mouse.distance_to(mouse_start) < STILL:
+	if end != null and (end as Vector3i).distance_to(start.at) * VehicleDesign.GRID > REACH:
+		end = null   # far behind: as in the air
+	if end == null and mouse.distance_to(mouse_start) < STILL:
+		return [start]
+	if end != null and end == start.at:
 		return [start]
 	if PartCatalog.family_of(id) in [&"corner", &"inner_corner"]:
 		return [start]
 	if id == &"pyramid" and Vector3i(start.get("size", Vector3i.ZERO)) == Vector3i.ZERO:
-		return _pyramids(start, screen, mouse, deep)
+		return _pyramids(start, screen, mouse, deep, end)
 	if PartCatalog.family_of(id) == &"wedge":
-		return _wedges(start, screen, mouse, deep)
+		return _wedges(start, screen, mouse, deep, end)
+	if end != null:
+		return _box_to(start, end)
 	return _boxes(start, side, point, ray, deep)
+
+
+## Every part from the first to the cell `end`, one part's size from the last: a line, area or box.
+static func _box_to(start: Dictionary, end: Vector3i) -> Array[Dictionary]:
+	var size := VehicleDesign.box_of(start)
+	var counts := Vector3i.ZERO
+	for axis in 3:
+		counts[axis] = roundi(float(end[axis] - int(start.at[axis])) / size[axis])
+	var out: Array[Dictionary] = []
+	var step := Vector3i(signi(counts.x), signi(counts.y), signi(counts.z))
+	for x in absi(counts.x) + 1:
+		for y in absi(counts.y) + 1:
+			for z in absi(counts.z) + 1:
+				if out.size() >= MOST:
+					return out
+				var one: Dictionary = start.duplicate()
+				one.at = start.at + Vector3i(x * step.x * size.x, y * step.y * size.y, z * step.z * size.z)
+				out.append(one)
+	return out
+
+
+## How many steps of `way` (cells) the way from `start` to `end` goes, to the nearest.
+static func _steps(start: Vector3i, end: Vector3i, way: Vector3i) -> int:
+	var length := way.length_squared()
+	var d := end - start
+	return 0 if length == 0 else roundi(float(d.x * way.x + d.y * way.y + d.z * way.z) / length)
 
 
 ## A line or an area on the face, or a box.
@@ -112,13 +148,15 @@ static func _across(start: Dictionary, first: Vector3i, second: Vector3i, screen
 	return Vector2i(roundi((m.x * b.y - m.y * b.x) / det), roundi((a.x * m.y - a.y * m.x) / det))
 
 
-static func _wedges(start: Dictionary, screen: Callable, mouse: Vector2, deep: bool) -> Array[Dictionary]:
+static func _wedges(start: Dictionary, screen: Callable, mouse: Vector2, deep: bool, end: Variant = null) -> Array[Dictionary]:
 	var own := VehicleDesign.own_box_of(start)
 	var sideways := _turned(start.turn, Vector3i(own.x, 0, 0))
 	var up_slope := _turned(start.turn, Vector3i(0, own.y, own.z))
 	var out: Array[Dictionary] = []
-	if deep:
+	if deep or end != null:
 		var steps := _across(start, sideways, up_slope, screen, mouse)
+		if end != null:   # as far along each as the cell under the mouse is
+			steps = Vector2i(_steps(start.at, end, sideways), _steps(start.at, end, up_slope))
 		for i in absi(steps.x) + 1:
 			for j in absi(steps.y) + 1:
 				if out.size() < MOST:
@@ -134,12 +172,17 @@ static func _wedges(start: Dictionary, screen: Callable, mouse: Vector2, deep: b
 	return out
 
 
-static func _pyramids(start: Dictionary, screen: Callable, mouse: Vector2, deep: bool) -> Array[Dictionary]:
+static func _pyramids(start: Dictionary, screen: Callable, mouse: Vector2, deep: bool, end: Variant = null) -> Array[Dictionary]:
 	var locals: Array[Vector3i] = [Vector3i(1, -1, 0), Vector3i(-1, 1, 0), Vector3i(1, 0, -1), Vector3i(-1, 0, 1), Vector3i(0, 1, -1), Vector3i(0, -1, 1)]
 	var ways: Array[Vector3i] = []
 	for local in locals:
 		ways.append(_turned(start.turn, local))
 	var found := _along(start, ways, screen, mouse)
+	if end != null:   # the diagonal that goes furthest toward the cell under the mouse
+		found = [Vector3i.ZERO, 0]
+		for way in ways:
+			if _steps(start.at, end, way) > int(found[1]):
+				found = [way, _steps(start.at, end, way)]
 	var steps: int = mini(found[1], 60)
 	if steps <= 0:
 		return [start]
@@ -156,9 +199,9 @@ static func _pyramids(start: Dictionary, screen: Callable, mouse: Vector2, deep:
 				out.append(_one(start, inverse, local * i + gap))
 		return out
 	# The triangle under the diagonal: by how far under the slanted face each cell is.
-	var end := local * steps
-	var low := end.min(Vector3i.ZERO)
-	var high := end.max(Vector3i.ZERO)
+	var last := local * steps
+	var low := last.min(Vector3i.ZERO)
+	var high := last.max(Vector3i.ZERO)
 	for x in range(low.x, high.x + 1):
 		for y in range(low.y, high.y + 1):
 			for z in range(low.z, high.z + 1):

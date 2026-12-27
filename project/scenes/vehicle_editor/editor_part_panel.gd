@@ -7,6 +7,8 @@ extends PanelContainer
 signal setting_changed(cell: Vector3i, setting: StringName, value: Variant)
 signal primary_changed(body: Dictionary, on: bool)
 signal processor_wanted(cell: Vector3i)
+## A space was made another kind (VehicleDesign.VOLUME_KINDS): the space by its first cell.
+signal volume_kind_chosen(first: Vector3i, kind: int)
 
 ## More about some options, shown when the mouse is on them: setting -> text.
 const TIPS := {&"reach": "How far its light reaches.", &"angle": "How wide a spotlight's beam is, edge to edge.",
@@ -389,6 +391,47 @@ func show_body(body: Dictionary, number: int, color: Color, locked: bool) -> voi
 	primary.disabled = locked
 	primary.toggled.connect(func(on: bool) -> void: primary_changed.emit(body, on))
 	_rows.add_child(primary)
+
+
+## A closed space (UnpBuild.get_volumes()), its number among them, its colour and kind.
+func show_volume(space: Dictionary, number: int, color: Color, kind: int, locked: bool) -> void:
+	_clear()
+	visible = true
+	_title.text = "Space %d" % number
+	_title.add_theme_color_override(&"font_color", color.lightened(0.25))
+	var parts := int(space.parts)
+	var size := Vector3i(space.high) - Vector3i(space.low) + Vector3i.ONE
+	var lines: PackedStringArray = []
+	lines.append("%.2f m³ of room, %d %s inside it." % [float(space.space), parts, "part" if parts == 1 else "parts"])
+	lines.append("%s by %s by %s m at most." % [_metres(size.x), _metres(size.y), _metres(size.z)])
+	_text.text = "\n".join(lines)
+	_section("Kind")
+	var kinds := HBoxContainer.new()
+	kinds.add_theme_constant_override(&"separation", 4)
+	_rows.add_child(kinds)
+	var about := _note(VehicleDesign.VOLUME_KINDS[kind][2])
+	var group := ButtonGroup.new()
+	for i in VehicleDesign.VOLUME_KINDS.size():
+		var entry: Array = VehicleDesign.VOLUME_KINDS[i]
+		var choice := Button.new()
+		choice.text = entry[1]
+		choice.theme_type_variation = &"SmallButton"
+		choice.toggle_mode = true
+		choice.button_group = group
+		choice.focus_mode = Control.FOCUS_NONE
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		choice.button_pressed = i == kind
+		choice.disabled = locked
+		choice.tooltip_text = entry[2]
+		choice.pressed.connect(func() -> void:
+			about.text = entry[2]
+			volume_kind_chosen.emit(Vector3i(space.first), i))
+		kinds.add_child(choice)
+	_rows.add_child(about)
+
+
+static func _metres(cells: int) -> String:
+	return String.num(cells * VehicleDesign.GRID, 1)
 
 
 func close() -> void:

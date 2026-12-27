@@ -28,6 +28,8 @@ const NAMES_FROM := 1.2            # metres between two cameras: closer, the oth
 const NAMES_ALL := 2.6             # ... and from here on clearly
 const MOST_MARKED := 600           # parts shown one by one, above that only the box
 const EDGE_HEIGHT := 0.6           # metres: the band around the area
+const VOLUME_SHADER := preload("res://assets/shaders/volume_shape.gdshader")
+const EDGE_OUTSIDE := 0.015        # metres the drawn edges lie outside the area (no flicker with what is at the edge)
 const HANDLE := 0.012              # half the side of a handle of the selection, per metre away
 
 static var camera_turn := Basis(Vector3.RIGHT, PI / 2) * Basis(Vector3.UP, PI / 4)   # a cone that opens forward, flat side up
@@ -60,7 +62,7 @@ var _solid := Node3D.new()                # parts drawn whole while the rest is 
 var _controls := Node3D.new()             # what logic parts show besides their shape (ControlLook)
 var _controls_key := ""
 var _volumes := Node3D.new()              # closed spaces (the volume tool)
-var _volume_looks: Array[StandardMaterial3D] = []
+var _volume_looks: Array[ShaderMaterial] = []
 var _volume_alphas: PackedFloat32Array = []
 var _volume_lit := -1
 var _others := {}                  # member -> Node3D: the cameras of those who build along
@@ -244,13 +246,10 @@ func show_volumes(volumes: Array) -> void:
 	_volume_alphas.clear()
 	_volume_lit = -1
 	for one: Array in volumes:
-		var look := StandardMaterial3D.new()
-		look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		look.cull_mode = BaseMaterial3D.CULL_DISABLED
-		look.disable_fog = true
-		look.disable_receive_shadows = true
-		look.albedo_color = Color(one[1], float(one[2]))
+		var look := ShaderMaterial.new()
+		look.shader = VOLUME_SHADER
+		look.render_priority = 10   # after the see-through vehicle
+		look.set_shader_parameter(&"color", Color(one[1], float(one[2])))
 		_volume_looks.append(look)
 		_volume_alphas.append(float(one[2]))
 		var arrays: Array = one[0]
@@ -273,7 +272,9 @@ func light_volume(index: int) -> void:
 	_volume_lit = index
 	for i in _volume_looks.size():
 		var alpha := _volume_alphas[i]
-		_volume_looks[i].albedo_color.a = minf(alpha + 0.3, 0.95) if i == index else alpha
+		var color: Color = _volume_looks[i].get_shader_parameter(&"color")
+		color.a = minf(alpha + 0.3, 0.95) if i == index else alpha
+		_volume_looks[i].set_shader_parameter(&"color", color)
 	request_draw()
 
 
@@ -780,11 +781,15 @@ func _make_area() -> void:
 	_area.add_child(_area_lines)
 	# The edges: a band that fades upward from the floor, one that fades downward from the ceiling
 	# (the highest one can build), posts at the corners and thin lines between them.
+	# Drawn a little outside the area itself, so that it never lies in one plane with a part or the
+	# ground at the area's edge (they would flicker through each other).
 	var band := SurfaceTool.new()
 	band.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var corners: Array[Vector3] = [Vector3(-side * 0.5, 0, 0), Vector3(side * 0.5, 0, 0), Vector3(side * 0.5, 0, -side), Vector3(-side * 0.5, 0, -side)]
+	var out := EDGE_OUTSIDE
+	var corners: Array[Vector3] = [Vector3(-side * 0.5 - out, -out, out), Vector3(side * 0.5 + out, -out, out),
+		Vector3(side * 0.5 + out, -out, -side - out), Vector3(-side * 0.5 - out, -out, -side - out)]
 	var up := Vector3.UP * EDGE_HEIGHT
-	var top := Vector3.UP * side
+	var top := Vector3.UP * (side + 2.0 * out)
 	for i in 4:
 		var a := corners[i]
 		var b := corners[(i + 1) % 4]

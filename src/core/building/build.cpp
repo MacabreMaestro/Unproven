@@ -1081,10 +1081,10 @@ Mesh Build::chunk_mesh(const Cell &chunk) const {
 }
 
 Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling) const {
-	const std::uint32_t id = plan[std::size_t(body)].id;
+	const BodyPlan &own = plan[std::size_t(body)];
 	Drawn drawn;
 	for (const auto &[at, part] : m_parts) {
-		const bool foot = part.body == id, turning = part.is_joint() && part.head == id;
+		const bool foot = own.has(part.body), turning = part.is_joint() && own.has(part.head);
 		if (filling != nullptr) {
 			const auto standing = filling->volumes.standing.find(at);
 			if (standing != filling->volumes.standing.end() && filling->hides(standing->second)) {

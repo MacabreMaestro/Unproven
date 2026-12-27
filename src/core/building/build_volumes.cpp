@@ -34,7 +34,7 @@ void each_cell(const Cell &at, const Cell &size, F f) {
 }
 
 // Pipes and controls: to the physics and to the editor their whole box, so they close it as a box.
-bool fills_box(const Part &part) { return part.form().solid || (part.form().boxed && !part.is_joint()); }
+bool fills_box(const Part &part) { return part.form().solid || part.form().seals_box; }
 
 // `poly` cut by the line where a * x + b * y = c, keeping where it is more.
 Flat cut(const Flat &poly, float a, float b, float c) {
@@ -142,6 +142,15 @@ std::int32_t Volumes::at(const Cell &cell) const {
 		return kOutside;
 	}
 	return label[std::size_t(c.x) + std::size_t(size.x) * (std::size_t(c.y) + std::size_t(size.y) * std::size_t(c.z))];
+}
+
+bool Volumes::touches(const Spot &part, std::int32_t volume) const {
+	const auto stands = standing.find(part);
+	if (stands != standing.end()) {
+		return stands->second == volume;
+	}
+	const auto walls = walling.find(part);
+	return walls != walling.end() && std::find(walls->second.begin(), walls->second.end(), volume) != walls->second.end();
 }
 
 int Volumes::along(const Point &from, const Point &way) const {
@@ -376,6 +385,9 @@ Volumes Build::volumes() const {
 			for (const std::int32_t l : seen) {
 				walls[{ l, part.body }] += 1;
 			}
+			if (!seen.empty()) {
+				out.walling[spot] = seen;
+			}
 		}
 	}
 	// A cell all of whose parts stand in one space is of that space.
@@ -423,16 +435,35 @@ Volumes Build::volumes() const {
 	return out;
 }
 
-Mesh Build::volume_mesh(const Volumes &volumes, int volume) const {
+Mesh Build::volume_mesh(const Volumes &volumes, int volume, bool outer) const {
 	Mesh mesh;
 	if (volume < 0 || volume >= int(volumes.list.size())) {
 		return mesh;
 	}
 	const Volumes::One &one = volumes.list[std::size_t(volume)];
+	// Its own walls: of this space alone (and maybe the outside). With `outer` they are taken in.
+	const auto own_wall = [&](const Spot &spot) {
+		const auto found = volumes.walling.find(spot);
+		return found != volumes.walling.end() && found->second.size() == 1 && found->second[0] == volume;
+	};
+	// A cell that is taken in: of the space, or with nothing in it but what stands in it or its own walls.
+	const auto taken = [&](const Cell &c) {
+		if (volumes.at(c) == volume) {
+			return true;
+		}
+		bool any = false, all = true;
+		each_in(c, [&](const Spot &spot) {
+			any = true;
+			const auto stands = volumes.standing.find(spot);
+			all = all && ((stands != volumes.standing.end() && stands->second == volume) || own_wall(spot));
+		});
+		return any && all;
+	};
 	for (const Spot &spot : parts_in(one.low - Cell{ 1, 1, 1 }, one.high + Cell{ 1, 1, 1 })) {
 		if (volumes.standing.count(spot) > 0) {
 			continue;
 		}
+		const bool taken_in = outer && own_wall(spot);
 		const Part &part = m_parts.at(spot);
 		const Turned &turned = part.turned();
 		const Point at = to_point(spot.at);
@@ -443,7 +474,7 @@ Mesh Build::volume_mesh(const Volumes &volumes, int volume) const {
 				placed.push_back(p + at);
 			}
 			if (face.side >= 0) {
-				// Each square of it in front of a cell of the space.
+				// Each square of it in front of a cell of the space (taken in: in front of one that isn't).
 				const int axis = face.side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
 				const float plane = placed[0][axis];
 				float low_a = 1e9f, high_a = -1e9f, low_b = 1e9f, high_b = -1e9f;
@@ -457,7 +488,7 @@ Mesh Build::volume_mesh(const Volumes &volumes, int volume) const {
 						front[axis] = int(std::lround(plane)) - (face.side % 2 ? 0 : 1);
 						front[a] = i;
 						front[b] = k;
-						if (volumes.at(front) != volume) {
+						if (taken_in ? taken(front) : volumes.at(front) != volume) {
 							continue;
 						}
 						Point low_corner = to_point(front), high_corner = to_point(front) + Point{ 1, 1, 1 };
@@ -471,9 +502,10 @@ Mesh Build::volume_mesh(const Volumes &volumes, int volume) const {
 					}
 				}
 			} else {
-				// A slope inside its box: its piece in each of its cells that is of the space.
+				// A slope inside its box: its piece in each of its cells that is of the space (taken
+				// in: that is outside it).
 				each_cell(spot.at, turned.size, [&](const Cell &c) {
-					if (volumes.at(c) != volume) {
+					if (taken_in ? volumes.at(c) == volume : volumes.at(c) != volume) {
 						return;
 					}
 					const std::vector<Point> piece = in_box(placed, to_point(c), to_point(c) + Point{ 1, 1, 1 });
@@ -485,6 +517,75 @@ Mesh Build::volume_mesh(const Volumes &volumes, int volume) const {
 		}
 	}
 	return mesh;
+}
+
+std::vector<BodyPlan> Build::bodies(const Filling *filling) const {
+	std::vector<BodyPlan> plan = bodies();
+	if (filling == nullptr || plan.size() < 2) {
+		return plan;
+	}
+	const Volumes &v = filling->volumes;
+	std::unordered_map<std::uint32_t, int> index;
+	for (std::size_t i = 0; i < plan.size(); ++i) {
+		index[plan[i].id] = int(i);
+	}
+	// Per body: the filled spaces it stands in, and those it is a wall of (by its own parts; the
+	// turning half of a joint is where the joint is, so it doesn't count).
+	std::vector<std::vector<std::int32_t>> in(plan.size()), on(plan.size());
+	const auto add = [](std::vector<std::int32_t> &list, std::int32_t volume) {
+		if (std::find(list.begin(), list.end(), volume) == list.end()) {
+			list.push_back(volume);
+		}
+	};
+	for (const auto &[spot, volume] : v.standing) {
+		if (filling->fills(volume)) {
+			add(in[std::size_t(index[m_parts.at(spot).body])], volume);
+		}
+	}
+	for (const auto &[spot, volumes] : v.walling) {
+		for (const std::int32_t volume : volumes) {
+			if (filling->fills(volume)) {
+				add(on[std::size_t(index[m_parts.at(spot).body])], volume);
+			}
+		}
+	}
+	const auto has = [](const std::vector<std::int32_t> &list, std::int32_t volume) { return std::find(list.begin(), list.end(), volume) != list.end(); };
+	std::vector<bool> fixed(plan.size(), false);
+	for (std::size_t i = 1; i < plan.size(); ++i) {
+		BodyPlan &body = plan[i];
+		if (body.main || body.loose) {
+			continue;
+		}
+		for (const std::int32_t volume : in[i]) {
+			body.primary = body.primary && has(on[i], volume); // inside, and not a door in its wall
+		}
+		// Where its servo or hinge is doesn't matter: what it turns is in or on the hidden space.
+		for (const std::int32_t volume : in[i]) {
+			fixed[i] = fixed[i] || filling->hides(volume);
+		}
+		for (const std::int32_t volume : on[i]) {
+			fixed[i] = fixed[i] || filling->hides(volume);
+		}
+	}
+	// Fixed ones go into the body they hang on (parents come first, so that one is final already).
+	std::vector<int> into(plan.size());
+	std::vector<BodyPlan> out;
+	for (std::size_t i = 0; i < plan.size(); ++i) {
+		if (fixed[i]) {
+			const int to = into[std::size_t(plan[i].parent)];
+			BodyPlan &host = out[std::size_t(to)];
+			host.merged.push_back(plan[i].id);
+			host.merged.insert(host.merged.end(), plan[i].merged.begin(), plan[i].merged.end());
+			host.volume += plan[i].volume;
+			host.parts += plan[i].parts;
+			into[i] = to;
+			continue;
+		}
+		into[i] = int(out.size());
+		out.push_back(plan[i]);
+		out.back().parent = i == 0 ? 0 : into[std::size_t(plan[i].parent)];
+	}
+	return out;
 }
 
 Filling Build::filling(const std::vector<std::pair<Cell, Fill>> &marks) const {

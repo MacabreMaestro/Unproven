@@ -130,7 +130,7 @@ TEST_CASE("volumes: a wedge in a hole seals it only where no outside can be seen
 	}
 }
 
-TEST_CASE("volumes: servos, pipes and parts of other bodies close what their faces cover") {
+TEST_CASE("volumes: servos, controls and parts of other bodies close what their faces cover; pipes do not") {
 	const Cell low{ 0, 1, 0 }, high{ 4, 3, 4 };
 	// The large servo in the floor at its edge: its sides are closed.
 	{
@@ -155,11 +155,14 @@ TEST_CASE("volumes: servos, pipes and parts of other bodies close what their fac
 		REQUIRE(edge.place({ -1, 2, 2 }, make("servo", 0)));
 		CHECK(edge.volumes().list.empty());
 	}
-	// A pipe is a box to the physics, and closes its cell.
+	// A pipe is a box to the physics, but round: it doesn't close its cell. A control does.
 	{
 		Build b = shell(low, high);
 		REQUIRE(b.remove(Cell{ -1, 2, 2 }));
 		REQUIRE(b.place({ -1, 2, 2 }, make("pipe_small", 0)));
+		CHECK(b.volumes().list.empty());
+		REQUIRE(b.remove(Cell{ -1, 2, 2 }));
+		REQUIRE(b.place({ -1, 2, 2 }, make("knob", 0)));
 		CHECK(b.volumes().list.size() == 1);
 	}
 	// A door: a part of another body closes the opening as built.
@@ -309,4 +312,94 @@ TEST_CASE("volumes: thin panels close a side with their whole face, stretched or
 	}
 	REQUIRE(closed);
 	CHECK(tri.volumes().list.size() == 1);
+}
+
+TEST_CASE("volumes: pipes don't close a side; a hidden space reaches out to its own walls' outside, not past a partition") {
+	Build piped = shell({ 0, 0, 0 }, { 2, 2, 2 });
+	REQUIRE(piped.remove(Cell{ 3, 1, 1 }));
+	REQUIRE(piped.place({ 3, 1, 1 }, make("pipe_large")));
+	CHECK(piped.volumes().list.empty());
+
+	const auto farthest_x = [](const Mesh &mesh) {
+		float most = -1e9f;
+		for (const Point &p : mesh.points) {
+			most = std::max(most, p.x / kCell);
+		}
+		return most;
+	};
+	Build one = shell({ 0, 0, 0 }, { 2, 2, 2 });
+	const Volumes v = one.volumes();
+	REQUIRE(v.list.size() == 1);
+	CHECK(farthest_x(one.volume_mesh(v, 0)) < 3.1f);                  // inside its walls
+	CHECK(farthest_x(one.volume_mesh(v, 0, true)) == doctest::Approx(4.03f)); // out to their outside
+	// Two rooms with a wall between (x = 3): the first's hidden shape stops at that wall.
+	Build two = shell({ 0, 0, 0 }, { 6, 2, 2 });
+	for (int y = 0; y < 3; ++y) {
+		for (int z = 0; z < 3; ++z) {
+			REQUIRE(two.place({ 3, y, z }, make("block")));
+		}
+	}
+	const Volumes w = two.volumes();
+	REQUIRE(w.list.size() == 2);
+	CHECK(farthest_x(two.volume_mesh(w, 0, true)) < 3.1f);
+	CHECK(w.touches(Spot{ Cell{ 3, 1, 1 }, 0 }, 0));
+}
+
+TEST_CASE("volumes: bodies inside filled spaces are secondary, doors stay; hidden ones fix what they hold") {
+	Build b = shell({ 0, 0, 0 }, { 2, 2, 2 });
+	Part servo = make("servo");
+	servo.head = 1;
+	servo.flags = Part::kPrimary;
+	REQUIRE(b.place({ 1, 0, 1 }, servo));
+	Part on_head = make("block");
+	on_head.body = 1;
+	REQUIRE(b.place({ 1, 1, 1 }, on_head));
+	// A door: a block of the wall on a hinge outside, sticking in a little.
+	REQUIRE(b.remove(Cell{ 3, 1, 1 }));
+	Part door = make("block");
+	door.body = 2;
+	REQUIRE(b.place({ 3, 1, 1 }, door));
+	REQUIRE(b.place({ 2, 2, 2 }, door));
+	Part hinge = make("hinge");
+	hinge.head = 2;
+	hinge.flags = Part::kPrimary;
+	REQUIRE(b.place({ 4, 1, 1 }, hinge));
+	const Volumes v = b.volumes();
+	REQUIRE(v.list.size() == 1);
+	const auto body = [](const std::vector<BodyPlan> &plan, std::uint32_t id) -> const BodyPlan * {
+		for (const BodyPlan &p : plan) {
+			if (p.id == id) {
+				return &p;
+			}
+		}
+		return nullptr;
+	};
+	const Filling room = b.filling({});
+	const std::vector<BodyPlan> as_built = b.bodies(&room);
+	REQUIRE(as_built.size() == 3);
+	CHECK(body(as_built, 1)->primary);
+	const Filling solid = b.filling({ { v.list[0].first, Fill::kSolid } });
+	const std::vector<BodyPlan> filled = b.bodies(&solid);
+	REQUIRE(filled.size() == 3);
+	CHECK(!body(filled, 1)->primary); // inside: secondary
+	CHECK(body(filled, 2)->primary);  // the door is a wall
+	const Filling hidden = b.filling({ { v.list[0].first, Fill::kHidden } });
+	const std::vector<BodyPlan> fixed = b.bodies(&hidden);
+	REQUIRE(fixed.size() == 1);
+	CHECK(fixed[0].has(1));
+	CHECK(fixed[0].has(2));
+	CHECK(b.body_mesh(fixed, 0, &hidden).indices.size() > 0);
+
+	// A servo inside turning an arm outside: it still turns it.
+	Build arm = shell({ 0, 0, 0 }, { 2, 2, 2 });
+	Part inner = make("servo");
+	inner.head = 3;
+	REQUIRE(arm.place({ 1, 0, 1 }, inner));
+	Part far = make("block");
+	far.body = 3;
+	REQUIRE(arm.place({ 6, 0, 1 }, far));
+	const Volumes a = arm.volumes();
+	REQUIRE(a.list.size() == 1);
+	const Filling arm_hidden = arm.filling({ { a.list[0].first, Fill::kHidden } });
+	CHECK(arm.bodies(&arm_hidden).size() == 2);
 }

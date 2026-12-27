@@ -2,7 +2,7 @@ class_name EditorChat
 extends PanelContainer
 ## The chat of those who build one vehicle together (SharedBuild), in the bottom-right corner of the
 ## vehicle editor: a channel of its own, apart from the chat and voice of the world. It is there only
-## while at least one other player builds along. "editor_chat" (Y) types in it: Enter sends, Esc
+## while at least one other player builds along. "editor_chat" (/) types in it: Enter sends, Esc
 ## stops. "editor_talk" (`, held) talks to them (Voice), who hear it wherever they are.
 
 const WIDTH := 380.0

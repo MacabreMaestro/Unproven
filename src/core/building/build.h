@@ -123,6 +123,10 @@ struct Volumes {
 	Cell low, size;                  // the cells `label` is for
 	std::vector<std::int32_t> label; // per cell: its space, kOutside or kWall
 	std::unordered_map<Spot, int, SpotHash> standing; // part -> the space it stands in
+	// part -> the spaces it is a wall of (it touches them, and the outside or another space)
+	std::unordered_map<Spot, std::vector<std::int32_t>, SpotHash> walling;
+	// Whether a part stands in or is a wall of a space.
+	bool touches(const Spot &part, std::int32_t volume) const;
 	bool too_large = false;          // too many cells to look at: no spaces are found
 	// The space a cell is of, kOutside outside `label`.
 	std::int32_t at(const Cell &cell) const;
@@ -164,6 +168,8 @@ struct BodyPlan {
 	bool large = false;    // a large servo or hinge: twice as strong
 	float volume = 0;      // of its parts, m^3
 	int parts = 0;
+	std::vector<std::uint32_t> merged; // other bodies that are part of this one (fixed joints)
+	bool has(std::uint32_t body) const { return body == id || std::find(merged.begin(), merged.end(), body) != merged.end(); }
 };
 
 class Build {
@@ -250,13 +256,22 @@ public:
 	// Spaces closed off on every side (Volumes); none if there are more than kMostVolumeCells to look at.
 	static constexpr std::size_t kMostVolumeCells = 24000000;
 	Volumes volumes() const;
-	// The walls around a space as seen from inside it, a little inside them.
-	Mesh volume_mesh(const Volumes &volumes, int volume) const;
+	// The walls around a space as seen from inside it, a little inside them. `outer`: what a hidden
+	// space takes in, out to the outside of its own walls (those of no other space) and the inside
+	// of walls it shares with another space.
+	Mesh volume_mesh(const Volumes &volumes, int volume, bool outer = false) const;
 	// The spaces, each what the mark in it says (a cell in it, and what it becomes; of several
 	// marks in one space the last kind of Fill counts), else a room.
 	Filling filling(const std::vector<std::pair<Cell, Fill>> &marks) const;
 
 	std::vector<BodyPlan> bodies() const;
+	// The bodies as filled spaces leave them (`filling` may be null: as bodies() is):
+	// * a body that is in a filled space (stands in it) and is none of its walls is secondary: it
+	//   doesn't knock against the fill (a door in the wall is a wall of it, and stays as it is);
+	// * a servo or hinge whose turning body is in or on a hidden space (a door in its wall, an arm
+	//   inside) is fixed: that body becomes part of the one it hangs on (BodyPlan::merged), one
+	//   body fewer. One that turns a body outside the space still turns it, even from inside.
+	std::vector<BodyPlan> bodies(const Filling *filling) const;
 	// The part of the picture in one chunk, or of one body, in as few triangles as possible.
 	// `filling` (may be null): hidden spaces leave out what stands in them and the walls' inner faces.
 	Mesh chunk_mesh(const Cell &chunk) const;

@@ -138,7 +138,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_body_mesh", "body"), &UnpBuild::get_body_mesh);
 	ClassDB::bind_method(D_METHOD("get_volumes"), &UnpBuild::get_volumes);
 	ClassDB::bind_method(D_METHOD("is_too_large_for_volumes"), &UnpBuild::is_too_large_for_volumes);
-	ClassDB::bind_method(D_METHOD("get_volume_mesh", "volume"), &UnpBuild::get_volume_mesh);
+	ClassDB::bind_method(D_METHOD("get_volume_mesh", "volume", "outer"), &UnpBuild::get_volume_mesh, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("get_volume_at", "cell"), &UnpBuild::get_volume_at);
 	ClassDB::bind_method(D_METHOD("get_volume_along", "from", "way"), &UnpBuild::get_volume_along);
 	ClassDB::bind_method(D_METHOD("bake", "density", "fills"), &UnpBuild::bake, DEFVAL(Dictionary()));
@@ -662,7 +662,7 @@ TypedArray<Dictionary> UnpBuild::get_volumes() const {
 
 bool UnpBuild::is_too_large_for_volumes() const { return volumes().too_large; }
 
-Array UnpBuild::get_volume_mesh(int volume) const { return to_arrays(m_build.volume_mesh(volumes(), volume)); }
+Array UnpBuild::get_volume_mesh(int volume, bool outer) const { return to_arrays(m_build.volume_mesh(volumes(), volume, outer)); }
 
 int UnpBuild::get_volume_at(const Vector3i &cell) const { return volumes().at(to_cell(cell)); }
 

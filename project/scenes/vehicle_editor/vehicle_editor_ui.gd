@@ -188,7 +188,7 @@ func show_hints(tool: int, pasting: bool) -> void:
 		VehicleEditor.Tool.MOVE:
 			lines = [[key.call(&"editor_place"), "Drag an arrow"], [key.call(&"editor_move_tool"), "Close"]]
 		VehicleEditor.Tool.VOLUMES:
-			lines = [[key.call(&"editor_place"), "Make the space under the mouse what is chosen"], [key.call(&"editor_volumes"), "Close"]]
+			lines = [[key.call(&"editor_place"), "Show the space under the mouse on the left, to choose its kind"], [key.call(&"editor_volumes"), "Close"]]
 		VehicleEditor.Tool.STRETCH:
 			lines = [[key.call(&"editor_place"), "Choose a part, then drag one of its flat sides"], ["Esc", "Let the part go"],
 				[key.call(&"editor_stretch"), "Close"]]
@@ -445,6 +445,7 @@ func _build_tools() -> void:
 	part_panel.setting_changed.connect(_editor.change_setting)
 	part_panel.primary_changed.connect(_editor.set_primary)
 	part_panel.processor_wanted.connect(_editor.open_processor)
+	part_panel.volume_kind_chosen.connect(_editor.set_volume_kind_of)
 
 
 func _put_top_right(panel: Control) -> void:

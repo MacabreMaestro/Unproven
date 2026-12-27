@@ -54,8 +54,6 @@ var _centred: Array[Button] = []
 var _movers: Array[Button] = []
 var _where := Label.new()
 var _paste: Button
-var volume_kind := 0               # what a space clicked with the volume tool becomes (VehicleDesign.VOLUME_KINDS)
-var _volume_kinds: Array[Button] = []
 var _volume_count := Label.new()
 var _volume_under := Label.new()
 
@@ -341,25 +339,7 @@ func _build_hint(page: VBoxContainer, text: String) -> void:
 
 
 func _build_volumes(page: VBoxContainer) -> void:
-	_build_hint(page, "Every space closed off on all sides has a color of its own; the vehicle turns see-through. Choose what a space becomes, then click it.\n\nA side is closed where faces cover it, together with what is pressed against it: two wedges in one block, a wedge laid flat over a hole. The turning heads of servos and hinges close nothing; pipes and controls close their whole cell. Doors close what they cover as built.\n\nThis changes the vehicle in the world only. In the editor everything stays as built.")
-	var kinds := HBoxContainer.new()
-	kinds.add_theme_constant_override(&"separation", 4)
-	page.add_child(kinds)
-	var group := ButtonGroup.new()
-	for i in VehicleDesign.VOLUME_KINDS.size():
-		var entry: Array = VehicleDesign.VOLUME_KINDS[i]
-		var choice := Button.new()
-		choice.text = entry[1]
-		choice.theme_type_variation = &"SmallButton"
-		choice.toggle_mode = true
-		choice.button_group = group
-		choice.focus_mode = Control.FOCUS_NONE
-		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		choice.button_pressed = i == volume_kind
-		choice.tooltip_text = entry[2]
-		choice.pressed.connect(func() -> void: volume_kind = i)
-		kinds.add_child(choice)
-		_volume_kinds.append(choice)
+	_build_hint(page, "Every space closed off on all sides has a color of its own; the vehicle turns see-through. Click a space to see it on the left and choose what it becomes.\n\nA side is closed where faces cover it, together with what is pressed against it: two wedges in one block, a wedge laid flat over a hole. The turning heads of servos and hinges close nothing, and neither do pipes; controls close their whole cell. Doors close what they cover as built.\n\nThis changes the vehicle in the world only. In the editor everything stays as built.")
 	for label: Label in [_volume_count, _volume_under]:
 		label.theme_type_variation = &"Caption"
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

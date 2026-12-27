@@ -122,7 +122,7 @@ public:
 	// again only when the parts have changed.
 	TypedArray<Dictionary> get_volumes() const;
 	bool is_too_large_for_volumes() const;
-	Array get_volume_mesh(int volume) const; // its walls from inside, for ArrayMesh
+	Array get_volume_mesh(int volume, bool outer = false) const; // its walls from inside (outer: a hidden one's own walls taken in), for ArrayMesh
 	int get_volume_at(const Vector3i &cell) const; // -1: none
 	int get_volume_along(const Vector3 &from, const Vector3 &way) const; // the first on a ray, metres; -1: none
 

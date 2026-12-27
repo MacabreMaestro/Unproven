@@ -114,6 +114,9 @@ struct Shape {
 	bool boxed = false;
 	// To the physics a box, whatever it looks like (servos, hinges, controls).
 	bool box_collision = false;
+	// To closed spaces (Build::volumes()) its whole box, as a solid part is: controls, which look
+	// like a box. Not pipes, which are round however they collide, nor joints.
+	bool seals_box = false;
 	Joint joint = Joint::kNone; // its moving half is the root of a body of its own
 	float low = 0, high = 0;    // radians a hinge turns from how it is built; a servo has no end
 	float volume = 0;    // cells

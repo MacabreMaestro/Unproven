@@ -137,16 +137,16 @@ std::vector<Point> corners(const std::vector<Side> &sides) {
 
 std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int body, const Filling *filling) const {
 	std::vector<Solid> out;
-	const std::uint32_t id = plan[std::size_t(body)].id;
+	const BodyPlan &own = plan[std::size_t(body)];
 	// What stands in a filled space of this body is inside its solid, and has no shapes of its own
 	// (but for joints, which turn other bodies).
 	const auto filled_over = [&](const Spot &spot, const Part &part) {
-		if (filling == nullptr || part.is_joint() || part.body != id) {
+		if (filling == nullptr || part.is_joint() || !own.has(part.body)) {
 			return false;
 		}
 		const auto standing = filling->volumes.standing.find(spot);
 		return standing != filling->volumes.standing.end() && filling->fills(standing->second) &&
-				filling->volumes.list[std::size_t(standing->second)].body == id;
+				own.has(filling->volumes.list[std::size_t(standing->second)].body);
 	};
 
 	std::unordered_set<Cell, CellHash> solid;
@@ -158,7 +158,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 	std::vector<Wedged> pieces;
 	for (const auto &[spot, part] : m_parts) {
 		const Cell &at = spot.at;
-		const bool mine = part.body == id;
+		const bool mine = own.has(part.body);
 		if (filled_over(spot, part)) {
 			continue;
 		}
@@ -176,7 +176,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			continue;
 		}
 		for (const Piece &piece : part.turned().pieces) {
-			if (piece.moving && part.is_joint() ? part.head == id : mine) {
+			if (piece.moving && part.is_joint() ? own.has(part.head) : mine) {
 				pieces.push_back({ at, &part, &piece });
 			}
 		}
@@ -189,7 +189,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 		const Volumes &v = filling->volumes;
 		for (std::size_t i = 0; i < v.label.size(); ++i) {
 			const std::int32_t l = v.label[i];
-			if (!filling->fills(l) || v.list[std::size_t(l)].body != id) {
+			if (!filling->fills(l) || !own.has(v.list[std::size_t(l)].body)) {
 				continue;
 			}
 			const Cell c{ v.low.x + int(i % std::size_t(v.size.x)), v.low.y + int((i / std::size_t(v.size.x)) % std::size_t(v.size.y)),
@@ -197,7 +197,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			bool free = true;
 			each_in(c, [&](const Spot &spot) {
 				const Part &part = m_parts.at(spot);
-				free = free && part.body == id && !part.is_joint();
+				free = free && own.has(part.body) && !part.is_joint();
 			});
 			if (free) {
 				solid.insert(c);

@@ -84,6 +84,7 @@ var _parts_changed := false        # what goes by all parts is found again in th
 var _clash_wait := 0.0             # seconds until the parts in the ground or in the way are found again
 var _volumes_key := ""             # what the spaces the volume tool shows are of ("": none shown)
 var _volume_under := -1            # the space under the mouse (the volume tool)
+var _volume_chosen: Variant = null # the first cell of the space clicked with it, shown on the left
 
 
 func _ready() -> void:
@@ -887,6 +888,7 @@ func set_tool(to: Tool) -> void:
 		ui.close_panels()
 	_show_turns()
 	_volume_under = -1
+	_volume_chosen = null
 	_show_volumes()
 	refresh_tools()
 
@@ -1859,8 +1861,7 @@ func _on_press(event: InputEvent) -> void:
 		Tool.STRETCH:
 			_press_stretch(point)
 		Tool.VOLUMES:
-			if _volume_under >= 0 and _may_change_extras():
-				design.set_volume_kind(_volume_under, ui.tools.volume_kind)
+			_choose_volume(_volume_under)
 
 
 func _press_body() -> void:
@@ -1947,8 +1948,14 @@ func _dragged(point: Vector2) -> Array[Dictionary]:
 	# The sheet goes the way the camera looks now, and the drag is measured from where the first part
 	# is seen now: turning the view while holding the button goes on dragging.
 	var looking := _ray(get_viewport().get_visible_rect().size * 0.5)[1]
+	# Over a part: to the cell the part would go to there, wherever the camera looks.
+	var end: Variant = null
+	if not _aim.is_empty() and not _aim.get("floor", false):
+		var there := target_for(_aim)
+		if int(there.turn) == int(_press.target.turn):
+			end = there.at
 	return EditorDrag.parts(_press.target, _sheet_facing(looking), _press.point, ray, _to_screen, point, _to_screen(_press.point),
-		Input.is_key_pressed(KEY_SHIFT))
+		Input.is_key_pressed(KEY_SHIFT), end)
 
 
 ## The flat sheet a drag spreads over, as the camera looks: level looking down or
@@ -2325,11 +2332,36 @@ func _show_volumes() -> void:
 	var spaces := build.get_volumes()
 	var shown := []
 	for i in mini(spaces.size(), MOST_VOLUMES):
-		shown.append([build.get_volume_mesh(i), body_color(i), VOLUME_ALPHA[kinds[i]]])
+		# A hidden space takes in its own walls, out to their outside.
+		shown.append([build.get_volume_mesh(i, kinds[i] == 2), body_color(i), VOLUME_ALPHA[kinds[i]]])
 	stage.show_volumes(shown)
 	ui.tools.show_volumes(spaces.size(), build.is_too_large_for_volumes())
 	_volume_under = -1
 	ui.tools.show_volume_under({}, 0)
+	# The space shown on the left, as it is now (gone if it was opened).
+	var chosen := build.get_volume_at(_volume_chosen) if _volume_chosen != null else -1
+	_choose_volume(chosen if chosen < MOST_VOLUMES else -1)
+
+
+## The space clicked with the volume tool (-1: none) is shown on the left, its kind to choose there.
+func _choose_volume(volume: int) -> void:
+	if volume < 0:
+		if _volume_chosen != null:
+			_volume_chosen = null
+			ui.part_panel.close()
+		stage.light_volume(_volume_under)
+		return
+	var space: Dictionary = design.build.get_volumes()[volume]
+	_volume_chosen = Vector3i(space.first)
+	ui.part_panel.show_volume(space, volume + 1, body_color(volume), design.volume_kinds()[volume], not _may_change_extras())
+	stage.light_volume(volume)
+
+
+## The kind chosen for a space on the left (by its first cell).
+func set_volume_kind_of(first: Vector3i, kind: int) -> void:
+	var volume := design.build.get_volume_at(first)
+	if volume >= 0 and _may_change_extras():
+		design.set_volume_kind(volume, kind)
 
 
 ## The space under the mouse stands out, and the menu says what it is.
@@ -2340,7 +2372,8 @@ func _aim_volume(point: Vector2) -> void:
 	if under == _volume_under:
 		return
 	_volume_under = under
-	stage.light_volume(under)
+	var chosen := design.build.get_volume_at(_volume_chosen) if _volume_chosen != null else -1
+	stage.light_volume(under if under >= 0 else chosen)
 	var kinds := design.volume_kinds()
 	ui.tools.show_volume_under(design.build.get_volumes()[under] if under >= 0 else {}, kinds[under] if under >= 0 else 0)
 

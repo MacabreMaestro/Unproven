@@ -1484,6 +1484,17 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	var tips := EditorDrag.parts(pyramid, Vector3i.UP, Vector3.ZERO, [Vector3.ZERO, Vector3.DOWN], flat, Vector2(100, 10), Vector2(-20, 10), false)
 	var inverse := tips.filter(func(p: Dictionary) -> bool: return p.shape == PartCatalog.number_of(&"inverse_pyramid"))
 	_check(tips.size() == 7 and inverse.size() == 3 and inverse[0].at == Vector3i(0, 0, 0), "Vehicle editor: a line of pyramids is %s" % [tips.map(func(p: Dictionary) -> Array: return [p.at, p.shape])])
+	# Over a part, a drag goes to the cell under the mouse whatever the view: corner to corner of a box
+	# top, wedges up and along their slope, pyramids along the diagonal nearest the way.
+	var area := EditorDrag.parts(start, Vector3i.UP, Vector3.ZERO, [Vector3.ZERO, Vector3.DOWN], editor._to_screen, Vector2(500, 0), Vector2.ZERO, false, Vector3i(3, 1, 2))
+	_check(area.size() == 12 and area[-1].at == Vector3i(3, 1, 2), "Drag to a part: corner to corner is %s" % [area.map(func(p: Dictionary) -> Vector3i: return p.at)])
+	var up_and_along := EditorDrag.parts(wedge, Vector3i.UP, Vector3.ZERO, [Vector3.ZERO, Vector3.DOWN], screen, Vector2(100, -70), Vector2(20, -30), false, Vector3i(2, 3, 5))
+	_check(up_and_along.size() == 9 and up_and_along.any(func(p: Dictionary) -> bool: return p.at == Vector3i(2, 3, 4)),
+		"Drag to a part: wedges are %s" % [up_and_along.map(func(p: Dictionary) -> Vector3i: return p.at)])
+	var diagonal := EditorDrag.parts(pyramid, Vector3i.UP, Vector3.ZERO, [Vector3.ZERO, Vector3.DOWN], flat, Vector2(-500, 0), Vector2(-20, 10), false, Vector3i(3, -2, 0))
+	_check(diagonal.filter(func(p: Dictionary) -> bool: return p.shape == pyramid.shape).size() == 4, "Drag to a part: pyramids are %s" % [diagonal.map(func(p: Dictionary) -> Array: return [p.at, p.shape])])
+	_check(EditorDrag.parts(start, Vector3i.UP, Vector3.ZERO, [Vector3.ZERO, Vector3.DOWN], editor._to_screen, Vector2(500, 0), Vector2.ZERO, false, start.at).size() == 1,
+		"Drag to a part: back on the first cell isn't one part")
 	# Mirror: placing, painting and deleting happen on both sides.
 	editor.design.reset()
 	editor.ui.tools.mirror_at = Vector3i.ONE
@@ -1678,17 +1689,21 @@ func _test_shared_and_stretched(editor: VehicleEditor) -> void:
 				for z in range(-2, 3):
 					if absi(x) == 2 or y == 0 or y == 4 or absi(z) == 2:
 						b.place(Vector3i(x, y, z), 0, 0, 0, 0, 0xFFFFFF))
-	await _key(KEY_PERIOD)
-	_check(editor.tool == VehicleEditor.Tool.VOLUMES, "Volume tool: its key (.) chose tool %d" % editor.tool)
+	await _key(KEY_Y)
+	_check(editor.tool == VehicleEditor.Tool.VOLUMES, "Volume tool: its key (Y) chose tool %d" % editor.tool)
 	_check(editor.stage._seeing_through and editor.stage._volumes.get_child_count() == 1, "Volume tool: the box isn't see-through with its space shown")
 	var spaces := build.get_volumes()
 	_check(spaces.size() == 1 and int(spaces[0].cells) == 27, "Volume tool: the box has %s" % [spaces])
 	var ray := editor._ray(editor._to_screen(Vector3(0.1, 0.5, 0.1)))
 	_check(build.get_volume_along(ray[0], ray[1]) == 0, "Volume tool: a ray from the camera through the box didn't find its space")
 	editor._volume_under = 0
-	editor.ui.tools.volume_kind = 1
 	editor._on_press(InputEventKey.new())
+	_check(editor.ui.part_panel.visible and editor._volume_chosen == Vector3i(spaces[0].first), "Volume tool: clicking the space didn't show it on the left")
+	_check(editor.design.volume_kinds() == PackedInt32Array([0]), "Volume tool: a space isn't a room until it is made another kind")
+	editor.set_volume_kind_of(Vector3i(spaces[0].first), 1)
 	_check(editor.design.volume_kinds() == PackedInt32Array([1]), "Volume tool: the space is %s, not solid" % [editor.design.volume_kinds()])
+	editor._show_volumes()
+	_check(editor.ui.part_panel.visible, "Volume tool: the space's panel closed when it was made solid")
 	var fills := VehicleDesign.fills_of(editor.design.extras().settings)
 	_check(fills.size() == 1, "Volume tool: the kind wasn't kept in the settings: %s" % [editor.design.settings])
 	var room_bake := build.bake(1000.0)
