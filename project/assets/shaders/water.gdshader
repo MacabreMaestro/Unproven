@@ -98,9 +98,15 @@ void fragment() {
 	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.01, 1.0);
 	if (below) {
 		// Straight up you look out; at a flat angle the surface mirrors the deep.
-		float window = smoothstep(0.35, 0.75, facing);
-		EMISSION = mix(world_water_color, vec3(0.75, 0.95, 0.95) * world_horizon_color, window * 0.35);
-		ALPHA = 1.0 - 0.75 * window;
+		// (Snell's window: out to about 49 degrees from straight up; its edge sharp, so the surface
+		// overhead shows as a bright round opening in a darker mirror.)
+		float window = smoothstep(0.55, 0.72, facing);
+		EMISSION = mix(water_light(up), vec3(0.75, 0.95, 0.95) * world_horizon_color, window * 0.35);
+		// The waves overhead ripple the light that comes through, so the surface shows as a moving
+		// sheet from below (the closer the clearer: further off the water hides it).
+		float ripple = pow(facing, 12.0);
+		EMISSION *= 0.7 + 0.6 * ripple;
+		ALPHA = 1.0 - 0.75 * window * (0.6 + 0.4 * ripple);
 		SPECULAR = 0.0;
 	} else {
 		// How much water is between the surface and what is behind it; far away it is all sea.

@@ -38,6 +38,8 @@ const LEG := HumanBody.THIGH + HumanBody.SHIN
 const SOFT_FROM := 0.992         # of a leg's length: further, it straightens less and less (_soft_reach)
 const ANKLE_DOWN := 0.95         # radians the foot points down from square to the shin, at most,
 const ANKLE_UP := 0.6            # and up
+const SWING_FLEX := 0.08         # a swinging foot's toes are this far (rad) down from square to the shin
+const FOOT_ROLL := 14.0          # 1/s: a foot that lands rolls onto the ground heel first; one lifted, to the shin
 const WALK_DIP := 0.045          # m the hips are lower walking (knees softer), more running
 const RUN_DIP := 0.08
 const WALK_REACH := 0.75         # m a foot goes back under the body while it is down, walking
@@ -67,6 +69,7 @@ const STEP_TIME := 0.3           # seconds a step takes, standing (turning on th
 const FOOT_RISE := 0.1           # metres a foot lands above or below the slope the body stands on
 const FOOT_LENGTH := 0.175       # ankle to toes, along the ground
 const HEEL := 0.07               # the ankle, behind the middle of the sole
+const HEEL_BACK := 0.05          # the back of the heel, behind the ankle
 const MOUTH_GAIN := 7.0          # how far the mouth opens per unit of loudness (RMS) above QUIET
 const QUIET := 0.012
 const FEET_AHEAD := 0.06         # the middle of the soles, ahead of the hips, standing
@@ -127,6 +130,7 @@ class Foot:
 	var to_normal := Vector3.UP
 	var to_anchor := -1
 	var pitch := 0.0             # the heel up, this frame
+	var follow := 0.0            # 1: held near square to the shin (swinging), 0: on the ground's slope
 	var loose := Vector3.ZERO    # not standing: where the ankle is, in the body's frame
 
 
@@ -148,6 +152,7 @@ var _wave := 0.0                 # the arms' waving, falling (cycles)
 var _reach := 0.0                # 0..1: the arms reaching up, going up in a jump, easing
 var _stroke := 0.0               # 0 treading water, 1 swimming, easing
 var _lie := 0.15                 # radians the body lies forward in the water, easing
+var _tilt := 0.0                 # and this frame (with the breaststroke's rise)
 var _was_free := false
 var _turning := false            # standing: the hips catching up with the look
 var _last_look := 0.0
@@ -226,6 +231,12 @@ static func standing_pose() -> PackedVector3Array:
 ## Their voice, as loud as this (RMS of what was just heard or said): the mouth opens with it.
 func hear(loudness: float) -> void:
 	_loud = maxf(_loud, clampf((loudness - QUIET) * MOUTH_GAIN, 0.0, 1.0))
+
+
+## The way the body's head points, in the character's frame: upright on land, lying along the
+## way it swims in the water (the capsule lies with it: UnpPhysicsWorld.set_character_body_up).
+func body_up() -> Vector3:
+	return Vector3.UP.slerp(Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, -_tilt) * Vector3.UP, _swim)
 
 
 ## Between the body's eyes, in the parent's frame, as last posed.
@@ -671,24 +682,23 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 		else:
 			_feet[i].loose = ankle
 			# Too far from the hip (the foot behind, the body risen): the heel comes up, the toes stay.
+			# A foot ahead of the hip (reaching down a slope) rocks back on its heel instead, the
+			# toes up, and rolls flat as the body comes over it; the one turns into the other
+			# smoothly as the foot passes under the hip.
 			var reach := LEG * SOFT_FROM
+			_feet[i].pitch = 0.0
 			if hip.distance_to(ankle) > reach:
 				var axis := sole.cross(way).normalized()
 				var toe := ankle + way * FOOT_LENGTH - sole * TOE_DROP
-				var low := 0.0
-				var high := 1.1
-				for k in 8:
-					var mid := (low + high) * 0.5
-					if hip.distance_to(toe + (ankle - toe).rotated(axis, mid)) > reach:
-						low = mid
-					else:
-						high = mid
-				ankle = toe + (ankle - toe).rotated(axis, high)
-				way = way.rotated(axis, high)
-				sole = sole.rotated(axis, high)
-				_feet[i].pitch = high
-			else:
-				_feet[i].pitch = 0.0
+				var heel := ankle - sole * HumanBody.ANKLE - way * HEEL_BACK
+				var ahead := smoothstep(-0.06, 0.06, hip.z - ankle.z)
+				var heel_up := _rock(hip, ankle, toe, axis, 1.1, reach)
+				var toes_up := _rock(hip, ankle, heel, -axis, ANKLE_UP, reach)
+				ankle = (toe + (ankle - toe).rotated(axis, heel_up)).lerp(heel + (ankle - heel).rotated(axis, -toes_up), ahead)
+				var turn := lerpf(heel_up, -toes_up, ahead)
+				way = way.rotated(axis, turn)
+				sole = sole.rotated(axis, turn)
+				_feet[i].pitch = heel_up * (1.0 - ahead)
 		j[HIP_L + at] = hip
 		var reach_to := _soft_reach(hip, ankle)
 		# The knee bends the way the foot points.
@@ -697,8 +707,13 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 		j[KNEE_L + at] = knee
 		# The ankle bends only so far (a slope, the heel up behind on it, a swing): from square to
 		# the shin, down at most ANKLE_DOWN, up at most ANKLE_UP.
+		# A swinging foot is held near square to the shin, not to the ground it is coming down on:
+		# it lands heel first and then rolls onto the slope (FOOT_ROLL), rather than tipping over to
+		# the slope just before it lands.
 		var shin := (reach_to - knee).normalized()
 		var axis := shin.cross(way)
+		var foot_i := _feet[i]
+		foot_i.follow = 0.0 if free else lerpf(foot_i.follow, 1.0 if foot_i.swinging else 0.0, 1.0 - exp(-FOOT_ROLL * delta))
 		if axis.length_squared() > 1e-6:
 			axis = axis.normalized()
 			var flex := asin(clampf(way.dot(shin), -1.0, 1.0))
@@ -706,6 +721,15 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 			if past != 0.0:
 				way = way.rotated(axis, past)
 				sole = sole.rotated(axis, past)
+		if foot_i.follow > 0.001:
+			# Square to the shin, about the foot's own side to side (steady whichever way the shin
+			# points: behind the body in a swing it can lie nearly along the foot).
+			var across := way.cross(sole)
+			across = (across - shin * across.dot(shin)).normalized()
+			var leg_way := across.cross(shin).rotated(across, -SWING_FLEX)
+			way = way.slerp(leg_way, foot_i.follow).normalized()
+			sole = sole.slerp(across.cross(leg_way), foot_i.follow)
+			sole = (sole - way * sole.dot(way)).normalized()
 		j[ANKLE_L + at] = reach_to
 		j[SOLE_L + i] = sole
 		j[FOOT_L + i] = way
@@ -931,6 +955,7 @@ func _in_water(delta: float, keys: bool, pace: int, look_pitch: float, look: flo
 	_lie = lerpf(_lie, lerpf(0.15 + 0.15 * wading, lying, swimming), 1.0 - exp(-LIE_RATE * delta))
 	var breath := (0.5 - 0.5 * cos(TAU * c)) * (1.0 - crawl)   # breaststroke: the chest comes up as the hands come in
 	var tilt := _lie - 0.14 * swimming * breath
+	_tilt = tilt
 	var turn := Basis(Vector3.RIGHT, -tilt)
 	# The crawl rolls the body toward the arm that pulls, so the other shoulder comes up.
 	var roll := 0.42 * sin(TAU * (c - 0.5)) * crawl * swimming
@@ -1039,7 +1064,20 @@ static func _cyclic(keys: Array[Vector4], t: float, turning := false) -> Vector4
 
 # ------------------------------------------------------------------ limbs
 
-## The knee, for a hip and an ankle within reach, bending toward `pole`.
+## How far (radians, at most `most`) the foot must turn about `pivot` (on `axis`) for its ankle to
+## come within `reach` of the hip.
+static func _rock(hip: Vector3, ankle: Vector3, pivot: Vector3, axis: Vector3, most: float, reach: float) -> float:
+	var low := 0.0
+	var high := most
+	for k in 8:
+		var mid := (low + high) * 0.5
+		if hip.distance_to(pivot + (ankle - pivot).rotated(axis, mid)) > reach:
+			low = mid
+		else:
+			high = mid
+	return high
+
+
 ## Where a leg from `hip` reaches toward `ankle`: all the way up to SOFT_FROM of its length, past
 ## that less and less further, never quite straight (else a little further wants a lot more of the
 ## knee, and it snaps straight and back each stride).
@@ -1053,6 +1091,7 @@ static func _soft_reach(hip: Vector3, ankle: Vector3) -> Vector3:
 	return hip + to / d * (soft + room * (1.0 - exp(-(d - soft) / room)))
 
 
+## The knee, for a hip and an ankle within reach, bending toward `pole`.
 static func _knee(hip: Vector3, ankle: Vector3, pole: Vector3) -> Vector3:
 	var to := ankle - hip
 	var way := to.normalized() if to.length_squared() > 1e-8 else Vector3.DOWN

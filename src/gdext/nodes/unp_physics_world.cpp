@@ -90,6 +90,7 @@ void UnpPhysicsWorld::_bind_methods() {
 			DEFVAL(0.175f), DEFVAL(1.68f));
 	ClassDB::bind_method(D_METHOD("set_character_input", "handle", "horizontal_velocity", "jump", "rise", "crouch", "dive"),
 			&UnpPhysicsWorld::set_character_input, DEFVAL(false), DEFVAL(false), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("set_character_body_up", "handle", "up"), &UnpPhysicsWorld::set_character_body_up);
 	ClassDB::bind_method(D_METHOD("is_character_sliding", "handle"), &UnpPhysicsWorld::is_character_sliding);
 	ClassDB::bind_method(D_METHOD("is_character_crouched", "handle"), &UnpPhysicsWorld::is_character_crouched);
 	ClassDB::bind_method(D_METHOD("get_character_ground_repairs", "handle"), &UnpPhysicsWorld::get_character_ground_repairs);
@@ -714,6 +715,14 @@ void UnpPhysicsWorld::set_character_input(int64_t handle, const Vector3 &horizon
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_MSG(c, "set_character_input: invalid character handle.");
 	c->set_input({ to_jolt_vec3(horizontal_velocity), jump, rise, crouch, dive });
+}
+
+// Swimming, the way the body's head points (in the character's frame, as the velocity): the
+// capsule lies along it.
+void UnpPhysicsWorld::set_character_body_up(int64_t handle, const Vector3 &up) {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_MSG(c, "set_character_body_up: invalid character handle.");
+	c->set_body_up(to_jolt_vec3(up));
 }
 
 bool UnpPhysicsWorld::is_character_sliding(int64_t handle) const {

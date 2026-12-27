@@ -3,8 +3,9 @@
 // part of the land down to the sea, when a world is opened. Where enough of it comes together
 // there is a river, if it comes from a lake or from hills: small islands and flat ones have none.
 // Its size follows from the land it drains, but never beyond what a river boat needs (half_width()).
-// It gathers from a few rivulets, and spreads out into the sea: a widening mouth, and on low coasts
-// an arm to either side of it (Course: the main way first, then its arms). Hollows on the way hold lakes, whose shores are simply
+// It gathers from a few rivulets (Course: the main way first, then those), and keeps its width down
+// to the sea: it ends where it comes out between its banks into a bay, its surface fading into the
+// sea's over its last stretch, and the sea fills the bay. Hollows on the way hold lakes, whose shores are simply
 // where the ground comes out of the water.
 //
 // Between its nodes a river finds its own way along the lowest ground. That course is worked out
@@ -84,10 +85,9 @@ struct Course {
 	};
 	std::vector<Point> points;
 	std::vector<Part> parts;
-	std::size_t main = 0;       // points of the main way; behind them lie those of the arms
+	std::size_t main = 0;       // points of the main way; behind them lie those of the rivulets at a spring
 	std::size_t main_parts = 0; // the same for parts
-	double bay_x = 0.0, bay_z = 0.0;
-	float bay = 0.0f; // about how far it spreads out where it ends in the sea, metres; 0 = it falls in over a cliff, or ends elsewhere
+	double bay_x = 0.0, bay_z = 0.0; // where it ends
 };
 
 // Triangles of water for one square, ready to be a mesh. Places from the square's corner.

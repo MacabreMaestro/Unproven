@@ -20,6 +20,7 @@ constexpr float kSlideSpeed = 4.0f;       // m/s at most, sliding down ground to
 constexpr float kUphill = 0.5f;           // share of the speed lost walking up a 45 degree slope (less on gentler ones)
 constexpr float kDownhill = 0.25f;        // and walking down one (keeping their footing)
 constexpr double kAirHeight = 8000.0;     // metres over which the air gets 2.7 times thinner
+constexpr float kSwimPivot = 1.15f;       // m above the feet: a swimmer's body turns about here (CharacterRig.SWIM_PIVOT)
 } // namespace
 
 CharacterController::CharacterController(PhysicsWorld &world, JPH::RVec3Arg feet_position,
@@ -41,12 +42,35 @@ CharacterController::CharacterController(PhysicsWorld &world, JPH::RVec3Arg feet
 
 CharacterController::~CharacterController() = default;
 
-// A capsule this tall, shifted up so the character's position is at its feet.
-JPH::RefConst<JPH::Shape> CharacterController::make_shape(float height) const {
+// A capsule this tall, shifted up so the character's position is at its feet; turned about
+// kSwimPivot so that it points `up` (a swimmer lying in the water).
+JPH::RefConst<JPH::Shape> CharacterController::make_shape(float height, JPH::Vec3Arg up) const {
 	const float half_cylinder = std::max(0.05f, 0.5f * height - m_settings.radius);
-	JPH::RotatedTranslatedShapeSettings shape(JPH::Vec3(0, half_cylinder + m_settings.radius, 0), JPH::Quat::sIdentity(),
-			new JPH::CapsuleShape(half_cylinder, m_settings.radius));
+	const JPH::Quat turn = JPH::Quat::sFromTo(JPH::Vec3::sAxisY(), up);
+	const JPH::Vec3 pivot(0.0f, kSwimPivot, 0.0f);
+	const JPH::Vec3 centre = pivot + turn * (JPH::Vec3(0.0f, half_cylinder + m_settings.radius, 0.0f) - pivot);
+	JPH::RotatedTranslatedShapeSettings shape(centre, turn, new JPH::CapsuleShape(half_cylinder, m_settings.radius));
 	return shape.Create().Get();
+}
+
+// Swimming, the capsule lies along the body (set_body_up), so a swimmer goes as close to the
+// bottom as the body looks; out of the water it stands again. Turned anew only when the body
+// has turned a little (2 degrees), and always: whatever it then overlaps pushes it out.
+void CharacterController::lie() {
+	const JPH::Vec3 up = m_swimming ? m_body_up : JPH::Vec3::sAxisY();
+	if (up.Dot(m_shape_up) > 0.9994f) {
+		return;
+	}
+	const bool upright = up.GetY() > 0.9999f;
+	JPH::RefConst<JPH::Shape> shape = upright ? (m_crouched ? m_crouching : m_standing) : make_shape(m_settings.height, up);
+	JPH::PhysicsSystem &system = m_world.system();
+	m_character->SetShape(shape.GetPtr(), 1.0e6f, system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
+			system.GetDefaultLayerFilter(Layers::MOVING), {}, {}, m_world.temp_allocator());
+	m_shape_up = upright ? JPH::Vec3::sAxisY() : up;
+	const float half_cylinder = std::max(0.05f, 0.5f * m_settings.height - m_settings.radius);
+	const JPH::Vec3 pivot(0.0f, kSwimPivot, 0.0f);
+	const float centre = (pivot + JPH::Quat::sFromTo(JPH::Vec3::sAxisY(), m_shape_up) * (JPH::Vec3(0.0f, half_cylinder + m_settings.radius, 0.0f) - pivot)).GetY();
+	m_lowest = upright ? 0.0f : std::max(0.0f, centre - half_cylinder * std::abs(m_shape_up.GetY()) - m_settings.radius);
 }
 
 void CharacterController::set_input(const CharacterInput &input) {
@@ -65,6 +89,8 @@ void CharacterController::crouch(bool wanted) {
 				system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING), system.GetDefaultLayerFilter(Layers::MOVING), {}, {},
 				m_world.temp_allocator())) {
 		m_crouched = wanted;
+		m_shape_up = JPH::Vec3::sAxisY();
+		m_lowest = 0.0f;
 	}
 }
 
@@ -120,11 +146,14 @@ void CharacterController::update(float dt) {
 	m_character->SetUp(up);
 	m_character->SetRotation(level);
 	const Place place = m_world.chart().place(to_planet(at));
+	double floor = -1.0e9; // the ground under them
 	if (GroundCollision *ground = m_world.ground()) {
 		m_world.require_ground(at, m_character->GetLinearVelocity(), double(m_settings.radius));
 		// Never stay under the surface (a hard push can do that): rise back out of it, all the way,
 		// or a capsule narrower than 0.3 m would be left inside it.
-		const float depth = float(double(ground->ground().height(place.x, place.z)) - place.altitude);
+		floor = double(ground->ground().height(place.x, place.z));
+		// (Lying in the water, the feet may be under the ground: the capsule's lowest point counts.)
+		const float depth = float(floor - place.altitude) - m_lowest;
 		if (depth > 0.3f || (m_rising && depth > 0.01f)) {
 			m_rising = true;
 			m_character->SetPosition(at + up * std::min(depth, std::max(3.0f, 8.0f * depth) * dt));
@@ -135,11 +164,13 @@ void CharacterController::update(float dt) {
 	}
 	PhysicsWorld::Water water{ 0.0, JPH::Vec3::sZero() };
 	const bool wet = m_world.water_at(place, water);
-	const float feet = wet ? float(place.altitude - water.level) : 0.0f; // from the water's surface
+	// From the water's surface; lying in shallow water, no lower than the ground (so they stand up).
+	const float feet = wet ? float(std::max(place.altitude, floor) - water.level) : 0.0f;
 	m_swimming = wet && feet < -0.65f * m_settings.height;
 	// A river carries swimmers along, and tugs at the legs of those who wade.
 	const JPH::Vec3 drift = level * water.flow * std::clamp(-feet / (0.65f * m_settings.height), 0.0f, 1.0f);
 	crouch(m_input.crouch && !m_swimming);
+	lie();
 	m_character->UpdateGroundVelocity();
 
 	m_sliding = !m_swimming && m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnSteepGround &&

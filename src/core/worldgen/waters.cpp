@@ -28,7 +28,6 @@ constexpr float kNarrowest = 7.5f;
 constexpr float kWidest = 30.0f;
 constexpr float kHilly = 0.22f;        // ruggedness of the map from which on there are springs
 constexpr float kHighland = 85.0f;    // metres: or this high
-constexpr float kMouthWidens = 5.0f;   // times its width, that a river is wider where it ends in the sea
 constexpr float kNever = 1e6f;
 constexpr float kDrawnPull = 22.0f;    // metres: ground under a drawn river counts as this much lower
 constexpr float kDrawnSpring = 40.0f;  // km2 of land a drawn river's spring stands for ...
@@ -965,6 +964,21 @@ std::unique_ptr<Course> Waters::make_course(const River &river) const {
 	for (std::size_t i = 0; i < fine.size(); ++i) {
 		in_lake[i] = lake_top(fine[i].x, fine[i].z, m_ground(fine[i].x, fine[i].z, nullptr).height);
 	}
+	// Where a river comes out between its banks into a bay: the land on both sides of it is under
+	// the sea. There it ends (or where it reaches the sea itself, whichever comes first), and the
+	// sea, whatever shape the bay has, takes over.
+	const auto opens = [&](const Way &before, const Way &here, float half) {
+		const double dx = here.x - before.x;
+		const double dz = here.z - before.z;
+		const double length = std::max(std::sqrt(dx * dx + dz * dz), 0.01);
+		const double out = 1.6 * double(half) + 6.0;
+		for (int side = -1; side <= 1; side += 2) {
+			if (m_ground(here.x - dz / length * out * side, here.z + dx / length * out * side, nullptr).height > -0.3f) {
+				return false;
+			}
+		}
+		return true;
+	};
 	for (std::size_t i = 0; i < fine.size(); ++i) {
 		const float ground = m_ground(fine[i].x, fine[i].z, nullptr).height;
 		float h = river.from + (river.to - river.from) * float(double(along[i]) / std::max(total, 1.0));
@@ -975,9 +989,9 @@ std::unique_ptr<Course> Waters::make_course(const River &river) const {
 		const float grown = river.spring ? smoothstep(0.0f, 300.0f, along[i]) : 1.0f;
 		h *= 0.3f + 0.7f * grown;
 		points.push_back({ fine[i].x, fine[i].z, level, ground, h, along[i], bed_depth(h) * (0.15f + 0.85f * grown) });
-		if (river.mouth && i > 0 && ground < -0.7f) {
+		if (river.mouth && i > 0 && (ground < -0.1f || opens(fine[i - 1], fine[i], h))) {
 			points.back().level = 0.0f;
-			break; // the sea
+			break; // the sea, or the bay it runs out into
 		}
 	}
 	if (!river.mouth) {
@@ -1028,15 +1042,13 @@ std::unique_ptr<Course> Waters::make_course(const River &river) const {
 	made->bay_x = points.back().x;
 	made->bay_z = points.back().z;
 	if (river.mouth && shore < 16.0f) {
-		// Where it meets the sea it opens like a funnel, and its water runs out level with the sea's.
-		made->bay = 95.0f + 6.0f * river.to;
-		const float spread = std::max(std::min(2.5f * made->bay, 0.8f * points.back().along), 1.0f);
-		const float from = points.back().along - spread;
+		// As wide as it is down to its end; over its last stretch its water comes down to the
+		// sea's, so its surface fades out (inland_water.gdshader) while it is still between its
+		// banks, and the sea is all there is in the bay beyond.
+		const float fade = std::clamp(5.0f * points.back().half, 40.0f, std::max(0.5f * points.back().along, 1.0f));
+		const float from = points.back().along - fade;
 		for (Course::Point &p : points) {
-			const float near = std::clamp((p.along - from) / spread, 0.0f, 1.0f);
-			p.half *= 1.0f + kMouthWidens * near * (0.25f + 0.75f * near);
-			p.depth += (1.5f - p.depth) * near * near;
-			p.level *= 1.0f - smoothstep(0.05f, 0.7f, near);
+			p.level *= 1.0f - smoothstep(0.0f, 1.0f, std::clamp((p.along - from) / fade, 0.0f, 1.0f));
 		}
 	}
 	points.back().last = true;
@@ -1068,8 +1080,8 @@ std::unique_ptr<Course> Waters::make_course(const River &river) const {
 	return made;
 }
 
-// Rivulets that run together at a spring, and the arms of a delta. They only ever cut into the land
-// as it is: their level follows it down, and where it rises or has cliffs there are none.
+// Rivulets that run together at a spring. They only ever cut into the land as it is: their level
+// follows it down, and where it rises or has cliffs there are none.
 void Waters::add_arms(const River &river, Course &course) const {
 	std::vector<Course::Point> &points = course.points;
 	const std::size_t main = course.main;
@@ -1131,32 +1143,6 @@ void Waters::add_arms(const River &river, Course &course) const {
 			arm(from, bend, { to.x, to.z }, 0.7f * kSpring, 0.9f * kSpring, 0.3f, 0.5f, top, to.level, 0.0f);
 		}
 	}
-	float shore = 0.0f;
-	const float before = course.bay > 0.0f ? std::min(2.4f * course.bay, 0.7f * length) : 0.0f;
-	for (std::size_t i = 0; i < main; ++i) {
-		shore = points[i].along > length - before ? std::max(shore, points[i].ground) : shore;
-	}
-	if (course.bay > 0.0f && before > 120.0f && shore < 9.0f && river.to > 1.3f * kNarrowest) {
-		const std::size_t j = at_along(length - before);
-		const Course::Point from = points[j];
-		const double ux = course.bay_x - from.x;
-		const double uz = course.bay_z - from.z;
-		for (int side = -1; side <= 1; side += 2) {
-			// 25 to 35 degrees to the side, on until it reaches the sea.
-			const double s = (0.42 + 0.16 * double(hash01(m_seed, own, 60 + side))) * side;
-			const double c = std::sqrt(1.0 - s * s);
-			const double wx = c * ux - s * uz;
-			const double wz = s * ux + c * uz;
-			for (double far = 1.0; far < 1.9; far += 0.15) {
-				const Way to{ from.x + wx * far, from.z + wz * far };
-				if (m_ground(to.x, to.z, nullptr).height < -0.6f) {
-					const Way bend{ from.x + 0.45 * ux * far, from.z + 0.45 * uz * far };
-					arm({ from.x, from.z }, bend, to, 0.4f * from.half, 0.75f * from.half + 4.0f, 0.6f * from.depth, 1.2f, from.level, 0.0f, from.along);
-					break;
-				}
-			}
-		}
-	}
 }
 
 const Course &Waters::course(std::size_t river) const {
@@ -1187,8 +1173,8 @@ void Waters::list_near() {
 	};
 	for (std::size_t n = 0; n < m_rivers.size(); ++n) {
 		const River &r = m_rivers[n];
-		const double widest = double(std::max(r.from, r.to)) * (r.mouth ? 1.0 + double(kMouthWidens) : 1.0);
-		const double reach = widest + std::max(std::min(250.0 + 1.5 * widest, double(kReach)), r.mouth ? 900.0 : 0.0); // a mouth: its bay and its arms
+		const double widest = double(std::max(r.from, r.to));
+		const double reach = widest + std::min(250.0 + 1.5 * widest, double(kReach));
 		const double bend = 0.3 * std::max(13.0 * double(r.from + r.to), 230.0);
 		for (int k = 0; k + 1 < r.nodes; ++k) {
 			const RiverNode &a = m_nodes[r.first + k];
@@ -1405,7 +1391,7 @@ void Waters::carve(double x, double z, float uneven, float finest, SurfacePoint 
 			const bool begins = at == 0 ? river.spring : c.points[at - 1].last;
 			return begins && n.t <= 0.0f ? smoothstep(0.0f, 2.0f + n.half, n.end) : 0.0f;
 		};
-		// Its arms cut into the land, and through its banks; they have none to keep up.
+		// The rivulets at its spring cut into the land, and through its banks; they have none to keep up.
 		float through = 0.0f;
 		for_near(c, c.main_parts, c.parts.size(), x, z, 60.0f, [&](const Course::Point &a, const Course::Point &b) {
 			const Nearest n = nearest(a, b, x, z);
@@ -1508,7 +1494,7 @@ bool Waters::at(double x, double z, InlandWater &out) const {
 	// A river beside it may still stand higher.
 	for (int i = 0; i < span->rivers; ++i) {
 		const River &river = m_rivers[near[i]];
-		const float widest = (1.0f + kMouthWidens) * std::max(river.from, river.to);
+		const float widest = std::max(river.from, river.to);
 		const Course &c = course(near[i]);
 		for_near(c, 0, c.parts.size(), x, z, widest + 1.0f, [&](const Course::Point &a, const Course::Point &b) {
 			const Nearest n = nearest(a, b, x, z);

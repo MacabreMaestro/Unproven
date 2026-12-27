@@ -143,6 +143,7 @@ public:
 	// --- Characters (player movement; stepped with the world) ---
 	int64_t create_character(const Vector3 &feet_position, float radius, float height);
 	void set_character_input(int64_t handle, const Vector3 &horizontal_velocity, bool jump, bool rise, bool crouch, bool dive);
+	void set_character_body_up(int64_t handle, const Vector3 &up);
 	bool is_character_sliding(int64_t handle) const;
 	bool is_character_crouched(int64_t handle) const;
 	int64_t get_character_ground_repairs(int64_t handle) const;

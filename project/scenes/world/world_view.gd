@@ -519,7 +519,7 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 		Vector4(place[0] - physics_world.get_origin_x(), above_ground, place[2] - physics_world.get_origin_z(), 1.0 if _inside_ground else 0.0))
 	rs.global_shader_parameter_set(&"world_sun_direction", lighting.light_direction())
 	var brightness := clampf((horizon.x + horizon.y + horizon.z) * 0.6, 0.02, 1.0)
-	var water: Vector3 = WATER_COLORS[_water_kind] * brightness * exp(-under_by * 0.02)
+	var water: Vector3 = WATER_COLORS[_water_kind] * brightness * exp(-under_by * 0.035)   # darker the deeper (world_common: water_light)
 	var north := _map.direction_at(Vector2(place[0], place[2]) / 1000.0).y
 	rs.global_shader_parameter_set(&"world_under", under_by)
 	rs.global_shader_parameter_set(&"world_warmth", 1.0 - smoothstep(0.3, 0.75, absf(north)))

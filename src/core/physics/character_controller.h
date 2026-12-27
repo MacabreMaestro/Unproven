@@ -51,6 +51,9 @@ public:
 	CharacterController &operator=(const CharacterController &) = delete;
 
 	void set_input(const CharacterInput &input);
+	// Swimming, the body lies along the way it swims: `up` is the way its head points, in the
+	// character's frame (as `horizontal`); the capsule turns with it about kSwimPivot.
+	void set_body_up(JPH::Vec3Arg up) { m_body_up = up.NormalizedOr(JPH::Vec3::sAxisY()); }
 	void update(float dt);
 
 	JPH::RVec3 get_feet_position() const;
@@ -73,7 +76,8 @@ public:
 	const CharacterSettings &settings() const { return m_settings; }
 
 private:
-	JPH::RefConst<JPH::Shape> make_shape(float height) const;
+	JPH::RefConst<JPH::Shape> make_shape(float height, JPH::Vec3Arg up = JPH::Vec3::sAxisY()) const;
+	void lie(); // the capsule lies as the body does (swimming), or stands
 	void crouch(bool wanted);
 	JPH::Vec3 fly(JPH::Vec3Arg velocity, JPH::Vec3Arg wanted, JPH::Vec3Arg up, float gravity, double altitude, float dt) const;
 	void check_ground(const Place &place);
@@ -83,6 +87,9 @@ private:
 	JPH::Ref<JPH::CharacterVirtual> m_character;
 	JPH::RefConst<JPH::Shape> m_standing;
 	JPH::RefConst<JPH::Shape> m_crouching;
+	JPH::Vec3 m_body_up = JPH::Vec3::sAxisY();
+	JPH::Vec3 m_shape_up = JPH::Vec3::sAxisY(); // the way the capsule points now (upright unless swimming)
+	float m_lowest = 0.0f; // m above the feet: the capsule's lowest point (0 upright)
 	CharacterInput m_input;
 	bool m_swimming = false;
 	bool m_rising = false; // out of the ground, where something pushed them under it

@@ -173,9 +173,15 @@ void fragment() {
 	// The ripples of a river catch the light of the sky on the side turned to the sun.
 	float glint = (1.0 - lake) * dot(ripple, normalize(world_sun_direction.xz + vec2(1e-4, 0.0)));
 	if (below) {
-		float window = smoothstep(0.35, 0.75, facing);
-		EMISSION = mix(world_water_color, vec3(0.75, 0.95, 0.95) * world_horizon_color, window * 0.35);
-		ALPHA = 1.0 - 0.75 * window;
+		// (Snell's window: out to about 49 degrees from straight up; its edge sharp, so the surface
+		// overhead shows as a bright round opening in a darker mirror.)
+		float window = smoothstep(0.55, 0.72, facing);
+		EMISSION = mix(water_light(up), vec3(0.75, 0.95, 0.95) * world_horizon_color, window * 0.35);
+		// The waves overhead ripple the light that comes through, so the surface shows as a moving
+		// sheet from below (the closer the clearer: further off the water hides it).
+		float ripple = pow(facing, 12.0);
+		EMISSION *= 0.7 + 0.6 * ripple;
+		ALPHA = 1.0 - 0.75 * window * (0.6 + 0.4 * ripple);
 		SPECULAR = 0.0;
 	} else {
 		float depth = 1000.0;

@@ -159,7 +159,7 @@ vec3 outdoor_sky(vec3 dir_in, bool cubemap) {
 	}
 	// Under water only what is overhead shows.
 	if (world_haze.w > 0.5 && !cubemap) {
-		color = mix(world_water_color * (1.0 + sun_shafts(dir)), color,
+		color = mix(water_light(dir) * (1.0 + sun_shafts(dir)), color,
 				smoothstep(0.15, 0.4, dir.y) * exp(-world_haze.x * world_under / max(dir.y, 0.15)));   // the water above takes its light
 	}
 	return color;

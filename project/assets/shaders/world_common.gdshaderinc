@@ -283,6 +283,15 @@ float sun_shafts(vec3 ray) {
 	return soft * mix(0.4, 1.3, gathered) * strength * exp(-world_under * 0.045) * world_state.w * world_state.z * 0.9;
 }
 
+// The light of the water all round, seen under water along `ray`: brighter looking up, toward
+// the surface, the more so the nearer it is; darker looking down. So one can tell which way is up
+// and roughly how deep one is (world_water_color itself darkens with depth: WorldView).
+vec3 water_light(vec3 ray) {
+	float toward = dot(ray, up_at(world_view.xyz));
+	float near = exp(-world_under * 0.04);
+	return world_water_color * mix(0.55, 1.0 + 1.8 * near, smoothstep(-0.5, 1.0, toward));
+}
+
 // Colour and strength of the air between the camera and a position in the scene, for FOG.
 vec4 world_haze_at(vec3 position) {
 	vec3 to = position - world_view.xyz;
@@ -292,7 +301,7 @@ vec4 world_haze_at(vec3 position) {
 	}
 	if (world_haze.w > 0.5) {
 		vec3 ray = to / max(far, 0.001);
-		return vec4(world_water_color * (1.0 + sun_shafts(ray) * (1.0 - exp(-far * 0.06))), 1.0 - exp(-far * world_haze.x));
+		return vec4(water_light(ray) * (1.0 + sun_shafts(ray) * (1.0 - exp(-far * 0.06))), 1.0 - exp(-far * world_haze.x));
 	}
 	vec3 direction = to / max(far, 0.001);
 	// From above the air: only the way through it counts.

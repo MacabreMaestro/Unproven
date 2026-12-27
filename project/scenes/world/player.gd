@@ -303,6 +303,7 @@ func _physics_process(delta: float) -> void:
 			_going = wanted
 	# Along the ground where they stand: the physics turns it to the way up there itself.
 	physics_world.set_character_input(_handle, _going if is_on_ground() and not is_sliding() else wanted, jump, jump_key, crouch, crouch and pitch < DIVE_PITCH)
+	physics_world.set_character_body_up(_handle, _rig.body_up())
 
 
 func _process(delta: float) -> void:
