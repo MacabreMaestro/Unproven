@@ -621,8 +621,8 @@ std::vector<Point> folded(std::vector<Point> points) {
 
 Shape block(const std::string &name) { return make(name, { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0); }
 
-// Thin walls, half a cell thick, their whole side on -z (z from 0 to 0.5), the same along y: walls,
-// floors, partitions and the pieces that join them. Each stretches only where its slopes stay 45
+// Thin walls, half a cell thick (or `thick`: a quarter for the thin ones), their whole side on -z
+// (z from 0 to 0.5), the same along y: walls, floors, partitions, skins and the pieces that join them. Each stretches only where its slopes stay 45
 // degrees (Turned::fixed_axes).
 //   panel      a flat one; stretched along its face (x, y)
 //   triangle   a right triangle (its right angle at x = y = 0); stretched along its face
@@ -632,23 +632,24 @@ Shape block(const std::string &name) { return make(name, { 1, 1, 1 }, { { box(0,
 //   tip        the small triangle (x + z <= 0.5) between two slopes in a wall at 45 degrees
 enum class Thin { kPanel, kTriangle, kMitre, kSlope, kTip };
 
-Shape panel(const std::string &name, Thin kind) {
+Shape panel(const std::string &name, Thin kind, float thick = 0.5f) {
 	Options options;
 	options.fixed_axes = 1 << 2;
 	std::vector<std::pair<float, float>> outline; // (x, z), the same at y = 0 and y = 1
+	const float t = thick;
 	switch (kind) {
 		case Thin::kPanel:
-			return make(name, { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 0.5f) } }, 0, options);
+			return make(name, { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, t) } }, 0, options);
 		case Thin::kTriangle:
-			return make(name, { 1, 1, 1 }, { { { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 0.5f }, { 1, 0, 0.5f }, { 0, 1, 0.5f } } } }, -1, options);
+			return make(name, { 1, 1, 1 }, { { { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, t }, { 1, 0, t }, { 0, 1, t } } } }, -1, options);
 		case Thin::kMitre:
-			outline = { { 0, 0 }, { 1, 0 }, { 1, 0.5f }, { 0.5f, 0.5f } };
+			outline = { { 0, 0 }, { 1, 0 }, { 1, t }, { t, t } };
 			break;
 		case Thin::kSlope:
-			outline = { { 1, 0 }, { 1, 0.5f }, { 0.5f, 1 }, { 0, 1 } };
+			outline = { { 1, 0 }, { 1, t }, { t, 1 }, { 0, 1 } };
 			break;
 		case Thin::kTip:
-			outline = { { 0, 0 }, { 0.5f, 0 }, { 0, 0.5f } };
+			outline = { { 0, 0 }, { t, 0 }, { 0, t } };
 			break;
 	}
 	options.fixed_axes = (1 << 0) | (1 << 2); // only along y, its length
@@ -1730,6 +1731,12 @@ std::vector<Shape> make_all() {
 	out.push_back(track(2));
 	out.push_back(carriage(1));
 	out.push_back(carriage(2));
+	// Thin panels, a quarter of a cell thick (5 cm): skins, wings and light walls. There is no thin
+	// sloped panel or panel corner: across 45 degrees they would be too thin for any collision shape
+	// once it is kGive smaller all round.
+	out.push_back(panel("panel_thin", Thin::kPanel, 0.25f));
+	out.push_back(panel("panel_thin_triangle", Thin::kTriangle, 0.25f));
+	out.push_back(panel("panel_thin_mitre", Thin::kMitre, 0.25f));
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
 	//              along its length; not joints, controls, lights, bends or junctions

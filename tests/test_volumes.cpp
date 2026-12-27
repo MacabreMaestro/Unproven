@@ -483,3 +483,27 @@ TEST_CASE("volumes: the edges of a space are where its walls fold, not between t
 	REQUIRE(v.list.size() == 1);
 	CHECK(b.volume_edges(v, 0).size() == 24); // a cube's twelve
 }
+
+TEST_CASE("volumes: thin panels, a quarter of a cell thick, close a side and collide") {
+	const std::vector<int> out_x = turns_with("panel_thin", { 1, 1, 1 }, 1, true);
+	REQUIRE(!out_x.empty());
+	CHECK(shapes()[std::size_t(find_shape("panel_thin"))].volume == doctest::Approx(0.25));
+	CHECK(shapes()[std::size_t(find_shape("panel_thin_triangle"))].volume == doctest::Approx(0.125));
+	Build walls = shell({ 0, 0, 0 }, { 2, 2, 2 });
+	for (int y = 0; y < 3; ++y) {
+		for (int z = 0; z < 3; ++z) {
+			walls.remove(Cell{ 3, y, z });
+			REQUIRE(walls.place({ 3, y, z }, make("panel_thin", out_x[0])));
+		}
+	}
+	Volumes v = walls.volumes();
+	REQUIRE(v.list.size() == 1);
+	CHECK(v.list[0].cells == 36);
+	// Alone, it still has a collision shape, thinner than a half panel's.
+	Build one;
+	REQUIRE(one.place({ 0, 0, 0 }, make("panel_thin", out_x[0])));
+	const std::vector<Solid> solids = one.body_solids(one.bodies(), 0);
+	REQUIRE(solids.size() == 1);
+	CHECK(solids[0].half.x > 0.001f);
+	CHECK(solids[0].half.x < 0.25f * kCell * 0.5f);
+}
