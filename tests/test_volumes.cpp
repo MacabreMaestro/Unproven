@@ -255,3 +255,58 @@ TEST_CASE("volumes: a solid space is one body, a hidden one isn't drawn inside")
 	// A mark outside every space changes nothing.
 	CHECK(b.filling({ { Cell{ 20, 0, 0 }, Fill::kHidden } }).kinds[0] == Fill::kRoom);
 }
+
+TEST_CASE("volumes: thin panels close a side with their whole face, stretched or not, and triangles in pairs") {
+	const std::vector<int> out_x = turns_with("panel", { 1, 1, 1 }, 1, true);
+	REQUIRE(!out_x.empty());
+	const int panel = find_shape("panel");
+	// The wall at x = 3 made of panels, their whole faces outward: the room reaches into their cells.
+	Build walls = shell({ 0, 0, 0 }, { 2, 2, 2 });
+	for (int y = 0; y < 3; ++y) {
+		for (int z = 0; z < 3; ++z) {
+			walls.remove(Cell{ 3, y, z });
+			REQUIRE(walls.place({ 3, y, z }, make("panel", out_x[0])));
+		}
+	}
+	Volumes v = walls.volumes();
+	REQUIRE(v.list.size() == 1);
+	CHECK(v.list[0].cells == 36);
+	walls.remove(Cell{ 3, 1, 1 });
+	CHECK(walls.volumes().list.empty());
+	// One panel stretched over the whole opening; it can't be made thicker.
+	CHECK(can_stretch(panel, out_x[0], { 1, 3, 3 }));
+	CHECK(!can_stretch(panel, out_x[0], { 2, 3, 3 }));
+	Build big = shell({ 0, 0, 0 }, { 2, 2, 2 });
+	for (int y = 0; y < 3; ++y) {
+		for (int z = 0; z < 3; ++z) {
+			big.remove(Cell{ 3, y, z });
+		}
+	}
+	Part stretched = make("panel", out_x[0]);
+	stretched.size = { 1, 3, 3 };
+	REQUIRE(big.place({ 3, 0, 0 }, stretched));
+	REQUIRE(big.volumes().list.size() == 1);
+	// Two triangle panels in one cell close it together; one alone doesn't.
+	std::vector<int> out_z; // a half of side +z (no face is whole)
+	const Shape &triangle = shapes()[std::size_t(find_shape("panel_triangle"))];
+	for (int turn = 0; turn < kTurns; ++turn) {
+		const Turned &t = triangle.turned[std::size_t(turn)];
+		if (std::any_of(t.faces.begin(), t.faces.end(), [](const Face &face) { return face.side == 5; })) {
+			out_z.push_back(turn);
+		}
+	}
+	REQUIRE(out_z.size() >= 2);
+	Build tri = shell({ 0, 0, 0 }, { 2, 2, 2 });
+	tri.remove(Cell{ 1, 1, 3 });
+	REQUIRE(tri.place({ 1, 1, 3 }, make("panel_triangle", out_z[0])));
+	CHECK(tri.volumes().list.empty());
+	bool closed = false;
+	for (const int turn : out_z) {
+		if (turn != out_z[0] && tri.place({ 1, 1, 3 }, make("panel_triangle", turn))) {
+			closed = true;
+			break;
+		}
+	}
+	REQUIRE(closed);
+	CHECK(tri.volumes().list.size() == 1);
+}

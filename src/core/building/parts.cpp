@@ -218,6 +218,7 @@ struct Options {
 	float low = 0, high = 0; // a hinge's limits, radians
 	bool boxed = false;
 	bool box_collision = false;
+	int flat_axis = -1; // a panel's thickness (Turned::flat_axis)
 	// A group added since files of format 3: their colour for it is that of `copied_group`.
 	int added_group = -1, copied_group = -1;
 };
@@ -241,6 +242,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	Turned base;
 	base.size = size;
 	base.run_axis = run_axis;
+	base.flat_axis = options.flat_axis;
 	base.joint_point = options.point;
 	base.joint_axis = options.axis;
 	for (const Body &body : bodies) {
@@ -383,6 +385,12 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			const Cell to = apply(m, along);
 			out.run_axis = to.x ? 0 : to.y ? 1 : 2;
 		}
+		if (base.flat_axis >= 0) {
+			Cell across;
+			across[base.flat_axis] = 1;
+			const Cell to = apply(m, across);
+			out.flat_axis = to.x ? 0 : to.y ? 1 : 2;
+		}
 		for (int side = 0; side < kSides; ++side) {
 			const int a = (side / 2 + 1) % 3, b = (side / 2 + 2) % 3;
 			const bool whole = std::any_of(out.faces.begin(), out.faces.end(), [&](const Face &face) { return face.side == side && face.whole; });
@@ -485,6 +493,16 @@ std::vector<Point> folded(std::vector<Point> points) {
 }
 
 Shape block(const std::string &name) { return make(name, { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0); }
+
+// Half a cell thick, its whole side on -z: walls, floors and partitions. Stretched only along its face.
+Shape panel(const std::string &name, bool triangle) {
+	Options options;
+	options.flat_axis = 2;
+	if (triangle) { // the right angle at x = y = 0
+		return make(name, { 1, 1, 1 }, { { { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 0.5f }, { 1, 0, 0.5f }, { 0, 1, 0.5f } } } }, -1, options);
+	}
+	return make(name, { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 0.5f) } }, 0, options);
+}
 
 // Rises toward +z over its length.
 Shape wedge(const std::string &name, int length) {
@@ -801,6 +819,8 @@ std::vector<Shape> make_all() {
 	out.push_back(light());
 	out.push_back(make("slider", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its tracks and knobs: PartVisuals
 	out.push_back(make("button", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its cap: PartVisuals
+	out.push_back(panel("panel", false));
+	out.push_back(panel("panel_triangle", true));
 	for (Shape &shape : out) { // what can be stretched: neither joints, controls, lights nor bends
 		const bool straight_pipe = shape.name == "pipe_small" || shape.name == "pipe_large"; // along its length
 		shape.stretchy = shape.joint == Joint::kNone && (!shape.boxed || straight_pipe);
@@ -901,7 +921,8 @@ bool can_stretch(int shape, int turn, const Cell &size) {
 		return false;
 	}
 	for (int axis = 0; axis < 3; ++axis) {
-		if (size[axis] < 1 || size[axis] > kMostStretch || (form.boxed && axis != own.run_axis && size[axis] != own.size[axis])) {
+		if (size[axis] < 1 || size[axis] > kMostStretch || (form.boxed && axis != own.run_axis && size[axis] != own.size[axis]) ||
+				(axis == own.flat_axis && size[axis] != own.size[axis])) {
 			return false;
 		}
 	}

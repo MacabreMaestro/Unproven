@@ -98,6 +98,7 @@ struct Turned {
 	std::vector<Piece> pieces;
 	std::array<std::vector<bool>, kSides> covers; // per side and cell on it: hides what is behind
 	int run_axis = -1;                            // parts in a row along it can be one piece
+	int flat_axis = -1;                           // a panel's thickness: it isn't stretched along it
 	Point joint_point, joint_axis;                // of a servo or hinge: what its moving half turns around
 	std::vector<Hull> hulls;                      // where nothing else may be
 	bool covers_at(int side, const Cell &cell) const;
@@ -142,7 +143,7 @@ constexpr int kMostStretch = 16; // cells a stretched part's box reaches along a
 // the same arguments, for as long as the program runs.
 const Turned &turned_of(int shape, int turn, const Cell &size);
 // Whether a part can have that box: its own, or a stretch of it (Shape::stretchy, 1..kMostStretch
-// along each axis, a straight pipe only along its length).
+// along each axis, a straight pipe only along its length, a panel not across its thickness).
 bool can_stretch(int shape, int turn, const Cell &size);
 
 // Where the axes go in a turn: the image of `p`, around 0.
