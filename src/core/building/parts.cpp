@@ -1298,7 +1298,7 @@ Shape heavy_hinge(const std::string &name, float width, float height, float base
 // way, so that it turns 180 degrees the other way and no further: a servo that must start turned.
 Shape heavy_servo(const std::string &name, int size, int hand, float torque) {
 	const bool large = size > 3;
-	const float n = float(size), c = n * 0.5f, wall = 0.25f, floor = 0.25f, top = 1.0f;
+	const float n = float(size), c = n * 0.5f, wall = 0.375f, floor = 0.25f, top = 1.0f;
 	const float radius = large ? 0.25f : 0.125f, rod = radius * 0.5f;     // the cylinders and their rods
 	const float pinion = large ? 1.625f : 0.75f;                          // the rods touch it
 	const float line = pinion + rod;                                      // the rods' lines, either side of the middle
@@ -1317,6 +1317,17 @@ Shape heavy_servo(const std::string &name, int size, int hand, float torque) {
 	add(box(0, floor, n - wall, n, top, n), 0, false);
 	add(box(0, floor, wall, wall, top, n - wall), 0, false);
 	add(box(n - wall, floor, wall, n, top, n - wall), 0, false);
+	// A triangular plate an eighth thick over each inner corner, at the top, clear of the head as it
+	// turns and over the cylinders' ends.
+	const float corner = large ? 1.25f : 0.75f;
+	for (const float x : { wall, n - wall }) {
+		for (const float z : { wall, n - wall }) {
+			const float dx = x < c ? corner : -corner, dz = z < c ? corner : -corner;
+			add({ { x, top - 0.125f, z }, { x + dx, top - 0.125f, z }, { x, top - 0.125f, z + dz },
+					{ x, top, z }, { x + dx, top, z }, { x, top, z + dz } },
+					0, false);
+		}
+	}
 	for (const float side : { -1.0f, 1.0f }) {
 		const float z = c + side * line;
 		for (const float way : { -1.0f, 1.0f }) { // a cylinder from the wall in, a cap at the wall
@@ -1354,8 +1365,12 @@ Shape heavy_servo(const std::string &name, int size, int hand, float torque) {
 //      a web a quarter thick, and the rail a half wide and a half high, which a carriage's wheels
 //      run under.
 //   2, heavy duty, three wide: a floor and side walls a quarter thick, and in them two cylinders
-//      side by side whose round tops meet in the middle, filled below so that nothing is closed in.
-//      Their colour is one; the walls and floor are another.
+//      side by side on the floor, an eighth below the top, meeting in the middle (their lower halves
+//      in the floor, so nothing is closed in). Over each side a ledge a half wide and a quarter thick,
+//      flush with the top, each face its own colour like a block's. The cylinders' colour is one; the
+//      walls and floor are another.
+constexpr float kHeavyTrackAxis = 0.25f; // the heavy duty track's cylinders: their axes' height (on the floor)
+
 std::vector<Body> track_pieces(int kind) {
 	std::vector<Body> out;
 	const auto add = [&](std::vector<Point> points, int group) {
@@ -1370,13 +1385,14 @@ std::vector<Body> track_pieces(int kind) {
 		return out;
 	}
 	add(box(0, 0, 0, 1, 0.25f, 3), 0);
-	add(box(0, 0.25f, 0, 1, 1, 0.25f), 0);
-	add(box(0, 0.25f, 2.75f, 1, 1, 3), 0);
-	add(box(0, 0.25f, 0.25f, 1, 0.375f, 2.75f), 1);
-	for (const float z : { 0.875f, 2.125f }) { // their upper halves; the lower ones are filled
+	add(box(0, 0.25f, 0, 1, 0.75f, 0.25f), 0);
+	add(box(0, 0.25f, 2.75f, 1, 0.75f, 3), 0);
+	add(box(0, 0.75f, 0, 1, 1, 0.5f), -1); // the ledges (clear of the cylinders: 0.75 high where they end)
+	add(box(0, 0.75f, 2.5f, 1, 1, 3), -1);
+	for (const float z : { 0.875f, 2.125f }) { // their upper halves
 		std::vector<std::pair<float, float>> outline;
 		for (int i = 0; i <= 8; ++i) {
-			outline.push_back({ z + 0.625f * std::cos(float(i) * kQuarter * 0.25f), 0.375f + 0.625f * std::sin(float(i) * kQuarter * 0.25f) });
+			outline.push_back({ z + 0.625f * std::cos(float(i) * kQuarter * 0.25f), kHeavyTrackAxis + 0.625f * std::sin(float(i) * kQuarter * 0.25f) });
 		}
 		add(along_x(0, 1, outline), 1);
 	}
@@ -1433,7 +1449,7 @@ Shape carriage(int kind) {
 		// The groove: between the two cylinders' outlines (track_pieces()), from where they meet up to
 		// the top, under the block; in slabs, each between two corners of the outlines, so each is convex.
 		const auto left = [](int i) { // corner i of the left cylinder's outline, from where they meet (0) up
-			return std::pair<float, float>{ 0.875f + 0.625f * std::cos(float(i) * kQuarter * 0.25f), 0.375f + 0.625f * std::sin(float(i) * kQuarter * 0.25f) };
+			return std::pair<float, float>{ 0.875f + 0.625f * std::cos(float(i) * kQuarter * 0.25f), kHeavyTrackAxis + 0.625f * std::sin(float(i) * kQuarter * 0.25f) };
 		};
 		for (int i = 0; i < 3; ++i) {
 			const auto [z0, y0] = left(i);
