@@ -59,6 +59,10 @@ var _clashes: Array[MeshInstance3D] = []   # outlines of parts in the ground or 
 var _solid := Node3D.new()                # parts drawn whole while the rest is see-through
 var _controls := Node3D.new()             # what logic parts show besides their shape (ControlLook)
 var _controls_key := ""
+var _volumes := Node3D.new()              # closed spaces (the volume tool)
+var _volume_looks: Array[StandardMaterial3D] = []
+var _volume_alphas: PackedFloat32Array = []
+var _volume_lit := -1
 var _others := {}                  # member -> Node3D: the cameras of those who build along
 var _plain_material := ShaderMaterial.new()
 var _see_through_material := ShaderMaterial.new()
@@ -87,6 +91,7 @@ func _init() -> void:
 	add_child(frame)
 	frame.add_child(_solid)
 	frame.add_child(_controls)
+	frame.add_child(_volumes)
 	camera.fov = EditorCamera.FOV
 	camera.near = 0.02
 	camera.cull_mask = 0xFFFFF & ~SMALL_THINGS
@@ -226,6 +231,49 @@ func set_see_through(on: bool, build: UnpBuild = null, parts: Array[Dictionary] 
 		node.scale = Vector3.ONE * 1.004   # just over the see-through faces in the same place
 		node.position = Vector3(at) * VehicleDesign.GRID - size * 0.002
 		_solid.add_child(node)
+	request_draw()
+
+
+## Closed spaces (the volume tool): [arrays for ArrayMesh, Color, how strongly it is shown (0..1)]
+## each, or [] for none.
+func show_volumes(volumes: Array) -> void:
+	for old in _volumes.get_children():
+		_volumes.remove_child(old)
+		old.queue_free()
+	_volume_looks.clear()
+	_volume_alphas.clear()
+	_volume_lit = -1
+	for one: Array in volumes:
+		var look := StandardMaterial3D.new()
+		look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		look.cull_mode = BaseMaterial3D.CULL_DISABLED
+		look.disable_fog = true
+		look.disable_receive_shadows = true
+		look.albedo_color = Color(one[1], float(one[2]))
+		_volume_looks.append(look)
+		_volume_alphas.append(float(one[2]))
+		var arrays: Array = one[0]
+		if arrays.is_empty():
+			continue
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		node.material_override = look
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_volumes.add_child(node)
+	request_draw()
+
+
+## Makes one of the spaces shown stand out (-1: none).
+func light_volume(index: int) -> void:
+	if index == _volume_lit:
+		return
+	_volume_lit = index
+	for i in _volume_looks.size():
+		var alpha := _volume_alphas[i]
+		_volume_looks[i].albedo_color.a = minf(alpha + 0.3, 0.95) if i == index else alpha
 	request_draw()
 
 

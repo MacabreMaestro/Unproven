@@ -64,6 +64,14 @@ const SLIDER_NAMES: Array[StringName] = [&"name", &"name_2", &"name_3"]
 ## Characters of a processor's name, which its top shows: as many as fit across it at one size, in
 ## two rows on a 2x2.
 const PROCESSOR_NAMES := {&"processor": 4, &"processor_1x2": 8, &"processor_2x2": 16}
+## What a space closed off on every side becomes in the world (UnpBuild.get_volumes()). Kept as the
+## setting VOLUME of one cell in it (its "first"); a space without one is a room. [id, name, what it is].
+const VOLUME := &"volume"
+const VOLUME_KINDS: Array = [
+	[&"room", "Room", "Can be walked in. Everything inside is drawn and solid."],
+	[&"solid", "Solid", "Filled: the inside is one solid body. Still drawn; doors still open."],
+	[&"hidden", "Hidden", "Filled and not drawn inside: one solid body, and nothing in it is shown. Logic in it still works."],
+]
 
 
 func _init() -> void:
@@ -263,7 +271,22 @@ func apply_extra(op: Array, quiet := false) -> bool:
 		return false
 	var key: String = op[1]
 	var id := id_at(cell_of(key))
-	if op[0] == "set" and op.size() == 4 and op[2] is String:
+	if op[0] == "set" and op.size() == 4 and op[2] == String(VOLUME):   # any cell: 0 takes the mark away
+		if not (op[3] is int or op[3] is float) or int(op[3]) < 0 or int(op[3]) >= VOLUME_KINDS.size():
+			return false
+		var kind := int(op[3])
+		op = ["set", key, op[2], kind]
+		if kind == 0:
+			if not settings.has(key) or not settings[key].has(VOLUME):
+				return false
+			settings[key].erase(VOLUME)
+			if settings[key].is_empty():
+				settings.erase(key)
+		else:
+			if not settings.has(key):
+				settings[key] = {}
+			settings[key][VOLUME] = kind
+	elif op[0] == "set" and op.size() == 4 and op[2] is String:
 		var value: Variant = _fitted(id, StringName(op[2]), op[3])
 		if value == null:
 			return false
@@ -497,11 +520,20 @@ static func most_name(id: StringName) -> int:
 	return PROCESSOR_NAMES.get(id, LogicKeys.MOST_NAME)
 
 
-## Drops what belongs to parts that are no longer there, or to parts that have nothing to set.
+## Drops what belongs to parts that are no longer there, or to parts that have nothing to set, and
+## marks of spaces that are no longer closed off.
 func prune_extras() -> void:
 	for key: String in settings.keys():
-		var id := id_at(cell_of(key))
+		var entry: Dictionary = settings[key]
+		var cell := cell_of(key)
+		if entry.has(VOLUME) and build.get_volume_at(cell) < 0:
+			entry.erase(VOLUME)
+		var id := id_at(cell)
 		if not PART_SETTINGS.has(id) and not id in LogicKeys.NAMED:
+			for setting: StringName in entry.keys():
+				if setting != VOLUME:
+					entry.erase(setting)
+		if entry.is_empty():
 			settings.erase(key)
 	var gone := links.keys().filter(func(key: String) -> bool:
 		var from: String = links[key]
@@ -513,6 +545,47 @@ func prune_extras() -> void:
 	for key: String in links.keys():   # inputs of parts that are no longer there, or not after one another
 		if not _takes(key):
 			links.erase(key)
+
+
+## The kind of each space (VOLUME_KINDS), by its number in UnpBuild.get_volumes(). Of several
+## marks in one space the last kind counts, as when it is made (UnpBuild.bake()).
+func volume_kinds() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	out.resize(build.get_volumes().size())
+	for key: String in settings:
+		if settings[key].has(VOLUME):
+			var volume := build.get_volume_at(cell_of(key))
+			if volume >= 0 and volume < out.size():
+				out[volume] = maxi(out[volume], int(settings[key][VOLUME]))
+	return out
+
+
+## Makes a space (by its number in UnpBuild.get_volumes()) of a kind: its other marks go, and one is
+## put on its first cell (none for a room). Each change is said to others (extra_set).
+func set_volume_kind(volume: int, kind: int) -> void:
+	var volumes := build.get_volumes()
+	if locked or volume < 0 or volume >= volumes.size() or kind < 0 or kind >= VOLUME_KINDS.size():
+		return
+	var first := key_of(volumes[volume].first)
+	for key: String in settings.keys():
+		if key != first and settings[key].has(VOLUME) and build.get_volume_at(cell_of(key)) == volume:
+			apply_extra(["set", key, String(VOLUME), 0])
+	if kind == 0:
+		if settings.has(first) and settings[first].has(VOLUME):
+			apply_extra(["set", first, String(VOLUME), 0])
+	elif int(settings.get(first, {}).get(VOLUME, 0)) != kind:
+		apply_extra(["set", first, String(VOLUME), kind])
+
+
+## What UnpBuild.bake() takes from the settings: the cell of each mark of a space -> its kind.
+static func fills_of(its_settings: Dictionary) -> Dictionary:
+	var out := {}
+	for key: Variant in its_settings:
+		if key is String and its_settings[key] is Dictionary and its_settings[key].has(VOLUME):
+			var kind: Variant = its_settings[key][VOLUME]
+			if (kind is int or kind is float) and int(kind) > 0:
+				out[cell_of(key)] = int(kind)
+	return out
 
 
 ## {settings, links}, as Vehicles takes them.

@@ -1,0 +1,257 @@
+#include <Jolt/Jolt.h> // must be first
+
+#include <doctest/doctest.h>
+
+#include "core/building/build.h"
+
+using namespace unp::building;
+
+namespace {
+Part make(const char *name, int turn = 0) {
+	Part part;
+	const int shape = find_shape(name);
+	REQUIRE(shape >= 0);
+	part.shape = std::uint16_t(shape);
+	part.turn = std::uint8_t(turn);
+	return part;
+}
+
+// A shell of blocks around the cells from `low` to `high` (inside it): one block thick.
+Build shell(const Cell &low, const Cell &high) {
+	Build build;
+	for (int z = low.z - 1; z <= high.z + 1; ++z) {
+		for (int y = low.y - 1; y <= high.y + 1; ++y) {
+			for (int x = low.x - 1; x <= high.x + 1; ++x) {
+				const bool in = x >= low.x && x <= high.x && y >= low.y && y <= high.y && z >= low.z && z <= high.z;
+				if (!in) {
+					REQUIRE(build.place({ x, y, z }, make("block")));
+				}
+			}
+		}
+	}
+	return build;
+}
+
+// The turns of a shape whose box is `size` and which have a whole face on `side`, or none there.
+std::vector<int> turns_with(const char *name, const Cell &size, int side, bool whole) {
+	std::vector<int> out;
+	const Shape &shape = shapes()[std::size_t(find_shape(name))];
+	for (int turn = 0; turn < kTurns; ++turn) {
+		const Turned &t = shape.turned[std::size_t(turn)];
+		if (t.size != size) {
+			continue;
+		}
+		bool has = false;
+		for (const Face &face : t.faces) {
+			has = has || (face.side == side && face.whole);
+		}
+		if (has == whole) {
+			out.push_back(turn);
+		}
+	}
+	return out;
+}
+} // namespace
+
+TEST_CASE("volumes: a closed shell holds one space; an opening lets it out") {
+	Build box = shell({ 0, 0, 0 }, { 2, 2, 2 });
+	Volumes v = box.volumes();
+	REQUIRE(v.list.size() == 1);
+	CHECK(v.list[0].cells == 27);
+	CHECK(v.list[0].space == doctest::Approx(27 * kCell * kCell * kCell));
+	CHECK(v.list[0].first == Cell{ 0, 0, 0 });
+	CHECK(v.at({ 1, 1, 1 }) == 0);
+	CHECK(v.at({ -1, 1, 1 }) == Volumes::kWall);
+	CHECK(v.at({ -2, 1, 1 }) == Volumes::kOutside);
+	// A ray from outside through the wall finds it.
+	CHECK(v.along({ -1.0f, 0.3f, 0.3f }, { 1, 0, 0 }) == 0);
+	CHECK(v.along({ -1.0f, 3.0f, 0.3f }, { 1, 0, 0 }) == -1);
+	REQUIRE(box.remove(Cell{ -1, 1, 1 }));
+	CHECK(box.volumes().list.empty());
+	// Its walls from inside: six sides of three by three squares.
+	Build again = shell({ 0, 0, 0 }, { 2, 2, 2 });
+	const Volumes w = again.volumes();
+	const Mesh mesh = again.volume_mesh(w, 0);
+	CHECK(mesh.indices.size() == 6 * 9 * 6);
+}
+
+TEST_CASE("volumes: a wedge in a hole seals it only where no outside can be seen") {
+	// A wall across x at x = -1; the hole is the two cells (-1, 1, 1) and (-1, 1, 2).
+	const Cell low{ 0, 0, 0 }, high{ 2, 2, 3 };
+	const Cell hole{ -1, 1, 1 };
+	const auto with_hole = [&]() {
+		Build b = shell(low, high);
+		REQUIRE(b.remove(hole));
+		REQUIRE(b.remove(hole + Cell{ 0, 0, 1 }));
+		return b;
+	};
+	CHECK(with_hole().volumes().list.empty());
+	// Turned as it is, the wedge shows its triangles to both sides of the wall: still open.
+	{
+		Build b = with_hole();
+		REQUIRE(b.place(hole, make("wedge_1x2", 0)));
+		CHECK(b.volumes().list.empty());
+		// Another wedge in the same two cells makes them a block: closed.
+		int plugged = 0;
+		for (int turn = 0; turn < kTurns; ++turn) {
+			Build c = b;
+			const bool along = shapes()[std::size_t(find_shape("wedge_1x2"))].turned[std::size_t(turn)].size == Cell{ 1, 1, 2 }; // in the hole
+			if (along && c.why_not(hole, find_shape("wedge_1x2"), turn) == Build::Refusal::kNone && c.place(hole, make("wedge_1x2", turn))) {
+				INFO("second wedge turned " << turn);
+				CHECK(c.volumes().list.size() == 1);
+				++plugged;
+			}
+		}
+		CHECK(plugged >= 1);
+		// The same wedge outside, pressed flat against the hole: closed. One the same way round
+		// as the first: open, its triangles over the same open halves.
+		for (const int turn : turns_with("wedge_1x2", { 1, 1, 2 }, 1, true)) {
+			Build c = b;
+			REQUIRE(c.place(hole - Cell{ 1, 0, 0 }, make("wedge_1x2", turn)));
+			CHECK(c.volumes().list.size() == 1);
+		}
+		Build same = b;
+		REQUIRE(same.place(hole - Cell{ 1, 0, 0 }, make("wedge_1x2", 0)));
+		CHECK(same.volumes().list.empty());
+		// One outside whose triangle covers what the first one leaves open: closed too.
+		int covering = 0;
+		for (const int turn : turns_with("wedge_1x2", { 1, 1, 2 }, 1, false)) {
+			Build c = b;
+			REQUIRE(c.place(hole - Cell{ 1, 0, 0 }, make("wedge_1x2", turn)));
+			covering += c.volumes().list.size() == 1 ? 1 : 0;
+		}
+		CHECK(covering >= 1);
+	}
+	// Turned so that its long flat side lies in the wall: closed.
+	for (const int turn : turns_with("wedge_1x2", { 1, 1, 2 }, 0, true)) {
+		Build b = with_hole();
+		REQUIRE(b.place(hole, make("wedge_1x2", turn)));
+		CHECK(b.volumes().list.size() == 1);
+	}
+}
+
+TEST_CASE("volumes: servos, pipes and parts of other bodies close what their faces cover") {
+	const Cell low{ 0, 1, 0 }, high{ 4, 3, 4 };
+	// The large servo in the floor at its edge: its sides are closed.
+	{
+		Build b = shell(low, high);
+		for (int z = 1; z <= 3; ++z) {
+			for (int x = -1; x <= 1; ++x) {
+				REQUIRE(b.remove(Cell{ x, 0, z }));
+			}
+		}
+		REQUIRE(b.place({ -1, 0, 1 }, make("servo_3x3", 0)));
+		CHECK(b.volumes().list.size() == 1);
+	}
+	// A small servo: its foot closes the floor under it, but beside it only half: open.
+	{
+		Build b = shell(low, high);
+		REQUIRE(b.remove(Cell{ 2, 0, 2 }));
+		REQUIRE(b.place({ 2, 0, 2 }, make("servo", 0)));
+		CHECK(b.volumes().list.size() == 1);
+		// In a wall: the foot covers half of the side to the outside, and the head turns.
+		Build edge = shell(low, high);
+		REQUIRE(edge.remove(Cell{ -1, 2, 2 }));
+		REQUIRE(edge.place({ -1, 2, 2 }, make("servo", 0)));
+		CHECK(edge.volumes().list.empty());
+	}
+	// A pipe is a box to the physics, and closes its cell.
+	{
+		Build b = shell(low, high);
+		REQUIRE(b.remove(Cell{ -1, 2, 2 }));
+		REQUIRE(b.place({ -1, 2, 2 }, make("pipe_small", 0)));
+		CHECK(b.volumes().list.size() == 1);
+	}
+	// A door: a part of another body closes the opening as built.
+	{
+		Build b = shell(low, high);
+		REQUIRE(b.remove(Cell{ -1, 2, 2 }));
+		Part door = make("block");
+		door.body = 7;
+		REQUIRE(b.place({ -1, 2, 2 }, door));
+		const Volumes v = b.volumes();
+		REQUIRE(v.list.size() == 1);
+		CHECK(v.list[0].body == 0);
+	}
+}
+
+TEST_CASE("volumes: stretched walls, two rooms, and what stands inside") {
+	// Six stretched slabs make a closed box.
+	{
+		Build b;
+		Part slab = make("block");
+		slab.size = { 5, 1, 5 };
+		REQUIRE(b.place({ 0, 0, 0 }, slab));
+		REQUIRE(b.place({ 0, 4, 0 }, slab));
+		Part side = make("block");
+		side.size = { 1, 3, 5 };
+		REQUIRE(b.place({ 0, 1, 0 }, side));
+		REQUIRE(b.place({ 4, 1, 0 }, side));
+		Part end = make("block");
+		end.size = { 3, 3, 1 };
+		REQUIRE(b.place({ 1, 1, 0 }, end));
+		REQUIRE(b.place({ 1, 1, 4 }, end));
+		const Volumes v = b.volumes();
+		REQUIRE(v.list.size() == 1);
+		CHECK(v.list[0].cells == 27);
+	}
+	// A wall across the middle makes two rooms.
+	{
+		Build b = shell({ 0, 0, 0 }, { 4, 2, 2 });
+		for (int y = 0; y <= 2; ++y) {
+			for (int z = 0; z <= 2; ++z) {
+				REQUIRE(b.place({ 2, y, z }, make("block")));
+			}
+		}
+		const Volumes v = b.volumes();
+		CHECK(v.list.size() == 2);
+		CHECK(v.at({ 2, 1, 1 }) == Volumes::kWall); // it touches both: a wall
+	}
+	// A block on the floor and one in the air stand in the room: they are of it.
+	{
+		Build b = shell({ 0, 0, 0 }, { 3, 3, 3 });
+		REQUIRE(b.place({ 1, 0, 1 }, make("block")));
+		REQUIRE(b.place({ 2, 2, 2 }, make("block")));
+		const Volumes v = b.volumes();
+		REQUIRE(v.list.size() == 1);
+		CHECK(v.list[0].parts.size() == 2);
+		CHECK(v.list[0].cells == 64);
+		CHECK(v.at({ 1, 0, 1 }) == 0);
+		CHECK(v.standing.count(Spot{ { 2, 2, 2 }, 0 }) == 1);
+	}
+	// A wall two blocks thick: its inner layer is of the room, its outer one is the wall.
+	{
+		Build b = shell({ 0, 0, 0 }, { 3, 3, 3 });
+		for (int y = 0; y <= 3; ++y) {
+			for (int z = 0; z <= 3; ++z) {
+				REQUIRE(b.place({ 0, y, z }, make("block")));
+			}
+		}
+		const Volumes v = b.volumes();
+		REQUIRE(v.list.size() == 1);
+		CHECK(v.list[0].cells == 64);
+	}
+}
+
+TEST_CASE("volumes: a solid space is one body, a hidden one isn't drawn inside") {
+	Build b = shell({ 0, 0, 0 }, { 3, 3, 3 });
+	REQUIRE(b.place({ 1, 0, 1 }, make("block"))); // stands in it
+	const std::vector<BodyPlan> plan = b.bodies();
+	const std::size_t room = b.body_solids(plan, 0).size();
+	const Filling solid = b.filling({ { Cell{ 2, 2, 2 }, Fill::kSolid } });
+	REQUIRE(solid.kinds.size() == 1);
+	CHECK(solid.kinds[0] == Fill::kSolid);
+	const std::vector<Solid> filled = b.body_solids(plan, 0, &solid);
+	CHECK(filled.size() == 1); // the walls and what is inside them: one box
+	CHECK(filled.size() <= room);
+	const Mesh drawn = b.body_mesh(plan, 0);
+	CHECK(b.body_mesh(plan, 0, &solid).indices.size() == drawn.indices.size());
+	const Filling hidden = b.filling({ { Cell{ 2, 2, 2 }, Fill::kSolid }, { Cell{ 0, 3, 0 }, Fill::kHidden } });
+	CHECK(hidden.kinds[0] == Fill::kHidden);
+	const Mesh outside = b.body_mesh(plan, 0, &hidden);
+	// Only the outside of the shell: six sides of six by six cells, two triangles each, merged.
+	CHECK(outside.indices.size() == 6 * 6);
+	CHECK(b.body_solids(plan, 0, &hidden).size() == 1);
+	// A mark outside every space changes nothing.
+	CHECK(b.filling({ { Cell{ 20, 0, 0 }, Fill::kHidden } }).kinds[0] == Fill::kRoom);
+}

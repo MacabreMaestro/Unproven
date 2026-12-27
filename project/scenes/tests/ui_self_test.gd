@@ -1670,6 +1670,36 @@ func _test_shared_and_stretched(editor: VehicleEditor) -> void:
 	editor.ui.tools.set_mirror([false, false, false])
 	await _key(KEY_ESCAPE)
 	_check(editor._stretching.is_empty() and not editor.stage._seeing_through, "Stretch tool: Esc didn't let the part go")
+	# The volume tool: a hollow box of blocks is one closed space, made solid and then a room again.
+	editor.design.reset()
+	editor.design.edit(func(b: UnpBuild) -> void:
+		for x in range(-2, 3):
+			for y in range(0, 5):
+				for z in range(-2, 3):
+					if absi(x) == 2 or y == 0 or y == 4 or absi(z) == 2:
+						b.place(Vector3i(x, y, z), 0, 0, 0, 0, 0xFFFFFF))
+	await _key(KEY_PERIOD)
+	_check(editor.tool == VehicleEditor.Tool.VOLUMES, "Volume tool: its key (.) chose tool %d" % editor.tool)
+	_check(editor.stage._seeing_through and editor.stage._volumes.get_child_count() == 1, "Volume tool: the box isn't see-through with its space shown")
+	var spaces := build.get_volumes()
+	_check(spaces.size() == 1 and int(spaces[0].cells) == 27, "Volume tool: the box has %s" % [spaces])
+	var ray := editor._ray(editor._to_screen(Vector3(0.1, 0.5, 0.1)))
+	_check(build.get_volume_along(ray[0], ray[1]) == 0, "Volume tool: a ray from the camera through the box didn't find its space")
+	editor._volume_under = 0
+	editor.ui.tools.volume_kind = 1
+	editor._on_press(InputEventKey.new())
+	_check(editor.design.volume_kinds() == PackedInt32Array([1]), "Volume tool: the space is %s, not solid" % [editor.design.volume_kinds()])
+	var fills := VehicleDesign.fills_of(editor.design.extras().settings)
+	_check(fills.size() == 1, "Volume tool: the kind wasn't kept in the settings: %s" % [editor.design.settings])
+	var room_bake := build.bake(1000.0)
+	var solid_bake := build.bake(1000.0, fills)
+	_check(int(solid_bake.get_body(0).solids) < int(room_bake.get_body(0).solids) and solid_bake.get_filled() == 1,
+		"Volume tool: filling the space left %d collision boxes (as a room %d)" % [int(solid_bake.get_body(0).solids), int(room_bake.get_body(0).solids)])
+	editor.design.edit(func(b: UnpBuild) -> void: b.remove(Vector3i(2, 2, 0), 0))
+	editor.design.prune_extras()
+	_check(editor.design.settings.is_empty(), "Volume tool: the mark of a space that was opened stayed: %s" % [editor.design.settings])
+	editor.set_tool(VehicleEditor.Tool.PLACE)
+	_check(editor.stage._volumes.get_child_count() == 0, "Volume tool: its spaces stayed shown after it was put away")
 	editor.set_tool(VehicleEditor.Tool.PLACE)
 	editor.selection.clear()
 	editor.selection.clipboard.clear()

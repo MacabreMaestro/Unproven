@@ -135,9 +135,19 @@ std::vector<Point> corners(const std::vector<Side> &sides) {
 
 } // namespace
 
-std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int body) const {
+std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int body, const Filling *filling) const {
 	std::vector<Solid> out;
 	const std::uint32_t id = plan[std::size_t(body)].id;
+	// What stands in a filled space of this body is inside its solid, and has no shapes of its own
+	// (but for joints, which turn other bodies).
+	const auto filled_over = [&](const Spot &spot, const Part &part) {
+		if (filling == nullptr || part.is_joint() || part.body != id) {
+			return false;
+		}
+		const auto standing = filling->volumes.standing.find(spot);
+		return standing != filling->volumes.standing.end() && filling->fills(standing->second) &&
+				filling->volumes.list[std::size_t(standing->second)].body == id;
+	};
 
 	std::unordered_set<Cell, CellHash> solid;
 	struct Wedged { // a convex piece of a part
@@ -149,6 +159,9 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 	for (const auto &[spot, part] : m_parts) {
 		const Cell &at = spot.at;
 		const bool mine = part.body == id;
+		if (filled_over(spot, part)) {
+			continue;
+		}
 		if (part.form().solid || part.form().box_collision) { // what is a box to the physics
 			if (mine) {
 				const Cell size = part.turned().size, low = at;
@@ -165,6 +178,29 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 		for (const Piece &piece : part.turned().pieces) {
 			if (piece.moving && part.is_joint() ? part.head == id : mine) {
 				pieces.push_back({ at, &part, &piece });
+			}
+		}
+	}
+
+	// A filled space of this body: every cell of it, but those where something of another body or
+	// a joint is (a door's leaf, the head of a servo), which keep their room to move. Its cells join
+	// those of its walls, so a room becomes one box with them, or a few.
+	if (filling != nullptr) {
+		const Volumes &v = filling->volumes;
+		for (std::size_t i = 0; i < v.label.size(); ++i) {
+			const std::int32_t l = v.label[i];
+			if (!filling->fills(l) || v.list[std::size_t(l)].body != id) {
+				continue;
+			}
+			const Cell c{ v.low.x + int(i % std::size_t(v.size.x)), v.low.y + int((i / std::size_t(v.size.x)) % std::size_t(v.size.y)),
+				v.low.z + int(i / (std::size_t(v.size.x) * std::size_t(v.size.y))) };
+			bool free = true;
+			each_in(c, [&](const Spot &spot) {
+				const Part &part = m_parts.at(spot);
+				free = free && part.body == id && !part.is_joint();
+			});
+			if (free) {
+				solid.insert(c);
 			}
 		}
 	}

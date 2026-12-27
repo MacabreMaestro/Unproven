@@ -116,9 +116,20 @@ public:
 	TypedArray<Dictionary> get_bodies() const;
 	Array get_body_mesh(int body) const;
 
+	// Spaces closed off on every side (Volumes, build.h): {first: Vector3i (its first cell, where a
+	// mark for it goes), low, high (its cells' box), cells, space (m^3), body, parts (that stand in
+	// it)}. [] if there are none, or too many cells to look at (is_too_large_for_volumes()). Found
+	// again only when the parts have changed.
+	TypedArray<Dictionary> get_volumes() const;
+	bool is_too_large_for_volumes() const;
+	Array get_volume_mesh(int volume) const; // its walls from inside, for ArrayMesh
+	int get_volume_at(const Vector3i &cell) const; // -1: none
+	int get_volume_along(const Vector3 &from, const Vector3 &way) const; // the first on a ray, metres; -1: none
+
 	// Makes it ready for the world (density in kg/m^3). Takes a while if it is large; on any thread, as
-	// long as nothing changes the build meanwhile.
-	Ref<UnpBakedVehicle> bake(double density) const;
+	// long as nothing changes the build meanwhile. `fills`: Vector3i (a cell in a space) -> 1 (solid)
+	// or 2 (solid and hidden); other spaces stay rooms.
+	Ref<UnpBakedVehicle> bake(double density, const Dictionary &fills = Dictionary()) const;
 
 	PackedByteArray to_bytes() const;
 	bool take_bytes(const PackedByteArray &bytes);
@@ -134,8 +145,13 @@ private:
 	bool spot_of(const Vector3i &at, int turn, unp::building::Spot &out) const;
 	Dictionary part_info(const unp::building::Spot &at) const;
 
+	const unp::building::Volumes &volumes() const; // found again when the parts have changed
+
 	unp::building::Build m_build;
 	unp::building::Step m_last;
+	mutable unp::building::Volumes m_volumes;
+	mutable std::uint64_t m_volumes_of = 0; // the fingerprint they are of
+	mutable bool m_volumes_known = false;
 };
 
 } // namespace unp::gdext

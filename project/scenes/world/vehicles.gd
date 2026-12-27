@@ -90,13 +90,14 @@ func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, asi
 	var parts := Vehicle.pack(build_bytes)
 	if parts.size() > MOST_BYTES:
 		return "This vehicle is too complex for the world (%d of at most %d kB)." % [parts.size() / 1000, MOST_BYTES / 1000]
-	var job := _baked_before(parts)
+	var fills := VehicleDesign.fills_of(_clean_settings(extras.get("settings")))
+	var job := _baked_before(parts, fills)
 	if job.is_empty():
-		var task := WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(parts)))
+		var task := WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(parts, fills)))
 		while not WorkerThreadPool.is_task_completed(task):
 			await get_tree().process_frame
 		WorkerThreadPool.wait_for_task_completion(task)
-		_keep_baked(parts, job)
+		_keep_baked(parts, fills, job)
 	var baked: UnpBakedVehicle = job.get("baked")
 	if baked == null:
 		return "This vehicle can't be read."
@@ -406,7 +407,7 @@ func _process(delta: float) -> void:
 			if not WorkerThreadPool.is_task_completed(task):
 				continue
 			WorkerThreadPool.wait_for_task_completion(task)
-			_keep_baked(_baking[id].parts, _baking[id])
+			_keep_baked(_baking[id].parts, _baking[id].fills, _baking[id])
 		var baked: UnpBakedVehicle = _baking[id].get("baked")
 		var controls: Array = _baking[id].get("controls", [])
 		_baking.erase(id)
@@ -515,25 +516,27 @@ func take(said: Dictionary) -> bool:
 	vehicle.holder = Net.host_member if Net.is_online() else Net.member
 	_all[id] = vehicle
 	add_child(vehicle)
-	var job := _baked_before(parts)
+	var fills := VehicleDesign.fills_of(vehicle.settings)
+	var job := _baked_before(parts, fills)
 	if not job.is_empty():
 		_baking[id] = {"task": -1, "baked": job.baked, "controls": job.controls}
 		return true
-	job = {"parts": parts}
+	job = {"parts": parts, "fills": fills}
 	_baking[id] = job
-	job.task = WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(parts)))
+	job.task = WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(parts, fills)))
 	return true
 
 
-## Whether a vehicle of these parts (UnpBuild bytes) is baked already, so it can be made at once.
-func is_baked(build_bytes: PackedByteArray) -> bool:
-	return not _baked_before(Vehicle.pack(build_bytes)).is_empty()
+## Whether a vehicle of these parts (UnpBuild bytes) and settings is baked already, so it can be made at once.
+func is_baked(build_bytes: PackedByteArray, its_settings := {}) -> bool:
+	return not _baked_before(Vehicle.pack(build_bytes), VehicleDesign.fills_of(its_settings)).is_empty()
 
 
 ## {baked, controls} of a vehicle of these parts (packed) baked before, or {}.
-func _baked_before(parts: PackedByteArray) -> Dictionary:
+## `fills`: VehicleDesign.fills_of(), which change what is made too.
+func _baked_before(parts: PackedByteArray, fills: Dictionary) -> Dictionary:
 	for i in _bakes.size():
-		if _bakes[i].parts == parts:
+		if _bakes[i].parts == parts and _bakes[i].fills == fills:
 			var found: Dictionary = _bakes[i]
 			_bakes.remove_at(i)
 			_bakes.append(found)   # the latest last
@@ -541,10 +544,10 @@ func _baked_before(parts: PackedByteArray) -> Dictionary:
 	return {}
 
 
-func _keep_baked(parts: PackedByteArray, job: Dictionary) -> void:
+func _keep_baked(parts: PackedByteArray, fills: Dictionary, job: Dictionary) -> void:
 	if job.get("baked") == null:
 		return
-	_bakes.append({"parts": parts, "baked": job.baked, "controls": job.get("controls", [])})
+	_bakes.append({"parts": parts, "fills": fills, "baked": job.baked, "controls": job.get("controls", [])})
 	while _bakes.size() > KEPT_BAKES:
 		_bakes.pop_front()
 

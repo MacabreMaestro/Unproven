@@ -18,7 +18,7 @@ signal closed
 
 ## What a click does. Placing is what happens when no other tool is chosen; the mirror is only a
 ## menu (EditorToolPanel.MIRROR) and leaves placing on.
-enum Tool {PLACE, DELETE, PAINT, LOGIC, TUNE, BODIES, SELECT, MOVE, STRETCH}
+enum Tool {PLACE, DELETE, PAINT, LOGIC, TUNE, BODIES, SELECT, MOVE, STRETCH, VOLUMES}
 
 const SLOTS := 10
 const CLASH_EVERY := 1.0           # seconds between looks for parts in the ground (with the world behind)
@@ -31,7 +31,10 @@ const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"hinge": V
 ## The key of each tool (and of the mirror's menu).
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
 	Tool.BODIES: &"editor_bodies", Tool.SELECT: &"editor_select", Tool.MOVE: &"editor_move_tool", Tool.STRETCH: &"editor_stretch",
-	EditorToolPanel.MIRROR: &"editor_mirror"}
+	Tool.VOLUMES: &"editor_volumes", EditorToolPanel.MIRROR: &"editor_mirror"}
+const MOST_VOLUMES := 400          # closed spaces the volume tool shows at most
+## How strongly the volume tool shows a space of each kind (VehicleDesign.VOLUME_KINDS).
+const VOLUME_ALPHA: Array[float] = [0.3, 0.55, 0.78]
 const GHOST_FILL := 0.4
 const PRIMARY := 1                 # Part::kPrimary (C++): the body on this servo or hinge collides with everything
 const MAIN_BODY := Color(0.78, 0.8, 0.84)
@@ -78,6 +81,8 @@ var _bodies: Array = []            # UnpBuild.get_bodies(), [] when it has to be
 var _backed_up := -INF             # when (seconds)
 var _parts_changed := false        # what goes by all parts is found again in the next frame
 var _clash_wait := 0.0             # seconds until the parts in the ground or in the way are found again
+var _volumes_key := ""             # what the spaces the volume tool shows are of ("": none shown)
+var _volume_under := -1            # the space under the mouse (the volume tool)
 
 
 func _ready() -> void:
@@ -291,11 +296,13 @@ func _catch_up() -> void:
 		_set_tuned(null)
 	_show_turns()
 	_show_controls()
+	_show_volumes()
 
 
 func _on_extras_changed() -> void:
 	_refresh()
 	_show_controls()
+	_show_volumes()
 	if _tuned != null and ui.part_panel.visible and not ui.part_panel.report_shown:   # changed by others too
 		if ui.part_panel.needs_again(design, _tuned):   # a slider panel's count changed
 			ui.part_panel.show_part(design, _tuned)
@@ -878,6 +885,8 @@ func set_tool(to: Tool) -> void:
 	if to != Tool.PLACE:
 		ui.close_panels()
 	_show_turns()
+	_volume_under = -1
+	_show_volumes()
 	refresh_tools()
 
 
@@ -905,7 +914,7 @@ func close_tool_menus() -> void:
 ## With the logic and tune tools the vehicle is see-through, apart from the parts that can be linked
 ## (logic) or have options (tune).
 func _show_editable() -> void:
-	var on := tool == Tool.LOGIC or tool == Tool.TUNE or (tool == Tool.STRETCH and not _stretching.is_empty())
+	var on := tool == Tool.LOGIC or tool == Tool.TUNE or tool == Tool.VOLUMES or (tool == Tool.STRETCH and not _stretching.is_empty())
 	var cells: Array[Dictionary] = []
 	var build := design.build
 	if tool == Tool.STRETCH:
@@ -1120,8 +1129,9 @@ func show_report() -> void:
 		return
 	var bytes := Vehicle.pack(design.build.to_bytes())
 	var asked := design.build.get_fingerprint()
+	var fills := VehicleDesign.fills_of(design.extras().settings)
 	var job := {}
-	var task := WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(bytes)))
+	var task := WorkerThreadPool.add_task(func() -> void: job.merge(Vehicle.bake(bytes, fills)))
 	while not WorkerThreadPool.is_task_completed(task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(task)
@@ -1143,6 +1153,8 @@ func show_report() -> void:
 			mass += float(body.mass)
 		lines.append("Triangles in the world: %d" % triangles)
 		lines.append("Collision boxes: %d" % solids)
+		if baked.get_filled() > 0:
+			lines.append("Filled spaces: %d" % baked.get_filled())
 		lines.append("Mass: %.0f kg" % mass)
 	ui.part_panel.show_text("Vehicle Report", lines)
 
@@ -1163,6 +1175,12 @@ func _report_lines() -> PackedStringArray:
 	var bodies := _bodies_now().size() if count > 0 else 0
 	lines.append("Physics bodies: %d (%d on servos, %d on hinges, %d loose)" % [bodies, kinds[&"servo"], kinds[&"hinge"], kinds[&"loose"]])
 	lines.append("Volume: %.2f m³" % volume)
+	var spaces := build.get_volumes()
+	if not spaces.is_empty():
+		var space := 0.0
+		for one: Dictionary in spaces:
+			space += float(one.space)
+		lines.append("Closed spaces: %d (%.2f m³)" % [spaces.size(), space])
 	lines.append("Controls: %d   Logic links: %d" % [Vehicle.controls_of(build).size(), design.links.size()])
 	return lines
 
@@ -1410,7 +1428,7 @@ func spawn() -> void:
 		return await _vehicles.spawn(design.name, bytes,
 			func() -> Transform3D: return area.call() * Transform3D(Basis(), cell),
 			func() -> Dictionary: return EditorStations.stand_at(area.call()), design.extras().merged({"editor": station}))
-	if _vehicles.is_baked(bytes):   # spawned before as it is: no waiting, no loading screen
+	if _vehicles.is_baked(bytes, design.extras().settings):   # spawned before as it is: no waiting, no loading screen
 		var said: String = await spawning.call()
 		_spawning = false
 		if said.is_empty():
@@ -1839,6 +1857,9 @@ func _on_press(event: InputEvent) -> void:
 				_press = {"arrow": arrow, "start": _along(point, _arrows_at(), arrow), "shift": design.shift}
 		Tool.STRETCH:
 			_press_stretch(point)
+		Tool.VOLUMES:
+			if _volume_under >= 0 and _may_change_extras():
+				design.set_volume_kind(_volume_under, ui.tools.volume_kind)
 
 
 func _press_body() -> void:
@@ -2254,6 +2275,8 @@ func _show_aim(point: Vector2) -> void:
 				marked = [_part_at(_aim)]
 				color = EditorStage.SELECTION
 				fill = 0.0
+	if tool == Tool.VOLUMES:
+		_aim_volume(point)
 	for one in refused:
 		one.refused = true
 	stage.show_parts(marked + refused, color, fill, edges)
@@ -2282,6 +2305,43 @@ func _show_aim(point: Vector2) -> void:
 	else:
 		stage.show_arrows(false)
 	stage.set_active_body(active_body)
+
+
+## The volume tool: every closed space in a colour of its own, more strongly the more it is filled
+## (VOLUME_ALPHA). Worked out again only when the parts or the kinds have changed.
+func _show_volumes() -> void:
+	if tool != Tool.VOLUMES:
+		if not _volumes_key.is_empty():
+			_volumes_key = ""
+			stage.show_volumes([])
+		return
+	var build := design.build
+	var kinds := design.volume_kinds()
+	var key := "%d|%s" % [build.get_fingerprint(), kinds]
+	if key == _volumes_key:
+		return
+	_volumes_key = key
+	var spaces := build.get_volumes()
+	var shown := []
+	for i in mini(spaces.size(), MOST_VOLUMES):
+		shown.append([build.get_volume_mesh(i), body_color(i), VOLUME_ALPHA[kinds[i]]])
+	stage.show_volumes(shown)
+	ui.tools.show_volumes(spaces.size(), build.is_too_large_for_volumes())
+	_volume_under = -1
+	ui.tools.show_volume_under({}, 0)
+
+
+## The space under the mouse stands out, and the menu says what it is.
+func _aim_volume(point: Vector2) -> void:
+	var ray := _ray(point)
+	var under := design.build.get_volume_along(ray[0], ray[1]) if design.build.get_count() > 0 else -1
+	under = under if under < MOST_VOLUMES else -1
+	if under == _volume_under:
+		return
+	_volume_under = under
+	stage.light_volume(under)
+	var kinds := design.volume_kinds()
+	ui.tools.show_volume_under(design.build.get_volumes()[under] if under >= 0 else {}, kinds[under] if under >= 0 else 0)
 
 
 ## The outline of what the paint tool would paint now, as EditorStage.show_face_lines() takes it:

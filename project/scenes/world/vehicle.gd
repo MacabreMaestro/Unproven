@@ -83,12 +83,18 @@ static func unpack(packed: PackedByteArray) -> PackedByteArray:
 	return packed.slice(4).decompress(size_then, FileAccess.COMPRESSION_ZSTD) if size_then > 0 and size_then <= MOST_UNPACKED else PackedByteArray()
 
 
-## The slow part, on any thread: {baked, controls}, baked null if the parts can't be read.
-static func bake(packed: PackedByteArray) -> Dictionary:
+## The slow part, on any thread: {baked, controls}, baked null if the parts can't be read. `fills`:
+## what its closed spaces become (VehicleDesign.fills_of()); what stands in a hidden one shows nothing.
+static func bake(packed: PackedByteArray, fills := {}) -> Dictionary:
 	var build := UnpBuild.new()
 	if not build.take_bytes(unpack(packed)):
 		return {"baked": null, "controls": []}
-	return {"baked": build.bake(Vehicles.DENSITY), "controls": controls_of(build)}
+	var baked := build.bake(Vehicles.DENSITY, fills)
+	var hidden := {}
+	for at: Vector3i in baked.get_hidden():
+		hidden[at] = true
+	var controls := controls_of(build).filter(func(control: Dictionary) -> bool: return not hidden.has(control.at))
+	return {"baked": baked, "controls": controls}
 
 
 ## The logic parts of a build that show more than their shape (ControlLook): [{key, kind (its id),

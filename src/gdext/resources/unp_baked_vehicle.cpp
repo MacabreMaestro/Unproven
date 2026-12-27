@@ -22,23 +22,37 @@ void UnpBakedVehicle::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_mesh", "body"), &UnpBakedVehicle::get_mesh);
 	ClassDB::bind_method(D_METHOD("get_collider_mesh", "body"), &UnpBakedVehicle::get_collider_mesh);
 	ClassDB::bind_method(D_METHOD("get_bounds"), &UnpBakedVehicle::get_bounds);
+	ClassDB::bind_method(D_METHOD("get_hidden"), &UnpBakedVehicle::get_hidden);
+	ClassDB::bind_method(D_METHOD("get_filled"), &UnpBakedVehicle::get_filled);
 }
 
-void UnpBakedVehicle::bake(const unp::building::Build &build, double density) {
+void UnpBakedVehicle::bake(const unp::building::Build &build, double density, const unp::building::Filling *filling) {
 	const std::vector<unp::building::BodyPlan> plan = build.bodies();
 	m_bodies.assign(plan.size(), {});
+	m_hidden.clear();
+	m_filled = 0;
+	if (filling != nullptr) {
+		for (const auto &[spot, volume] : filling->volumes.standing) {
+			if (filling->hides(volume)) {
+				m_hidden.push_back(spot.at);
+			}
+		}
+		for (std::size_t v = 0; v < filling->kinds.size(); ++v) {
+			m_filled += filling->fills(int(v)) ? 1 : 0;
+		}
+	}
 	std::vector<int> carrier(plan.size()); // the solid body each one's weight is on
 	for (std::size_t i = 0; i < plan.size(); ++i) {
 		Body &body = m_bodies[i];
 		body.plan = plan[i];
-		body.mesh = build.body_mesh(plan, int(i));
+		body.mesh = build.body_mesh(plan, int(i), filling);
 		// Parents come first (Build::bodies()).
 		const int parent = plan[i].parent;
 		carrier[i] = int(i);
 		const bool turns = !plan[i].main && !plan[i].loose;
 		if (!turns || plan[i].primary) {
 			std::vector<unp::physics::HullPart> parts;
-			for (const unp::building::Solid &from : build.body_solids(plan, int(i))) {
+			for (const unp::building::Solid &from : build.body_solids(plan, int(i), filling)) {
 				unp::physics::HullPart part;
 				part.box = from.box;
 				part.middle = to_vec3(from.middle);
@@ -72,6 +86,14 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, double density) {
 	const float cell = unp::building::kCell;
 	m_bounds = AABB(Vector3(float(low.x), float(low.y), float(low.z)) * cell,
 			Vector3(float(high.x - low.x + 1), float(high.y - low.y + 1), float(high.z - low.z + 1)) * cell);
+}
+
+TypedArray<Vector3i> UnpBakedVehicle::get_hidden() const {
+	TypedArray<Vector3i> out;
+	for (const unp::building::Cell &c : m_hidden) {
+		out.push_back(Vector3i(c.x, c.y, c.z));
+	}
+	return out;
 }
 
 Dictionary UnpBakedVehicle::get_body(int index) const {

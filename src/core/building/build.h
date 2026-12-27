@@ -102,6 +102,47 @@ float body_key(std::uint32_t body);
 // The number old files (before bodies had numbers) give the body on the joint at this cell.
 std::uint32_t legacy_body(const Cell &joint);
 
+// Spaces that parts close off on every side (build_volumes.cpp): air that can't reach the outside
+// air, with what stands in it. A side between two cells is closed where the faces on it, of the
+// parts on either side, cover it together; only what doesn't turn counts (not the heads of servos
+// and hinges). Parts that take up their box whatever they look like (pipes, controls) close it as a
+// box. What stands in a space touches it and nothing else (no outside air, no other space): it is
+// part of the space, as is what is behind a wall's inner layer when a wall is thick.
+struct Volumes {
+	static constexpr std::int32_t kOutside = -1; // a cell outside air reaches
+	static constexpr std::int32_t kWall = -2;    // a cell of parts that is in no space
+	struct One {
+		std::vector<Spot> parts; // those that stand in it
+		std::uint32_t body = 0;  // the body most of its walls are of
+		Cell first;              // its first cell (by z, then y, then x)
+		Cell low, high;          // the box around its cells
+		std::size_t cells = 0;
+		float space = 0;         // m^3 of it, what stands in it included
+	};
+	std::vector<One> list;
+	Cell low, size;                  // the cells `label` is for
+	std::vector<std::int32_t> label; // per cell: its space, kOutside or kWall
+	std::unordered_map<Spot, int, SpotHash> standing; // part -> the space it stands in
+	bool too_large = false;          // too many cells to look at: no spaces are found
+	// The space a cell is of, kOutside outside `label`.
+	std::int32_t at(const Cell &cell) const;
+	// The first space on a ray (metres), -1 if none.
+	int along(const Point &from, const Point &way) const;
+};
+
+// What a space becomes when the build is made into a vehicle.
+enum class Fill : std::uint8_t {
+	kRoom,   // as it is: walked in, all of it drawn and solid
+	kSolid,  // one solid body inside its walls, still drawn
+	kHidden, // one solid body, and nothing inside its walls is drawn
+};
+struct Filling {
+	Volumes volumes;
+	std::vector<Fill> kinds; // per space
+	bool fills(int volume) const { return volume >= 0 && kinds[std::size_t(volume)] != Fill::kRoom; }
+	bool hides(int volume) const { return volume >= 0 && kinds[std::size_t(volume)] == Fill::kHidden; }
+};
+
 struct Solid { // a collision shape, in metres
 	bool box = true;
 	Point middle, half;        // a box
@@ -206,12 +247,23 @@ public:
 	// or one that does.
 	std::vector<std::pair<Spot, int>> plane_faces(const Spot &part, int paint) const;
 
+	// Spaces closed off on every side (Volumes); none if there are more than kMostVolumeCells to look at.
+	static constexpr std::size_t kMostVolumeCells = 24000000;
+	Volumes volumes() const;
+	// The walls around a space as seen from inside it, a little inside them.
+	Mesh volume_mesh(const Volumes &volumes, int volume) const;
+	// The spaces, each what the mark in it says (a cell in it, and what it becomes; of several
+	// marks in one space the last kind of Fill counts), else a room.
+	Filling filling(const std::vector<std::pair<Cell, Fill>> &marks) const;
+
 	std::vector<BodyPlan> bodies() const;
 	// The part of the picture in one chunk, or of one body, in as few triangles as possible.
+	// `filling` (may be null): hidden spaces leave out what stands in them and the walls' inner faces.
 	Mesh chunk_mesh(const Cell &chunk) const;
-	Mesh body_mesh(const std::vector<BodyPlan> &plan, int body) const;
+	Mesh body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr) const;
 	// Collision shapes of one body: few, and kGive smaller all round, so that doors clear their frames.
-	std::vector<Solid> body_solids(const std::vector<BodyPlan> &plan, int body) const;
+	// `filling` (may be null): a filled space of this body is solid, without what stands in it.
+	std::vector<Solid> body_solids(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr) const;
 	static Mesh part_mesh(int shape, int turn);
 	static Mesh part_mesh(const Part &part); // with its paint, both halves of a joint, its low corner at 0
 
@@ -238,7 +290,9 @@ private:
 	// Whether a face inside the part's box (not on one of its sides) has another part's face against
 	// it, the same outline the other way: the slopes of two wedges that make a block.
 	bool face_against(const Spot &at, const Part &part, const Face &face) const;
-	void draw(const Spot &at, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out) const;
+	void draw(const Spot &at, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out, const Filling *filling = nullptr) const;
+	// Whether the side of a cell to its neighbour is closed (Volumes).
+	bool side_closed(const Cell &cell, int side) const;
 	static Mesh finish(const Drawn &drawn);
 
 	std::unordered_map<Spot, Part, SpotHash> m_parts;

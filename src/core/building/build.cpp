@@ -955,12 +955,25 @@ struct Build::Drawn {
 
 // `moving`: 0 only what stands still, 1 only what turns, 2 both. With `low` and `high`, only what
 // starts in those cells.
-void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out) const {
+void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out, const Filling *filling) const {
 	const Cell &at = spot.at;
 	const Turned &turned = part.turned();
+	// A hidden space: nothing of a wall's face that is inside it (Filling).
+	const auto hidden_in = [&](const Cell &c) { return filling != nullptr && filling->hides(filling->volumes.at(c)); };
 	for (const Face &face : turned.faces) {
 		if (moving != 2 && face.moving != (moving == 1)) {
 			continue;
+		}
+		if (filling != nullptr && !face.whole) {
+			bool all = true;
+			if (face.side >= 0) {
+				each_under(at, turned.size, face.side, face.points, [&](const Cell &c) { all = all && hidden_in(c + side_step(face.side)); });
+			} else {
+				each_cell(at, turned.size, [&](const Cell &c) { all = all && hidden_in(c); });
+			}
+			if (all) {
+				continue;
+			}
 		}
 		const std::uint32_t color = part.paint[std::size_t(face.paint)];
 		const float body = body_key(part.body_of(face.moving));
@@ -970,7 +983,7 @@ void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low
 				if (low && (c.x < low->x || c.y < low->y || c.z < low->z || c.x > high->x || c.y > high->y || c.z > high->z)) {
 					return;
 				}
-				if (side_filled(c + side_step(face.side), face.side ^ 1, part.body_of(face.moving))) {
+				if (side_filled(c + side_step(face.side), face.side ^ 1, part.body_of(face.moving)) || hidden_in(c + side_step(face.side))) {
 					return;
 				}
 				out.squares[{ face.side, c[axis] + face.side % 2, color, body }].push_back({ c[a], c[b] });
@@ -1067,13 +1080,19 @@ Mesh Build::chunk_mesh(const Cell &chunk) const {
 	return finish(drawn);
 }
 
-Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body) const {
+Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling) const {
 	const std::uint32_t id = plan[std::size_t(body)].id;
 	Drawn drawn;
 	for (const auto &[at, part] : m_parts) {
 		const bool foot = part.body == id, turning = part.is_joint() && part.head == id;
+		if (filling != nullptr) {
+			const auto standing = filling->volumes.standing.find(at);
+			if (standing != filling->volumes.standing.end() && filling->hides(standing->second)) {
+				continue;
+			}
+		}
 		if (foot || turning) {
-			draw(at, part, !part.is_joint() || (foot && turning) ? 2 : turning ? 1 : 0, nullptr, nullptr, drawn);
+			draw(at, part, !part.is_joint() || (foot && turning) ? 2 : turning ? 1 : 0, nullptr, nullptr, drawn, filling);
 		}
 	}
 	return finish(drawn);

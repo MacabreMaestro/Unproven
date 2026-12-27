@@ -187,6 +187,8 @@ func show_hints(tool: int, pasting: bool) -> void:
 					[key.call(&"editor_clear_selection"), "Delete the selection"]]
 		VehicleEditor.Tool.MOVE:
 			lines = [[key.call(&"editor_place"), "Drag an arrow"], [key.call(&"editor_move_tool"), "Close"]]
+		VehicleEditor.Tool.VOLUMES:
+			lines = [[key.call(&"editor_place"), "Make the space under the mouse what is chosen"], [key.call(&"editor_volumes"), "Close"]]
 		VehicleEditor.Tool.STRETCH:
 			lines = [[key.call(&"editor_place"), "Choose a part, then drag one of its flat sides"], ["Esc", "Let the part go"],
 				[key.call(&"editor_stretch"), "Close"]]

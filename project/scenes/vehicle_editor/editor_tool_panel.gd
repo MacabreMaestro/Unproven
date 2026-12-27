@@ -24,6 +24,7 @@ const BUTTONS: Array = [
 	[6, "select", "Select", &"editor_select", "Select, copy, cut and paste parts."],
 	[7, "move", "Move", &"editor_move_tool", "Where the vehicle spawns, beyond the editor."],
 	[8, "stretch", "Stretch", &"editor_stretch", "Stretch a part's flat sides, a cell at a time."],
+	[9, "volumes", "Volume", &"editor_volumes", "Closed spaces: see them, and make them rooms, solid or hidden."],
 	[MIRROR, "mirror", "Mirror", &"editor_mirror", "Build both sides at once."],
 ]
 const SWATCHES: Array[int] = [0xFFFFFF, 0xC4C8CE, 0x7C828C, 0x3A3F48, 0x15181D, 0x7A2E22, 0xC23B2E, 0xE67E30, 0xF0C23C, 0x8FBF4A,
@@ -53,6 +54,10 @@ var _centred: Array[Button] = []
 var _movers: Array[Button] = []
 var _where := Label.new()
 var _paste: Button
+var volume_kind := 0               # what a space clicked with the volume tool becomes (VehicleDesign.VOLUME_KINDS)
+var _volume_kinds: Array[Button] = []
+var _volume_count := Label.new()
+var _volume_under := Label.new()
 
 
 func _init() -> void:
@@ -89,6 +94,7 @@ func _init() -> void:
 	_build_select(_pages[6])
 	_build_move(_pages[7])
 	_build_hint(_pages[8], "Click a part to work on it: the rest of the vehicle turns see-through. Drag one of its flat sides to stretch it out or in, a cell at a time; it stops at other parts.\n\nBlocks, wedges, corners and pyramids stretch every way, straight pipes along their length. Joints, controls, lights, processors and pipe bends keep their size.\n\nClick empty space or press Esc to let the part go.")
+	_build_volumes(_pages[9])
 	_build_mirror(_pages[MIRROR])
 	var bar := VBoxContainer.new()
 	bar.add_theme_constant_override(&"separation", 8)
@@ -332,6 +338,50 @@ func _build_hint(page: VBoxContainer, text: String) -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.text = text
 	page.add_child(hint)
+
+
+func _build_volumes(page: VBoxContainer) -> void:
+	_build_hint(page, "Every space closed off on all sides has a color of its own; the vehicle turns see-through. Choose what a space becomes, then click it.\n\nA side is closed where faces cover it, together with what is pressed against it: two wedges in one block, a wedge laid flat over a hole. The turning heads of servos and hinges close nothing; pipes and controls close their whole cell. Doors close what they cover as built.\n\nThis changes the vehicle in the world only. In the editor everything stays as built.")
+	var kinds := HBoxContainer.new()
+	kinds.add_theme_constant_override(&"separation", 4)
+	page.add_child(kinds)
+	var group := ButtonGroup.new()
+	for i in VehicleDesign.VOLUME_KINDS.size():
+		var entry: Array = VehicleDesign.VOLUME_KINDS[i]
+		var choice := Button.new()
+		choice.text = entry[1]
+		choice.theme_type_variation = &"SmallButton"
+		choice.toggle_mode = true
+		choice.button_group = group
+		choice.focus_mode = Control.FOCUS_NONE
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		choice.button_pressed = i == volume_kind
+		choice.tooltip_text = entry[2]
+		choice.pressed.connect(func() -> void: volume_kind = i)
+		kinds.add_child(choice)
+		_volume_kinds.append(choice)
+	for label: Label in [_volume_count, _volume_under]:
+		label.theme_type_variation = &"Caption"
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		page.add_child(label)
+
+
+## What the volume tool found: how many spaces (UnpBuild.get_volumes()), and the one under the mouse.
+func show_volumes(count: int, too_large: bool) -> void:
+	if too_large:
+		_volume_count.text = "This vehicle is too large to look for closed spaces."
+	else:
+		_volume_count.text = "No closed spaces." if count == 0 else "1 closed space." if count == 1 else "%d closed spaces." % count
+
+
+## `space`: get_volumes() of the one under the mouse, {} if none; `kind` its VehicleDesign.VOLUME_KINDS.
+func show_volume_under(space: Dictionary, kind: int) -> void:
+	if space.is_empty():
+		_volume_under.text = ""
+		return
+	var parts := int(space.parts)
+	_volume_under.text = "Under the mouse: %s, %.2f m³%s" % [VehicleDesign.VOLUME_KINDS[kind][1], float(space.space),
+		"" if parts == 0 else ", 1 part inside" if parts == 1 else ", %d parts inside" % parts]
 
 
 func _build_select(page: VBoxContainer) -> void:

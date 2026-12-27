@@ -136,7 +136,12 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_chunk_mesh", "chunk"), &UnpBuild::get_chunk_mesh);
 	ClassDB::bind_method(D_METHOD("get_bodies"), &UnpBuild::get_bodies);
 	ClassDB::bind_method(D_METHOD("get_body_mesh", "body"), &UnpBuild::get_body_mesh);
-	ClassDB::bind_method(D_METHOD("bake", "density"), &UnpBuild::bake);
+	ClassDB::bind_method(D_METHOD("get_volumes"), &UnpBuild::get_volumes);
+	ClassDB::bind_method(D_METHOD("is_too_large_for_volumes"), &UnpBuild::is_too_large_for_volumes);
+	ClassDB::bind_method(D_METHOD("get_volume_mesh", "volume"), &UnpBuild::get_volume_mesh);
+	ClassDB::bind_method(D_METHOD("get_volume_at", "cell"), &UnpBuild::get_volume_at);
+	ClassDB::bind_method(D_METHOD("get_volume_along", "from", "way"), &UnpBuild::get_volume_along);
+	ClassDB::bind_method(D_METHOD("bake", "density", "fills"), &UnpBuild::bake, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("to_bytes"), &UnpBuild::to_bytes);
 	ClassDB::bind_method(D_METHOD("take_bytes", "bytes"), &UnpBuild::take_bytes);
 }
@@ -630,10 +635,62 @@ Array UnpBuild::get_body_mesh(int body) const {
 	return to_arrays(m_build.body_mesh(plan, body));
 }
 
-Ref<UnpBakedVehicle> UnpBuild::bake(double density) const {
+const unp::building::Volumes &UnpBuild::volumes() const {
+	if (!m_volumes_known || m_volumes_of != m_build.fingerprint()) {
+		m_volumes = m_build.volumes();
+		m_volumes_of = m_build.fingerprint();
+		m_volumes_known = true;
+	}
+	return m_volumes;
+}
+
+TypedArray<Dictionary> UnpBuild::get_volumes() const {
+	TypedArray<Dictionary> out;
+	for (const unp::building::Volumes::One &one : volumes().list) {
+		Dictionary d;
+		d["first"] = from_cell(one.first);
+		d["low"] = from_cell(one.low);
+		d["high"] = from_cell(one.high);
+		d["cells"] = int64_t(one.cells);
+		d["space"] = one.space;
+		d["body"] = int64_t(one.body);
+		d["parts"] = int64_t(one.parts.size());
+		out.push_back(d);
+	}
+	return out;
+}
+
+bool UnpBuild::is_too_large_for_volumes() const { return volumes().too_large; }
+
+Array UnpBuild::get_volume_mesh(int volume) const { return to_arrays(m_build.volume_mesh(volumes(), volume)); }
+
+int UnpBuild::get_volume_at(const Vector3i &cell) const { return volumes().at(to_cell(cell)); }
+
+int UnpBuild::get_volume_along(const Vector3 &from, const Vector3 &way) const {
+	return volumes().along({ float(from.x), float(from.y), float(from.z) }, { float(way.x), float(way.y), float(way.z) });
+}
+
+Ref<UnpBakedVehicle> UnpBuild::bake(double density, const Dictionary &fills) const {
 	Ref<UnpBakedVehicle> out;
 	out.instantiate();
-	out->bake(m_build, density);
+	std::vector<std::pair<unp::building::Cell, unp::building::Fill>> marks;
+	const Array keys = fills.keys();
+	for (int64_t i = 0; i < keys.size(); ++i) {
+		const Variant kind = fills[keys[i]];
+		if (keys[i].get_type() != Variant::VECTOR3I || (kind.get_type() != Variant::INT && kind.get_type() != Variant::FLOAT)) {
+			continue;
+		}
+		const int k = int(kind);
+		if (k == 1 || k == 2) {
+			marks.push_back({ to_cell(keys[i]), k == 1 ? unp::building::Fill::kSolid : unp::building::Fill::kHidden });
+		}
+	}
+	if (marks.empty()) {
+		out->bake(m_build, density, nullptr);
+	} else {
+		const unp::building::Filling filling = m_build.filling(marks);
+		out->bake(m_build, density, &filling);
+	}
 	return out;
 }
 

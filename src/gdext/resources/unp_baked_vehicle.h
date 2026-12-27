@@ -7,6 +7,8 @@
 #include <godot_cpp/variant/aabb.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
+#include <godot_cpp/variant/vector3i.hpp>
 
 #include "core/building/build.h"
 
@@ -35,7 +37,8 @@ public:
 		bool ghost = false;
 		JPH::Vec3 middle = JPH::Vec3::sZero(), half = JPH::Vec3::sZero();
 	};
-	void bake(const unp::building::Build &build, double density);
+	// `filling` (may be null): what its spaces become (Filling, build.h).
+	void bake(const unp::building::Build &build, double density, const unp::building::Filling *filling);
 	const std::vector<Body> &bodies() const { return m_bodies; }
 
 	int get_body_count() const { return int(m_bodies.size()); }
@@ -45,6 +48,9 @@ public:
 	Array get_mesh(int body) const;          // for ArrayMesh
 	Array get_collider_mesh(int body) const; // the same for what the physics has
 	AABB get_bounds() const { return m_bounds; } // of all of it
+	// The low corners of parts that stand in hidden spaces: not drawn, nor what they show besides.
+	TypedArray<Vector3i> get_hidden() const;
+	int get_filled() const { return m_filled; } // spaces made solid
 
 protected:
 	static void _bind_methods();
@@ -52,6 +58,8 @@ protected:
 private:
 	std::vector<Body> m_bodies;
 	AABB m_bounds;
+	std::vector<unp::building::Cell> m_hidden;
+	int m_filled = 0;
 };
 
 } // namespace unp::gdext
