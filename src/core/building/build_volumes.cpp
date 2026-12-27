@@ -6,19 +6,22 @@
 
 // Spaces closed off on every side (Volumes, build.h), and what they become in a vehicle.
 //
-// Air is followed from cell to cell, the way outer_faces() does it, but a side between two cells is
-// closed where the faces of the parts on both sides of it cover it together: the slope of a wedge
-// pressed against the slope of another, a small servo's foot beside a block. Cells that parts fill
-// completely take no air. Whatever air the outside doesn't reach is a space, one for each group of
-// cells that air connects.
+// Air is followed from cell to cell, the way outer_faces() does it. A cell with no part is air, one
+// that parts fill (or a control, a box to everything) takes none; any other cell is looked at in
+// 4 x 4 x 4 small cells, each air unless a piece of a part reaches into it (what turns doesn't
+// count, nor do pipes, nor a gap thinner than a small cell). Air goes between small cells next to each
+// other, also into the next cell, so that a thin wall at 45 degrees across a cell keeps its two
+// halves apart, a wedge laid flat over a hole closes it and a small servo's open half doesn't.
+// Whatever air the outside doesn't reach is a space, one for each group that air connects.
 namespace unp::building {
 
 namespace {
 
 constexpr float kClose = 1e-3f;
-constexpr int kSamples = 4; // per axis, in a cell, to tell how much of it parts fill
-
-using Flat = std::vector<std::pair<float, float>>; // a convex outline on a plane
+constexpr int kFine = Volumes::kFine;
+constexpr int kFineAll = kFine * kFine * kFine;
+static_assert(kFineAll <= 64, "the small cells of a cell are bits of one number");
+constexpr float kProbe = 0.13f; // cells in front of a face where what is there is looked at
 
 Point to_point(const Cell &c) { return { float(c.x), float(c.y), float(c.z) }; }
 
@@ -33,67 +36,46 @@ void each_cell(const Cell &at, const Cell &size, F f) {
 	}
 }
 
-// Pipes and controls: to the physics and to the editor their whole box, so they close it as a box.
+// Solid parts and controls: their whole box, as to the physics and the editor (Shape::seals_box).
 bool fills_box(const Part &part) { return part.form().solid || part.form().seals_box; }
 
-// `poly` cut by the line where a * x + b * y = c, keeping where it is more.
-Flat cut(const Flat &poly, float a, float b, float c) {
-	Flat kept;
-	for (std::size_t i = 0; i < poly.size(); ++i) {
-		const auto p = poly[i], q = poly[(i + 1) % poly.size()];
-		const float dp = a * p.first + b * p.second - c;
-		const float dq = a * q.first + b * q.second - c;
-		if (dp >= 0) {
-			kept.push_back(p);
-		}
-		if ((dp >= 0) != (dq >= 0)) {
-			const float t = dp / (dp - dq);
-			kept.push_back({ p.first + (q.first - p.first) * t, p.second + (q.second - p.second) * t });
+// Whether a convex piece (`shift` added to it) reaches into the box from `low` to `high`, more than
+// kClose: by the box's sides and the piece's planes (it may say so of a box just past an edge).
+bool reaches_into(const Piece &piece, const Point &shift, const Point &low, const Point &high) {
+	Point piece_low{ 1e9f, 1e9f, 1e9f }, piece_high{ -1e9f, -1e9f, -1e9f };
+	for (const Piece::Plane &plane : piece.planes) {
+		for (const Point &p : plane.points) {
+			for (int axis = 0; axis < 3; ++axis) {
+				piece_low[axis] = std::min(piece_low[axis], p[axis] + shift[axis]);
+				piece_high[axis] = std::max(piece_high[axis], p[axis] + shift[axis]);
+			}
 		}
 	}
-	return kept;
+	for (int axis = 0; axis < 3; ++axis) {
+		if (piece_low[axis] > high[axis] - kClose || piece_high[axis] < low[axis] + kClose) {
+			return false;
+		}
+	}
+	for (const Piece::Plane &plane : piece.planes) {
+		const float offset = plane.offset + plane.normal.dot(shift);
+		float nearest = 1e9f; // of the box's corners, the one furthest inside the plane
+		for (int i = 0; i < 8; ++i) {
+			const Point corner{ i & 1 ? high.x : low.x, i & 2 ? high.y : low.y, i & 4 ? high.z : low.z };
+			nearest = std::min(nearest, plane.normal.dot(corner));
+		}
+		if (nearest > offset - kClose) {
+			return false; // all of the box is outside this plane
+		}
+	}
+	return true;
 }
 
-float area(const Flat &poly) {
-	float twice = 0;
-	for (std::size_t i = 0; i < poly.size(); ++i) {
-		const auto p = poly[i], q = poly[(i + 1) % poly.size()];
-		twice += p.first * q.second - q.first * p.second;
-	}
-	return std::abs(twice) * 0.5f;
-}
-
-// What two convex outlines have in common.
-float common(Flat a, const Flat &b) {
-	if (b.size() < 3) {
-		return 0;
-	}
-	const float turn = (b[1].first - b[0].first) * (b[2].second - b[0].second) - (b[1].second - b[0].second) * (b[2].first - b[0].first);
-	const float sign = turn >= 0 ? 1.0f : -1.0f;
-	for (std::size_t i = 0; i < b.size() && a.size() >= 3; ++i) {
-		const auto p = b[i], q = b[(i + 1) % b.size()];
-		// The inner side of the edge p -> q.
-		const float nx = -(q.second - p.second) * sign, ny = (q.first - p.first) * sign;
-		a = cut(a, nx, ny, nx * p.first + ny * p.second);
-	}
-	return a.size() >= 3 ? area(a) : 0;
-}
-
-// A flat outline (cells) on a plane across `axis`, within the square from (low_a, low_b), one cell across.
-Flat in_square(const std::vector<Point> &points, const Point &shift, int axis, float low_a, float low_b) {
-	const int a = (axis + 1) % 3, b = (axis + 2) % 3;
-	Flat poly;
+Point middle_of(const std::vector<Point> &points) {
+	Point sum;
 	for (const Point &p : points) {
-		poly.push_back({ p[a] + shift[a], p[b] + shift[b] });
+		sum = sum + p;
 	}
-	const float edges[4][3] = { { 1, 0, low_a }, { -1, 0, -(low_a + 1) }, { 0, 1, low_b }, { 0, -1, -(low_b + 1) } };
-	for (const auto &edge : edges) {
-		poly = cut(poly, edge[0], edge[1], edge[2]);
-		if (poly.size() < 3) {
-			return {};
-		}
-	}
-	return poly;
+	return sum * (1.0f / float(std::max<std::size_t>(points.size(), 1)));
 }
 
 // A flat outline (cells) cut to a box.
@@ -144,6 +126,21 @@ std::int32_t Volumes::at(const Cell &cell) const {
 	return label[std::size_t(c.x) + std::size_t(size.x) * (std::size_t(c.y) + std::size_t(size.y) * std::size_t(c.z))];
 }
 
+std::int32_t Volumes::at_point(const Point &p) const {
+	const Cell cell{ int(std::floor(p.x)), int(std::floor(p.y)), int(std::floor(p.z)) };
+	const Cell c = cell - low;
+	if (c.x < 0 || c.y < 0 || c.z < 0 || c.x >= size.x || c.y >= size.y || c.z >= size.z) {
+		return kOutside;
+	}
+	const std::size_t i = std::size_t(c.x) + std::size_t(size.x) * (std::size_t(c.y) + std::size_t(size.y) * std::size_t(c.z));
+	const auto found = mixed.find(i);
+	if (found == mixed.end()) {
+		return label[i];
+	}
+	const auto small = [&](float v, int at) { return std::clamp(int((v - float(at)) * float(kFine)), 0, kFine - 1); };
+	return fine[std::size_t(found->second)][std::size_t(small(p.x, cell.x) + kFine * (small(p.y, cell.y) + kFine * small(p.z, cell.z)))];
+}
+
 bool Volumes::touches(const Spot &part, std::int32_t volume) const {
 	const auto stands = standing.find(part);
 	if (stands != standing.end()) {
@@ -161,66 +158,12 @@ int Volumes::along(const Point &from, const Point &way) const {
 	const Point dir = way.normalized() * (0.25f * kCell);
 	const float far = float(size.x + size.y + size.z) * 4.0f + (from - to_point(low) * kCell).length() / (0.25f * kCell);
 	for (int i = 0; i < int(far); ++i) {
-		const Point p = (from + dir * float(i)) * (1.0f / kCell);
-		const std::int32_t v = at({ int(std::floor(p.x)), int(std::floor(p.y)), int(std::floor(p.z)) });
+		const std::int32_t v = at_point((from + dir * float(i)) * (1.0f / kCell));
 		if (v >= 0) {
 			return v;
 		}
 	}
 	return -1;
-}
-
-bool Build::side_closed(const Cell &cell, int side) const {
-	const int axis = side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
-	const Cell next = cell + side_step(side);
-	const float plane = float(cell[axis] + side % 2);
-	const float low_a = float(cell[a]), low_b = float(cell[b]);
-	std::vector<Flat> mine, theirs; // on the side, of the parts in `cell` and in `next`
-	bool covered = false;
-	const auto gather = [&](const Cell &in, int facing, std::vector<Flat> &out) {
-		each_in(in, [&](const Spot &spot) {
-			if (covered) {
-				return;
-			}
-			const Part &part = m_parts.at(spot);
-			if (fills_box(part)) {
-				covered = true; // (`in` is one of its cells)
-				return;
-			}
-			for (const Face &face : part.turned().faces) {
-				if (face.side != facing || face.moving || std::abs(face.points[0][axis] + float(spot.at[axis]) - plane) > kClose) {
-					continue;
-				}
-				Flat flat = in_square(face.points, to_point(spot.at), axis, low_a, low_b);
-				if (!flat.empty()) {
-					out.push_back(std::move(flat));
-				}
-			}
-		});
-	};
-	gather(cell, side, mine);
-	gather(next, side ^ 1, theirs);
-	if (covered) {
-		return true;
-	}
-	// Faces of one side never overlap (parts don't), so what they cover together is the sum of
-	// both less what the two have in common.
-	float sum = 0;
-	for (const Flat &f : mine) {
-		sum += area(f);
-	}
-	for (const Flat &f : theirs) {
-		sum += area(f);
-	}
-	if (sum < 1.0f - kClose) {
-		return false;
-	}
-	for (const Flat &f : mine) {
-		for (const Flat &g : theirs) {
-			sum -= common(f, g);
-		}
-	}
-	return sum > 1.0f - kClose;
 }
 
 Volumes Build::volumes() const {
@@ -241,107 +184,195 @@ Volumes Build::volumes() const {
 	const auto index = [&](const Cell &c) {
 		return std::size_t(c.x - low.x) + std::size_t(size.x) * (std::size_t(c.y - low.y) + std::size_t(size.y) * std::size_t(c.z - low.z));
 	};
+	const auto cell_of = [&](std::size_t i) {
+		return Cell{ low.x + int(i % std::size_t(size.x)), low.y + int((i / std::size_t(size.x)) % std::size_t(size.y)), low.z + int(i / (std::size_t(size.x) * std::size_t(size.y))) };
+	};
 	const auto inside = [&](const Cell &c) {
 		return c.x >= low.x && c.y >= low.y && c.z >= low.z && c.x < low.x + size.x && c.y < low.y + size.y && c.z < low.z + size.z;
 	};
 
-	// How much of each cell parts leave empty, in samples: none for a full one.
-	constexpr int kAll = kSamples * kSamples * kSamples;
-	std::vector<std::uint8_t> empty(total, std::uint8_t(kAll));
-	std::vector<bool> has(total, false);
-	for (const auto &[spot, part] : m_parts) {
-		each_cell(spot.at, part.turned().size, [&](const Cell &c) { has[index(c)] = true; });
-	}
+	// What each cell is: air (no part), full, or looked at in small cells (its number in `open`).
+	constexpr std::int32_t kAir = -1, kFull = -2, kPending = -3;
+	constexpr std::uint64_t kAllOpen = kFineAll == 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << kFineAll) - 1;
+	std::vector<std::int32_t> kind(total, kAir);
+	std::vector<std::uint64_t> open; // per cell looked at: its small cells that are air
+	std::vector<std::size_t> looked; // and which cell it is
 	for (const auto &[spot, part] : m_parts) {
 		each_cell(spot.at, part.turned().size, [&](const Cell &c) {
-			std::uint8_t &left = empty[index(c)];
-			if (left != kAll) {
-				return; // done when its first part was
+			std::int32_t &k = kind[index(c)];
+			if (k != kAir) {
+				return;
 			}
-			int count = 0;
-			for (int i = 0; i < kAll; ++i) {
-				const Point p = to_point(c) + Point{ (float(i % kSamples) + 0.5f) / kSamples, (float((i / kSamples) % kSamples) + 0.5f) / kSamples, (float(i / (kSamples * kSamples)) + 0.5f) / kSamples };
-				bool in = false;
-				each_in(c, [&](const Spot &other_spot) {
-					if (in) {
-						return;
+			k = kPending;
+			std::uint64_t air = kAllOpen;
+			bool full = false;
+			each_in(c, [&](const Spot &other_spot) {
+				const Part &other = m_parts.at(other_spot);
+				if (full || !other.form().closes) {
+					return;
+				}
+				if (fills_box(other)) {
+					full = true;
+					return;
+				}
+				const Point shift = to_point(other_spot.at) - to_point(c);
+				for (const Piece &piece : other.turned().pieces) {
+					if (piece.moving) {
+						continue;
 					}
-					const Part &other = m_parts.at(other_spot);
-					if (fills_box(other)) {
-						in = true;
-						return;
-					}
-					const Point local = p - to_point(other_spot.at);
-					for (const Piece &piece : other.turned().pieces) {
-						if (piece.moving) {
+					for (int s = 0; s < kFineAll; ++s) {
+						if (!(air >> s & 1u)) {
 							continue;
 						}
-						bool within = true;
-						for (const Piece::Plane &plane : piece.planes) {
-							within = within && plane.normal.dot(local) <= plane.offset + kClose;
+						const Point at{ float(s % kFine) / kFine, float((s / kFine) % kFine) / kFine, float(s / (kFine * kFine)) / kFine };
+						if (reaches_into(piece, shift, at, at + Point{ 1.0f / kFine, 1.0f / kFine, 1.0f / kFine })) {
+							air &= ~(std::uint64_t(1) << s);
 						}
-						in = in || within;
 					}
-				});
-				count += in ? 0 : 1;
+				}
+			});
+			if (full || air == 0) {
+				k = kFull;
+			} else {
+				k = std::int32_t(open.size());
+				open.push_back(air);
+				looked.push_back(index(c));
 			}
-			left = std::uint8_t(count);
 		});
 	}
-	const auto open_between = [&](const Cell &c, int side) {
-		const Cell n = c + side_step(side);
-		if (!has[index(c)] && !has[index(n)]) {
-			return true;
-		}
-		return !side_closed(c, side);
-	};
+	const auto is_air = [&](std::int32_t m, int s) { return (open[std::size_t(m)] >> s & 1u) != 0; };
 
-	// Outside air, from a corner of the box around everything (always empty).
-	constexpr std::int32_t kUnknown = -3;
-	out.label.assign(total, kUnknown);
-	std::vector<Cell> open{ low };
-	out.label[0] = Volumes::kOutside;
-	while (!open.empty()) {
-		const Cell c = open.back();
-		open.pop_back();
-		for (int side = 0; side < kSides; ++side) {
-			const Cell n = c + side_step(side);
-			if (!inside(n) || out.label[index(n)] != kUnknown || empty[index(n)] == 0 || !open_between(c, side)) {
-				continue;
-			}
-			out.label[index(n)] = Volumes::kOutside;
-			open.push_back(n);
+	// Air followed from the outside, then from each piece of air it didn't reach: a group each.
+	constexpr std::int32_t kUnknown = -4;
+	std::vector<std::int32_t> group(total, kUnknown);                                 // air cells
+	std::vector<std::array<std::int32_t, kFineAll>> small(open.size());                // small cells
+	for (std::size_t m = 0; m < open.size(); ++m) {
+		for (int s = 0; s < kFineAll; ++s) {
+			small[m][std::size_t(s)] = is_air(std::int32_t(m), s) ? kUnknown : Volumes::kWall;
 		}
 	}
-	// What is left of the air: spaces. (Cells are gone through by z, then y, then x: so a space's
-	// first cell is the first of them.)
-	for (std::size_t i = 0; i < total; ++i) {
-		if (out.label[i] != kUnknown) {
-			continue;
+	struct Node {
+		std::size_t cell;
+		int sub; // -1: all of an air cell
+	};
+	std::vector<Node> todo;
+	const auto visit = [&](std::size_t cell, int sub, std::int32_t id) {
+		std::int32_t &l = sub < 0 ? group[cell] : small[std::size_t(kind[cell])][std::size_t(sub)];
+		if (l == kUnknown) {
+			l = id;
+			todo.push_back({ cell, sub });
 		}
-		if (empty[i] == 0) {
-			out.label[i] = Volumes::kWall;
-			continue;
-		}
-		const std::int32_t id = std::int32_t(out.list.size());
-		const Cell first{ low.x + int(i % std::size_t(size.x)), low.y + int((i / std::size_t(size.x)) % std::size_t(size.y)), low.z + int(i / (std::size_t(size.x) * std::size_t(size.y))) };
-		Volumes::One one;
-		one.first = one.low = one.high = first;
-		out.list.push_back(one);
-		out.label[i] = id;
-		open = { first };
-		while (!open.empty()) {
-			const Cell c = open.back();
-			open.pop_back();
+	};
+	const auto spread = [&](std::int32_t id) {
+		while (!todo.empty()) {
+			const Node node = todo.back();
+			todo.pop_back();
+			const Cell c = cell_of(node.cell);
+			int at[3] = { 0, 0, 0 };
+			if (node.sub >= 0) {
+				at[0] = node.sub % kFine, at[1] = (node.sub / kFine) % kFine, at[2] = node.sub / (kFine * kFine);
+			}
 			for (int side = 0; side < kSides; ++side) {
-				const Cell n = c + side_step(side);
-				if (!inside(n) || out.label[index(n)] != kUnknown || empty[index(n)] == 0 || !open_between(c, side)) {
+				const int axis = side / 2, step = side % 2 ? 1 : -1;
+				if (node.sub >= 0 && at[axis] + step >= 0 && at[axis] + step < kFine) { // within the cell
+					int next[3] = { at[0], at[1], at[2] };
+					next[axis] += step;
+					if (small[std::size_t(kind[node.cell])][std::size_t(next[0] + kFine * (next[1] + kFine * next[2]))] == kUnknown) {
+						visit(node.cell, next[0] + kFine * (next[1] + kFine * next[2]), id);
+					}
 					continue;
 				}
-				out.label[index(n)] = id;
-				open.push_back(n);
+				const Cell n = c + side_step(side);
+				if (!inside(n)) {
+					continue;
+				}
+				const std::size_t ni = index(n);
+				const std::int32_t k = kind[ni];
+				if (k == kAir) {
+					visit(ni, -1, id);
+				} else if (k >= 0) {
+					// Into its small cells on the side toward this one: from a small cell, the one
+					// across from it; from a whole air cell, all of them on that side.
+					const int edge = side % 2 ? 0 : kFine - 1;
+					for (int u = 0; u < kFine; ++u) {
+						for (int v = 0; v < kFine; ++v) {
+							int next[3];
+							next[axis] = edge;
+							next[(axis + 1) % 3] = node.sub >= 0 ? at[(axis + 1) % 3] : u;
+							next[(axis + 2) % 3] = node.sub >= 0 ? at[(axis + 2) % 3] : v;
+							const int sub = next[0] + kFine * (next[1] + kFine * next[2]);
+							if (small[std::size_t(k)][std::size_t(sub)] == kUnknown) {
+								visit(ni, sub, id);
+							}
+							if (node.sub >= 0) {
+								u = v = kFine; // just the one
+							}
+						}
+					}
+				}
 			}
 		}
+	};
+	visit(0, -1, Volumes::kOutside); // a corner of the box around everything: always air
+	spread(Volumes::kOutside);
+	std::int32_t groups = 0;
+	for (std::size_t i = 0; i < total; ++i) {
+		if (kind[i] == kAir && group[i] == kUnknown) {
+			visit(i, -1, groups);
+			spread(groups++);
+		} else if (kind[i] >= 0) {
+			for (int s = 0; s < kFineAll; ++s) {
+				if (small[std::size_t(kind[i])][std::size_t(s)] == kUnknown) {
+					visit(i, s, groups);
+					spread(groups++);
+				}
+			}
+		}
+	}
+
+	// Each cell is of one space if all its air is; with air of the outside it is outside, with air
+	// of two spaces (a thin wall between them) or none, a wall.
+	out.label.assign(total, Volumes::kWall);
+	for (std::size_t i = 0; i < total; ++i) {
+		if (kind[i] == kAir) {
+			out.label[i] = group[i];
+		} else if (kind[i] >= 0) {
+			std::int32_t one = kUnknown;
+			bool outside = false, several = false;
+			for (const std::int32_t l : small[std::size_t(kind[i])]) {
+				if (l == Volumes::kWall) {
+					continue;
+				}
+				outside = outside || l == Volumes::kOutside;
+				several = several || (one != kUnknown && one != l);
+				one = l;
+			}
+			out.label[i] = outside ? Volumes::kOutside : several || one == kUnknown ? Volumes::kWall : one;
+		}
+	}
+	// The spaces are those with a cell of their own, numbered by their first cell (by z, then y,
+	// then x); a speck of air between parts within cells is none.
+	std::vector<std::int32_t> number(std::size_t(groups), -1);
+	for (std::size_t i = 0; i < total; ++i) {
+		std::int32_t &l = out.label[i];
+		if (l < 0) {
+			continue;
+		}
+		if (number[std::size_t(l)] < 0) {
+			number[std::size_t(l)] = std::int32_t(out.list.size());
+			Volumes::One one;
+			one.first = one.low = one.high = cell_of(i);
+			out.list.push_back(one);
+		}
+		l = number[std::size_t(l)];
+	}
+	out.fine.resize(open.size());
+	for (std::size_t m = 0; m < open.size(); ++m) {
+		for (int s = 0; s < kFineAll; ++s) {
+			const std::int32_t l = small[m][std::size_t(s)];
+			out.fine[m][std::size_t(s)] = l >= 0 ? (number[std::size_t(l)] >= 0 ? number[std::size_t(l)] : Volumes::kWall) : l;
+		}
+		out.mixed[looked[m]] = std::int32_t(m);
 	}
 
 	// What stands in a space: parts that touch it (in their cells or next to them) and nothing else.
@@ -430,7 +461,15 @@ Volumes Build::volumes() const {
 		// All of a cell whose parts stand in it; else what its walls leave empty.
 		bool own = true;
 		each_in(c, [&](const Spot &spot) { own = own && out.standing.count(spot) > 0; });
-		one.space += cell_space * (own ? 1.0f : float(empty[i]) / float(kAll));
+		float air = kind[i] == kAir ? 1.0f : 0.0f;
+		if (kind[i] >= 0) {
+			int count = 0;
+			for (const std::int32_t s : out.fine[std::size_t(kind[i])]) {
+				count += s == l ? 1 : 0;
+			}
+			air = float(count) / float(kFineAll);
+		}
+		one.space += cell_space * (own ? 1.0f : air);
 	}
 	return out;
 }
@@ -446,13 +485,18 @@ Mesh Build::volume_mesh(const Volumes &volumes, int volume, bool outer) const {
 		const auto found = volumes.walling.find(spot);
 		return found != volumes.walling.end() && found->second.size() == 1 && found->second[0] == volume;
 	};
-	// A cell that is taken in: of the space, or with nothing in it but what stands in it or its own walls.
-	const auto taken = [&](const Cell &c) {
-		if (volumes.at(c) == volume) {
+	// Whether what is just in front of a face (cells) is of what is shown: the space's air; taken in,
+	// also its own walls and what stands in it.
+	const auto shown_at = [&](const Point &p, bool taken_in) {
+		const std::int32_t l = volumes.at_point(p);
+		if (l == volume) {
 			return true;
 		}
+		if (!taken_in || l != Volumes::kWall) {
+			return false;
+		}
 		bool any = false, all = true;
-		each_in(c, [&](const Spot &spot) {
+		each_in(Cell{ int(std::floor(p.x)), int(std::floor(p.y)), int(std::floor(p.z)) }, [&](const Spot &spot) {
 			any = true;
 			const auto stands = volumes.standing.find(spot);
 			all = all && ((stands != volumes.standing.end() && stands->second == volume) || own_wall(spot));
@@ -463,10 +507,20 @@ Mesh Build::volume_mesh(const Volumes &volumes, int volume, bool outer) const {
 		if (volumes.standing.count(spot) > 0) {
 			continue;
 		}
+		// Seen from inside: what faces the space. Taken in: what faces away from it, its outside.
 		const bool taken_in = outer && own_wall(spot);
 		const Part &part = m_parts.at(spot);
 		const Turned &turned = part.turned();
 		const Point at = to_point(spot.at);
+		const auto add = [&](const std::vector<Point> &piece, const Face &face, float body) {
+			if (piece.empty()) {
+				return;
+			}
+			const bool in_front = shown_at(middle_of(piece) + face.normal * kProbe, taken_in);
+			if (taken_in ? !in_front : in_front) {
+				add_polygon(mesh, piece, face.normal, body);
+			}
+		};
 		for (const Face &face : turned.faces) {
 			const float body = body_key(part.body_of(face.moving));
 			std::vector<Point> placed;
@@ -474,7 +528,7 @@ Mesh Build::volume_mesh(const Volumes &volumes, int volume, bool outer) const {
 				placed.push_back(p + at);
 			}
 			if (face.side >= 0) {
-				// Each square of it in front of a cell of the space (taken in: in front of one that isn't).
+				// Square by square of the cells in front of it.
 				const int axis = face.side / 2, a = (axis + 1) % 3, b = (axis + 2) % 3;
 				const float plane = placed[0][axis];
 				float low_a = 1e9f, high_a = -1e9f, low_b = 1e9f, high_b = -1e9f;
@@ -484,35 +538,17 @@ Mesh Build::volume_mesh(const Volumes &volumes, int volume, bool outer) const {
 				}
 				for (int i = int(std::floor(low_a + kClose)); i < int(std::ceil(high_a - kClose)); ++i) {
 					for (int k = int(std::floor(low_b + kClose)); k < int(std::ceil(high_b - kClose)); ++k) {
-						Cell front;
-						front[axis] = int(std::lround(plane)) - (face.side % 2 ? 0 : 1);
-						front[a] = i;
-						front[b] = k;
-						if (taken_in ? taken(front) : volumes.at(front) != volume) {
-							continue;
-						}
-						Point low_corner = to_point(front), high_corner = to_point(front) + Point{ 1, 1, 1 };
-						low_corner[axis] = high_corner[axis] = plane;
-						low_corner[axis] -= 0.5f; // (the plane itself is kept)
-						high_corner[axis] += 0.5f;
-						const std::vector<Point> piece = in_box(placed, low_corner, high_corner);
-						if (!piece.empty()) {
-							add_polygon(mesh, piece, face.normal, body);
-						}
+						Point low_corner, high_corner;
+						low_corner[a] = float(i), high_corner[a] = float(i + 1);
+						low_corner[b] = float(k), high_corner[b] = float(k + 1);
+						low_corner[axis] = plane - 0.5f; // (the plane itself is kept)
+						high_corner[axis] = plane + 0.5f;
+						add(in_box(placed, low_corner, high_corner), face, body);
 					}
 				}
 			} else {
-				// A slope inside its box: its piece in each of its cells that is of the space (taken
-				// in: that is outside it).
-				each_cell(spot.at, turned.size, [&](const Cell &c) {
-					if (taken_in ? volumes.at(c) == volume : volumes.at(c) != volume) {
-						return;
-					}
-					const std::vector<Point> piece = in_box(placed, to_point(c), to_point(c) + Point{ 1, 1, 1 });
-					if (!piece.empty()) {
-						add_polygon(mesh, piece, face.normal, body);
-					}
-				});
+				// A slope inside its box: its piece in each of its cells.
+				each_cell(spot.at, turned.size, [&](const Cell &c) { add(in_box(placed, to_point(c), to_point(c) + Point{ 1, 1, 1 }), face, body); });
 			}
 		}
 	}

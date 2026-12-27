@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <Jolt/Jolt.h> // must be first
 
 #include <doctest/doctest.h>
@@ -402,4 +403,58 @@ TEST_CASE("volumes: bodies inside filled spaces are secondary, doors stay; hidde
 	REQUIRE(a.list.size() == 1);
 	const Filling arm_hidden = arm.filling({ { a.list[0].first, Fill::kHidden } });
 	CHECK(arm.bodies(&arm_hidden).size() == 2);
+}
+
+TEST_CASE("volumes: panel walls meet at a corner with two mitred panels or one at 45 degrees") {
+	const std::vector<int> on_x = turns_with("panel", { 1, 1, 1 }, 0, true), on_z = turns_with("panel", { 1, 1, 1 }, 4, true);
+	REQUIRE(!on_x.empty());
+	REQUIRE(!on_z.empty());
+	// Walls of panels on -x and -z, the corner where they meet left empty.
+	const auto walls = [&]() {
+		Build b = shell({ 0, 0, 0 }, { 2, 2, 2 });
+		for (int y = 0; y < 3; ++y) {
+			for (int i = 0; i < 3; ++i) {
+				REQUIRE(b.remove(Cell{ -1, y, i }));
+				REQUIRE(b.place({ -1, y, i }, make("panel", on_x[0])));
+				REQUIRE(b.remove(Cell{ i, y, -1 }));
+				REQUIRE(b.place({ i, y, -1 }, make("panel", on_z[0])));
+			}
+			REQUIRE(b.remove(Cell{ -1, y, -1 }));
+		}
+		return b;
+	};
+	CHECK(walls().volumes().list.empty());
+	// The ways a part can go in the corner cells so that the room is closed (each tried in all of them).
+	const auto closing = [&](const char *name, const std::vector<int> &with, const std::vector<int> *only = nullptr) {
+		std::vector<int> out;
+		for (int turn = 0; turn < kTurns; ++turn) {
+			if (only != nullptr && std::find(only->begin(), only->end(), turn) == only->end()) {
+				continue;
+			}
+			Build b = walls();
+			bool placed = true;
+			for (int y = 0; y < 3; ++y) {
+				placed = placed && b.place({ -1, y, -1 }, make(name, turn));
+				for (const int other : with) {
+					placed = placed && b.place({ -1, y, -1 }, make(name, other));
+				}
+			}
+			if (placed && b.volumes().list.size() == 1) {
+				out.push_back(turn);
+			}
+		}
+		return out;
+	};
+	// One mitre going on from a wall, flush with its outside, is half a corner: the room leaks by
+	// its bevel. (On the inside of the corner cell it touches the other wall's end, which closes it.)
+	const std::vector<int> flush = turns_with("panel_mitre", { 1, 1, 1 }, 4, true);
+	REQUIRE(!flush.empty());
+	CHECK(closing("panel_mitre", {}, &flush).empty());
+	bool pair = false;
+	for (int first = 0; first < kTurns && !pair; ++first) {
+		pair = !closing("panel_mitre", { first }).empty();
+	}
+	CHECK(pair);
+	CHECK(!closing("panel_slope", {}).empty()); // across the corner, the room on one side of it
+	CHECK(!closing("panel_tip", {}).empty()); // in the inside of the corner, against both walls' ends
 }

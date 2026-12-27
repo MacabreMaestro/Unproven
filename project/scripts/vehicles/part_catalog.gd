@@ -44,6 +44,9 @@ const PARTS := {
 	&"inverse_pyramid_2x2": ["Inverse Pyramid 2x2", "Blocks", "A block two cubes wide each way with a pyramid's tip cut off."],
 	&"panel": ["Panel", "Blocks", "A thin wall, half a cube thick. Stretch it along its face for walls, floors and partitions."],
 	&"panel_triangle": ["Triangle Panel", "Blocks", "A thin wall in the shape of a right triangle, half a cube thick. Gable ends and sloped walls."],
+	&"panel_mitre": ["Mitred Panel", "Blocks", "A thin wall cut at 45 degrees at one end. Two in one cube make the square corner of two walls."],
+	&"panel_slope": ["Sloped Panel", "Blocks", "A thin wall at 45 degrees across a cube, flush with the slope of a wedge. Its ends meet straight panels."],
+	&"panel_tip": ["Panel Corner", "Blocks", "A small triangle, a cube long, that fills the inside corner where two thin walls meet."],
 	&"servo": ["Servo 1x1", "Mechanical", "Turns its round head to an angle, or spins it. What is built on the head moves with it."],
 	&"servo_3x3": ["Servo 3x3", "Mechanical", "A large, strong servo with a head two cubes across. Turntables, wheels, turrets."],
 	&"hinge": ["Hinge 1x1", "Mechanical", "Swings what is built on its top up to 90 degrees either way. Doors, hatches, flaps."],
@@ -64,6 +67,20 @@ const PARTS := {
 	&"pipe_small_bend": ["Small Pipe Bend", "Pipes", "Turns a thin round tube by 90 degrees. An elbow."],
 	&"pipe_large": ["Large Pipe", "Pipes", "A thick round tube, 0.2 m across. Axles, barrels, chimneys."],
 	&"pipe_large_bend": ["Large Pipe Bend", "Pipes", "Turns a thick round tube by 90 degrees. An elbow."],
+	&"pipe_small_end": ["Small Pipe End", "Pipes", "A thin pipe junction: closes a pipe with a round knot."],
+	&"pipe_small_tee": ["Small Pipe Tee", "Pipes", "A thin pipe junction: a straight run with one branch to the side."],
+	&"pipe_small_corner": ["Small Pipe Corner", "Pipes", "A thin pipe junction: three ways at right angles to each other."],
+	&"pipe_small_cross": ["Small Pipe Cross", "Pipes", "A thin pipe junction: four ways in one flat cross."],
+	&"pipe_small_tee_corner": ["Small Pipe Tee Corner", "Pipes", "A thin pipe junction: a straight run with two branches at right angles to each other."],
+	&"pipe_small_five": ["Small Pipe 5-Way", "Pipes", "A thin pipe junction: five ways: all but one side."],
+	&"pipe_small_six": ["Small Pipe 6-Way", "Pipes", "A thin pipe junction: all six ways."],
+	&"pipe_large_end": ["Large Pipe End", "Pipes", "A thick pipe junction: closes a pipe with a round knot."],
+	&"pipe_large_tee": ["Large Pipe Tee", "Pipes", "A thick pipe junction: a straight run with one branch to the side."],
+	&"pipe_large_corner": ["Large Pipe Corner", "Pipes", "A thick pipe junction: three ways at right angles to each other."],
+	&"pipe_large_cross": ["Large Pipe Cross", "Pipes", "A thick pipe junction: four ways in one flat cross."],
+	&"pipe_large_tee_corner": ["Large Pipe Tee Corner", "Pipes", "A thick pipe junction: a straight run with two branches at right angles to each other."],
+	&"pipe_large_five": ["Large Pipe 5-Way", "Pipes", "A thick pipe junction: five ways: all but one side."],
+	&"pipe_large_six": ["Large Pipe 6-Way", "Pipes", "A thick pipe junction: all six ways."],
 }
 
 ## The other hand of a part that isn't its own mirror image: made by mirroring, not listed.
@@ -79,11 +96,13 @@ const FAMILIES := {
 	&"pyramid": [&"pyramid", &"pyramid_1x2", &"pyramid_1x4", &"pyramid_1x8", &"pyramid_2x2"],
 	&"inverse_pyramid": [&"inverse_pyramid", &"inverse_pyramid_1x2", &"inverse_pyramid_1x4", &"inverse_pyramid_1x8", &"inverse_pyramid_2x2"],
 	&"servo": [&"servo", &"servo_3x3"],
-	&"panel": [&"panel", &"panel_triangle"],
+	&"panel": [&"panel", &"panel_triangle", &"panel_mitre", &"panel_slope", &"panel_tip"],
 	&"processor": [&"processor", &"processor_1x2", &"processor_2x2"],
 	&"hinge": [&"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half"],
-	&"pipe_small": [&"pipe_small", &"pipe_small_bend"],
-	&"pipe_large": [&"pipe_large", &"pipe_large_bend"],
+	&"pipe_small": [&"pipe_small", &"pipe_small_bend", &"pipe_small_end", &"pipe_small_tee", &"pipe_small_corner", &"pipe_small_cross",
+		&"pipe_small_tee_corner", &"pipe_small_five", &"pipe_small_six"],
+	&"pipe_large": [&"pipe_large", &"pipe_large_bend", &"pipe_large_end", &"pipe_large_tee", &"pipe_large_corner", &"pipe_large_cross",
+		&"pipe_large_tee_corner", &"pipe_large_five", &"pipe_large_six"],
 }
 
 static var _numbers := {}   # id -> its number in C++

@@ -968,8 +968,13 @@ void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low
 			bool all = true;
 			if (face.side >= 0) {
 				each_under(at, turned.size, face.side, face.points, [&](const Cell &c) { all = all && hidden_in(c + side_step(face.side)); });
-			} else {
-				each_cell(at, turned.size, [&](const Cell &c) { all = all && hidden_in(c); });
+			} else { // a slope: what is just in front of it
+				Point middle;
+				for (const Point &p : face.points) {
+					middle = middle + p;
+				}
+				middle = middle * (1.0f / float(face.points.size())) + to_point(at) + face.normal * 0.13f;
+				all = filling->hides(filling->volumes.at_point(middle));
 			}
 			if (all) {
 				continue;

@@ -88,6 +88,8 @@ const GROUPS := {
 		&"editor_stretch": ["Stretch tool (stretch a part's flat sides)", "key:Z"],
 		&"editor_volumes": ["Volume tool (closed spaces)", "key:Y"],
 		&"editor_mirror": ["Mirror tool", "key:H"],
+		&"editor_next_size": ["Next size or kind of the part (wedge 1x1, 1x2, 1x4...)", "key:Right"],
+		&"editor_previous_size": ["Previous size or kind of the part", "key:Left"],
 		&"editor_copy": ["Copy the selection", "ctrl+key:C"],
 		&"editor_cut": ["Cut the selection", "ctrl+key:X"],
 		&"editor_paste": ["Paste", "ctrl+key:V"],

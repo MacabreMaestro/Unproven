@@ -28,7 +28,7 @@ const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"hinge": V
 	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"processor_1x2": Vector3i.UP,
 	&"processor_2x2": Vector3i.UP, &"knob": Vector3i.UP, &"switch": Vector3i.UP, &"button": Vector3i.UP, &"slider": Vector3i.UP, &"light": Vector3i.UP, &"pipe_small": Vector3i.BACK,
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK,
-	&"panel": Vector3i.BACK, &"panel_triangle": Vector3i.BACK}
+	&"panel": Vector3i.BACK, &"panel_triangle": Vector3i.BACK, &"panel_mitre": Vector3i.BACK}
 ## The key of each tool (and of the mirror's menu).
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
 	Tool.BODIES: &"editor_bodies", Tool.SELECT: &"editor_select", Tool.MOVE: &"editor_move_tool", Tool.STRETCH: &"editor_stretch",
@@ -407,9 +407,21 @@ func _why_not(one: Dictionary) -> String:
 
 
 func _turn_for(side: Vector3i) -> int:
-	if _turned_by_hand or not POINTING.has(PartCatalog.HANDS.get(part, part)):
+	var pointing: Variant = pointing_of(part)
+	if _turned_by_hand or pointing == null:
 		return _turn
-	return UnpBuild.turn_toward(POINTING[PartCatalog.HANDS.get(part, part)], side, _turn)
+	return UnpBuild.turn_toward(pointing, side, _turn)
+
+
+## Which way a part points (POINTING), so that it stands on what it is put on; null if it doesn't.
+## Every pipe and junction points along its first way (-z goes into the face).
+static func pointing_of(id: StringName) -> Variant:
+	id = PartCatalog.HANDS.get(id, id)
+	if POINTING.has(id):
+		return POINTING[id]
+	if PartCatalog.family_of(id) in [&"pipe_small", &"pipe_large"]:
+		return Vector3i.BACK
+	return null
 
 
 ## The same part on the other sides of the mirrors, itself first. Parts are {at, shape, turn, …}.
@@ -778,7 +790,7 @@ func pick_part() -> void:
 	if id.is_empty():
 		return
 	choose_part(id)
-	if not POINTING.has(PartCatalog.HANDS.get(id, id)):
+	if pointing_of(id) == null:
 		_turn = int(one.turn)
 		_turned_by_hand = true
 	ui.show_readout(id)
@@ -1771,7 +1783,27 @@ func _take_part(event: InputEvent) -> bool:
 		if InputActions.triggered(event, StringName("editor_slot_%d" % (i + 1))):
 			choose_slot(i)
 			return true
+	for way: int in [1, -1]:
+		if InputActions.triggered(event, &"editor_next_size" if way > 0 else &"editor_previous_size"):
+			step_size(way)
+			return true
 	return false
+
+
+## The next (or previous, `way` -1) size or kind of the part being placed, from the end round to the
+## start: wedge 1x1, 1x2, 1x4, 1x8. It goes in the hotbar slot the part is in, if it is in one.
+func step_size(way: int) -> void:
+	var sizes := PartCatalog.variants_of(part)
+	var at := sizes.find(PartCatalog.HANDS.get(part, part))
+	if sizes.size() < 2 or at < 0:
+		return
+	var next := sizes[posmod(at + way, sizes.size())]
+	for i in SLOTS:
+		if ui.slot_part(i) == part:
+			put_in_slot(i, next)
+			break
+	choose_part(next)
+	ui.show_readout(next)
 
 
 ## What Esc closes first.

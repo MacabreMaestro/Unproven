@@ -1681,6 +1681,16 @@ func _test_shared_and_stretched(editor: VehicleEditor) -> void:
 	editor.ui.tools.set_mirror([false, false, false])
 	await _key(KEY_ESCAPE)
 	_check(editor._stretching.is_empty() and not editor.stage._seeing_through, "Stretch tool: Esc didn't let the part go")
+	# The arrow keys go through the sizes of the part in its hotbar slot, round from the end.
+	VehicleEditor.put_in_slot(1, &"wedge")
+	editor.ui.show_settings()
+	editor.choose_slot(1)
+	await _key(KEY_RIGHT)
+	_check(editor.part == &"wedge_1x2" and editor.ui.slot_part(1) == &"wedge_1x2", "Sizes: Right gave %s in slot %s" % [editor.part, editor.ui.slot_part(1)])
+	await _key(KEY_LEFT)
+	await _key(KEY_LEFT)
+	_check(editor.part == &"wedge_1x8", "Sizes: Left from the first didn't go round to the last: %s" % editor.part)
+	editor.choose_part(&"block")
 	# The volume tool: a hollow box of blocks is one closed space, made solid and then a room again.
 	editor.design.reset()
 	editor.design.edit(func(b: UnpBuild) -> void:

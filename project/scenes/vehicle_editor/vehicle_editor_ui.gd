@@ -164,6 +164,7 @@ func show_hints(tool: int, pasting: bool) -> void:
 			lines = [[key.call(&"editor_place"), "Place; drag for a line or an area (Shift: a box)"],
 				[turn, "Turn the part (Shift: the other way)"], [flip, "Mirror the part"],
 				[key.call(&"editor_pick_color"), "Take the part under the mouse"],
+				["%s / %s" % [key.call(&"editor_previous_size"), key.call(&"editor_next_size")], "Other sizes of the part"],
 				["%s / 1-0" % key.call(&"editor_inventory"), "Parts, hotbar"]]
 		VehicleEditor.Tool.DELETE:
 			lines = [[key.call(&"editor_place"), "Delete; drag over parts for many"], [key.call(&"editor_delete"), "Stop deleting"]]

@@ -339,7 +339,7 @@ func _build_hint(page: VBoxContainer, text: String) -> void:
 
 
 func _build_volumes(page: VBoxContainer) -> void:
-	_build_hint(page, "Every space closed off on all sides has a color of its own; the vehicle turns see-through. Click a space to see it on the left and choose what it becomes.\n\nA side is closed where faces cover it, together with what is pressed against it: two wedges in one block, a wedge laid flat over a hole. The turning heads of servos and hinges close nothing, and neither do pipes; controls close their whole cell. Doors close what they cover as built.\n\nThis changes the vehicle in the world only. In the editor everything stays as built.")
+	_build_hint(page, "Every space closed off on all sides has a color of its own; the vehicle turns see-through. Click a space to see it on the left and choose what it becomes.\n\nAir goes around parts as they look, so thin walls, slopes and wedges laid over a hole all close a space, and a gap narrower than a quarter of a cube is closed too. The turning heads of servos and hinges close nothing, and neither do pipes; controls close their whole cell. Doors close what they cover as built.\n\nThis changes the vehicle in the world only. In the editor everything stays as built.")
 	for label: Label in [_volume_count, _volume_under]:
 		label.theme_type_variation = &"Caption"
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

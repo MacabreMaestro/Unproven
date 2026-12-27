@@ -2,6 +2,7 @@
 #include "core/building/parts.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -103,10 +104,10 @@ float body_key(std::uint32_t body);
 std::uint32_t legacy_body(const Cell &joint);
 
 // Spaces that parts close off on every side (build_volumes.cpp): air that can't reach the outside
-// air, with what stands in it. A side between two cells is closed where the faces on it, of the
-// parts on either side, cover it together; only what doesn't turn counts (not the heads of servos
-// and hinges). Parts that take up their box whatever they look like (pipes, controls) close it as a
-// box. What stands in a space touches it and nothing else (no outside air, no other space): it is
+// air, with what stands in it. Air goes from cell to cell, and through cells with parts in them in
+// small cells (kFine a side) that no piece of a part reaches into; only what doesn't turn counts (not
+// the heads of servos and hinges). Solid parts and controls take their whole box; pipes are round.
+// What stands in a space touches it and nothing else (no outside air, no other space): it is
 // part of the space, as is what is behind a wall's inner layer when a wall is thick.
 struct Volumes {
 	static constexpr std::int32_t kOutside = -1; // a cell outside air reaches
@@ -122,6 +123,11 @@ struct Volumes {
 	std::vector<One> list;
 	Cell low, size;                  // the cells `label` is for
 	std::vector<std::int32_t> label; // per cell: its space, kOutside or kWall
+	// Cells with parts that leave air in them, looked at in kFine^3 small cells: cell (its number in
+	// `label`) -> its small cells' spaces in `fine` (kWall where a part is), by x, then y, then z.
+	static constexpr int kFine = 4;
+	std::unordered_map<std::size_t, std::int32_t> mixed;
+	std::vector<std::array<std::int32_t, kFine * kFine * kFine>> fine;
 	std::unordered_map<Spot, int, SpotHash> standing; // part -> the space it stands in
 	// part -> the spaces it is a wall of (it touches them, and the outside or another space)
 	std::unordered_map<Spot, std::vector<std::int32_t>, SpotHash> walling;
@@ -130,6 +136,8 @@ struct Volumes {
 	bool too_large = false;          // too many cells to look at: no spaces are found
 	// The space a cell is of, kOutside outside `label`.
 	std::int32_t at(const Cell &cell) const;
+	// The space a point (cells) is in: of its small cell where its cell is looked at in them.
+	std::int32_t at_point(const Point &p) const;
 	// The first space on a ray (metres), -1 if none.
 	int along(const Point &from, const Point &way) const;
 };
@@ -306,8 +314,6 @@ private:
 	// it, the same outline the other way: the slopes of two wedges that make a block.
 	bool face_against(const Spot &at, const Part &part, const Face &face) const;
 	void draw(const Spot &at, const Part &part, int moving, const Cell *low, const Cell *high, Drawn &out, const Filling *filling = nullptr) const;
-	// Whether the side of a cell to its neighbour is closed (Volumes).
-	bool side_closed(const Cell &cell, int side) const;
 	static Mesh finish(const Drawn &drawn);
 
 	std::unordered_map<Spot, Part, SpotHash> m_parts;

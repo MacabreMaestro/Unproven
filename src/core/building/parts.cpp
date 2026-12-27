@@ -218,7 +218,8 @@ struct Options {
 	float low = 0, high = 0; // a hinge's limits, radians
 	bool boxed = false;
 	bool box_collision = false;
-	int flat_axis = -1; // a panel's thickness (Turned::flat_axis)
+	bool pipe = false;  // hollow and round: closes no space (Shape::closes); stretched only along a straight run
+	int fixed_axes = 0; // bits of the axes it can't be stretched along (Turned::fixed_axes)
 	// A group added since files of format 3: their colour for it is that of `copied_group`.
 	int added_group = -1, copied_group = -1;
 };
@@ -239,10 +240,11 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	shape.high = options.high;
 	shape.boxed = options.boxed;
 	shape.box_collision = options.box_collision;
+	shape.closes = !options.pipe;
 	Turned base;
 	base.size = size;
 	base.run_axis = run_axis;
-	base.flat_axis = options.flat_axis;
+	base.fixed_axes = options.fixed_axes;
 	base.joint_point = options.point;
 	base.joint_axis = options.axis;
 	for (const Body &body : bodies) {
@@ -385,11 +387,14 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			const Cell to = apply(m, along);
 			out.run_axis = to.x ? 0 : to.y ? 1 : 2;
 		}
-		if (base.flat_axis >= 0) {
-			Cell across;
-			across[base.flat_axis] = 1;
-			const Cell to = apply(m, across);
-			out.flat_axis = to.x ? 0 : to.y ? 1 : 2;
+		out.fixed_axes = 0;
+		for (int axis = 0; axis < 3; ++axis) {
+			if (base.fixed_axes & (1 << axis)) {
+				Cell across;
+				across[axis] = 1;
+				const Cell to = apply(m, across);
+				out.fixed_axes |= 1 << (to.x ? 0 : to.y ? 1 : 2);
+			}
 		}
 		for (int side = 0; side < kSides; ++side) {
 			const int a = (side / 2 + 1) % 3, b = (side / 2 + 2) % 3;
@@ -450,6 +455,50 @@ std::vector<Body> elbow(float half) {
 	return { in, up };
 }
 
+// Pipes meeting in the middle of the cell, one to each side in `ways` (side numbers: -x, +x, -y,
+// +y, -z, +z): a pipe right through where both sides of an axis have one, else one from the middle,
+// and a round knot in the middle (the octagon of the pipes every way) so that bends and ends close.
+std::vector<Body> junction(float half, const std::vector<int> &ways) {
+	std::vector<Body> out;
+	const auto has = [&](int side) { return std::find(ways.begin(), ways.end(), side) != ways.end(); };
+	for (int axis = 0; axis < 3; ++axis) {
+		const bool low = has(axis * 2), high = has(axis * 2 + 1);
+		if (!low && !high) {
+			continue;
+		}
+		const float from = low ? 0.0f : 0.5f, to = high ? 1.0f : 0.5f;
+		Body arm;
+		for (int i = 0; i < 8; ++i) {
+			float u, v;
+			octagon(i, half, u, v);
+			for (const float at : { from, to }) {
+				Point p{ 0.5f, 0.5f, 0.5f };
+				p[axis] = at;
+				p[(axis + 1) % 3] += u;
+				p[(axis + 2) % 3] += v;
+				arm.points.push_back(p);
+			}
+		}
+		arm.group = 0;
+		arm.ends_apart = true;
+		out.push_back(arm);
+	}
+	Body knot; // a rhombicuboctahedron: each of its middles is the pipes' octagon
+	const float a = half, b = half * kEighth;
+	for (int axis = 0; axis < 3; ++axis) {
+		for (int i = 0; i < 8; ++i) {
+			Point p{ 0.5f, 0.5f, 0.5f };
+			p[axis] += i & 1 ? a : -a;
+			p[(axis + 1) % 3] += i & 2 ? b : -b;
+			p[(axis + 2) % 3] += i & 4 ? b : -b;
+			knot.points.push_back(p);
+		}
+	}
+	knot.group = 0;
+	out.push_back(knot);
+	return out;
+}
+
 // A prism along x from x0 to x1, its outline given as (z, y).
 std::vector<Point> along_x(float x0, float x1, const std::vector<std::pair<float, float>> &outline) {
 	std::vector<Point> out;
@@ -494,14 +543,43 @@ std::vector<Point> folded(std::vector<Point> points) {
 
 Shape block(const std::string &name) { return make(name, { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0); }
 
-// Half a cell thick, its whole side on -z: walls, floors and partitions. Stretched only along its face.
-Shape panel(const std::string &name, bool triangle) {
+// Thin walls, half a cell thick, their whole side on -z (z from 0 to 0.5), the same along y: walls,
+// floors, partitions and the pieces that join them. Each stretches only where its slopes stay 45
+// degrees (Turned::fixed_axes).
+//   panel      a flat one; stretched along its face (x, y)
+//   triangle   a right triangle (its right angle at x = y = 0); stretched along its face
+//   mitre      cut at 45 degrees at x = 0 (x >= z): two in one cell are the square corner of two walls
+//   slope      the 45 degree wall across a corner (1 <= x + z <= 1.5): its ends meet a panel on -z
+//              at x = 1 and one on -x at z = 1, its outside is that of a wedge's slope
+//   tip        the small triangle (x + z <= 0.5) between two slopes in a wall at 45 degrees
+enum class Thin { kPanel, kTriangle, kMitre, kSlope, kTip };
+
+Shape panel(const std::string &name, Thin kind) {
 	Options options;
-	options.flat_axis = 2;
-	if (triangle) { // the right angle at x = y = 0
-		return make(name, { 1, 1, 1 }, { { { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 0.5f }, { 1, 0, 0.5f }, { 0, 1, 0.5f } } } }, -1, options);
+	options.fixed_axes = 1 << 2;
+	std::vector<std::pair<float, float>> outline; // (x, z), the same at y = 0 and y = 1
+	switch (kind) {
+		case Thin::kPanel:
+			return make(name, { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 0.5f) } }, 0, options);
+		case Thin::kTriangle:
+			return make(name, { 1, 1, 1 }, { { { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 0.5f }, { 1, 0, 0.5f }, { 0, 1, 0.5f } } } }, -1, options);
+		case Thin::kMitre:
+			outline = { { 0, 0 }, { 1, 0 }, { 1, 0.5f }, { 0.5f, 0.5f } };
+			break;
+		case Thin::kSlope:
+			outline = { { 1, 0 }, { 1, 0.5f }, { 0.5f, 1 }, { 0, 1 } };
+			break;
+		case Thin::kTip:
+			outline = { { 0, 0 }, { 0.5f, 0 }, { 0, 0.5f } };
+			break;
 	}
-	return make(name, { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 0.5f) } }, 0, options);
+	options.fixed_axes = (1 << 0) | (1 << 2); // only along y, its length
+	std::vector<Point> points;
+	for (const auto &[x, z] : outline) {
+		points.push_back({ x, 0, z });
+		points.push_back({ x, 1, z });
+	}
+	return make(name, { 1, 1, 1 }, { { points } }, 1, options);
 }
 
 // Rises toward +z over its length.
@@ -795,9 +873,16 @@ std::vector<Shape> make_all() {
 		tube.ends_apart = true;
 		Options options;
 		options.boxed = options.box_collision = true; // to the physics and the editor its whole cell
+		options.pipe = true;
 		out.push_back(make(kind, { 1, 1, 1 }, { tube }, 2, options));
 		out.push_back(make(kind + "_bend", { 1, 1, 1 }, elbow(half), -1, options));
 	}
+	// Junctions, every way pipes can meet in one cell (the straight pipe and the bend above): each has
+	// one going -z, so that put on a face it joins what is there. New parts go last; see below.
+	const std::vector<std::pair<std::string, std::vector<int>>> junctions = {
+		{ "end", { 4 } }, { "tee", { 4, 5, 1 } }, { "corner", { 4, 1, 3 } }, { "cross", { 4, 5, 0, 1 } },
+		{ "tee_corner", { 4, 5, 1, 3 } }, { "five", { 4, 5, 0, 1, 3 } }, { "six", { 0, 1, 2, 3, 4, 5 } },
+	};
 	out.push_back(servo());
 	out.push_back(large_servo());
 	out.push_back(hinge(false, false));
@@ -809,7 +894,19 @@ std::vector<Shape> make_all() {
 	// Controls are a whole cell (0.2 m every way); what moves on them stands on top of it, past the
 	// collider, so that panels of them can be packed tight.
 	out.push_back(make("knob", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob));
-	// New parts go last, so that the numbers of the others stay as they were.
+	// New parts go last, so that the numbers of the others stay as they were. A new part:
+	//   1. its shape: make(name, size, bodies, run_axis, options), as its own pieces (convex, of
+	//      points in cells from 0 to size). Options say what it is to the rest: `boxed` takes up its
+	//      whole cell to other parts (and `box_collision` to the physics), `pipe` closes no space,
+	//      `fixed_axes` limits stretching (a thin wall's thickness, a 45 degree slope), `joint` and
+	//      its point, axis and limits make a servo or hinge, whose moving pieces turn. Faces, the
+	//      outline of its sides, turns, mirror images, stretching, physics hulls (F3), closed
+	//      spaces and bodies all come from the pieces and these options, with nothing more to do.
+	//   2. PartCatalog.PARTS (name, tab, description), FAMILIES if it is one size or kind of
+	//      another part (one icon, Left / Right), HANDS if it is another's mirror image;
+	//      VehicleEditor.POINTING if it should stand on the face it is put on. The UI self test
+	//      fails for a shape that has none of these.
+	//   3. a doctest of what is new about it (tests/test_volumes.cpp for how it closes a space).
 	out.push_back(hinge(false, true));
 	out.push_back(hinge(true, true));
 	out.push_back(processor("processor", 1, 1));
@@ -819,12 +916,26 @@ std::vector<Shape> make_all() {
 	out.push_back(light());
 	out.push_back(make("slider", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its tracks and knobs: PartVisuals
 	out.push_back(make("button", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its cap: PartVisuals
-	out.push_back(panel("panel", false));
-	out.push_back(panel("panel_triangle", true));
-	for (Shape &shape : out) { // what can be stretched: neither joints, controls, lights nor bends
-		const bool straight_pipe = shape.name == "pipe_small" || shape.name == "pipe_large"; // along its length
-		shape.stretchy = shape.joint == Joint::kNone && (!shape.boxed || straight_pipe);
-		const bool pipe = shape.name.rfind("pipe_", 0) == 0;
+	out.push_back(panel("panel", Thin::kPanel));
+	out.push_back(panel("panel_triangle", Thin::kTriangle));
+	for (const float half : { 0.25f, 0.5f }) {
+		Options options;
+		options.boxed = options.box_collision = options.pipe = true;
+		for (const auto &[name, ways] : junctions) {
+			out.push_back(make(std::string(half < 0.3f ? "pipe_small_" : "pipe_large_") + name, { 1, 1, 1 }, junction(half, ways), -1, options));
+		}
+	}
+	out.push_back(panel("panel_mitre", Thin::kMitre));
+	out.push_back(panel("panel_slope", Thin::kSlope));
+	out.push_back(panel("panel_tip", Thin::kTip));
+	// What follows from what a part is, the same for every part, new ones too:
+	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
+	//              along its length; not joints, controls, lights, bends or junctions
+	//   seals_box  boxed and no joint and no pipe: controls and lights, which close their cell
+	//   closes     all but pipes (Options::pipe)
+	for (Shape &shape : out) {
+		const bool pipe = !shape.closes, straight = shape.turned[0].run_axis >= 0;
+		shape.stretchy = shape.joint == Joint::kNone && (!shape.boxed || (pipe && straight));
 		shape.seals_box = shape.boxed && shape.joint == Joint::kNone && !pipe;
 	}
 	for (std::size_t i = 0; i < out.size(); ++i) {
@@ -924,7 +1035,7 @@ bool can_stretch(int shape, int turn, const Cell &size) {
 	}
 	for (int axis = 0; axis < 3; ++axis) {
 		if (size[axis] < 1 || size[axis] > kMostStretch || (form.boxed && axis != own.run_axis && size[axis] != own.size[axis]) ||
-				(axis == own.flat_axis && size[axis] != own.size[axis])) {
+				((own.fixed_axes & (1 << axis)) && size[axis] != own.size[axis])) {
 			return false;
 		}
 	}

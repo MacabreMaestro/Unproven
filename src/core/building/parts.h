@@ -98,7 +98,7 @@ struct Turned {
 	std::vector<Piece> pieces;
 	std::array<std::vector<bool>, kSides> covers; // per side and cell on it: hides what is behind
 	int run_axis = -1;                            // parts in a row along it can be one piece
-	int flat_axis = -1;                           // a panel's thickness: it isn't stretched along it
+	int fixed_axes = 0;                           // bits of the axes it isn't stretched along (a panel's thickness)
 	Point joint_point, joint_axis;                // of a servo or hinge: what its moving half turns around
 	std::vector<Hull> hulls;                      // where nothing else may be
 	bool covers_at(int side, const Cell &cell) const;
@@ -117,6 +117,9 @@ struct Shape {
 	// To closed spaces (Build::volumes()) its whole box, as a solid part is: controls, which look
 	// like a box. Not pipes, which are round however they collide, nor joints.
 	bool seals_box = false;
+	// Whether it closes off spaces at all: what it looks like does, unless it is a pipe (hollow,
+	// and air goes round it; Options::pipe in parts.cpp).
+	bool closes = true;
 	Joint joint = Joint::kNone; // its moving half is the root of a body of its own
 	float low = 0, high = 0;    // radians a hinge turns from how it is built; a servo has no end
 	float volume = 0;    // cells
@@ -146,7 +149,7 @@ constexpr int kMostStretch = 16; // cells a stretched part's box reaches along a
 // the same arguments, for as long as the program runs.
 const Turned &turned_of(int shape, int turn, const Cell &size);
 // Whether a part can have that box: its own, or a stretch of it (Shape::stretchy, 1..kMostStretch
-// along each axis, a straight pipe only along its length, a panel not across its thickness).
+// along each axis, a straight pipe only along its length, none along its fixed_axes).
 bool can_stretch(int shape, int turn, const Cell &size);
 
 // Where the axes go in a turn: the image of `p`, around 0.
