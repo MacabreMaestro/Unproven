@@ -424,6 +424,15 @@ func _test_part_catalog() -> void:
 		var rods := UnpBuild.get_shape_rods(PartCatalog.number_of(id), 0)
 		var turned := UnpBuild.get_shape_rods(PartCatalog.number_of(StringName(String(id) + "_turned_left")), 0)
 		_check(not rods.is_empty() and float(rods[0].rack) != 0.0 and float(rods[0].phase) == 0.0 and float(turned[0].phase) != 0.0, "Parts: '%s' has no racks, or none built turned" % id)
+	# Carriages: a force, their ports a position in cells, and tracks that stretch.
+	_check(PartCatalog.strength_text(&"carriage", 100.0).begins_with("8,000 N:") and PartCatalog.torque_of(&"carriage_heavy") > PartCatalog.torque_of(&"carriage"),
+		"Parts: a carriage's strength reads " + PartCatalog.strength_text(&"carriage", 100.0))
+	var carriage_ports := LogicPorts.of(&"carriage_heavy", func(_name: StringName, otherwise: Variant) -> Variant: return otherwise)
+	_check(carriage_ports.size() == 2 and carriage_ports.all(func(port: Dictionary) -> bool: return port.name == "Position"), "Logic: a carriage's ports aren't its position")
+	_check(LogicPorts.source_name(&"carriage", "", func(_name: StringName, otherwise: Variant) -> Variant: return otherwise) == "Carriage position", "Logic: a carriage's output isn't named")
+	for id: StringName in [&"track", &"track_heavy"]:
+		_check(bool(UnpBuild.get_shape_info(PartCatalog.number_of(id)).stretchy) and int(UnpBuild.get_shape_info(PartCatalog.number_of(id)).track) > 0, "Parts: '%s' isn't a track that stretches" % id)
+	_check(int(UnpBuild.get_shape_info(PartCatalog.number_of(&"carriage_heavy")).rides) == int(UnpBuild.get_shape_info(PartCatalog.number_of(&"track_heavy")).track), "Parts: the heavy duty carriage doesn't ride the heavy duty track")
 	_check(PartCatalog.strength_text(&"hinge", 100.0).begins_with("12,000 N m"), "Parts: the strength of a hinge reads " + PartCatalog.strength_text(&"hinge", 100.0))
 	var frames := 0   # every frame of every edge of glass, which the inventory knows as the frame
 	for name: String in UnpBuild.get_shapes():

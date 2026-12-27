@@ -96,7 +96,8 @@ struct Hull {
 bool overlap(const Hull &a, const Point &at_a, const Hull &b, const Point &at_b);
 
 // What turns on a servo (around an axis through its head, without end) or a hinge (between limits).
-enum class Joint { kNone, kServo, kHinge };
+// kSlider: a carriage that slides along the track it stands on (Shape::rides), its head the body.
+enum class Joint { kNone, kServo, kHinge, kSlider };
 
 // N m a servo or hinge turns with at strength 100 (Shape::torque): a small one (1x1), a large one
 // (3x3). A block in the world is 2.24 kg (a cell of 0.2 m at Vehicles.DENSITY, 280 kg/m^3); held
@@ -110,6 +111,10 @@ inline constexpr float kLargeHeavyTorque = 96000.0f;
 // Heavy duty servos: twice a large servo, and the large one over three times that.
 inline constexpr float kHeavyServoTorque = 48000.0f;
 inline constexpr float kLargeHeavyServoTorque = 160000.0f;
+// Carriages (Joint::kSlider): N they push with at strength 100 (Shape::torque). The heavy duty one is
+// a rodless hydraulic cylinder, the track it rides on being the cylinder.
+inline constexpr float kCarriageForce = 8000.0f;
+inline constexpr float kHeavyCarriageForce = 40000.0f;
 
 // A piston of a joint, only drawn (Vehicle, EditorStage: PistonLook), in cells of the part. Neither
 // collides or closes anything.
@@ -139,7 +144,8 @@ struct Turned {
 	int run_axis = -1;                            // parts in a row along it can be one piece
 	int fixed_axes = 0;                           // bits of the axes it isn't stretched along (a panel's thickness)
 	int uniform_axes = 0;                         // of glass: bits of the axes it is the same cell after cell along (a flat pane's face)
-	Point joint_point, joint_axis;                // of a servo or hinge: what its moving half turns around
+	Point joint_point, joint_axis;                // of a servo or hinge: what its moving half turns around (a carriage: slides along)
+	Point joint_down;                             // of a carriage: toward the track it rides
 	std::vector<Rod> rods;                        // its pistons (Rod)
 	// Of a joint that collides as boxes (Shape::box_collision): the cells of its box that are its
 	// moving half's (heavy duty hinges); none (head_high not above head_low) for the rest, whose
@@ -183,6 +189,9 @@ struct Shape {
 	int window = -1;
 	Joint joint = Joint::kNone; // its moving half is the root of a body of its own
 	float low = 0, high = 0;    // radians a hinge turns from how it is built; a servo has no end
+	// Tracks and what rides them: 1 a track, 2 a heavy duty track (`track`); a carriage rides the
+	// kind `rides`, along its joint axis, on the track under it (Turned::joint_down).
+	int track = 0, rides = 0;
 	// Of a servo or hinge: N m it turns with at strength 100 (kSmallTorque, kLargeTorque); the
 	// game gives it that share of this its strength setting is.
 	float torque = 0;

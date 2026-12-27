@@ -279,7 +279,12 @@ Dictionary UnpPhysicsWorld::spawn_vehicle(const Ref<UnpBakedVehicle> &vehicle, c
 			const auto join = [&](const unp::building::Point &at, const unp::building::Point &axis, float low, float high) {
 				return m_world->create_hinge(to_body_id(bodies[part.plan.parent]), id, in.position + turn * JPH::Vec3(at.x, at.y, at.z), turn * JPH::Vec3(axis.x, axis.y, axis.z), low, high);
 			};
-			hinge = join(part.plan.hinge, part.plan.axis, part.plan.low, part.plan.high);
+			if (part.plan.kind == unp::building::Joint::kSlider) { // along its track, in metres
+				const unp::building::Point &at = part.plan.hinge, &axis = part.plan.axis;
+				hinge = m_world->create_slider(to_body_id(bodies[part.plan.parent]), id, in.position + turn * JPH::Vec3(at.x, at.y, at.z), turn * JPH::Vec3(axis.x, axis.y, axis.z), part.plan.low, part.plan.high);
+			} else {
+				hinge = join(part.plan.hinge, part.plan.axis, part.plan.low, part.plan.high);
+			}
 		}
 		bodies.push_back(from_body_id(id));
 		hinges.push_back(hinge);

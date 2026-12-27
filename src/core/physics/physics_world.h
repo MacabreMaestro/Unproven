@@ -4,6 +4,7 @@
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
 #include "core/common/waves.h"
@@ -87,6 +88,10 @@ public:
 	void set_hinge_drive(int hinge, bool spin, float value, float speed, float torque);
 	// Radians from how it was made, counting every turn.
 	float hinge_angle(int hinge) const;
+	// Holds `moving` to `base` so that it can only slide along `axis`, from low to high metres
+	// (low <= 0 <= high) from where it is now. The same as a hinge from there on, in metres for
+	// radians and N for N m: set_hinge_drive() (never with spin), hinge_angle(). -1 if it can't be made.
+	int create_slider(const JPH::BodyID &base, const JPH::BodyID &moving, JPH::RVec3Arg point, JPH::Vec3Arg axis, float low, float high);
 	// Whether no body is in a box.
 	bool is_free(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec3Arg half_extents) const;
 	// The world's ground and, optionally, a sea around height 0 that things float and swim in.
@@ -211,15 +216,21 @@ private:
 		JPH::Vec3 angular;
 	};
 	std::vector<Resting> m_resting;
-	struct Hinge {
+	struct Hinge { // or a slider (create_slider()): metres for radians
 		JPH::BodyID base, moving;
-		JPH::Ref<JPH::HingeConstraint> joint; // null: gone
+		JPH::Ref<JPH::TwoBodyConstraint> joint; // null: gone
+		bool slides = false;
+		float now() const;   // radians round (-pi..pi), or metres along
+		float aimed() const; // the speed it is told to go at
+		void aim(float speed);
+		void limit(float most); // its torque (N m), or force (N)
 		bool spin = false;
 		float value = 0, speed = 0, torque = 0; // set_hinge_drive()
 		float turned = 0;       // counting every turn
 		float last = 0;         // as Jolt says, -pi..pi
 		bool holding = false;   // there (within kHingeNear): no longer pushed, so what it moves may sleep
 	};
+	// (Of a slider, the same in metres: 3.5 mm, 17.5 mm.)
 	static constexpr float kHingeNear = 0.0035f; // radians (0.2 degrees): a servo this near where it should be stops
 	static constexpr float kHingeFar = 0.0175f;  // radians (1 degree): and starts again once this far off
 	static constexpr float kHingeNoise = 0.0002f; // radians: a change of where a servo should be that wakes nothing

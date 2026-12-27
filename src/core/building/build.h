@@ -172,7 +172,7 @@ struct BodyPlan {
 	int parent = 0;        // the body that one is on
 	Joint kind = Joint::kNone;
 	Point hinge, axis;     // metres, and what it turns around
-	float low = 0, high = 0; // a hinge's limits (radians from how it is built); a servo has none
+	float low = 0, high = 0; // a hinge's limits (radians from how it is built); a servo has none; a carriage's, metres along its track
 	bool large = false;    // a large servo or hinge (more than one cell)
 	float torque = 0;      // N m at strength 100 (Shape::torque)
 	int shape = -1;        // of the joint it turns on
@@ -190,8 +190,9 @@ public:
 	// What collisions leave out of every surface, inside and out: a tenth of a cell.
 	static constexpr float kGive = 0.1f;
 
-	// kNotOnGlass: a frame (Shape::frame) goes only into glass.
-	enum class Refusal { kNone, kTaken, kTooFar, kTooMany, kNoSuchPart, kNotOnGlass };
+	// kNotOnGlass: a frame (Shape::frame) goes only into glass. kNotOnTrack: a carriage (Shape::rides)
+	// goes only on a track of its kind that runs the way it slides.
+	enum class Refusal { kNone, kTaken, kTooFar, kTooMany, kNoSuchPart, kNotOnGlass, kNotOnTrack };
 	// `size`: its box if it is stretched, {0, 0, 0} if not (can_stretch()).
 	Refusal why_not(const Cell &at, int shape, int turn, const Cell &size = {}) const;
 	// Why two bodies can't become one: they are the same, one turns on a joint of the other, or joints
@@ -207,6 +208,10 @@ public:
 	// The same for the same parts, however they got there (but for a chance of 1 in 2^64). Costs nothing to ask.
 	std::uint64_t fingerprint() const { return m_print; }
 	const Part *part(const Spot &at) const;
+	// Of a carriage at `at` turned `turn`, cells of track of its kind it can slide back (`back`) and
+	// on (`ahead`) from there, along a run of that track under it, of the body `body` (any if
+	// `any_body`); false if it isn't on one.
+	bool track_under(const Cell &at, int shape, int turn, std::uint32_t body, bool any_body, int &back, int &ahead) const;
 	// The part that begins in this cell; if several do, the one of the lowest turn.
 	const Part *part(const Cell &at) const;
 	const std::unordered_map<Spot, Part, SpotHash> &parts() const { return m_parts; }

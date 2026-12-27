@@ -170,6 +170,9 @@ TEST_CASE("building: collisions are a tenth of a cell smaller all round, and few
 		if (shape.frame) {
 			continue; // they go only into glass, and don't collide (tests/test_glass.cpp)
 		}
+		if (shape.rides > 0) {
+			continue; // they go only on a track ("building: tracks and carriages")
+		}
 		Build one;
 		one.place({}, make(shape.name.c_str()));
 		const std::vector<Solid> rest = one.body_solids(one.bodies(), 0);
@@ -863,6 +866,63 @@ TEST_CASE("building: heavy duty servos") {
 				CHECK(l.mirrors[std::size_t(turn)][std::size_t(axis)].shape == index_of(right.c_str()));
 				CHECK(centred.mirrors[std::size_t(turn)][std::size_t(axis)].shape < 0);
 			}
+		}
+	}
+}
+
+TEST_CASE("building: tracks and carriages") {
+	for (const bool heavy : { false, true }) {
+		CAPTURE(heavy);
+		const char *track = heavy ? "track_heavy" : "track", *other = heavy ? "track" : "track_heavy";
+		const char *carriage = heavy ? "carriage_heavy" : "carriage";
+		Build build;
+		for (int x = 0; x < 6; ++x) {
+			REQUIRE(build.place({ x, 0, 0 }, make(track)));
+		}
+		build.place({ 6, 0, 0 }, make(other)); // another kind: not part of the run
+		CHECK(build.why_not({ 0, 2, 0 }, find_shape(carriage), 0) == Build::Refusal::kNotOnTrack); // not on it
+		CHECK(build.why_not({ 6, 1, 0 }, find_shape(carriage), 0) == Build::Refusal::kNotOnTrack);
+		int across = -1; // turned to slide across the track, not along it
+		for (int turn = 0; turn < kTurns; ++turn) {
+			const Turned &t = shapes()[std::size_t(find_shape(carriage))].turned[std::size_t(turn)];
+			if (std::fabs(t.joint_axis.z) > 0.5f && t.joint_down.y < -0.5f) {
+				across = turn;
+			}
+		}
+		REQUIRE(across >= 0);
+		CHECK(build.why_not({ 2, 1, 0 }, find_shape(carriage), across) == Build::Refusal::kNotOnTrack);
+		REQUIRE(build.place({ 2, 1, 0 }, make(carriage)));
+		std::vector<BodyPlan> plan = build.bodies();
+		REQUIRE(plan.size() == 2);
+		CHECK(plan[1].kind == Joint::kSlider);
+		CHECK(plan[1].axis.x == doctest::Approx(1));
+		CHECK(plan[1].low == doctest::Approx(-2 * kCell)); // two cells of track behind it, three ahead
+		CHECK(plan[1].high == doctest::Approx(3 * kCell));
+		CHECK(plan[1].torque == doctest::Approx(heavy ? kHeavyCarriageForce : kCarriageForce));
+		// Its whole cell collides, as the carriage, and the tracks are the base.
+		const std::vector<Solid> head = build.body_solids(plan, 1);
+		REQUIRE(head.size() == 1);
+		CHECK(head[0].box);
+		CHECK_FALSE(build.body_solids(plan, 0).empty());
+		// A second carriage on the same track: the same run, its own body.
+		REQUIRE(build.place({ 4, 1, 0 }, make(carriage)));
+		plan = build.bodies();
+		REQUIRE(plan.size() == 3);
+		CHECK(plan[2].low == doctest::Approx(-4 * kCell));
+		CHECK(plan[2].high == doctest::Approx(1 * kCell));
+		// Track taken away from under it: it can't slide (and it is not placed again).
+		build.remove({ { 5, 0, 0 }, 0 });
+		build.remove({ { 3, 0, 0 }, 0 });
+		plan = build.bodies();
+		for (const BodyPlan &body : plan) {
+			if (body.kind == Joint::kSlider && body.joint.x == 4) {
+				CHECK(body.low == doctest::Approx(0));
+				CHECK(body.high == doctest::Approx(0));
+			}
+		}
+		// Mirror images of carriages and tracks are themselves.
+		for (const char *name : { track, carriage }) {
+			CHECK(shapes()[std::size_t(find_shape(name))].mirrors[0][0].shape < 0);
 		}
 	}
 }

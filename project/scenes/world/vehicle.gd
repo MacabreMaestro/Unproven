@@ -19,6 +19,7 @@ extends Node3D
 const OPEN_ANGLE := 90.0         # degrees, what "use" opens to
 const BLOCKED_AFTER := 1.6       # seconds: a joint that hasn't come far by then tries the other way
 const MOST_SPEED := 12.0         # radians per second, at speed 100
+const MOST_SLIDE := 2.0          # metres per second a carriage slides at speed 100 (10 cells)
 const SEEN_UP_TO := 6000.0       # metres
 const GLASS_CLEAR_UP_TO := 80.0  # metres: further away windows are opaque (cheaper, and so it looks from there)
 const MOST_UNPACKED := 16000000  # bytes
@@ -247,9 +248,28 @@ func use(body: int, state: int) -> void:
 	_drive(true)
 
 
-## Degrees from how it was built (servos: as far round as it went).
+## Degrees from how it was built (servos: as far round as it went); a carriage: cells along its track.
 func angle_of(body: int) -> float:
-	return -rad_to_deg(_physics.get_hinge_angle(_hinges[body])) if body > 0 and body < _hinges.size() and _hinges[body] >= 0 else 0.0
+	if body <= 0 or body >= _hinges.size() or _hinges[body] < 0:
+		return 0.0
+	var now := _physics.get_hinge_angle(_hinges[body])
+	return now / VehicleDesign.GRID if slides(body) else -rad_to_deg(now)
+
+
+## Whether it is a carriage, which slides (its angle_of() in cells).
+func slides(body: int) -> bool:
+	return body > 0 and body < _infos.size() and _infos[body].kind == &"carriage"
+
+
+## Where "use" takes a carriage: 1 the end ahead (if there is track ahead, else the one behind),
+## -1 the other one, 0 where it was built. In metres.
+func _slide_end(body: int, state: int) -> float:
+	var low := float(_infos[body].low)
+	var high := float(_infos[body].high)
+	if state == 0:
+		return 0.0
+	var first := high if high > 0.1 else low
+	return first if state > 0 else (low if high > 0.1 else high)
 
 
 ## Joints that "use" opened and can't move, each once.
@@ -261,7 +281,8 @@ func take_blocked(delta: float) -> PackedInt32Array:
 		_waits[i] += delta
 		if _waits[i] > BLOCKED_AFTER:
 			_waits[i] = -1.0
-			if used[i] != 0 and not _setting(_keys[i], &"spin", false) and absf(angle_of(i)) < OPEN_ANGLE * 0.4:
+			var far := absf(_slide_end(i, used[i])) / VehicleDesign.GRID if slides(i) else OPEN_ANGLE   # where it was going, from where it was built
+			if used[i] != 0 and not _setting(_keys[i], &"spin", false) and absf(angle_of(i)) < far * 0.4:
 				out.append(i)
 	return out
 
@@ -306,6 +327,14 @@ func _drive(_all_of_them := false) -> void:
 		if _hinges[i] < 0:
 			continue
 		var key := _keys[i]
+		if slides(i):   # metres along its track, within it
+			var low := float(_infos[i].low)
+			var high := float(_infos[i].high)
+			var to := value_of(links[key]) * VehicleDesign.GRID if links.has(key) else _slide_end(i, used[i])
+			var pace := clampf(float(_setting(key, &"speed", 30.0)), 0.0, 100.0) * 0.01 * MOST_SLIDE
+			var force := clampf(float(_setting(key, &"strength", 50.0)), 0.0, 100.0) * 0.01 * float(_infos[i].torque)   # N at 100
+			_physics.set_hinge_drive(_hinges[i], false, clampf(to, minf(low, 0.0), maxf(high, 0.0)), pace, force)
+			continue
 		var spin: bool = _setting(key, &"spin", false)
 		var speed := clampf(float(_setting(key, &"speed", 30.0)), 0.0, 100.0) * 0.01 * MOST_SPEED
 		var torque := clampf(float(_setting(key, &"strength", 50.0)), 0.0, 100.0) * 0.01 * float(_infos[i].torque)   # its N m at 100 (UnpBuild.get_shape_info())
@@ -402,7 +431,7 @@ func _source_name(key: String) -> String:
 	var id: StringName = _kinds.get(part, &"")
 	var body := _keys.find(part)
 	if id.is_empty() and body > 0:
-		id = _infos[body].kind   # &"servo" or &"hinge"
+		id = _infos[body].kind   # &"servo", &"hinge" or &"carriage"
 	return LogicPorts.source_name(id, LogicKeys.suffix(key), _setting_of(part))
 
 
@@ -437,6 +466,9 @@ func tip_of(key: String) -> String:
 	if settings.has(key) and settings[key] is Dictionary and (settings[key] as Dictionary).has(&"code"):   # a processor linked to nothing
 		return _name_of(key, "Processor")
 	var body := _keys.find(key)
+	if body > 0 and _hinges[body] >= 0 and slides(body):
+		var to := value_of(links[key]) if links.has(key) else _slide_end(body, used[body]) / VehicleDesign.GRID
+		return "Carriage: Given %s, at %s cells" % [_number(to), _number(angle_of(body))]
 	if body > 0 and _hinges[body] >= 0:
 		var given := value_of(links[key]) if links.has(key) else float(used[body]) * OPEN_ANGLE
 		return "%s: Given %s, at %s°" % ["Servo" if _infos[body].kind == &"servo" else "Hinge", _number(given), _number(angle_of(body))]

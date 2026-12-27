@@ -103,7 +103,7 @@ Dictionary UnpBakedVehicle::get_body(int index) const {
 	ERR_FAIL_INDEX_V(index, int(m_bodies.size()), out);
 	const Body &body = m_bodies[std::size_t(index)];
 	out["id"] = int64_t(body.plan.id);
-	out["kind"] = body.plan.main ? StringName("main") : body.plan.loose ? StringName("loose") : body.plan.kind == unp::building::Joint::kServo ? StringName("servo") : StringName("hinge");
+	out["kind"] = body.plan.main ? StringName("main") : body.plan.loose ? StringName("loose") : body.plan.kind == unp::building::Joint::kServo ? StringName("servo") : body.plan.kind == unp::building::Joint::kSlider ? StringName("carriage") : StringName("hinge");
 	out["parent"] = body.plan.parent;
 	out["hinge"] = from_point(body.plan.hinge);
 	out["axis"] = from_point(body.plan.axis);

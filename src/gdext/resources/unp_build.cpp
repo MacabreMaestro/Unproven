@@ -201,7 +201,9 @@ Dictionary UnpBuild::get_shape_info(int shape) {
 	Dictionary out;
 	ERR_FAIL_COND_V(!is_shape(shape), out);
 	const unp::building::Shape &of = unp::building::shapes()[std::size_t(shape)];
-	out["joint"] = of.joint == unp::building::Joint::kServo ? StringName("servo") : of.joint == unp::building::Joint::kHinge ? StringName("hinge") : StringName();
+	out["joint"] = of.joint == unp::building::Joint::kServo ? StringName("servo") : of.joint == unp::building::Joint::kHinge ? StringName("hinge") : of.joint == unp::building::Joint::kSlider ? StringName("carriage") : StringName();
+	out["track"] = of.track; // 1 a track, 2 a heavy duty one
+	out["rides"] = of.rides; // of a carriage: the kind of track
 	out["boxed"] = of.boxed;
 	out["solid"] = of.solid;
 	out["stretchy"] = of.stretchy;
@@ -290,6 +292,7 @@ String refusal_text(Build::Refusal refusal) {
 		case Build::Refusal::kTooFar: return "That is outside the building area.";
 		case Build::Refusal::kTooMany: return String("A vehicle can have {0} parts.").format(Array::make(int64_t(Build::kMostParts)));
 		case Build::Refusal::kNotOnGlass: return "A frame goes on the edge of glass.";
+		case Build::Refusal::kNotOnTrack: return "A carriage goes on top of a track of its kind, along it.";
 		default: return "There is no such part.";
 	}
 }
@@ -681,7 +684,7 @@ TypedArray<Dictionary> UnpBuild::get_bodies() const {
 		one["id"] = int64_t(body.id);
 		one["joint"] = from_cell(body.joint);
 		one["parent"] = body.parent;
-		one["kind"] = body.main ? StringName("main") : body.loose ? StringName("loose") : body.kind == unp::building::Joint::kServo ? StringName("servo") : StringName("hinge");
+		one["kind"] = body.main ? StringName("main") : body.loose ? StringName("loose") : body.kind == unp::building::Joint::kServo ? StringName("servo") : body.kind == unp::building::Joint::kSlider ? StringName("carriage") : StringName("hinge");
 		one["primary"] = body.main || body.loose || body.primary;
 		one["key"] = unp::building::body_key(body.id);
 		one["low"] = body.low;

@@ -110,6 +110,43 @@ float Part::volume() const {
 	return out;
 }
 
+bool Build::track_under(const Cell &at, int shape, int turn, std::uint32_t body, bool any_body, int &back, int &ahead) const {
+	back = ahead = 0;
+	const Shape &form = shapes()[std::size_t(shape)];
+	const Turned &turned = form.turned[std::size_t(turn)];
+	if (form.rides <= 0) {
+		return false;
+	}
+	const auto whole = [](const Point &p) { return Cell{ int(std::lround(p.x)), int(std::lround(p.y)), int(std::lround(p.z)) }; };
+	const Cell down = whole(turned.joint_down), way = whole(turned.joint_axis);
+	int axis = 0;
+	while (axis < 2 && way[axis] == 0) {
+		++axis;
+	}
+	// A cell of a run of track of its kind along `way` (of its body, unless any will do).
+	const auto on_track = [&](const Cell &cell) {
+		bool found = false;
+		each_in(cell, [&](const Spot &spot) {
+			const Part &part = m_parts.at(spot);
+			found = found || (part.form().track == form.rides && part.turned().run_axis == axis && (any_body || part.body == body));
+		});
+		return found;
+	};
+	const Cell under = at + down;
+	if (!on_track(under)) {
+		return false;
+	}
+	const auto step = [&](int n) { return Cell{ under.x + way.x * n, under.y + way.y * n, under.z + way.z * n }; };
+	constexpr int kMost = 2 * kReach;
+	while (ahead < kMost && on_track(step(ahead + 1))) {
+		++ahead;
+	}
+	while (back < kMost && on_track(step(-back - 1))) {
+		++back;
+	}
+	return true;
+}
+
 Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Cell &size) const {
 	return why_not(at, shape, turn, size, nullptr);
 }
@@ -132,6 +169,10 @@ Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Cell &s
 		if (!(leaving_out && *leaving_out == other)) {
 			return Refusal::kTaken;
 		}
+	}
+	int back = 0, ahead = 0;
+	if (shapes()[std::size_t(shape)].rides > 0 && !track_under(at, shape, turn, 0, true, back, ahead)) {
+		return Refusal::kNotOnTrack;
 	}
 	if (shapes()[std::size_t(shape)].frame) {
 		const Turned &frame = turned_of(shape, turn, size);
@@ -870,6 +911,14 @@ std::vector<BodyPlan> Build::bodies() const {
 				body.large = part.turned().size.x * part.turned().size.y * part.turned().size.z > 1;
 				body.torque = part.form().torque;
 				body.shape = part.shape;
+				if (body.kind == Joint::kSlider) { // as far as its track goes either way: none off one
+					int back = 0, ahead = 0;
+					if (!track_under(cell, part.shape, part.turn, part.body, false, back, ahead)) {
+						back = ahead = 0;
+					}
+					body.low = -float(back) * kCell;
+					body.high = float(ahead) * kCell;
+				}
 				next.push_back(index[part.head]);
 			}
 		}

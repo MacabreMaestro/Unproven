@@ -231,6 +231,7 @@ struct Options {
 	float low = 0, high = 0; // a hinge's limits, radians
 	float torque = 0;        // N m at strength 100 (Shape::torque)
 	std::vector<Rod> rods;   // Turned::rods
+	int track = 0, rides = 0; // Shape::track, rides
 	Point head_low, head_high; // Turned::head_low, head_high
 	bool boxed = false;
 	bool box_collision = false;
@@ -257,6 +258,8 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	shape.low = options.low;
 	shape.high = options.high;
 	shape.torque = options.torque;
+	shape.track = options.track;
+	shape.rides = options.rides;
 	shape.boxed = options.boxed;
 	shape.box_collision = options.box_collision;
 	shape.closes = !options.pipe && !options.frame;
@@ -269,6 +272,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	base.joint_point = options.point;
 	base.joint_axis = options.axis;
 	base.rods = options.rods;
+	base.joint_down = options.rides > 0 ? Point{ 0, -1, 0 } : Point{};
 	base.head_low = options.head_low;
 	base.head_high = options.head_high;
 	for (const Body &body : bodies) {
@@ -404,6 +408,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		out.size = { std::abs(far.x), std::abs(far.y), std::abs(far.z) };
 		out.joint_point = move(base.joint_point);
 		out.joint_axis = image(m, base.joint_axis);
+		out.joint_down = image(m, base.joint_down);
 		for (Rod &rod : out.rods) {
 			rod.base = move(rod.base);
 			rod.head = move(rod.head);
@@ -1335,6 +1340,81 @@ Shape heavy_servo(const std::string &name, int size, float height, int racks, fl
 	return make(name, { size, int(height), size }, bodies, -1, options);
 }
 
+// Tracks, along x, stretched to any length: what carriages ride (`heavy`: a heavy duty one, which is a
+// rodless hydraulic cylinder, a tube with a sealed slot along its top). To the physics and the editor
+// a whole cell each, closing no space, as straight pipes are.
+Shape track(bool heavy) {
+	std::vector<Body> bodies;
+	const auto add = [&](std::vector<Point> points, int group) {
+		Body body{ std::move(points) };
+		body.group = group;
+		bodies.push_back(body);
+	};
+	if (heavy) {
+		add(box(0, 0, 0.05f, 1, 0.12f, 0.95f), 0);             // the foot
+		add(box(0, 0.12f, 0.18f, 1, 0.34f, 0.82f), 0);         // the saddle the tube lies in
+		add(octagon_along_x(0, 1, 0.62f, 0.5f, 0.36f), 1);     // the tube
+		add(box(0, 0.97f, 0.44f, 1, 1.0f, 0.56f), 2);          // the seal over its slot
+	} else {
+		add(box(0, 0, 0.1f, 1, 0.15f, 0.9f), 0);               // the foot
+		add(box(0, 0.15f, 0.42f, 1, 0.75f, 0.58f), 0);         // the web
+		add(box(0, 0.75f, 0.25f, 1, 1.0f, 0.75f), 1);          // the head it runs on
+	}
+	Options options;
+	options.boxed = options.box_collision = options.pipe = true;
+	options.track = heavy ? 2 : 1;
+	return make(heavy ? "track_heavy" : "track", { 1, 1, 1 }, bodies, 0, options);
+}
+
+// Carriages: a cell on top of a track that slides along it (Joint::kSlider), all of it the head. The
+// track's end and anything else in the way bound how far (Build::bodies()). `heavy`: rides a heavy duty
+// track, pushed by the oil in it, with the ports it takes on its sides.
+Shape carriage(bool heavy) {
+	std::vector<Body> bodies;
+	const auto add = [&](std::vector<Point> points, int group) {
+		Body body{ std::move(points) };
+		body.group = group;
+		body.moving = true;
+		bodies.push_back(body);
+	};
+	// Arrows on both sides: the way it goes ahead (Vehicle._slide_end(), its logic position).
+	const auto arrows = [&](float y0, float y1, float inside, float outside) {
+		for (const auto &[z0, z1] : { std::pair{ 1 - inside, 1 - outside }, std::pair{ outside, inside } }) {
+			std::vector<Point> points;
+			for (const float z : { z0, z1 }) {
+				points.push_back({ 0.28f, y0, z });
+				points.push_back({ 0.28f, y1, z });
+				points.push_back({ 0.72f, 0.5f * (y0 + y1), z });
+			}
+			add(points, 2);
+		}
+	};
+	add(box(0, 0.75f, 0, 1, 1, 1), 1);                         // the deck, to build on
+	if (heavy) {
+		add(box(0.04f, 0, 0.32f, 0.96f, 0.12f, 0.68f), 2);     // the shoe over the slot
+		add(box(0, 0.12f, 0.05f, 1, 0.75f, 0.95f), 0);         // the body
+		for (const float x : { 0.18f, 0.66f }) {                // oil ports, on both sides
+			add(box(x, 0.32f, 0.95f, x + 0.16f, 0.5f, 1.0f), 3);
+			add(box(x, 0.32f, 0, x + 0.16f, 0.5f, 0.05f), 3);
+		}
+		arrows(0.53f, 0.73f, 0.05f, 0.005f);
+	} else {
+		add(box(0.04f, 0, 0.22f, 0.96f, 0.1f, 0.78f), 2);      // the slide on the track's head
+		add(box(0.04f, 0.1f, 0.08f, 0.96f, 0.75f, 0.92f), 0);  // the body
+		arrows(0.24f, 0.62f, 0.08f, 0.01f);
+	}
+	Options options;
+	options.joint = Joint::kSlider;
+	options.point = { 0.5f, 0, 0.5f };
+	options.axis = { 1, 0, 0 };
+	options.rides = heavy ? 2 : 1;
+	options.torque = heavy ? kHeavyCarriageForce : kCarriageForce;
+	options.head_low = { 0, 0, 0 };
+	options.head_high = { 1, 1, 1 };
+	options.boxed = options.box_collision = true;
+	return make(heavy ? "carriage_heavy" : "carriage", { 1, 1, 1 }, bodies, -1, options);
+}
+
 // A block with a shallow round (octagonal) hollow on top, for a pointer (drawn by the game, not here).
 Shape dial() {
 	Body face{ box(0, 0, 0, 1, 0.8f, 1) };
@@ -1583,6 +1663,10 @@ std::vector<Shape> make_all() {
 		out.push_back(heavy_servo(std::string("servo_heavy") + suffix, 3, 1, 1, 0.3f, turned, kHeavyServoTorque));
 		out.push_back(heavy_servo(std::string("servo_heavy_large") + suffix, 5, 2, 2, 0.5f, turned, kLargeHeavyServoTorque));
 	}
+	out.push_back(track(false));
+	out.push_back(track(true));
+	out.push_back(carriage(false));
+	out.push_back(carriage(true));
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
 	//              along its length; not joints, controls, lights, bends or junctions

@@ -70,6 +70,10 @@ const PARTS := {
 	&"servo_heavy_large": ["Heavy Duty Servo 5x5", "Mechanical", "Two racks and four cylinders turn a head of four cubes up to 90 degrees either way. About 7,300 blocks 5 cubes out."],
 	&"servo_heavy_large_turned_left": ["Heavy Duty Servo 5x5, Turned Left", "Mechanical", "The large heavy duty servo built turned left: it turns up to 180 degrees right. About 7,300 blocks 5 cubes out."],
 	&"servo_heavy_large_turned_right": ["Heavy Duty Servo 5x5, Turned Right", "Mechanical", "The large heavy duty servo built turned right: it turns up to 180 degrees left. About 7,300 blocks 5 cubes out."],
+	&"track": ["Track", "Mechanical", "A rail that carriages slide along, as long as it is stretched. Put carriages on its top."],
+	&"track_heavy": ["Heavy Duty Track", "Mechanical", "A rodless hydraulic cylinder that heavy duty carriages slide along, as long as it is stretched."],
+	&"carriage": ["Carriage", "Mechanical", "Slides along the track under it, as far as the track goes; build on its deck. Pushes about 360 blocks."],
+	&"carriage_heavy": ["Heavy Duty Carriage", "Mechanical", "Oil in the heavy duty track under it pushes it along; build on its deck. Pushes about 1,800 blocks."],
 	&"hinge_bent_half": ["One-Way Bent Hinge 1x1", "Mechanical", "A hinge folded at a right angle that opens flat and no further, closed flush on its back."],
 	&"dial": ["Dial", "Controls", "A round control with a pointer: turned by the player or by logic, it gives a value."],
 	&"knob": ["Knob", "Controls", "A small knob turned with the vehicle controls. Gives a value between its lowest and highest."],
@@ -119,6 +123,8 @@ const FAMILIES := {
 	&"hinge": [&"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half"],
 	&"hinge_heavy": [&"hinge_heavy", &"hinge_heavy_large"],
 	&"servo_heavy": [&"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right", &"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right"],
+	&"track": [&"track", &"track_heavy"],
+	&"carriage": [&"carriage", &"carriage_heavy"],
 	&"pipe_small": [&"pipe_small", &"pipe_small_bend", &"pipe_small_end", &"pipe_small_tee", &"pipe_small_corner", &"pipe_small_cross",
 		&"pipe_small_tee_corner", &"pipe_small_five", &"pipe_small_six"],
 	&"pipe_large": [&"pipe_large", &"pipe_large_bend", &"pipe_large_end", &"pipe_large_tee", &"pipe_large_corner", &"pipe_large_cross",
@@ -153,9 +159,12 @@ static func torque_of(id: StringName) -> float:
 
 
 ## How strong a servo or hinge is at `strength` (0 to 100), as the tune tool tells it: its torque and
-## roughly how many blocks (BLOCK_MASS each) it holds level 5 cubes (1 m) from its axis.
+## roughly how many blocks (BLOCK_MASS each) it holds level 5 cubes (1 m) from its axis; a carriage
+## its force, and how many it pushes up.
 static func strength_text(id: StringName, strength: float) -> String:
 	var torque := torque_of(id) * clampf(strength, 0.0, 100.0) * 0.01
+	if id in [&"carriage", &"carriage_heavy"]:   # a force, in N: what it pushes straight up
+		return "%s N: pushes about %s blocks straight up." % [_grouped(roundi(torque)), _grouped(roundi(torque / (BLOCK_MASS * 9.81)))]
 	var blocks := roundi(torque / (BLOCK_MASS * 9.81))
 	return "%s N m: holds about %s blocks 5 cubes from its axis." % [_grouped(roundi(torque)), _grouped(blocks)]
 

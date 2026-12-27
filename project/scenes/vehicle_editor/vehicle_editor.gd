@@ -24,7 +24,7 @@ const SLOTS := 10
 const CLASH_EVERY := 1.0           # seconds between looks for parts in the ground (with the world behind)
 const CLASH_MOST := 6000           # parts: more, and they aren't looked for
 ## Which way these parts point: they turn to stand on what they are put on.
-const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"servo_heavy": Vector3i.UP, &"servo_heavy_turned_left": Vector3i.UP, &"servo_heavy_turned_right": Vector3i.UP, &"servo_heavy_large": Vector3i.UP, &"servo_heavy_large_turned_left": Vector3i.UP, &"servo_heavy_large_turned_right": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_bent": Vector3i.UP,
+const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"servo_heavy": Vector3i.UP, &"servo_heavy_turned_left": Vector3i.UP, &"servo_heavy_turned_right": Vector3i.UP, &"servo_heavy_large": Vector3i.UP, &"servo_heavy_large_turned_left": Vector3i.UP, &"servo_heavy_large_turned_right": Vector3i.UP, &"carriage": Vector3i.UP, &"carriage_heavy": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_bent": Vector3i.UP,
 	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"processor_1x2": Vector3i.UP,
 	&"processor_2x2": Vector3i.UP, &"knob": Vector3i.UP, &"switch": Vector3i.UP, &"button": Vector3i.UP, &"slider": Vector3i.UP, &"light": Vector3i.UP, &"pipe_small": Vector3i.BACK,
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK,
@@ -393,6 +393,12 @@ func target_for(aim: Dictionary) -> Dictionary:
 			at[axis] = roundi(aim.point[axis] / VehicleDesign.GRID - size[axis] * 0.5)
 	var on: Dictionary = {} if aim.get("floor", false) else _part_at(aim)
 	var body := int(on.get("head", 0)) if aim.moving else int(on.get("body", 0))
+	# A carriage turned by itself goes along the track it is put on, whichever way that runs.
+	if not _turned_by_hand and stretched == Vector3i.ZERO and int(UnpBuild.get_shape_info(shape).get("rides", 0)) > 0 and not design.build.why_not(at, shape, turn).is_empty():
+		var up := UnpBuild.get_turn_basis(turn) * Vector3.UP
+		for tried in 24:
+			if (UnpBuild.get_turn_basis(tried) * Vector3.UP).dot(up) > 0.9 and design.build.why_not(at, shape, tried).is_empty():
+				return {"at": at, "shape": shape, "turn": tried, "body": body, "size": stretched}
 	# On a slope: in the room the part leaves in its own cells, if this one fits there (turned as it
 	# is, or unless it was turned by hand the first way that fits), the two sharing those cells.
 	var front: Vector3i = aim.get("front", aim.free)
@@ -1115,7 +1121,7 @@ func _merge_into(target: Dictionary) -> bool:
 			return
 		# Primary or secondary as the body chosen first is (a loose one counts as primary).
 		for body: Dictionary in build.get_bodies():
-			if int(body.id) == int(target.id) and StringName(body.kind) in [&"servo", &"hinge"]:
+			if int(body.id) == int(target.id) and StringName(body.kind) in [&"servo", &"hinge", &"carriage"]:
 				var flags := int(build.get_part(body.joint).get("flags", 0))
 				build.set_flags(body.joint, (flags | PRIMARY) if bool(from.primary) else (flags & ~PRIMARY)))
 	ui.say("Merged into the main body." if into_main else "Merged.")
@@ -1191,14 +1197,14 @@ func _report_lines() -> PackedStringArray:
 	lines.append("Parts: %d" % count)
 	var cells := build.get_high() - build.get_low() + Vector3i.ONE if count > 0 else Vector3i.ZERO
 	lines.append("Size: %s" % VehicleEditorUi.size_text(cells))
-	var kinds := {&"servo": 0, &"hinge": 0, &"loose": 0}
+	var kinds := {&"servo": 0, &"hinge": 0, &"carriage": 0, &"loose": 0}
 	var volume := 0.0
 	for body: Dictionary in _bodies_now():
 		if kinds.has(StringName(body.kind)):
 			kinds[StringName(body.kind)] += 1
 		volume += float(body.volume)
 	var bodies := _bodies_now().size() if count > 0 else 0
-	lines.append("Physics bodies: %d (%d on servos, %d on hinges, %d loose)" % [bodies, kinds[&"servo"], kinds[&"hinge"], kinds[&"loose"]])
+	lines.append("Physics bodies: %d (%d on servos, %d on hinges, %d on carriages, %d loose)" % [bodies, kinds[&"servo"], kinds[&"hinge"], kinds[&"carriage"], kinds[&"loose"]])
 	lines.append("Volume: %.2f m³" % volume)
 	var spaces := build.get_volumes()
 	if not spaces.is_empty():
@@ -2534,7 +2540,7 @@ func _show_turns() -> void:
 	var joints: Array = []
 	if _shows_turns():
 		for body: Dictionary in _bodies_now():
-			if StringName(body.kind) in [&"main", &"loose"]:
+			if StringName(body.kind) in [&"main", &"loose", &"carriage"]:   # (a carriage's arrows are on its sides)
 				continue
 			var turn := int(design.build.get_part(body.joint).get("turn", 0))
 			joints.append(_turn_mark(body.hinge, body.axis, StringName(body.kind) == &"servo", float(body.low), float(body.high), bool(body.large), turn))
@@ -2568,8 +2574,10 @@ func _show_ghost_turns(parts: Array[Dictionary]) -> void:
 		for one in parts.slice(0, 8):
 			if not UnpBuild.is_joint(one.shape):
 				continue
-			var line := UnpBuild.get_joint_line(one.shape, one.turn)
 			var info := UnpBuild.get_shape_info(one.shape)
+			if info.joint == &"carriage":
+				continue
+			var line := UnpBuild.get_joint_line(one.shape, one.turn)
 			var size := UnpBuild.get_shape_size(one.shape, one.turn)
 			joints.append(_turn_mark((Vector3(one.at) + (line[0] as Vector3)) * VehicleDesign.GRID, line[1], info.joint == &"servo",
 				float(info.low), float(info.high), size.x * size.y * size.z > 1, int(one.turn)))

@@ -31,11 +31,13 @@ const ELECTRIC_COLOR := Color(1.0, 0.84, 0.25)     # and for electricity
 const FLUID_COLOR := Color(0.25, 0.55, 1.0)        # and for fluids
 const MOST_SLIDERS := 3
 const JOINTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half",
-	&"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right", &"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right"]
+	&"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right", &"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right",
+	&"carriage", &"carriage_heavy"]
+const CARRIAGES: Array[StringName] = [&"carriage", &"carriage_heavy"]   # JOINTS that slide, in cells
 ## Parts with ports, processors too.
 const PARTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half",
 	&"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right", &"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right",
-	&"dial", &"knob", &"switch", &"button", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
+	&"carriage", &"carriage_heavy", &"dial", &"knob", &"switch", &"button", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
 
 
 static func has_ports(id: StringName) -> bool:
@@ -45,9 +47,12 @@ static func has_ports(id: StringName) -> bool:
 ## The ports of a part that isn't a processor. `setting`: (setting: StringName, otherwise) -> its value.
 static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	if id in JOINTS:
-		var servo := id.begins_with("servo")
-		out.append(_port("in", "", "Angle", Kind.NUMBER, "The angle to turn to, in degrees%s." % (" (with free spin: its speed, -100 to 100)" if servo else "")))
+	if id in CARRIAGES:
+		out.append(_port("in", "", "Position", Kind.NUMBER, "Where to slide to, in cells from where it was built (ahead: the way its arrows point)."))
+		out.append(_port("out", "", "Position", Kind.NUMBER, "Where it is now, in cells."))
+	elif id in JOINTS:
+		var spins := id in [&"servo", &"servo_3x3"]
+		out.append(_port("in", "", "Angle", Kind.NUMBER, "The angle to turn to, in degrees%s." % (" (with free spin: its speed, -100 to 100)" if spins else "")))
 		out.append(_port("out", "", "Angle", Kind.NUMBER, "Where it is now, in degrees."))
 	match id:
 		&"dial":
@@ -117,6 +122,8 @@ static func source_name(id: StringName, suffix: String, setting: Callable) -> St
 	if id in LogicKeys.NAMED:
 		var name: Variant = setting.call(&"name", "")
 		return name if name is String and not name.is_empty() else PartCatalog.title_of(id)
+	if id in CARRIAGES:
+		return "Carriage position"
 	if id in JOINTS:
 		return "Servo angle" if id.begins_with("servo") else "Hinge angle"
 	return "Nothing"
@@ -142,7 +149,9 @@ static func describe(id: StringName, suffix: String, setting: Callable) -> Strin
 		&"button":
 			span = "0 or 1"
 		_:
-			if id in JOINTS:
+			if id in CARRIAGES:
+				span = "cells"
+			elif id in JOINTS:
 				span = "degrees"
 	return "(%s, %s%s)" % [title, port.name, ", " + span if not span.is_empty() else ""]
 

@@ -191,16 +191,69 @@ int PhysicsWorld::create_hinge(const JPH::BodyID &base, const JPH::BodyID &movin
 	if (made == nullptr) {
 		return -1;
 	}
-	JPH::Ref<JPH::HingeConstraint> joint = static_cast<JPH::HingeConstraint *>(made.GetPtr());
+	JPH::HingeConstraint *joint = static_cast<JPH::HingeConstraint *>(made.GetPtr());
 	joint->SetMotorState(JPH::EMotorState::Velocity);
 	joint->SetTargetAngularVelocity(0.0f);
-	m_system->AddConstraint(joint);
+	m_system->AddConstraint(made);
 	Hinge hinge;
 	hinge.base = base;
 	hinge.moving = moving;
-	hinge.joint = joint;
+	hinge.joint = made;
 	m_hinges.push_back(hinge);
 	return int(m_hinges.size()) - 1;
+}
+
+int PhysicsWorld::create_slider(const JPH::BodyID &base, const JPH::BodyID &moving, JPH::RVec3Arg point, JPH::Vec3Arg axis, float low, float high) {
+	if (!is_dynamic(base) || !is_dynamic(moving) || base == moving || !std::isfinite(low) || !std::isfinite(high)) {
+		return -1;
+	}
+	JPH::SliderConstraintSettings settings;
+	settings.mPoint1 = settings.mPoint2 = point;
+	settings.SetSliderAxis(axis.Normalized());
+	settings.mLimitsMin = std::min(low, 0.0f);
+	settings.mLimitsMax = std::max(high, 0.0f);
+	settings.mMotorSettings = JPH::MotorSettings(2.0f, 1.0f, 0.0f, 0.0f);
+	JPH::Ref<JPH::TwoBodyConstraint> made = m_system->GetBodyInterface().CreateConstraint(&settings, base, moving);
+	if (made == nullptr) {
+		return -1;
+	}
+	JPH::SliderConstraint *joint = static_cast<JPH::SliderConstraint *>(made.GetPtr());
+	joint->SetMotorState(JPH::EMotorState::Velocity);
+	joint->SetTargetVelocity(0.0f);
+	m_system->AddConstraint(made);
+	Hinge slider;
+	slider.base = base;
+	slider.moving = moving;
+	slider.joint = made;
+	slider.slides = true;
+	m_hinges.push_back(slider);
+	return int(m_hinges.size()) - 1;
+}
+
+float PhysicsWorld::Hinge::now() const {
+	return slides ? static_cast<const JPH::SliderConstraint *>(joint.GetPtr())->GetCurrentPosition()
+				  : static_cast<const JPH::HingeConstraint *>(joint.GetPtr())->GetCurrentAngle();
+}
+
+float PhysicsWorld::Hinge::aimed() const {
+	return slides ? static_cast<const JPH::SliderConstraint *>(joint.GetPtr())->GetTargetVelocity()
+				  : static_cast<const JPH::HingeConstraint *>(joint.GetPtr())->GetTargetAngularVelocity();
+}
+
+void PhysicsWorld::Hinge::aim(float speed) {
+	if (slides) {
+		static_cast<JPH::SliderConstraint *>(joint.GetPtr())->SetTargetVelocity(speed);
+	} else {
+		static_cast<JPH::HingeConstraint *>(joint.GetPtr())->SetTargetAngularVelocity(speed);
+	}
+}
+
+void PhysicsWorld::Hinge::limit(float most) {
+	if (slides) {
+		static_cast<JPH::SliderConstraint *>(joint.GetPtr())->GetMotorSettings().SetForceLimit(most);
+	} else {
+		static_cast<JPH::HingeConstraint *>(joint.GetPtr())->GetMotorSettings().SetTorqueLimit(most);
+	}
 }
 
 void PhysicsWorld::set_hinge_drive(int hinge, bool spin, float value, float speed, float torque) {
@@ -209,6 +262,7 @@ void PhysicsWorld::set_hinge_drive(int hinge, bool spin, float value, float spee
 	}
 	Hinge &of = m_hinges[std::size_t(hinge)];
 	value = std::isfinite(value) ? value : 0.0f; // (a value that isn't a number would wake it every frame)
+	spin = spin && !of.slides;
 	speed = std::isfinite(speed) ? std::max(speed, 0.0f) : 0.0f;
 	torque = std::isfinite(torque) ? std::max(torque, 0.0f) : 0.0f;
 	if (of.spin == spin && of.value == value && of.speed == speed && of.torque == torque) {
@@ -223,7 +277,7 @@ void PhysicsWorld::set_hinge_drive(int hinge, bool spin, float value, float spee
 	of.speed = speed;
 	of.torque = torque;
 	if (changed) {
-		of.joint->GetMotorSettings().SetTorqueLimit(of.torque);
+		of.limit(of.torque);
 		m_system->GetBodyInterface().ActivateBody(of.moving);
 		m_system->GetBodyInterface().ActivateBody(of.base);
 	}
@@ -240,9 +294,11 @@ void PhysicsWorld::drive_hinges(float dt) {
 		if (!hinge.joint) {
 			continue;
 		}
-		const float now = hinge.joint->GetCurrentAngle();
+		const float now = hinge.now();
 		float moved = now - hinge.last;
-		moved -= JPH::JPH_PI * 2.0f * std::round(moved / (JPH::JPH_PI * 2.0f));
+		if (!hinge.slides) {
+			moved -= JPH::JPH_PI * 2.0f * std::round(moved / (JPH::JPH_PI * 2.0f));
+		}
 		hinge.turned += moved;
 		hinge.last = now;
 		float wanted = hinge.spin ? hinge.value : (hinge.value - hinge.turned) * 6.0f;
@@ -256,8 +312,8 @@ void PhysicsWorld::drive_hinges(float dt) {
 				wanted = 0.0f;
 			}
 		}
-		if (std::fabs(wanted - hinge.joint->GetTargetAngularVelocity()) > 1e-4f) {
-			hinge.joint->SetTargetAngularVelocity(wanted);
+		if (std::fabs(wanted - hinge.aimed()) > 1e-4f) {
+			hinge.aim(wanted);
 			if (std::fabs(wanted) > 1e-3f) {
 				bodies.ActivateBody(hinge.moving);
 			}
