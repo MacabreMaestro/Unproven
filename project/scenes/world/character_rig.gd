@@ -46,12 +46,12 @@ const WALK_REACH := 0.75         # m a foot goes back under the body while it is
 const RUN_REACH := 0.95
 const CROUCHED_PELVIS := 0.37
 const CROUCHED_BACK := 0.15      # m the hips go back, crouched, over the feet
-const CROUCHED_LEAN := 0.55      # radians forward
+const CROUCHED_LEAN := 0.62      # radians forward
 const SLIDING_PELVIS := 0.72
 const LEAST_LEG := 0.25          # m from hip to ankle at the least: the legs never fold into the body
 const POSE_RATE := 2.6           # 1/s: a pose (crouched, sliding) is reached in under half a second
 const SWIM_RATE := 1.7
-const HEAD_TURN := 1.45          # radians the head turns from the chest at most (the neck, nearly a right angle)
+const HEAD_TURN := 1.58          # radians the head turns from the chest at most (the neck, a little past a right angle)
 const CHEST_TURN := 0.45         # and the chest from the hips
 const CHEST_SHARE := 0.35        # of the look's turn from the hips that the chest takes
 const BODY_FOLLOWS := 0.75       # radians the look is turned from the hips, standing, before they follow
@@ -643,7 +643,7 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 	# The neck points with the chest, but twists a little of the way with the head (the skin
 	# between them would crease).
 	j[NECK_FRONT] = Basis(Vector3.UP, lerpf(chest_turn, head_turn, NECK_TWIST)) * Vector3.FORWARD
-	var nod := clampf(look_pitch + chest_lean, -0.7, 0.95) - chest_lean   # as far as the neck lets it
+	var nod := clampf(look_pitch + chest_lean, -0.8, 1.05) - chest_lean   # as far as the neck lets it
 	var head := Basis(Vector3.UP, head_turn) * Basis(Vector3.RIGHT, nod)
 	j[HEAD_UP] = head * Vector3.UP
 	j[HEAD_FRONT] = head * Vector3.FORWARD
@@ -711,7 +711,9 @@ func _on_land(delta: float, walking: bool, look: float, look_pitch: float) -> Pa
 		# it lands heel first and then rolls onto the slope (FOOT_ROLL), rather than tipping over to
 		# the slope just before it lands.
 		var shin := (reach_to - knee).normalized()
-		var axis := shin.cross(way)
+		# About the foot's own side to side: the shin and the foot can lie nearly in line (a foot far
+		# behind, crouched, its heel up), and an axis across both of them would turn the foot sideways.
+		var axis := way.cross(sole)
 		var foot_i := _feet[i]
 		foot_i.follow = 0.0 if free else lerpf(foot_i.follow, 1.0 if foot_i.swinging else 0.0, 1.0 - exp(-FOOT_ROLL * delta))
 		if axis.length_squared() > 1e-6:

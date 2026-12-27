@@ -342,7 +342,7 @@ TEST_CASE("character crouches under a roof, dives in the sea, and its ground nev
 	low.crouch = true;
 	tick(10, low);
 	CHECK(player.is_crouched());
-	CHECK(player.height() == doctest::Approx(0.9f));
+	CHECK(player.height() == doctest::Approx(0.88f));
 	// A roof 1.3 m over the feet: crouched, it can't stand up; once out from under it, it can.
 	const double floor = ground->height(0, 0);
 	world.create_static_box(JPH::RVec3(0, floor + 1.3 + 0.1, 0), JPH::Vec3(1.5f, 0.1f, 1.5f));

@@ -18,8 +18,8 @@ extends Node3D
 
 const EYE_HEIGHT := 1.55
 const HEIGHT := 1.68              # the collision capsule (CharacterSettings::height); the body is 1.7 m
-const CROUCHED_HEIGHT := 0.9      # the same as CharacterSettings::crouched_height
-const CROUCHED_EYE := 0.74
+const CROUCHED_HEIGHT := 0.88     # the same as CharacterSettings::crouched_height
+const CROUCHED_EYE := 0.72
 const CROUCHED_SPEED := 0.7       # share of the speed left while crouching
 const DIVE_PITCH := -0.25         # radians: crouching and looking further down than this swims down
 const SWIM_LEVEL := 0.2           # radians either way of level the look can be and still swim level

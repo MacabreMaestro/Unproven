@@ -31,7 +31,7 @@ struct CharacterSettings {
 	float glide_speed = 18.0f;     // m/s, the most a falling person can make along the ground
 	float jump_pause = 0.1f;       // s on the ground between jumps while the key is held
 	float step_height = 0.45f;     // stairs / small ledges climbed automatically
-	float crouched_height = 0.9f;  // total while crouching
+	float crouched_height = 0.88f;  // total while crouching
 };
 
 // What the player asks for this tick.
