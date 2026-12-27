@@ -96,7 +96,7 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.2.6)
+## What exists today (v0.2.7)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

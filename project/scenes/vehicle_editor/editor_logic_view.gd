@@ -15,7 +15,7 @@ extends Control
 ##
 ## Drag from an output to an input, or from an empty input to an output, to link them; drag a linked
 ## input away to move or drop its link; Shift + drag an output to move all its links to another output
-## (or drop them); Ctrl + click a ring to unlink it. Everything is drawn flat on the screen, smaller further away;
+## (or drop them). Ctrl + click a ring to hold its link (hold()), to link it to one ring after another. Everything is drawn flat on the screen, smaller further away;
 ## the plate under the mouse comes to the front.
 
 const RING := 13.0                 # pixels up close: the outer radius of a ring ...
@@ -43,6 +43,8 @@ var _focus := ""                   # the plate under the mouse
 var _from := ""                    # the output a link is being dragged from
 var _to := ""                      # ... or the input a link is being dragged from, to an output
 var _carried: Array[String] = []   # the inputs whose links are being moved to another output (from _from)
+var _held := false                 # _from or _to stays after the button comes up (hold())
+var _pressed := ""                 # the ring the button last went down on while it is held
 var _mouse := Vector2.ZERO
 var _ticks := 0
 var _plate_style := StyleBoxFlat.new()
@@ -243,6 +245,8 @@ func _end_at(key: String, kind: String) -> Variant:
 ## The mouse went down: true if it was on a plate (then the editor leaves it to this). On a linked
 ## input it takes the link along, to move or drop it.
 func press(point: Vector2, shift := false) -> bool:
+	if _held:
+		return _held_click(point)
 	var ring := _ring_at(point)
 	if ring.is_empty():
 		if _focus.is_empty() or not _covers(_focus, point):
@@ -269,9 +273,14 @@ func is_dragging() -> bool:
 	return not _from.is_empty() or not _to.is_empty()
 
 
-## The mouse came up: links what was dragged to the input under it, if any.
+## The mouse came up: links what was dragged to the input under it, if any. A held link stays held;
+## let go on another ring than it went down on, it links there as a click would.
 func release(point: Vector2) -> void:
 	var ring := _ring_at(point)
+	if _held:
+		if not ring.is_empty() and ring.key != _pressed:
+			_held_click(point)
+		return
 	if not _to.is_empty():   # from an input: to the output let go on
 		if not ring.is_empty() and ring.kind == "out" and not design.locked:
 			design.apply_extra(["link", _to, ring.key])
@@ -293,28 +302,62 @@ func release(point: Vector2) -> void:
 	queue_redraw()
 
 
-## Ctrl + click: unlinks the ring under the mouse (an output from all it goes to). False if no ring is there.
-func unlink_at(point: Vector2) -> bool:
+## Ctrl + click: holds the link of the ring under the mouse, which stays after the button comes up.
+## Held from an output, each input clicked is linked to it (clicked again, unlinked); held from an
+## input, each output clicked is linked to it, in place of the last. Another ring of the same kind is
+## held instead; a click away, Esc or another tool lets go. While held, a Ctrl + click is a click.
+## False if there is no ring there.
+func hold(point: Vector2) -> bool:
+	if _held:
+		return _held_click(point)
 	var ring := _ring_at(point)
 	if ring.is_empty():
 		return false
 	if design.locked:
 		return true
-	if ring.kind == "in":
-		if design.links.has(ring.key):
-			design.apply_extra(["link", ring.key, ""])
+	cancel()
+	if ring.kind == "out":
+		_from = ring.key
 	else:
-		var inputs := design.links.keys().filter(func(input: String) -> bool: return design.links[input] == ring.key)
-		inputs.sort_custom(func(a: String, b: String) -> bool: return LogicKeys.slot(a) > LogicKeys.slot(b))   # the last first: the others move up
-		for input: String in inputs:
-			design.apply_extra(["link", input, ""])
+		_to = ring.key
+	_held = true
+	_pressed = ring.key
+	queue_redraw()
 	return true
+
+
+func _held_click(point: Vector2) -> bool:
+	var ring := _ring_at(point)
+	if ring.is_empty() or design.locked:
+		cancel()
+		queue_redraw()
+		return not ring.is_empty() or (not _focus.is_empty() and _covers(_focus, point))
+	_pressed = ring.key
+	if not _from.is_empty():
+		if ring.kind == "out":
+			_from = ring.key
+		elif design.links.get(ring.key, "") == _from:
+			design.apply_extra(["link", ring.key, ""])
+		else:
+			design.apply_extra(["link", ring.key, _from])
+	elif ring.kind == "in":
+		_to = ring.key
+	else:
+		design.apply_extra(["link", _to, ring.key])
+	queue_redraw()
+	return true
+
+
+func is_holding() -> bool:
+	return _held
 
 
 func cancel() -> void:
 	_from = ""
 	_to = ""
 	_carried.clear()
+	_held = false
+	_pressed = ""
 
 
 # ------------------------------------------------------------------ drawing

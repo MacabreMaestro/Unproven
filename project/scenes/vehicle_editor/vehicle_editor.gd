@@ -1768,8 +1768,11 @@ func _take_tool(event: InputEvent) -> bool:
 				selection.choose(_part_at(_aim))
 		elif tool == Tool.PAINT:
 			pick_color()
-		elif tool == Tool.LOGIC and ui.logic_view.unlink_at(_mouse()):
-			_may_change_extras()
+		elif tool == Tool.LOGIC and ui.logic_view.hold(_mouse()):
+			if ui.logic_view.is_holding() and not _may_change_extras():
+				ui.logic_view.cancel()
+			elif ui.logic_view.is_holding():
+				_press = {"logic": true}   # (let go on another ring: linked there too)
 		else:   # the part and the colour of the face under the mouse
 			pick_color()
 			pick_part()
@@ -1829,7 +1832,7 @@ func _go_back() -> void:
 		show_inventory(false)
 	elif ui.settings_panel.visible or ui.people.visible:
 		ui.close_panels()
-	elif not _press.is_empty():
+	elif not _press.is_empty() or ui.logic_view.is_holding():
 		_press = {}
 		ui.logic_view.cancel()
 	elif _pasting or not _merging.is_empty():

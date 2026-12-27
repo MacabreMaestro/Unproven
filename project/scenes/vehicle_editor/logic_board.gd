@@ -14,7 +14,8 @@ extends Control
 ## or a link) and Select (click a tile or drag a box round tiles to choose them, Shift to add; drag
 ## tiles to move them; drag from a tile's right side to a node, or from an empty node to a tile, to
 ## link them; drag a linked node away to move or drop its link; Shift + drag a tile's right side to
-## give all its links to another tile, or drop them). Tiles go anywhere on the board in
+## give all its links to another tile, or drop them; Ctrl + click a tile's right side or a node's ring
+## to hold its link and click tiles in turn: _held_click()). Tiles go anywhere on the board in
 ## steps a little more than a tile is high (LogicGraph.STEP), never over each other. The hotbar holds
 ## ten commands: drag a tile or a command from the list onto a slot to keep it there, choose a tile
 ## and press 1 to 0 to give it that command, or press one while the command box of a new tile is
@@ -60,6 +61,7 @@ var _selected := {}                # tile id -> true
 var _hover := 0                    # the tile under the mouse
 var _open := 0                     # the tile shown unfolded
 var _drag := {}                    # {kind ("move", "wire", "wire_in", "carry", "box", "resize": a loop's frame, "slot": from the typing list), ...}
+                                   # a "wire" or "wire_in" with held: true (Ctrl + click) stays after the button comes up (_held_click())
 var _pan_from: Variant = null      # where the right or middle button went down to move the view (a Vector2), or null
 var _blank := {}                   # a new tile still without a command: {at}
 var _editing := {}                 # {kind ("command", "name", "value"), tile, node}
@@ -202,6 +204,8 @@ func set_tool(tool: String) -> void:
 	for one: String in _tool_buttons:
 		(_tool_buttons[one] as Button).disabled = locked and one != "select"
 	_canvas.mouse_default_cursor_shape = Control.CURSOR_CROSS if _tool == "new" else Control.CURSOR_ARROW
+	if _drag.get("held", false):   # a held link is let go
+		_drag = {}
 	_canvas.queue_redraw()
 
 
@@ -865,12 +869,10 @@ func _moving(motion: InputEventMouseMotion) -> void:
 func _press(button: InputEventMouseButton) -> void:
 	if not _editing.is_empty():
 		_finish_editing(_editing.kind != "command")
-	var id := _tile_at(_mouse)
-	if id == 0:   # the half of a tile's output mark that is past its edge
-		for tile: Dictionary in graph.tiles.values():
-			if not tile.kind in ["output", "loop"] and _mouse.distance_to(_out_at(tile)) < 14.0 * maxf(_zoom, 0.6):
-				id = tile.id
-				break
+	if _drag.get("held", false):
+		_held_click()
+		return
+	var id := _tile_or_mark_at(_mouse)
 	var node := _node_at(_mouse) if id == _open else -1
 	var corner := _corner_under(_mouse) if not locked and _tool == "select" else 0
 	if corner != 0 and id == 0:   # a loop's frame made larger or smaller
@@ -895,9 +897,11 @@ func _press(button: InputEventMouseButton) -> void:
 		return
 	var tile: Dictionary = graph.tiles[id]
 	# From its right side: a link.
-	if not tile.kind in ["output", "loop"] and _mouse.distance_to(_out_at(tile)) < 14.0 * maxf(_zoom, 0.6) and not locked:
+	if _on_mark(tile, _mouse) and not locked:
 		_drag = {"kind": "wire", "from": id}
-		if button.shift_pressed:   # with Shift: all its links, to be given to another tile (or dropped)
+		if button.ctrl_pressed:   # with Ctrl: held, to link to one tile after another
+			_drag = {"kind": "wire", "from": id, "held": true, "pressed": id}
+		elif button.shift_pressed:   # with Shift: all its links, to be given to another tile (or dropped)
 			var carried: Array = []
 			for other: Dictionary in graph.tiles.values():
 				for i in (other.links as Array).size():
@@ -910,6 +914,9 @@ func _press(button: InputEventMouseButton) -> void:
 	if node >= 0 and not locked:
 		var row := _row_rect(tile, node)
 		var on_ring := _mouse.x < row.position.x + 14 * _zoom
+		if on_ring and button.ctrl_pressed:   # held, its link kept until another tile is clicked
+			_drag = {"kind": "wire_in", "into": id, "node": node, "held": true, "pressed": id}
+			return
 		if on_ring and node < (tile.links as Array).size() and tile.links[node] != 0:
 			var from: int = tile.links[node]
 			graph.tiles[id].links[node] = 0
@@ -946,6 +953,12 @@ func _press(button: InputEventMouseButton) -> void:
 func _release() -> void:
 	var drag := _drag
 	_drag = {}
+	if drag.get("held", false):   # still held; dragged to another tile and let go there: linked as a click would
+		_drag = drag
+		var onto := _tile_at(_mouse)
+		if onto != 0 and onto != drag.get("pressed", 0):
+			_held_click()
+		return
 	match drag.get("kind", ""):
 		"box":   # (a click on the board, without dragging, chose nothing)
 			var box := Rect2(drag.start, _mouse - drag.start).abs()
@@ -993,27 +1006,95 @@ func _release() -> void:
 				var node: int = drag.node
 				_change(func() -> String: return graph.link(source, into, node))
 		"wire":
-			var into := _tile_at(_mouse)
-			var node := _node_at(_mouse) if into == _open else -1
-			if into != 0 and into != drag.from:
-				var tile: Dictionary = graph.tiles[into]
-				if node < 0:   # onto a folded tile: its first free node
-					var names := graph.node_names(tile)
-					node = -1
-					for i in names.size():
-						if i >= (tile.links as Array).size() or (tile.links[i] == 0 and String(tile.args[i]).is_empty()):
-							node = i
-							break
-					if node < 0 and not names.is_empty():
-						node = 0
-				if node >= 0:
-					var from: int = drag.from
-					_change(func() -> String: return graph.link(from, into, node))
-					return
+			if _wire_onto(drag.from):
+				return
 			if drag.has("was"):   # dragged off: unlinked
 				graph.tiles[drag.was[0]].links[drag.was[1]] = drag.from
 				var was: Array = drag.was
 				_change(func() -> void: graph.unlink(was[0], was[1]))
+
+
+## Links the output of tile `from` to the tile under the mouse: the node under it while unfolded, else
+## its first free node. False if no tile (but `from`) is there.
+func _wire_onto(from: int) -> bool:
+	var into := _tile_at(_mouse)
+	var node := _node_at(_mouse) if into == _open else -1
+	if into == 0 or into == from or not graph.tiles.has(from):
+		return false
+	var tile: Dictionary = graph.tiles[into]
+	if node < 0:   # onto a folded tile: its first free node
+		var names := graph.node_names(tile)
+		for i in names.size():
+			if i >= (tile.links as Array).size() or (tile.links[i] == 0 and String(tile.args[i]).is_empty()):
+				node = i
+				break
+		if node < 0 and not names.is_empty():
+			node = 0
+	if node < 0:
+		return false
+	_change(func() -> String: return graph.link(from, into, node))
+	return true
+
+
+## A click while a link is held (Ctrl + click on an output or a node). Held from an output: a tile
+## clicked takes it (and it stays held, for the next); another output mark holds that one instead.
+## Held from a node: a tile clicked gives it its value, in place of what it had; another node's ring
+## holds that one instead. A click on the board lets it go (as do Esc and another tool).
+func _held_click() -> void:
+	var id := _tile_or_mark_at(_mouse)
+	_drag.pressed = id
+	if id == 0 or locked:
+		_drag = {}
+		return
+	var tile: Dictionary = graph.tiles[id]
+	var node := _node_at(_mouse) if id == _open else -1
+	var on_ring := node >= 0 and _mouse.x < _row_rect(tile, node).position.x + 14 * _zoom
+	if _drag.kind == "wire":
+		if _on_mark(tile, _mouse):
+			_drag.from = id
+		else:
+			var from: int = _drag.from
+			_keep_held(func() -> void: _wire_onto(from))
+	elif on_ring:
+		_drag.into = id
+		_drag.node = node
+	elif id != _drag.into and graph.tiles.has(_drag.into):
+		var into: int = _drag.into
+		var at: int = _drag.node
+		_keep_held(func() -> void: _change(func() -> String: return graph.link(id, into, at)))
+
+
+## Makes a change (`change`) while a link is held. The tiles are made anew from the code after it, with
+## new ids: the held ones are found again where they are on the board.
+func _keep_held(change: Callable) -> void:
+	var drag := _drag.duplicate()
+	var where := {}
+	for key: String in ["from", "into", "pressed"]:
+		if graph.tiles.has(drag.get(key, 0)):
+			where[key] = [graph.tiles[drag[key]].at, graph.tiles[drag[key]].kind]
+	change.call()
+	for key: String in where:
+		drag[key] = 0
+		for tile: Dictionary in graph.tiles.values():
+			if tile.at == where[key][0] and tile.kind == where[key][1]:
+				drag[key] = tile.id
+				break
+	_drag = drag if graph.tiles.has(drag.get("from", drag.get("into", 0))) else {}
+
+
+## The tile at a point, or the one whose output mark it is on (half of it is past the tile's edge).
+func _tile_or_mark_at(at: Vector2) -> int:
+	var id := _tile_at(at)
+	if id == 0:
+		for tile: Dictionary in graph.tiles.values():
+			if _on_mark(tile, at):
+				return tile.id
+	return id
+
+
+## On the output mark of `tile` (what it gives, on its right).
+func _on_mark(tile: Dictionary, at: Vector2) -> bool:
+	return not tile.kind in ["output", "loop"] and at.distance_to(_out_at(tile)) < 14.0 * maxf(_zoom, 0.6)
 
 
 ## Moved tiles land in the slots they were dropped on, in the loop whose frame that is (if any). One
@@ -1144,9 +1225,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_HOME:
 			show_all()
 		KEY_ESCAPE:
-			if _selected.is_empty():
+			if _drag.get("held", false):   # a held link is let go first
+				_drag = {}
+				_canvas.queue_redraw()
+			elif _selected.is_empty():
 				return
-			_select({})
+			else:
+				_select({})
 		_:
 			var slot := _slot_of_key(key.keycode)
 			if slot < 0:
@@ -1370,7 +1455,7 @@ func _show_panel() -> void:
 	var ids := _selected.keys().filter(func(id: int) -> bool: return graph.tiles.has(id))
 	if ids.size() != 1:
 		_panel_text("Heading", "Tiles" if ids.is_empty() else "%d tiles chosen" % ids.size())
-		_panel_text("Caption", "Click a tile to set it up here. Double click the board (or use New Tile) for a new one, then type what it should do.\n\nDrag from the right side of a tile onto another, or from an empty node onto a tile, to link them; Shift and drag from the right side to move all its links. Drag on the board to choose tiles in a box; hold the right mouse button to move around.\n\nCtrl+C, Ctrl+X and Ctrl+V copy, cut and paste tiles; Ctrl+Z undoes any change." if ids.is_empty()
+		_panel_text("Caption", "Click a tile to set it up here. Double click the board (or use New Tile) for a new one, then type what it should do.\n\nDrag from the right side of a tile onto another, or from an empty node onto a tile, to link them; Shift and drag from the right side to move all its links. Ctrl + click the right side of a tile, or a node, to hold its link and click one tile after another; click the board or press Esc to let go. Drag on the board to choose tiles in a box; hold the right mouse button to move around.\n\nCtrl+C, Ctrl+X and Ctrl+V copy, cut and paste tiles; Ctrl+Z undoes any change." if ids.is_empty()
 			else "Delete removes them; drag one to move them all.")
 		return
 	var tile: Dictionary = graph.tiles[ids[0]]

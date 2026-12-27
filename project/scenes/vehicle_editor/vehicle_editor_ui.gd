@@ -173,7 +173,7 @@ func show_hints(tool: int, pasting: bool) -> void:
 		VehicleEditor.Tool.LOGIC:
 			lines = [[key.call(&"editor_place"), "Drag between an output (right) and an input (left) to link them; drag a linked input to move it"],
 				["Shift + " + key.call(&"editor_place"), "Move all of an output's links"],
-				[key.call(&"editor_pick_color"), "Unlink a ring"], [key.call(&"editor_logic"), "Close"]]
+				[key.call(&"editor_pick_color"), "Hold a link: click rings in turn to link them"], [key.call(&"editor_logic"), "Close"]]
 		VehicleEditor.Tool.TUNE:
 			lines = [[key.call(&"editor_place"), "Choose a part"], [key.call(&"editor_tune"), "Close"]]
 		VehicleEditor.Tool.BODIES:

@@ -1197,6 +1197,41 @@ func _test_logic_board(editor: VehicleEditor) -> void:
 	var number_at: Vector2i = board.graph.tiles[number].at
 	_board_drag(board, board._tile_rect(board.graph.tiles[number]).get_center(), board._tile_rect(board.graph.tiles[output]).get_center())
 	_check(board.graph.tiles[number].at == output_at and board.graph.tiles[output].at == number_at, "Logic: dropped on another tile, they didn't swap")
+	# Ctrl + click on the number's right side holds its link: a click on the output links it, and it
+	# stays held until another tool (or Esc, or a click on the board) lets go.
+	for tile: Dictionary in board.graph.tiles.values():
+		if tile.kind == "output":
+			output = tile.id
+		if tile.kind == "number":
+			number = tile.id
+	board._change(func() -> void: board.graph.unlink(output, 0))
+	for tile: Dictionary in board.graph.tiles.values():
+		if tile.kind == "output":
+			output = tile.id
+		if tile.kind == "number":
+			number = tile.id
+	var hold := InputEventMouseButton.new()
+	hold.button_index = MOUSE_BUTTON_LEFT
+	hold.pressed = true
+	hold.ctrl_pressed = true
+	hold.position = board._out_at(board.graph.tiles[number])
+	board._open = 0
+	board._board_input(hold)
+	hold.pressed = false
+	board._board_input(hold)
+	_check(board._drag.get("held", false) and board._drag.get("kind", "") == "wire", "Logic: Ctrl + click on a tile's right side didn't hold its link (%s)" % [board._drag])
+	board._open = output   # its value's row (a folded tile takes it on its first free node)
+	_board_click(board, board._row_rect(board.graph.tiles[output], 0).get_center())
+	_check(page._code.text.contains("output(\"Out\", value_number)"), "Logic: a click with a held link didn't link: %s" % page._code.text.c_escape())
+	_check(board._drag.get("held", false) and board.graph.tiles.has(board._drag.get("from", 0)) and board.graph.tiles[board._drag.from].kind == "number",
+		"Logic: the link wasn't still held from the number after a click (%s)" % [board._drag])
+	board.set_tool("select")
+	_check(board._drag.is_empty(), "Logic: a held link stayed after the tool changed")
+	if was_linked == 0:
+		for tile: Dictionary in board.graph.tiles.values():
+			if tile.kind == "output":
+				output = tile.id
+		board._change(func() -> void: board.graph.unlink(output, 0))
 	# A loop: made with the Loop command, a tile dragged into its frame goes into the loop, the frame
 	# moves with what it holds, its corner makes it larger, deleted it leaves the tile in the program.
 	board._blank = {"at": LogicGraph.at_of(Vector2i(30, 2))}
