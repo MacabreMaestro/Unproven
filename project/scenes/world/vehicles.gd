@@ -70,6 +70,17 @@ func get_vehicle(id: int) -> Vehicle:
 	return _all.get(id)
 
 
+## The vehicle a body in the physics is one of, and which of its bodies: [vehicle, index], or [] if none.
+func vehicle_of_body(body_id: int) -> Array:
+	if body_id < 0:
+		return []
+	for vehicle: Vehicle in _all.values():
+		var index := vehicle.bodies.find(body_id)
+		if index >= 0:
+			return [vehicle, index]
+	return []
+
+
 ## False while some are still being made.
 func is_loaded() -> bool:
 	return _baking.is_empty()

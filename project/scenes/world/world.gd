@@ -25,6 +25,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var forests: Forests = $Forests
 @onready var player: Player = $Player
 @onready var reach: Reach = $Reach
+@onready var climb: Climb = $Climb
 @onready var editor_stations: EditorStations = $EditorStations
 @onready var vehicles: Vehicles = $Vehicles
 @onready var vehicle_editor: VehicleEditor = $VehicleEditor
@@ -135,6 +136,7 @@ func _ready() -> void:
 	editor_stations.opened.connect(_open_editor)
 	vehicles.return_asked.connect(_return_vehicle)
 	reach.cast = vehicles.raycast
+	reach.also = climb.aim
 	map_screen.return_asked.connect(_return_from_map)
 	vehicle_editor.closed.connect(_hold_still.bind(false))
 	if not shared.is_ready:
@@ -237,6 +239,7 @@ func _on_origin_shifted(move: Transform3D) -> void:
 	icebergs.shift(move)
 	vehicles.shift(move)
 	player.shift(move)
+	climb.shift(move)
 	weather_effects.shift(move)
 	photo_mode.shift(move)   # after the player, which it may follow
 

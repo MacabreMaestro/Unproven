@@ -761,54 +761,100 @@ bool Build::cast(const Point &from, const Point &way, Hit &out) const {
 			const Part &part = m_parts.at(spot);
 			const Cell &at = spot.at;
 			const Point local = start - to_point(at);
-			for (const Face &face : part.turned().faces) {
+			// Where the ray meets a face of it (`t` along it from `start`), if nearer than the best yet.
+			const auto meets = [&](const Face &face, float &t, Point &p) {
 				const float against = face.normal.dot(dir);
 				if (against > -1e-6f) {
-					continue;
+					return false;
 				}
-				const float t = (face.normal.dot(face.points[0]) - face.normal.dot(local)) / against;
-				const bool frame = part.form().frame;
-				const float score = t - (frame ? kPrefer : 0.0f);
-				const int rank = frame ? (face.joint ? 0 : 1) : 2;
-				if (t < 0.0f || score > best + 1e-4f || (score > best - 1e-4f && (rank > best_rank || (rank == best_rank && !earlier(spot, best_spot))))) {
-					continue;
-				}
-				const Point p = local + dir * t;
-				bool inside = true;
+				t = (face.normal.dot(face.points[0]) - face.normal.dot(local)) / against;
+				p = local + dir * t;
+				bool inside = t >= 0.0f;
 				for (std::size_t i = 0; inside && i < face.points.size(); ++i) {
 					const Point &a = face.points[i], &b = face.points[(i + 1) % face.points.size()];
 					inside = (b - a).cross(p - a).dot(face.normal) > -1e-4f;
 				}
-				if (!inside) {
-					continue;
-				}
+				return inside;
+			};
+			const auto take = [&](float t, float score, int rank, const Point &p, const Point &normal, int paint, bool moving) {
 				best = score;
 				best_rank = rank;
 				best_spot = spot;
 				out.part = at;
 				out.turn = spot.turn;
-				out.paint = paint_of(spot, part, face);
-				out.moving = face.moving;
+				out.paint = paint;
+				out.moving = moving;
 				out.distance = t * kCell;
 				out.point = (p + to_point(at)) * kCell;
-				out.normal = face.normal;
+				out.normal = normal;
 				// The way out: where the face looks most; a slope as steep as it is wide leads up.
 				float most = 0.0f;
 				for (const int axis : { 1, 0, 2 }) {
-					if (std::fabs(face.normal[axis]) > most + 0.01f) {
-						most = std::fabs(face.normal[axis]);
-						out.side = axis * 2 + (face.normal[axis] > 0 ? 1 : 0);
+					if (std::fabs(normal[axis]) > most + 0.01f) {
+						most = std::fabs(normal[axis]);
+						out.side = axis * 2 + (normal[axis] > 0 ? 1 : 0);
 					}
 				}
-				const Point in = p + to_point(at) - face.normal * 0.01f;
+				const Point in = p + to_point(at) - normal * 0.01f;
 				const Cell size = part.turned().size;
 				for (int axis = 0; axis < 3; ++axis) {
 					out.free[axis] = std::clamp(int(std::floor(in[axis])), at[axis], at[axis] + size[axis] - 1);
 				}
 				const int axis = out.side / 2;
 				out.free[axis] = out.side % 2 ? at[axis] + size[axis] : at[axis] - 1;
-				const Point front = p + to_point(at) + face.normal * 0.02f;
+				const Point front = p + to_point(at) + normal * 0.02f;
 				out.front = { int(std::floor(front.x)), int(std::floor(front.y)), int(std::floor(front.z)) };
+			};
+			const auto beaten = [&](float score, int rank) {
+				return score > best + 1e-4f || (score > best - 1e-4f && (rank > best_rank || (rank == best_rank && !earlier(spot, best_spot))));
+			};
+			if (part.form().ladder >= 0) {
+				// A ladder is its whole box (it is thin bars, hard to hit): where the ray goes into
+				// it, the colour of the bar it meets in there (the first, if it meets none).
+				const Cell size = part.turned().size;
+				float in_at = -1e9f, out_at = 1e9f;
+				int across = -1;
+				for (int axis = 0; axis < 3; ++axis) {
+					if (std::fabs(dir[axis]) < 1e-7f) {
+						if (local[axis] < 0.0f || local[axis] > float(size[axis])) {
+							in_at = 1e9f;
+						}
+						continue;
+					}
+					const float a = -local[axis] / dir[axis], b = (float(size[axis]) - local[axis]) / dir[axis];
+					if (std::min(a, b) > in_at) {
+						in_at = std::min(a, b);
+						across = axis;
+					}
+					out_at = std::min(out_at, std::max(a, b));
+				}
+				if (across < 0 || in_at < 0.0f || in_at > out_at || beaten(in_at, 2)) {
+					continue;
+				}
+				int paint = 0;
+				float nearest = 1e9f;
+				for (const Face &face : part.turned().faces) {
+					float t = 0;
+					Point p;
+					if (meets(face, t, p) && t < nearest) {
+						nearest = t;
+						paint = paint_of(spot, part, face);
+					}
+				}
+				Point normal;
+				normal[across] = dir[across] > 0 ? -1.0f : 1.0f;
+				take(in_at, in_at, 2, local + dir * in_at, normal, paint, false);
+				continue;
+			}
+			for (const Face &face : part.turned().faces) {
+				const bool frame = part.form().frame;
+				const int rank = frame ? (face.joint ? 0 : 1) : 2;
+				float t = 0;
+				Point p;
+				if (!meets(face, t, p) || beaten(t - (frame ? kPrefer : 0.0f), rank)) {
+					continue;
+				}
+				take(t, t - (frame ? kPrefer : 0.0f), rank, p, face.normal, paint_of(spot, part, face), face.moving);
 			}
 		}
 		if (best + kPrefer <= until + 1e-3f) {

@@ -33,7 +33,7 @@ const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"servo_hea
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK,
 	&"panel": Vector3i.BACK, &"panel_triangle": Vector3i.BACK, &"panel_mitre": Vector3i.BACK, &"glass": Vector3i.BACK,
 	&"panel_thin": Vector3i.BACK, &"panel_thin_triangle": Vector3i.BACK, &"panel_thin_mitre": Vector3i.BACK,
-	&"glass_triangle": Vector3i.BACK}
+	&"glass_triangle": Vector3i.BACK, &"handle": Vector3i.BACK, &"handle_wide": Vector3i.BACK, &"ladder": Vector3i.BACK}
 ## The key of each tool (and of the mirror's menu).
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
 	Tool.BODIES: &"editor_bodies", Tool.SELECT: &"editor_select", Tool.MOVE: &"editor_move_tool", Tool.STRETCH: &"editor_stretch",
@@ -2720,10 +2720,14 @@ func _show_ghost_turns(parts: Array[Dictionary]) -> void:
 	var joints: Array = []
 	if _shows_turns():
 		for one in parts.slice(0, 8):
-			if not UnpBuild.is_joint(one.shape):
-				continue
 			var info := UnpBuild.get_shape_info(one.shape)
 			var line := UnpBuild.get_joint_line(one.shape, one.turn)
+			if int(info.get("ladder", -1)) >= 0:   # the way it is climbed (either way: they are the same up and down)
+				joints.append({"point": (Vector3(one.at) + (line[0] as Vector3)) * VehicleDesign.GRID, "axis": (line[1] as Vector3).normalized(),
+					"radius": VehicleDesign.GRID * 1.4, "slides": true})
+				continue
+			if not UnpBuild.is_joint(one.shape):
+				continue
 			if info.joint == &"carriage":
 				joints.append(_slide_mark((Vector3(one.at) + (line[0] as Vector3)) * VehicleDesign.GRID, line[1], int(one.turn)))
 				continue

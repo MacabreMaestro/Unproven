@@ -55,9 +55,26 @@ public:
 	// character's frame (as `horizontal`); the capsule turns with it about kSwimPivot.
 	void set_body_up(JPH::Vec3Arg up) { m_body_up = up.NormalizedOr(JPH::Vec3::sAxisY()); }
 	void update(float dt);
+	// Held where the game puts them (on a ladder, climbing over a ledge): the feet at `feet` in the
+	// frame of `body` (metres; an invalid body: the physics' own frame), the capsule along `up` there
+	// (`crouched`: the low one), turned about the feet. They are put there before and after every
+	// step however the body moves, going as fast as it goes there; the keys and gravity don't move
+	// them meanwhile. Holding again just moves them on.
+	void hold(const JPH::BodyID &body, JPH::RVec3Arg feet, JPH::Vec3Arg up, bool crouched);
+	// Free again: upright (where the full height fits, else crouched), going as fast as they went
+	// and `push` more (jumping off).
+	void let_go(JPH::Vec3Arg push = JPH::Vec3::sZero());
+	bool is_held() const { return m_held; }
+	// What they are held to (hold()), else what they stand on if it moves (a vehicle); invalid if neither.
+	JPH::BodyID get_carrier() const;
+	// Whether the capsule (standing, or `crouched`), its feet at `feet` and along `up` (the physics'
+	// frame), would be clear of everything solid (not secondary bodies), give or take `give` metres.
+	bool fits(JPH::RVec3Arg feet, JPH::Vec3Arg up, bool crouched, float give = 0.01f) const;
+	// After the world stepped: a held character goes where what holds it went.
+	void after_step();
 
 	JPH::RVec3 get_feet_position() const;
-	void set_feet_position(JPH::RVec3Arg position); // teleport, clears velocity
+	void set_feet_position(JPH::RVec3Arg position); // teleport, clears velocity; lets go if held
 	JPH::Vec3 get_velocity() const;
 	// After PhysicsWorld::set_chart(): the same place seen from the new chart.
 	void change_chart(const Chart &from, const Chart &to);
@@ -76,7 +93,8 @@ public:
 	const CharacterSettings &settings() const { return m_settings; }
 
 private:
-	JPH::RefConst<JPH::Shape> make_shape(float height, JPH::Vec3Arg up = JPH::Vec3::sAxisY()) const;
+	JPH::RefConst<JPH::Shape> make_shape(float height, JPH::Vec3Arg up = JPH::Vec3::sAxisY(), float pivot = -1.0f) const;
+	void place_held(); // where it is held (hold())
 	void lie(); // the capsule lies as the body does (swimming), or stands
 	void carry(JPH::Vec3 &velocity, JPH::Vec3Arg up, float dt); // near a vehicle and off the ground: along with it
 	void crouch(bool wanted);
@@ -98,6 +116,11 @@ private:
 	bool m_crouched = false;
 	bool m_jump_held = false;
 	float m_landed_for = 0.0f; // seconds since they last came down
+	bool m_held = false;
+	JPH::BodyID m_held_body;
+	JPH::RVec3 m_held_feet = JPH::RVec3::sZero(); // in its frame
+	JPH::Vec3 m_held_up = JPH::Vec3::sAxisY();
+	bool m_held_low = false;
 	int m_repairs = 0;
 };
 

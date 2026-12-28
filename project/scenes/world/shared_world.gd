@@ -64,6 +64,8 @@ var _weather_in := 0.0
 var _since_player := 0.0
 var _last_player := PackedByteArray()
 var _concerned := {}       # host: [member, from, kind] -> ticks it was last passed on
+var _ride := []            # [vehicle, body] this player was last carried by (_riding())
+var _ride_off := 0.0       # s since they were last on it
 
 
 func _ready() -> void:
@@ -107,7 +109,7 @@ func _on_changed() -> void:
 	for who in Net.others():
 		if not _others.has(who):
 			var other := OtherPlayer.new()
-			other.setup(physics_world, who)
+			other.setup(physics_world, who, vehicles)
 			other.rig().foot_down.connect(tracks.foot_down.bind(who))   # their prints where their feet come down
 			add_child(other)
 			_others[who] = other
@@ -426,9 +428,22 @@ func _reader(data: PackedByteArray) -> StreamPeerBuffer:
 
 # ------------------------------------------------------------------ players
 
+## The player's place and how they move, 34 bytes; climbing (Climb), 18 more; carried by a vehicle (on
+## it, climbing it, or jumping about on it), 17 more: which of its bodies and where on it, so that the
+## others show them where they are on it as they see it, without lagging behind it however fast it goes.
+const PLAYER_BYTES := 34
+const CLIMB_BYTES := 18
+const RIDE_BYTES := 17
+const CLIMBING := 32       # flags: the climbing part follows
+const RIDING := 64         # and the vehicle part
+const RIDE_AFTER := 1.5    # s off a vehicle (in the air) that they are still taken to be on it
+
+
 func _write_player() -> PackedByteArray:
 	# Where the body is drawn (between physics steps), so it matches the time it is said at.
 	var place := physics_world.to_world(player.global_position)
+	var climb := player.climb.describe(Engine.get_physics_interpolation_fraction()) if player.climb != null else {"mode": Climb.NONE}
+	var ride := _riding(climb)
 	var buffer := StreamPeerBuffer.new()
 	buffer.put_double(place[0])
 	buffer.put_double(place[2])
@@ -436,19 +451,69 @@ func _write_player() -> PackedByteArray:
 	buffer.put_half(player.yaw)
 	buffer.put_half(player.pitch)
 	buffer.put_u8((1 if player.is_crouched() else 0) | (2 if player.is_on_ground() else 0) | (4 if player.is_swimming() else 0)
-		| (8 if hud.chat.is_typing_nearby() else 0) | (16 if player.is_preparing_jump() else 0))
+		| (8 if hud.chat.is_typing_nearby() else 0) | (16 if player.is_preparing_jump() else 0)
+		| (CLIMBING if int(climb.mode) != Climb.NONE else 0) | (RIDING if not ride.is_empty() else 0))
 	buffer.put_u8(player.move_state)   # how the legs go: Player.move_state
 	for axis in 3:   # and exactly how fast they step (Player.motion)
 		buffer.put_half(player.motion[axis])
+	if int(climb.mode) != Climb.NONE:
+		buffer.put_u8(int(climb.mode) | (8 if climb.mirror else 0))
+		buffer.put_u8(clampi(int(climb.top), 0, 255))
+		buffer.put_float(climb.at)
+		buffer.put_half(climb.rung)
+		buffer.put_half(climb.edge)
+		buffer.put_half(climb.way)
+		# The ladder's frame: in the vehicle's that carries them, else in their own (upright where they are).
+		var basis: Basis = climb.basis if climb.vehicle != 0 else player.global_basis.inverse() * (climb.basis as Basis)
+		var turn := basis.get_rotation_quaternion()
+		if turn.w < 0.0:
+			turn = -turn
+		buffer.put_half(turn.x)
+		buffer.put_half(turn.y)
+		buffer.put_half(turn.z)
+	if not ride.is_empty():
+		var vehicle: Vehicle = ride[0]
+		var local := vehicle.drawn_frame(ride[1]).affine_inverse() * player.global_position
+		buffer.put_32(vehicle.id)
+		buffer.put_u8(ride[1])
+		for axis in 3:
+			buffer.put_float(local[axis])
 	# Last, when it was said (ms, wrapping): the others play it back at the pace it was said,
 	# however unevenly it reaches them. Not part of telling whether anything changed.
 	buffer.put_u16(Time.get_ticks_msec() & 0xffff)
 	return buffer.data_array
 
 
+## The vehicle that carries the player, [vehicle, body], or []: the one they climb, stand on, or were
+## on a moment ago and are still near (a jump on a deck).
+func _riding(climb: Dictionary) -> Array:
+	var handle := player.character_handle()
+	var found := []
+	if int(climb.mode) != Climb.NONE:
+		var vehicle: Vehicle = vehicles.get_vehicle(int(climb.vehicle)) if int(climb.vehicle) != 0 else null
+		if vehicle != null and vehicle.is_made():
+			found = [vehicle, int(climb.body)]
+	elif handle >= 0:
+		found = vehicles.vehicle_of_body(physics_world.get_character_carrier(handle))
+	if not found.is_empty():
+		_ride = found
+		_ride_off = 0.0
+		return found
+	_ride_off += PLAYER_EVERY
+	if _ride.is_empty() or not is_instance_valid(_ride[0]) or not (_ride[0] as Vehicle).is_made() or _ride_off > RIDE_AFTER \
+			or player.is_on_ground() or int(climb.mode) != Climb.NONE:
+		_ride = []
+		return []
+	var vehicle: Vehicle = _ride[0]
+	var near := (vehicle.drawn_frame(_ride[1]).affine_inverse() * player.global_position).distance_to(vehicle.bounds().get_center())
+	if near > vehicle.bounds().size.length() * 0.5 + 2.0:
+		_ride = []
+	return _ride
+
+
 func _receive_player(from: int, data: PackedByteArray) -> bool:
 	var other: OtherPlayer = _others.get(from)
-	if data.size() != 34 or other == null:
+	if data.size() < PLAYER_BYTES or other == null:
 		return false
 	var buffer := _reader(data)
 	var x := buffer.get_double()
@@ -457,14 +522,33 @@ func _receive_player(from: int, data: PackedByteArray) -> bool:
 	var yaw := buffer.get_half()
 	var pitch := buffer.get_half()
 	var flags := buffer.get_u8()
+	if data.size() != PLAYER_BYTES + (CLIMB_BYTES if flags & CLIMBING else 0) + (RIDE_BYTES if flags & RIDING else 0):
+		return false
 	var move := buffer.get_u8()
 	var motion := Vector3(buffer.get_half(), buffer.get_half(), buffer.get_half())
+	var state := {"place": place, "yaw": yaw, "pitch": clampf(pitch, -1.6, 1.6),
+		"crouched": flags & 1 != 0, "ground": flags & 2 != 0, "swimming": flags & 4 != 0, "typing": flags & 8 != 0,
+		"preparing": flags & 16 != 0, "move": move, "motion": motion.limit_length(20.0)}
+	if flags & CLIMBING:
+		var kind := buffer.get_u8()
+		var climb := {"mode": clampi(kind & 7, Climb.NONE, Climb.MANTLE), "mirror": kind & 8 != 0, "top": buffer.get_u8(),
+			"at": buffer.get_float(), "rung": buffer.get_half(), "edge": buffer.get_half(), "way": buffer.get_half()}
+		var turn := Vector3(buffer.get_half(), buffer.get_half(), buffer.get_half())
+		var values := [climb.at, climb.rung, climb.edge, climb.way]
+		if not turn.is_finite() or turn.length() > 1.01 or values.any(func(value: float) -> bool: return not is_finite(value) or absf(value) > 1e5):
+			return false
+		climb["turn"] = Quaternion(turn.x, turn.y, turn.z, sqrt(maxf(1.0 - turn.length_squared(), 0.0))).normalized()
+		climb.rung = clampf(climb.rung, 0.05, 5.0)
+		state["climb"] = climb
+	if flags & RIDING:
+		var ride := [buffer.get_32(), buffer.get_u8(), Vector3(buffer.get_float(), buffer.get_float(), buffer.get_float())]
+		if not (ride[2] as Vector3).is_finite() or (ride[2] as Vector3).length() > 1e5:
+			return false
+		state["ride"] = ride
 	var said := buffer.get_u16()
 	if not _is_sane(place) or not is_finite(yaw) or not is_finite(pitch) or not motion.is_finite():
 		return false
-	other.take({"place": place, "yaw": yaw, "pitch": clampf(pitch, -1.6, 1.6),
-		"crouched": flags & 1 != 0, "ground": flags & 2 != 0, "swimming": flags & 4 != 0, "typing": flags & 8 != 0,
-		"preparing": flags & 16 != 0, "move": move, "motion": motion.limit_length(20.0)}, said)
+	other.take(state, said)
 	return true
 
 

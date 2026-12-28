@@ -191,6 +191,12 @@ struct Shape {
 	// Stairs: what kind (parts.cpp: Stair), -1 for other parts. Stretched, they are made anew at that
 	// size, as glass is: their side panels and treads stay as thick. To the physics a ramp (Piece::ramp).
 	int stair = -1;
+	// Ladders: what kind (parts.cpp: Ladder), -1 for other parts. Nothing to the physics (they are
+	// climbed: the game holds a climber to them) and nothing to closed spaces; to other parts and
+	// to the editor's mouse their whole box (Build::cast()). Their grips are along x, through
+	// Turned::grip (cells, the middle of the grip) and as long as `grip_span`.
+	int ladder = -1;
+	float grip_span = 0;
 	Joint joint = Joint::kNone; // its moving half is the root of a body of its own
 	float low = 0, high = 0;    // radians a hinge turns from how it is built; a servo has no end
 	// Tracks and what rides them: 1 a track, 2 a heavy duty track (`track`). A carriage is a track

@@ -62,6 +62,7 @@ var _inputs := PackedFloat64Array()   # reused for every processor's inputs
 var _changed := true                  # something its links follow changed: they are followed again this frame
 var _angles := PackedFloat32Array()   # each joint's angle when its links were last followed
 var _cells: UnpBuild                  # the parts, read when first asked which part is where (part_at())
+var _ladders: Variant = null          # ladders(), found when first asked
 var _baked: UnpBakedVehicle
 var _physics: UnpPhysicsWorld
 
@@ -208,6 +209,48 @@ func frame() -> Transform3D:
 ## Where one of its bodies is, in the scene (0: the main one).
 func body_frame(body: int) -> Transform3D:
 	return _now[body]
+
+
+## Where one of its bodies is drawn this frame (between physics steps), in the scene.
+func drawn_frame(body: int) -> Transform3D:
+	return _nodes[body].global_transform
+
+
+## The body whose frame a body goes with: itself, or for one with nothing solid what carries it.
+func solid_of(body: int) -> int:
+	var at := body
+	for depth in 32:
+		if at <= 0 or bodies[at] >= 0:
+			break
+		at = int(_infos[at].parent)
+	return maxi(at, 0)
+
+
+## The grips of its ladders (the parts with a "ladder" kind): [{body (the solid one it goes with),
+## at (the middle of the grip, metres in that body's frame), up (the way it is climbed), out (from
+## the wall), across (along the grip), span (m), kind (0 a handle, 1 a wide one, 2 a ladder of
+## rails), box (AABB: its cells)}].
+func ladders() -> Array[Dictionary]:
+	if _ladders == null:
+		var found: Array[Dictionary] = []
+		if is_made() and _cells_ready() and _cells.get_count() > 0:
+			var index := {}
+			for i in _infos.size():
+				index[int(_infos[i].id)] = i
+			var grid := UnpBuild.get_grid()
+			for part: Dictionary in _cells.get_parts_in(_cells.get_low(), _cells.get_high()):
+				var info := UnpBuild.get_shape_info(part.shape)
+				if int(info.get("ladder", -1)) < 0:
+					continue
+				var turn := int(part.turn)
+				var basis := UnpBuild.get_turn_basis(turn)
+				var line := UnpBuild.get_joint_line(part.shape, turn)
+				var size := Vector3(UnpBuild.get_shape_size(part.shape, turn))
+				found.append({"body": solid_of(int(index.get(int(part.body), 0))), "at": (Vector3(part.at) + (line[0] as Vector3)) * grid,
+					"up": basis * Vector3.UP, "out": basis * Vector3.BACK, "across": basis * Vector3.RIGHT,
+					"span": float(info.grip_span) * grid, "kind": int(info.ladder), "box": AABB(Vector3(part.at) * grid, size * grid)})
+		_ladders = found
+	return _ladders
 
 
 func body_count() -> int:

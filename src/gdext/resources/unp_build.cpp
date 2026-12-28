@@ -223,6 +223,9 @@ Dictionary UnpBuild::get_shape_info(int shape) {
 		decor_colors.push_back(int(of.decor_colors[std::size_t(i)]));
 	}
 	out["decor_colors"] = decor_colors;
+	out["ladder"] = of.ladder;         // -1, or 0 a grab handle, 1 a wide one, 2 a ladder of rails
+	out["grip"] = from_point(of.turned[0].joint_point); // as placed: the middle of its grip (cells)
+	out["grip_span"] = of.grip_span;   // how long the grip is, across x (cells)
 	return out;
 }
 

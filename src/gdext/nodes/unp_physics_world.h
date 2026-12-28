@@ -149,6 +149,15 @@ public:
 	int64_t get_character_ground_repairs(int64_t handle) const;
 	Vector3 get_character_position(int64_t handle) const;
 	void set_character_position(int64_t handle, const Vector3 &feet_position);
+	// Held where the game puts them (CharacterController::hold()): `body_id` -1, `feet` and `up` in
+	// the scene; else in that body's frame (metres), however it moves.
+	void hold_character(int64_t handle, int64_t body_id, const Vector3 &feet, const Vector3 &up, bool crouched);
+	void let_go_character(int64_t handle, const Vector3 &push = Vector3()); // push: m/s more (the scene's frame)
+	bool is_character_held(int64_t handle) const;
+	// The body they are held to, else the moving one they stand on; -1 for neither.
+	int64_t get_character_carrier(int64_t handle) const;
+	// Whether its capsule (standing or crouched), feet at `feet` along `up` (the scene), touches nothing.
+	bool character_fits(int64_t handle, const Vector3 &feet, const Vector3 &up, bool crouched) const;
 	Vector3 get_character_velocity(int64_t handle) const;
 	bool is_character_on_ground(int64_t handle) const;
 	// How fast what they stand on turns, seen from above (radians per second, to the left), 0 in the air.

@@ -243,6 +243,8 @@ struct Options {
 	// A group added since files of format 3: their colour for it is that of `copied_group`.
 	int added_group = -1, copied_group = -1;
 	std::vector<std::uint32_t> decor; // Shape::decor_colors, one for each colour the game draws on it
+	int ladder = -1;        // Shape::ladder
+	float grip_span = 0;    // Shape::grip_span
 };
 
 std::vector<Point> box(float x0, float y0, float z0, float x1, float y1, float z1) {
@@ -264,8 +266,10 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	shape.rides = options.rides;
 	shape.boxed = options.boxed;
 	shape.box_collision = options.box_collision;
-	shape.closes = !options.pipe && !options.frame;
+	shape.closes = !options.pipe && !options.frame && options.ladder < 0;
 	shape.frame = options.frame;
+	shape.ladder = options.ladder;
+	shape.grip_span = options.grip_span;
 	Turned base;
 	base.size = size;
 	base.run_axis = run_axis;
@@ -1621,6 +1625,94 @@ Shape stairs(Stair kind, const std::string &name, const Cell &size) {
 	return out;
 }
 
+// Ladders (Shape::ladder), on a wall at their -z side (z = 0), climbed toward +y. A grab handle is
+// a round bar bent into a U, its corners chamfered, standing out of two round plates on the wall:
+// its grip a cell's three fifths (12 cm) out, across x. The wide one is three cells across. A ladder
+// is two square rails the whole height of its cell, so that ladders stacked make one, a rung across
+// between them as far out as a handle's grip, and a bracket from each rail back to the wall. None is
+// anything to the physics: the game holds a climber to their grips (Turned::joint_point, the middle
+// of the grip; joint_axis, the way up).
+enum class Ladder { kHandle, kWideHandle, kLadder };
+
+// A round bar (an octagon around) from `a` to `b`, `r` from its axis to its flat sides, going on
+// past both ends by `past` (where it meets another bar at a bend).
+Body bar(const Point &a, const Point &b, float r, float past = 0.0f) {
+	const Point along = (b - a).normalized();
+	const Point helper = std::fabs(along.y) < 0.9f ? Point{ 0, 1, 0 } : Point{ 1, 0, 0 };
+	const Point u = along.cross(helper).normalized(), v = along.cross(u);
+	Body out;
+	for (const Point &end : { a - along * past, b + along * past }) {
+		for (int i = 0; i < 8; ++i) {
+			float cu = 0, cv = 0;
+			octagon(i, r, cu, cv);
+			out.points.push_back(end + u * cu + v * cv);
+		}
+	}
+	return out;
+}
+
+// A round plate on the wall (z = 0 up to `thick`) around (x, y), `r` to its flat sides.
+Body plate(float x, float y, float r, float thick) {
+	Body out;
+	for (const float z : { 0.0f, thick }) {
+		for (int i = 0; i < 8; ++i) {
+			float cu = 0, cv = 0;
+			octagon(i, r, cu, cv);
+			out.points.push_back({ x + cu, y + cv, z });
+		}
+	}
+	return out;
+}
+
+Shape ladder(Ladder kind, const std::string &name) {
+	constexpr float kOut = 0.6f;  // the grip's middle, out from the wall
+	constexpr float kMiddle = 0.5f;
+	std::vector<Body> bodies;
+	Options options;
+	options.boxed = true;    // its whole box, to other parts and the mouse
+	options.ladder = int(kind);
+	options.axis = { 0, 1, 0 };
+	if (kind == Ladder::kLadder) {
+		constexpr float kRail = 0.08f, kDeep = 0.12f; // half a rail across and front to back
+		for (const float x : { 0.5f, 2.5f }) {
+			Body rail{ box(x - kRail, 0, kOut - kDeep, x + kRail, 1, kOut + kDeep) };
+			rail.group = 0;
+			bodies.push_back(rail);
+			Body bracket{ box(x - 0.05f, 0.4f, 0, x + 0.05f, 0.6f, kOut - kDeep) };
+			bracket.group = 0;
+			bodies.push_back(bracket);
+		}
+		Body rung = bar({ 0.5f + kRail, kMiddle, kOut }, { 2.5f - kRail, kMiddle, kOut }, 0.07f);
+		rung.group = 1;
+		bodies.push_back(rung);
+		options.point = { 1.5f, kMiddle, kOut };
+		options.grip_span = 2.0f - 2.0f * kRail;
+	} else {
+		const float wide = kind == Ladder::kWideHandle ? 3.0f : 1.0f;
+		const float left = kind == Ladder::kWideHandle ? 0.3f : 0.22f, right = wide - left;
+		constexpr float kR = 0.065f, kBend = 0.12f, kPast = kR * 0.4142f;
+		for (const float x : { left, right }) { // the legs out of the wall, and the plates they stand in
+			Body leg = bar({ x, kMiddle, 0.02f }, { x, kMiddle, kOut - kBend }, kR, kPast);
+			leg.group = 0;
+			bodies.push_back(leg);
+			Body foot = plate(x, kMiddle, 0.11f, 0.04f);
+			foot.group = 1;
+			bodies.push_back(foot);
+		}
+		Body bend_left = bar({ left, kMiddle, kOut - kBend }, { left + kBend, kMiddle, kOut }, kR, kPast);
+		Body bend_right = bar({ right, kMiddle, kOut - kBend }, { right - kBend, kMiddle, kOut }, kR, kPast);
+		Body grip = bar({ left + kBend, kMiddle, kOut }, { right - kBend, kMiddle, kOut }, kR, kPast);
+		for (Body *one : { &bend_left, &bend_right, &grip }) {
+			one->group = 0;
+			bodies.push_back(*one);
+		}
+		options.point = { 0.5f * wide, kMiddle, kOut };
+		options.grip_span = right - left;
+	}
+	const Cell size{ kind == Ladder::kHandle ? 1 : 3, 1, 1 };
+	return make(name, size, bodies, -1, options);
+}
+
 // Whether `other` is `from` mirrored across an axis of its box, and which paint becomes which.
 bool mirror_fits(const Turned &from, int axis, const Turned &other, Shape::Mirror &mirror) {
 	if (other.size != from.size || other.faces.size() != from.faces.size()) {
@@ -1855,15 +1947,19 @@ std::vector<Shape> make_all() {
 		out.push_back(stairs(Stair::kMiddle, named, { wide, 1, 2 }));
 		out.push_back(stairs(Stair::kTop, named + "_top", { wide, 1, 1 }));
 	}
+	// Ladders: a grab handle, a wide one and a ladder of two rails and a rung.
+	out.push_back(ladder(Ladder::kHandle, "handle"));
+	out.push_back(ladder(Ladder::kWideHandle, "handle_wide"));
+	out.push_back(ladder(Ladder::kLadder, "ladder"));
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
 	//              along its length; not joints, controls, lights, bends or junctions
 	//   seals_box  boxed and no joint and no pipe: controls and lights, which close their cell
 	//   closes     all but pipes (Options::pipe) and frames (the glass they are on closes)
 	for (Shape &shape : out) {
-		const bool pipe = !shape.closes && !shape.frame, straight = shape.turned[0].run_axis >= 0;
+		const bool pipe = !shape.closes && !shape.frame && shape.ladder < 0, straight = shape.turned[0].run_axis >= 0;
 		shape.stretchy = shape.joint == Joint::kNone && (!shape.boxed || (pipe && straight));
-		shape.seals_box = shape.boxed && shape.joint == Joint::kNone && !pipe;
+		shape.seals_box = shape.boxed && shape.joint == Joint::kNone && !pipe && shape.ladder < 0;
 	}
 	for (std::size_t i = 0; i < out.size(); ++i) {
 		if (!out[i].frame) {

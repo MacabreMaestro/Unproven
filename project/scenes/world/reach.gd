@@ -16,6 +16,11 @@ const CHEST := 0.8       # share of the height of the eyes
 @export var hud: Hud
 
 var cast: Callable       # (from, to) -> a hit as UnpPhysicsWorld.raycast gives it; Vehicles.raycast, which also finds secondary bodies
+## (eye, direction, nearest) -> [does, action, detail] of something rays don't find (ladders: Climb.aim)
+## nearer than `nearest` metres, or [].
+var also: Callable
+var _also := []          # what `also` found last, if it is aimed at
+var _nearest := INF      # metres to what the last look met first
 var _usable := {}        # body id -> [does, use, detail]
 var _aimed := -1         # body id, -1 = nothing
 var _aimed_at := Vector3.ZERO
@@ -43,6 +48,7 @@ func find(eye: Vector3, direction: Vector3) -> int:
 	var chest := player.feet_position().lerp(player.eye_position(), CHEST)
 	var to := eye + direction.normalized() * RADIUS * 2.0
 	var hit: Dictionary = cast.call(eye, to) if cast.is_valid() else physics_world.raycast(eye, to)
+	_nearest = float(hit.distance) if hit.hit else INF
 	if not hit.hit or not _usable.has(hit.body_id) or chest.distance_to(hit.position) > RADIUS:
 		return -1
 	_aimed_at = hit.position
@@ -60,12 +66,21 @@ func use(body: int) -> void:
 
 func _physics_process(_delta: float) -> void:
 	var free := player.active and Game.state == Game.State.IN_GAME
+	_nearest = INF
 	_aimed = find(player.eye_position(), player.look_direction()) if free else -1
+	_also = also.call(player.eye_position(), player.look_direction(), _nearest) if free and also.is_valid() else []
+	if not _also.is_empty():
+		_aimed = -1
+		hud.show_usable(_also[0], _also[2])
+		return
 	hud.show_usable(_does(_aimed) if _aimed >= 0 else "", _usable[_aimed][2] if _aimed >= 0 else "")
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _aimed >= 0 and player.active and Game.state == Game.State.IN_GAME and not Game.is_transitioning() \
+	if (_aimed >= 0 or not _also.is_empty()) and player.active and Game.state == Game.State.IN_GAME and not Game.is_transitioning() \
 			and InputActions.triggered(event, &"use"):
 		get_viewport().set_input_as_handled()
-		use(_aimed)
+		if not _also.is_empty():
+			(_also[1] as Callable).call()
+		else:
+			use(_aimed)

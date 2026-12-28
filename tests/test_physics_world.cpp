@@ -746,3 +746,65 @@ TEST_CASE("hull: one stands on the deck of a long ship") {
 		}
 	}
 }
+
+TEST_CASE("character: held on a moving, turning body it stays where it is put on it, and lets go at its speed") {
+	unp::physics::PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(200, 1, 200));
+	// A tall slab tumbling through the air: what a ladder is on, however it goes.
+	const JPH::BodyID slab = world.create_dynamic_box(JPH::RVec3(0, 30, 0), JPH::Vec3(1.0f, 2.0f, 0.2f));
+	JPH::BodyInterface &bodies = world.system().GetBodyInterface();
+	bodies.SetLinearVelocity(slab, JPH::Vec3(20, 0, 0));
+	bodies.SetAngularVelocity(slab, JPH::Vec3(0.3f, 0.5f, 0.2f));
+	unp::physics::CharacterController climber(world, JPH::RVec3(5, 0.05, 0));
+	const JPH::Vec3 feet(0.0f, -1.0f, 0.6f); // in front of the slab, in its frame
+	climber.hold(slab, JPH::RVec3(feet), JPH::Vec3::sAxisY(), false);
+	REQUIRE(climber.is_held());
+	CHECK_FALSE(climber.is_on_ground());
+	for (int i = 0; i < 40; ++i) {
+		climber.update(1.0f / 60.0f);
+		world.step((1.0f / 60.0f));
+		climber.after_step();
+		const JPH::RMat44 frame = bodies.GetWorldTransform(slab);
+		const JPH::RVec3 wanted = frame * feet;
+		CHECK(double((climber.get_feet_position() - wanted).Length()) < 1e-3);
+	}
+	const JPH::Vec3 going = bodies.GetPointVelocity(slab, climber.get_feet_position());
+	CHECK(double((climber.get_velocity() - going).Length()) < 1e-3);
+	CHECK(climber.get_carrier() == slab);
+	climber.let_go();
+	CHECK_FALSE(climber.is_held());
+	CHECK(climber.get_carrier().IsInvalid()); // in the air
+	CHECK(double((climber.get_velocity() - going).Length()) < 1e-3); // keeps going as it did
+	climber.update(1.0f / 60.0f); // and falls freely
+	CHECK(climber.get_velocity().GetY() < going.GetY());
+}
+
+TEST_CASE("character: fits says whether its capsule, upright or turned, is clear of everything") {
+	unp::physics::PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50));
+	world.create_static_box(JPH::RVec3(0, 1, 2), JPH::Vec3(2, 1, 0.1f)); // a wall at z = 2
+	world.create_static_box(JPH::RVec3(0, 1.0, -3), JPH::Vec3(2, 0.05f, 2)); // a low roof, 1 m up
+	unp::physics::CharacterController body(world, JPH::RVec3(10, 0.05, 10));
+	CHECK(body.fits(JPH::RVec3(0, 0.02, 0), JPH::Vec3::sAxisY(), false));
+	CHECK_FALSE(body.fits(JPH::RVec3(0, 0.02, 1.95), JPH::Vec3::sAxisY(), false)); // in the wall
+	CHECK_FALSE(body.fits(JPH::RVec3(0, -0.3, 0), JPH::Vec3::sAxisY(), false));    // in the ground
+	CHECK_FALSE(body.fits(JPH::RVec3(0, 0.02, -3), JPH::Vec3::sAxisY(), false));   // under the roof, standing
+	CHECK(body.fits(JPH::RVec3(0, 0.02, -3), JPH::Vec3::sAxisY(), true));          // crouched (0.88 m) it goes under 0.95
+	CHECK_FALSE(body.fits(JPH::RVec3(0, 0.02, -3.0), JPH::Vec3(0, 0, 1), true));   // lying from the feet: in the ground
+	// Lying along the wall, a body's length from it: clear. Leaning into it: not.
+	CHECK(body.fits(JPH::RVec3(0, 0.5, 1.0), JPH::Vec3(1, 0, 0), false));
+	CHECK_FALSE(body.fits(JPH::RVec3(0, 0.5, 1.0), JPH::Vec3(0, 0.3f, 1).Normalized(), false));
+}
+
+TEST_CASE("character: put somewhere else, a held character lets go") {
+	unp::physics::PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50));
+	unp::physics::CharacterController body(world, JPH::RVec3(0, 0.05, 0));
+	body.hold(JPH::BodyID(), JPH::RVec3(0, 3, 0), JPH::Vec3::sAxisY(), false);
+	body.update(1.0f / 60.0f);
+	CHECK(double(body.get_feet_position().GetY()) == doctest::Approx(3.0));
+	body.set_feet_position(JPH::RVec3(5, 0.05, 5));
+	CHECK_FALSE(body.is_held());
+	body.update(1.0f / 60.0f);
+	CHECK(double(body.get_feet_position().GetX()) == doctest::Approx(5.0).epsilon(0.01));
+}

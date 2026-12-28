@@ -188,7 +188,9 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 	for (const auto &[spot, part] : m_parts) {
 		const Cell &at = spot.at;
 		const bool mine = own.has(part.body);
-		if (filled_over(spot, part) || part.form().frame) { // a frame: the glass it is on collides
+		// A frame: the glass it is on collides. A ladder: nothing does (it is climbed: the game holds
+		// a climber to it).
+		if (filled_over(spot, part) || part.form().frame || part.form().ladder >= 0) {
 			continue;
 		}
 		if (part.form().solid || part.form().box_collision) { // what is a box to the physics

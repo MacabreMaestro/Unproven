@@ -96,6 +96,11 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_character_ground_repairs", "handle"), &UnpPhysicsWorld::get_character_ground_repairs);
 	ClassDB::bind_method(D_METHOD("get_character_position", "handle"), &UnpPhysicsWorld::get_character_position);
 	ClassDB::bind_method(D_METHOD("set_character_position", "handle", "feet_position"), &UnpPhysicsWorld::set_character_position);
+	ClassDB::bind_method(D_METHOD("hold_character", "handle", "body_id", "feet", "up", "crouched"), &UnpPhysicsWorld::hold_character);
+	ClassDB::bind_method(D_METHOD("let_go_character", "handle", "push"), &UnpPhysicsWorld::let_go_character, DEFVAL(Vector3()));
+	ClassDB::bind_method(D_METHOD("is_character_held", "handle"), &UnpPhysicsWorld::is_character_held);
+	ClassDB::bind_method(D_METHOD("get_character_carrier", "handle"), &UnpPhysicsWorld::get_character_carrier);
+	ClassDB::bind_method(D_METHOD("character_fits", "handle", "feet", "up", "crouched"), &UnpPhysicsWorld::character_fits);
 	ClassDB::bind_method(D_METHOD("get_character_velocity", "handle"), &UnpPhysicsWorld::get_character_velocity);
 	ClassDB::bind_method(D_METHOD("is_character_on_ground", "handle"), &UnpPhysicsWorld::is_character_on_ground);
 	ClassDB::bind_method(D_METHOD("set_simulating", "simulating"), &UnpPhysicsWorld::set_simulating);
@@ -152,6 +157,9 @@ void UnpPhysicsWorld::_physics_process(double delta) {
 		}
 		m_world->set_watchers(std::move(watchers));
 		m_world->step((float)delta);
+		for (const auto &c : m_characters) { // the held ones go with what holds them
+			c->after_step();
+		}
 	}
 }
 
@@ -759,6 +767,43 @@ void UnpPhysicsWorld::set_character_position(int64_t handle, const Vector3 &feet
 	ERR_FAIL_NULL_MSG(c, "set_character_position: invalid character handle.");
 	c->set_feet_position(UNP_IN(feet_position).position);
 	follow_characters();
+}
+
+void UnpPhysicsWorld::hold_character(int64_t handle, int64_t body_id, const Vector3 &feet, const Vector3 &up, bool crouched) {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_MSG(c, "hold_character: invalid character handle.");
+	if (body_id < 0) {
+		const unp::physics::Move in = UNP_IN(feet);
+		c->hold(JPH::BodyID(), in.position, in.turn * to_jolt_vec3(up), crouched);
+	} else {
+		c->hold(JPH::BodyID((JPH::uint32)body_id), JPH::RVec3(feet.x, feet.y, feet.z), to_jolt_vec3(up), crouched);
+	}
+}
+
+void UnpPhysicsWorld::let_go_character(int64_t handle, const Vector3 &push) {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_MSG(c, "let_go_character: invalid character handle.");
+	c->let_go(UNP_OUT(c->get_feet_position()).turn.Conjugated() * to_jolt_vec3(push)); // as get_character_velocity(), the other way
+}
+
+bool UnpPhysicsWorld::is_character_held(int64_t handle) const {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_V_MSG(c, false, "is_character_held: invalid character handle.");
+	return c->is_held();
+}
+
+int64_t UnpPhysicsWorld::get_character_carrier(int64_t handle) const {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_V_MSG(c, -1, "get_character_carrier: invalid character handle.");
+	const JPH::BodyID body = c->get_carrier();
+	return body.IsInvalid() ? -1 : int64_t(body.GetIndexAndSequenceNumber());
+}
+
+bool UnpPhysicsWorld::character_fits(int64_t handle, const Vector3 &feet, const Vector3 &up, bool crouched) const {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_V_MSG(c, false, "character_fits: invalid character handle.");
+	const unp::physics::Move in = UNP_IN(feet);
+	return c->fits(in.position, in.turn * to_jolt_vec3(up), crouched);
 }
 
 Vector3 UnpPhysicsWorld::get_character_velocity(int64_t handle) const {

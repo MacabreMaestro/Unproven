@@ -53,6 +53,8 @@ const PACES: Array[float] = [WALK_SPEED, RUN_SPEED, SPRINT_SPEED]
 const CLOTH := Color(0.52, 0.56, 0.64)   # their underwear
 
 @export var physics_world: UnpPhysicsWorld
+## Ladders and ledges (world.tscn's Climb): how the body climbs, when it does.
+@export var climb: Climb
 
 ## Wind where they are (m/s, along the map's x and z), set by the weather each tick.
 var wind := Vector2.ZERO
@@ -335,6 +337,8 @@ func _process(delta: float) -> void:
 	var over_ground := velocity() - physics_world.get_character_ground_velocity(_handle)
 	_rig.jump_crouch = clampf(_jump_wait / JUMP_CROUCH, 0.0, 1.0) if _jump_wait >= 0.0 else 0.0
 	motion = global_basis.inverse() * over_ground
+	if climb != null:
+		climb.pose(_rig)
 	_rig.animate(delta, motion, is_on_ground(), crouched, is_swimming(), yaw, pitch, move_state)
 
 

@@ -31,6 +31,10 @@ extends Node3D
 ##   air, and the front foot lands first with the cycle going on from it; from standing, the legs
 ##   push off straight and hang. The arms swing with the cycle itself, so they move as smoothly as
 ##   it does.
+## - Climbing (Climb) is a pose of its own, eased into and out of: on a ladder the hands and feet
+##   go from rung to rung in turn as the body goes up it (climb_at), each a rung of every two;
+##   pulling up over a ledge, the body is posed round the ledge's edge. Both are worked out from
+##   the few numbers in climb_*, so another machine poses them the same (OtherPlayer).
 
 const STEP_HEIGHT := 0.45        # CharacterSettings::step_height: how far below the body to look for ground
 const PELVIS := HumanBody.STANDING_PELVIS   # at most: lower if the legs can't reach (their straight length)
@@ -92,6 +96,8 @@ const REACH_UP := 1.6            # and come back up this slowly (so on a slope t
 const STROKE_RATE := 1.6         # 1/s: from treading water to swimming and back
 const LIE_RATE := 2.5            # 1/s: how quickly the body lies down in the water or rises
 const NECK_TWIST := 0.55         # of the head's turn from the chest that the neck takes
+const CLIMB_RATE := 4.0          # 1/s: into and out of climbing
+const ARM := HumanBody.UPPER_ARM + HumanBody.FOREARM
 
 ## A foot came down on something (footprints: Tracks): where the middle of its sole is and the way
 ## it points, in the scene; how fast they go.
@@ -109,6 +115,21 @@ static var scatter: UnpTerrainView
 
 ## 0..1: how far into bending the knees for a jump (Player, the moment before it jumps).
 var jump_crouch := 0.0
+## Climbing (Climb sets these every frame before animate(); OtherPlayer as their machine says): how
+## they hold on (Climb.NONE, NARROW, WIDE, STAGGERED or MANTLE). On a ladder: how far up it the body
+## is, in rungs (climb_at), metres between rungs (climb_rung), the highest rung (climb_top, the lowest
+## 0) and whether the lowest is on the right (climb_mirror, staggered handles). Pulling up: how far
+## (climb_at, 0..1), how high the ledge is above where the feet began (climb_rung), how far ahead its
+## edge was (climb_edge) and where they stand on it (climb_way). climb_basis: the ladder's or ledge's
+## frame in the parent's: y up it, z out from it toward the body.
+var climb := 0
+var climb_mirror := false
+var climb_at := 0.0
+var climb_rung := 0.2
+var climb_top := 0
+var climb_edge := 0.25
+var climb_way := 0.5
+var climb_basis := Basis()
 
 
 ## One foot: where it stands, in the frame of what it stands on (`anchor`: a body, or -1 the
@@ -185,6 +206,9 @@ var _loud := 0.0                 # how far the voice would open the mouth, fadin
 var _mouth := 0.0
 var _shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 var _started := false
+var _climb := 0.0                # 0..1: into climbing, easing
+var _climb_joints := PackedVector3Array()   # the last climbing pose, in its frame (eased out of)
+var _climb_frame := Basis()
 
 
 ## `cloth`: the colour of their underwear.
@@ -269,6 +293,31 @@ func animate(delta: float, motion: Vector3, on_ground: bool, crouched: bool, swi
 		_height = up_now
 		_started = true
 	_frames.clear()
+	_climb = move_toward(_climb, 1.0 if climb != 0 else 0.0, CLIMB_RATE * delta)
+	if climb != 0:
+		_climb_frame = climb_basis.orthonormalized()
+		_climb_joints = _climbing(look_yaw, look_pitch)
+		# The hips face it, so that they let go of it facing it.
+		var facing := _climb_frame * Vector3.FORWARD
+		if Vector2(facing.x, facing.z).length() > 0.1:
+			_yaw = atan2(-facing.x, -facing.z)
+			_yaw_speed = 0.0
+		_height = up_now
+		if _climb >= 1.0:   # all climbing: nothing else to work out
+			basis = Basis(Vector3.UP, _yaw)
+			var turn := basis.inverse() * _climb_frame
+			var held := PackedVector3Array()
+			held.resize(JOINTS)
+			for i in JOINTS:
+				held[i] = turn * _climb_joints[i]
+			_let_go()
+			for i in 2:
+				_feet[i].loose = held[ANKLE_L + 3 * i]
+			_air_time = 1.0   # let go of in the air, the legs hang from where they are
+			_last_place = Vector3.INF
+			body.pose(held, 0.05)
+			_speak(delta)
+			return
 
 	# Touching the ground for a moment while falling (a frame's contact, fast) isn't landing: after
 	# a while in the air it counts once it has lasted LAND_HOLD.
@@ -319,10 +368,19 @@ func animate(delta: float, motion: Vector3, on_ground: bool, crouched: bool, swi
 		joints.resize(JOINTS)
 		for i in JOINTS:
 			joints[i] = land[i].lerp(water[i], _swim)
+	if _climb > 0.0 and _climb_joints.size() == JOINTS:   # into or out of climbing
+		var turn := basis.inverse() * _climb_frame
+		var share := smoothstep(0.0, 1.0, _climb)
+		for i in JOINTS:
+			joints[i] = joints[i].lerp(turn * _climb_joints[i], share)
 	var running := smoothstep(2.3, 4.0, _speed)
 	_curl = move_toward(_curl, lerpf(0.03, 0.08, running * (1.0 - _air)), 1.0 * delta)   # nearly flat
 	body.pose(joints, _curl)
-	# The mouth: opens quickly with the voice, shuts a little slower.
+	_speak(delta)
+
+
+## The mouth: opens quickly with the voice, shuts a little slower.
+func _speak(delta: float) -> void:
 	_mouth = move_toward(_mouth, _loud, (14.0 if _loud > _mouth else 8.0) * delta)
 	_loud = move_toward(_loud, 0.0, 10.0 * delta)
 	body.set_mouth(_mouth)
@@ -1023,6 +1081,170 @@ func _in_water(delta: float, keys: bool, pace: int, look_pitch: float, look: flo
 	j[NECK_UP] = chest * (Basis(Vector3.RIGHT, 0.4 * head_nod) * Vector3.UP)
 	j[NECK_FRONT] = chest * (Basis(Vector3.UP, head_turn * NECK_TWIST) * Vector3.FORWARD)
 	return j
+
+
+# ------------------------------------------------------------------ climbing
+
+## The hands' turns on a ladder, [left, right], each (phase, first rung, share): its rung is first + 2n
+## while the body is up to phase + 2n rungs up it, and it moves to the next (two rungs on) while the
+## body goes the share of a rung on from there (_limb()). Hand over hand on a ladder, each with the
+## foot on the other side; on a narrow one both hands, then both feet.
+static func climb_hands(kind: int) -> Array[Vector3]:
+	if kind == Climb.NARROW:
+		return [Vector3(0.0, 1.0, 0.8), Vector3(0.15, 1.0, 0.8)]
+	return [Vector3(1.0, 2.0, 0.9), Vector3(0.0, 1.0, 0.9)]
+
+
+## The feet's, the same way: low enough under the hands to stand on rungs near the bottom of the body.
+static func climb_feet(kind: int, rung: float) -> Array[Vector3]:
+	var first := _lowest_foot(rung)
+	if kind == Climb.NARROW:
+		return [Vector3(1.0, first + 1, 0.8), Vector3(1.15, first + 1, 0.8)]
+	return [Vector3(0.1, first, 0.85), Vector3(1.1, first + 1, 0.85)]
+
+
+## The rung the left foot stands on with the body at the foot of the ladder: low enough under the
+## hands to stand on rungs near the bottom of the body, even (the left hand's rungs: staggered handles).
+static func _lowest_foot(rung: float) -> int:
+	var first := roundi((0.02 - Climb.HANDS + rung) / rung)
+	return first - posmod(first, 2)
+
+
+## A hand or foot `limb` (climb_hands()) with the body `u` rungs up: (the rung it was last on, 0..1 of
+## its way to the next).
+static func _limb(u: float, limb: Vector3) -> Vector2:
+	var x := u - limb.x
+	var round := floorf(x / 2.0)
+	return Vector2(limb.y + 2.0 * round, smoothstep(0.0, 1.0, clampf((x - 2.0 * round) / limb.z, 0.0, 1.0)))
+
+
+## The climbing pose, in the ladder's or ledge's frame (climb_basis): y up it, -z toward it.
+func _climbing(look_yaw: float, look_pitch: float) -> PackedVector3Array:
+	var j := PackedVector3Array()
+	j.resize(JOINTS)
+	var mantle := climb == Climb.MANTLE
+	var t := clampf(climb_at, 0.0, 1.0)   # pulling up
+	var r := maxf(climb_rung, 0.05)        # on a ladder
+	var u := climb_at
+	var hands := climb_hands(climb)
+	var feet := climb_feet(climb, r)
+	if climb_mirror:
+		hands.reverse()
+		feet.reverse()
+	var grip_z := -Climb.STANDOFF
+	var hand_x := 0.045 if climb == Climb.NARROW else 0.2 if climb == Climb.STAGGERED else 0.17
+	var foot_x := 0.065 if climb == Climb.NARROW else 0.2 if climb == Climb.STAGGERED else 0.11
+	# Pulling up: the ledge's edge (its top, above the wall under it) from the feet, the hips by it.
+	var edge := Vector3.ZERO
+	var pelvis: Vector3
+	var lean := 0.1
+	if mantle:
+		var moved := Climb.mantle_body(t, climb_rung, climb_edge, climb_way)
+		var hips := Climb.mantle_pelvis(t, climb_rung, climb_edge, climb_way)
+		edge = Vector3(0.0, climb_rung - moved.x, -(climb_edge - moved.y))
+		pelvis = edge + Vector3(0.0, hips.x, hips.y)
+		lean = 0.15 + 0.55 * smoothstep(0.45, 0.7, t) * (1.0 - smoothstep(0.85, 1.0, t))
+	else:
+		# As high as the lowest rung the feet stand on lets the legs reach it, all the way up.
+		pelvis = Vector3(0.0, _rung_height(_lowest_foot(r), 0.0, r) + HumanBody.ANKLE + 0.72, 0.0)
+	var spine := Basis(Vector3.RIGHT, -lean)
+	var upper := Basis(Vector3.RIGHT, -lean * 0.8)
+	j[PELVIS_J] = pelvis
+	j[WAIST_J] = pelvis + spine * Vector3.UP * HumanBody.PELVIS_LENGTH
+	j[NECK_J] = j[WAIST_J] + upper * Vector3.UP * HumanBody.CHEST_LENGTH
+	j[FRONT] = Vector3.FORWARD
+	j[CHEST_FRONT] = upper * Vector3.FORWARD
+	# The head looks where they look, as far as the neck lets it.
+	var seen := climb_basis.orthonormalized().inverse() * (Basis(Vector3.UP, look_yaw) * Basis(Vector3.RIGHT, look_pitch) * Vector3.FORWARD)
+	seen = upper.inverse() * seen
+	var head_turn := clampf(atan2(-seen.x, -seen.z), -HEAD_TURN * 0.8, HEAD_TURN * 0.8)
+	var nod := clampf(asin(clampf(seen.y, -1.0, 1.0)), -0.8, 1.0)
+	var head := upper * Basis(Vector3.UP, head_turn) * Basis(Vector3.RIGHT, nod)
+	j[HEAD_UP] = head * Vector3.UP
+	j[HEAD_FRONT] = head * Vector3.FORWARD
+	j[NECK_UP] = upper * (Basis(Vector3.RIGHT, 0.3 * nod) * Vector3.UP)
+	j[NECK_FRONT] = upper * (Basis(Vector3.UP, head_turn * NECK_TWIST) * Vector3.FORWARD)
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var at := 0 if i == 0 else 3
+		var hip := pelvis + spine * Vector3(side * HumanBody.HIP_WIDTH, -HumanBody.HIP_DROP, 0.0)
+		var ankle: Vector3
+		var way := Vector3.FORWARD
+		var sole := Vector3.UP
+		if mantle:
+			# Against the wall under the edge (or on the ground there), then up onto the ledge (the
+			# right foot first), then standing on it under the hips.
+			var wall := Vector3(side * 0.11, maxf(pelvis.y - 0.78, edge.y - climb_rung + HumanBody.ANKLE), edge.z + 0.13)
+			var stand := Vector3(side * FEET_APART, HumanBody.ANKLE, pelvis.z + HEEL - FEET_AHEAD)
+			var on_ledge := edge + Vector3(side * 0.1, HumanBody.ANKLE, -0.16)
+			if i == 1:
+				var up_on := smoothstep(0.45, 0.72, t)
+				ankle = wall.lerp(on_ledge, up_on) + Vector3(0.0, 0.12, 0.1) * sin(PI * up_on)
+				ankle = ankle.lerp(stand, smoothstep(0.85, 1.0, t))
+			else:
+				var up_on := smoothstep(0.7, 0.95, t)
+				ankle = wall.lerp(stand, up_on) + Vector3(0.0, 0.15, 0.08) * sin(PI * up_on)
+			way = Vector3(0.0, -0.25 * (1.0 - smoothstep(0.8, 1.0, t)), -1.0).normalized()
+			sole = Vector3(0.0, 1.0, -way.y).normalized()
+		else:
+			# On rungs, toes on them; below the ladder's lowest, hanging.
+			var hanging := hip + Vector3(side * 0.03, -0.78, -0.05)
+			var limb := _limb(u, feet[i])
+			var low := int(limb.x)
+			var spots: Array[Vector3] = []
+			for k: int in [low, low + 2]:
+				spots.append(Vector3(side * foot_x, _rung_height(k, u, r) + HumanBody.ANKLE + 0.01, grip_z + 0.11) if k >= 0 and k <= climb_top else hanging)
+			ankle = spots[0].lerp(spots[1], limb.y) + Vector3(0.0, 0.04, 0.12) * sin(PI * limb.y)
+			var dangling := 0.0
+			if low < 0:
+				dangling = 1.0 - limb.y if low + 2 >= 0 and low + 2 <= climb_top else 1.0
+			way = Vector3.FORWARD.lerp(Vector3(0.0, -0.4, -1.0).normalized(), dangling).normalized()
+			sole = Vector3.UP.lerp(Vector3(0.0, 1.0, 0.4).normalized(), dangling).normalized()
+		var reach_to := _soft_reach(hip, ankle)
+		j[HIP_L + at] = hip
+		j[KNEE_L + at] = _knee(hip, reach_to, Vector3(side * 0.25, 0.0, -1.0))
+		j[ANKLE_L + at] = reach_to
+		j[FOOT_L + i] = way
+		j[SOLE_L + i] = sole
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var at := 0 if i == 0 else 3
+		var shoulder := j[NECK_J] + upper * Vector3(side * HumanBody.SHOULDER_WIDTH, -HumanBody.SHOULDER_DROP, 0.0)
+		var wrist: Vector3
+		if mantle:
+			# On the ledge's top, until standing; then down at the sides.
+			var on_top := edge + Vector3(side * 0.2, 0.04, -0.05)
+			var down := shoulder + Vector3(side * 0.08, -0.5, 0.02)
+			wrist = on_top.lerp(down, smoothstep(0.82, 1.0, t))
+		else:
+			var limb := _limb(u, hands[i])
+			var held := lerpf(_rung_height(limb.x, u, r), _rung_height(limb.x + 2.0, u, r), limb.y)
+			wrist = Vector3(side * hand_x, held - 0.05, grip_z + 0.06) + Vector3(0.0, 0.0, 0.1) * sin(PI * limb.y)
+		var to := wrist - shoulder
+		if to.length() > ARM - 0.005:   # never past the arm's length
+			wrist = shoulder + to.normalized() * (ARM - 0.005)
+		j[SHOULDER_L + at] = shoulder
+		j[ELBOW_L + at] = _elbow(shoulder, wrist, Vector3(side * 0.8, -0.5, 0.5))
+		j[WRIST_L + at] = wrist
+	return j
+
+
+## How high rung `k` of a ladder is above the feet, the body `u` rungs up it, `r` metres apart.
+static func _rung_height(k: float, u: float, r: float) -> float:
+	return (k - u) * r - r + Climb.HANDS
+
+
+## The elbow, for a shoulder and a wrist within reach, bending toward `pole`.
+static func _elbow(shoulder: Vector3, wrist: Vector3, pole: Vector3) -> Vector3:
+	var to := wrist - shoulder
+	var way := to.normalized() if to.length_squared() > 1e-8 else Vector3.DOWN
+	var upper := HumanBody.UPPER_ARM
+	var fore := HumanBody.FOREARM
+	var d := clampf(to.length(), 0.05, upper + fore - 0.00005)
+	var cosine := clampf((upper * upper + d * d - fore * fore) / (2.0 * upper * d), -1.0, 1.0)
+	var bend := pole - way * pole.dot(way)
+	bend = bend.normalized() if bend.length_squared() > 1e-8 else Vector3.BACK
+	return shoulder + way * upper * cosine + bend * upper * sqrt(1.0 - cosine * cosine)
 
 
 # The breaststroke's arms through one stroke (evenly spaced, round again): the upper arm's angle

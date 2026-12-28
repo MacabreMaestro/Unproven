@@ -49,11 +49,12 @@ CharacterController::CharacterController(PhysicsWorld &world, JPH::RVec3Arg feet
 CharacterController::~CharacterController() = default;
 
 // A capsule this tall, shifted up so the character's position is at its feet; turned about
-// kSwimPivot so that it points `up` (a swimmer lying in the water).
-JPH::RefConst<JPH::Shape> CharacterController::make_shape(float height, JPH::Vec3Arg up) const {
+// `pivot` metres above the feet (kSwimPivot unless given: a swimmer lying in the water) so that it
+// points `up`.
+JPH::RefConst<JPH::Shape> CharacterController::make_shape(float height, JPH::Vec3Arg up, float pivot_at) const {
 	const float half_cylinder = std::max(0.05f, 0.5f * height - m_settings.radius);
 	const JPH::Quat turn = JPH::Quat::sFromTo(JPH::Vec3::sAxisY(), up);
-	const JPH::Vec3 pivot(0.0f, kSwimPivot, 0.0f);
+	const JPH::Vec3 pivot(0.0f, pivot_at < 0.0f ? kSwimPivot : pivot_at, 0.0f);
 	const JPH::Vec3 centre = pivot + turn * (JPH::Vec3(0.0f, half_cylinder + m_settings.radius, 0.0f) - pivot);
 	JPH::RotatedTranslatedShapeSettings shape(centre, turn, new JPH::CapsuleShape(half_cylinder, m_settings.radius));
 	return shape.Create().Get();
@@ -142,6 +143,11 @@ JPH::Vec3 CharacterController::fly(JPH::Vec3Arg velocity, JPH::Vec3Arg wanted, J
 
 void CharacterController::update(float dt) {
 	if (dt <= 0.0f) {
+		return;
+	}
+	if (m_held) {
+		m_world.require_ground(m_character->GetPosition(), m_character->GetLinearVelocity(), double(m_settings.radius));
+		place_held();
 		return;
 	}
 	// Up is away from the planet's centre.
@@ -349,11 +355,17 @@ void CharacterController::carry(JPH::Vec3 &velocity, JPH::Vec3Arg up, float dt) 
 JPH::RVec3 CharacterController::get_feet_position() const { return m_character->GetPosition(); }
 
 void CharacterController::set_feet_position(JPH::RVec3Arg position) {
+	let_go();
 	m_character->SetPosition(position);
 	m_character->SetLinearVelocity(JPH::Vec3::sZero());
 }
 
 void CharacterController::change_chart(const Chart &from, const Chart &to) {
+	if (m_held && m_held_body.IsInvalid()) { // held in the physics' own frame: the same place in the new one
+		const Move held = move_between(from, to, m_held_feet);
+		m_held_feet = held.position;
+		m_held_up = held.turn * m_held_up;
+	}
 	const Move move = move_between(from, to, m_character->GetPosition());
 	const JPH::Vec3 velocity = m_character->GetLinearVelocity();
 	m_character->SetPosition(move.position);
@@ -372,7 +384,111 @@ JPH::Vec3 CharacterController::get_ground_velocity() const {
 }
 
 bool CharacterController::is_on_ground() const {
-	return m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+	return !m_held && m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+}
+
+JPH::BodyID CharacterController::get_carrier() const {
+	if (m_held) {
+		return m_held_body;
+	}
+	const JPH::BodyID ground = m_character->GetGroundBodyID();
+	return is_on_ground() && m_world.is_dynamic(ground) ? ground : JPH::BodyID();
+}
+
+void CharacterController::hold(const JPH::BodyID &body, JPH::RVec3Arg feet, JPH::Vec3Arg up, bool crouched) {
+	m_held = true;
+	m_held_body = body;
+	m_held_feet = feet;
+	m_held_up = up.NormalizedOr(JPH::Vec3::sAxisY());
+	m_held_low = crouched;
+	m_swimming = false;
+	m_sliding = false;
+	place_held();
+}
+
+void CharacterController::after_step() {
+	if (m_held) {
+		place_held();
+	}
+}
+
+// Where hold() says, in the frame of what holds them as it is now; the capsule along its way up
+// (in the character's own frame, which is level where it is), turned about the feet.
+void CharacterController::place_held() {
+	JPH::PhysicsSystem &system = m_world.system();
+	JPH::RVec3 feet = m_held_feet;
+	JPH::Vec3 up = m_held_up;
+	JPH::Vec3 velocity = JPH::Vec3::sZero();
+	if (!m_held_body.IsInvalid()) {
+		const JPH::BodyLockRead lock(system.GetBodyLockInterface(), m_held_body);
+		if (!lock.Succeeded()) { // it is gone
+			let_go();
+			return;
+		}
+		const JPH::RMat44 frame = lock.GetBody().GetWorldTransform();
+		feet = frame * JPH::Vec3(m_held_feet);
+		up = frame.Multiply3x3(m_held_up).NormalizedOr(up_at(feet));
+		velocity = lock.GetBody().GetPointVelocity(feet);
+	}
+	const JPH::Quat level = upright_at(feet);
+	m_character->SetUp(up_at(feet));
+	m_character->SetRotation(level);
+	const JPH::Vec3 local = (level.Conjugated() * up).NormalizedOr(JPH::Vec3::sAxisY());
+	if (local.Dot(m_shape_up) < 0.9994f || m_held_low != m_crouched) {
+		const float tall = m_held_low ? std::min(m_settings.crouched_height, m_settings.height) : m_settings.height;
+		m_character->SetShape(make_shape(tall, local, 0.0f).GetPtr(), 1.0e6f, system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
+				system.GetDefaultLayerFilter(Layers::MOVING), {}, {}, m_world.temp_allocator());
+		m_shape_up = local;
+		m_crouched = m_held_low;
+		m_lowest = 0.0f;
+	}
+	m_character->SetPosition(feet);
+	m_character->SetLinearVelocity(velocity);
+}
+
+void CharacterController::let_go(JPH::Vec3Arg push) {
+	if (!m_held) {
+		return;
+	}
+	m_character->SetLinearVelocity(m_character->GetLinearVelocity() + push);
+	m_held = false;
+	m_held_body = JPH::BodyID();
+	JPH::PhysicsSystem &system = m_world.system();
+	const JPH::RVec3 at = m_character->GetPosition();
+	m_character->SetUp(up_at(at));
+	m_character->SetRotation(upright_at(at));
+	// Upright: standing where there is room for it, else crouched (it stands up once it can).
+	const bool stands = m_character->SetShape(m_standing.GetPtr(), 0.02f, system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
+			system.GetDefaultLayerFilter(Layers::MOVING), {}, {}, m_world.temp_allocator());
+	if (!stands) {
+		m_character->SetShape(m_crouching.GetPtr(), 1.0e6f, system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
+				system.GetDefaultLayerFilter(Layers::MOVING), {}, {}, m_world.temp_allocator());
+	}
+	m_crouched = !stands;
+	m_input.crouch = m_crouched;
+	m_shape_up = JPH::Vec3::sAxisY();
+	m_lowest = 0.0f;
+	m_landed_for = 0.0f;
+}
+
+bool CharacterController::fits(JPH::RVec3Arg feet, JPH::Vec3Arg up, bool crouched, float give) const {
+	const JPH::Quat level = upright_at(feet);
+	const JPH::Vec3 local = (level.Conjugated() * up).NormalizedOr(JPH::Vec3::sAxisY());
+	const float tall = crouched ? std::min(m_settings.crouched_height, m_settings.height) : m_settings.height;
+	const JPH::RefConst<JPH::Shape> shape = local.GetY() > 0.9999f ? (crouched ? m_crouching : m_standing) : make_shape(tall, local, 0.0f);
+	const JPH::RMat44 at = JPH::RMat44::sRotationTranslation(level, feet).PreTranslated(shape->GetCenterOfMass());
+	JPH::CollideShapeSettings settings;
+	settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
+	JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
+	const JPH::PhysicsSystem &system = m_world.system();
+	system.GetNarrowPhaseQuery().CollideShape(shape, JPH::Vec3::sOne(), at, settings, at.GetTranslation(), hits,
+			system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING), system.GetDefaultLayerFilter(Layers::MOVING));
+	for (const JPH::CollideShapeResult &hit : hits.mHits) {
+		if (hit.mPenetrationDepth > give) {
+			return false;
+		}
+	}
+	return true;
 }
 
 } // namespace unp::physics

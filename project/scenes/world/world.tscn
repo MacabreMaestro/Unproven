@@ -21,6 +21,7 @@
 [ext_resource type="Script" path="res://scenes/world/inland_waters.gd" id="15_waters"]
 [ext_resource type="Script" path="res://scenes/world/sea_caves.gd" id="17_caves"]
 [ext_resource type="Script" path="res://scenes/world/reach.gd" id="18_reach"]
+[ext_resource type="Script" path="res://scenes/world/climb.gd" id="18_climb"]
 [ext_resource type="Script" path="res://scenes/world/editor_stations.gd" id="19_benches"]
 [ext_resource type="Script" path="res://scenes/vehicle_editor/vehicle_editor.gd" id="20_vehicles"]
 [ext_resource type="Script" path="res://scenes/world/vehicles.gd" id="21_vehicles"]
@@ -42,9 +43,10 @@ physics_world = NodePath("../UnpPhysicsWorld")
 weather = NodePath("../Weather")
 lighting = NodePath("../LightingRig")
 
-[node name="Player" type="Node3D" parent="." node_paths=PackedStringArray("physics_world")]
+[node name="Player" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "climb")]
 script = ExtResource("3_player")
 physics_world = NodePath("../UnpPhysicsWorld")
+climb = NodePath("../Climb")
 
 [node name="Camera" type="Camera3D" parent="Player"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, 0)
@@ -111,6 +113,12 @@ script = ExtResource("18_reach")
 physics_world = NodePath("../UnpPhysicsWorld")
 player = NodePath("../Player")
 hud = NodePath("../HUD/Hud")
+
+[node name="Climb" type="Node" parent="." node_paths=PackedStringArray("physics_world", "player", "vehicles")]
+script = ExtResource("18_climb")
+physics_world = NodePath("../UnpPhysicsWorld")
+player = NodePath("../Player")
+vehicles = NodePath("../Vehicles")
 
 [node name="EditorStations" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "reach")]
 script = ExtResource("19_benches")

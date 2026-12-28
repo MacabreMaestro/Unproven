@@ -11,6 +11,11 @@ extends Node3D
 ## a little late (enough for the unevenness of the network, measured as it goes), so it moves at
 ## the pace it was said however unevenly the news comes; between positions along a smooth curve;
 ## and if news is late, on the way it was going for a moment.
+##
+## On a vehicle (standing on it, climbing it, jumping about on it) their machine says where they are
+## on it, and that is played back the same way in the frame of the vehicle as it is here: they stay
+## on it however fast it goes, instead of lagging behind it by the time played back late. Climbing,
+## the body is posed from the few numbers their machine says (CharacterRig.climb_*).
 
 const KEPT := 16           # positions remembered
 const LEAST_DELAY := 0.07  # s behind their clock, at least and at most
@@ -36,6 +41,7 @@ var typing := false
 var talking := false
 
 var _physics: UnpPhysicsWorld
+var _vehicles: Vehicles
 var _states: Array[Dictionary] = []   # oldest first: at (s, their clock), place, yaw, pitch, crouched, ground, swimming, ...
 var _rig: CharacterRig
 var _squat := 1.0
@@ -47,8 +53,9 @@ var _jitter := 0.0         # s later than that news usually comes
 var _delay := 0.12
 
 
-func setup(physics_world: UnpPhysicsWorld, who: int) -> void:
+func setup(physics_world: UnpPhysicsWorld, who: int, vehicles: Vehicles = null) -> void:
 	_physics = physics_world
+	_vehicles = vehicles
 	member = who
 	var color := Net.color_of(who)
 	_rig = CharacterRig.new()
@@ -163,6 +170,12 @@ func _process(delta: float) -> void:
 			var p: PackedFloat64Array = prior.place
 			at = PackedFloat64Array([at[0] + (at[0] - p[0]) * on, at[1] + (at[1] - p[1]) * on, at[2] + (at[2] - p[2]) * on])
 	var frame := _physics.frame_at(at[0], at[1], at[2])
+	# On a vehicle: where they are on it, played back the same way in its frame as it is here.
+	var carrier := _carrier(a, b)
+	if carrier != null:
+		var local := _local_at(k, a, b, t, now)
+		var spot := carrier.drawn_frame(int(a.ride[1])) * local
+		frame = Transform3D(_physics.get_upright(spot), spot)
 	feet = frame.origin
 	yaw = lerp_angle(a.yaw, b.yaw, t)
 	pitch = lerpf(a.pitch, b.pitch, t)
@@ -177,7 +190,60 @@ func _process(delta: float) -> void:
 	_squat = move_toward(_squat, Player.CROUCHED_HEIGHT / Player.HEIGHT if b.crouched else 1.0, delta * 3.0)
 	_rig.jump_crouch = move_toward(_rig.jump_crouch, 1.0 if b.get("preparing", false) else 0.0, delta / Player.JUMP_CROUCH)
 	var motion: Vector3 = (a.get("motion", Vector3.ZERO) as Vector3).lerp(b.get("motion", Vector3.ZERO), t)
+	_pose_climb(a, b, t, carrier)
 	_rig.animate(delta, motion, on_ground, bool(b.crouched), swimming, yaw, pitch, int(b.get("move", 0)))
+
+
+## The vehicle both `a` and `b` say they are on (the same body of it), if it is here; else null.
+func _carrier(a: Dictionary, b: Dictionary) -> Vehicle:
+	if _vehicles == null or not a.has("ride") or not b.has("ride") or a.ride[0] != b.ride[0] or a.ride[1] != b.ride[1]:
+		return null
+	var vehicle := _vehicles.get_vehicle(int(a.ride[0]))
+	return vehicle if vehicle != null and vehicle.is_made() and int(a.ride[1]) < vehicle.body_count() else null
+
+
+## Where they are on the vehicle `a` and `b` say, between them (as _process() does with places): the
+## same curve, through those either side that are on it too.
+func _local_at(k: int, a: Dictionary, b: Dictionary, t: float, now: float) -> Vector3:
+	var on := func(state: Dictionary) -> bool: return state.has("ride") and state.ride[0] == a.ride[0] and state.ride[1] == a.ride[1]
+	var as_place := func(state: Dictionary) -> Dictionary:
+		var local: Vector3 = state.ride[2]
+		return {"at": state.at, "place": PackedFloat64Array([local.x, local.y, local.z])}
+	var la: Vector3 = a.ride[2]
+	if k >= 0 and k < _states.size() - 1:
+		var before: Dictionary = _states[maxi(k - 1, 0)]
+		var after: Dictionary = _states[mini(k + 2, _states.size() - 1)]
+		var pa: Dictionary = as_place.call(a)
+		var pb: Dictionary = as_place.call(b)
+		var p0: Dictionary = as_place.call(before) if on.call(before) else pa
+		var p3: Dictionary = as_place.call(after) if on.call(after) else pb
+		var span := maxf(float(b.at) - float(a.at), 0.001)
+		return Vector3(_curve(p0, pa, pb, p3, 0, t, span), _curve(p0, pa, pb, p3, 1, t, span), _curve(p0, pa, pb, p3, 2, t, span))
+	if k == _states.size() - 1 and k > 0 and on.call(_states[k - 1]):
+		var prior: Dictionary = _states[k - 1]
+		var span := float(a.at) - float(prior.at)
+		if span > 0.001 and span < 0.3:
+			return la + (la - (prior.ride[2] as Vector3)) * (minf(now - float(a.at), AHEAD) / span)
+	return la
+
+
+## How the body climbs (CharacterRig.climb_*), between what `a` and `b` say.
+func _pose_climb(a: Dictionary, b: Dictionary, t: float, carrier: Vehicle) -> void:
+	var climb: Dictionary = b.get("climb", {})
+	_rig.climb = int(climb.get("mode", Climb.NONE))
+	if _rig.climb == Climb.NONE:
+		return
+	var was: Dictionary = a.get("climb", {})
+	var along := int(was.get("mode", Climb.NONE)) == _rig.climb
+	_rig.climb_mirror = climb.mirror
+	_rig.climb_top = climb.top
+	_rig.climb_at = lerpf(float(was.at), float(climb.at), t) if along else float(climb.at)
+	_rig.climb_rung = climb.rung
+	_rig.climb_edge = climb.edge
+	_rig.climb_way = climb.way
+	var turn: Quaternion = (was.turn as Quaternion).slerp(climb.turn, t) if along else climb.turn
+	# Said in the frame of the vehicle that carries them (if any), else in their own.
+	_rig.climb_basis = global_basis.inverse() * carrier.drawn_frame(int(b.ride[1])).basis * Basis(turn) if carrier != null else Basis(turn)
 
 
 ## Along a smooth curve from `a` to `b` (`t` 0..1 of `span` seconds), one axis of the place: it

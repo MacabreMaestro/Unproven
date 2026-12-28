@@ -171,6 +171,9 @@ TEST_CASE("building: collisions are a tenth of a cell smaller all round, and few
 		if (shape.frame) {
 			continue; // they go only into glass, and don't collide (tests/test_glass.cpp)
 		}
+		if (shape.ladder >= 0) {
+			continue; // they are climbed, not run into (below)
+		}
 		Build one;
 		one.place({}, make(shape.name.c_str()));
 		const std::vector<Solid> rest = one.body_solids(one.bodies(), 0);
@@ -1227,4 +1230,54 @@ TEST_CASE("building: a character steps up one block and two, not three") {
 			CHECK(double(walker.get_feet_position().GetZ()) < 0.0);
 		}
 	}
+}
+
+TEST_CASE("building: ladders are bars to see, nothing to the physics and their whole box to the mouse") {
+	for (const char *name : { "handle", "handle_wide", "ladder" }) {
+		INFO(name);
+		const Shape &shape = shapes()[std::size_t(find_shape(name))];
+		CHECK(shape.ladder >= 0);
+		CHECK_FALSE(shape.stretchy);
+		CHECK_FALSE(shape.closes);
+		CHECK_FALSE(shape.seals_box);
+		CHECK(shape.boxed);
+		CHECK(shape.turned[0].size == Cell{ std::strcmp(name, "handle") == 0 ? 1 : 3, 1, 1 });
+		// The grip: in the middle across, half way up, three fifths of a cell out from the wall.
+		const Point grip = shape.turned[0].joint_point;
+		CHECK(grip.x == doctest::Approx(0.5f * float(shape.turned[0].size.x)));
+		CHECK(grip.y == doctest::Approx(0.5f));
+		CHECK(grip.z == doctest::Approx(0.6f));
+		CHECK(shape.grip_span > 0.4f);
+		CHECK(shape.grip_span < float(shape.turned[0].size.x));
+		Build one;
+		REQUIRE(one.place({}, make(name)));
+		CHECK(one.body_solids(one.bodies(), 0).empty());
+		const Mesh mesh = one.body_mesh(one.bodies(), 0);
+		CHECK_FALSE(mesh.indices.empty());
+		CHECK(volume(mesh) > 0.005);
+		CHECK(volume(mesh) < 0.5);
+		// Through the gap beside its grip (nothing of it there), the mouse still finds it, on the
+		// side of its box it came in by, and from there what is in front of it.
+		Hit hit;
+		REQUIRE(one.cast({ 0.05f * kCell, 0.9f * kCell, 3.0f * kCell }, { 0, 0, -1 }, hit));
+		CHECK(hit.part == Cell{ 0, 0, 0 });
+		CHECK(hit.side == 5);
+		CHECK(hit.free == Cell{ 0, 0, 1 });
+		CHECK(hit.distance == doctest::Approx(2.0f * kCell));
+		REQUIRE(one.cast({ 0.5f * kCell, 3.0f * kCell, 0.5f * kCell }, { 0, -1, 0 }, hit)); // from above
+		CHECK(hit.side == 3);
+		CHECK(hit.free == Cell{ 0, 1, 0 });
+	}
+	// Ladders stacked: their rails meet, top to bottom.
+	Build tall;
+	for (int y = 0; y < 4; ++y) {
+		REQUIRE(tall.place({ 0, y, 0 }, make("ladder")));
+	}
+	CHECK(tall.body_solids(tall.bodies(), 0).empty());
+	// A block can go next to a ladder, and not into it.
+	Build wall;
+	REQUIRE(wall.place({ 0, 0, -1 }, make("block")));
+	REQUIRE(wall.place({ 0, 0, 0 }, make("handle")));
+	CHECK_FALSE(wall.place({ 0, 0, 0 }, make("block")));
+	CHECK(wall.body_solids(wall.bodies(), 0).size() == 1);
 }
