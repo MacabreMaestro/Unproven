@@ -22,6 +22,7 @@ constexpr float kSlipFromDegrees = 41.0f; // feet begin to slip on ground this s
 constexpr float kSlipSpeed = 2.4f;        // m/s, just before it is too steep to stand on
 constexpr float kSlideFrom = 0.35f;       // of the way from slipping to too steep: shown sliding, and no way up
 constexpr float kSlideSpeed = 4.0f;       // m/s at most, sliding down ground too steep to stand on
+constexpr float kClimbOverMass = 800.0f;   // kg: lighter things in the way are pushed, not stepped up onto
 constexpr float kUphill = 0.5f;           // share of the speed lost walking up a 45 degree slope (less on gentler ones)
 constexpr float kDownhill = 0.25f;        // and walking down one (keeping their footing)
 constexpr double kAirHeight = 8000.0;     // metres over which the air gets 2.7 times thinner
@@ -280,6 +281,26 @@ void CharacterController::update(float dt) {
 	m_character->ExtendedUpdate(dt, gravity, update_settings,
 			system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
 			system.GetDefaultLayerFilter(Layers::MOVING), {}, {}, m_world.temp_allocator());
+	// Walking into a step Jolt didn't climb (two blocks high, its edge under the capsule's round
+	// bottom: steep ground, not a wall): up it, if there is room and a floor to stand on.
+	const JPH::Vec3 asked = desired - up * desired.Dot(up);
+	const JPH::Vec3 went = JPH::Vec3(m_character->GetPosition() - at) - up * JPH::Vec3(m_character->GetPosition() - at).Dot(up);
+	bool pushing = false; // something light ahead goes along instead (a crate, a free door)
+	if (asked.Length() > 0.3f) {
+		for (const JPH::CharacterContact &contact : m_character->GetActiveContacts()) {
+			if (contact.mMotionTypeB == JPH::EMotionType::Dynamic && contact.mContactNormal.Dot(asked) < 0.0f) {
+				const JPH::BodyLockRead lock(system.GetBodyLockInterface(), contact.mBodyB);
+				pushing |= lock.Succeeded() && lock.GetBody().GetMotionProperties()->GetInverseMass() > 1.0f / (kClimbOverMass);
+			}
+		}
+	}
+	if (!m_swimming && !m_input.jump && !pushing && asked.Length() > 0.3f && went.Length() < 0.3f * asked.Length() * dt &&
+			m_character->GetGroundState() != JPH::CharacterBase::EGroundState::InAir) {
+		const JPH::Vec3 ahead = asked.Normalized();
+		m_character->WalkStairs(dt, up * m_settings.step_height, ahead * m_settings.radius, ahead * (2.0f * m_settings.radius),
+				up * -m_settings.step_height, system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
+				system.GetDefaultLayerFilter(Layers::MOVING), {}, {}, m_world.temp_allocator());
+	}
 	// Held back (wedged in a fold of the ground, against a wall): they go on as fast as they really
 	// moved, so no speed builds up that would throw them later.
 	const JPH::Vec3 moved = JPH::Vec3(m_character->GetPosition() - at) / dt;

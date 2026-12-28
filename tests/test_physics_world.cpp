@@ -318,7 +318,7 @@ TEST_CASE("character walks, lands, jumps and stays on the terrain") {
 
 	const double ground_y = player.get_feet_position().GetY();
 	tick(15, JPH::Vec3::sZero(), true); // jump
-	CHECK(double(player.get_feet_position().GetY()) > ground_y + 0.5);
+	CHECK(double(player.get_feet_position().GetY()) > ground_y + 0.4); // a jump of about half a metre
 	tick(90, JPH::Vec3::sZero(), false);
 	CHECK(player.is_on_ground());
 
@@ -438,12 +438,12 @@ TEST_CASE("character: falls at a person's terminal speed, keeps its momentum, st
 	for (int i = 0; i < 60 * 6; ++i) { // the key held for six seconds
 		jumper.set_input({ JPH::Vec3::sZero(), true });
 		jumper.update(kTick);
-		const bool rising = jumper.get_velocity().GetY() > 3.0f;
+		const bool rising = jumper.get_velocity().GetY() > 2.0f;
 		jumps += rising && !up ? 1 : 0;
 		up = rising;
 	}
-	CHECK(jumps >= 4);
-	CHECK(jumps <= 6);
+	CHECK(jumps >= 6);
+	CHECK(jumps <= 9);
 
 	unp::physics::CharacterController runner(world, JPH::RVec3(0, 0.05f, 0));
 	for (int i = 0; i < 30; ++i) {
@@ -452,8 +452,8 @@ TEST_CASE("character: falls at a person's terminal speed, keeps its momentum, st
 	}
 	runner.set_input({ JPH::Vec3(7, 0, 0), true });
 	runner.update(kTick);
-	for (int i = 0; i < 40; ++i) { // lets go of the keys, then pushes back
-		runner.set_input(i < 20 ? CharacterInput{} : CharacterInput{ JPH::Vec3(-7, 0, 0) });
+	for (int i = 0; i < 34; ++i) { // lets go of the keys, then pushes back (in the air 0.65 s)
+		runner.set_input(i < 17 ? CharacterInput{} : CharacterInput{ JPH::Vec3(-7, 0, 0) });
 		runner.update(kTick);
 	}
 	CHECK(runner.get_velocity().GetX() > 6.0f);

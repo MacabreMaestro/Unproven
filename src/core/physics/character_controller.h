@@ -21,7 +21,7 @@ struct CharacterSettings {
 	float mass = 80.0f;            // kg; how hard the player shoves blocks
 	float max_push_force = 400.0f; // N
 	float max_slope_degrees = 50.0f;
-	float jump_speed = 5.2f;       // m/s
+	float jump_speed = 3.2f;       // m/s: the feet about half a metre up
 	// In the air they keep the speed they have. The air holds them back with the square of it, until
 	// at terminal_speed it carries their weight; how well they can steer grows with the same force,
 	// from next to nothing to a skydiver's, and no further however fast they are thrown.

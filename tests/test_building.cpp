@@ -1162,3 +1162,53 @@ TEST_CASE("building: a character walks up a flight of stairs and down again, smo
 	CHECK(double(walker.get_feet_position().GetY()) < 0.05);
 	CHECK(steepest < 0.08f);
 }
+
+namespace {
+// A world with `build` in it as static shapes, as a vehicle's are.
+void add_static(unp::physics::PhysicsWorld &world, const Build &build) {
+	for (const Solid &solid : build.body_solids(build.bodies(), 0)) {
+		std::vector<JPH::Vec3> points;
+		for (const Point &p : solid.points) {
+			points.emplace_back(p.x, p.y, p.z);
+		}
+		if (solid.box) {
+			world.create_static_box(JPH::RVec3(solid.middle.x, solid.middle.y, solid.middle.z), JPH::Vec3(solid.half.x, solid.half.y, solid.half.z));
+		} else {
+			world.create_static_hull(JPH::RVec3::sZero(), points, solid.stairs);
+		}
+	}
+}
+} // namespace
+
+TEST_CASE("building: a character steps up one block and two, not three") {
+	using namespace unp::physics;
+	for (int high = 1; high <= 3; ++high) {
+		CAPTURE(high);
+		Build ledge;
+		for (int x = -3; x < 3; ++x) {
+			for (int y = 0; y < high; ++y) {
+				for (int z = 0; z < 6; ++z) {
+					REQUIRE(ledge.place({ x, y, z }, make("block")));
+				}
+			}
+		}
+		PhysicsWorld world;
+		world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50));
+		add_static(world, ledge);
+		CharacterController walker(world, JPH::RVec3(0.1, 0.02, -1.0));
+		double highest = 0.0;
+		for (int i = 0; i < 120; ++i) {
+			walker.set_input({ JPH::Vec3(0, 0, 1.6f) });
+			walker.update(1.0f / 60.0f);
+			world.step(1.0f / 60.0f);
+			highest = std::max(highest, double(walker.get_feet_position().GetY()));
+		}
+		if (high <= 2) { // up on it, and on along it (and off its far end)
+			CHECK(highest == doctest::Approx(high * kCell).epsilon(0.1));
+			CHECK(double(walker.get_feet_position().GetZ()) > 1.2);
+		} else { // too high: held back
+			CHECK(highest < 0.1);
+			CHECK(double(walker.get_feet_position().GetZ()) < 0.0);
+		}
+	}
+}

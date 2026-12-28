@@ -9,7 +9,7 @@ extends RefCounted
 
 const ALL := "All"
 ## Tabs of the inventory, in this order.
-const SECTIONS: Array[String] = [ALL, "Blocks", "Structure", "Decoration", "Mechanical", "Controls", "Fluid"]
+const SECTIONS: Array[String] = [ALL, "Blocks", "Decoration", "Mechanical", "Controls", "Fluid"]
 
 ## id -> [name, section, description]
 const PARTS := {
@@ -50,21 +50,21 @@ const PARTS := {
 	&"panel_thin": ["Thin Panel", "Blocks", "A wall a quarter of a cube thick (5 cm). Stretch it along its face for skins, wings and light walls."],
 	&"panel_thin_triangle": ["Thin Triangle Panel", "Blocks", "A thin wall in the shape of a right triangle, a quarter of a cube thick."],
 	&"panel_thin_mitre": ["Thin Mitred Panel", "Blocks", "A thin wall cut at 45 degrees at one end. Two in one cube make the square corner of two thin walls."],
-	&"stairs": ["Stairs", "Structure", "Two steps 10 cm high between thin side panels, two cubes wide. Walked up smoothly; stretch them wider or for longer steps."],
-	&"stairs_top": ["Stairs, Top", "Structure", "The top step of a flight: closed sides and a riser at its back, up to a deck at the top of its cube."],
-	&"stairs_bottom": ["Stairs, Bottom", "Structure", "The bottom step of a flight: a kick plate under its first tread, its sides standing on the floor."],
-	&"stairs_wide": ["Wide Stairs", "Structure", "Stairs three cubes wide: two steps 10 cm high between thin side panels."],
-	&"stairs_wide_top": ["Wide Stairs, Top", "Structure", "The top step of a wide flight: closed sides and a riser at its back."],
-	&"stairs_wide_bottom": ["Wide Stairs, Bottom", "Structure", "The bottom step of a wide flight: a kick plate under its first tread."],
-	&"glass": ["Glass", "Decoration", "A clear pane flush with the side of its cube. Stretch it for large windows; panes side by side join with no seam."],
-	&"glass_triangle": ["Triangle Glass", "Decoration", "A clear pane in the shape of a right triangle, flush with the side of its cube."],
-	&"glass_slope": ["Sloped Glass 1x1", "Decoration", "A clear pane in the place of a wedge's slope. Stretch it to any length or height; its ends stay a quarter of a cube thick."],
-	&"glass_slope_1x2": ["Sloped Glass 1x2", "Decoration", "A clear pane in the place of the slope of a wedge two cubes long."],
-	&"glass_slope_1x4": ["Sloped Glass 1x4", "Decoration", "A clear pane in the place of the slope of a wedge four cubes long."],
-	&"glass_slope_1x8": ["Sloped Glass 1x8", "Decoration", "A clear pane in the place of the slope of a wedge eight cubes long."],
-	&"glass_corner": ["Corner Glass", "Decoration", "Clear panes in the place of the two slopes of a corner block. Stretch it to fit larger corners."],
-	&"glass_pyramid": ["Pyramid Glass", "Decoration", "A clear pane in the place of the slope of a pyramid. Stretch it to fit larger pyramids."],
-	&"frame": ["Frame", "Decoration", "A window frame for an edge of glass, or across a pane between cubes. Where two frames meet, the corner can be painted alone."],
+	&"stairs": ["Stairs", "Blocks", "Two steps 10 cm high between thin side panels, two cubes wide. Walked up smoothly; stretch them wider or for longer steps."],
+	&"stairs_top": ["Stairs, Top", "Blocks", "The top step of a flight: closed sides and a riser at its back, up to a deck at the top of its cube."],
+	&"stairs_bottom": ["Stairs, Bottom", "Blocks", "The bottom step of a flight: a kick plate under its first tread, its sides standing on the floor."],
+	&"stairs_wide": ["Wide Stairs", "Blocks", "Stairs three cubes wide: two steps 10 cm high between thin side panels."],
+	&"stairs_wide_top": ["Wide Stairs, Top", "Blocks", "The top step of a wide flight: closed sides and a riser at its back."],
+	&"stairs_wide_bottom": ["Wide Stairs, Bottom", "Blocks", "The bottom step of a wide flight: a kick plate under its first tread."],
+	&"glass": ["Glass", "Blocks", "A clear pane flush with the side of its cube. Stretch it for large windows; panes side by side join with no seam."],
+	&"glass_triangle": ["Triangle Glass", "Blocks", "A clear pane in the shape of a right triangle, flush with the side of its cube."],
+	&"glass_slope": ["Sloped Glass 1x1", "Blocks", "A clear pane in the place of a wedge's slope. Stretch it to any length or height; its ends stay a quarter of a cube thick."],
+	&"glass_slope_1x2": ["Sloped Glass 1x2", "Blocks", "A clear pane in the place of the slope of a wedge two cubes long."],
+	&"glass_slope_1x4": ["Sloped Glass 1x4", "Blocks", "A clear pane in the place of the slope of a wedge four cubes long."],
+	&"glass_slope_1x8": ["Sloped Glass 1x8", "Blocks", "A clear pane in the place of the slope of a wedge eight cubes long."],
+	&"glass_corner": ["Corner Glass", "Blocks", "Clear panes in the place of the two slopes of a corner block. Stretch it to fit larger corners."],
+	&"glass_pyramid": ["Pyramid Glass", "Blocks", "A clear pane in the place of the slope of a pyramid. Stretch it to fit larger pyramids."],
+	&"frame": ["Frame", "Blocks", "A window frame for an edge of glass, or across a pane between cubes. Where two frames meet, the corner can be painted alone."],
 	&"servo": ["Servo 1x1", "Mechanical", "Turns its round head to an angle, or spins it. Full strength holds about 550 blocks 5 cubes from its axis."],
 	&"servo_3x3": ["Servo 3x3", "Mechanical", "A servo with a head two cubes across, twice as strong: about 1,100 blocks 5 cubes out. Turntables, wheels, turrets."],
 	&"hinge": ["Hinge 1x1", "Mechanical", "Swings what is on its top up to 90 degrees either way: about 550 blocks 5 cubes out at full strength. Doors, hatches."],
