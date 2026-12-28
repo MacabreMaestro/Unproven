@@ -33,7 +33,11 @@ struct HullPart {
 	JPH::Vec3 middle = JPH::Vec3::sZero(), half = JPH::Vec3::sZero(); // a box
 	std::vector<JPH::Vec3> points;                                    // or corners
 	float density = 1000.0f;                                          // kg/m^3: where the mass is (the body's mass is set apart)
+	bool stairs = false;                                              // a stair's ramp (stairs_material())
 };
+// What a stair's ramp is made of: characters walk up it however steep, without slipping
+// (CharacterController), as up the steps that are drawn.
+const JPH::PhysicsMaterial *stairs_material();
 // All of them as one shape, null if nothing is left of them. Can be made on any thread.
 JPH::RefConst<JPH::Shape> make_hull(const std::vector<HullPart> &parts);
 
@@ -69,7 +73,7 @@ public:
 
 	JPH::BodyID create_static_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents);
 	// The smallest convex shape around the points (relative to `position`). Invalid id if they are flat.
-	JPH::BodyID create_static_hull(JPH::RVec3Arg position, const std::vector<JPH::Vec3> &points);
+	JPH::BodyID create_static_hull(JPH::RVec3Arg position, const std::vector<JPH::Vec3> &points, bool stairs = false);
 	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
 			JPH::QuatArg rotation = JPH::Quat::sIdentity());
 	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,

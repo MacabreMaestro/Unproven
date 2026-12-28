@@ -223,8 +223,10 @@ void CharacterController::update(float dt) {
 		const float grip = std::cos(JPH::DegreesToRadians(kSlipFromDegrees));
 		const float none = std::cos(JPH::DegreesToRadians(m_settings.max_slope_degrees));
 		const JPH::Vec3 downhill = (normal - up * cosine).NormalizedOr(JPH::Vec3::sZero());
+		// Stairs are steps, however steep their ramp: no slipping on them.
+		const bool stairs = m_character->GetGroundMaterial() == stairs_material();
 		float share = 0.0f;
-		if (cosine < grip) {
+		if (cosine < grip && !stairs) {
 			share = std::min((grip - cosine) / (grip - none), 1.0f);
 			const float climbing = -walk.Dot(downhill);
 			if (climbing > 0.0f) {

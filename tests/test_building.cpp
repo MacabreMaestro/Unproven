@@ -4,6 +4,7 @@
 
 #include "core/building/build.h"
 #include "core/physics/physics_world.h"
+#include "core/physics/character_controller.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -174,7 +175,7 @@ TEST_CASE("building: collisions are a tenth of a cell smaller all round, and few
 		one.place({}, make(shape.name.c_str()));
 		const std::vector<Solid> rest = one.body_solids(one.bodies(), 0);
 		INFO(shape.name);
-		CHECK(rest.size() == (shape.solid || shape.box_collision ? 1 : shape.turned[0].pieces.size()));
+		CHECK(rest.size() == (shape.solid || shape.box_collision || shape.stair >= 0 ? 1 : shape.turned[0].pieces.size())); // stairs: their ramp
 	}
 	// Large and solid: still one box, and quickly.
 	Build cube;
@@ -1050,4 +1051,114 @@ TEST_CASE("building: controls have colours of their own that no face has, kept a
 		CHECK(((lens >> 8) & 0xFF) >= 0xE0);
 		CHECK((lens & 0xFF) >= 0xD0);
 	}
+}
+
+TEST_CASE("building: stairs are treads and side panels to see and a ramp to the physics") {
+	for (const char *name : { "stairs", "stairs_top", "stairs_bottom", "stairs_wide", "stairs_wide_top", "stairs_wide_bottom" }) {
+		CAPTURE(name);
+		const Shape &shape = shapes()[std::size_t(find_shape(name))];
+		CHECK(shape.stair >= 0);
+		CHECK(shape.stretchy);
+		CHECK(shape.turned[0].size.y == 1);
+		CHECK(shape.turned[0].size.x == (std::string(name).find("wide") != std::string::npos ? 3 : 2));
+		CHECK(shape.paints >= 2); // treads, sides (and the whole outsides of a top's sides)
+		CHECK(shape.paints <= 4);
+		// Nothing of the ramp is seen, and it is not where other things may go.
+		CHECK(std::count_if(shape.turned[0].pieces.begin(), shape.turned[0].pieces.end(), [](const Piece &p) { return p.ramp; }) == 1);
+		CHECK(shape.turned[0].hulls.size() == shape.turned[0].pieces.size() - 1);
+		for (const Face &face : shape.turned[0].faces) {
+			const bool whole_bottom = face.whole && face.side == 2;
+			CHECK_FALSE(whole_bottom); // the ramp's bottom isn't drawn as a whole side
+			const bool of_ramp = face.piece >= 0 && shape.turned[0].pieces[std::size_t(face.piece)].ramp;
+			CHECK_FALSE(of_ramp);
+		}
+		// To the physics: one wedge, as light as what is seen.
+		Build one;
+		REQUIRE(one.place({}, make(name)));
+		const std::vector<Solid> solids = one.body_solids(one.bodies(), 0);
+		REQUIRE(solids.size() == 1);
+		CHECK(solids[0].points.size() == 6);
+		float mass = 0;
+		Point middle;
+		one.mass_of(mass, middle);
+		CHECK(mass < 0.5f * float(shape.turned[0].size.x) * kCell * kCell * kCell * kMaterialDensity[0]);
+		CHECK(mass > 0.0f);
+	}
+	// Stretched, they are made anew: wider and with longer steps, the side panels as thin.
+	Build wide;
+	Part part = make("stairs");
+	part.size = { 4, 1, 2 };
+	REQUIRE(wide.place({}, part));
+	const Turned &made = wide.parts().begin()->second.turned();
+	CHECK(made.size.x == 4);
+	CHECK(made.size.z == 2);
+	float thinnest = 1e9f;
+	for (const Piece &piece : made.pieces) {
+		if (piece.ramp) {
+			continue;
+		}
+		float low = 1e9f, high = -1e9f;
+		for (const Piece::Plane &plane : piece.planes) {
+			for (const Point &p : plane.points) {
+				low = std::min(low, p.x);
+				high = std::max(high, p.x);
+			}
+		}
+		thinnest = std::min(thinnest, high - low);
+	}
+	CHECK(thinnest == doctest::Approx(0.1f));
+	CHECK_FALSE(can_stretch(find_shape("stairs"), 0, { 2, 2, 1 })); // always one block high
+	// A block can't go where a stair is, and a stair's ramp walks from one flight to the next.
+	CHECK_FALSE(wide.place({ 0, 0, 0 }, make("block")));
+}
+
+TEST_CASE("building: a character walks up a flight of stairs and down again, smoothly") {
+	using namespace unp::physics;
+	Build flight;
+	constexpr int kSteps = 8;
+	for (int i = 0; i < kSteps; ++i) {
+		REQUIRE(flight.place({ 0, i, i }, make(i == 0 ? "stairs_bottom" : i == kSteps - 1 ? "stairs_top" : "stairs")));
+	}
+	for (int x = 0; x < 2; ++x) { // a deck at the top
+		for (int z = kSteps; z < kSteps + 6; ++z) {
+			REQUIRE(flight.place({ x, kSteps - 1, z }, make("block")));
+		}
+	}
+	PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50));
+	for (const Solid &solid : flight.body_solids(flight.bodies(), 0)) {
+		std::vector<JPH::Vec3> points;
+		for (const Point &p : solid.points) {
+			points.emplace_back(p.x, p.y, p.z);
+		}
+		if (solid.box) {
+			world.create_static_box(JPH::RVec3(solid.middle.x, solid.middle.y, solid.middle.z), JPH::Vec3(solid.half.x, solid.half.y, solid.half.z));
+		} else {
+			REQUIRE_FALSE(world.create_static_hull(JPH::RVec3::sZero(), points, solid.stairs).IsInvalid());
+		}
+		std::string seen;
+		for (const Point &p : solid.points) { seen += " (" + std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z) + ")"; }
+	}
+	CharacterController walker(world, JPH::RVec3(0.2, 0.02, -1.0));
+	const auto walk = [&](float way, int frames, float &steepest, float until) { // until past z = until
+		float last = float(walker.get_feet_position().GetY());
+		for (int i = 0; i < frames && (way > 0 ? walker.get_feet_position().GetZ() < until : walker.get_feet_position().GetZ() > until); ++i) {
+			walker.set_input({ JPH::Vec3(0, 0, way) });
+			walker.update(1.0f / 60.0f);
+			world.step(1.0f / 60.0f);
+			const float now = float(walker.get_feet_position().GetY());
+			steepest = std::max(steepest, std::fabs(now - last)); // no jump up or drop in one frame
+			last = now;
+		}
+	};
+	float steepest = 0.0f;
+	walk(1.5f, 600, steepest, (kSteps + 2) * kCell); // up steps about a third of a metre a second
+	const float top = float(kSteps) * kCell; // the deck
+	CHECK(double(walker.get_feet_position().GetY()) == doctest::Approx(top).epsilon(0.05));
+	CHECK(double(walker.get_feet_position().GetZ()) > kSteps * kCell);
+	CHECK(steepest < 0.06f);
+	steepest = 0.0f;
+	walk(-1.5f, 600, steepest, -0.5f);
+	CHECK(double(walker.get_feet_position().GetY()) < 0.05);
+	CHECK(steepest < 0.08f);
 }

@@ -7,6 +7,7 @@
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/PhysicsMaterialSimple.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
@@ -60,8 +61,9 @@ JPH::BodyID PhysicsWorld::create_static_box(JPH::RVec3Arg position, JPH::Vec3Arg
 	return m_system->GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
 }
 
-JPH::BodyID PhysicsWorld::create_static_hull(JPH::RVec3Arg position, const std::vector<JPH::Vec3> &points) {
-	const JPH::ConvexHullShapeSettings hull(points.data(), int(points.size()));
+JPH::BodyID PhysicsWorld::create_static_hull(JPH::RVec3Arg position, const std::vector<JPH::Vec3> &points, bool stairs) {
+	JPH::ConvexHullShapeSettings hull(points.data(), int(points.size()));
+	hull.mMaterial = stairs ? stairs_material() : nullptr;
 	const JPH::ShapeSettings::ShapeResult shape = hull.Create();
 	if (shape.HasError()) {
 		return JPH::BodyID();
@@ -88,6 +90,11 @@ JPH::BodyID PhysicsWorld::create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Ar
 	return m_system->GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
 }
 
+const JPH::PhysicsMaterial *stairs_material() {
+	static const JPH::Ref<JPH::PhysicsMaterial> stairs = new JPH::PhysicsMaterialSimple("stairs", JPH::Color::sYellow);
+	return stairs.GetPtr();
+}
+
 JPH::RefConst<JPH::Shape> make_hull(const std::vector<HullPart> &parts) {
 	JPH::StaticCompoundShapeSettings all;
 	for (const HullPart &part : parts) {
@@ -102,6 +109,7 @@ JPH::RefConst<JPH::Shape> make_hull(const std::vector<HullPart> &parts) {
 		}
 		JPH::ConvexHullShapeSettings hull(part.points.data(), int(part.points.size()), 0.01f);
 		hull.mDensity = part.density;
+		hull.mMaterial = part.stairs ? stairs_material() : nullptr;
 		const JPH::ShapeSettings::ShapeResult shape = hull.Create();
 		if (!shape.HasError()) { // else a sliver
 			all.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), shape.Get());

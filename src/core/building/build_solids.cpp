@@ -216,8 +216,10 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			}
 			continue;
 		}
+		// Stairs are their ramp (Piece::ramp) to the physics, not what is seen of them.
+		const bool ramped = part.form().stair >= 0;
 		for (const Piece &piece : part.turned().pieces) {
-			if (piece.moving && part.is_joint() ? own.has(part.head) : mine) {
+			if (piece.ramp == ramped && (piece.moving && part.is_joint() ? own.has(part.head) : mine)) {
 				pieces.push_back({ at, &part, &piece });
 			}
 		}
@@ -360,6 +362,11 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			Solid one;
 			one.box = false;
 			one.density = material_density(std::get<6>(kind));
+			if (list[i].piece.piece->ramp) { // a stair's ramp weighs what its treads and sides do
+				const Cell size = list[i].piece.part->turned().size;
+				one.density *= list[i].piece.part->volume() / (0.5f * float(size.x * size.y * size.z));
+				one.stairs = true;
+			}
 			for (const Point &p : corners(sides)) {
 				one.points.push_back(Point{ p.x + float(at.x), p.y + float(at.y), p.z + float(at.z) } * kCell);
 			}

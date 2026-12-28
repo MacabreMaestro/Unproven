@@ -482,6 +482,9 @@ void Build::mass_of(float &mass, Point &centre) const {
 		float volume = 0;
 		Point sum;
 		for (const Piece &piece : part.turned().pieces) {
+			if (piece.ramp) { // weighs nothing: what is seen does
+				continue;
+			}
 			for (const Piece::Plane &plane : piece.planes) {
 				float area = 0;
 				Point middle;
@@ -1239,7 +1242,7 @@ std::vector<std::vector<Point>> Build::trimmed(const Spot &spot, const Part &par
 			continue; // glass cuts only glass
 		}
 		for (const Piece &piece : other.turned().pieces) {
-			if (other.body_of(piece.moving) != body || pieces.empty()) {
+			if (piece.ramp || other.body_of(piece.moving) != body || pieces.empty()) {
 				continue;
 			}
 			// Where the piece is next to the plane, and what it has on it.

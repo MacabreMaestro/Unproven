@@ -218,7 +218,7 @@ Volumes Build::volumes() const {
 				}
 				const Point shift = to_point(other_spot.at) - to_point(c);
 				for (const Piece &piece : other.turned().pieces) {
-					if (piece.moving) {
+					if (piece.moving || piece.ramp) {
 						continue;
 					}
 					for (int s = 0; s < kFineAll; ++s) {

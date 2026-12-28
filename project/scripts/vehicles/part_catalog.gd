@@ -9,7 +9,7 @@ extends RefCounted
 
 const ALL := "All"
 ## Tabs of the inventory, in this order.
-const SECTIONS: Array[String] = [ALL, "Blocks", "Decoration", "Mechanical", "Controls", "Fluid"]
+const SECTIONS: Array[String] = [ALL, "Blocks", "Structure", "Decoration", "Mechanical", "Controls", "Fluid"]
 
 ## id -> [name, section, description]
 const PARTS := {
@@ -50,6 +50,12 @@ const PARTS := {
 	&"panel_thin": ["Thin Panel", "Blocks", "A wall a quarter of a cube thick (5 cm). Stretch it along its face for skins, wings and light walls."],
 	&"panel_thin_triangle": ["Thin Triangle Panel", "Blocks", "A thin wall in the shape of a right triangle, a quarter of a cube thick."],
 	&"panel_thin_mitre": ["Thin Mitred Panel", "Blocks", "A thin wall cut at 45 degrees at one end. Two in one cube make the square corner of two thin walls."],
+	&"stairs": ["Stairs", "Structure", "Two steps 10 cm high between thin side panels, two cubes wide. Walked up smoothly; stretch them wider or for longer steps."],
+	&"stairs_top": ["Stairs, Top", "Structure", "The top step of a flight: closed sides and a riser at its back, up to a deck at the top of its cube."],
+	&"stairs_bottom": ["Stairs, Bottom", "Structure", "The bottom step of a flight: a kick plate under its first tread, its sides standing on the floor."],
+	&"stairs_wide": ["Wide Stairs", "Structure", "Stairs three cubes wide: two steps 10 cm high between thin side panels."],
+	&"stairs_wide_top": ["Wide Stairs, Top", "Structure", "The top step of a wide flight: closed sides and a riser at its back."],
+	&"stairs_wide_bottom": ["Wide Stairs, Bottom", "Structure", "The bottom step of a wide flight: a kick plate under its first tread."],
 	&"glass": ["Glass", "Decoration", "A clear pane flush with the side of its cube. Stretch it for large windows; panes side by side join with no seam."],
 	&"glass_triangle": ["Triangle Glass", "Decoration", "A clear pane in the shape of a right triangle, flush with the side of its cube."],
 	&"glass_slope": ["Sloped Glass 1x1", "Decoration", "A clear pane in the place of a wedge's slope. Stretch it to any length or height; its ends stay a quarter of a cube thick."],
@@ -124,6 +130,7 @@ const FAMILIES := {
 	&"servo": [&"servo", &"servo_3x3"],
 	&"panel": [&"panel", &"panel_triangle", &"panel_mitre", &"panel_slope", &"panel_tip"],
 	&"panel_thin": [&"panel_thin", &"panel_thin_triangle", &"panel_thin_mitre"],
+	&"stairs": [&"stairs", &"stairs_top", &"stairs_bottom", &"stairs_wide", &"stairs_wide_top", &"stairs_wide_bottom"],
 	&"glass": [&"glass", &"glass_triangle", &"glass_slope", &"glass_slope_1x2", &"glass_slope_1x4", &"glass_slope_1x8", &"glass_corner", &"glass_pyramid"],
 	&"processor": [&"processor", &"processor_1x2", &"processor_2x2"],
 	&"hinge": [&"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half"],

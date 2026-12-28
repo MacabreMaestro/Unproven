@@ -85,6 +85,9 @@ struct Piece {
 	// A frame's end: where it meets another frame there, it is a block of its own colour (a corner of
 	// the frames); else it is the colour of the rest of the frame (Build::joined()).
 	bool joint = false;
+	// What the physics has of the part in place of the rest (a stair's ramp): never drawn, not
+	// where nothing else may go, no weight, and no wall to air or to the faces of others.
+	bool ramp = false;
 };
 
 // A convex piece as far as what else may go there is concerned: its corners, the ways its faces
@@ -185,6 +188,9 @@ struct Shape {
 	// Stretched, they are made anew at that size (turned_of()), not scaled: a pane stays a quarter of a
 	// cell thick where it meets the sides of its box, whatever its slope.
 	int window = -1;
+	// Stairs: what kind (parts.cpp: Stair), -1 for other parts. Stretched, they are made anew at that
+	// size, as glass is: their side panels and treads stay as thick. To the physics a ramp (Piece::ramp).
+	int stair = -1;
 	Joint joint = Joint::kNone; // its moving half is the root of a body of its own
 	float low = 0, high = 0;    // radians a hinge turns from how it is built; a servo has no end
 	// Tracks and what rides them: 1 a track, 2 a heavy duty track (`track`). A carriage is a track

@@ -169,6 +169,7 @@ struct Solid { // a collision shape, in metres
 	float density = kMaterialDensity[0]; // kg/m^3: of the parts in it (all of one material), for where the mass is
 	Point middle, half;        // a box
 	std::vector<Point> points; // or the corners of something convex
+	bool stairs = false;       // a stair's ramp: walked up without slipping (physics: stairs_material())
 };
 
 // One of the bodies a build is made of. The first is the main one; parents come before what hangs on them.

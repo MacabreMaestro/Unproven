@@ -60,6 +60,7 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, const unp::buildin
 				part.middle = to_vec3(from.middle);
 				part.half = to_vec3(from.half);
 				part.density = from.density;
+				part.stairs = from.stairs;
 				for (const unp::building::Point &p : from.points) {
 					part.points.push_back(to_vec3(p));
 				}

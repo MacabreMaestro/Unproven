@@ -220,6 +220,7 @@ struct Body { // one convex piece as drawn up below
 	bool glass = false;      // a pane: its faces are glass (Face::glass)
 	Point sheet;             // a pane's outward normal: its inside face collides where it is (Plane::kept)
 	bool joint = false;      // a frame's end (Piece::joint)
+	bool ramp = false;       // only to the physics (Piece::ramp)
 };
 
 struct Options {
@@ -284,9 +285,12 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		piece.planes = hull_planes(body.points);
 		piece.moving = body.moving;
 		piece.joint = body.joint;
+		piece.ramp = body.ramp;
 		for (Piece::Plane &plane : piece.planes) {
 			plane.side = side_of(plane.normal, plane.offset, size);
 			plane.kept = body.glass && plane.normal.dot(body.sheet) < -0.999f; // its inside face
+			// A stair's slope, where it is: the slopes of a flight meet in one, to walk on.
+			plane.kept = plane.kept || (body.ramp && plane.side < 0);
 		}
 		base.pieces.push_back(piece);
 		shape.glass = shape.glass || body.glass;
@@ -295,7 +299,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		for (Piece::Plane &plane : base.pieces[i].planes) {
 			for (std::size_t k = 0; k < base.pieces.size(); ++k) {
 				for (const Piece::Plane &other : base.pieces[k].planes) {
-					plane.inner |= k != i && base.pieces[k].moving == base.pieces[i].moving && plane.normal.dot(other.normal) < -0.9999f &&
+					plane.inner |= k != i && !base.pieces[k].ramp && base.pieces[k].moving == base.pieces[i].moving && plane.normal.dot(other.normal) < -0.9999f &&
 							(same_outline(plane.points, other.points) ||
 									// two panes of one window where they part: one glass, however their outlines meet
 									(bodies[i].glass && bodies[k].glass && plane.side < 0 && std::fabs(plane.offset + other.offset) < kClose));
@@ -312,7 +316,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	group_on.fill(-2);
 	for (std::size_t i = 0; i < base.pieces.size(); ++i) {
 		for (const Piece::Plane &plane : base.pieces[i].planes) {
-			if (plane.side >= 0) {
+			if (plane.side >= 0 && !base.pieces[i].ramp) {
 				filled[plane.side] += area(plane.points);
 				glass_on[plane.side] |= bodies[i].glass ? 1 : 2;
 				moving_on[plane.side] |= base.pieces[i].moving ? 2 : 1;
@@ -344,7 +348,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		}
 		for (const Piece &piece : base.pieces) {
 			for (const Piece::Plane &plane : piece.planes) {
-				face.moving |= plane.side == side && piece.moving;
+				face.moving |= plane.side == side && piece.moving && !piece.ramp;
 			}
 		}
 		base.faces.push_back(face);
@@ -354,7 +358,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	for (std::size_t i = 0; i < base.pieces.size(); ++i) {
 		const Piece &piece = base.pieces[i];
 		for (const Piece::Plane &plane : piece.planes) {
-			if (!plane.inner && !(plane.side >= 0 && full[plane.side])) {
+			if (!piece.ramp && !plane.inner && !(plane.side >= 0 && full[plane.side])) {
 				Face face;
 				face.points = plane.points;
 				face.normal = plane.normal;
@@ -407,7 +411,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	shape.solid = bodies.size() == 1 && full[0] && full[1] && full[2] && full[3] && full[4] && full[5];
 	for (const Piece &piece : base.pieces) { // pyramids from 0 over every plane
 		for (const Piece::Plane &plane : piece.planes) {
-			shape.volume += plane.offset * area(plane.points) / 3.0f;
+			shape.volume += piece.ramp ? 0.0f : plane.offset * area(plane.points) / 3.0f;
 		}
 	}
 
@@ -492,6 +496,9 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			out.hulls = { make_hull(box(0, 0, 0, float(out.size.x), float(out.size.y), float(out.size.z)), hull_planes(box(0, 0, 0, float(out.size.x), float(out.size.y), float(out.size.z)))) };
 		} else {
 			for (const Piece &piece : out.pieces) {
+				if (piece.ramp) {
+					continue;
+				}
 				std::vector<Point> corners;
 				for (const Piece::Plane &plane : piece.planes) {
 					corners.insert(corners.end(), plane.points.begin(), plane.points.end());
@@ -1567,6 +1574,59 @@ Shape bulb(std::vector<std::uint32_t> decor) {
 	return make("bulb", { 1, 1, 1 }, { foot, socket }, -1, options);
 }
 
+// Stairs (Shape::stair): one block high, rising toward +z over their depth, `size` cells (x wide,
+// z deep; 2x1x1 and 3x1x1 as placed). Two treads, thin plates whose tops are a quarter and three
+// quarters up, each half the depth: steps half a cell (10 cm) high. Thin side panels at both ends
+// hold them. To the physics they are a wedge (Body::ramp): its slope runs through the middle of each
+// tread, so feet are at most an eighth of a cell (2.5 cm) above or below one, and a stair walks
+// smoothly up or down. The middle ones have triangular side panels under the slope (like a wedge's
+// sides); the top of a flight closes its sides and has a riser at its back, up to a floor or deck at
+// the top of its block; the bottom of a flight has a kick plate under its first tread.
+enum class Stair { kMiddle, kTop, kBottom };
+
+Shape stairs(Stair kind, const std::string &name, const Cell &size) {
+	const float w = float(size.x), d = float(size.z);
+	constexpr float kTread = 0.1f, kSide = 0.1f;
+	std::vector<Body> bodies;
+	for (int i = 0; i < 2; ++i) { // the treads
+		const float top = 0.25f + 0.5f * float(i);
+		Body tread{ box(kSide, top - kTread, d * 0.5f * float(i), w - kSide, top, d * 0.5f * float(i + 1)) };
+		tread.group = 0;
+		bodies.push_back(tread);
+	}
+	for (const float x : { 0.0f, w - kSide }) { // the side panels
+		Body side;
+		for (const float at : { x, x + kSide }) {
+			if (kind == Stair::kTop) {
+				side.points.insert(side.points.end(), { { at, 0, 0 }, { at, 0, d }, { at, 1, d }, { at, 1, 0 } });
+			} else if (kind == Stair::kBottom) {
+				side.points.insert(side.points.end(), { { at, 0, 0 }, { at, 0, d }, { at, 1, d }, { at, 0.25f, 0 } });
+			} else {
+				side.points.insert(side.points.end(), { { at, 0, 0 }, { at, 0, d }, { at, 1, d } });
+			}
+		}
+		side.group = 1;
+		bodies.push_back(side);
+	}
+	if (kind == Stair::kTop) { // a riser at the back, from the upper tread to the top
+		Body riser{ box(kSide, 0.75f, d - kTread, w - kSide, 1, d) };
+		riser.group = 0;
+		bodies.push_back(riser);
+	} else if (kind == Stair::kBottom) { // a kick plate under the front of the first tread
+		Body kick{ box(kSide, 0, 0, w - kSide, 0.25f - kTread, kTread) };
+		kick.group = 0;
+		bodies.push_back(kick);
+	}
+	Body ramp{ { { 0, 0, 0 }, { w, 0, 0 }, { 0, 0, d }, { w, 0, d }, { 0, 1, d }, { w, 1, d } } };
+	ramp.ramp = true;
+	bodies.push_back(ramp);
+	Options options;
+	options.fixed_axes = 1 << 1; // always one block high
+	Shape out = make(name, size, bodies, -1, options);
+	out.stair = int(kind);
+	return out;
+}
+
 // Whether `other` is `from` mirrored across an axis of its box, and which paint becomes which.
 bool mirror_fits(const Turned &from, int axis, const Turned &other, Shape::Mirror &mirror) {
 	if (other.size != from.size || other.faces.size() != from.faces.size()) {
@@ -1795,6 +1855,13 @@ std::vector<Shape> make_all() {
 	// game; it lights what is round it like a light. Both are their whole cell to the physics.
 	out.push_back(make("indicator", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, controls({ kLens, kChrome })));
 	out.push_back(bulb({ kWarm, kBlack }));
+	// Stairs: 2 and 3 blocks wide, the middle of a flight, its top and its bottom.
+	for (const int wide : { 2, 3 }) {
+		const std::string named = wide == 2 ? "stairs" : "stairs_wide";
+		out.push_back(stairs(Stair::kMiddle, named, { wide, 1, 1 }));
+		out.push_back(stairs(Stair::kTop, named + "_top", { wide, 1, 1 }));
+		out.push_back(stairs(Stair::kBottom, named + "_bottom", { wide, 1, 1 }));
+	}
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
 	//              along its length; not joints, controls, lights, bends or junctions
@@ -1863,6 +1930,9 @@ Turned stretched(const Turned &base, const Cell &size, bool boxed) {
 		out.hulls = { make_hull(box(0, 0, 0, float(size.x), float(size.y), float(size.z)), hull_planes(box(0, 0, 0, float(size.x), float(size.y), float(size.z)))) };
 	} else {
 		for (const Piece &piece : out.pieces) {
+			if (piece.ramp) {
+				continue;
+			}
 			std::vector<Point> corners;
 			for (const Piece::Plane &plane : piece.planes) {
 				corners.insert(corners.end(), plane.points.begin(), plane.points.end());
@@ -1881,6 +1951,9 @@ namespace {
 // (its turn 0). A frame is of its glass at the size that makes its box this one, along the edge of
 // it that is the stretch of its own (the outside of a window stretches as its box does).
 Shape remade(const Shape &form, const Cell &size) {
+	if (form.stair >= 0) {
+		return stairs(Stair(form.stair), form.name, size);
+	}
 	const Pane kind = Pane(form.window);
 	if (form.glass) {
 		return glass(window_of(kind, form.name, size));
@@ -1916,7 +1989,7 @@ const Turned &turned_of(int shape, int turn, const Cell &size) {
 	if (size.x <= 0 || size.y <= 0 || size.z <= 0 || size == own.size) {
 		return own;
 	}
-	if (form.window >= 0) {
+	if (form.window >= 0 || form.stair >= 0) {
 		static std::mutex lock;
 		static std::unordered_map<std::uint64_t, std::unique_ptr<Shape>> made; // (its elements never move)
 		const Point back = turn_point(turn_back(turn), Point{ float(size.x), float(size.y), float(size.z) });
