@@ -57,6 +57,11 @@ unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("4_text")
 
+[node name="Thanks" type="PanelContainer" parent="Margin/Columns/Left"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("4_text")
+
 [node name="Engine" type="PanelContainer" parent="Margin/Columns/Left"]
 unique_name_in_owner = true
 layout_mode = 2

@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Unproven"
-config/description="Build against the coming storm. A physics-based building game by Nitty Gritty."
+config/description="Build against the coming storm. A physics-based building game by Proving Grounds."
 config/version="0.2.16"
 run/main_scene="res://scenes/main/boot.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")

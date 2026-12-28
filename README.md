@@ -1,6 +1,6 @@
 # Unproven
 
-*Build against the coming storm.* A physics-based building game by Nitty Gritty.
+*Build against the coming storm.* A physics-based building game by Proving Grounds.
 
 Godot 4.8 front end, C++ GDExtension back end with its own Jolt Physics world.
 

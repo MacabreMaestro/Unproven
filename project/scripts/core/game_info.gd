@@ -4,7 +4,9 @@ extends RefCounted
 ## Project Settings → Application → Config → Name (and Version). Nothing else.
 
 const TAGLINE := "Build against the coming storm."
-const STUDIO := "Nitty Gritty"
+const STUDIO := "Proving Grounds"
+## The people the About page thanks: [name, what they did].
+const THANKS := [["bubbleheadBlake", "Name Designer and Playtester"]]
 
 
 static func title() -> String:
