@@ -6,18 +6,22 @@ Its README covers downloading, how releases work, publishing and testing.
 
 ## Publishing a version of Unproven
 
-1. Commit everything: the version in `project/project.godot` must be the one being released.
+Every release has Windows, Linux and macOS; nothing is published without all three.
+
+1. Commit and push everything: the version in `project/project.godot` must be the one being
+   released, and GitHub builds Linux and macOS from what is pushed.
 2. Run `tools/release.ps1 -NotesFile notes.md` (Markdown; the launcher shows it as "What's New").
-   - It exports the game for Windows (`tools/export.ps1`).
-   - It then publishes it with `tools/publish.py` of the Proving Grounds checkout beside this one
-     (`C:\Dev\Proving-Grounds`), as the release `unproven-v<version>`.
+   - It starts the "Release builds" workflow of GitHub Actions on that commit, for Linux and macOS.
+   - Meanwhile it exports Windows here (`tools/export.ps1`), then waits for the workflow (about
+     30 minutes) and downloads its builds.
+   - It then publishes all three with `tools/publish.py` of the Proving Grounds checkout beside
+     this one (`C:\Dev\Proving-Grounds`), as the release `unproven-v<version>`.
    - It needs Python 3 and the GitHub CLI, signed in.
 3. Launchers that are open find it within 30 minutes, download it and check it. Players get it
    when they next press Play.
 
-`-CiRun <id>` adds the Linux and macOS builds of a "Release builds" run of GitHub Actions. This
-needs Actions to run again: it is stopped by the account's billing. `-DryRun` makes the files
-without publishing them.
+`-CiRun <id>` uses a "Release builds" run that already built this commit instead of starting one.
+`-DryRun` makes the files without publishing them.
 
 ## How it turned out against the plan
 
