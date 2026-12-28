@@ -18,8 +18,7 @@ jobs:
         include:
           - { name: windows, os: windows-latest }
           - { name: linux, os: ubuntu-22.04 }        # old on purpose: runs on newer systems too
-          - { name: macos-arm64, os: macos-latest, arch: arm64 }
-          - { name: macos-x86_64, os: macos-latest, arch: x86_64 }
+          - { name: macos, os: macos-latest }         # both processors, on one machine: see below
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -40,10 +39,23 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
-          cmake -S . -B build/r -G Ninja -DCMAKE_BUILD_TYPE=Release -DGODOTCPP_TARGET=template_release \
-            -DGODOTCPP_API_VERSION=4.6 ${{ matrix.arch && format('-DCMAKE_OSX_ARCHITECTURES={0}', matrix.arch) || '' }}
-          cmake --build build/r
-          ctest --test-dir build/r --output-on-failure
+          build() {   # build/<folder>, for one macOS processor if a second argument is given
+            cmake -S . -B build/$1 -G Ninja -DCMAKE_BUILD_TYPE=Release -DGODOTCPP_TARGET=template_release \
+              -DGODOTCPP_API_VERSION=4.6 ${2:+-DCMAKE_OSX_ARCHITECTURES=$2}
+            cmake --build build/$1
+            ctest --test-dir build/$1 --output-on-failure
+          }
+          if [ "${{ matrix.name }}" != macos ]; then build r; exit 0; fi
+          # macOS: Apple and Intel processors one after the other (GitHub is often short of Macs, so
+          # one is asked for, not two), then joined into the one library the game loads.
+          for arch in arm64 x86_64; do
+            build r-$arch $arch
+            mkdir -p halves/$arch
+            find project/bin -name '*.dylib' -exec mv {} halves/$arch/ \;
+          done
+          mkdir -p project/bin/macos
+          lipo -create halves/arm64/*.dylib halves/x86_64/*.dylib -output project/bin/macos/unproven.macos.template_release.universal.dylib
+          lipo -info project/bin/macos/*.dylib
 
       - uses: actions/upload-artifact@v4
         with:
@@ -54,30 +66,9 @@ jobs:
             project/bin/**/*.dylib
           if-no-files-found: error
 
-  mac-library:
-    name: Library (macOS, both processors)
-    needs: library
-    # Joining the two halves needs no Mac: LLVM's lipo does it here, and Linux machines are never short.
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: lib-macos-*
-      - run: |
-          sudo apt-get update && sudo apt-get install -y llvm
-          lipo=$(command -v llvm-lipo || ls /usr/bin/llvm-lipo-* | tail -1)
-          mkdir -p macos
-          $lipo -create $(find lib-macos-arm64 lib-macos-x86_64 -name '*.dylib') -output macos/unproven.macos.template_release.universal.dylib
-          $lipo -info macos/*.dylib
-          $lipo -info macos/*.dylib | grep -q x86_64 && $lipo -info macos/*.dylib | grep -q arm64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: library-macos
-          path: macos
-
   game:
     name: Game (${{ matrix.preset }})
-    needs: [library, mac-library]
+    needs: library
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
@@ -101,7 +92,7 @@ jobs:
           mkdir -p project/bin/windows project/bin/linux project/bin/macos
           find libs/lib-windows -name '*.dll' -exec cp {} project/bin/windows/ \;
           find libs/lib-linux -name '*.so' -exec cp {} project/bin/linux/ \;
-          cp libs/library-macos/*.dylib project/bin/macos/
+          find libs/lib-macos -name '*.dylib' -exec cp {} project/bin/macos/ \;
           # The editor that exports loads the debug library; it does the same job here.
           cp project/bin/linux/unproven.linux.template_release.x86_64.so project/bin/linux/unproven.linux.template_debug.x86_64.so
           ls -R project/bin
