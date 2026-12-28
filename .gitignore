@@ -29,3 +29,6 @@
 !.vscode/extensions.json
 Thumbs.db
 .DS_Store
+
+# Lock files of office programs (LibreOffice, OnlyOffice) while a document is open
+.~lock.*

@@ -12,7 +12,8 @@
 #
 #   -Notes / -NotesFile   what is new, in Markdown (shown in the launcher)
 #   -CiRun <id>           take Linux and macOS from this "Release builds" run: of this commit, or of
-#                         an earlier one that differs from it only in docs/ and tools/
+#                         an earlier one with the same game (the same project/, src/, extern/,
+#                         CMakeLists.txt, .gitmodules and release workflow)
 #   -SkipExport           publish build/export/windows as it is
 #   -DryRun               make the files, publish nothing
 param(
@@ -69,7 +70,7 @@ while ($true) {
     $run = gh run view $CiRun --repo $repo --json status,conclusion,headSha | ConvertFrom-Json
     if ($LASTEXITCODE) { throw "Run $CiRun could not be read." }
     if ($run.headSha -ne $head) {
-        git -C $root diff --quiet $run.headSha $head -- . ':(exclude)docs' ':(exclude)tools'
+        git -C $root diff --quiet $run.headSha $head -- project src extern CMakeLists.txt .gitmodules .github/workflows/release.yml
         if ($LASTEXITCODE) { throw "Run $CiRun built another version of the game ($($run.headSha.Substring(0, 7))), not this one." }
     }
     if ($run.status -eq 'completed') { break }
