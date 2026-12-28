@@ -1,6 +1,6 @@
 # Vehicles
 
-From the vehicle editor to the world, and how both stay cheap with many parts. What comes next: [roadmap.md](roadmap.md).
+From the vehicle editor to the world, and how both stay cheap with many parts.
 
 ## Parts and builds (`src/core/building/`)
 * Every part is a shape (`parts.cpp`) in one of 24 turns on a grid of 0.2 m cells. A part fills whole cells, so sizes always fit. Its name and description are in `part_catalog.gd`.
@@ -24,7 +24,7 @@ From the vehicle editor to the world, and how both stay cheap with many parts. W
 * **Joints.** A servo turns about the middle of its head; the large servo's hole takes the head's colour. A small hinge swings about its pin, each side plate with its own colour. The large hinge (3x3) swings about the middle of its middle cell, its base in whole cells (since 0.1.56: large hinges in older vehicles sit half a cell differently).
 * **Primary and secondary bodies.** A new body is secondary: it has no collision shape at all (none is computed), so it touches nothing, not even the ground, and doesn't show in F3; it only turns on its joint, with its weight. Rays find it all the same, in GDScript (`Vehicle.cast_ghosts`), so its knobs and switches can be used. A primary one collides with everything and shows in F3. A servo or hinge on a primary body is stopped by what it would hit.
 * **Every joint turns a body of its own.** The Bodies tool merges two bodies unless one hangs on a joint of the other (a joint's head and base can't be one body) or joints join them already (then one body would hang on two joints). A merged body is primary or secondary as the body chosen first was.
-* **Settings and links** (`VehicleDesign.settings`, `links`): speed, strength, ranges and steps of parts (Part options, T), and which output drives which input (Logic, G). They are saved with the vehicle. How power, ropes and chains would join them: [connections.md](connections.md).
+* **Settings and links** (`VehicleDesign.settings`, `links`): speed, strength, ranges and steps of parts (Part options, T), and which output drives which input (Logic, G). They are saved with the vehicle.
 * **Logic (G).** Every part with logic has a name plate: its inputs on the left, its outputs on the right, grey where it has none. Under the mouse every plate unfolds the list of its ports (click the name to keep it open). Drag from an output to an input or from an empty input to an output; drag a linked input to move or drop its link; **Shift+drag** an output to move all its links to another output (or drop them); **Ctrl+click** a ring to hold its link, then click rings one after another: held from an output, each input clicked is linked to it (clicked again, unlinked); held from an input, each output clicked is linked to it in place of the last; letting go of Ctrl, a click away or Esc lets go. What each part takes and gives is in `logic_ports.gd` (`LogicPorts`).
 * **Port kinds.** Every wire carries one number; a port's kind says what it means and how it is drawn. An input is a ring, an output the smaller shape alone; links are drawn in the colour of what they carry, and a linked input is filled with it.
 
@@ -108,5 +108,5 @@ Measured: 37,480 parts (100 m of ship) bake in 0.5 s on a worker thread into 1,1
 
 ## Limits
 * 64 vehicles in a world, 60 kB of packed parts for one, 300 kB for all: somebody who joins gets them all at once.
-* No engines, wheels or seats yet (see [roadmap.md](roadmap.md)). Closed hulls aren't watertight and air in them doesn't count: what floats is the material, and every part weighs 280 kg/m³.
+* No engines, wheels or seats yet. Closed hulls aren't watertight and air in them doesn't count: what floats is the material, and every part weighs 280 kg/m³.
 * Shared worlds: see [multiplayer.md](../multiplayer.md).

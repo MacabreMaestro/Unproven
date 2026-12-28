@@ -73,9 +73,9 @@ After `--`: `--screenshot=C:/temp/shot.png` saves the screen after a few seconds
 ```
 
 ## Docs
-* [docs/architecture.md](docs/architecture.md): layering rules, what exists, roadmap
+* [docs/architecture.md](docs/architecture.md): layering rules, what exists
 * [docs/EXTENDING.md](docs/EXTENDING.md): recipes (new C++ node, singleton, scene, input action, setting, rename, version bump)
-* [docs/vehicles/](docs/vehicles/README.md): vehicles, building and logic: what exists, how links are named, and the plan for floating, shafts, engines, aerodynamics, electricity and fluids
+* [docs/vehicles/](docs/vehicles/README.md): vehicles, building and logic: what exists and how links are named
 * [docs/multiplayer.md](docs/multiplayer.md): how a world is shared, what is sent, changing the host, public servers
 * [docs/steam.md](docs/steam.md): the Steam test app, an app id of our own, building and uploading
 * [docs/graphics_settings.md](docs/graphics_settings.md): what each quality and shadow level leaves out, with measured frame times
