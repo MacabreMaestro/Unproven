@@ -4,9 +4,11 @@ extends RefCounted
 ## chooses their materials): the dial's flat pointer, its marks and the face behind them that lights
 ## up, the knob's cap with its line and the marks of its lowest and highest, the switch's rocker in
 ## its frame, a button's cap in its ring, a slider panel's tracks and knobs, a light's bulb in its socket, a processor's pins.
-## Not solid, the same in the world and in the editor, and all inside the part's cell. The marks are
-## flat, drawn by control_marks.gdshader on a square over the face. What UV2.x marks (1) can glow
-## (control_glow.gdshader): a dial's face, a light's bulb.
+## Not solid, the same in the world and in the editor, and all inside the part's cell. Round things
+## are low surfaces of revolution with flat faces (_lathe()), as the parts are. The marks are flat,
+## drawn by control_marks.gdshader on a square over the face. What UV2.x marks (1) can glow
+## (control_glow.gdshader): a dial's face, a light's bulb, a lens. UV2.y: which of the part's own
+## colours a piece takes (_slot, SLOTS), drawn white and tinted by the shader.
 ## Meshes are in metres in the frame of a part that isn't turned: its low corner at 0, its top +y.
 
 const POINTER_SWEEP := 135.0   # degrees either way a dial's pointer goes from its lowest to its highest
@@ -31,16 +33,19 @@ const GLASS_AT := Vector3(0.5, 0.5, 0.5)   # and of a bulb's glass (on its socke
 const TOGGLE_TILT := 25.0      # degrees a toggle switch's lever tips either way
 const LEVER_TILT := 35.0       # and a lever switch's
 const PIVOT_Y := 1.07          # cells up: where a toggle's and a lever's handles turn
-const METAL := Color(0.72, 0.73, 0.72)   # chrome and brass bits of the older looks
-const BRASS := Color(0.72, 0.58, 0.3)
-const YELLOW := Color(0.95, 0.78, 0.12)  # the collar of a mushroom button
+const METAL := Color(0.72, 0.73, 0.72)   # chrome bits of the older looks (a lever's arm, a toggle's nut)
 const PINS_EACH := 4           # pins along each side of a block of a processor
 const PIN_COLOR := Color(0.03, 0.03, 0.035)
 const TRACK_COLOR := Color(0.03, 0.03, 0.035)
+const WHITE := Color(1, 1, 1)  # what takes a colour of the part (_slot): that colour, as it is
+const SLOTS := 2               # the colours a control's look takes (parts.cpp: Shape::decor): what one
+                               # holds or what glows (1), what holds that (2)
 
 static var _meshes := {}
 static var _materials := {}    # name -> ShaderMaterial
 static var _glowing := 0.0     # what _triangle() marks, as UV2.x
+static var _slot := 0          # and as UV2.y: which of the part's own colours it takes (0: none, its own)
+static var _slots_of := {}     # mesh -> [its triangles' corners, each triangle's _slot]: slot_faces()
 
 
 ## What moves (or glows): the dial's pointer, the knob's cap, the switch's rocker or handle, the
@@ -129,6 +134,27 @@ static func pins_mesh(size: Vector2i, pins: PackedInt32Array) -> ArrayMesh:
 	return mesh
 
 
+## The triangles of one of these meshes that take a colour of the part (_slot): [their corners
+## (three each, metres), the slot of each], for the vehicle editor to find what is painted.
+static func slot_faces(mesh: Mesh) -> Array:
+	if _slots_of.has(mesh):
+		return _slots_of[mesh]
+	var corners := PackedVector3Array()
+	var slots := PackedByteArray()
+	if mesh != null and mesh.get_surface_count() > 0:
+		var arrays := mesh.surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var marks: Variant = arrays[Mesh.ARRAY_TEX_UV2]
+		if marks is PackedVector2Array and (marks as PackedVector2Array).size() == points.size():
+			for i in range(0, points.size() - 2, 3):
+				var slot := roundi((marks as PackedVector2Array)[i].y)
+				if slot > 0:
+					corners.append_array([points[i], points[i + 1], points[i + 2]])
+					slots.append(slot)
+	_slots_of[mesh] = [corners, slots]
+	return _slots_of[mesh]
+
+
 ## A part at `at` turned by `turn`, in metres in the frame of its build.
 static func frame_of(at: Vector3i, turn: int) -> Transform3D:
 	var grid := UnpBuild.get_grid()
@@ -176,89 +202,98 @@ static func _cached(name: StringName) -> ArrayMesh:
 			&"knob_still":
 				_marks_square(tool, KNOB_TOP + 0.004)
 			&"switch_moving":   # a rocker, tipping about its middle, with a mark on its "on" end (+z)
-				_box(tool, Vector3(0.33, SWITCH_TOP + 0.0, 0.25), Vector3(0.67, SWITCH_TOP + 0.07, 0.75), LIGHT)
-				_box(tool, Vector3(0.42, SWITCH_TOP + 0.07, 0.62), Vector3(0.58, SWITCH_TOP + 0.074, 0.7), ACCENT)
+				_slot = 1
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.32, 0.0), Vector2(0.32, 0.05), Vector2(0.28, 0.07), Vector2(0.0, 0.07)], 4, WHITE, Basis().scaled(Vector3(0.7, 1.0, 1.06)))
+				_slot = 0
+				_box(tool, Vector3(0.44, SWITCH_TOP + 0.07, 0.6), Vector3(0.56, SWITCH_TOP + 0.074, 0.68), ACCENT)
 			&"switch_still":    # the frame round the rocker
-				for side: Array in [[0.28, 0.2, 0.72, 0.24], [0.28, 0.76, 0.72, 0.8], [0.28, 0.24, 0.32, 0.76], [0.68, 0.24, 0.72, 0.76]]:
-					_box(tool, Vector3(side[0], SWITCH_TOP, side[1]), Vector3(side[2], SWITCH_TOP + 0.04, side[3]), DARK)
-			&"button_moving":   # a round red cap, standing out of its ring
-				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.2, 0.08, ACCENT)
-			&"button_still":    # the dark ring round it
-				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.27, 0.03, DARK)
-			&"knob_moving":   # an eight-sided cap on top, with a light line along -z at 0
-				_octagon(tool, Vector3(0.5, KNOB_TOP, 0.5), 0.22, 0.11, DARK)
-				_box(tool, Vector3(0.475, KNOB_TOP + 0.11, 0.3), Vector3(0.525, KNOB_TOP + 0.122, 0.5), LIGHT)
-			&"slider_moving":   # a square knob on its track, in the middle of the panel, with a line across
-				_box(tool, Vector3(0.43, SLIDER_TOP, 0.44), Vector3(0.57, SLIDER_TOP + 0.07, 0.56), Color(0.6, 0.61, 0.63))
-				_box(tool, Vector3(0.44, SLIDER_TOP + 0.07, 0.485), Vector3(0.56, SLIDER_TOP + 0.075, 0.515), DARK)
+				_slot = 2
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.44, 0.0), Vector2(0.44, 0.03), Vector2(0.41, 0.045), Vector2(0.38, 0.045), Vector2(0.38, 0.0)], 4, WHITE, Basis().scaled(Vector3(0.78, 1.0, 1.0)))
+			&"switch_moving_1":   # a toggle: a thin bat handle from its pivot, tapering to a round end
+				_slot = 1
+				_lathe(tool, Vector3(0.5, PIVOT_Y - 0.03, 0.5), [Vector2(0.0, 0.0), Vector2(0.035, 0.0), Vector2(0.028, 0.17), Vector2(0.045, 0.2), Vector2(0.05, 0.225), Vector2(0.04, 0.25), Vector2(0.0, 0.26)], 8, WHITE)
+			&"switch_still_1":    # its round plate, and the nut it stands in
+				_slot = 2
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.18, 0.0), Vector2(0.18, 0.015), Vector2(0.16, 0.028), Vector2(0.0, 0.03)], 8, WHITE)
+				_slot = 0
+				_lathe(tool, Vector3(0.5, SWITCH_TOP + 0.028, 0.5), [Vector2(0.08, 0.0), Vector2(0.08, 0.045), Vector2(0.06, 0.055), Vector2(0.0, 0.055)], 6, METAL)
+			&"switch_moving_2":   # a lever: a flat arm from its pivot, a round grip on its end
+				_box(tool, Vector3(0.47, PIVOT_Y - 0.03, 0.475), Vector3(0.53, PIVOT_Y + 0.3, 0.525), METAL)
+				_slot = 1
+				_lathe(tool, Vector3(0.5, PIVOT_Y + 0.26, 0.5), [Vector2(0.0, 0.0), Vector2(0.05, 0.0), Vector2(0.065, 0.04), Vector2(0.065, 0.12), Vector2(0.05, 0.15), Vector2(0.0, 0.155)], 8, WHITE)
+			&"switch_still_2":    # its base plate and the two cheeks it turns between
+				_slot = 2
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.4, 0.0), Vector2(0.4, 0.02), Vector2(0.37, 0.035), Vector2(0.0, 0.035)], 4, WHITE, Basis().scaled(Vector3(0.7, 1.0, 1.15)))
+				for x: float in [0.41, 0.54]:
+					_box(tool, Vector3(x, SWITCH_TOP + 0.035, 0.42), Vector3(x + 0.05, PIVOT_Y + 0.05, 0.58), WHITE)
+			&"button_moving":   # a round cap, bevelled at its top, standing out of its ring
+				_slot = 1
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.19, 0.0), Vector2(0.19, 0.06), Vector2(0.165, 0.085), Vector2(0.0, 0.09)], 8, WHITE)
+			&"button_still":    # the ring round it
+				_slot = 2
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.27, 0.0), Vector2(0.27, 0.015), Vector2(0.245, 0.032), Vector2(0.205, 0.032), Vector2(0.205, 0.0)], 8, WHITE)
+			&"button_moving_1":   # a square cap
+				_slot = 1
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.25, 0.0), Vector2(0.25, 0.06), Vector2(0.22, 0.085), Vector2(0.0, 0.09)], 4, WHITE)
+			&"button_still_1":    # its square frame
+				_slot = 2
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.35, 0.0), Vector2(0.35, 0.015), Vector2(0.325, 0.032), Vector2(0.27, 0.032), Vector2(0.27, 0.0)], 4, WHITE)
+			&"button_moving_2":   # a mushroom head on a stem
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.0, 0.0), Vector2(0.09, 0.0), Vector2(0.09, 0.1), Vector2(0.0, 0.1)], 8, DARK)
+				_slot = 1
+				_lathe(tool, Vector3(0.5, SWITCH_TOP + 0.09, 0.5), [Vector2(0.0, 0.0), Vector2(0.12, 0.0), Vector2(0.27, 0.02), Vector2(0.285, 0.05), Vector2(0.25, 0.1), Vector2(0.16, 0.14), Vector2(0.0, 0.16)], 8, WHITE)
+			&"button_still_2":    # the collar round its stem
+				_slot = 2
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.21, 0.0), Vector2(0.21, 0.025), Vector2(0.18, 0.045), Vector2(0.1, 0.045), Vector2(0.1, 0.0)], 8, WHITE)
+			&"knob_moving":   # a round cap, bevelled at its top, with a light line along -z at 0
+				_slot = 1
+				_lathe(tool, Vector3(0.5, KNOB_TOP, 0.5), [Vector2(0.21, 0.0), Vector2(0.22, 0.02), Vector2(0.22, 0.09), Vector2(0.19, 0.115), Vector2(0.0, 0.12)], 8, WHITE)
+				_slot = 0
+				_box(tool, Vector3(0.48, KNOB_TOP + 0.115, 0.31), Vector3(0.52, KNOB_TOP + 0.126, 0.5), LIGHT)
+			&"slider_moving":   # a knob on its track, in the middle of the panel, bevelled, with a line across
+				_slot = 1
+				_lathe(tool, Vector3(0.5, SLIDER_TOP, 0.5), [Vector2(0.1, 0.0), Vector2(0.1, 0.05), Vector2(0.08, 0.07), Vector2(0.0, 0.07)], 4, WHITE, Basis().scaled(Vector3(1.0, 1.0, 0.85)))
+				_slot = 0
+				_box(tool, Vector3(0.44, SLIDER_TOP + 0.07, 0.487), Vector3(0.56, SLIDER_TOP + 0.075, 0.513), DARK)
 			&"light_moving":    # the bulb: a low dome in the middle of the hollow, that glows
 				_glowing = 1.0
-				_octagon(tool, Vector3(0.5, 0.7, 0.5), 0.22, 0.08, LIGHT)
-				_octagon(tool, Vector3(0.5, 0.78, 0.5), 0.18, 0.06, LIGHT)
-				_octagon(tool, Vector3(0.5, 0.84, 0.5), 0.11, 0.035, LIGHT)
+				_slot = 1
+				_lathe(tool, Vector3(0.5, 0.7, 0.5), [Vector2(0.0, 0.0), Vector2(0.22, 0.0), Vector2(0.215, 0.05), Vector2(0.18, 0.1), Vector2(0.11, 0.135), Vector2(0.0, 0.145)], 8, WHITE)
 			&"light_still":     # the ring it sits in
-				_octagon(tool, Vector3(0.5, 0.7, 0.5), 0.3, 0.025, DARK)
-			&"switch_moving_1":   # a toggle: a thin bat handle from its pivot, a ball on its end
-				_octagon(tool, Vector3(0.5, PIVOT_Y - 0.02, 0.5), 0.03, 0.24, METAL)
-				_octagon(tool, Vector3(0.5, PIVOT_Y + 0.2, 0.5), 0.05, 0.06, METAL)
-			&"switch_still_1":    # its round plate and the nut it stands in
-				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.17, 0.025, DARK)
-				_octagon(tool, Vector3(0.5, SWITCH_TOP + 0.025, 0.5), 0.08, 0.05, METAL)
-			&"switch_moving_2":   # a lever: a flat arm from its pivot, a black grip on its end
-				_box(tool, Vector3(0.465, PIVOT_Y - 0.03, 0.47), Vector3(0.535, PIVOT_Y + 0.34, 0.53), METAL)
-				_octagon(tool, Vector3(0.5, PIVOT_Y + 0.32, 0.5), 0.065, 0.12, DARK)
-			&"switch_still_2":    # its base plate and the two cheeks it turns between
-				_box(tool, Vector3(0.3, SWITCH_TOP, 0.18), Vector3(0.7, SWITCH_TOP + 0.03, 0.82), DARK)
-				for x: float in [0.4, 0.55]:
-					_box(tool, Vector3(x, SWITCH_TOP + 0.03, 0.4), Vector3(x + 0.05, PIVOT_Y + 0.05, 0.6), DARK)
-			&"button_moving_1":   # a square cap
-				_box(tool, Vector3(0.32, SWITCH_TOP, 0.32), Vector3(0.68, SWITCH_TOP + 0.08, 0.68), ACCENT)
-			&"button_still_1":    # its square frame
-				for side: Array in [[0.26, 0.26, 0.74, 0.3], [0.26, 0.7, 0.74, 0.74], [0.26, 0.3, 0.3, 0.7], [0.7, 0.3, 0.74, 0.7]]:
-					_box(tool, Vector3(side[0], SWITCH_TOP, side[1]), Vector3(side[2], SWITCH_TOP + 0.03, side[3]), DARK)
-			&"button_moving_2":   # a mushroom head on a stem
-				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.1, 0.1, DARK)
-				_octagon(tool, Vector3(0.5, SWITCH_TOP + 0.1, 0.5), 0.3, 0.07, ACCENT)
-				_octagon(tool, Vector3(0.5, SWITCH_TOP + 0.17, 0.5), 0.24, 0.03, ACCENT)
-			&"button_still_2":    # the yellow collar round its stem
-				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.2, 0.04, YELLOW)
-			&"indicator_moving":   # a round jewel lens, domed, that glows
+				_slot = 2
+				_lathe(tool, Vector3(0.5, 0.7, 0.5), [Vector2(0.3, 0.0), Vector2(0.3, 0.012), Vector2(0.275, 0.025), Vector2(0.22, 0.025), Vector2(0.22, 0.0)], 8, WHITE)
+			&"indicator_moving", &"indicator_moving_1", &"indicator_moving_2":   # a lens, domed, that glows: round, square or a triangle pointing ahead (-z)
 				_glowing = 1.0
-				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.13, 0.045, LIGHT)
-				_octagon(tool, Vector3(0.5, SWITCH_TOP + 0.045, 0.5), 0.1, 0.03, LIGHT)
-				_octagon(tool, Vector3(0.5, SWITCH_TOP + 0.075, 0.5), 0.06, 0.02, LIGHT)
-			&"indicator_still":    # its chrome bezel
-				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.18, 0.03, METAL)
-			&"indicator_moving_1":   # a square lens
+				_slot = 1
+				var sides := _indicator_sides(name)
+				var r := _indicator_size(sides)
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.0, 0.0), Vector2(r, 0.0), Vector2(r, 0.02), Vector2(r * 0.8, 0.05), Vector2(r * 0.45, 0.068), Vector2(0.0, 0.074)], sides, WHITE)
+			&"indicator_still", &"indicator_still_1", &"indicator_still_2":   # the bezel round it
+				_slot = 2
+				var sides := _indicator_sides(name)
+				var r := _indicator_size(sides)
+				var out := r + 0.05 / cos(PI / sides)   # a bezel as wide all round
+				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(out, 0.0), Vector2(out, 0.018), Vector2(out - 0.025, 0.034), Vector2(r, 0.034), Vector2(r, 0.0)], sides, WHITE)
+			&"bulb_moving", &"bulb_moving_1":   # the glass of a bulb on its collar, wide and round above, that glows
 				_glowing = 1.0
-				_box(tool, Vector3(0.36, SWITCH_TOP, 0.36), Vector3(0.64, SWITCH_TOP + 0.04, 0.64), LIGHT)
-			&"indicator_still_1", &"indicator_still_2":   # a dark bezel round it
-				var outline: Array = _indicator_outline(String(name).ends_with("2"), 0.04)
-				_prism(tool, outline, SWITCH_TOP, SWITCH_TOP + 0.025, DARK)
-			&"indicator_moving_2":   # a triangular lens, pointing ahead (-z)
-				_glowing = 1.0
-				_prism(tool, _indicator_outline(true, 0.0), SWITCH_TOP, SWITCH_TOP + 0.04, LIGHT)
-			&"bulb_moving", &"bulb_moving_1":   # the glass of a bulb, wide in the middle and round on top, that glows
-				_glowing = 1.0
-				var rings := [[0.22, 0.09], [0.27, 0.14], [0.33, 0.18], [0.41, 0.2], [0.5, 0.2], [0.58, 0.18], [0.65, 0.14], [0.7, 0.09], [0.73, 0.045]]
-				for i in rings.size() - 1:
-					var radius: float = rings[i][1]
-					_octagon(tool, Vector3(0.5, rings[i][0], 0.5), radius, float(rings[i + 1][0]) - float(rings[i][0]), LIGHT)
-			&"bulb_still_1":      # a cage: six bars round the glass, between a ring at the socket and a cap on top
+				_slot = 1
+				_lathe(tool, Vector3(0.5, 0.0, 0.5), [Vector2(0.0, 0.24), Vector2(0.125, 0.24), Vector2(0.15, 0.3), Vector2(0.195, 0.39), Vector2(0.21, 0.47), Vector2(0.195, 0.56), Vector2(0.145, 0.63), Vector2(0.075, 0.67), Vector2(0.0, 0.68)], 8, WHITE)
+			&"bulb_still_1":      # a cage: bars up from the foot's rim, round the glass and over its top
+				_slot = 2
+				var path: Array[Vector2] = [Vector2(0.235, 0.1), Vector2(0.25, 0.2), Vector2(0.255, 0.33), Vector2(0.25, 0.47), Vector2(0.225, 0.6), Vector2(0.17, 0.7), Vector2(0.09, 0.765), Vector2(0.0, 0.785)]
 				for i in 6:
-					var angle := TAU * (i + 0.5) / 6.0
-					var at := Vector2(0.5, 0.5) + Vector2(cos(angle), sin(angle)) * 0.25
-					_box(tool, Vector3(at.x - 0.016, 0.2, at.y - 0.016), Vector3(at.x + 0.016, 0.8, at.y + 0.016), DARK)
-				_bars_ring(tool, 0.26, 0.2, 0.03, DARK)
-				_bars_ring(tool, 0.26, 0.5, 0.025, DARK)
-				_octagon(tool, Vector3(0.5, 0.78, 0.5), 0.27, 0.03, DARK)
-				_octagon(tool, Vector3(0.5, 0.81, 0.5), 0.07, 0.04, BRASS)
+					var way := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 6.0)
+					for k in path.size() - 1:
+						_beam(tool, Vector3(0.5, 0.0, 0.5) + way * path[k].x + Vector3.UP * path[k].y, Vector3(0.5, 0.0, 0.5) + way * path[k + 1].x + Vector3.UP * path[k + 1].y, 0.028, WHITE)
+				_lathe(tool, Vector3(0.5, 0.455, 0.5), [Vector2(0.27, 0.0), Vector2(0.27, 0.03), Vector2(0.24, 0.03), Vector2(0.24, 0.0)], 12, WHITE)   # a hoop round its middle
+				_lathe(tool, Vector3(0.5, 0.08, 0.5), [Vector2(0.255, 0.0), Vector2(0.255, 0.035), Vector2(0.2, 0.035), Vector2(0.2, 0.0)], 8, WHITE)   # and one on the foot
 			&"slider_still_1", &"slider_still_2", &"slider_still_3":   # the tracks, dark and just over the top
 				var count := int(String(name).right(1))
 				for i in count:
 					var x := slider_x(i, count)
 					_box(tool, Vector3(x - SLIDER_TRACK * 0.5, SLIDER_TOP, 0.5 - SLIDER_TRAVEL - 0.07), Vector3(x + SLIDER_TRACK * 0.5, SLIDER_TOP + 0.004, 0.5 + SLIDER_TRAVEL + 0.07), TRACK_COLOR)
 		_glowing = 0.0
+		_slot = 0
 		var flat: bool = name in [&"dial_still", &"knob_still", &"dial_moving", &"dial_face"]
 		if not flat:   # flat ones have their own, up
 			tool.generate_normals()
@@ -275,39 +310,58 @@ static func _cached(name: StringName) -> ArrayMesh:
 	return _meshes[name]
 
 
-## The outline (x, z) of an indicator's lens: a square, or a triangle pointing to -z; `out` cells bigger.
-static func _indicator_outline(triangle: bool, out: float) -> Array:
-	if triangle:
-		var r := 0.17 + out * 2.0
-		return [Vector2(0.5, 0.5 - r), Vector2(0.5 + r * 0.866, 0.5 + r * 0.5), Vector2(0.5 - r * 0.866, 0.5 + r * 0.5)]
-	var h := 0.14 + out
-	return [Vector2(0.5 - h, 0.5 - h), Vector2(0.5 + h, 0.5 - h), Vector2(0.5 + h, 0.5 + h), Vector2(0.5 - h, 0.5 + h)]
+## How many sides an indicator's lens has: round (8), square or a triangle.
+static func _indicator_sides(name: StringName) -> int:
+	return 4 if String(name).ends_with("_1") else 3 if String(name).ends_with("_2") else 8
 
 
-## Straight up from a convex outline (x, z) from `y0` to `y1`, closed on top.
-static func _prism(tool: SurfaceTool, outline: Array, y0: float, y1: float, color: Color) -> void:
-	var middle := Vector3.ZERO
-	for p: Vector2 in outline:
-		middle += Vector3(p.x, 0.0, p.y) / outline.size()
-	for i in outline.size():
-		var a: Vector2 = outline[i]
-		var b: Vector2 = outline[(i + 1) % outline.size()]
-		var p := Vector3(a.x, y0, a.y)
-		var q := Vector3(b.x, y0, b.y)
-		var up := Vector3.UP * (y1 - y0)
-		_quad(tool, [p, q, q + up, p + up], (p + q) * 0.5 - Vector3(middle.x, y0, middle.z), color)
-		_triangle(tool, [Vector3(middle.x, y1, middle.z), p + up, q + up], Vector3.UP, color)
+## How far out from the middle its corners are, in cells: the lens of each about as big to see.
+static func _indicator_size(sides: int) -> float:
+	return 0.13 if sides == 8 else 0.19 if sides == 4 else 0.18
 
 
-## A thin ring of eight straight bars round the middle of the cell, `radius` out, at `y`.
-static func _bars_ring(tool: SurfaceTool, radius: float, y: float, high: float, color: Color) -> void:
-	for i in 8:
-		var a := Vector2(0.5, 0.5) + Vector2.from_angle(TAU * i / 8.0) * radius
-		var b := Vector2(0.5, 0.5) + Vector2.from_angle(TAU * (i + 1) / 8.0) * radius
-		var along := (b - a).normalized()
-		var across := Vector2(-along.y, along.x) * 0.014
-		var corners: Array = [a - across, b - across, b + across, a + across]
-		_prism(tool, corners, y, y + high, color)
+## A surface of revolution about the upright through `base`: `profile` (out, up) in cells, from one
+## end to the other, turned round in `sides` straight faces, a corner on -z (a triangle points to -z,
+## a square has its sides along x and z). A point of the profile on the axis closes it there.
+## `shape`: how it is stretched or turned about its base after (a rocker is longer than it is wide).
+static func _lathe(tool: SurfaceTool, base: Vector3, profile: Array, sides: int, color: Color, shape := Basis()) -> void:
+	var start := PI if sides != 4 else PI * 0.75   # Vector3(sin, 0, cos): -z at PI
+	var ring := func(k: int, i: int) -> Vector3:
+		var point: Vector2 = profile[k]
+		var angle := start + TAU * i / sides
+		return base + shape * Vector3(sin(angle) * point.x, point.y, cos(angle) * point.x)
+	var middle := base + shape * Vector3(0.0, (float(profile[0].y) + float(profile[-1].y)) * 0.5, 0.0)
+	for k in profile.size() - 1:
+		for i in sides:
+			var a: Vector3 = ring.call(k, i)
+			var b: Vector3 = ring.call(k, i + 1)
+			var c: Vector3 = ring.call(k + 1, i + 1)
+			var d: Vector3 = ring.call(k + 1, i)
+			# Out from the axis, or along it where the profile runs across (a flat top or bottom).
+			var across := (a + b + c + d) * 0.25
+			var out := across - Vector3(middle.x, across.y, middle.z)
+			var along := (Vector2(profile[k + 1]) - Vector2(profile[k]))
+			var outward := out.normalized() * along.y - (base + shape * Vector3.UP - base).normalized() * along.x
+			if float(profile[k].x) > 1e-5:
+				_triangle(tool, [a, b, c], outward, color)
+			if float(profile[k + 1].x) > 1e-5:
+				_triangle(tool, [a, c, d], outward, color)
+
+
+## A thin square bar from `from` to `to`, `thick` cells across, lying flat to the upright through the
+## middle of the cell (a cage's bars).
+static func _beam(tool: SurfaceTool, from: Vector3, to: Vector3, thick: float, color: Color) -> void:
+	var along := (to - from).normalized()
+	from -= along * thick * 0.5   # into the next bar, so they meet without a gap where they bend
+	to += along * thick * 0.5
+	var round_way := Vector3.UP.cross(Vector3(from.x - 0.5, 0.0, from.z - 0.5) + Vector3(to.x - 0.5, 0.0, to.z - 0.5)).normalized()
+	var out := along.cross(round_way).normalized() * thick * 0.5
+	var side := round_way * thick * 0.5
+	var corners := [-out - side, out - side, out + side, -out + side]
+	for i in 4:
+		var p: Vector3 = corners[i]
+		var q: Vector3 = corners[(i + 1) % 4]
+		_quad(tool, [from + p, from + q, to + q, to + p], (p + q) * 0.5, color)
 
 
 ## A box from `low` to `high`.
@@ -368,19 +422,6 @@ static func marks_material(kind: StringName, flat := false) -> ShaderMaterial:
 	return material
 
 
-static func _octagon(tool: SurfaceTool, base: Vector3, half: float, high: float, color: Color) -> void:
-	var ring: Array[Vector3] = []
-	for i in 8:
-		var angle := TAU * (i + 0.5) / 8.0
-		ring.append(base + Vector3(cos(angle), 0.0, sin(angle)) * half / cos(PI / 8.0))
-	var up := Vector3.UP * high
-	for i in 8:
-		var p := ring[i]
-		var q := ring[(i + 1) % 8]
-		_quad(tool, [p, q, q + up, p + up], (p + q) * 0.5 - base, color)
-		_triangle(tool, [base + up, p + up, q + up], Vector3.UP, color)
-
-
 ## Its front faces `outward`, which is how Godot sees it: clockwise from the front.
 static func _quad(tool: SurfaceTool, corners: Array[Vector3], outward: Vector3, color: Color) -> void:
 	_triangle(tool, [corners[0], corners[1], corners[2]], outward, color)
@@ -391,6 +432,6 @@ static func _triangle(tool: SurfaceTool, corners: Array[Vector3], outward: Vecto
 	if (corners[1] - corners[0]).cross(corners[2] - corners[0]).dot(outward) > 0.0:
 		corners = [corners[0], corners[2], corners[1]]
 	tool.set_color(color)
-	tool.set_uv2(Vector2(_glowing, 0.0))   # control_glow.gdshader: whether it glows
+	tool.set_uv2(Vector2(_glowing, _slot))   # control_glow.gdshader: whether it glows, and its colour
 	for p in corners:
 		tool.add_vertex(p)

@@ -1025,3 +1025,29 @@ TEST_CASE("building: materials weigh what they should, are kept and keep their b
 	build.undo();
 	CHECK(build.part({ { 1, 0, 0 }, 0 })->material == 0);
 }
+
+TEST_CASE("building: controls have colours of their own that no face has, kept as they are mirrored") {
+	for (const char *name : { "knob", "switch", "button", "slider", "light", "indicator", "bulb" }) {
+		CAPTURE(name);
+		const Shape &shape = shapes()[std::size_t(find_shape(name))];
+		CHECK(shape.decor >= 1);
+		CHECK(shape.decor_from + shape.decor == shape.paints);
+		CHECK(shape.paints <= kPaints);
+		for (const Face &face : shape.turned[0].faces) {
+			CHECK(face.paint < shape.decor_from);
+		}
+		for (int axis = 0; axis < 3; ++axis) {
+			for (int i = 0; i < shape.decor; ++i) {
+				CHECK(shape.mirrors[0][std::size_t(axis)].paint[std::size_t(shape.decor_from + i)] == shape.decor_from + i);
+			}
+		}
+	}
+	CHECK(shapes()[std::size_t(find_shape("block"))].decor == 0);
+	// A lamp's lens (the first) is its tint: near white, so it shines in the colour it is given.
+	for (const char *lamp : { "light", "indicator", "bulb" }) {
+		const std::uint32_t lens = shapes()[std::size_t(find_shape(lamp))].decor_colors[0];
+		CHECK(((lens >> 16) & 0xFF) >= 0xE0);
+		CHECK(((lens >> 8) & 0xFF) >= 0xE0);
+		CHECK((lens & 0xFF) >= 0xD0);
+	}
+}

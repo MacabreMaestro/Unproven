@@ -113,7 +113,7 @@ static func controls_of(build: UnpBuild) -> Array[Dictionary]:
 	for part: Dictionary in build.get_parts_in(low, high):
 		var at: Vector3i = part.at
 		if kinds.has(part.shape):
-			out.append({"key": key_of(at), "kind": kinds[part.shape], "at": at, "turn": int(part.turn), "body_id": int(part.body)})
+			out.append({"key": key_of(at), "kind": kinds[part.shape], "at": at, "turn": int(part.turn), "body_id": int(part.body), "paint": part.paint})
 	return out
 
 
@@ -560,6 +560,7 @@ func _make_controls(controls: Array) -> void:
 				var start := float(_setting_of(key).call(_own(value_key, &"start"), 0.0))
 				knobs[value_key] = clampf(roundf(start) if control.kind == &"switch" else start, knob_range(value_key).x, knob_range(value_key).y)
 		var look := ControlLook.make(control.kind, control.at, control.turn, _setting_of(key))
+		look.show_paints(control.get("paint", PackedInt32Array()))
 		if LogicKeys.is_processor(control.kind):
 			var inputs := 0   # those linked (with inputs of its own, there may be gaps)
 			for slot in range(1, LogicKeys.MOST_INPUTS + 1):

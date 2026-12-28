@@ -705,6 +705,8 @@ func show_controls(controls: Array) -> void:
 			var given: Variant = VehicleDesign.default_of(id, name)
 			return own.get(name, otherwise if given == null else given)
 		var look := ControlLook.make(id, control.at, control.turn, setting, 400.0, true)
+		look.show_paints(control.get("paint", PackedInt32Array()))
+		look.set_meta(&"at", control.at)
 		var shares: Array = control.get("shares", [])
 		for i in shares.size():
 			look.show_share(float(shares[i]), i)
@@ -712,6 +714,20 @@ func show_controls(controls: Array) -> void:
 		look.show_name(str(control.get("name", "")))
 		_controls.add_child(look)
 	request_draw()
+
+
+## The nearest piece of a control's look that takes one of its colours along a ray in the frame
+## of the build (metres): {at (its part's cell), slot (1, 2), distance}, or empty.
+func control_hit(from: Vector3, way: Vector3) -> Dictionary:
+	var best := {}
+	for look: ControlLook in _controls.get_children():
+		if look.is_queued_for_deletion():
+			continue
+		var hit := look.colored_hit(from, way)
+		if not hit.is_empty() and (best.is_empty() or hit.distance < best.distance):
+			best = hit
+			best.at = look.get_meta(&"at")
+	return best
 
 
 ## The pistons of heavy duty joints, as built. `joints`: [{shape, at, turn, paint}].

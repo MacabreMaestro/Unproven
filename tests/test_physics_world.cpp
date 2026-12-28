@@ -617,6 +617,37 @@ TEST_CASE("hull: a door on a hinge opens, holds and closes; taking the car away 
 	CHECK(world.is_valid(door));
 }
 
+TEST_CASE("character: walking into them pushes a free door open and a light crate along, not a car") {
+	using namespace unp::physics;
+	PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(50, 1, 50));
+	const JPH::BodyID car = world.create_hull(make_hull(cabin()), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 4000.0f, 0.6f);
+	const JPH::BodyID door = world.create_hull(make_hull({ plank(JPH::Vec3(1.04f, 0.24f, 5.8f), JPH::Vec3(1.96f, 2.16f, 5.96f)) }), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 60.0f, 0.6f);
+	const int hinge = world.create_hinge(car, door, JPH::RVec3(1.1, 0.02, 5.9), JPH::Vec3(0, 1, 0));
+	REQUIRE(hinge >= 0);
+	world.set_hinge_drive(hinge, false, 0.0f, 3.0f, 0.0f); // no strength: it swings free
+	const JPH::BodyID crate = world.create_hull(make_hull({ plank(JPH::Vec3(-0.25f, 0, -0.25f), JPH::Vec3(0.25f, 0.5f, 0.25f)) }), JPH::RVec3(-6, 0.01, 0), JPH::Quat::sIdentity(), 30.0f, 0.6f);
+	const JPH::RVec3 car_at = world.get_world_transform(car).GetTranslation();
+	CharacterController inside(world, JPH::RVec3(1.5, 0.25, 4.0));  // walks out through the door (+z)
+	CharacterController pusher(world, JPH::RVec3(-8, 0.05, 0));     // walks into the crate (+x)
+	CharacterController leaner(world, JPH::RVec3(-1.0, 0.05, 3.0)); // walks into the car's side (+x)
+	float widest = 0.0f;
+	for (int i = 0; i < 180; ++i) {
+		inside.set_input({ JPH::Vec3(0, 0, 1.5f) });
+		pusher.set_input({ JPH::Vec3(1.5f, 0, 0) });
+		leaner.set_input({ JPH::Vec3(1.5f, 0, 0) });
+		for (CharacterController *one : { &inside, &pusher, &leaner }) {
+			one->update(1.0f / 60.0f);
+		}
+		world.step(1.0f / 60.0f);
+		widest = std::max(widest, std::fabs(world.hinge_angle(hinge)));
+	}
+	CHECK(widest > 1.0f);                                                                 // the door swung open (and back: it is free)
+	CHECK(double(inside.get_feet_position().GetZ()) > 5.6);                               // and they went through
+	CHECK(double(world.get_world_transform(crate).GetTranslation().GetX()) > -5.0);       // the crate went along
+	CHECK(double((world.get_world_transform(car).GetTranslation() - car_at).Length()) < 0.05); // the car didn't
+}
+
 TEST_CASE("hinge: a servo turns round more than once, spins, and a hinge stops at its limits") {
 	using namespace unp::physics;
 	PhysicsWorld world;

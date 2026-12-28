@@ -196,6 +196,11 @@ struct Shape {
 	float torque = 0;
 	float volume = 0;    // cells
 	int paints = 1;
+	// Colours of what the game draws on it (a control's handle and frame, a lamp's lens and cage):
+	// the last `decor` of its paints, from `decor_from`, which no face has. Placed, they take
+	// `decor_colors` (0xRRGGBB), whatever colour the part is placed in.
+	int decor = 0, decor_from = 0;
+	std::array<std::uint32_t, 4> decor_colors{};
 	// Files before format 4 kept only this many colours of it (0: all of them), and the colour it
 	// gained since takes that of `copies` when such a file is read.
 	int old_paints = 0;

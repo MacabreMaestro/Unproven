@@ -216,6 +216,13 @@ Dictionary UnpBuild::get_shape_info(int shape) {
 	out["low"] = of.low;
 	out["high"] = of.high;
 	out["torque"] = of.torque;
+	out["decor"] = of.decor;           // the colours of what the game draws on it (ControlLook): its last paints,
+	out["decor_from"] = of.decor_from; // from this one
+	PackedInt32Array decor_colors;      // each as it is placed (0xRRGGBB)
+	for (int i = 0; i < of.decor; ++i) {
+		decor_colors.push_back(int(of.decor_colors[std::size_t(i)]));
+	}
+	out["decor_colors"] = decor_colors;
 	return out;
 }
 
@@ -380,6 +387,9 @@ bool UnpBuild::place(const Vector3i &cell, int shape, int turn, int64_t body, in
 		part.head = head > 0 && std::uint32_t(head) != part.body ? std::uint32_t(head) : m_build.new_body();
 	}
 	std::fill(part.paint.begin(), part.paint.begin() + part.form().paints, std::uint32_t(color) & 0xFFFFFF);
+	for (int i = 0; i < part.form().decor; ++i) { // what the game draws on it: in colours of its own
+		part.paint[std::size_t(part.form().decor_from + i)] = part.form().decor_colors[std::size_t(i)];
+	}
 	return m_build.place(to_cell(cell), part);
 }
 
@@ -557,8 +567,8 @@ TypedArray<Dictionary> UnpBuild::get_in_the_way(const Vector3i &cell, int shape,
 int UnpBuild::paint_all(int color) {
 	int changed = 0;
 	std::vector<std::pair<Spot, int>> all;
-	for (const auto &[at, part] : m_build.parts()) {
-		all.push_back({ at, part.form().paints });
+	for (const auto &[at, part] : m_build.parts()) { // its faces: a control's knob or lens keeps its colour
+		all.push_back({ at, part.form().decor > 0 ? part.form().decor_from : part.form().paints });
 	}
 	for (const auto &[at, paints] : all) {
 		for (int i = 0; i < paints; ++i) {

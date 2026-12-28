@@ -241,6 +241,7 @@ struct Options {
 	int uniform_axes = 0; // Turned::uniform_axes
 	// A group added since files of format 3: their colour for it is that of `copied_group`.
 	int added_group = -1, copied_group = -1;
+	std::vector<std::uint32_t> decor; // Shape::decor_colors, one for each colour the game draws on it
 };
 
 std::vector<Point> box(float x0, float y0, float z0, float x1, float y1, float z1) {
@@ -379,6 +380,14 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		base.faces[i].paint = std::min(int(std::lower_bound(known.begin(), known.end(), keys[i]) - known.begin()), kPaints - 1);
 	}
 	shape.paints = std::max(1, std::min(int(known.size()), kPaints));
+	if (!options.decor.empty()) { // after all the others: no face has them
+		shape.decor_from = shape.paints;
+		shape.decor = std::min(int(options.decor.size()), std::min(4, kPaints - shape.paints));
+		for (int i = 0; i < shape.decor; ++i) {
+			shape.decor_colors[std::size_t(i)] = options.decor[std::size_t(i)];
+		}
+		shape.paints += shape.decor;
+	}
 	if (options.rod_group >= 0) {
 		const int paint = int(std::lower_bound(known.begin(), known.end(), std::pair<int, int>{ 1, options.rod_group }) - known.begin());
 		for (Rod &rod : base.rods) {
@@ -506,10 +515,10 @@ void octagon(int i, float half, float &u, float &v) {
 	v = vs[i] * half;
 }
 
-// Corner i of the round outline of pipes: sixteen corners `half` from the middle, one on each axis,
-// so that no flat side lies on a side of the cell (where the editor would draw the grid on it) and
-// it is the same however a pipe is turned or mirrored.
-constexpr int kPipeSides = 16;
+// Corner i of the round outline of pipes: an octagon, its eight corners `half` from the middle, one
+// on each axis, so that no flat side lies on a side of the cell (where the editor would draw the grid
+// on it) and it is the same however a pipe is turned or mirrored.
+constexpr int kPipeSides = 8;
 constexpr float kPi = 3.14159265f;
 void pipe_ring(int i, float half, float &u, float &v) {
 	const float angle = float(i) * 2.0f * kPi / float(kPipeSides);
@@ -546,8 +555,8 @@ std::vector<Body> elbow(float half) {
 
 // Pipes meeting in the middle of the cell, one to each side in `ways` (side numbers: -x, +x, -y,
 // +y, -z, +z): a pipe right through where both sides of an axis have one, else one from the middle,
-// and a round knot in the middle (a ball whose three middle sections are the pipes' outline) so
-// that bends and ends close.
+// and a round knot in the middle (a ball whose three middle sections are the pipes' outline, with
+// no flat faces) so that bends and ends close.
 std::vector<Body> junction(float half, const std::vector<int> &ways) {
 	std::vector<Body> out;
 	const auto has = [&](int side) { return std::find(ways.begin(), ways.end(), side) != ways.end(); };
@@ -573,7 +582,7 @@ std::vector<Body> junction(float half, const std::vector<int> &ways) {
 		arm.ends_apart = true;
 		out.push_back(arm);
 	}
-	Body knot; // rings of latitude a sixteenth round apart, poles on y: its sections through x, y and z are the pipes' outline
+	Body knot; // rings of latitude an eighth round apart, poles on y: its sections through x, y and z are the pipes' outline
 	knot.points.push_back({ 0.5f, 0.5f - half, 0.5f });
 	knot.points.push_back({ 0.5f, 0.5f + half, 0.5f });
 	for (int ring = 1; ring < kPipeSides / 2; ++ring) {
@@ -1331,13 +1340,14 @@ Shape heavy_servo(const std::string &name, int size, int hand, float torque) {
 	add(box(0, floor, n - wall, n, top, n), 0, false);
 	add(box(0, floor, wall, wall, top, n - wall), 0, false);
 	add(box(n - wall, floor, wall, n, top, n - wall), 0, false);
-	// A triangular plate an eighth thick over each inner corner, at the top, clear of the head as it
-	// turns and over the cylinders' ends.
+	// A chamfer in each inner corner, at 45 degrees, from just over the cylinders' caps to the top:
+	// from above the opening is an octagon, clear of the head as it turns.
 	const float corner = large ? 1.25f : 0.75f;
+	const float over = y + radius + 0.0625f; // the top of the cylinders' caps
 	for (const float x : { wall, n - wall }) {
 		for (const float z : { wall, n - wall }) {
 			const float dx = x < c ? corner : -corner, dz = z < c ? corner : -corner;
-			add({ { x, top - 0.125f, z }, { x + dx, top - 0.125f, z }, { x, top - 0.125f, z + dz },
+			add({ { x, over, z }, { x + dx, over, z }, { x, over, z + dz },
 					{ x, top, z }, { x + dx, top, z }, { x, top, z + dz } },
 					0, false);
 		}
@@ -1517,7 +1527,7 @@ Shape processor(const std::string &name, int width, int length) {
 
 // A lamp sunk into the top of a block: its bulb is drawn by the game. The hollow can be painted
 // apart from the rest, as a reflector.
-Shape light() {
+Shape light(std::vector<std::uint32_t> decor) {
 	Body base{ box(0, 0, 0, 1, 0.7f, 1) };
 	base.group = 0;
 	base.inside_group = 1;
@@ -1528,17 +1538,32 @@ Shape light() {
 	}
 	Options options;
 	options.boxed = options.box_collision = true;
+	options.decor = std::move(decor);
 	return make("light", { 1, 1, 1 }, bodies, -1, options);
 }
 
-// A bulb's socket, on the floor of its cell: a round foot, and a ring for the glass (each its own
-// colour). The bulb itself, and a cage, are drawn by the game (PartVisuals), above it.
-Shape bulb() {
-	Body foot{ upright_octagon(0.5f, 0.5f, 0.2f, 0, 0.08f) }, socket{ upright_octagon(0.5f, 0.5f, 0.12f, 0.08f, 0.24f) };
+// A bulb's socket, on the floor of its cell: a round foot half a cell across (as wide as a small
+// pipe), bevelled at its top, and a tapering collar for the glass (each its own colour). The glass,
+// and a cage from the foot's rim, are drawn by the game (PartVisuals), above it.
+Shape bulb(std::vector<std::uint32_t> decor) {
+	const auto ring = [](float half, float y, std::vector<Point> &into) {
+		for (int i = 0; i < 8; ++i) {
+			float u, v;
+			octagon(i, half, u, v);
+			into.push_back({ 0.5f + u, y, 0.5f + v });
+		}
+	};
+	Body foot, socket;
+	ring(0.25f, 0.0f, foot.points);
+	ring(0.25f, 0.06f, foot.points);
+	ring(0.21f, 0.1f, foot.points);
+	ring(0.16f, 0.1f, socket.points);
+	ring(0.13f, 0.24f, socket.points);
 	foot.group = 0;
 	socket.group = 1;
 	Options options;
 	options.boxed = options.box_collision = true;
+	options.decor = std::move(decor);
 	return make("bulb", { 1, 1, 1 }, { foot, socket }, -1, options);
 }
 
@@ -1546,6 +1571,9 @@ Shape bulb() {
 bool mirror_fits(const Turned &from, int axis, const Turned &other, Shape::Mirror &mirror) {
 	if (other.size != from.size || other.faces.size() != from.faces.size()) {
 		return false;
+	}
+	for (int i = 0; i < kPaints; ++i) { // what no face has (Shape::decor) stays as it is
+		mirror.paint[std::size_t(i)] = i;
 	}
 	for (const Face &face : from.faces) {
 		std::vector<Point> wanted = face.points;
@@ -1680,7 +1708,17 @@ std::vector<Shape> make_all() {
 	knob.boxed = knob.box_collision = true;
 	// Controls are a whole cell (0.2 m every way); what moves on them stands on top of it, past the
 	// collider, so that panels of them can be packed tight.
-	out.push_back(make("knob", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob));
+	// The colours of what the game draws on controls (Shape::decor), placed in these: what one holds
+	// (a knob's cap, a switch's rocker or handle, a button's cap, a slider's knobs), what it stands in
+	// (a switch's frame or plate, a button's ring), a lamp's lens or glass (its tint) and what holds it.
+	const auto controls = [&](std::vector<std::uint32_t> decor) {
+		Options with = knob;
+		with.decor = std::move(decor);
+		return with;
+	};
+	// A lamp's lens is its tint (ControlLook.tint()): near white, so a light shines in the colour it is given.
+	constexpr std::uint32_t kBlack = 0x1F1F21, kChrome = 0xB8BABB, kRed = 0xD9332A, kIvory = 0xEBEBE6, kLens = 0xF4F4F0, kWarm = 0xF8F0DA;
+	out.push_back(make("knob", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, controls({ kBlack })));
 	// New parts go last, so that the numbers of the others stay as they were. A new part:
 	//   1. its shape: make(name, size, bodies, run_axis, options), as its own pieces (convex, of
 	//      points in cells from 0 to size). Options say what it is to the rest: `boxed` takes up its
@@ -1700,12 +1738,12 @@ std::vector<Shape> make_all() {
 	out.push_back(hinge(false, true));
 	out.push_back(hinge(true, true));
 	out.push_back(processor("processor", 1, 1));
-	out.push_back(make("switch", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its rocker: PartVisuals
+	out.push_back(make("switch", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, controls({ kIvory, kBlack }))); // its rocker: PartVisuals
 	out.push_back(processor("processor_1x2", 1, 2));
 	out.push_back(processor("processor_2x2", 2, 2));
-	out.push_back(light());
-	out.push_back(make("slider", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its tracks and knobs: PartVisuals
-	out.push_back(make("button", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob)); // its cap: PartVisuals
+	out.push_back(light({ kLens, kBlack }));
+	out.push_back(make("slider", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, controls({ 0x9A9CA1 }))); // its tracks and knobs: PartVisuals
+	out.push_back(make("button", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, controls({ kRed, kBlack }))); // its cap: PartVisuals
 	out.push_back(panel("panel", Thin::kPanel));
 	out.push_back(panel("panel_triangle", Thin::kTriangle));
 	for (const float half : { 0.25f, 0.5f }) {
@@ -1755,8 +1793,8 @@ std::vector<Shape> make_all() {
 	// An indicator: a control block with a small lens on top (drawn by the game, which lights it; it
 	// gives no light). A bulb: a socket on the floor of its cell, its glass (and cage) drawn by the
 	// game; it lights what is round it like a light. Both are their whole cell to the physics.
-	out.push_back(make("indicator", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob));
-	out.push_back(bulb());
+	out.push_back(make("indicator", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, controls({ kLens, kChrome })));
+	out.push_back(bulb({ kWarm, kBlack }));
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
 	//              along its length; not joints, controls, lights, bends or junctions

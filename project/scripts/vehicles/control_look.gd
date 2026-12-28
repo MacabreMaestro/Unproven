@@ -41,6 +41,8 @@ var _shares: Array[float] = []     # where each of _moving is shown ...
 var _goals: Array[float] = []      # ... and where it is going
 var _placed: Array[bool] = []      # shown somewhere by show_share() yet: the first place isn't eased into
 var _seen_up_to := 400.0
+var _colors: Array[Color] = []     # the part's own colours its pieces take (show_colors())
+var _lit_in := Color.BLACK         # what a lamp was last lit in (show_lit()), before its lens
 
 
 static func is_dressed(id: StringName) -> bool:
@@ -88,8 +90,7 @@ func _dress(setting: Callable) -> void:
 		_moving.append(_mesh(PartVisuals.moving_mesh(kind, _style), own))
 	var still := PartVisuals.still_mesh(kind, _count, _style)
 	if still.get_surface_count() > 0:
-		var material: Material = PartVisuals.marks_material(kind, _flat) if PartVisuals.has_marks(kind) else (own if _flat else MaterialLibrary.get_material(&"vehicle"))
-		_still = _mesh(still, material)
+		_still = _mesh(still, PartVisuals.marks_material(kind, _flat) if PartVisuals.has_marks(kind) else own)
 	if kind == &"dial":
 		_face = _mesh(PartVisuals.face_mesh(), own)
 	if (kind == &"light" or kind == &"bulb") and not _flat:   # an indicator only glows
@@ -117,6 +118,66 @@ func _dress(setting: Callable) -> void:
 		_goals.append(0.0)
 		_placed.append(false)
 		_put(i, 0.0)
+	var info := UnpBuild.get_shape_info(PartCatalog.number_of(kind))
+	var placed: Array[Color] = []
+	for color: int in info.get("decor_colors", PackedInt32Array()):
+		placed.append(Color.hex((color << 8) | 0xFF) if color >= 0 and color <= 0xFFFFFF else Color.WHITE)
+	show_colors(placed)
+
+
+## The colours of the part's own that its pieces take (parts.cpp: Shape::decor, as its last
+## paints): what one holds, or a lamp's lens, glass or bulb (its tint), then what that stands in.
+func show_colors(colors: Array[Color]) -> void:
+	if colors == _colors:
+		return
+	_colors = colors.duplicate()
+	for slot in mini(colors.size(), PartVisuals.SLOTS):
+		var linear := colors[slot].srgb_to_linear()
+		var value := Vector3(linear.r, linear.g, linear.b)
+		for node: GeometryInstance3D in _moving + ([_still] if _still != null else []):
+			_set_parameter(node, StringName("paint_%d" % (slot + 1)), value)
+	if kind in LogicKeys.LAMPS:
+		show_lit(_lit_in)
+
+
+## The colours of the part's own from all its paints (UnpBuild.get_part()'s "paint"), as placed if
+## it has fewer.
+func show_paints(paints: PackedInt32Array) -> void:
+	var info := UnpBuild.get_shape_info(PartCatalog.number_of(kind))
+	var from := int(info.get("decor_from", 0))
+	var colors := _colors.duplicate()
+	for slot in colors.size():
+		if from + slot < paints.size():
+			colors[slot] = Color.hex((paints[from + slot] << 8) | 0xFF)
+	show_colors(colors)
+
+
+## The nearest of its pieces that take a colour of the part (show_colors()) along the ray from
+## `from` going `way` (unit long), in the frame of what carries it: {distance, slot (1, 2)}, or
+## empty.
+func colored_hit(from: Vector3, way: Vector3) -> Dictionary:
+	var best := {}
+	for node: MeshInstance3D in _moving + ([_still] if _still != null else []):
+		var into := (transform * node.transform).affine_inverse()
+		var start := into * from
+		var along := into.basis * way   # the frames don't scale: as long
+		if not node.mesh.get_aabb().grow(0.01).intersects_ray(start, along):
+			continue
+		var faces: Array = PartVisuals.slot_faces(node.mesh)
+		var corners: PackedVector3Array = faces[0]
+		var slots: PackedByteArray = faces[1]
+		for t in slots.size():
+			var hit: Variant = Geometry3D.ray_intersects_triangle(start, along, corners[t * 3], corners[t * 3 + 1], corners[t * 3 + 2])
+			if hit != null:
+				var distance := start.distance_to(hit)
+				if best.is_empty() or distance < best.distance:
+					best = {"distance": distance, "slot": int(slots[t])}
+	return best
+
+
+## The colour of a lamp's lens (its tint): the light shines through it.
+func tint() -> Color:
+	return _colors[0] if kind in LogicKeys.LAMPS and not _colors.is_empty() else Color.WHITE
 
 
 ## The glow of a lit lamp from far off, at `at`, as strong as `strength` (its brightness, 0 to 1).
@@ -231,10 +292,14 @@ func show_backlight(color: Color) -> void:
 		_glow(_face, color)
 
 
-## A light, indicator or bulb lit in `color`, or dark (black).
+## A light, indicator or bulb lit in `color`, or dark (black): it shines through its lens, in
+## that colour tinted by the lens's (tint()). A white lens lets any colour through as it is.
 func show_lit(color: Color) -> void:
 	if not kind in LogicKeys.LAMPS or _moving.is_empty():
 		return
+	_lit_in = color
+	var lens := tint()
+	color = Color(color.r * lens.r, color.g * lens.g, color.b * lens.b)
 	var lit := _glow(_moving[0], color)
 	if _lamp != null:
 		_lamp.visible = lit

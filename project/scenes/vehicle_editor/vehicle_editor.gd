@@ -527,6 +527,14 @@ func place_on(aim: Dictionary) -> void:
 func _find_aim(point: Vector2) -> Dictionary:
 	var ray := _ray(point)
 	var hit := design.build.cast(ray[0], ray[1])
+	if tool == Tool.PAINT:   # a control's knob, frame or lens, in front of its part (ControlLook)
+		var piece := stage.control_hit(ray[0], ray[1])
+		var part := {} if piece.is_empty() else design.build.get_part(piece.at)
+		if not part.is_empty() and (hit.is_empty() or piece.distance < float(hit.distance)):
+			var from := int(UnpBuild.get_shape_info(part.shape).get("decor_from", 0))
+			var at: Vector3 = ray[0] + ray[1] * float(piece.distance)
+			return {"part": piece.at, "turn": int(part.turn), "paint": from + int(piece.slot) - 1, "decor": true, "moving": false, "point": at,
+				"normal": -ray[1], "distance": piece.distance, "side": Vector3i.UP, "free": piece.at + Vector3i.UP, "front": piece.at}
 	if not hit.is_empty() or design.build.get_count() > 0 or ray[1].y >= -0.01:
 		return hit
 	var at: Vector3 = ray[0] + ray[1] * (-ray[0].y / ray[1].y)
@@ -777,7 +785,10 @@ func paint_at(aim: Dictionary) -> void:
 
 func _paint(build: UnpBuild, one: Dictionary, paint: int) -> void:
 	var color := ui.tools.color
-	match ui.tools.scope:
+	var scope := ui.tools.scope
+	if scope == "plane" and build.get_plane_faces(one.at, paint, one.turn).is_empty():
+		scope = ""   # a control's own colour (no face has it): just that
+	match scope:
 		"outside":
 			build.paint_outside(color)
 		"all":
@@ -2351,6 +2362,8 @@ func _show_aim(point: Vector2) -> void:
 				active_body = UnpBuild.get_body_key(chosen)
 		Tool.PAINT:
 			face_lines = _paint_outline()
+			if _aim.get("decor", false):   # a control's knob, frame or lens: no face of it to outline
+				marked = [_part_at(_aim)]
 		Tool.TUNE:
 			fill = 0.0
 			if _tuned != null:
@@ -2535,6 +2548,8 @@ func _paint_outline() -> PackedVector3Array:
 	var one := _part_at(_aim)
 	var paints: PackedInt32Array = one.paint
 	var scope := ui.tools.scope
+	if _aim.get("decor", false) and scope == "plane":
+		scope = ""   # a control's own colour: just that (_paint())
 	var color: int = paints[_aim.paint] if _aim.paint >= 0 and _aim.paint < paints.size() else 0
 	var key := "%s|%s|%d|%d|%d|%s|%s" % [scope, VehicleDesign.spot_of(one), _aim.paint, color, design.build.get_fingerprint(), ui.tools.mirror, ui.tools.mirror_at]
 	if key == _paint_key:
@@ -2591,7 +2606,7 @@ func _show_controls() -> void:
 	for control: Dictionary in Vehicle.controls_of(design.build):
 		var at: Vector3i = control.at
 		var setting := design.setting_of(at)
-		var shown := {"kind": control.kind, "at": at, "turn": control.turn, "settings": design.settings.get(control.key, {}).duplicate()}
+		var shown := {"kind": control.kind, "at": at, "turn": control.turn, "settings": design.settings.get(control.key, {}).duplicate(), "paint": control.paint}
 		match control.kind:
 			&"switch":
 				var last := 2.0 if setting.call(&"three", false) == true else 1.0
