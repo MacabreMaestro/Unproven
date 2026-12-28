@@ -55,6 +55,8 @@ var part := &"block"
 var _program := {}                   # a preset or saved processor chosen from the parts (choose_program())
 var sharing: SharedBuild           # building together, or null
 var selection := BuildSelection.new()
+const MATERIAL_TWICE_MS := 450      # Set Material pressed again within this: every part, not only light alloy
+var _material_pressed := -MATERIAL_TWICE_MS   # when it was last pressed (ms)
 
 var _player: Player
 var _hud: Control
@@ -1260,7 +1262,7 @@ func _report_lines() -> PackedStringArray:
 # ------------------------------------------------------------------ the clipboard
 
 ## From the select menu or the keys: &"copy", &"cut", &"paste", &"delete", &"clear", &"all", &"unlink"
-## (the links in and out of the selection).
+## (the links in and out of the selection), &"material" (Set Material: _set_selection_material()).
 func use_clipboard(action: StringName) -> void:
 	if tool != Tool.SELECT:
 		set_tool(Tool.SELECT)
@@ -1300,6 +1302,35 @@ func use_clipboard(action: StringName) -> void:
 				ui.say("Cleared %d links to parts outside the selection." % count if count > 0 else "No links go in or out of the selection.")
 		&"all":
 			selection.choose_all(design)
+		&"material":
+			_set_selection_material()
+
+
+## Set Material: the light alloy parts in the selection are made of the material chosen beside it;
+## pressed again straight after (a double-click), every part in it is.
+func _set_selection_material() -> void:
+	if selection.is_empty():
+		ui.say("Select parts first.")
+		return
+	if not _may_change():
+		return
+	var now := Time.get_ticks_msec()
+	var every := now - _material_pressed < MATERIAL_TWICE_MS
+	_material_pressed = -MATERIAL_TWICE_MS if every else now   # a third press is a first again
+	var material := ui.tools.selection_made_of
+	var parts: Array[Dictionary] = []
+	for one in selection.parts_in(design):
+		var was := int(one.get("material", 0))
+		if was != material and (every or was == 0):
+			parts.append(one)
+	set_materials(parts, material)
+	var named: String = PartCatalog.MATERIALS[material][0]
+	if every:
+		ui.say("Every part in the selection is now %s (%d changed)." % [named, parts.size()])
+	elif parts.is_empty():
+		ui.say("No light alloy parts in the selection to change. Double-click Set Material to change every part.")
+	else:
+		ui.say("%d light alloy %s now %s. Double-click Set Material to change every part." % [parts.size(), "part is" if parts.size() == 1 else "parts are", named])
 
 
 ## Takes away every link between a part in the selection and one outside it; links among the parts

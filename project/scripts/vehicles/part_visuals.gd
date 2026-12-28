@@ -4,11 +4,16 @@ extends RefCounted
 ## chooses their materials): the dial's flat pointer, its marks and the face behind them that lights
 ## up, the knob's cap with its line and the marks of its lowest and highest, the switch's rocker in
 ## its frame, a button's cap in its ring, a slider panel's tracks and knobs, a light's bulb in its socket, a processor's pins.
-## Not solid, the same in the world and in the editor, and all inside the part's cell. Round things
-## are low surfaces of revolution with flat faces (_lathe()), as the parts are. The marks are flat,
-## drawn by control_marks.gdshader on a square over the face. What UV2.x marks (1) can glow
-## (control_glow.gdshader): a dial's face, a light's bulb, a lens. UV2.y: which of the part's own
-## colours a piece takes (_slot, SLOTS), drawn white and tinted by the shader.
+## Not solid, the same in the world and in the editor, and all inside the part's cell.
+##
+## Made as the parts are (and every new one must be): flat faces, each with its own normal
+## (_triangle()), in the colours of their corners, drawn with the parts' own materials (ControlLook).
+## Round things are low surfaces of revolution (_lathe()), bars are swept along their paths with
+## mitred bends (_sweep()). No smooth normals and no shader of their own: those made them look
+## unlike everything else. The marks are flat, drawn by control_marks.gdshader on a square over the
+## face. UV.x marks (1) the glass a lamp shines through (lamp_glass.gdshader): a dial's face, a
+## light's dome, a lens, a bulb's glass. UV.y: which of the part's own colours a piece takes (_slot,
+## SLOTS): made white, colored() gives a copy in the part's colours.
 ## Meshes are in metres in the frame of a part that isn't turned: its low corner at 0, its top +y.
 
 const POINTER_SWEEP := 135.0   # degrees either way a dial's pointer goes from its lowest to its highest
@@ -40,12 +45,14 @@ const TRACK_COLOR := Color(0.03, 0.03, 0.035)
 const WHITE := Color(1, 1, 1)  # what takes a colour of the part (_slot): that colour, as it is
 const SLOTS := 2               # the colours a control's look takes (parts.cpp: Shape::decor): what one
                                # holds or what glows (1), what holds that (2)
+const GLASS_ALPHA := 0.55      # how much of a lamp's glass is seen while it is off (lamp_glass.gdshader)
 
 static var _meshes := {}
 static var _materials := {}    # name -> ShaderMaterial
-static var _glowing := 0.0     # what _triangle() marks, as UV2.x
-static var _slot := 0          # and as UV2.y: which of the part's own colours it takes (0: none, its own)
+static var _glowing := 0.0     # what _triangle() marks, as UV.x
+static var _slot := 0          # and as UV.y: which of the part's own colours it takes (0: none, its own)
 static var _slots_of := {}     # mesh -> [its triangles' corners, each triangle's _slot]: slot_faces()
+static var _colored := {}      # "mesh id|colours|alpha" -> the copy colored() made
 
 
 ## What moves (or glows): the dial's pointer, the knob's cap, the switch's rocker or handle, the
@@ -75,7 +82,7 @@ static func has_marks(kind: StringName) -> bool:
 	return kind == &"dial" or kind == &"knob"
 
 
-## A dial's face behind its marks and pointer, which lights up (UV2.x = 1).
+## A dial's face behind its marks and pointer, which lights up (UV.x = 1).
 static func face_mesh() -> ArrayMesh:
 	return _cached(&"dial_face")
 
@@ -116,7 +123,6 @@ static func pins_mesh(size: Vector2i, pins: PackedInt32Array) -> ArrayMesh:
 			var one := at - out * 0.01 + Vector3.UP * low - half
 			var other := at + out * 0.03 + Vector3.UP * (low + 0.06) + half
 			_box(tool, one.min(other), one.max(other), PIN_COLOR)
-	tool.generate_normals()
 	var mesh := tool.commit()
 	if mesh.get_surface_count() > 0:
 		var arrays := mesh.surface_get_arrays(0)
@@ -144,7 +150,7 @@ static func slot_faces(mesh: Mesh) -> Array:
 	if mesh != null and mesh.get_surface_count() > 0:
 		var arrays := mesh.surface_get_arrays(0)
 		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var marks: Variant = arrays[Mesh.ARRAY_TEX_UV2]
+		var marks: Variant = arrays[Mesh.ARRAY_TEX_UV]
 		if marks is PackedVector2Array and (marks as PackedVector2Array).size() == points.size():
 			for i in range(0, points.size() - 2, 3):
 				var slot := roundi((marks as PackedVector2Array)[i].y)
@@ -153,6 +159,34 @@ static func slot_faces(mesh: Mesh) -> Array:
 					slots.append(slot)
 	_slots_of[mesh] = [corners, slots]
 	return _slots_of[mesh]
+
+
+## A copy of one of these meshes with what takes a colour of the part (_slot) in `colors` (one for
+## each slot, in order; white where there are fewer) and everything `alpha` opaque (a lamp's glass).
+## The same colours give the same copy.
+static func colored(mesh: Mesh, colors: Array[Color], alpha := 1.0) -> Mesh:
+	if mesh == null or mesh.get_surface_count() == 0:
+		return mesh
+	var key := "%d|%s|%s" % [mesh.get_instance_id(), colors, alpha]
+	if _colored.has(key):
+		return _colored[key]
+	var arrays := mesh.surface_get_arrays(0)
+	var corner_colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var marks: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	for i in corner_colors.size():
+		var slot := roundi(marks[i].y)
+		var color := corner_colors[i]
+		if slot > 0:
+			color = colors[slot - 1] if slot <= colors.size() else WHITE
+		color.a = alpha
+		corner_colors[i] = color
+	arrays[Mesh.ARRAY_COLOR] = corner_colors
+	var copy := ArrayMesh.new()
+	copy.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if _colored.size() > 512:   # many differently painted lamps: start again rather than grow
+		_colored.clear()
+	_colored[key] = copy
+	return copy
 
 
 ## A part at `at` turned by `turn`, in metres in the frame of its build.
@@ -164,8 +198,10 @@ static func frame_of(at: Vector3i, turn: int) -> Transform3D:
 
 ## How far the moving part is turned, `share` of the way from its lowest (0) to its highest (1).
 ## A dial's pointer goes on round past its marks; a knob's line stops at them. A switch's rocker tips
-## about its middle; a button's cap sinks.
+## about its middle; a button's cap sinks. A lamp's glass stays where it is.
 static func turned_by(kind: StringName, share: float, style := 0) -> Transform3D:
+	if kind in LogicKeys.LAMPS:   # their glass doesn't move (a triangle turned like a knob is askew)
+		return Transform3D()
 	if kind == &"switch" and style > 0:   # a toggle's or a lever's handle, about its pivot
 		var pivot := Vector3(0.5, PIVOT_Y, 0.5) * UnpBuild.get_grid()
 		var tilt := TOGGLE_TILT if style == 1 else LEVER_TILT
@@ -267,26 +303,32 @@ static func _cached(name: StringName) -> ArrayMesh:
 				_slot = 1
 				var sides := _indicator_sides(name)
 				var r := _indicator_size(sides)
-				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(0.0, 0.0), Vector2(r, 0.0), Vector2(r, 0.02), Vector2(r * 0.8, 0.05), Vector2(r * 0.45, 0.068), Vector2(0.0, 0.074)], sides, WHITE)
+				_lathe(tool, _indicator_middle(sides), [Vector2(0.0, 0.0), Vector2(r, 0.0), Vector2(r, 0.02), Vector2(r * 0.8, 0.05), Vector2(r * 0.45, 0.068), Vector2(0.0, 0.074)], sides, WHITE)
 			&"indicator_still", &"indicator_still_1", &"indicator_still_2":   # the bezel round it
 				_slot = 2
 				var sides := _indicator_sides(name)
 				var r := _indicator_size(sides)
-				var out := r + 0.05 / cos(PI / sides)   # a bezel as wide all round
-				_lathe(tool, Vector3(0.5, SWITCH_TOP, 0.5), [Vector2(out, 0.0), Vector2(out, 0.018), Vector2(out - 0.025, 0.034), Vector2(r, 0.034), Vector2(r, 0.0)], sides, WHITE)
+				var out := _indicator_out(sides)
+				_lathe(tool, _indicator_middle(sides), [Vector2(out, 0.0), Vector2(out, 0.018), Vector2(out - 0.025, 0.034), Vector2(r, 0.034), Vector2(r, 0.0)], sides, WHITE)
 			&"bulb_moving", &"bulb_moving_1":   # the glass of a bulb on its collar, wide and round above, that glows
 				_glowing = 1.0
 				_slot = 1
 				_lathe(tool, Vector3(0.5, 0.0, 0.5), [Vector2(0.0, 0.24), Vector2(0.125, 0.24), Vector2(0.15, 0.3), Vector2(0.195, 0.39), Vector2(0.21, 0.47), Vector2(0.195, 0.56), Vector2(0.145, 0.63), Vector2(0.075, 0.67), Vector2(0.0, 0.68)], 8, WHITE)
 			&"bulb_still_1":      # a cage: bars up from the foot's rim, round the glass and over its top
 				_slot = 2
-				var path: Array[Vector2] = [Vector2(0.235, 0.1), Vector2(0.25, 0.2), Vector2(0.255, 0.33), Vector2(0.25, 0.47), Vector2(0.225, 0.6), Vector2(0.17, 0.7), Vector2(0.09, 0.765), Vector2(0.0, 0.785)]
+				# Each bar one piece from the foot's ring to the cap on top, bent smoothly (mitred), clear
+				# of the glass all the way; the hoop round the middle is just wider than the bars, so
+				# where they cross no faces lie on each other.
+				var path: Array[Vector2] = [Vector2(0.235, 0.1), Vector2(0.25, 0.2), Vector2(0.255, 0.33), Vector2(0.25, 0.47), Vector2(0.225, 0.6), Vector2(0.175, 0.695), Vector2(0.1, 0.758), Vector2(0.03, 0.78)]
 				for i in 6:
-					var way := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 6.0)
-					for k in path.size() - 1:
-						_beam(tool, Vector3(0.5, 0.0, 0.5) + way * path[k].x + Vector3.UP * path[k].y, Vector3(0.5, 0.0, 0.5) + way * path[k + 1].x + Vector3.UP * path[k + 1].y, 0.028, WHITE)
-				_lathe(tool, Vector3(0.5, 0.455, 0.5), [Vector2(0.27, 0.0), Vector2(0.27, 0.03), Vector2(0.24, 0.03), Vector2(0.24, 0.0)], 12, WHITE)   # a hoop round its middle
-				_lathe(tool, Vector3(0.5, 0.08, 0.5), [Vector2(0.255, 0.0), Vector2(0.255, 0.035), Vector2(0.2, 0.035), Vector2(0.2, 0.0)], 8, WHITE)   # and one on the foot
+					var way := Vector3.FORWARD.rotated(Vector3.UP, TAU * (i + 0.5) / 6.0)
+					var points: Array[Vector3] = []
+					for point in path:
+						points.append(Vector3(0.5, 0.0, 0.5) + way * point.x + Vector3.UP * point.y)
+					_sweep(tool, points, way.cross(Vector3.UP), 0.026, WHITE)
+				_lathe(tool, Vector3(0.5, 0.44, 0.5), [Vector2(0.27, 0.0), Vector2(0.27, 0.032), Vector2(0.23, 0.032), Vector2(0.23, 0.0)], 12, WHITE)   # a hoop round its middle
+				_lathe(tool, Vector3(0.5, 0.08, 0.5), [Vector2(0.255, 0.0), Vector2(0.255, 0.035), Vector2(0.2, 0.035), Vector2(0.2, 0.0)], 12, WHITE)   # one on the foot
+				_lathe(tool, Vector3(0.5, 0.762, 0.5), [Vector2(0.0, 0.0), Vector2(0.05, 0.0), Vector2(0.05, 0.022), Vector2(0.035, 0.034), Vector2(0.0, 0.036)], 6, WHITE)   # and a low cap where the bars meet
 			&"slider_still_1", &"slider_still_2", &"slider_still_3":   # the tracks, dark and just over the top
 				var count := int(String(name).right(1))
 				for i in count:
@@ -294,10 +336,7 @@ static func _cached(name: StringName) -> ArrayMesh:
 					_box(tool, Vector3(x - SLIDER_TRACK * 0.5, SLIDER_TOP, 0.5 - SLIDER_TRAVEL - 0.07), Vector3(x + SLIDER_TRACK * 0.5, SLIDER_TOP + 0.004, 0.5 + SLIDER_TRAVEL + 0.07), TRACK_COLOR)
 		_glowing = 0.0
 		_slot = 0
-		var flat: bool = name in [&"dial_still", &"knob_still", &"dial_moving", &"dial_face"]
-		if not flat:   # flat ones have their own, up
-			tool.generate_normals()
-		var mesh := tool.commit()
+		var mesh := tool.commit()   # with the normals of its faces: never generate_normals() (smooth)
 		if mesh.get_surface_count() > 0:   # in metres
 			var arrays := mesh.surface_get_arrays(0)
 			var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -318,6 +357,18 @@ static func _indicator_sides(name: StringName) -> int:
 ## How far out from the middle its corners are, in cells: the lens of each about as big to see.
 static func _indicator_size(sides: int) -> float:
 	return 0.13 if sides == 8 else 0.19 if sides == 4 else 0.18
+
+
+## And its bezel's outer corners: a bezel as wide all round.
+static func _indicator_out(sides: int) -> float:
+	return _indicator_size(sides) + 0.05 / cos(PI / sides)
+
+
+## Where the middle of its lens and bezel is, on the part's top: a triangle's corner is twice as far
+## from its middle as its back side is, so it goes back a quarter of that to sit in the middle of the
+## cell, as far from its front as its back.
+static func _indicator_middle(sides: int) -> Vector3:
+	return Vector3(0.5, SWITCH_TOP, 0.5 + (_indicator_out(sides) * 0.25 if sides == 3 else 0.0))
 
 
 ## A surface of revolution about the upright through `base`: `profile` (out, up) in cells, from one
@@ -348,20 +399,31 @@ static func _lathe(tool: SurfaceTool, base: Vector3, profile: Array, sides: int,
 				_triangle(tool, [a, c, d], outward, color)
 
 
-## A thin square bar from `from` to `to`, `thick` cells across, lying flat to the upright through the
-## middle of the cell (a cage's bars).
-static func _beam(tool: SurfaceTool, from: Vector3, to: Vector3, thick: float, color: Color) -> void:
-	var along := (to - from).normalized()
-	from -= along * thick * 0.5   # into the next bar, so they meet without a gap where they bend
-	to += along * thick * 0.5
-	var round_way := Vector3.UP.cross(Vector3(from.x - 0.5, 0.0, from.z - 0.5) + Vector3(to.x - 0.5, 0.0, to.z - 0.5)).normalized()
-	var out := along.cross(round_way).normalized() * thick * 0.5
-	var side := round_way * thick * 0.5
-	var corners := [-out - side, out - side, out + side, -out + side]
-	for i in 4:
-		var p: Vector3 = corners[i]
-		var q: Vector3 = corners[(i + 1) % 4]
-		_quad(tool, [from + p, from + q, to + q, to + p], (p + q) * 0.5, color)
+## A square bar `thick` cells across along `points`, which lie in one plane; `across` is square to
+## that plane. Where it bends its corners are mitred (on the line halfway between its two lengths), so
+## it is as thick all the way and its pieces neither gap nor cut into each other. Its ends are open:
+## they go into something (a cage's foot ring and cap).
+static func _sweep(tool: SurfaceTool, points: Array[Vector3], across: Vector3, thick: float, color: Color) -> void:
+	across = across.normalized()
+	var half := thick * 0.5
+	var rings: Array = []   # for each point, the bar's four corners there
+	for k in points.size():
+		var before: Vector3 = (points[k] - points[k - 1]).normalized() if k > 0 else (points[1] - points[0]).normalized()
+		var after: Vector3 = (points[k + 1] - points[k]).normalized() if k < points.size() - 1 else before
+		var out_before := before.cross(across).normalized()
+		var out_after := after.cross(across).normalized()
+		var out := (out_before + out_after).normalized()
+		out *= half / maxf(out.dot(out_after), 0.3)   # longer on the mitre, as thick square to the bar
+		var side := across * half
+		rings.append([points[k] - out - side, points[k] + out - side, points[k] + out + side, points[k] - out + side])
+	for k in points.size() - 1:
+		var middle: Vector3 = (points[k] + points[k + 1]) * 0.5
+		for i in 4:
+			var a: Vector3 = rings[k][i]
+			var b: Vector3 = rings[k][(i + 1) % 4]
+			var c: Vector3 = rings[k + 1][(i + 1) % 4]
+			var d: Vector3 = rings[k + 1][i]
+			_quad(tool, [a, b, c, d], (a + b + c + d) * 0.25 - middle, color)
 
 
 ## A box from `low` to `high`.
@@ -379,6 +441,7 @@ static func _marks_square(tool: SurfaceTool, y: float) -> void:
 	var high := 0.5 + MARKS_OUT + 0.02
 	tool.set_normal(Vector3.UP)
 	tool.set_color(LIGHT)
+	tool.set_uv2(Vector2.ZERO)
 	for corner: Vector2 in [Vector2(low, low), Vector2(high, high), Vector2(high, low), Vector2(low, low), Vector2(low, high), Vector2(high, high)]:
 		tool.set_uv(corner)
 		tool.add_vertex(Vector3(corner.x, y, corner.y))
@@ -386,7 +449,6 @@ static func _marks_square(tool: SurfaceTool, y: float) -> void:
 
 ## A flat polygon facing up, `y` cells high, its corners (x, z) in order either way.
 static func _flat(tool: SurfaceTool, corners: Array, y: float, color: Color) -> void:
-	tool.set_normal(Vector3.UP)
 	for i in range(1, corners.size() - 1):
 		var points: Array[Vector3] = [Vector3(corners[0].x, y, corners[0].y), Vector3(corners[i].x, y, corners[i].y), Vector3(corners[i + 1].x, y, corners[i + 1].y)]
 		_triangle(tool, points, Vector3.UP, color)
@@ -428,10 +490,16 @@ static func _quad(tool: SurfaceTool, corners: Array[Vector3], outward: Vector3, 
 	_triangle(tool, [corners[0], corners[2], corners[3]], outward, color)
 
 
+## A flat face: its normal is its own (all three corners), toward `outward`.
 static func _triangle(tool: SurfaceTool, corners: Array[Vector3], outward: Vector3, color: Color) -> void:
-	if (corners[1] - corners[0]).cross(corners[2] - corners[0]).dot(outward) > 0.0:
+	var normal := (corners[1] - corners[0]).cross(corners[2] - corners[0])
+	if normal.length_squared() < 1e-14:
+		return   # no face at all (a point on the axis)
+	if normal.dot(outward) > 0.0:
 		corners = [corners[0], corners[2], corners[1]]
+	tool.set_normal((normal if normal.dot(outward) > 0.0 else -normal).normalized())
 	tool.set_color(color)
-	tool.set_uv2(Vector2(_glowing, _slot))   # control_glow.gdshader: whether it glows, and its colour
+	tool.set_uv(Vector2(_glowing, _slot))   # lamp_glass.gdshader: glass that lights up; and its colour
+	tool.set_uv2(Vector2.ZERO)               # the editor's body and grid (vehicle_editing.gdshaderinc): none
 	for p in corners:
 		tool.add_vertex(p)

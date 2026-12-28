@@ -289,8 +289,9 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		for (Piece::Plane &plane : piece.planes) {
 			plane.side = side_of(plane.normal, plane.offset, size);
 			plane.kept = body.glass && plane.normal.dot(body.sheet) < -0.999f; // its inside face
-			// A stair's slope, where it is: the slopes of a flight meet in one, to walk on.
-			plane.kept = plane.kept || (body.ramp && plane.side < 0);
+			// A stair's wedges as they are: the slopes of a flight meet in one, to walk on, with no
+			// cracks where one stair stands on the next.
+			plane.kept = plane.kept || body.ramp;
 		}
 		base.pieces.push_back(piece);
 		shape.glass = shape.glass || body.glass;
@@ -1574,52 +1575,45 @@ Shape bulb(std::vector<std::uint32_t> decor) {
 	return make("bulb", { 1, 1, 1 }, { foot, socket }, -1, options);
 }
 
-// Stairs (Shape::stair): one block high, rising toward +z over their depth, `size` cells (x wide,
-// z deep; 2x1x1 and 3x1x1 as placed). Two treads, thin plates whose tops are a quarter and three
-// quarters up, each half the depth: steps half a cell (10 cm) high. Thin side panels at both ends
-// hold them. To the physics they are a wedge (Body::ramp): its slope runs through the middle of each
-// tread, so feet are at most an eighth of a cell (2.5 cm) above or below one, and a stair walks
-// smoothly up or down. The middle ones have triangular side panels under the slope (like a wedge's
-// sides); the top of a flight closes its sides and has a riser at its back, up to a floor or deck at
-// the top of its block; the bottom of a flight has a kick plate under its first tread.
-enum class Stair { kMiddle, kTop, kBottom };
+// Stairs (Shape::stair): one block high, rising toward +z, `size` cells (x wide, z deep; 2 or 3
+// wide as placed). One tread, a thin plate at the bottom of the block across its front half, and a
+// thin side plate at each end that runs up along the slope: a wedge under it in front, and behind
+// that a wedge the other way up (flat on top), so a side plate is a slanted band one block high. A
+// flight is stair on stair, each one block up and one back, its front on the back of the one below:
+// its tread lies on that one's back, the plates join in one band and the slopes in one ramp. So any
+// stair can begin a flight. The top of a flight (Stair::kTop) has no back: its front only, half as
+// deep, which ends at a floor or deck at the top of its block. To the physics a stair is its wedges
+// (Body::ramp), whose slope runs from the front of its tread to the front of the next one up.
+// Stretched deeper, its steps are longer (a gentler flight); wider, the treads are.
+enum class Stair { kMiddle, kTop };
 
 Shape stairs(Stair kind, const std::string &name, const Cell &size) {
 	const float w = float(size.x), d = float(size.z);
+	const float run = kind == Stair::kTop ? d : 0.5f * d; // the depth of a step
 	constexpr float kTread = 0.1f, kSide = 0.1f;
 	std::vector<Body> bodies;
-	for (int i = 0; i < 2; ++i) { // the treads
-		const float top = 0.25f + 0.5f * float(i);
-		Body tread{ box(kSide, top - kTread, d * 0.5f * float(i), w - kSide, top, d * 0.5f * float(i + 1)) };
-		tread.group = 0;
-		bodies.push_back(tread);
-	}
-	for (const float x : { 0.0f, w - kSide }) { // the side panels
+	Body tread{ box(kSide, 0, 0, w - kSide, kTread, run) };
+	tread.group = 0;
+	bodies.push_back(tread);
+	for (const float x : { 0.0f, w - kSide }) { // the side plates
 		Body side;
 		for (const float at : { x, x + kSide }) {
-			if (kind == Stair::kTop) {
-				side.points.insert(side.points.end(), { { at, 0, 0 }, { at, 0, d }, { at, 1, d }, { at, 1, 0 } });
-			} else if (kind == Stair::kBottom) {
-				side.points.insert(side.points.end(), { { at, 0, 0 }, { at, 0, d }, { at, 1, d }, { at, 0.25f, 0 } });
-			} else {
-				side.points.insert(side.points.end(), { { at, 0, 0 }, { at, 0, d }, { at, 1, d } });
+			side.points.insert(side.points.end(), { { at, 0, 0 }, { at, 0, run }, { at, 1, run } });
+			if (kind == Stair::kMiddle) {
+				side.points.push_back({ at, 1, d });
 			}
 		}
 		side.group = 1;
 		bodies.push_back(side);
 	}
-	if (kind == Stair::kTop) { // a riser at the back, from the upper tread to the top
-		Body riser{ box(kSide, 0.75f, d - kTread, w - kSide, 1, d) };
-		riser.group = 0;
-		bodies.push_back(riser);
-	} else if (kind == Stair::kBottom) { // a kick plate under the front of the first tread
-		Body kick{ box(kSide, 0, 0, w - kSide, 0.25f - kTread, kTread) };
-		kick.group = 0;
-		bodies.push_back(kick);
+	Body front{ { { 0, 0, 0 }, { w, 0, 0 }, { 0, 0, run }, { w, 0, run }, { 0, 1, run }, { w, 1, run } } };
+	front.ramp = true;
+	bodies.push_back(front);
+	if (kind == Stair::kMiddle) { // what the stair above stands on
+		Body back{ { { 0, 0, run }, { w, 0, run }, { 0, 1, run }, { w, 1, run }, { 0, 1, d }, { w, 1, d } } };
+		back.ramp = true;
+		bodies.push_back(back);
 	}
-	Body ramp{ { { 0, 0, 0 }, { w, 0, 0 }, { 0, 0, d }, { w, 0, d }, { 0, 1, d }, { w, 1, d } } };
-	ramp.ramp = true;
-	bodies.push_back(ramp);
 	Options options;
 	options.fixed_axes = 1 << 1; // always one block high
 	Shape out = make(name, size, bodies, -1, options);
@@ -1855,12 +1849,11 @@ std::vector<Shape> make_all() {
 	// game; it lights what is round it like a light. Both are their whole cell to the physics.
 	out.push_back(make("indicator", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, controls({ kLens, kChrome })));
 	out.push_back(bulb({ kWarm, kBlack }));
-	// Stairs: 2 and 3 blocks wide, the middle of a flight, its top and its bottom.
+	// Stairs: 2 and 3 blocks wide, and the top of a flight of each.
 	for (const int wide : { 2, 3 }) {
 		const std::string named = wide == 2 ? "stairs" : "stairs_wide";
-		out.push_back(stairs(Stair::kMiddle, named, { wide, 1, 1 }));
+		out.push_back(stairs(Stair::kMiddle, named, { wide, 1, 2 }));
 		out.push_back(stairs(Stair::kTop, named + "_top", { wide, 1, 1 }));
-		out.push_back(stairs(Stair::kBottom, named + "_bottom", { wide, 1, 1 }));
 	}
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe

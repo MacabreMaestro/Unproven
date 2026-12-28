@@ -10,7 +10,7 @@ extends HBoxContainer
 signal tool_chosen(tool: int)      # VehicleEditor.Tool, or MIRROR
 signal changed                     # the mirror, the paint
 signal centre_wanted
-signal clipboard_wanted(action: StringName)   # &"copy", &"cut", &"paste", &"delete", &"clear", &"all", &"unlink"
+signal clipboard_wanted(action: StringName)   # &"copy", &"cut", &"paste", &"delete", &"clear", &"all", &"unlink", &"material"
 signal plane_moving(axis: int)     # the mirror plane that is dragged with its arrow, -1: none
 
 const MIRROR := 100                # as a tool: only the menu
@@ -35,6 +35,7 @@ const SCOPES: Array = [["face", "Face"], ["plane", "Plane"], ["outside", "Outer 
 
 var color := 0xFFFFFF              # what is painted, and what new parts are
 var made_of := 0                   # what parts are made of with the Material tool, and what new ones are (PartCatalog.MATERIALS)
+var selection_made_of := 1         # what Set Material makes the selected parts of (PartCatalog.MATERIALS)
 var scope := "face"
 var mirror: Array[bool] = [false, false, false]
 var mirror_at := Vector3i.ZERO     # in half cells: odd = through the middle of a cell
@@ -440,6 +441,28 @@ func _build_select(page: VBoxContainer) -> void:
 		if entry[0] == &"paste":
 			_paste = button
 	_paste.disabled = true
+	# Many parts at once of another material: once, those of light alloy (what parts are made of
+	# unless chosen); twice quickly, every one.
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 6)
+	page.add_child(row)
+	var choice := OptionButton.new()
+	choice.theme_type_variation = &"SmallButton"
+	choice.focus_mode = Control.FOCUS_NONE
+	choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	choice.tooltip_text = "The material Set Material uses."
+	for i in PartCatalog.MATERIALS.size():
+		choice.add_icon_item(_material_dot(PartCatalog.MATERIALS[i][2]), PartCatalog.MATERIALS[i][0], i)
+	choice.select(selection_made_of)
+	choice.item_selected.connect(func(index: int) -> void: selection_made_of = choice.get_item_id(index))
+	row.add_child(choice)
+	var set_material := Button.new()
+	set_material.text = "Set Material"
+	set_material.theme_type_variation = &"SmallButton"
+	set_material.focus_mode = Control.FOCUS_NONE
+	set_material.tooltip_text = "Makes the light alloy parts in the selection of the chosen material. Double-click to change every part in the selection."
+	set_material.pressed.connect(func() -> void: clipboard_wanted.emit(&"material"))
+	row.add_child(set_material)
 	var keys := Label.new()
 	keys.theme_type_variation = &"Caption"
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

@@ -175,7 +175,8 @@ TEST_CASE("building: collisions are a tenth of a cell smaller all round, and few
 		one.place({}, make(shape.name.c_str()));
 		const std::vector<Solid> rest = one.body_solids(one.bodies(), 0);
 		INFO(shape.name);
-		CHECK(rest.size() == (shape.solid || shape.box_collision || shape.stair >= 0 ? 1 : shape.turned[0].pieces.size())); // stairs: their ramp
+		const auto wedges = std::count_if(shape.turned[0].pieces.begin(), shape.turned[0].pieces.end(), [](const Piece &p) { return p.ramp; });
+		CHECK(rest.size() == (shape.solid || shape.box_collision ? 1 : shape.stair >= 0 ? std::size_t(wedges) : shape.turned[0].pieces.size())); // stairs: their wedges
 	}
 	// Large and solid: still one box, and quickly.
 	Build cube;
@@ -1054,30 +1055,45 @@ TEST_CASE("building: controls have colours of their own that no face has, kept a
 }
 
 TEST_CASE("building: stairs are treads and side panels to see and a ramp to the physics") {
-	for (const char *name : { "stairs", "stairs_top", "stairs_bottom", "stairs_wide", "stairs_wide_top", "stairs_wide_bottom" }) {
+	for (const char *name : { "stairs", "stairs_top", "stairs_wide", "stairs_wide_top" }) {
 		CAPTURE(name);
 		const Shape &shape = shapes()[std::size_t(find_shape(name))];
+		const bool top = std::string(name).find("top") != std::string::npos;
 		CHECK(shape.stair >= 0);
 		CHECK(shape.stretchy);
 		CHECK(shape.turned[0].size.y == 1);
 		CHECK(shape.turned[0].size.x == (std::string(name).find("wide") != std::string::npos ? 3 : 2));
-		CHECK(shape.paints >= 2); // treads, sides (and the whole outsides of a top's sides)
-		CHECK(shape.paints <= 4);
-		// Nothing of the ramp is seen, and it is not where other things may go.
-		CHECK(std::count_if(shape.turned[0].pieces.begin(), shape.turned[0].pieces.end(), [](const Piece &p) { return p.ramp; }) == 1);
-		CHECK(shape.turned[0].hulls.size() == shape.turned[0].pieces.size() - 1);
+		CHECK(shape.turned[0].size.z == (top ? 1 : 2)); // a stair is two deep: the one above stands on its back
+		CHECK(shape.paints >= 2); // the tread, the side plates (and a top's whole bottom)
+		CHECK(shape.paints <= 3);
+		// Nothing of the wedges is seen, and they are not where other things may go: one tread and two
+		// side plates are.
+		const auto wedges = std::count_if(shape.turned[0].pieces.begin(), shape.turned[0].pieces.end(), [](const Piece &p) { return p.ramp; });
+		CHECK(wedges == (top ? 1 : 2));
+		CHECK(shape.turned[0].pieces.size() == std::size_t(wedges) + 3);
+		CHECK(shape.turned[0].hulls.size() == 3);
 		for (const Face &face : shape.turned[0].faces) {
 			const bool whole_bottom = face.whole && face.side == 2;
-			CHECK_FALSE(whole_bottom); // the ramp's bottom isn't drawn as a whole side
+			CHECK((!whole_bottom || top)); // the wedges' bottom isn't drawn: only a top's tread and plates fill it
 			const bool of_ramp = face.piece >= 0 && shape.turned[0].pieces[std::size_t(face.piece)].ramp;
 			CHECK_FALSE(of_ramp);
 		}
-		// To the physics: one wedge, as light as what is seen.
+		// To the physics: its wedges, whole (no give), as light as what is seen.
 		Build one;
 		REQUIRE(one.place({}, make(name)));
 		const std::vector<Solid> solids = one.body_solids(one.bodies(), 0);
-		REQUIRE(solids.size() == 1);
-		CHECK(solids[0].points.size() == 6);
+		REQUIRE(solids.size() == std::size_t(wedges));
+		for (const Solid &solid : solids) {
+			CHECK(solid.points.size() == 6);
+			CHECK(solid.stairs);
+			float low = 1e9f, high = -1e9f;
+			for (const Point &p : solid.points) {
+				low = std::min(low, p.y);
+				high = std::max(high, p.y);
+			}
+			CHECK(double(low) == doctest::Approx(0.0));
+			CHECK(double(high) == doctest::Approx(kCell));
+		}
 		float mass = 0;
 		Point middle;
 		one.mass_of(mass, middle);
@@ -1087,11 +1103,11 @@ TEST_CASE("building: stairs are treads and side panels to see and a ramp to the 
 	// Stretched, they are made anew: wider and with longer steps, the side panels as thin.
 	Build wide;
 	Part part = make("stairs");
-	part.size = { 4, 1, 2 };
+	part.size = { 4, 1, 4 };
 	REQUIRE(wide.place({}, part));
 	const Turned &made = wide.parts().begin()->second.turned();
 	CHECK(made.size.x == 4);
-	CHECK(made.size.z == 2);
+	CHECK(made.size.z == 4);
 	float thinnest = 1e9f;
 	for (const Piece &piece : made.pieces) {
 		if (piece.ramp) {
@@ -1116,8 +1132,8 @@ TEST_CASE("building: a character walks up a flight of stairs and down again, smo
 	using namespace unp::physics;
 	Build flight;
 	constexpr int kSteps = 8;
-	for (int i = 0; i < kSteps; ++i) {
-		REQUIRE(flight.place({ 0, i, i }, make(i == 0 ? "stairs_bottom" : i == kSteps - 1 ? "stairs_top" : "stairs")));
+	for (int i = 0; i < kSteps; ++i) { // each a block up and back on the one below; the last a top
+		REQUIRE(flight.place({ 0, i, i }, make(i == kSteps - 1 ? "stairs_top" : "stairs")));
 	}
 	for (int x = 0; x < 2; ++x) { // a deck at the top
 		for (int z = kSteps; z < kSteps + 6; ++z) {

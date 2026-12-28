@@ -338,14 +338,16 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			// The box of the row, its far end where the last piece ends. Moving a side out lets the
 			// sides next to it reach further too (a corner's tip would rise above its top when its
 			// side lies against another part), so each side of the box that the piece has no face on
-			// bounds it, kGive inside.
+			// bounds it, kGive inside. Not a stair's wedges: they are as they are (Plane::kept), so the
+			// wedges of a flight meet.
+			const bool exact = list[i].piece.piece->ramp;
 			Cell box = list[i].piece.part->turned().size;
 			if (run >= 0) {
 				box[run] += list[last].along - list[i].along;
 			}
 			for (int side = 0; side < kSides; ++side) {
 				const bool used = std::any_of(list[i].piece.piece->planes.begin(), list[i].piece.piece->planes.end(), [&](const Piece::Plane &plane) { return plane.side == side; });
-				if (!used) {
+				if (!used && !exact) {
 					Point normal;
 					normal[side / 2] = side % 2 ? 1.0f : -1.0f;
 					sides.push_back({ normal, (side % 2 ? float(box[side / 2]) : 0.0f) - kGive });

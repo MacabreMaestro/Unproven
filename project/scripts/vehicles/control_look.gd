@@ -6,8 +6,14 @@ extends Node3D
 ## the light it gives, a processor's pins (one for each input linked) and name. PartVisuals has the
 ## meshes. It stands at the part's frame on what carries it.
 ##
-## `flat` (the editor and its pictures): drawn without lights, as the editor draws parts
-## (control_flat.gdshader), and a light gives none.
+## Its pieces are drawn as the parts themselves are: the vehicle's material in the world (lit, with
+## shadows) and the editor's (vehicle_block.gdshader) in the editor, in the colours of their corners,
+## which are the part's own colours (show_colors()) baked into each mesh. What a lamp shines through
+## (a light's dome, an indicator's lens, a bulb's glass) and a dial's face are see-through glass of
+## its own (lamp_glass.gdshader, lamp_glass_flat.gdshader), in its colour while off.
+##
+## `flat` (the editor and its pictures): drawn without lights, as the editor draws parts, and a light
+## gives none.
 ##
 ## In the world what moves goes smoothly to where it is put (show_share(), about a tenth of a
 ## second), so a switch flips and a button sinks instead of jumping; what the part gives changes at
@@ -24,12 +30,14 @@ const EASING := 25.0               # how fast what moves follows: 1 - e^(-EASING
 const FLARE_SEEN_UP_TO := 3000.0   # metres: a lit lamp's far glow (lamp_flare.gdshader)
 const FLARE_SHADER := preload("res://assets/shaders/lamp_flare.gdshader")
 
-static var _materials := {}        # &"glow", &"flat" -> ShaderMaterial
+static var _materials := {}        # name -> Material
 
 var kind: StringName
 var _flat := false
 var _moving: Array[MeshInstance3D] = []
 var _still: MeshInstance3D
+var _moving_base: Mesh             # the meshes as made, white where they take the part's colours
+var _still_base: Mesh
 var _face: MeshInstance3D          # a dial's, which lights up
 var _lamp: Light3D
 var _flare: MeshInstance3D         # a light's or a bulb's glow seen from far off
@@ -42,7 +50,6 @@ var _goals: Array[float] = []      # ... and where it is going
 var _placed: Array[bool] = []      # shown somewhere by show_share() yet: the first place isn't eased into
 var _seen_up_to := 400.0
 var _colors: Array[Color] = []     # the part's own colours its pieces take (show_colors())
-var _lit_in := Color.BLACK         # what a lamp was last lit in (show_lit()), before its lens
 
 
 static func is_dressed(id: StringName) -> bool:
@@ -62,37 +69,49 @@ static func make(id: StringName, at: Vector3i, turn: int, setting: Callable, see
 	return look
 
 
-## The material of what parts show besides their shape (PistonLook too): `flat` as the editor draws.
-static func material_of(flat: bool) -> ShaderMaterial:
-	return _material(flat)
+## The material of what parts show besides their shape (PistonLook too): that of the parts
+## themselves, `flat` as the editor draws them.
+static func material_of(flat: bool) -> Material:
+	if not flat:
+		return MaterialLibrary.get_material(&"vehicle")
+	if not _materials.has(&"flat"):
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://assets/shaders/vehicle_block.gdshader")
+		_materials[&"flat"] = material
+	return _materials[&"flat"]
 
 
-static func _material(flat: bool) -> ShaderMaterial:
-	var name := &"flat" if flat else &"glow"
+## The glass a lamp shines through, and a dial's face (`flat`: in the editor).
+static func glass_of(flat: bool) -> ShaderMaterial:
+	var name := &"glass_flat" if flat else &"glass"
 	if not _materials.has(name):
 		var material := ShaderMaterial.new()
-		material.shader = preload("res://assets/shaders/control_flat.gdshader") if flat else preload("res://assets/shaders/control_glow.gdshader")
+		material.shader = preload("res://assets/shaders/lamp_glass_flat.gdshader") if flat else preload("res://assets/shaders/lamp_glass.gdshader")
 		_materials[name] = material
 	return _materials[name]
 
 
 func _dress(setting: Callable) -> void:
 	set_process(false)   # only while something moves (show_share())
-	var own := _material(_flat)
+	var own := material_of(_flat)
 	if LogicKeys.is_processor(kind):
-		_still = _mesh(ArrayMesh.new(), own if _flat else MaterialLibrary.get_material(&"vehicle"))   # its pins: show_pins()
+		_still = _mesh(ArrayMesh.new(), own)   # its pins: show_pins()
 		_name = _label()
 		return
 	if kind == &"slider":
 		_count = LogicPorts.slider_count(setting)
 	_style = int(setting.call(&"style", 0.0))
+	var glass: bool = kind in LogicKeys.LAMPS
+	_moving_base = PartVisuals.moving_mesh(kind, _style)
 	for i in _count:
-		_moving.append(_mesh(PartVisuals.moving_mesh(kind, _style), own))
+		_moving.append(_mesh(_moving_base, glass_of(_flat) if glass else own, not glass))
 	var still := PartVisuals.still_mesh(kind, _count, _style)
 	if still.get_surface_count() > 0:
-		_still = _mesh(still, PartVisuals.marks_material(kind, _flat) if PartVisuals.has_marks(kind) else own)
+		var marks := PartVisuals.has_marks(kind)
+		_still_base = null if marks else still
+		_still = _mesh(still, PartVisuals.marks_material(kind, _flat) if marks else own, not marks)
 	if kind == &"dial":
-		_face = _mesh(PartVisuals.face_mesh(), own)
+		_face = _mesh(PartVisuals.face_mesh(), glass_of(_flat))
 	if (kind == &"light" or kind == &"bulb") and not _flat:   # an indicator only glows
 		var spot: bool = kind == &"light" and setting.call(&"spot", false) == true
 		_lamp = SpotLight3D.new() if spot else OmniLight3D.new()
@@ -126,18 +145,17 @@ func _dress(setting: Callable) -> void:
 
 
 ## The colours of the part's own that its pieces take (parts.cpp: Shape::decor, as its last
-## paints): what one holds, or a lamp's lens, glass or bulb (its tint), then what that stands in.
+## paints): what one holds, or a lamp's lens, glass or dome (its colour while off), then what that
+## stands in. Baked into the corners of its meshes (PartVisuals.colored()).
 func show_colors(colors: Array[Color]) -> void:
 	if colors == _colors:
 		return
 	_colors = colors.duplicate()
-	for slot in mini(colors.size(), PartVisuals.SLOTS):
-		var linear := colors[slot].srgb_to_linear()
-		var value := Vector3(linear.r, linear.g, linear.b)
-		for node: GeometryInstance3D in _moving + ([_still] if _still != null else []):
-			_set_parameter(node, StringName("paint_%d" % (slot + 1)), value)
-	if kind in LogicKeys.LAMPS:
-		show_lit(_lit_in)
+	var alpha := PartVisuals.GLASS_ALPHA if kind in LogicKeys.LAMPS else 1.0
+	for node in _moving:
+		node.mesh = PartVisuals.colored(_moving_base, _colors, alpha)
+	if _still_base != null:
+		_still.mesh = PartVisuals.colored(_still_base, _colors)
 
 
 ## The colours of the part's own from all its paints (UnpBuild.get_part()'s "paint"), as placed if
@@ -157,13 +175,13 @@ func show_paints(paints: PackedInt32Array) -> void:
 ## empty.
 func colored_hit(from: Vector3, way: Vector3) -> Dictionary:
 	var best := {}
-	for node: MeshInstance3D in _moving + ([_still] if _still != null else []):
+	for node: MeshInstance3D in _moving + ([_still] if _still_base != null else []):
 		var into := (transform * node.transform).affine_inverse()
 		var start := into * from
 		var along := into.basis * way   # the frames don't scale: as long
 		if not node.mesh.get_aabb().grow(0.01).intersects_ray(start, along):
 			continue
-		var faces: Array = PartVisuals.slot_faces(node.mesh)
+		var faces: Array = PartVisuals.slot_faces(_still_base if node == _still else _moving_base)
 		var corners: PackedVector3Array = faces[0]
 		var slots: PackedByteArray = faces[1]
 		for t in slots.size():
@@ -175,9 +193,6 @@ func colored_hit(from: Vector3, way: Vector3) -> Dictionary:
 	return best
 
 
-## The colour of a lamp's lens (its tint): the light shines through it.
-func tint() -> Color:
-	return _colors[0] if kind in LogicKeys.LAMPS and not _colors.is_empty() else Color.WHITE
 
 
 ## The glow of a lit lamp from far off, at `at`, as strong as `strength` (its brightness, 0 to 1).
@@ -202,12 +217,12 @@ func _make_flare(at: Vector3, strength: float) -> MeshInstance3D:
 	return node
 
 
-func _mesh(mesh: Mesh, material: Material) -> MeshInstance3D:
+func _mesh(mesh: Mesh, material: Material, shadow := false) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.material_override = material
-	# Small things close to their part: their shadows would only flicker on it.
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# What is solid casts shadows as the parts do (not in the editor, which has none); glass doesn't.
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow and not _flat else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	node.visibility_range_end = _seen_up_to
 	add_child(node)
@@ -292,14 +307,11 @@ func show_backlight(color: Color) -> void:
 		_glow(_face, color)
 
 
-## A light, indicator or bulb lit in `color`, or dark (black): it shines through its lens, in
-## that colour tinted by the lens's (tint()). A white lens lets any colour through as it is.
+## A light, indicator or bulb lit in `color` (its Colour input), or dark (black). Its lens's own
+## colour (show_colors()) is only how it looks while off.
 func show_lit(color: Color) -> void:
 	if not kind in LogicKeys.LAMPS or _moving.is_empty():
 		return
-	_lit_in = color
-	var lens := tint()
-	color = Color(color.r * lens.r, color.g * lens.g, color.b * lens.b)
 	var lit := _glow(_moving[0], color)
 	if _lamp != null:
 		_lamp.visible = lit
