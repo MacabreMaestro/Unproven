@@ -325,33 +325,37 @@ msgstr ""
 msgid "Made by %s"
 msgstr ""
 
-#: res://scenes/menus/about_page.gd:15
-#: res://scenes/world/game_settings.gd:139
-msgid "%s  ·  %s"
-msgstr ""
-
-#: res://scenes/menus/about_page.gd:16
+#: res://scenes/menus/about_page.gd:13
 msgid "Special Thanks"
 msgstr ""
 
-#: res://scenes/menus/about_page.gd:17
+#: res://scenes/menus/about_page.gd:14
+msgid "Invaluable Contributors"
+msgstr ""
+
+#: res://scenes/menus/about_page.gd:15
 msgid "Made with Godot"
 msgstr ""
 
-#: res://scenes/menus/about_page.gd:17
+#: res://scenes/menus/about_page.gd:15
 msgid "Godot Engine %s  ·  godotengine.org"
 msgstr ""
 
-#: res://scenes/menus/about_page.gd:18
+#: res://scenes/menus/about_page.gd:16
 msgid "With Jolt Physics"
 msgstr ""
 
-#: res://scenes/menus/about_page.gd:18
+#: res://scenes/menus/about_page.gd:16
 msgid "Jolt Physics %s  ·  Simulated in the native C++ core"
 msgstr ""
 
-#: res://scenes/menus/about_page.gd:19
+#: res://scenes/menus/about_page.gd:17
 msgid "%s v%s  ·  Core %s (%s)"
+msgstr ""
+
+#: res://scenes/menus/about_page.gd:25
+#: res://scenes/world/game_settings.gd:139
+msgid "%s  ·  %s"
 msgstr ""
 
 #: res://scenes/menus/about_page.gd:9
@@ -359,18 +363,18 @@ msgstr ""
 msgid "not loaded"
 msgstr ""
 
-#: res://scenes/menus/about_page.tscn:53
-#: res://scenes/menus/main_menu.tscn:142
-#: res://scenes/world/game_settings.gd:187
-msgid "About"
-msgstr ""
-
-#: res://scenes/menus/about_page.tscn:89
+#: res://scenes/menus/about_page.tscn:105
 #: res://scenes/menus/load_game_page.tscn:138
 #: res://scenes/menus/multiplayer_page.gd:274
 #: res://scenes/menus/new_world_page.tscn:103
 #: res://scenes/vehicle_editor/vehicle_picker.gd:86
 msgid "Back"
+msgstr ""
+
+#: res://scenes/menus/about_page.tscn:53
+#: res://scenes/menus/main_menu.tscn:142
+#: res://scenes/world/game_settings.gd:187
+msgid "About"
 msgstr ""
 
 #: res://scenes/menus/load_game_page.gd:102
@@ -6021,20 +6025,48 @@ msgstr ""
 msgid "suffix:Hz"
 msgstr ""
 
-#: res://scripts/core/game_info.gd:22
-#: res://scripts/core/game_info.gd:24
+#: res://scripts/core/game_info.gd:11
+msgid "VividYoung"
+msgstr ""
+
+#: res://scripts/core/game_info.gd:12
+msgid "Forge_Builder"
+msgstr ""
+
+#: res://scripts/core/game_info.gd:13
+msgid "PoketMarty04"
+msgstr ""
+
+#: res://scripts/core/game_info.gd:14
+msgid "Minespeaker"
+msgstr ""
+
+#: res://scripts/core/game_info.gd:15
+msgid "Daddoozled"
+msgstr ""
+
+#: res://scripts/core/game_info.gd:16
+msgid "Firedude5348"
+msgstr ""
+
+#: res://scripts/core/game_info.gd:16
+msgid "3D Modeler"
+msgstr ""
+
+#: res://scripts/core/game_info.gd:30
+#: res://scripts/core/game_info.gd:32
 msgid "UnpInfo"
 msgstr ""
 
-#: res://scripts/core/game_info.gd:36
+#: res://scripts/core/game_info.gd:44
 msgid "v%s  ·  Native: NOT LOADED"
 msgstr ""
 
-#: res://scripts/core/game_info.gd:37
+#: res://scripts/core/game_info.gd:45
 msgid "v%s  ·  Core %s (%s)  ·  Jolt %s"
 msgstr ""
 
-#: res://scripts/core/game_info.gd:45
+#: res://scripts/core/game_info.gd:53
 msgid "v%s  ·  Core %s (%s)"
 msgstr ""
 
@@ -6051,7 +6083,7 @@ msgid "bubbleheadBlake"
 msgstr ""
 
 #: res://scripts/core/game_info.gd:9
-msgid "Name Designer and Playtester"
+msgid "Name Design Specialist and Quality Assurance Tester"
 msgstr ""
 
 #: res://scripts/core/input_actions.gd:100

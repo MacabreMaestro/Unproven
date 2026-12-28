@@ -5,8 +5,16 @@ extends RefCounted
 
 const TAGLINE := "Build against the coming storm."
 const STUDIO := "Proving Grounds"
-## The people the About page thanks: [name, what they did].
-const THANKS := [["bubbleheadBlake", "Name Designer and Playtester"]]
+## The people the About page thanks, as [name, role]. An empty role shows the name alone.
+const THANKS := [["bubbleheadBlake", "Name Design Specialist and Quality Assurance Tester"]]
+const CONTRIBUTORS := [
+	["VividYoung", ""],
+	["Forge_Builder", ""],
+	["PoketMarty04", ""],
+	["Minespeaker", ""],
+	["Daddoozled", ""],
+	["Firedude5348", "3D Modeler"],
+]
 
 
 static func title() -> String:
