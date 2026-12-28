@@ -57,15 +57,19 @@ jobs:
   mac-library:
     name: Library (macOS, both processors)
     needs: library
-    runs-on: macos-latest
+    # Joining the two halves needs no Mac: LLVM's lipo does it here, and Linux machines are never short.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: lib-macos-*
       - run: |
+          sudo apt-get update && sudo apt-get install -y llvm
+          lipo=$(command -v llvm-lipo || ls /usr/bin/llvm-lipo-* | tail -1)
           mkdir -p macos
-          lipo -create $(find lib-macos-arm64 lib-macos-x86_64 -name '*.dylib') -output macos/unproven.macos.template_release.universal.dylib
-          lipo -info macos/*.dylib
+          $lipo -create $(find lib-macos-arm64 lib-macos-x86_64 -name '*.dylib') -output macos/unproven.macos.template_release.universal.dylib
+          $lipo -info macos/*.dylib
+          $lipo -info macos/*.dylib | grep -q x86_64 && $lipo -info macos/*.dylib | grep -q arm64
       - uses: actions/upload-artifact@v4
         with:
           name: library-macos
