@@ -785,7 +785,7 @@ TEST_CASE("building: stretched parts may touch but never overlap") {
 }
 
 TEST_CASE("building: heavy duty hinges") {
-	for (const auto &[name, size, rods, head_cells] : { std::tuple{ "hinge_heavy", Cell{ 1, 1, 3 }, 1, 1 }, std::tuple{ "hinge_heavy_large", Cell{ 3, 2, 5 }, 2, 12 } }) {
+	for (const auto &[name, size, rods, head_cells] : { std::tuple{ "hinge_heavy", Cell{ 1, 1, 3 }, 1, 1 }, std::tuple{ "hinge_heavy_large", Cell{ 3, 2, 4 }, 2, 6 } }) {
 		CAPTURE(name);
 		const Part part = make(name);
 		const Turned &turned = part.turned();
@@ -796,7 +796,7 @@ TEST_CASE("building: heavy duty hinges") {
 		CHECK(part.form().torque > kLargeTorque * 0.8f);
 		// It turns about the line on its top where the base and the head meet.
 		CHECK(turned.joint_point.y == doctest::Approx(float(size.y)));
-		CHECK(turned.joint_point.z == doctest::Approx(float(size.z - (size.z == 3 ? 1 : 2))));
+		CHECK(turned.joint_point.z == doctest::Approx(float(size.z - 1))); // the head is one block long
 		// Each piston can reach its rod's eye at both ends of its turn and doesn't poke past it.
 		for (const Rod &rod : turned.rods) {
 			const Point arm = rod.head - turned.joint_point;
@@ -851,26 +851,29 @@ TEST_CASE("building: heavy duty servos") {
 			}
 		}
 	}
-	// The 5x5: a base 5x5x1 and a head 3x3x1 on it, and nothing in the corners over the base.
+	// The 5x5: one block high, its head round and flush with the top, nothing over it.
 	Build build;
 	Part servo = make("servo_heavy_large");
 	servo.flags |= Part::kPrimary;
 	REQUIRE(build.place({ 0, 0, 0 }, servo));
-	CHECK(build.why_not({ 0, 1, 0 }, find_shape("block"), 0) == Build::Refusal::kNone);
-	CHECK(build.why_not({ 4, 1, 4 }, find_shape("block"), 0) == Build::Refusal::kNone);
-	CHECK(build.why_not({ 2, 1, 2 }, find_shape("block"), 0) == Build::Refusal::kTaken);
+	CHECK(build.why_not({ 2, 1, 2 }, find_shape("block"), 0) == Build::Refusal::kNone);
 	CHECK(build.why_not({ 0, 0, 0 }, find_shape("block"), 0) == Build::Refusal::kTaken);
+	CHECK(build.why_not({ 4, 0, 4 }, find_shape("block"), 0) == Build::Refusal::kTaken);
 	const std::vector<BodyPlan> plan = build.bodies();
 	REQUIRE(plan.size() == 2);
-	const auto cells = [&](int body) {
-		float sum = 0;
+	float sum = 0;
+	for (int body = 0; body < 2; ++body) {
 		for (const Solid &solid : build.body_solids(plan, body)) {
 			sum += 8 * solid.half.x * solid.half.y * solid.half.z;
 		}
-		return sum / (kCell * kCell * kCell);
-	};
-	CHECK(cells(0) == doctest::Approx(25.0f).epsilon(0.35));
-	CHECK(cells(1) == doctest::Approx(9.0f).epsilon(0.35));
+	}
+	CHECK(sum / (kCell * kCell * kCell) == doctest::Approx(25.0f).epsilon(0.35));
+	// The heads are round: no grid is drawn on them.
+	for (const char *name : { "servo_heavy", "servo_heavy_large" }) {
+		for (const Face &face : shapes()[std::size_t(find_shape(name))].turned[0].faces) {
+			CHECK((!face.moving || !face.grid));
+		}
+	}
 }
 
 // No side of a part's box is one face if part of it turns and part doesn't: each keeps its own.

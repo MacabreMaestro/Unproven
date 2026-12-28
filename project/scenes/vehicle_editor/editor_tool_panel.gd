@@ -18,15 +18,15 @@ const MIRROR := 100                # as a tool: only the menu
 const BUTTONS: Array = [
 	[1, "delete", "Delete", &"editor_delete", "Click or drag over parts to delete them."],
 	[2, "paint", "Paint", &"editor_paint", "Paint faces, planes or the whole vehicle."],
-	[3, "logic", "Logic", &"editor_logic", "Link controls, lights, processors, servos and hinges."],
-	[4, "tune", "Tune", &"editor_tune", "Part options: names, speed, strength, ranges, processor code."],
-	[5, "bodies", "Bodies", &"editor_bodies", "Physics bodies: see, merge, primary or secondary."],
 	[6, "select", "Select", &"editor_select", "Select, copy, cut and paste parts."],
-	[7, "move", "Move", &"editor_move_tool", "Where the vehicle spawns, beyond the editor."],
 	[8, "stretch", "Stretch", &"editor_stretch", "Stretch a part's flat sides, a block at a time."],
-	[9, "volumes", "Volume", &"editor_volumes", "Closed spaces: see them, and make them rooms, solid or hidden."],
-	[10, "material", "Material", &"editor_material", "What parts are made of: how heavy they are, and where the weight is."],
 	[MIRROR, "mirror", "Mirror", &"editor_mirror", "Build both sides at once."],
+	[4, "tune", "Tune", &"editor_tune", "Part options: names, speed, strength, ranges, processor code."],
+	[3, "logic", "Logic", &"editor_logic", "Link controls, lights, processors, servos and hinges."],
+	[10, "material", "Material", &"editor_material", "What parts are made of: how heavy they are, and where the weight is."],
+	[5, "bodies", "Bodies", &"editor_bodies", "Physics bodies: see, merge, primary or secondary."],
+	[9, "volumes", "Volume", &"editor_volumes", "Closed spaces: see them, and make them rooms, solid or hidden."],
+	[7, "move", "Move", &"editor_move_tool", "Where the vehicle spawns, beyond the editor."],
 ]
 const SWATCHES: Array[int] = [0xFFFFFF, 0xC4C8CE, 0x7C828C, 0x3A3F48, 0x15181D, 0x7A2E22, 0xC23B2E, 0xE67E30, 0xF0C23C, 0x8FBF4A,
 	0x3F7D44, 0x2B5C57, 0x55A5C8, 0x2F5FA8, 0x27365F, 0x6B4C9A, 0xC77BA6, 0x8A6242, 0xC9A877, 0x5A6440]
@@ -90,7 +90,7 @@ func _init() -> void:
 		column.add_child(page)
 		_pages[entry[0]] = page
 	_build_paint(_pages[2])
-	_build_hint(_pages[3], "Drag from an output (right) to an input (left), or from an empty input to an output, to link them. Drag a linked input away to move or drop its link; Shift + drag an output to move all its links to another output, or drop them.\n\nCtrl + click a ring to hold its link: then click inputs one after another to link an output to them all (again to unlink), or outputs to try them on an input in turn. Click away or press Esc to let go.\n\nAn input takes one link; an output can feed any number. Each part unfolds its inputs and outputs under the mouse; click its name to keep them open.\n\nShapes show the kind of value: round for any number, square for on or off, half full for a fraction from 0 to 1, a triangle for a colour. A small sign marks a link between kinds that don't go together.")
+	_build_hint(_pages[3], "Drag from an output (right) to an input (left), or from an empty input to an output, to link them. Drag a linked input away to move or drop its link; Shift + drag an output to move all its links to another output, or drop them.\n\nHold Ctrl and click a ring to hold its link: still holding Ctrl, click inputs one after another to link an output to them all (again to unlink), or outputs to try them on an input in turn. Let go of Ctrl, click away or press Esc to let go of the link.\n\nAn input takes one link; an output can feed any number. Each part unfolds its inputs and outputs under the mouse; click its name to keep them open.\n\nShapes show the kind of value: round for any number, square for on or off, half full for a fraction from 0 to 1, a triangle for a colour. A small sign marks a link between kinds that don't go together.")
 	_build_hint(_pages[4], "Click a part to see its options on the left.")
 	_build_hint(_pages[5], "Each body has its own color. Click one to see it on the left, set it primary or secondary, or merge it into another.")
 	_build_select(_pages[6])

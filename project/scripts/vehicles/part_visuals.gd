@@ -27,6 +27,13 @@ const MARKS_OUT := 0.36        # cells from the middle to the outer end of the m
 const SLIDER_TRAVEL := 0.28    # cells a slider's knob goes either way from the middle of its track
 const SLIDER_TRACK := 0.075    # cells: the width of a track
 const BULB_AT := Vector3(0.5, 0.82, 0.5)   # cells: the middle of a light's bulb
+const GLASS_AT := Vector3(0.5, 0.5, 0.5)   # and of a bulb's glass (on its socket, parts.cpp)
+const TOGGLE_TILT := 25.0      # degrees a toggle switch's lever tips either way
+const LEVER_TILT := 35.0       # and a lever switch's
+const PIVOT_Y := 1.07          # cells up: where a toggle's and a lever's handles turn
+const METAL := Color(0.72, 0.73, 0.72)   # chrome and brass bits of the older looks
+const BRASS := Color(0.72, 0.58, 0.3)
+const YELLOW := Color(0.95, 0.78, 0.12)  # the collar of a mushroom button
 const PINS_EACH := 4           # pins along each side of a block of a processor
 const PIN_COLOR := Color(0.03, 0.03, 0.035)
 const TRACK_COLOR := Color(0.03, 0.03, 0.035)
@@ -36,15 +43,26 @@ static var _materials := {}    # name -> ShaderMaterial
 static var _glowing := 0.0     # what _triangle() marks, as UV2.x
 
 
-## What moves (or glows): the dial's pointer, the knob's cap, the switch's rocker, the button's cap, a slider's knob
-## (in the middle of the panel: slider_x() says where each is), a light's bulb.
-static func moving_mesh(kind: StringName) -> ArrayMesh:
-	return _cached(&"%s_moving" % kind)
+## What moves (or glows): the dial's pointer, the knob's cap, the switch's rocker or handle, the
+## button's cap, a slider's knob (in the middle of the panel: slider_x() says where each is), a
+## light's bulb, an indicator's lens, a bulb's glass. `style`: the part's (VehicleDesign.PART_SETTINGS).
+static func moving_mesh(kind: StringName, style := 0) -> ArrayMesh:
+	return _cached(StringName("%s_moving%s" % [kind, _styled(style)]))
 
 
-## What stays: the marks, the switch's frame, the button's ring, a light's socket; a slider panel's `count` tracks.
-static func still_mesh(kind: StringName, count := 1) -> ArrayMesh:
-	return _cached(&"slider_still_%d" % clampi(count, 1, LogicPorts.MOST_SLIDERS) if kind == &"slider" else &"%s_still" % kind)
+## What stays: the marks, the switch's frame, the button's ring, a light's socket, an indicator's
+## bezel, a bulb's cage; a slider panel's `count` tracks.
+static func still_mesh(kind: StringName, count := 1, style := 0) -> ArrayMesh:
+	return _cached(&"slider_still_%d" % clampi(count, 1, LogicPorts.MOST_SLIDERS) if kind == &"slider" else StringName("%s_still%s" % [kind, _styled(style)]))
+
+
+static func _styled(style: int) -> String:
+	return "" if style <= 0 else "_%d" % style
+
+
+## Where the light of a lamp comes from, in cells.
+static func lamp_at(kind: StringName) -> Vector3:
+	return GLASS_AT if kind == &"bulb" else BULB_AT
 
 
 ## Whether a part's still mesh is its marks (marks_material()).
@@ -121,7 +139,12 @@ static func frame_of(at: Vector3i, turn: int) -> Transform3D:
 ## How far the moving part is turned, `share` of the way from its lowest (0) to its highest (1).
 ## A dial's pointer goes on round past its marks; a knob's line stops at them. A switch's rocker tips
 ## about its middle; a button's cap sinks.
-static func turned_by(kind: StringName, share: float) -> Transform3D:
+static func turned_by(kind: StringName, share: float, style := 0) -> Transform3D:
+	if kind == &"switch" and style > 0:   # a toggle's or a lever's handle, about its pivot
+		var pivot := Vector3(0.5, PIVOT_Y, 0.5) * UnpBuild.get_grid()
+		var tilt := TOGGLE_TILT if style == 1 else LEVER_TILT
+		var angle := deg_to_rad(lerpf(-tilt, tilt, clampf(share, 0.0, 1.0)))
+		return Transform3D(Basis(), pivot) * Transform3D(Basis(Vector3.RIGHT, angle), Vector3.ZERO) * Transform3D(Basis(), -pivot)
 	if kind == &"button":
 		return Transform3D(Basis(), Vector3(0.0, -BUTTON_SINKS * clampf(share, 0.0, 1.0), 0.0) * UnpBuild.get_grid())
 	if kind == &"slider":   # along its track: its lowest toward +z, its highest toward -z
@@ -175,6 +198,61 @@ static func _cached(name: StringName) -> ArrayMesh:
 				_octagon(tool, Vector3(0.5, 0.84, 0.5), 0.11, 0.035, LIGHT)
 			&"light_still":     # the ring it sits in
 				_octagon(tool, Vector3(0.5, 0.7, 0.5), 0.3, 0.025, DARK)
+			&"switch_moving_1":   # a toggle: a thin bat handle from its pivot, a ball on its end
+				_octagon(tool, Vector3(0.5, PIVOT_Y - 0.02, 0.5), 0.03, 0.24, METAL)
+				_octagon(tool, Vector3(0.5, PIVOT_Y + 0.2, 0.5), 0.05, 0.06, METAL)
+			&"switch_still_1":    # its round plate and the nut it stands in
+				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.17, 0.025, DARK)
+				_octagon(tool, Vector3(0.5, SWITCH_TOP + 0.025, 0.5), 0.08, 0.05, METAL)
+			&"switch_moving_2":   # a lever: a flat arm from its pivot, a black grip on its end
+				_box(tool, Vector3(0.465, PIVOT_Y - 0.03, 0.47), Vector3(0.535, PIVOT_Y + 0.34, 0.53), METAL)
+				_octagon(tool, Vector3(0.5, PIVOT_Y + 0.32, 0.5), 0.065, 0.12, DARK)
+			&"switch_still_2":    # its base plate and the two cheeks it turns between
+				_box(tool, Vector3(0.3, SWITCH_TOP, 0.18), Vector3(0.7, SWITCH_TOP + 0.03, 0.82), DARK)
+				for x: float in [0.4, 0.55]:
+					_box(tool, Vector3(x, SWITCH_TOP + 0.03, 0.4), Vector3(x + 0.05, PIVOT_Y + 0.05, 0.6), DARK)
+			&"button_moving_1":   # a square cap
+				_box(tool, Vector3(0.32, SWITCH_TOP, 0.32), Vector3(0.68, SWITCH_TOP + 0.08, 0.68), ACCENT)
+			&"button_still_1":    # its square frame
+				for side: Array in [[0.26, 0.26, 0.74, 0.3], [0.26, 0.7, 0.74, 0.74], [0.26, 0.3, 0.3, 0.7], [0.7, 0.3, 0.74, 0.7]]:
+					_box(tool, Vector3(side[0], SWITCH_TOP, side[1]), Vector3(side[2], SWITCH_TOP + 0.03, side[3]), DARK)
+			&"button_moving_2":   # a mushroom head on a stem
+				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.1, 0.1, DARK)
+				_octagon(tool, Vector3(0.5, SWITCH_TOP + 0.1, 0.5), 0.3, 0.07, ACCENT)
+				_octagon(tool, Vector3(0.5, SWITCH_TOP + 0.17, 0.5), 0.24, 0.03, ACCENT)
+			&"button_still_2":    # the yellow collar round its stem
+				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.2, 0.04, YELLOW)
+			&"indicator_moving":   # a round jewel lens, domed, that glows
+				_glowing = 1.0
+				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.13, 0.045, LIGHT)
+				_octagon(tool, Vector3(0.5, SWITCH_TOP + 0.045, 0.5), 0.1, 0.03, LIGHT)
+				_octagon(tool, Vector3(0.5, SWITCH_TOP + 0.075, 0.5), 0.06, 0.02, LIGHT)
+			&"indicator_still":    # its chrome bezel
+				_octagon(tool, Vector3(0.5, SWITCH_TOP, 0.5), 0.18, 0.03, METAL)
+			&"indicator_moving_1":   # a square lens
+				_glowing = 1.0
+				_box(tool, Vector3(0.36, SWITCH_TOP, 0.36), Vector3(0.64, SWITCH_TOP + 0.04, 0.64), LIGHT)
+			&"indicator_still_1", &"indicator_still_2":   # a dark bezel round it
+				var outline: Array = _indicator_outline(String(name).ends_with("2"), 0.04)
+				_prism(tool, outline, SWITCH_TOP, SWITCH_TOP + 0.025, DARK)
+			&"indicator_moving_2":   # a triangular lens, pointing ahead (-z)
+				_glowing = 1.0
+				_prism(tool, _indicator_outline(true, 0.0), SWITCH_TOP, SWITCH_TOP + 0.04, LIGHT)
+			&"bulb_moving", &"bulb_moving_1":   # the glass of a bulb, wide in the middle and round on top, that glows
+				_glowing = 1.0
+				var rings := [[0.22, 0.09], [0.27, 0.14], [0.33, 0.18], [0.41, 0.2], [0.5, 0.2], [0.58, 0.18], [0.65, 0.14], [0.7, 0.09], [0.73, 0.045]]
+				for i in rings.size() - 1:
+					var radius: float = rings[i][1]
+					_octagon(tool, Vector3(0.5, rings[i][0], 0.5), radius, float(rings[i + 1][0]) - float(rings[i][0]), LIGHT)
+			&"bulb_still_1":      # a cage: six bars round the glass, between a ring at the socket and a cap on top
+				for i in 6:
+					var angle := TAU * (i + 0.5) / 6.0
+					var at := Vector2(0.5, 0.5) + Vector2(cos(angle), sin(angle)) * 0.25
+					_box(tool, Vector3(at.x - 0.016, 0.2, at.y - 0.016), Vector3(at.x + 0.016, 0.8, at.y + 0.016), DARK)
+				_bars_ring(tool, 0.26, 0.2, 0.03, DARK)
+				_bars_ring(tool, 0.26, 0.5, 0.025, DARK)
+				_octagon(tool, Vector3(0.5, 0.78, 0.5), 0.27, 0.03, DARK)
+				_octagon(tool, Vector3(0.5, 0.81, 0.5), 0.07, 0.04, BRASS)
 			&"slider_still_1", &"slider_still_2", &"slider_still_3":   # the tracks, dark and just over the top
 				var count := int(String(name).right(1))
 				for i in count:
@@ -195,6 +273,41 @@ static func _cached(name: StringName) -> ArrayMesh:
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		_meshes[name] = mesh
 	return _meshes[name]
+
+
+## The outline (x, z) of an indicator's lens: a square, or a triangle pointing to -z; `out` cells bigger.
+static func _indicator_outline(triangle: bool, out: float) -> Array:
+	if triangle:
+		var r := 0.17 + out * 2.0
+		return [Vector2(0.5, 0.5 - r), Vector2(0.5 + r * 0.866, 0.5 + r * 0.5), Vector2(0.5 - r * 0.866, 0.5 + r * 0.5)]
+	var h := 0.14 + out
+	return [Vector2(0.5 - h, 0.5 - h), Vector2(0.5 + h, 0.5 - h), Vector2(0.5 + h, 0.5 + h), Vector2(0.5 - h, 0.5 + h)]
+
+
+## Straight up from a convex outline (x, z) from `y0` to `y1`, closed on top.
+static func _prism(tool: SurfaceTool, outline: Array, y0: float, y1: float, color: Color) -> void:
+	var middle := Vector3.ZERO
+	for p: Vector2 in outline:
+		middle += Vector3(p.x, 0.0, p.y) / outline.size()
+	for i in outline.size():
+		var a: Vector2 = outline[i]
+		var b: Vector2 = outline[(i + 1) % outline.size()]
+		var p := Vector3(a.x, y0, a.y)
+		var q := Vector3(b.x, y0, b.y)
+		var up := Vector3.UP * (y1 - y0)
+		_quad(tool, [p, q, q + up, p + up], (p + q) * 0.5 - Vector3(middle.x, y0, middle.z), color)
+		_triangle(tool, [Vector3(middle.x, y1, middle.z), p + up, q + up], Vector3.UP, color)
+
+
+## A thin ring of eight straight bars round the middle of the cell, `radius` out, at `y`.
+static func _bars_ring(tool: SurfaceTool, radius: float, y: float, high: float, color: Color) -> void:
+	for i in 8:
+		var a := Vector2(0.5, 0.5) + Vector2.from_angle(TAU * i / 8.0) * radius
+		var b := Vector2(0.5, 0.5) + Vector2.from_angle(TAU * (i + 1) / 8.0) * radius
+		var along := (b - a).normalized()
+		var across := Vector2(-along.y, along.x) * 0.014
+		var corners: Array = [a - across, b - across, b + across, a + across]
+		_prism(tool, corners, y, y + high, color)
 
 
 ## A box from `low` to `high`.

@@ -1170,6 +1170,10 @@ func _delete(ids: Array) -> void:
 ## A command dragged from the typing list: the list keeps the mouse, so its release is caught here.
 ## Let go over a slot, it is kept there; over the list, it is chosen.
 func _input(event: InputEvent) -> void:
+	if VehicleEditor._lets_go_of_ctrl(event) and _drag.get("held", false):   # a link is held only while Ctrl is
+		_drag = {}
+		_canvas.queue_redraw()
+		return
 	if _drag.get("kind", "") != "slot" or not event is InputEventMouseButton:
 		return
 	var button := event as InputEventMouseButton
@@ -1455,7 +1459,7 @@ func _show_panel() -> void:
 	var ids := _selected.keys().filter(func(id: int) -> bool: return graph.tiles.has(id))
 	if ids.size() != 1:
 		_panel_text("Heading", "Tiles" if ids.is_empty() else "%d tiles chosen" % ids.size())
-		_panel_text("Caption", "Click a tile to set it up here. Double click the board (or use New Tile) for a new one, then type what it should do.\n\nDrag from the right side of a tile onto another, or from an empty node onto a tile, to link them; Shift and drag from the right side to move all its links. Ctrl + click the right side of a tile, or a node, to hold its link and click one tile after another; click the board or press Esc to let go. Drag on the board to choose tiles in a box; hold the right mouse button to move around.\n\nCtrl+C, Ctrl+X and Ctrl+V copy, cut and paste tiles; Ctrl+Z undoes any change." if ids.is_empty()
+		_panel_text("Caption", "Click a tile to set it up here. Double click the board (or use New Tile) for a new one, then type what it should do.\n\nDrag from the right side of a tile onto another, or from an empty node onto a tile, to link them; Shift and drag from the right side to move all its links. Hold Ctrl and click the right side of a tile, or a node, to hold its link, and click one tile after another while Ctrl is held; let go of Ctrl, click the board or press Esc to let go of it. Drag on the board to choose tiles in a box; hold the right mouse button to move around.\n\nCtrl+C, Ctrl+X and Ctrl+V copy, cut and paste tiles; Ctrl+Z undoes any change." if ids.is_empty()
 			else "Delete removes them; drag one to move them all.")
 		return
 	var tile: Dictionary = graph.tiles[ids[0]]

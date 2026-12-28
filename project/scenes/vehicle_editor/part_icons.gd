@@ -47,6 +47,13 @@ func _init() -> void:
 		# The shader goes by the part's own directions, so a part keeps its light however it is turned.
 		var middle := Vector3(UnpBuild.get_shape_size(shape, 0)) * VehicleDesign.GRID * 0.5
 		var scaled := turn * (0.66 / (middle.length() * 2.0 * 0.82))
+		if VehicleEditor.PLACED_FLIPPED.has(id):   # upside down, as they are placed: their pistons on top
+			scaled = scaled * Basis(Vector3.BACK, PI)
+			var paint := PackedInt32Array()
+			paint.resize(UnpBuild.get_shape_paints(shape))
+			paint.fill(0x5A6068)
+			for look in PistonLook.make_all(shape, Vector3i.ZERO, 0, paint, true):
+				picture.add_child(look)
 		picture.transform = Transform3D(scaled, Vector3(number % COLUMNS + 0.5, -(number / COLUMNS) - 0.5, 0.0) - scaled * middle)
 		add_child(picture)
 		if ControlLook.is_dressed(id):   # as it is placed: at its lowest, a dial and a light dark

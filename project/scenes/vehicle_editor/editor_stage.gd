@@ -279,7 +279,7 @@ func show_materials(groups: Array, centre: Variant) -> void:
 			continue
 		var node := MeshInstance3D.new()
 		node.mesh = tool.commit()
-		node.material_override = _overlay_material(group[1], 0.55)
+		node.material_override = _overlay_material((group[1] as Color).lerp(Color.WHITE, 0.35), 0.32)   # washed out: the paint shows through
 		_materials.add_child(node)
 	if centre != null:
 		var mark := MeshInstance3D.new()

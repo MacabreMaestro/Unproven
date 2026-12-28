@@ -13,7 +13,7 @@ extends Node3D
 ## second), so a switch flips and a button sinks instead of jumping; what the part gives changes at
 ## once all the same. Flat ones, and the first place shown, are put there at once.
 
-const KINDS: Array[StringName] = [&"knob", &"dial", &"switch", &"button", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
+const KINDS: Array[StringName] = [&"knob", &"dial", &"switch", &"button", &"slider", &"light", &"indicator", &"bulb", &"processor", &"processor_1x2", &"processor_2x2"]
 const LIGHT_ENERGY := 3.0          # at brightness 100, white
 const LIGHT_FADES_FROM := 90.0     # metres: a light's light fades out beyond this
 const LABEL_SEEN_UP_TO := 25.0     # metres
@@ -21,6 +21,8 @@ const LABEL_COLOR := Color(0.93, 0.94, 0.96)
 const NAME_ACROSS := 0.82          # of a processor's top across (less its edges) its name may take
 const NAME_EDGES := 0.28           # cells of the top that aren't flat (parts.cpp)
 const EASING := 25.0               # how fast what moves follows: 1 - e^(-EASING t) of the way after t seconds
+const FLARE_SEEN_UP_TO := 3000.0   # metres: a lit lamp's far glow (lamp_flare.gdshader)
+const FLARE_SHADER := preload("res://assets/shaders/lamp_flare.gdshader")
 
 static var _materials := {}        # &"glow", &"flat" -> ShaderMaterial
 
@@ -30,6 +32,8 @@ var _moving: Array[MeshInstance3D] = []
 var _still: MeshInstance3D
 var _face: MeshInstance3D          # a dial's, which lights up
 var _lamp: Light3D
+var _flare: MeshInstance3D         # a light's or a bulb's glow seen from far off
+var _style := 0                    # how it looks (VehicleDesign.PART_SETTINGS)
 var _name: Label3D
 var _size := Vector3i.ONE          # cells, of the part as it is built (not turned)
 var _count := 1                    # sliders shown
@@ -79,18 +83,19 @@ func _dress(setting: Callable) -> void:
 		return
 	if kind == &"slider":
 		_count = LogicPorts.slider_count(setting)
+	_style = int(setting.call(&"style", 0.0))
 	for i in _count:
-		_moving.append(_mesh(PartVisuals.moving_mesh(kind), own))
-	var still := PartVisuals.still_mesh(kind, _count)
+		_moving.append(_mesh(PartVisuals.moving_mesh(kind, _style), own))
+	var still := PartVisuals.still_mesh(kind, _count, _style)
 	if still.get_surface_count() > 0:
 		var material: Material = PartVisuals.marks_material(kind, _flat) if PartVisuals.has_marks(kind) else (own if _flat else MaterialLibrary.get_material(&"vehicle"))
 		_still = _mesh(still, material)
 	if kind == &"dial":
 		_face = _mesh(PartVisuals.face_mesh(), own)
-	if kind == &"light" and not _flat:
-		var spot: bool = setting.call(&"spot", false) == true
+	if (kind == &"light" or kind == &"bulb") and not _flat:   # an indicator only glows
+		var spot: bool = kind == &"light" and setting.call(&"spot", false) == true
 		_lamp = SpotLight3D.new() if spot else OmniLight3D.new()
-		_lamp.position = PartVisuals.BULB_AT * UnpBuild.get_grid()
+		_lamp.position = PartVisuals.lamp_at(kind) * UnpBuild.get_grid()
 		var reach := clampf(float(setting.call(&"reach", 10.0)), 1.0, 40.0)
 		if spot:
 			var lamp := _lamp as SpotLight3D
@@ -106,11 +111,34 @@ func _dress(setting: Callable) -> void:
 		_lamp.distance_fade_length = 20.0
 		_lamp.visible = false
 		add_child(_lamp)
+		_flare = _make_flare(_lamp.position, _lamp.light_energy / LIGHT_ENERGY)
 	for i in _moving.size():
 		_shares.append(0.0)
 		_goals.append(0.0)
 		_placed.append(false)
 		_put(i, 0.0)
+
+
+## The glow of a lit lamp from far off, at `at`, as strong as `strength` (its brightness, 0 to 1).
+## Its light only reaches `reach` and fades out past LIGHT_FADES_FROM, but this is seen as far as
+## FLARE_SEEN_UP_TO, as a point; a wall in the way hides it.
+func _make_flare(at: Vector3, strength: float) -> MeshInstance3D:
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	var material := ShaderMaterial.new()
+	material.shader = FLARE_SHADER
+	quad.material = material
+	var node := MeshInstance3D.new()
+	node.mesh = quad
+	node.position = at
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	node.visibility_range_end = FLARE_SEEN_UP_TO
+	node.custom_aabb = AABB(Vector3.ONE * -2.0, Vector3.ONE * 4.0)   # (drawn bigger than the quad, far off)
+	node.visible = false
+	node.set_meta(&"strength", clampf(strength, 0.05, 1.0))
+	add_child(node)
+	return node
 
 
 func _mesh(mesh: Mesh, material: Material) -> MeshInstance3D:
@@ -177,7 +205,7 @@ func _process(delta: float) -> void:
 
 func _put(i: int, share: float) -> void:
 	_shares[i] = share
-	var turned := PartVisuals.turned_by(kind, share)
+	var turned := PartVisuals.turned_by(kind, share, _style)
 	if kind == &"slider":
 		turned.origin.x += (PartVisuals.slider_x(i, _count) - 0.5) * UnpBuild.get_grid()
 	if _moving[i].transform != turned:
@@ -203,15 +231,20 @@ func show_backlight(color: Color) -> void:
 		_glow(_face, color)
 
 
-## A light lit in `color`, or dark (black).
+## A light, indicator or bulb lit in `color`, or dark (black).
 func show_lit(color: Color) -> void:
-	if kind != &"light" or _moving.is_empty():
+	if not kind in LogicKeys.LAMPS or _moving.is_empty():
 		return
 	var lit := _glow(_moving[0], color)
 	if _lamp != null:
 		_lamp.visible = lit
 		if lit and _lamp.light_color != color:
 			_lamp.light_color = color
+	if _flare != null:
+		_flare.visible = lit
+		if lit:
+			var linear := color.srgb_to_linear()
+			_set_parameter(_flare, &"flare_color", Vector3(linear.r, linear.g, linear.b) * float(_flare.get_meta(&"strength")) * 1.5)
 
 
 ## A processor's pins: one for each of `count` inputs, shared out round its sides from the front.

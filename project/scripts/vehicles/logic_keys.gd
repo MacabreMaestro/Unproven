@@ -25,7 +25,10 @@ const MOST_ABOUT := 160              # characters of the description of a proces
 ## The sizes of processor.
 const PROCESSORS: Array[StringName] = [&"processor", &"processor_1x2", &"processor_2x2"]
 ## Parts the player names with the tune tool; the others are called what they are.
-const NAMED: Array[StringName] = [&"knob", &"dial", &"processor", &"processor_1x2", &"processor_2x2", &"switch", &"button", &"light"]
+const NAMED: Array[StringName] = [&"knob", &"dial", &"processor", &"processor_1x2", &"processor_2x2", &"switch", &"button", &"light", &"indicator", &"bulb"]
+## Parts lit by a colour (their Colour and On inputs): a light and a bulb also light what is round
+## them; an indicator only glows.
+const LAMPS: Array[StringName] = [&"light", &"indicator", &"bulb"]
 ## The program of a new processor.
 const DEFAULT_CODE := "# Runs every frame. input(1) is the first input linked to this processor;\n# input(\"Name\") takes an input by the name of what is linked to it.\noutput(\"Output\", input(1) * 1.8)\n"
 

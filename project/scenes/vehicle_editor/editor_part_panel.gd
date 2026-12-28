@@ -13,7 +13,8 @@ signal volume_kind_chosen(first: Vector3i, kind: int)
 ## More about some options, shown when the mouse is on them: setting -> text.
 const TIPS := {&"reach": "How far its light reaches.", &"angle": "How wide a spotlight's beam is, edge to edge.",
 	&"brightness": "How bright it is at full colour (255255255); darker colours give less light.",
-	&"toggle": "Off: a push button, down only while held. On: each press turns it on or off."}
+	&"toggle": "Off: a push button, down only while held. On: each press turns it on or off.",
+	&"style": "How it looks. What it does stays the same."}
 
 var _title := Label.new()
 var _text := Label.new()
@@ -81,6 +82,8 @@ func show_values(design: VehicleDesign, cell: Vector3i) -> void:
 				(control as LineEdit).text = str(value)
 		elif control is CheckButton:
 			(control as CheckButton).set_pressed_no_signal(bool(value))
+		elif control is OptionButton:
+			(control as OptionButton).select(int(value))
 		elif control is HSlider:
 			var dragged := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and control.get_global_rect().has_point(control.get_global_mouse_position())
 			if not dragged:
@@ -281,8 +284,8 @@ func _add_sliders(design: VehicleDesign, cell: Vector3i, entries: Array, locked:
 				_add_setting(design, cell, entry, locked)
 
 
-## One of PART_SETTINGS: a check for a switch, a slider with its value for a share (0 to 100), else a
-## number to type or step.
+## One of PART_SETTINGS: a check for a switch, a list for a choice, a slider with its value for a
+## share (0 to 100), else a number to type or step.
 func _add_setting(design: VehicleDesign, cell: Vector3i, entry: Array, locked: bool) -> void:
 	var setting: StringName = entry[0]
 	var value: Variant = design.get_setting(cell, setting)
@@ -300,6 +303,17 @@ func _add_setting(design: VehicleDesign, cell: Vector3i, entry: Array, locked: b
 		check.toggled.connect(func(on: bool) -> void: setting_changed.emit(cell, setting, on))
 		_rows.add_child(check)
 		_values[setting] = [check, null, entry]
+		return
+	if entry.size() == 7:   # a choice among names
+		var choice := OptionButton.new()
+		for name: String in entry[6]:
+			choice.add_item(name)
+		choice.select(clampi(int(value), 0, (entry[6] as Array).size() - 1))
+		choice.focus_mode = Control.FOCUS_NONE
+		choice.disabled = locked
+		choice.item_selected.connect(func(index: int) -> void: setting_changed.emit(cell, setting, float(index)))
+		_row(entry[1], choice, tip)
+		_values[setting] = [choice, null, entry]
 		return
 	var position := design.id_at(cell) == &"switch" and setting == &"start"   # 0 to 1, or 2 with three positions
 	if position:

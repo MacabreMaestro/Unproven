@@ -23,10 +23,13 @@ enum Tool {PLACE, DELETE, PAINT, LOGIC, TUNE, BODIES, SELECT, MOVE, STRETCH, VOL
 const SLOTS := 10
 const CLASH_EVERY := 1.0           # seconds between looks for parts in the ground (with the world behind)
 const CLASH_MOST := 6000           # parts: more, and they aren't looked for
+## Parts first placed upside down (turned half round z), as their pictures show them: heavy duty
+## hinges, whose pistons are under them as built and would otherwise not be seen.
+const PLACED_FLIPPED: Array[StringName] = [&"hinge_heavy", &"hinge_heavy_large"]
 ## Which way these parts point: they turn to stand on what they are put on.
 const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"servo_heavy": Vector3i.UP, &"servo_heavy_turned_left": Vector3i.UP, &"servo_heavy_turned_right": Vector3i.UP, &"servo_heavy_large": Vector3i.UP, &"servo_heavy_large_turned_left": Vector3i.UP, &"servo_heavy_large_turned_right": Vector3i.UP, &"carriage": Vector3i.UP, &"carriage_heavy": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_bent": Vector3i.UP,
 	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"processor_1x2": Vector3i.UP,
-	&"processor_2x2": Vector3i.UP, &"knob": Vector3i.UP, &"switch": Vector3i.UP, &"button": Vector3i.UP, &"slider": Vector3i.UP, &"light": Vector3i.UP, &"pipe_small": Vector3i.BACK,
+	&"processor_2x2": Vector3i.UP, &"knob": Vector3i.UP, &"switch": Vector3i.UP, &"button": Vector3i.UP, &"slider": Vector3i.UP, &"light": Vector3i.UP, &"indicator": Vector3i.UP, &"bulb": Vector3i.UP, &"pipe_small": Vector3i.BACK,
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK,
 	&"panel": Vector3i.BACK, &"panel_triangle": Vector3i.BACK, &"panel_mitre": Vector3i.BACK, &"glass": Vector3i.BACK,
 	&"panel_thin": Vector3i.BACK, &"panel_thin_triangle": Vector3i.BACK, &"panel_thin_mitre": Vector3i.BACK,
@@ -875,9 +878,18 @@ func choose_part(id: StringName) -> void:
 	_program = {}
 	_stretch = Vector3i.ZERO
 	if id != part:
+		if PLACED_FLIPPED.has(id):
+			_turn = flipped_turn()
+		elif PLACED_FLIPPED.has(part):
+			_turn = 0
 		part = id
 		_turned_by_hand = false
 	set_tool(Tool.PLACE)
+
+
+## Half round z: how PLACED_FLIPPED parts are first placed.
+static func flipped_turn() -> int:
+	return BuildSelection.turned(0, Basis(Vector3.BACK, PI))
 
 
 ## A preset or saved processor (ProcessorLibrary) from the parts: processors placed get its name, code
@@ -1697,6 +1709,11 @@ func ask_load() -> void:
 ## would otherwise keep the mouse button for itself, and the view turning on while the mouse goes
 ## over a menu (the inventory, a panel) with the button held.
 func _input(event: InputEvent) -> void:
+	if _lets_go_of_ctrl(event) and ui.logic_view.is_holding():   # a link is held only while Ctrl is
+		ui.logic_view.cancel()
+		ui.logic_view.queue_redraw()
+		if _press.has("logic"):
+			_press = {}
 	if event is InputEventKey and _takes_input() and InputActions.triggered(event, &"editor_inventory"):
 		show_inventory(not ui.inventory.visible)
 		get_viewport().set_input_as_handled()
@@ -1711,6 +1728,10 @@ func _input(event: InputEvent) -> void:
 			and (event.is_action_released(&"editor_place") or event.is_action_released(&"editor_pick_color")):
 		_release()
 		get_viewport().set_input_as_handled()
+
+
+static func _lets_go_of_ctrl(event: InputEvent) -> bool:
+	return event is InputEventKey and not event.pressed and (event as InputEventKey).keycode == KEY_CTRL
 
 
 func _takes_input() -> bool:
@@ -2583,7 +2604,7 @@ func _show_controls() -> void:
 				shown.shares = []
 				for i in LogicPorts.slider_count(setting):
 					shown.shares.append(_share_at_spawn(setting, LogicPorts.slider_setting(&"min", i), LogicPorts.slider_setting(&"max", i), LogicPorts.slider_setting(&"start", i)))
-			&"light":
+			&"light", &"indicator", &"bulb":
 				pass
 			_:          # a processor
 				shown.pins = design.linked_inputs(at)

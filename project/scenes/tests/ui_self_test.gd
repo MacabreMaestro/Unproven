@@ -413,6 +413,17 @@ func _test_part_catalog() -> void:
 		_check(PartCatalog.description_of(id).length() < 125, "Parts: the description of '%s' is long" % id)
 		_check(PartCatalog.search(PartCatalog.title_of(id))[0] == id, "Parts: searching for '%s' finds something else first" % PartCatalog.title_of(id))
 	_check(is_equal_approx(PartCatalog.BLOCK_MASS, Vehicles.DENSITY * pow(VehicleDesign.GRID, 3)), "Parts: a block's mass in strengths is not what the world weighs it")
+	# Styles: a whole number in its range, and every one has something to show.
+	var styled := VehicleDesign.new()
+	styled.edit(func(b: UnpBuild) -> void: b.place(Vector3i(0, 1, 0), PartCatalog.number_of(&"switch"), 0, 0, 0, 0xFFFFFF))
+	styled.set_setting(Vector3i(0, 1, 0), &"style", 1.6)
+	_check(styled.get_setting(Vector3i(0, 1, 0), &"style") == 2.0, "Parts: a switch's style is %s, not the nearest one" % styled.get_setting(Vector3i(0, 1, 0), &"style"))
+	for entry: Array in [[&"switch", 3], [&"button", 3], [&"indicator", 3], [&"bulb", 2]]:
+		for style in int(entry[1]):
+			_check(PartVisuals.moving_mesh(entry[0], style).get_surface_count() == 1, "Parts: style %d of '%s' shows nothing" % [style, entry[0]])
+	_check(PartVisuals.still_mesh(&"bulb", 1, 1).get_surface_count() == 1, "Parts: the caged bulb has no cage")
+	for id: StringName in LogicKeys.LAMPS:
+		_check(LogicPorts.of(id, func(_name: StringName, otherwise: Variant) -> Variant: return otherwise).size() == 2, "Parts: '%s' doesn't take a colour and On" % id)
 	for id: StringName in [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half", &"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right",
 			&"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right"]:
 		_check(PartCatalog.torque_of(id) > 0.0, "Parts: '%s' has no strength" % id)
@@ -450,7 +461,7 @@ func _test_part_catalog() -> void:
 			["decoration", []]]:
 		_check(PartCatalog.search(query[0]) == Array(query[1], TYPE_STRING_NAME, &"", null), "Parts: '%s' finds %s" % [query[0], PartCatalog.search(query[0])])
 	_check(PartCatalog.search_families("ramp") == Array([&"wedge"], TYPE_STRING_NAME, &"", null), "Parts: 'ramp' finds the families %s" % [PartCatalog.search_families("ramp")])
-	_check(PartCatalog.search("", "Controls").size() == 9 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
+	_check(PartCatalog.search("", "Controls").size() == 11 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
 
 
 func _test_vehicle_files() -> void:

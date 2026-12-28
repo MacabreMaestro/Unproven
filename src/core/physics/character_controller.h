@@ -78,6 +78,7 @@ public:
 private:
 	JPH::RefConst<JPH::Shape> make_shape(float height, JPH::Vec3Arg up = JPH::Vec3::sAxisY()) const;
 	void lie(); // the capsule lies as the body does (swimming), or stands
+	void carry(JPH::Vec3 &velocity, JPH::Vec3Arg up, float dt); // near a vehicle and off the ground: along with it
 	void crouch(bool wanted);
 	JPH::Vec3 fly(JPH::Vec3Arg velocity, JPH::Vec3Arg wanted, JPH::Vec3Arg up, float gravity, double altitude, float dt) const;
 	void check_ground(const Place &place);

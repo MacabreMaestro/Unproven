@@ -37,7 +37,7 @@ const CARRIAGES: Array[StringName] = [&"carriage", &"carriage_heavy"]   # JOINTS
 ## Parts with ports, processors too.
 const PARTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half",
 	&"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right", &"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right",
-	&"carriage", &"carriage_heavy", &"dial", &"knob", &"switch", &"button", &"slider", &"light", &"processor", &"processor_1x2", &"processor_2x2"]
+	&"carriage", &"carriage_heavy", &"dial", &"knob", &"switch", &"button", &"slider", &"light", &"indicator", &"bulb", &"processor", &"processor_1x2", &"processor_2x2"]
 
 
 static func has_ports(id: StringName) -> bool:
@@ -76,7 +76,7 @@ static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 			else:
 				out.append(_port("in", "", "Press", Kind.SWITCH, "Holds it down while above 0.5, as if a player held it. Players can still press it."))
 				out.append(_port("out", "", "Pressed", Kind.SWITCH, "1 while it is held down, by a player or this input, else 0."))
-		&"light":
+		&"light", &"indicator", &"bulb":
 			out.append(_port("in", "", "Colour", Kind.COLOUR, "Its colour and brightness: RRRGGGBBB, each 0 to 255 (255255255 white, 255000000 red). Dark while not linked or 0."))
 			out.append(_port("in", "/in/On", "On", Kind.SWITCH, "Lit above 0.5, dark below. Not linked: on."))
 		&"slider":

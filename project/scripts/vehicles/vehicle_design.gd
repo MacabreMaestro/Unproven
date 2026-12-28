@@ -35,6 +35,7 @@ var settings := {}                   # "x,y,z" -> {setting: value}: speeds, rang
 var links := {}                      # an input -> the output it takes (LogicKeys)
 var _outputs_seen := {}              # "room:code" -> the outputs it names (outputs_of())
 ## What can be set for a part: id -> [[setting, label, default, lowest, highest, step]], a bool for a switch.
+## A choice has its names last: [setting, label, default, 0, last, 1, [names]] (a whole number).
 const PART_SETTINGS := {
 	&"servo": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0], [&"spin", "Free spin", false]],
 	&"servo_3x3": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0], [&"spin", "Free spin", false]],
@@ -57,10 +58,14 @@ const PART_SETTINGS := {
 		[&"start", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01], [&"step", "Step", 1.0, 0.01, 1000.0, 0.01],
 		[&"sensitivity", "Sensitivity (per second held)", 50.0, 0.1, 10000.0, 0.1]],
 	&"dial": [[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01]],
-	&"switch": [[&"three", "Three positions", false], [&"start", "Position at spawn", 0.0, 0.0, 2.0, 1.0]],
-	&"button": [[&"toggle", "Toggle (stays on until pressed again)", false]],
+	&"switch": [[&"style", "Style", 0.0, 0.0, 2.0, 1.0, ["Rocker", "Toggle", "Lever"]], [&"three", "Three positions", false],
+		[&"start", "Position at spawn", 0.0, 0.0, 2.0, 1.0]],
+	&"button": [[&"style", "Style", 0.0, 0.0, 2.0, 1.0, ["Round", "Square", "Mushroom"]], [&"toggle", "Toggle (stays on until pressed again)", false]],
 	&"light": [[&"brightness", "Brightness", 50.0, 0.0, 100.0, 1.0], [&"reach", "Reach (metres)", 10.0, 1.0, 40.0, 0.5],
 		[&"spot", "Spotlight", false], [&"angle", "Spotlight width (°)", 40.0, 5.0, 80.0, 1.0]],
+	&"indicator": [[&"style", "Style", 0.0, 0.0, 2.0, 1.0, ["Round", "Square", "Triangle"]]],
+	&"bulb": [[&"style", "Style", 0.0, 0.0, 1.0, 1.0, ["Bare", "Caged"]], [&"brightness", "Brightness", 50.0, 0.0, 100.0, 1.0],
+		[&"reach", "Reach (metres)", 10.0, 1.0, 40.0, 0.5]],
 	# Each slider has its own name (&"name", &"name_2", &"name_3": SLIDER_NAMES), lowest, highest and start.
 	&"slider": [[&"count", "Sliders", 3.0, 1.0, 3.0, 1.0], [&"sensitivity", "Speed (held)", 50.0, 1.0, 100.0, 1.0],
 		[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01],
@@ -521,7 +526,8 @@ static func _fitted(id: StringName, setting: StringName, value: Variant) -> Vari
 			return value if value is bool else null
 		if not (value is float or value is int):
 			return null
-		return clampf(float(value), float(entry[3]), float(entry[4]))
+		var clamped := clampf(float(value), float(entry[3]), float(entry[4]))
+		return roundf(clamped) if entry.size() == 7 else clamped
 	return null
 
 

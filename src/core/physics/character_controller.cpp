@@ -4,6 +4,9 @@
 
 #include "core/physics/physics_world.h"
 
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 
@@ -13,6 +16,8 @@
 namespace unp::physics {
 
 namespace {
+constexpr float kCarryReach = 0.5f;       // metres from a vehicle's collision shape: its field (carry())
+constexpr float kCarryRate = 3.0f;        // per second: how fast speed across up comes to the vehicle's in it
 constexpr float kSlipFromDegrees = 41.0f; // feet begin to slip on ground this steep
 constexpr float kSlipSpeed = 2.4f;        // m/s, just before it is too steep to stand on
 constexpr float kSlideFrom = 0.35f;       // of the way from slipping to too steep: shown sliding, and no way up
@@ -261,6 +266,9 @@ void CharacterController::update(float dt) {
 	} else if (!m_swimming && !slid) {
 		velocity += gravity * dt;
 	}
+	if (!m_swimming && !(grounded && !moving_away)) {
+		carry(velocity, up, dt);
+	}
 	m_character->SetLinearVelocity(velocity);
 
 	JPH::CharacterVirtual::ExtendedUpdateSettings update_settings;
@@ -277,6 +285,42 @@ void CharacterController::update(float dt) {
 		m_character->SetLinearVelocity(moved);
 	}
 	check_ground(m_world.chart().place(to_planet(m_character->GetPosition())));
+}
+
+// Close to a vehicle (kCarryReach of its collision shape) and not standing on anything, as when
+// wedged between its parts or jumping inside it: how fast they go along, across `up`, comes slowly
+// (kCarryRate) to how fast the vehicle goes there. So a moving vehicle doesn't keep running into
+// them, pushing them out and being pushed back, and they stay with it in the air inside it. Up and
+// down is left alone (gravity, jumps, waves), and so is anything lighter than they are.
+void CharacterController::carry(JPH::Vec3 &velocity, JPH::Vec3Arg up, float dt) {
+	JPH::PhysicsSystem &system = m_world.system();
+	JPH::CollideShapeSettings settings;
+	settings.mMaxSeparationDistance = kCarryReach;
+	JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
+	const JPH::RMat44 at = m_character->GetCenterOfMassTransform();
+	// Only what moves (not the ground or anything fixed), and not secondary bodies, which touch nothing.
+	const JPH::SpecifiedBroadPhaseLayerFilter moving(BroadPhaseLayers::MOVING);
+	const JPH::SpecifiedObjectLayerFilter solid(Layers::MOVING);
+	system.GetNarrowPhaseQuery().CollideShape(m_character->GetShape(), JPH::Vec3::sOne(), at, settings, at.GetTranslation(), hits, moving, solid);
+	JPH::BodyID nearest;
+	float closest = -1.0e9f; // the deepest: a separation is negative
+	for (const JPH::CollideShapeResult &hit : hits.mHits) {
+		if (hit.mPenetrationDepth <= closest) {
+			continue;
+		}
+		JPH::BodyLockRead lock(system.GetBodyLockInterfaceNoLock(), hit.mBodyID2);
+		if (!lock.Succeeded() || !lock.GetBody().IsDynamic() || lock.GetBody().GetMotionProperties()->GetInverseMass() * m_settings.mass > 1.0f) {
+			continue;
+		}
+		closest = hit.mPenetrationDepth;
+		nearest = hit.mBodyID2;
+	}
+	if (nearest.IsInvalid()) {
+		return;
+	}
+	const JPH::Vec3 there = system.GetBodyInterfaceNoLock().GetPointVelocity(nearest, m_character->GetPosition());
+	const JPH::Vec3 apart = velocity - there;
+	velocity -= (apart - up * apart.Dot(up)) * std::min(1.0f, kCarryRate * dt);
 }
 
 JPH::RVec3 CharacterController::get_feet_position() const { return m_character->GetPosition(); }

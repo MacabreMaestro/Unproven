@@ -547,6 +547,44 @@ TEST_CASE("hull: one walks about in it while it drives and turns, and steps off 
 	CHECK(JPH::Vec3(walker.get_velocity().GetX(), 0, walker.get_velocity().GetZ()).Length() > 11.0f);
 }
 
+TEST_CASE("hull: in the air inside a moving one, they come along with it; on the ground beside it, not") {
+	using namespace unp::physics;
+	PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(400, 1, 400));
+	const JPH::BodyID car = world.create_hull(make_hull(cabin()), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 4000.0f, 0.0f);
+	JPH::BodyInterface &bodies = world.system().GetBodyInterface();
+	// Put in it a metre up, standing still, while it goes at 12 m/s: in a third of a second they go
+	// most of its speed along, before its back wall (4.5 m behind) reaches them.
+	CharacterController flier(world, world.get_world_transform(car) * JPH::Vec3(1.5f, 1.0f, 5.0f));
+	float fastest = 0.0f;
+	for (int i = 0; i < 20; ++i) {
+		bodies.SetLinearAndAngularVelocity(car, JPH::Vec3(0, 0, 12), JPH::Vec3::sZero());
+		flier.update(1.0f / 60.0f);
+		world.step(1.0f / 60.0f);
+		fastest = std::max(fastest, flier.get_velocity().GetZ());
+	}
+	const JPH::Vec3 in_car(world.get_world_transform(car).InversedRotationTranslation() * flier.get_feet_position());
+	CHECK(fastest > 6.5f);
+	CHECK(fastest < 12.5f);
+	CHECK(in_car.GetZ() > 1.8f); // (left in the air, they would be at 1.0, about to be hit)
+	// On the ground half a metre beside it, nothing pulls them along.
+	PhysicsWorld other;
+	other.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(400, 1, 400));
+	const JPH::BodyID passing = other.create_hull(make_hull(cabin()), JPH::RVec3(0, 0.02, 0), JPH::Quat::sIdentity(), 4000.0f, 0.0f);
+	CharacterController stander(other, JPH::RVec3(-0.6, 0.05, 3.0));
+	for (int i = 0; i < 30; ++i) {
+		stander.update(1.0f / 60.0f);
+		other.step(1.0f / 60.0f);
+	}
+	const JPH::RVec3 stood = stander.get_feet_position();
+	for (int i = 0; i < 60; ++i) {
+		other.system().GetBodyInterface().SetLinearAndAngularVelocity(passing, JPH::Vec3(0, 0, 5), JPH::Vec3::sZero());
+		stander.update(1.0f / 60.0f);
+		other.step(1.0f / 60.0f);
+	}
+	CHECK(JPH::Vec3(stander.get_feet_position() - stood).Length() < 0.1f);
+}
+
 TEST_CASE("hull: a door on a hinge opens, holds and closes; taking the car away takes the hinge") {
 	using namespace unp::physics;
 	PhysicsWorld world;

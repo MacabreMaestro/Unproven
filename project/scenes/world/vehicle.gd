@@ -446,8 +446,8 @@ func tip_of(key: String) -> String:
 			for i in values.size():
 				shown.append("%s %s" % [LogicPorts.slider_name(_setting_of(key), i), _number(float(knobs.get(values[i], 0.0)))])
 			return ", ".join(shown)
-		if control.key == key and control.kind == &"light":
-			return "%s: %s" % [_name_of(key, "Light"), ("Lit (%d)" % LogicPorts.number_of(_light_color(key))) if _is_lit(key) else "Dark"]
+		if control.key == key and control.kind in LogicKeys.LAMPS:
+			return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), ("Lit (%d)" % LogicPorts.number_of(_light_color(key))) if _is_lit(key) else "Dark"]
 		if control.key == key and not LogicKeys.is_processor(control.kind):
 			var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
 			if control.kind == &"switch" and knob_range(key).y < 1.5:
@@ -783,7 +783,7 @@ func _turn_controls() -> void:
 				for i in values.size():
 					var span := knob_range(values[i])
 					look.show_share(0.5 if span.y <= span.x else (float(knobs.get(values[i], 0.0)) - span.x) / (span.y - span.x), i)
-			&"light":
+			&"light", &"indicator", &"bulb":
 				look.show_lit(_light_color(key) if _is_lit(key) else Color.BLACK)
 
 

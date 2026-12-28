@@ -35,7 +35,7 @@ parts; nodes are the rings on parts).
   unlink it; Shift and drag from a tile's right side to give all its links to another tile, or let
   go on the board to drop them; Ctrl + click a tile's right side or a node's ring to hold its
   link, then click tiles one after another: held from a tile, each takes its value; held from a
-  node, each gives it in turn, in place of the last. A click on the board or Esc lets go). Then Undo, Redo, Tidy Up (lays every tile out again) and Show All.
+  node, each gives it in turn, in place of the last. The link is held only while Ctrl is; letting go of it, a click on the board or Esc lets go). Then Undo, Redo, Tidy Up (lays every tile out again) and Show All.
 * **Double-click the empty board** for a new tile there, whatever the tool. A right click puts New
   Tile and Delete away (back to Select).
 * The **panel on the left** shows the chosen tile: what it does, and what can be set: a Number's

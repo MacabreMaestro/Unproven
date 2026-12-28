@@ -20,7 +20,7 @@
 | Project | Done | Next |
 |---|---|---|
 | Generative world | `worldgen/world_map` (map layers: coast shape, arctic / desert / rainforest weights, ruggedness; elevation derived), `world_generator` (layers from a seed: continents that may merge, islands, biomes by climate, mountain ranges), `relief` (mountains, cliffs, beaches, enclosed seas), `map_painter` (brushes, undo), `map_picture` (the map on screen, redrawn only where it changed) → `UnpWorldMap`; `worldgen/world_surface` (the ground of the whole world as one function) → `UnpWorldSurface`; `terrain_chunk`, `terrain_streamer`, `scatter` → `UnpTerrainView`; `worldgen/noise` (hash noise, splitmix64 RNG: same seed, same world everywhere); `physics/ground_collision` (solid ground around moving things) | tunnels |
-| Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `UnpPhysicsWorld`; `scenes/world/player.gd`. Slopes are slower going up (half the speed lost at 45°) and down (a quarter); ground steep enough to slip on can't be walked up, only across and down | a real body |
+| Player | `physics/character_controller` (Jolt CharacterVirtual) driven through `UnpPhysicsWorld`; `scenes/world/player.gd`. Slopes are slower going up (half the speed lost at 45°) and down (a quarter); ground steep enough to slip on can't be walked up, only across and down. Off the ground, or wedged and pushed away from it, within 0.5 m of a moving body heavier than them (a vehicle), they are eased toward its speed across the way up (`carry()`, 3 per second): inside or on a moving vehicle a jump or a jolt comes along with it rather than being left behind or flung off, while a fall or a wave still throws them about, muted. Standing on it is the ground's job, and swimming is left alone | a real body |
 | Vehicles ([vehicles/](vehicles/README.md)) | Parts, builds, undo, meshes and collision shapes in `src/core/building/` (`UnpBuild`, `UnpBakedVehicle`); files, catalog, logic keys and ports, and the looks of logic parts in `scripts/vehicles/`; processor language in `src/core/logic/`; `scenes/vehicle_editor/`; in the world `vehicles.gd`, `vehicle.gd` | [vehicles/roadmap.md](vehicles/roadmap.md): buttons and seats, compiled templates, materials, floating, shafts, engines, aerodynamics, electricity, fluids |
 | Basic physics | Jolt bodies: boxes with density/friction/restitution, hulls made of many parts, hinges; wind drag (`apply_wind`), impulses | stress and breakage |
 
@@ -96,7 +96,7 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.2.11)
+## What exists today (v0.2.12)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

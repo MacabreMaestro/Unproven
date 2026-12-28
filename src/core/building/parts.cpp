@@ -506,11 +506,22 @@ void octagon(int i, float half, float &u, float &v) {
 	v = vs[i] * half;
 }
 
+// Corner i of the round outline of pipes: sixteen corners `half` from the middle, one on each axis,
+// so that no flat side lies on a side of the cell (where the editor would draw the grid on it) and
+// it is the same however a pipe is turned or mirrored.
+constexpr int kPipeSides = 16;
+constexpr float kPi = 3.14159265f;
+void pipe_ring(int i, float half, float &u, float &v) {
+	const float angle = float(i) * 2.0f * kPi / float(kPipeSides);
+	u = half * std::cos(angle);
+	v = half * std::sin(angle);
+}
+
 std::vector<Point> pipe(float half, float length) { // along z
 	std::vector<Point> out;
-	for (int i = 0; i < 8; ++i) {
+	for (int i = 0; i < kPipeSides; ++i) {
 		float u, v;
-		octagon(i, half, u, v);
+		pipe_ring(i, half, u, v);
 		out.push_back({ 0.5f + u, 0.5f + v, 0.0f });
 		out.push_back({ 0.5f + u, 0.5f + v, length });
 	}
@@ -520,9 +531,9 @@ std::vector<Point> pipe(float half, float length) { // along z
 // Comes in at -z and leaves at +y, cut at the bend.
 std::vector<Body> elbow(float half) {
 	Body in, up;
-	for (int i = 0; i < 8; ++i) {
+	for (int i = 0; i < kPipeSides; ++i) {
 		float u, v;
-		octagon(i, half, u, v);
+		pipe_ring(i, half, u, v);
 		in.points.push_back({ 0.5f + u, 0.5f + v, 0.0f });
 		in.points.push_back({ 0.5f + u, 0.5f + v, 0.5f - v });
 		up.points.push_back({ 0.5f + u, 0.5f + v, 0.5f - v });
@@ -535,7 +546,8 @@ std::vector<Body> elbow(float half) {
 
 // Pipes meeting in the middle of the cell, one to each side in `ways` (side numbers: -x, +x, -y,
 // +y, -z, +z): a pipe right through where both sides of an axis have one, else one from the middle,
-// and a round knot in the middle (the octagon of the pipes every way) so that bends and ends close.
+// and a round knot in the middle (a ball whose three middle sections are the pipes' outline) so
+// that bends and ends close.
 std::vector<Body> junction(float half, const std::vector<int> &ways) {
 	std::vector<Body> out;
 	const auto has = [&](int side) { return std::find(ways.begin(), ways.end(), side) != ways.end(); };
@@ -546,9 +558,9 @@ std::vector<Body> junction(float half, const std::vector<int> &ways) {
 		}
 		const float from = low ? 0.0f : 0.5f, to = high ? 1.0f : 0.5f;
 		Body arm;
-		for (int i = 0; i < 8; ++i) {
+		for (int i = 0; i < kPipeSides; ++i) {
 			float u, v;
-			octagon(i, half, u, v);
+			pipe_ring(i, half, u, v);
 			for (const float at : { from, to }) {
 				Point p{ 0.5f, 0.5f, 0.5f };
 				p[axis] = at;
@@ -561,15 +573,16 @@ std::vector<Body> junction(float half, const std::vector<int> &ways) {
 		arm.ends_apart = true;
 		out.push_back(arm);
 	}
-	Body knot; // a rhombicuboctahedron: each of its middles is the pipes' octagon
-	const float a = half, b = half * kEighth;
-	for (int axis = 0; axis < 3; ++axis) {
-		for (int i = 0; i < 8; ++i) {
-			Point p{ 0.5f, 0.5f, 0.5f };
-			p[axis] += i & 1 ? a : -a;
-			p[(axis + 1) % 3] += i & 2 ? b : -b;
-			p[(axis + 2) % 3] += i & 4 ? b : -b;
-			knot.points.push_back(p);
+	Body knot; // rings of latitude a sixteenth round apart, poles on y: its sections through x, y and z are the pipes' outline
+	knot.points.push_back({ 0.5f, 0.5f - half, 0.5f });
+	knot.points.push_back({ 0.5f, 0.5f + half, 0.5f });
+	for (int ring = 1; ring < kPipeSides / 2; ++ring) {
+		float y, r;
+		pipe_ring(ring, half, y, r); // (from the south pole round)
+		for (int i = 0; i < kPipeSides; ++i) {
+			float u, v;
+			pipe_ring(i, r, u, v);
+			knot.points.push_back({ 0.5f + u, 0.5f - y, 0.5f + v });
 		}
 	}
 	knot.group = 0;
@@ -643,13 +656,13 @@ Shape panel(const std::string &name, Thin kind, float thick = 0.5f) {
 		case Thin::kTriangle:
 			return make(name, { 1, 1, 1 }, { { { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, t }, { 1, 0, t }, { 0, 1, t } } } }, -1, options);
 		case Thin::kMitre:
-			outline = { { 0, 0 }, { 1, 0 }, { 1, t }, { t, t } };
+			outline = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, t }, { t, t } };
 			break;
 		case Thin::kSlope:
-			outline = { { 1, 0 }, { 1, t }, { t, 1 }, { 0, 1 } };
+			outline = { { 1.0f, 0.0f }, { 1.0f, t }, { t, 1.0f }, { 0.0f, 1.0f } };
 			break;
 		case Thin::kTip:
-			outline = { { 0, 0 }, { t, 0 }, { 0, t } };
+			outline = { { 0.0f, 0.0f }, { t, 0.0f }, { 0.0f, t } };
 			break;
 	}
 	options.fixed_axes = (1 << 0) | (1 << 2); // only along y, its length
@@ -1239,13 +1252,15 @@ Shape large_hinge() {
 // side, so that the face folds into an L and stays closed at the fold. A head turned the other way
 // would go through the base. Under the base, on each piston's line (`pistons`, x), a channel a little
 // wider than the piston, closed at the far end and open toward the head, for a cylinder that pivots
-// on a pin there and a rod to an eye just off the head's face (both drawn by the game: Rod, in the
+// on a pin there and a rod to an eye whose middle is on the head's face (both drawn by the game: Rod, in the
 // pins' colour). Lengths are quarters, eighths and sixteenths of the height. To the physics the base
 // and the head are whole cells (Turned::head_low, head_high).
 Shape heavy_hinge(const std::string &name, float width, float height, float base, float head, const std::vector<float> &pistons, float torque) {
 	const float s = height, end = base + head;
-	const float back = 0.25f * s, roof = 0.75f * s, half = 0.25f * s; // the channel's closed end, its roof, its half width
-	const Point pin{ 0, 0.1875f * s, 0.375f * s };                    // where each cylinder pivots (y, z)
+	// The channel's closed end, its roof, its half width. A large one's end is thinner, so that its
+	// pistons are as long as they can be.
+	const float back = (height > 1 ? 0.125f : 0.25f) * s, roof = 0.75f * s, half = 0.25f * s;
+	const Point pin{ 0, 0.1875f * s, back + 0.125f * s };             // where each cylinder pivots (y, z)
 	std::vector<Body> bodies;
 	const auto add = [&](std::vector<Point> points, int group, bool moving) {
 		Body body{ std::move(points) };
@@ -1266,7 +1281,7 @@ Shape heavy_hinge(const std::string &name, float width, float height, float base
 		add(octagon_along_x(x - half, x + half, pin.y, pin.z, 0.0625f * s), 1, false); // the pin it pivots on
 		Rod rod;
 		rod.base = { x, pin.y, pin.z };
-		rod.head = { x, 0.25f * s, base - 0.125f * s };
+		rod.head = { x, 0.3125f * s, base }; // the eye's middle on the head's face, so it holds on to it
 		rod.axis = { 1, 0, 0 };
 		rod.radius = 0.125f * s;
 		rod.cylinder = rod.rod = (rod.head - rod.base).length(); // closed, each reaches the other's end
@@ -1292,10 +1307,8 @@ Shape heavy_hinge(const std::string &name, float width, float height, float base
 // Heavy duty servos: a head that turns at most 90 degrees either way, in a base closed all round
 // like the 3x3 servo's but with room round the head, where two pairs of hydraulic cylinders lie, one
 // pair on each side of it, their rods meeting at the pinion under the head (as rotary actuators turn).
-// The cylinders are the part's own, in one colour of their own. 3x3: a round head flush with the top
-// in a base one high. 5x5: a base 5x5x1 with the cylinders lower in it, and a square 3x3x1 head on
-// it on a pinion; to the physics and what else may go there only those two boxes (Turned::base_low,
-// base_high), so the corners over the base are free. `hand` -1 or 1: built turned all the way one
+// The cylinders are the part's own, in one colour of their own. Both sizes: a round head flush with
+// the top in a base one high. `hand` -1 or 1: built turned all the way one
 // way, so that it turns 180 degrees the other way and no further: a servo that must start turned.
 Shape heavy_servo(const std::string &name, int size, int hand, float torque) {
 	const bool large = size > 3;
@@ -1339,16 +1352,7 @@ Shape heavy_servo(const std::string &name, int size, int hand, float torque) {
 		add(octagon_along_x(c - inner, c + inner, y, z, rod), 1, false); // the rods, through to the pinion
 	}
 	Options options;
-	if (large) {
-		add(upright_octagon(c, c, pinion, floor, top), 2, true);
-		add(box(1, 1, 1, 4, 2, 4), -1, true)->grid = true;
-		options.head_low = { 1, 1, 1 };
-		options.head_high = { 4, 2, 4 };
-		options.base_low = { 0, 0, 0 };
-		options.base_high = { n, 1, n };
-	} else {
-		add(upright_octagon(c, c, pinion, floor, top), 2, true)->grid = true;
-	}
+	add(upright_octagon(c, c, pinion, floor, top), 2, true); // round: no grid drawn on it, painted in one click
 	options.joint = Joint::kHinge; // a hinge about y: it has ends, unlike servos
 	options.point = { c, floor, c };
 	options.axis = { 0, 1, 0 };
@@ -1358,7 +1362,7 @@ Shape heavy_servo(const std::string &name, int size, int hand, float torque) {
 	options.high = hand > 0 ? 0.0f : hand < 0 ? 2.0f * kQuarter : kQuarter;
 	options.torque = torque;
 	options.boxed = options.box_collision = true;
-	return make(name, { size, large ? 2 : 1, size }, bodies, -1, options);
+	return make(name, { size, 1, size }, bodies, -1, options);
 }
 
 // The pieces of a track along x, in cells of its own (z across, y up), from x 0 to 1.
@@ -1525,6 +1529,17 @@ Shape light() {
 	Options options;
 	options.boxed = options.box_collision = true;
 	return make("light", { 1, 1, 1 }, bodies, -1, options);
+}
+
+// A bulb's socket, on the floor of its cell: a round foot, and a ring for the glass (each its own
+// colour). The bulb itself, and a cage, are drawn by the game (PartVisuals), above it.
+Shape bulb() {
+	Body foot{ upright_octagon(0.5f, 0.5f, 0.2f, 0, 0.08f) }, socket{ upright_octagon(0.5f, 0.5f, 0.12f, 0.08f, 0.24f) };
+	foot.group = 0;
+	socket.group = 1;
+	Options options;
+	options.boxed = options.box_collision = true;
+	return make("bulb", { 1, 1, 1 }, { foot, socket }, -1, options);
 }
 
 // Whether `other` is `from` mirrored across an axis of its box, and which paint becomes which.
@@ -1722,7 +1737,7 @@ std::vector<Shape> make_all() {
 		}
 	}
 	out.push_back(heavy_hinge("hinge_heavy", 1, 1, 2, 1, { 0.5f }, kHeavyTorque));
-	out.push_back(heavy_hinge("hinge_heavy_large", 3, 2, 3, 2, { 0.75f, 2.25f }, kLargeHeavyTorque));
+	out.push_back(heavy_hinge("hinge_heavy_large", 3, 2, 3, 1, { 0.75f, 2.25f }, kLargeHeavyTorque));
 	for (const auto &[suffix, hand] : { std::pair{ "", 0 }, std::pair{ "_turned_left", 1 }, std::pair{ "_turned_right", -1 } }) {
 		out.push_back(heavy_servo(std::string("servo_heavy") + suffix, 3, hand, kHeavyServoTorque));
 		out.push_back(heavy_servo(std::string("servo_heavy_large") + suffix, 5, hand, kLargeHeavyServoTorque));
@@ -1737,6 +1752,11 @@ std::vector<Shape> make_all() {
 	out.push_back(panel("panel_thin", Thin::kPanel, 0.25f));
 	out.push_back(panel("panel_thin_triangle", Thin::kTriangle, 0.25f));
 	out.push_back(panel("panel_thin_mitre", Thin::kMitre, 0.25f));
+	// An indicator: a control block with a small lens on top (drawn by the game, which lights it; it
+	// gives no light). A bulb: a socket on the floor of its cell, its glass (and cage) drawn by the
+	// game; it lights what is round it like a light. Both are their whole cell to the physics.
+	out.push_back(make("indicator", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, knob));
+	out.push_back(bulb());
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
 	//              along its length; not joints, controls, lights, bends or junctions
