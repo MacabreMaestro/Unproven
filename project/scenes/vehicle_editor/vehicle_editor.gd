@@ -1751,6 +1751,8 @@ func ask_load() -> void:
 ## would otherwise keep the mouse button for itself, and the view turning on while the mouse goes
 ## over a menu (the inventory, a panel) with the button held.
 func _input(event: InputEvent) -> void:
+	if ui == null:   # never opened yet: in the world, keys like Ctrl (fly much faster) come by too
+		return
 	if _lets_go_of_ctrl(event) and ui.logic_view.is_holding():   # a link is held only while Ctrl is
 		ui.logic_view.cancel()
 		ui.logic_view.queue_redraw()
