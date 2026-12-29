@@ -21,6 +21,8 @@ unp::worldgen::WorldMapSettings read_settings(const Dictionary &d) {
 	s.continent_count = int(d.get("continents", s.continent_count));
 	s.island_amount = float(d.get("islands", s.island_amount));
 	s.blank = bool(d.get("blank", s.blank));
+	s.kind = int(d.get("kind", s.kind));
+	s.difficulty = int(d.get("difficulty", s.difficulty));
 	return s.sanitized();
 }
 
@@ -67,6 +69,16 @@ void UnpWorldMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("redo"), &UnpWorldMap::redo);
 	ClassDB::bind_method(D_METHOD("can_undo"), &UnpWorldMap::can_undo);
 	ClassDB::bind_method(D_METHOD("can_redo"), &UnpWorldMap::can_redo);
+	ClassDB::bind_method(D_METHOD("get_politics"), &UnpWorldMap::get_politics);
+	ClassDB::bind_method(D_METHOD("get_settlements"), &UnpWorldMap::get_settlements);
+	ClassDB::bind_method(D_METHOD("get_sites"), &UnpWorldMap::get_sites);
+	ClassDB::bind_method(D_METHOD("get_areas"), &UnpWorldMap::get_areas);
+	ClassDB::bind_method(D_METHOD("get_routes"), &UnpWorldMap::get_routes);
+	ClassDB::bind_method(D_METHOD("get_nation_at", "position_km"), &UnpWorldMap::get_nation_at);
+	ClassDB::bind_method(D_METHOD("generate_politics", "kind", "difficulty"), &UnpWorldMap::generate_politics);
+	ClassDB::bind_method(D_METHOD("derive_politics"), &UnpWorldMap::derive_politics);
+	ClassDB::bind_method(D_METHOD("to_politics_image", "width"), &UnpWorldMap::to_politics_image);
+	ClassDB::bind_method(D_METHOD("set_brush_nation", "nation"), &UnpWorldMap::set_brush_nation);
 	ClassDB::bind_method(D_METHOD("pack"), &UnpWorldMap::pack);
 	ClassDB::bind_method(D_METHOD("unpack", "settings", "painted", "data"), &UnpWorldMap::unpack);
 
@@ -84,6 +96,7 @@ void UnpWorldMap::_bind_methods() {
 	BIND_ENUM_CONSTANT(BRUSH_LAKE);
 	BIND_ENUM_CONSTANT(BRUSH_VOLCANO);
 	BIND_ENUM_CONSTANT(BRUSH_BARE);
+	BIND_ENUM_CONSTANT(BRUSH_NATION);
 }
 
 void UnpWorldMap::generate(const Dictionary &settings) {
@@ -107,6 +120,8 @@ Dictionary UnpWorldMap::get_settings() const {
 	d["continents"] = s.continent_count;
 	d["islands"] = s.island_amount;
 	d["blank"] = s.blank;
+	d["kind"] = s.kind;
+	d["difficulty"] = s.difficulty;
 	return d;
 }
 
@@ -298,6 +313,140 @@ bool UnpWorldMap::end_stroke() {
 	const bool changed = m_painter.end_stroke(m_map);
 	m_revision += changed ? 1 : 0;
 	return changed;
+}
+
+namespace {
+using namespace unp::worldgen;
+Vector2 km(float x, float y) { return Vector2(x, y); }
+Color color_of(std::uint32_t rgb) { return Color(float((rgb >> 16) & 0xFF) / 255.0f, float((rgb >> 8) & 0xFF) / 255.0f, float(rgb & 0xFF) / 255.0f); }
+} // namespace
+
+Dictionary UnpWorldMap::get_politics() const {
+	const Politics &p = m_map.politics();
+	Dictionary out;
+	out["kind"] = int(p.kind);
+	out["difficulty"] = int(p.difficulty);
+	out["player"] = p.player;
+	PackedStringArray problems;
+	for (const std::string &text : p.problems) {
+		problems.push_back(String::utf8(text.c_str()));
+	}
+	out["problems"] = problems;
+	Array nations;
+	for (std::size_t i = 1; i < p.nations.size(); ++i) {
+		const Nation &n = p.nations[i];
+		Dictionary d;
+		d["id"] = int(i);
+		d["name"] = String::utf8(n.name.c_str());
+		d["great"] = n.great;
+		d["side"] = n.side;
+		d["color"] = color_of(n.color);
+		d["capital"] = km(n.capital_x_km, n.capital_y_km);
+		d["area_km2"] = n.area_km2;
+		d["population"] = n.population;
+		d["strength"] = n.strength;
+		d["coastal"] = n.coastal;
+		nations.push_back(d);
+	}
+	out["nations"] = nations;
+	out["settlements"] = int64_t(p.settlements.size());
+	out["sites"] = int64_t(p.sites.size());
+	out["routes"] = int64_t(p.routes.size());
+	out["fronts"] = int64_t(p.fronts.size());
+	out["areas"] = int64_t(p.areas.size());
+	return out;
+}
+
+Array UnpWorldMap::get_settlements() const {
+	Array out;
+	for (const Settlement &s : m_map.politics().settlements) {
+		Dictionary d;
+		d["name"] = String::utf8(s.name.c_str());
+		d["kind"] = settlement_kind_name(SettlementKind(s.kind));
+		d["position"] = km(s.x_km, s.y_km);
+		d["population"] = s.population;
+		d["radius_km"] = s.radius_km;
+		d["nation"] = int(s.nation);
+		d["port"] = (s.flags & kPort) != 0;
+		d["seed"] = int64_t(s.seed);
+		out.push_back(d);
+	}
+	return out;
+}
+
+Array UnpWorldMap::get_sites() const {
+	Array out;
+	for (const Site &s : m_map.politics().sites) {
+		Dictionary d;
+		d["kind"] = site_kind_name(SiteKind(s.kind));
+		d["position"] = km(s.x_km, s.y_km);
+		d["nation"] = int(s.nation);
+		d["settlement"] = s.settlement;
+		out.push_back(d);
+	}
+	return out;
+}
+
+Array UnpWorldMap::get_areas() const {
+	Array out;
+	for (const Area &a : m_map.politics().areas) {
+		Dictionary d;
+		d["kind"] = area_kind_name(AreaKind(a.kind));
+		d["position"] = km(a.x_km, a.y_km);
+		d["radius_km"] = a.radius_km;
+		d["nation"] = int(a.nation);
+		out.push_back(d);
+	}
+	return out;
+}
+
+Array UnpWorldMap::get_routes() const {
+	Array out;
+	for (const Route &r : m_map.politics().routes) {
+		Dictionary d;
+		d["kind"] = route_kind_name(RouteKind(r.kind));
+		PackedVector2Array points;
+		for (std::size_t k = 0; k + 1 < r.points.size(); k += 2) {
+			points.push_back(km(r.points[k], r.points[k + 1]));
+		}
+		d["points"] = points;
+		out.push_back(d);
+	}
+	return out;
+}
+
+int UnpWorldMap::get_nation_at(const Vector2 &position_km) const {
+	const int res = m_map.resolution();
+	if (res <= 0 || !m_map.is_land(position_km.x, position_km.y)) {
+		return 0;
+	}
+	double x = position_km.x, y = position_km.y;
+	const double side = m_map.side() / 1000.0;
+	unp::worldgen::wrap_place(x, y, side);
+	const int px = std::clamp(int((x / side + 0.5) * res), 0, res - 1);
+	const int py = std::clamp(int((y / side + 0.5) * res), 0, res - 1);
+	return m_map.nation()[std::size_t(py) * res + px];
+}
+
+void UnpWorldMap::generate_politics(int kind, int difficulty) {
+	ERR_FAIL_COND_MSG(m_map.empty(), "UnpWorldMap.generate_politics: no map.");
+	m_map.settings_for_politics(std::clamp(kind, 0, int(WorldKind::Count) - 1), std::clamp(difficulty, 0, int(Difficulty::Count) - 1));
+	unp::worldgen::generate_politics(m_map, WorldKind(m_map.settings().kind), Difficulty(m_map.settings().difficulty), m_map.settings().seed);
+	++m_revision;
+}
+
+void UnpWorldMap::derive_politics() {
+	ERR_FAIL_COND_MSG(m_map.empty(), "UnpWorldMap.derive_politics: no map.");
+	unp::worldgen::derive_politics(m_map);
+	m_map.politics().problems = check_politics(m_map);
+	++m_revision;
+}
+
+Ref<Image> UnpWorldMap::to_politics_image(int width) const {
+	ERR_FAIL_COND_V_MSG(m_map.empty() || width < 2 || width % 2 != 0, Ref<Image>(), "UnpWorldMap.to_politics_image: no map, or a bad width.");
+	Ref<Image> image = to_picture(unp::worldgen::WorldMap::unrolled(politics_rgba(m_map), m_map.resolution(), width), width, width / 2);
+	image->generate_mipmaps();
+	return image;
 }
 
 PackedByteArray UnpWorldMap::pack() const {

@@ -4,7 +4,10 @@
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/core/binder_common.hpp>
+#include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
+#include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/vector2.hpp>
 #include <godot_cpp/variant/vector3.hpp>
@@ -35,6 +38,7 @@ public:
 		BRUSH_LAKE,
 		BRUSH_VOLCANO,
 		BRUSH_BARE,
+		BRUSH_NATION,
 	};
 
 	// Settings (missing ones use their defaults): seed, size_km, water_fraction,
@@ -127,6 +131,33 @@ public:
 	}
 	bool can_undo() const { return m_painter.can_undo(); }
 	bool can_redo() const { return m_painter.can_redo(); }
+
+	// Nations (core/worldgen/politics.h). Places are in map kilometres.
+	// {kind, difficulty, player, problems (PackedStringArray), nations: [{id, name, great (-1 minor),
+	// side, color, capital (Vector2), area_km2, population, strength, coastal}], and how many
+	// settlements, sites, routes, fronts and areas there are}.
+	Dictionary get_politics() const;
+	// [{name, kind ("Village", "Town", "City", "Capital"), position, population, radius_km, nation, port, seed}]
+	Array get_settlements() const;
+	// [{kind ("Dock", ...), position, nation, settlement}]
+	Array get_sites() const;
+	// [{kind ("Urban", "Industrial", "Port", "Airfield", "Rail", "Front"), position, radius_km, nation}]
+	Array get_areas() const;
+	// [{kind ("Rail Line", "Two-Lane Road", "Dirt Road"), points (PackedVector2Array)}]
+	Array get_routes() const;
+	// The nation that owns a place: its number (see get_politics), 0 = nobody or the sea.
+	int get_nation_at(const Vector2 &position_km) const;
+	// Makes the nations again from scratch for this kind of world (WorldKind) and difficulty,
+	// on the map as it is. For painted maps; generated ones come with theirs. Call from a worker.
+	void generate_politics(int kind, int difficulty);
+	// Works out towns, sites, routes, fronts and areas again from who owns the land (after the
+	// nations were painted). Call from a worker.
+	void derive_politics();
+	// The political map, unrolled like to_image(): nations, borders, fronts, routes and towns over
+	// transparent sea. Call from a worker for large maps.
+	Ref<Image> to_politics_image(int width) const;
+	// Which nation BRUSH_NATION paints.
+	void set_brush_nation(int nation) { m_painter.set_nation(nation); }
 
 	// All layers for saving; unpack restores exactly the same map.
 	PackedByteArray pack() const;

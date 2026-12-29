@@ -10,6 +10,7 @@
 #include "core/worldgen/relief.h"
 #include "core/worldgen/world_map.h"
 
+#include <algorithm>
 #include <memory>
 
 namespace unp::worldgen {
@@ -29,6 +30,7 @@ enum class Brush {
 	Lake,
 	Volcano,
 	Bare,       // no river, lake or volcano
+	Nation,     // gives the land to a nation (set_nation()); only land, never the sea
 	Count
 };
 
@@ -40,6 +42,8 @@ public:
 	void prepare(const WorldMap &map);
 
 	void begin_stroke(WorldMap &map, Brush brush);
+	// Which nation Brush::Nation paints: a number in the map's politics, 0 = nobody.
+	void set_nation(int nation) { m_nation = std::uint8_t(std::clamp(nation, 0, 255)); }
 	// `centre` is a direction (net.h), `radius` in radians; strength 0..1 (ocean and land always
 	// apply fully).
 	void dab(WorldMap &map, const Vec3d &centre, float radius, float strength);
@@ -67,6 +71,7 @@ private:
 	struct Layers {
 		std::vector<float> shape, arctic, desert, rugged, rainforest;
 		std::vector<std::uint8_t> features;
+		std::vector<std::uint8_t> nation;
 	};
 	// The layers inside one rectangle, as they were on the other side of an undo / redo.
 	struct Step {
@@ -94,6 +99,7 @@ private:
 	std::vector<float> m_mask;    // how much of the stroke each pixel has received
 	std::int64_t m_line_x = -1, m_line_y = -1; // Brush::River: the last pixel
 	bool m_volcano_placed = false;  // Brush::Volcano: one a stroke
+	std::uint8_t m_nation = 0;      // Brush::Nation
 	std::vector<std::uint8_t> m_stale;   // blocks whose heights don't follow the layers yet
 	std::vector<std::uint8_t> m_changed; // blocks, see take_changed()
 	std::vector<std::uint8_t> m_fresh;   // pixels

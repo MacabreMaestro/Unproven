@@ -156,10 +156,10 @@ void MapPainter::begin_stroke(WorldMap &map, Brush brush) {
 	m_grid = SphereGrid::get(map.resolution());
 	m_brush = brush;
 	m_edge_seed = Rng(map.settings().seed ^ 0x3C6EF372FE94F82Aull).next_u32();
-	m_before = { map.shape(), map.arctic(), map.desert(), map.rugged(), map.rainforest(), map.features() };
+	m_before = { map.shape(), map.arctic(), map.desert(), map.rugged(), map.rainforest(), map.features(), map.nation() };
 	m_line_x = m_line_y = -1;
 	m_volcano_placed = false;
-	if ((brush >= Brush::River || brush == Brush::Land || brush == Brush::Ocean) && m_fresh.empty()) {
+	if (((brush >= Brush::River && brush != Brush::Nation) || brush == Brush::Land || brush == Brush::Ocean) && m_fresh.empty()) {
 		m_fresh.assign(map.pixel_count(), 0);
 	}
 	touch(map, 0); // makes the lists
@@ -226,11 +226,20 @@ void MapPainter::apply(WorldMap &map, std::size_t i, float d, float radius, floa
 			m_mask[i] = amount;
 			map.shape()[i] = std::clamp(m_brush == Brush::Land ? smooth_max(m_before.shape[i], amount, fillet)
 					: smooth_min(m_before.shape[i], -amount, fillet), -1.0f, 1.0f);
+			if (map.shape()[i] <= 0.0f) {
+				map.nation()[i] = 0; // nobody owns the sea
+			}
 			// What was drawn here gives way to what is painted over it.
 			if (amount > 0.0f && map.feature(i) != Feature::None && map.feature(i) != Feature::Bare) {
 				map.features()[i] = std::uint8_t(Feature::None);
 				m_fresh[i] = 1;
 			}
+		}
+		return;
+	}
+	if (m_brush == Brush::Nation) {
+		if (d <= radius && map.shape()[i] > 0.0f && m_nation < map.politics().nations.size()) {
+			map.nation()[i] = m_nation;
 		}
 		return;
 	}
@@ -309,7 +318,7 @@ bool MapPainter::end_stroke(WorldMap &map) {
 			const std::size_t i = std::size_t(y) * res + x;
 			if (map.shape()[i] != m_before.shape[i] || map.arctic()[i] != m_before.arctic[i] ||
 					map.desert()[i] != m_before.desert[i] || map.rugged()[i] != m_before.rugged[i] || map.rainforest()[i] != m_before.rainforest[i] ||
-					map.features()[i] != m_before.features[i]) {
+					map.features()[i] != m_before.features[i] || map.nation()[i] != m_before.nation[i]) {
 				touch(map, i);
 				step.x0 = std::min(step.x0, x);
 				step.y0 = std::min(step.y0, y);
@@ -333,6 +342,7 @@ bool MapPainter::end_stroke(WorldMap &map) {
 		cut(m_before.rugged, step.layers.rugged);
 		cut(m_before.rainforest, step.layers.rainforest);
 		cut(m_before.features, step.layers.features);
+		cut(m_before.nation, step.layers.nation);
 		map.set_painted(true);
 		m_undo.push_back(std::move(step));
 		m_redo.clear();
@@ -364,6 +374,7 @@ void MapPainter::swap_step(WorldMap &map, Step &step) {
 	swap_layer(map.desert(), step.layers.desert);
 	swap_layer(map.rugged(), step.layers.rugged);
 	swap_layer(map.rainforest(), step.layers.rainforest);
+	swap_layer(map.nation(), step.layers.nation);
 	const std::vector<std::uint8_t> drawn = map.features();
 	swap_layer(map.features(), step.layers.features);
 	for (int y = step.y0; y < step.y1; ++y) {

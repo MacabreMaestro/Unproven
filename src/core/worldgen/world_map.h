@@ -20,6 +20,7 @@
 // Elevation is normalised: (0, 1] land, [-1, 0) water.
 
 #include "core/worldgen/field.h"
+#include "core/worldgen/politics.h"
 
 #include <cstdint>
 #include <vector>
@@ -37,6 +38,8 @@ struct WorldMapSettings {
 	int continent_count = 0;        // 0 = automatic from size and seed
 	float island_amount = 1.0f;     // 0 = no islands, 1 = normal, 2 = many
 	bool blank = false;             // open ocean only: a canvas to paint on
+	int kind = 2;                   // WorldKind: the war the world is made for (politics.h); Peace needs no front
+	int difficulty = 1;             // Difficulty: which nation the player gets
 
 	// Copy with every value forced into its valid range.
 	WorldMapSettings sanitized() const;
@@ -69,6 +72,11 @@ public:
 
 	bool empty() const { return m_elevation.empty(); }
 	const WorldMapSettings &settings() const { return m_settings; }
+	// The kind of world and difficulty the nations are made for (generate_politics()).
+	void settings_for_politics(int kind, int difficulty) {
+		m_settings.kind = kind;
+		m_settings.difficulty = difficulty;
+	}
 	int resolution() const { return empty() ? 0 : m_settings.resolution; }
 	float size_km() const { return m_settings.size_km; }
 	void set_size_km(float size_km);
@@ -87,6 +95,11 @@ public:
 	std::vector<float> &rugged() { return m_rugged; }
 	std::vector<float> &elevation() { return m_elevation; }
 	std::vector<std::uint8_t> &features() { return m_features; }
+	// Who owns each pixel: 0 nobody, else a number in politics().nations (politics.h).
+	std::vector<std::uint8_t> &nation() { return m_nation; }
+	const std::vector<std::uint8_t> &nation() const { return m_nation; }
+	Politics &politics() { return m_politics; }
+	const Politics &politics() const { return m_politics; }
 	const std::vector<float> &shape() const { return m_shape; }
 	const std::vector<float> &arctic() const { return m_arctic; }
 	const std::vector<float> &desert() const { return m_desert; }
@@ -120,11 +133,13 @@ public:
 	// (north on top), `width` x `width` / 2. MapPicture does the same for pictures that change.
 	static std::vector<std::uint8_t> unrolled(const std::vector<std::uint8_t> &rgba, int resolution, int width);
 
-	// The source layers as 16-bit values, for saving. They are always kept rounded to 16 bits
-	// (quantize()), so a saved map loads back exactly; elevation is derived again. Rainforest comes
-	// last: maps saved before it (kOldBytesPerPixel) load with none.
-	static constexpr std::size_t kBytesPerPixel = 11;
-	static constexpr std::size_t kOldBytesPerPixel = 9;
+	// The source layers as 16-bit values, for saving, then who owns each pixel (a byte each) and
+	// the nations. They are always kept rounded to 16 bits (quantize()), so a saved map loads back
+	// exactly; elevation and everything else about the nations are derived again. Maps from before
+	// there were rainforests or nations load with none.
+	static constexpr std::size_t kBytesPerPixel = 12;
+	static constexpr std::size_t kBytesBeforeNations = 11;
+	static constexpr std::size_t kBytesBeforeRainforest = 9;
 	std::vector<std::uint8_t> pack() const;
 	bool unpack(const std::uint8_t *bytes, std::size_t size);
 	void quantize();
@@ -143,6 +158,8 @@ private:
 	bool m_painted = false;
 	std::vector<float> m_shape, m_arctic, m_desert, m_rainforest, m_rugged, m_elevation;
 	std::vector<std::uint8_t> m_features;
+	std::vector<std::uint8_t> m_nation;
+	Politics m_politics;
 };
 
 // Continent count used when WorldMapSettings::continent_count is 0: 2-3 on the smallest worlds,

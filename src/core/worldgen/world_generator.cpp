@@ -100,7 +100,12 @@ float richness(float size_km) { return std::pow(std::max(size_km, 1000.0f) / 100
 
 // 1. Continents: where land wants to be.
 std::vector<Bump> grow_continents(const WorldMapSettings &s, Rng &rng, std::vector<Continent> &continents) {
-	const int count = s.continent_count > 0 ? s.continent_count : automatic_continent_count(s.seed, s.size_km);
+	int count = s.continent_count > 0 ? s.continent_count : automatic_continent_count(s.seed, s.size_km);
+	// A war needs a front on land: the two largest continents grow into each other.
+	const bool front = has_war(WorldKind(s.kind));
+	if (front && s.continent_count == 0) {
+		count = std::max(count, 2);
+	}
 	const float land = 1.0f - s.water_fraction;
 	constexpr float kTau = float(2.0 * kPi);
 
@@ -116,6 +121,10 @@ std::vector<Bump> grow_continents(const WorldMapSettings &s, Rng &rng, std::vect
 	}
 	std::sort(continents.begin(), continents.end(),
 			[](const Continent &a, const Continent &b) { return a.radius > b.radius; });
+	if (front && continents.size() >= 2) { // the two that meet: about as large as each other
+		const float even = 0.5f * (continents[0].radius + continents[1].radius);
+		continents[0].radius = continents[1].radius = even;
+	}
 
 	// Positions: oceans separate most continents (closer together if they don't fit), but many
 	// are placed against an earlier one and merge with it.
@@ -123,7 +132,10 @@ std::vector<Bump> grow_continents(const WorldMapSettings &s, Rng &rng, std::vect
 		Continent &c = continents[i];
 		c.group = int(i);
 		const Continent *partner = nullptr;
-		if (i > 0 && rng.uniform() < 0.45f) {
+		if (front && i == 1) {
+			partner = &continents[0];
+			c.group = partner->group;
+		} else if (i > 0 && rng.uniform() < 0.45f) {
 			partner = &continents[std::size_t(rng.range_int(0, int(i) - 1))];
 			c.group = partner->group;
 		}
@@ -134,7 +146,10 @@ std::vector<Bump> grow_continents(const WorldMapSettings &s, Rng &rng, std::vect
 			}
 			// (Random numbers are drawn one statement at a time: C++ leaves the order of arguments open.)
 			const float bearing = rng.range(0.0f, kTau);
-			const float apart = rng.range(0.8f, 1.0f);
+			float apart = rng.range(0.8f, 1.0f);
+			if (front && i == 1) {
+				apart = 0.7f + 0.5f * (apart - 0.8f); // overlapping well: one landmass
+			}
 			c.at = partner ? walk(partner->at, bearing, (c.radius + partner->radius) * apart) : random_direction(rng);
 			bool clear = true;
 			for (std::size_t j = 0; j < i && clear; ++j) {
@@ -567,10 +582,13 @@ int automatic_continent_count(std::uint64_t seed, float size_km) {
 	return int(std::lround(2.5f + 1.5f * small + 11.0f * large + rng.range(-1.0f, 1.0f) * (0.49f + 0.95f * small + 1.0f * large)));
 }
 
-WorldMap generate_world_map(const WorldMapSettings &settings) {
+namespace {
+
+// One try at the map. Later tries start from another number made from the seed.
+WorldMap make_map(const WorldMapSettings &settings, int attempt) {
 	WorldMap map(settings);
 	const std::shared_ptr<const SphereGrid> grid = SphereGrid::get(map.resolution());
-	Rng rng(map.settings().seed);
+	Rng rng(attempt == 0 ? map.settings().seed : Rng(map.settings().seed ^ (0x9E3779B97F4A7C15ull * std::uint64_t(attempt))).next());
 	const std::uint64_t shape_seed = rng.next();
 	const std::uint64_t biome_seed = rng.next();
 	const std::uint64_t rugged_seed = rng.next();
@@ -588,6 +606,31 @@ WorldMap generate_world_map(const WorldMapSettings &settings) {
 	}
 	commit_layers(map, ReliefNoise(map.settings()));
 	return map;
+}
+
+} // namespace
+
+WorldMap generate_world_map(const WorldMapSettings &settings) {
+	const WorldMapSettings s = settings.sanitized();
+	// Each map is checked before it is used: one whose nations didn't come out right (a war with
+	// no front on land, great powers of different sizes) is made again, a few times at most. The
+	// one with the fewest problems is kept, and says what they are.
+	const int attempts = s.blank ? 1 : 5;
+	WorldMap best;
+	std::size_t fewest = std::size_t(-1);
+	for (int attempt = 0; attempt < attempts; ++attempt) {
+		WorldMap map = make_map(s, attempt);
+		generate_politics(map, WorldKind(s.kind), Difficulty(s.difficulty), s.seed + std::uint64_t(attempt));
+		const std::size_t problems = map.politics().problems.size();
+		if (problems == 0 || s.blank) {
+			return map;
+		}
+		if (problems < fewest) {
+			fewest = problems;
+			best = std::move(map);
+		}
+	}
+	return best;
 }
 
 } // namespace unp::worldgen

@@ -4,11 +4,11 @@ extends RefCounted
 ##   map.bin  settings + every map layer, zstd-compressed: loads back exactly as it was
 ##   map.png  the picture, for lists
 ## Versions: 2 stored the heights too. Up to 4 nothing could be drawn but land and biomes. Up to 3 the world was a flat square and size_km its side; it
-## now lies folded around the planet, with the same size on the ground.
+## now lies folded around the planet, with the same size on the ground. Up to 5 there were no nations: such maps load with none.
 
 const PICTURE_WIDTH := 512
 const _MAGIC := 0x4D504E55   # "UNPM"
-const _VERSION := 5
+const _VERSION := 6
 
 
 static func save(dir: String, map: UnpWorldMap) -> Error:

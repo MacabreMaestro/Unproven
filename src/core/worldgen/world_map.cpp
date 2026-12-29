@@ -50,6 +50,8 @@ WorldMapSettings WorldMapSettings::sanitized() const {
 	s.rainforest_fraction = std::clamp(s.rainforest_fraction, 0.0f, 1.0f - s.arctic_fraction - s.desert_fraction);
 	s.continent_count = std::clamp(s.continent_count, 0, WorldMap::kMaxContinents);
 	s.island_amount = std::clamp(s.island_amount, 0.0f, 3.0f);
+	s.kind = std::clamp(s.kind, 0, int(WorldKind::Count) - 1);
+	s.difficulty = std::clamp(s.difficulty, 0, int(Difficulty::Count) - 1);
 	return s;
 }
 
@@ -62,6 +64,7 @@ WorldMap::WorldMap(const WorldMapSettings &settings) : m_settings(settings.sanit
 	m_rugged.assign(total, 0.0f);
 	m_elevation.assign(total, -1.0f);
 	m_features.assign(total, 0);
+	m_nation.assign(total, 0);
 }
 
 void WorldMap::set_size_km(float size_km) {
@@ -341,13 +344,21 @@ std::vector<std::uint8_t> WorldMap::pack() const {
 	put(m_rugged, 65535.0f);
 	out.insert(out.end(), m_features.begin(), m_features.end());
 	put(m_rainforest, 65535.0f);
+	out.insert(out.end(), m_nation.begin(), m_nation.end());
+	const std::vector<std::uint8_t> nations = m_politics.pack();
+	out.insert(out.end(), nations.begin(), nations.end());
 	return out;
 }
 
 bool WorldMap::unpack(const std::uint8_t *bytes, std::size_t size) {
-	if (empty() || (size != pixel_count() * kBytesPerPixel && size != pixel_count() * kOldBytesPerPixel)) {
+	// Older maps: without rainforest (kBytesBeforeRainforest a pixel), or without nations
+	// (kBytesBeforeNations). They load with none.
+	const bool before_rainforest = size == pixel_count() * kBytesBeforeRainforest;
+	const bool before_nations = size == pixel_count() * kBytesBeforeNations;
+	if (empty() || (!before_rainforest && !before_nations && size < pixel_count() * kBytesPerPixel)) {
 		return false;
 	}
+	const std::uint8_t *const start = bytes;
 	const auto take = [&bytes](std::vector<float> &layer, float steps, bool is_signed) {
 		for (float &v : layer) {
 			const std::uint16_t n = std::uint16_t(bytes[0] | (bytes[1] << 8));
@@ -363,12 +374,30 @@ bool WorldMap::unpack(const std::uint8_t *bytes, std::size_t size) {
 		f = *bytes < std::uint8_t(Feature::Count) ? *bytes : 0;
 		++bytes;
 	}
-	if (size == pixel_count() * kBytesPerPixel) {
-		take(m_rainforest, 65535.0f, false);
-	} else {
+	if (before_rainforest) {
 		std::fill(m_rainforest.begin(), m_rainforest.end(), 0.0f);
+	} else {
+		take(m_rainforest, 65535.0f, false);
 	}
+	Politics politics;
+	if (before_rainforest || before_nations) {
+		std::fill(m_nation.begin(), m_nation.end(), std::uint8_t(0));
+		politics.kind = WorldKind(m_settings.kind);
+		politics.difficulty = Difficulty(m_settings.difficulty);
+		politics.nations.push_back(Nation{ "", -1, 0, kNeutralColor });
+	} else {
+		std::copy(bytes, bytes + pixel_count(), m_nation.begin());
+		bytes += pixel_count();
+		if (!politics.unpack(bytes, size - std::size_t(bytes - start))) {
+			return false;
+		}
+		for (std::uint8_t &n : m_nation) {
+			n = n < politics.nations.size() ? n : 0;
+		}
+	}
+	m_politics = std::move(politics);
 	derive_elevation(*this, ReliefNoise(m_settings));
+	derive_politics(*this);
 	return true;
 }
 

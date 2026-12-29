@@ -211,12 +211,23 @@ TEST_CASE("world map: pack and unpack restore it exactly") {
 	CHECK(copy.rugged() == map.rugged());
 	CHECK(copy.rainforest() == map.rainforest());
 	CHECK(copy.elevation() == map.elevation());
+	CHECK(copy.nation() == map.nation());
+	CHECK(copy.politics().nations.size() == map.politics().nations.size());
+	CHECK(copy.politics().settlements.size() == map.politics().settlements.size());
+	CHECK(copy.politics().routes.size() == map.politics().routes.size());
+	CHECK(copy.pack() == bytes);
 	CHECK_FALSE(copy.unpack(bytes.data(), bytes.size() - 1));
-	// Maps saved before there was rainforest load with none.
-	const std::vector<std::uint8_t> old(bytes.begin(), bytes.begin() + std::ptrdiff_t(map.pixel_count() * WorldMap::kOldBytesPerPixel));
+	// Maps saved before there was rainforest load with none, and before nations with none.
+	const std::vector<std::uint8_t> old(bytes.begin(), bytes.begin() + std::ptrdiff_t(map.pixel_count() * WorldMap::kBytesBeforeRainforest));
 	REQUIRE(copy.unpack(old.data(), old.size()));
 	CHECK(copy.desert() == map.desert());
 	CHECK(std::all_of(copy.rainforest().begin(), copy.rainforest().end(), [](float j) { return j == 0.0f; }));
+	const std::vector<std::uint8_t> older(bytes.begin(), bytes.begin() + std::ptrdiff_t(map.pixel_count() * WorldMap::kBytesBeforeNations));
+	REQUIRE(copy.unpack(older.data(), older.size()));
+	CHECK(copy.rainforest() == map.rainforest());
+	CHECK(copy.politics().nations.size() == 1);
+	CHECK(std::all_of(copy.nation().begin(), copy.nation().end(), [](std::uint8_t n) { return n == 0; }));
+	CHECK(copy.politics().settlements.empty());
 }
 
 TEST_CASE("map painter: brushes, undo, redo, ocean rules") {
