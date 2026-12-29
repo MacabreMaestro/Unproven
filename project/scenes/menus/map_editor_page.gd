@@ -7,6 +7,9 @@ extends UiPage
 ##   Paint       land, ocean, terrain and biome brushes, smoothing, rivers, lakes and volcanoes,
 ##               start point, undo / redo. All work on the map happens on a worker, step by step
 ##               (_later), so drawing never stutters.
+##   Nations     Political Overlay, Generate Nations (for the kind of world on the New World page),
+##               a brush for each nation and for unclaimed land, and what the map holds in towns,
+##               sites and routes. Those are worked out again after every stroke, undo and redo.
 ##   Saved maps  the map library: load, rename, delete. Save map (top) stores the current map
 ##               with all its settings.
 ##
@@ -17,6 +20,7 @@ const MIN_BRUSH := 1.0     # radius in degrees on the globe
 const MAX_BRUSH := 32.0
 const SPAWN_TOOL := -1
 const PAINT_TAB := 1
+const NATIONS_TAB := 2
 
 ## Tool id (UnpWorldMap brush or SPAWN_TOOL) -> [label, colour, hint]
 const TOOLS := {
@@ -82,6 +86,13 @@ var _task := -1
 var _revision := -1           # of the map when it was last taken in (_map_edited)
 var _last_dab := Vector3.UP
 
+var _nation := 0              # the nation the Nations tab paints: its number in the map's politics, 0 = nobody
+var _nation_list: VBoxContainer
+var _nation_size: HSlider     # brush radius in degrees on the Nations tab
+var _nation_info: Label
+var _politics_check: CheckBox
+var _generate_nations: UiButton
+var _nations_shown := []      # what the list was built from
 var _library: VBoxContainer
 var _load_buttons: Array[UiButton] = []
 var _stats := ""
@@ -104,6 +115,7 @@ func _ready() -> void:
 
 	_build_generate(_add_tab("Generate"))
 	_build_paint(_add_tab("Paint"))
+	_build_nations(_add_tab("Nations"))
 	_library = _add_tab("Saved Maps")
 	_refresh_library()
 	_tabs.tab_changed.connect(func(_i: int) -> void: _refresh_tool())
@@ -152,7 +164,7 @@ func _process(_delta: float) -> void:
 			return
 		_steps_done()
 	if not _steps.is_empty():
-		_task = WorkerThreadPool.add_task(_do_steps.bind(draft.map, _steps), true, "Paint map")
+		_task = WorkerThreadPool.add_task(_do_steps.bind(draft.map, _steps, _view.politics_shown), true, "Paint map")
 		_steps = []
 	_view.busy = _is_working() or _painting
 
@@ -173,11 +185,13 @@ func _is_working() -> bool:
 	return _task >= 0 or not _steps.is_empty()
 
 
-static func _do_steps(map: UnpWorldMap, steps: Array[Callable]) -> void:
+static func _do_steps(map: UnpWorldMap, steps: Array[Callable], politics: bool) -> void:
 	for step in steps:
 		step.call()
 	map.refresh_stroke()
 	map.update_picture()
+	if politics:
+		map.update_politics_picture()
 
 
 func _steps_done() -> void:
@@ -193,7 +207,7 @@ func _steps_done() -> void:
 func _finish_steps() -> void:
 	while _is_working():
 		if _task < 0:
-			_task = WorkerThreadPool.add_task(_do_steps.bind(draft.map, _steps), true, "Paint map")
+			_task = WorkerThreadPool.add_task(_do_steps.bind(draft.map, _steps, _view.politics_shown), true, "Paint map")
 			_steps = []
 		_steps_done()
 	_view.busy = _painting
@@ -211,9 +225,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif InputActions.triggered(event, &"undo", true):
 		undo()
 	elif InputActions.triggered(event, &"brush_smaller", true):
-		_size.value -= 1.0
+		(_nation_size if _tabs.current_tab == NATIONS_TAB else _size).value -= 1.0
 	elif InputActions.triggered(event, &"brush_larger", true):
-		_size.value += 1.0
+		(_nation_size if _tabs.current_tab == NATIONS_TAB else _size).value += 1.0
 	else:
 		super(event)
 		return
@@ -265,6 +279,24 @@ func redo() -> void:
 func _step_back(step: Callable) -> void:
 	if not _painting and _can_edit():
 		_later(step)
+		_later(draft.map.derive_politics)   # towns and roads follow the land and the nations
+
+
+## The nation the Nations tab paints (0: nobody).
+func select_nation(nation: int) -> void:
+	_nation = nation
+	_list_nations(true)
+	_refresh_tool()
+
+
+## Makes the nations again from scratch, for the kind of world set on the New World page.
+func generate_nations() -> void:
+	if not _can_edit() or _painting:
+		return
+	var kind := int(WorldConfig.KINDS[str(config.kind)].map)
+	var difficulty := maxi(0, WorldConfig.DIFFICULTY_ORDER.find(str(config.difficulty)))
+	_later(draft.map.generate_politics.bind(kind, difficulty))
+	_nation = 0
 
 
 ## Saves the map to the library under the name at the top.
@@ -474,6 +506,8 @@ func _show_settings() -> void:
 	var level := ISLAND_LEVELS.values().find(float(config.islands))
 	_islands.select(level if level >= 0 else 2)
 	_refresh_readout(_size)   # in km, so it depends on the world size
+	if _nation_size:
+		_refresh_readout(_nation_size)
 	_refresh()
 
 
@@ -546,7 +580,14 @@ func _can_edit() -> bool:
 
 
 func _on_map_pressed(at: Vector3) -> void:
-	if _tabs.current_tab != PAINT_TAB or not _can_edit():
+	if not _tabs.current_tab in [PAINT_TAB, NATIONS_TAB] or not _can_edit():
+		return
+	if _tabs.current_tab == NATIONS_TAB:
+		_painting = true
+		_later(draft.map.set_brush_nation.bind(_nation))
+		_later(draft.map.begin_stroke.bind(UnpWorldMap.BRUSH_NATION))
+		_last_dab = at
+		_dab(at)
 		return
 	if _tool == SPAWN_TOOL:
 		_finish_steps()
@@ -567,8 +608,8 @@ func _on_map_dragged(at: Vector3) -> void:
 	if way < 0.0001 or axis.length_squared() < 1e-12:
 		return
 	axis = axis.normalized()
-	var spacing := deg_to_rad(_size.value) * 0.2
-	if _tool == UnpWorldMap.BRUSH_RIVER:   # draws the line between two places itself
+	var spacing := deg_to_rad(_brush_degrees()) * 0.2
+	if _tool == UnpWorldMap.BRUSH_RIVER and _tabs.current_tab == PAINT_TAB:   # draws the line between two places itself
 		_last_dab = at
 		_dab(at)
 		return
@@ -579,7 +620,13 @@ func _on_map_dragged(at: Vector3) -> void:
 
 
 func _dab(at: Vector3) -> void:
-	_later(draft.map.paint.bind(at, deg_to_rad(_size.value), _strength.value / 100.0))
+	var strength := 1.0 if _tabs.current_tab == NATIONS_TAB else _strength.value / 100.0
+	_later(draft.map.paint.bind(at, deg_to_rad(_brush_degrees()), strength))
+
+
+## The brush radius of the tab on show, in degrees.
+func _brush_degrees() -> float:
+	return _nation_size.value if _tabs.current_tab == NATIONS_TAB else _size.value
 
 
 func _end_stroke() -> void:
@@ -587,6 +634,7 @@ func _end_stroke() -> void:
 		return
 	_painting = false
 	_later(draft.map.end_stroke)
+	_later(draft.map.derive_politics)   # towns and roads follow the land and the nations
 
 
 func _map_edited() -> void:
@@ -614,15 +662,124 @@ func _place_start(at: Vector3) -> void:
 
 func _refresh_tool() -> void:
 	var painting := _tabs.current_tab == PAINT_TAB
+	var nations := _tabs.current_tab == NATIONS_TAB
 	# A river is a line: its brush only shows where it is.
-	_view.brush_radius = 0.0 if not painting or _tool == SPAWN_TOOL else 0.006 if _tool == UnpWorldMap.BRUSH_RIVER else deg_to_rad(_size.value)
+	_view.brush_radius = deg_to_rad(_nation_size.value) if nations else 0.0 if not painting or _tool == SPAWN_TOOL \
+		else 0.006 if _tool == UnpWorldMap.BRUSH_RIVER else deg_to_rad(_size.value)
+	_view.politics_shown = nations or draft.politics_shown
 	if painting:
 		_hint.text = TOOLS[_tool][2]
+	elif nations:
+		_hint.text = "Paint land to give it to the nation selected above; Nobody leaves it unclaimed. Towns, roads and rail lines are worked out again after each stroke."
 	elif _tabs.current_tab == 0:
 		_hint.text = "The map updates as settings change. Use the Paint tab to edit it manually."
 	else:
 		_hint.text = "Saved maps include their settings and painting, and can be used for any new world."
 	_refresh()
+
+
+# ------------------------------------------------------------------ nations tab
+
+func _build_nations(page: VBoxContainer) -> void:
+	_politics_check = CheckBox.new()
+	_politics_check.text = "Political Overlay on Every Tab"
+	_politics_check.tooltip_text = "This tab always shows the nations, towns, roads and rail lines. This shows them on the other tabs and on the New World page too."
+	_politics_check.button_pressed = draft.politics_shown
+	_politics_check.toggled.connect(func(on: bool) -> void:
+		draft.politics_shown = on
+		_refresh_tool())
+	page.add_child(_politics_check)
+	_generate_nations = _small_button("Generate Nations", generate_nations)
+	_generate_nations.requires_confirmation = true
+	_generate_nations.confirm_text = "Replace the nations?"
+	_generate_nations.tooltip_text = "Divides the land among the four great powers and neutral nations again, for the kind of world and difficulty set on the New World page."
+	page.add_child(_generate_nations)
+	var label := Label.new()
+	label.theme_type_variation = &"Body"
+	label.text = "Paint Land For"
+	page.add_child(label)
+	_nation_list = VBoxContainer.new()
+	_nation_list.add_theme_constant_override(&"separation", 6)
+	page.add_child(_nation_list)
+	_nation_size = _add_slider(page, "Brush size", MIN_BRUSH, MAX_BRUSH, "Width of the brush on the ground. Keys: %s smaller, %s larger." % [InputActions.text(&"brush_smaller"), InputActions.text(&"brush_larger")])
+	_nation_size.value = 6.0
+	_nation_size.value_changed.connect(func(_v: float) -> void: _refresh_tool())
+	var heading := Label.new()
+	heading.theme_type_variation = &"Body"
+	heading.text = "Towns and Infrastructure"
+	page.add_child(heading)
+	_nation_info = Label.new()
+	_nation_info.theme_type_variation = &"Caption"
+	_nation_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(_nation_info)
+
+
+## The map's nation with this number, {} for nobody.
+func _nation_named(id: int) -> Dictionary:
+	if draft.map == null or id <= 0:
+		return {}
+	for nation: Dictionary in draft.map.get_politics().nations:
+		if int(nation.id) == id:
+			return nation
+	return {}
+
+
+## One button for each nation the map has, and Nobody; what the map holds in towns and routes.
+func _list_nations(force: bool) -> void:
+	if _nation_list == null or draft.map == null or not draft.map.is_generated():
+		return
+	var politics := draft.map.get_politics()
+	var now := [politics.nations.map(func(n: Dictionary) -> Array: return [n.name, n.color, roundi(float(n.area_km2))]), _nation]
+	if now.hash() != _nations_shown.hash() or force:
+		_nations_shown = now
+		for child in _nation_list.get_children():
+			_nation_list.remove_child(child)
+			child.queue_free()
+		var group := ButtonGroup.new()
+		var entries: Array = [{"id": 0, "name": "Nobody", "color": Color(0.6, 0.61, 0.62), "great": -1, "area_km2": 0.0, "side": 0}]
+		entries.append_array(politics.nations)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override(&"h_separation", 8)
+		grid.add_theme_constant_override(&"v_separation", 6)
+		_nation_list.add_child(grid)
+		for nation: Dictionary in entries:
+			var button := Button.new()
+			button.theme_type_variation = &"SmallButton"
+			button.toggle_mode = true
+			button.button_group = group
+			button.text = str(nation.name)
+			button.icon = UiIcons.get_icon("dot", nation.color, 18)
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.clip_text = true
+			button.button_pressed = int(nation.id) == _nation
+			var role := "Great power" if int(nation.great) >= 0 else ("Unclaimed land" if int(nation.id) == 0 else "Neutral nation")
+			if int(nation.side) > 0:
+				role += ", side %d" % int(nation.side)
+			if int(nation.id) == int(politics.player):
+				role += ", your nation"
+			button.tooltip_text = "%s%s" % [role, "" if int(nation.id) == 0 else "  ·  %s km²" % WorldConfig.group_digits(roundi(float(nation.area_km2)))]
+			var id := int(nation.id)
+			button.toggled.connect(func(on: bool) -> void:
+				if on:
+					_nation = id
+					_refresh_tool())
+			grid.add_child(button)
+	var towns := draft.map.get_settlements()
+	var count := {"Capital": 0, "City": 0, "Town": 0, "Village": 0}
+	for town: Dictionary in towns:
+		count[town.kind] += 1
+	var routes := {"Rail Line": 0, "Two-Lane Road": 0, "Dirt Road": 0}
+	for route: Dictionary in draft.map.get_routes():
+		routes[route.kind] += 1
+	var text := "%d capitals, %d cities, %d towns and %d villages, each with its own size and seed. %d rail lines, %d two-lane roads and %d dirt roads. %d sites for docks, factories, airfields and the like, and %d areas set aside for buildings%s." % [
+		count.Capital, count.City, count.Town, count.Village, routes["Rail Line"], routes["Two-Lane Road"], routes["Dirt Road"],
+		int(politics.sites), int(politics.areas), ", battle lines and trenches" if int(politics.fronts) > 0 else ""]
+	text += "\n\nThey follow from the land and its nations, so they change as you paint. Buildings arrive in a later update."
+	if not (politics.problems as PackedStringArray).is_empty():
+		text += "\n\nCheck: %s" % " ".join(politics.problems)
+	_nation_info.text = text
 
 
 # ------------------------------------------------------------------ saved maps tab
@@ -703,6 +860,7 @@ func _show_map() -> void:
 			roundi(arctic * 100.0), roundi((1.0 - arctic - desert - rainforest) * 100.0), roundi(desert * 100.0), roundi(rainforest * 100.0)]
 	_status.text = _stats
 	_refresh_marker(stats.land_fraction > 0.0)
+	_list_nations(false)
 	_refresh()
 
 
@@ -745,6 +903,10 @@ func _on_map_hovered(at: Vector3) -> void:
 	var height := draft.map.get_elevation_m(km)
 	_status.text = "%s  ·  %s  ·  %s m %s" % [WorldConfig.format_place(at), draft.map.get_biome_name(km),
 		WorldConfig.group_digits(absi(roundi(height))), "high" if height > 0.0 else "deep"]
+	if _view.politics_shown and height > 0.0:
+		var owner := draft.map.get_nation_at(km)
+		var nation := _nation_named(owner)
+		_status.text += "  ·  %s" % (str(nation.name) if not nation.is_empty() else "Unclaimed")
 
 
 func _add_tab(title: String) -> VBoxContainer:
@@ -805,7 +967,7 @@ func _set_slider(slider: HSlider, value: float) -> void:
 
 func _refresh_readout(slider: HSlider) -> void:
 	var text := "%d%%" % roundi(slider.value)
-	if slider == _size:   # brush width on the map
+	if slider == _size or slider == _nation_size:   # brush width on the map
 		text = "%d km" % maxi(1, roundi(slider.value * 2.0 / 360.0 * float(config.size_km)))
 	(_readouts[slider] as Label).text = text
 

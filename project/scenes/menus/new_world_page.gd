@@ -147,6 +147,8 @@ func select_kind(kind: String) -> void:
 			WorldConfig.KINDS[kind].label, WorldConfig.format_km(smallest), WorldConfig.format_km(config.size_km)])
 	else:
 		_show_parameters()
+	if draft.has_painted_map() and draft.map_is_current() and not _map_view.loading:
+		_show_map()   # its nations stay as painted: say so
 
 
 func select_era(era: String) -> void:
@@ -699,6 +701,12 @@ func _show_map() -> void:
 			lines.append("Your nation: %s" % nation.name)
 	if not (politics.problems as PackedStringArray).is_empty():
 		lines.append("Nations: %s" % " ".join(politics.problems))
+	var made_for := WorldConfig.KIND_ORDER[clampi(int(politics.kind), 0, WorldConfig.KIND_ORDER.size() - 1)]
+	if (politics.nations as Array).is_empty():
+		lines.append("This map has no nations (it was saved before they were added). To add them, select Generate Nations in the map editor.")
+	elif map.is_painted() and made_for != str(config.kind):
+		lines.append("The nations of this painted map were made for %s. To make them for %s, select Generate Nations in the map editor." % [
+			WorldConfig.KINDS[made_for].label, WorldConfig.KINDS[str(config.kind)].label])
 	_map_status.text = "\n".join(lines)
 	_refresh_map_controls()
 

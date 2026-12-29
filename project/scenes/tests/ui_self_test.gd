@@ -2127,6 +2127,33 @@ func _test_map_editor() -> void:
 	_check(draft.map.get_biome_name(Vector2.ZERO).containsn("desert"), "Editor: redo didn't bring the desert back")
 	_check(page._generate.requires_confirmation, "Editor: Generate would discard painting without asking")
 
+	# Nations: made for the painted land, then a part of it painted over to another nation and back.
+	page.select_tab(2)
+	_check(page._view.politics_shown and page._view.brush_radius > 0.0, "Nations: the tab doesn't show the nations, or no brush")
+	page.generate_nations()
+	page._finish_steps()
+	var nations: Array = draft.map.get_politics().nations
+	_check(nations.size() >= 4 and draft.map.get_nation_at(Vector2.ZERO) > 0, "Nations: none were made for the painted land")
+	var before := draft.map.get_nation_at(Vector2.ZERO)
+	var other := int(nations[0].id) if int(nations[0].id) != before else int(nations[1].id)
+	page.select_nation(other)
+	page._nation_size.value = 4.0
+	page.paint_line(here, here)
+	_check(draft.map.get_nation_at(Vector2.ZERO) == other, "Nations: painting didn't give the land to %d" % other)
+	page.undo()
+	page._finish_steps()
+	_check(draft.map.get_nation_at(Vector2.ZERO) == before, "Nations: undo didn't give the land back")
+	page.select_nation(0)
+	page.paint_line(here, here)
+	_check(draft.map.get_nation_at(Vector2.ZERO) == 0, "Nations: Nobody didn't clear the land")
+	page.undo()
+	page._finish_steps()
+	_check(page._nation_info.text.contains("capitals") and page._nation_list.get_child(0).get_child_count() == nations.size() + 1,
+		"Nations: the list or the towns aren't shown")
+	page._politics_check.button_pressed = false
+	page.select_tab(1)
+	_check(not page._view.politics_shown and not draft.politics_shown, "Nations: the overlay stayed on after switching it off")
+
 	# Rivers, lakes and volcanoes: what is drawn is kept, and turns up in the details on the map.
 	page.select_tool(UnpWorldMap.BRUSH_LAKE)
 	page.set_brush_size(4.0)

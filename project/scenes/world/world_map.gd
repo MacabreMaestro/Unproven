@@ -38,6 +38,8 @@ var _me: Label
 var _under_mouse: Label
 var _wait: Label
 var _task := -1              # draws the map's picture the first time
+var _politics: CheckBox      # Political Overlay
+var _politics_task := -1     # draws the nations the first time they are shown
 
 
 func _ready() -> void:
@@ -50,6 +52,8 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
+	if _politics_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_politics_task)
 
 
 func is_open() -> bool:
@@ -106,6 +110,10 @@ func _process(_delta: float) -> void:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
 		_view.show_map(map)
+	if _politics_task >= 0 and WorkerThreadPool.is_task_completed(_politics_task):
+		WorkerThreadPool.wait_for_task_completion(_politics_task)
+		_politics_task = -1
+		_view.politics_shown = _politics.button_pressed
 	if not visible:
 		return
 	_wait.visible = not _view.has_map()
@@ -143,6 +151,15 @@ func _show_flat(tab: int) -> void:
 	_view.flat = _flat
 
 
+## Who owns the land: drawn on a worker the first time, then shown at once.
+func set_politics_shown(on: bool) -> void:
+	_politics.set_pressed_no_signal(on)
+	if not on:
+		_view.politics_shown = false
+	elif _politics_task < 0:
+		_politics_task = WorkerThreadPool.add_task(map.update_politics_picture, false, "Draw the nations")
+
+
 # ------------------------------------------------------------------ markers
 
 func _my_coords() -> String:
@@ -152,7 +169,15 @@ func _my_coords() -> String:
 ## The text for a plain place on the map: coordinates, height of the ground and its biome.
 func _ground_text(at: Vector3) -> String:
 	var km := map.position_of(at)
-	return place_text(at, map.get_elevation_m(km)) + "  ·  " + map.get_biome_name(km)
+	var text := place_text(at, map.get_elevation_m(km)) + "  ·  " + map.get_biome_name(km)
+	if _politics.button_pressed and map.is_land(km):
+		var owner := map.get_nation_at(km)
+		var name := "Unclaimed"
+		for nation: Dictionary in map.get_politics().nations:
+			if int(nation.id) == owner:
+				name = str(nation.name)
+		text += "  ·  " + name
+	return text
 
 
 func _make_markers() -> void:
@@ -414,6 +439,12 @@ func _build() -> void:
 	_tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_tabs.tab_changed.connect(_show_flat)
 	head.add_child(_tabs)
+	_politics = CheckBox.new()
+	_politics.text = "Political Overlay"
+	_politics.tooltip_text = "Shows the nations, their towns, roads and rail lines, and the fronts."
+	_politics.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_politics.toggled.connect(set_politics_shown)
+	head.add_child(_politics)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
