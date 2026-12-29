@@ -40,7 +40,8 @@ const DEFAULTS := {
 	# Controls that switch on and off instead of being held (InputActions.CAN_TOGGLE).
 	"toggles": {"move_forward": false, "sprint": false, "crouch": false, "zoom": false, "fly_forward": false, "fly_fast": false, "fly_faster": false, "photo_look": false},
 	"multiplayer": {"friends_can_join": true, "most_players": 8, "persistent": false, "moves": true,   # last chosen when hosting
-		"voice_chat": true},
+		"voice_chat": true,
+		"last_joined_lobby": 0, "last_joined_name": "", "last_joined_time": 0.0},   # the server joined last (Continue)
 	# The last result of the performance benchmark (PerformanceBenchmark); score 0: never run.
 	"benchmark": {"score": 0, "physics": 0, "graphics": 0, "version": 0, "when": 0.0},
 }

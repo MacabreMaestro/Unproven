@@ -79,6 +79,8 @@ void UnpWorldMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("derive_politics"), &UnpWorldMap::derive_politics);
 	ClassDB::bind_method(D_METHOD("to_politics_image", "width"), &UnpWorldMap::to_politics_image);
 	ClassDB::bind_method(D_METHOD("set_brush_nation", "nation"), &UnpWorldMap::set_brush_nation);
+	ClassDB::bind_method(D_METHOD("update_politics_picture"), &UnpWorldMap::update_politics_picture);
+	ClassDB::bind_method(D_METHOD("get_politics_picture"), &UnpWorldMap::get_politics_picture);
 	ClassDB::bind_method(D_METHOD("pack"), &UnpWorldMap::pack);
 	ClassDB::bind_method(D_METHOD("unpack", "settings", "painted", "data"), &UnpWorldMap::unpack);
 
@@ -447,6 +449,21 @@ Ref<Image> UnpWorldMap::to_politics_image(int width) const {
 	Ref<Image> image = to_picture(unp::worldgen::WorldMap::unrolled(politics_rgba(m_map), m_map.resolution(), width), width, width / 2);
 	image->generate_mipmaps();
 	return image;
+}
+
+void UnpWorldMap::update_politics_picture() {
+	ERR_FAIL_COND_MSG(m_map.empty(), "UnpWorldMap.update_politics_picture: no map.");
+	if (m_politics_image.is_null() || m_politics_revision != m_revision) {
+		m_politics_image = to_politics_image(2048);
+		m_politics_revision = m_revision;
+	}
+}
+
+Ref<Image> UnpWorldMap::get_politics_picture() {
+	if (!m_map.empty()) {
+		update_politics_picture();
+	}
+	return m_politics_image;
 }
 
 PackedByteArray UnpWorldMap::pack() const {

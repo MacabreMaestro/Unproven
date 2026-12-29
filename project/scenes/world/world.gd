@@ -100,7 +100,7 @@ func _ready() -> void:
 	if not is_inside_tree():
 		return
 	process_mode = Node.PROCESS_MODE_INHERIT
-	weather.setup(world_map, bool(WorldConfig.preset_flag(config, "storms")))
+	weather.setup(world_map, bool(config.storms))
 	weather.surface = surface
 	game_settings.player = player
 	map_screen.player = player
@@ -429,7 +429,7 @@ func _facts() -> Array:
 	var year := SunPath.year_fraction(day, time_of_day, WorldConfig.days_per_year(config))
 	return [
 		["World", str(config.name)],
-		["Game mode", str(WorldConfig.PRESETS[config.preset].label)],
+		["Kind of world", WorldConfig.kind_label(config)],
 		["Date", "Day %d, month %d, year %d" % [(day - 1) % per_month + 1, (day - 1) / per_month % WorldConfig.MONTHS_PER_YEAR + 1,
 			(day - 1) / WorldConfig.days_per_year(config) + 1]],
 		["Time", "%02d:%02d" % [int(time_of_day * 24.0), int(fmod(time_of_day * 1440.0, 60.0))]],

@@ -4,6 +4,8 @@ shader_type canvas_item;
 // Directions: +y north pole, +x longitude 0, +z 90 degrees west (src/core/worldgen/net.h).
 
 uniform sampler2D map : filter_linear_mipmap, repeat_enable;
+uniform sampler2D politics : filter_linear_mipmap, repeat_enable;   // nations over the map, alpha = how much
+uniform bool politics_shown = false;
 uniform bool flat_view = false;
 uniform vec2 view_size = vec2(100.0);     // pixels
 uniform float scale = 100.0;              // pixels per radian in the middle
@@ -39,7 +41,12 @@ void fragment() {
 	vec2 uv = vec2(atan(-direction.z, direction.x) / (2.0 * PI_) + 0.5, 0.5 - asin(clamp(direction.y, -1.0, 1.0)) / PI_);
 	// The level is worked out by hand: across the date line uv jumps.
 	float texels = float(textureSize(map, 0).x) / (2.0 * PI_) / scale / foreshortened;
-	vec3 color = textureLod(map, uv, max(0.0, log2(texels))).rgb * shade;
+	vec3 color = textureLod(map, uv, max(0.0, log2(texels))).rgb;
+	if (politics_shown) {
+		vec4 nations = textureLod(politics, uv, max(0.0, log2(texels)));
+		color = mix(color, nations.rgb, nations.a);
+	}
+	color *= shade;
 	vec3 outside = space_color.rgb + vec3(0.25, 0.5, 0.85) * halo;
 	color = mix(outside, color, cover);
 	if (flat_view) {

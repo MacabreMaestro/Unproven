@@ -1,6 +1,6 @@
 class_name MapView
 extends Control
-## Shows a world map as a globe or unrolled flat, with an optional start marker, brush outline,
+## Shows a world map as a globe or unrolled flat, with an optional start marker, brush outline, nations,
 ## zoom, and turning or panning (see InputActions, "map_editor"). Its rivers, lakes and volcanoes
 ## appear a moment after the map, the smaller ones as you zoom in (MapDetails). Places are directions from the
 ## middle of the planet: unit vectors, see UnpWorldMap.direction_at().
@@ -57,6 +57,16 @@ var max_zoom := 16.0
 var world_controls := false
 ## Hold back while the map is being worked on.
 var busy := false
+## Shows who owns the land, over the map (see show_map()).
+var politics_shown := false:
+	set(value):
+		politics_shown = value
+		_refresh()
+## Dark, with a turning square, while a map is being made: over the old one, or instead of one.
+var loading := false:
+	set(value):
+		loading = value
+		_refresh()
 ## Where the start marker is (Vector3); null hides it.
 var marker: Variant = null:
 	set(value):
@@ -82,6 +92,10 @@ var _marks: ColorRect              # brush and start marker, over everything
 var _drawn_scale := 0.0
 var _rest := 0.0                   # seconds until the globe turns again
 var _poles: Array[Label] = []
+var _politics: ImageTexture
+var _politics_revision := -1
+var _shade: ColorRect              # while loading
+var _spinner: LoadingSquare
 
 
 func _init() -> void:
@@ -117,6 +131,15 @@ func _init() -> void:
 		label.visible = false
 		add_child(label)
 		_poles.append(label)
+	_shade = ColorRect.new()
+	_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shade.visible = false
+	add_child(_shade)
+	_spinner = LoadingSquare.new()
+	_spinner.set_anchors_preset(Control.PRESET_CENTER)
+	_spinner.visible = false
+	add_child(_spinner)
 	mouse_exited.connect(func() -> void:
 		_mouse = null
 		_refresh()
@@ -154,8 +177,29 @@ func show_map(map: UnpWorldMap) -> void:
 			_material.set_shader_parameter(&"map", _texture)
 		if _details_key.is_empty() and MapDetails.is_ready(map):
 			_use_details()
+	_politics_revision = -1
 	_details.queue_redraw()
 	_refresh()
+
+
+## The nations as they are now (after painting them), if they are on show.
+func update_politics() -> void:
+	_politics_revision = -1
+	_refresh()
+
+
+func _use_politics() -> void:
+	if not politics_shown or _map == null or _politics_revision == _map.get_revision():
+		return
+	_politics_revision = _map.get_revision()
+	var image := _map.get_politics_picture()
+	if image == null:
+		return
+	if _politics and _politics.get_size() == Vector2(image.get_size()):
+		_politics.update(image)
+	else:
+		_politics = ImageTexture.create_from_image(image)
+		_material.set_shader_parameter(&"politics", _politics)
 
 
 func _key() -> Array:
@@ -339,6 +383,10 @@ func _clamp_view() -> void:
 
 
 func _refresh() -> void:
+	_shade.visible = loading
+	_spinner.visible = loading
+	_shade.color = UI.palette.background.darkened(0.35) if _texture == null else Color(0.0, 0.0, 0.0, 0.55)
+	_spinner.position = (size - _spinner.size) * 0.5
 	_picture.visible = _texture != null
 	_details.visible = _texture != null
 	_marks.visible = _texture != null
@@ -359,6 +407,8 @@ func _refresh() -> void:
 	marks.set_shader_parameter(&"brush", Vector4(brush.x, brush.y, brush.z, brush_radius) if brush is Vector3 else Vector4.ZERO)
 	marks.set_shader_parameter(&"marker", Vector4(marker.x, marker.y, marker.z, 1.0) if marker is Vector3 else Vector4.ZERO)
 	_material.set_shader_parameter(&"axis", show_axis)
+	_use_politics()
+	_material.set_shader_parameter(&"politics_shown", politics_shown and _politics != null)
 	for i in 2:   # just beyond the ends of the axis
 		var pole := _turn().inverse() * (Vector3.UP if i == 0 else Vector3.DOWN)
 		var label := _poles[i]

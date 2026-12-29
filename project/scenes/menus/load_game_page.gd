@@ -1,6 +1,7 @@
 extends UiPage
-## Load World: every saved world, most recently played first. Each row has Play, Rename and
-## Delete (Delete asks first and moves the save to the system trash where there is one).
+## Load World: every saved world, most recently played first. Each row has Play, Host (opens it to
+## others on the Multiplayer page), Rename and Delete (Delete asks first and moves the save to the
+## system trash where there is one). New World opens the page that starts a world.
 ## Worlds from an incompatible older version are listed too, but can only be deleted.
 ## Hovering or focusing a row shows its map and details in the side panel.
 ## The Autosaves tab lists every world's autosaves, grouped under the world's name.
@@ -11,7 +12,7 @@ extends UiPage
 @onready var _info_map: TextureRect = %InfoMap
 @onready var _info_body: Label = %InfoBody
 
-var _rows: Array[Dictionary] = []   # { row, meta, title, play }
+var _rows: Array[Dictionary] = []   # { row, meta, title, play, host }
 var _active_slot := ""
 var _thumbnails := {}               # slot -> ImageTexture (loaded on first show)
 
@@ -19,7 +20,7 @@ var _thumbnails := {}               # slot -> ImageTexture (loaded on first show
 func _ready() -> void:
 	super()
 	(%Back as UiButton).activated.connect(go_back)
-	(%NewWorld as UiButton).activated.connect(Game.open_new_world)
+	(%NewWorld as UiButton).activated.connect(Game.open_play)
 	refresh()
 
 
@@ -99,7 +100,7 @@ func _add_autosave_row(parent: Container, meta: Dictionary, autosave: Dictionary
 func _lock(play_button: UiButton, meta: Dictionary) -> bool:
 	var why := WorldShare.why_not(SaveSystem.share_of(meta))
 	if DedicatedServer.running_slot() == str(meta.slot):
-		why = "A server on this computer runs this world. Join it under Multiplayer → Public Servers."
+		why = "A server on this computer runs this world. Join it under New World → Join."
 	if not why.is_empty():
 		play_button.disabled = true
 		play_button.tooltip_text = why
@@ -118,7 +119,7 @@ func row_count() -> int:
 ## A shared world whose others were lost sight of may have gone on elsewhere: says so first.
 func play(slot: String, autosave := "") -> void:
 	if SaveSystem.share_of(SaveSystem.read_meta(slot)).get("unsure", false):
-		UiDialog.ask(self, "Others May Have Gone On", "You lost contact with the other players while this world was last open. If they went on with it, join them under Multiplayer: there should be only one of it.",
+		UiDialog.ask(self, "Others May Have Gone On", "You lost contact with the other players while this world was last open. If they went on with it, join them under New World → Join: there should be only one of it.",
 			{"Open It Anyway": Game.play_slot.bind(slot, autosave)})
 	else:
 		Game.play_slot(slot, autosave)
@@ -171,7 +172,7 @@ func _add_row(meta: Dictionary) -> void:
 	var details := Label.new()
 	details.theme_type_variation = &"Caption"
 	var playable := SaveSystem.is_playable(meta)
-	details.text = "%s  ·  %s  ·  Played %s" % [_preset_label(meta), _format_play_time(float(meta.get("play_time", 0.0))),
+	details.text = "%s  ·  %s  ·  Played %s" % [_kind_label(meta), _format_play_time(float(meta.get("play_time", 0.0))),
 		Storage.format_date(float(meta.get("last_played", 0)))] if playable else "Created with an earlier, incompatible version."
 	text.add_child(details)
 
@@ -184,6 +185,14 @@ func _add_row(meta: Dictionary) -> void:
 	play_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	play_button.activated.connect(play.bind(slot))
 	box.add_child(play_button)
+	var host_button := UiButton.new()
+	host_button.text = "Host"
+	host_button.disabled = play_button.disabled
+	host_button.tooltip_text = "Opens this world to friends or other players (Multiplayer → Host a Server)." if not host_button.disabled else play_button.tooltip_text
+	host_button.custom_minimum_size = Vector2(140, 0)
+	host_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	host_button.activated.connect(Game.open_host.bind(slot))
+	box.add_child(host_button)
 	var rename_button := UiButton.new()
 	rename_button.text = "Rename"
 	rename_button.disabled = not playable
@@ -202,11 +211,12 @@ func _add_row(meta: Dictionary) -> void:
 	box.add_child(delete_button)
 
 	_list.add_child(row)
-	_rows.append({"row": row, "meta": meta, "title": title, "play": play_button})
+	_rows.append({"row": row, "meta": meta, "title": title, "play": play_button, "host": host_button})
 	var show := func() -> void: _show_info(meta)
-	for node: Control in [row, play_button, rename_button, delete_button]:
+	for node: Control in [row, play_button, host_button, rename_button, delete_button]:
 		node.mouse_entered.connect(show)
 	play_button.focus_entered.connect(show)
+	host_button.focus_entered.connect(show)
 	rename_button.focus_entered.connect(show)
 	delete_button.focus_entered.connect(show)
 
@@ -228,7 +238,7 @@ func _show_info(meta: Dictionary) -> void:
 		_info_body.text = "This world was created with an incompatible version of the game and can only be deleted."
 		return
 	_info_body.text = "\n".join([
-		"Mode: %s" % _preset_label(meta),
+		"Kind of world: %s" % _kind_label(meta),
 		"World: %s" % WorldConfig.format_size(float(meta.get("size_km", 0.0))),
 		"Day/night cycle: %s" % WorldConfig.format_duration(float(meta.get("cycle_minutes", 0.0))),
 		"Seed: %d" % int(meta.get("seed", 0)),
@@ -248,9 +258,9 @@ static func _display_name(meta: Dictionary) -> String:
 	return n if not n.is_empty() else "Untitled world"
 
 
-static func _preset_label(meta: Dictionary) -> String:
-	var preset: Dictionary = WorldConfig.PRESETS.get(str(meta.get("preset", "")), {})
-	return str(preset.get("label", "Unknown mode"))
+## The kind of world, also for worlds saved before there were kinds (their game mode).
+static func _kind_label(meta: Dictionary) -> String:
+	return WorldConfig.kind_label(WorldConfig.sanitize(meta))
 
 
 static func _format_play_time(seconds: float) -> String:

@@ -2,10 +2,16 @@ extends Node3D
 ## Main menu: 3D background (spinning cube, soft-shadow lighting) + title block + buttons.
 ## Text comes from GameInfo/UiTitleBlock, so renaming the game never touches this scene.
 ## No button is focused on open: keyboard users press Tab to start navigating.
-##   Continue   plays the most recently played world
-##   Load World  lists every saved world (play / delete)
-##   Multiplayer  host a saved world, or join a friend
-##   New Game   opens the New World page (each world gets its own save, nothing is overwritten)
+##   Continue    the world played last: a world of one's own (played alone or hosted), or the
+##               server joined last if that came later and is still open
+##   New World   Quick Start, a new world, or joining one (each world gets its own save)
+##   Load World  every saved world: play, host, rename or delete
+
+const LAST_JOINED_TOO_OLD := 7.0 * 86400.0   # seconds: a server joined that long ago isn't offered
+
+
+## The server Continue would join, or 0: set once Steam says it is still open.
+var continue_lobby := 0
 
 
 func _ready() -> void:
@@ -13,25 +19,19 @@ func _ready() -> void:
 	(%Version as Label).text = GameInfo.short_version_string()
 
 	var saves := SaveSystem.list_slots()
-	var playable := saves.filter(SaveSystem.is_playable)
 	var continue_button := %Continue as UiButton
-	continue_button.disabled = playable.is_empty()
-	continue_button.tooltip_text = "No saved worlds available." if playable.is_empty() \
-		else "Play \"%s\" (last played)." % str(playable[0].get("name", "world"))
-	continue_button.activated.connect(func() -> void: Game.continue_game())
+	continue_button.activated.connect(continue_game)
+	_show_continue()
+	_check_last_joined()
+
+	var new_game := %NewGame as UiButton
+	new_game.tooltip_text = "Start a new world, or join one hosted by others."
+	new_game.activated.connect(Game.open_play)
 
 	var load_save := %LoadSave as UiButton
 	load_save.disabled = saves.is_empty()
-	load_save.tooltip_text = "No saved worlds available." if saves.is_empty() else "Play, rename or delete a saved world."
+	load_save.tooltip_text = "No saved worlds available." if saves.is_empty() else "Play, host, rename or delete a saved world."
 	load_save.activated.connect(Game.open_load_game)
-
-	var new_game := %NewGame as UiButton
-	new_game.disabled = false
-	new_game.tooltip_text = "Configure and create a new world."
-	new_game.activated.connect(Game.open_new_world)
-
-	(%Multiplayer as UiButton).tooltip_text = "Host a world or join one hosted by others."
-	(%Multiplayer as UiButton).activated.connect(Game.open_multiplayer)
 
 	(%Settings as UiButton).activated.connect(Game.open_settings)
 	(%About as UiButton).activated.connect(Game.open_about)
@@ -43,6 +43,46 @@ func _ready() -> void:
 	if PerformanceBenchmark.is_needed() and not "--default-settings" in OS.get_cmdline_user_args() \
 			and not DedicatedServer.is_one() and DisplayServer.get_name() != "headless":
 		ask_for_benchmark()
+
+
+## Joins the last server if it is the latest and still open, else plays the latest own world.
+func continue_game() -> void:
+	if continue_lobby != 0:
+		Game.next = {"lobby": continue_lobby}
+		Game.open_join()
+	else:
+		Game.continue_game()
+
+
+func _show_continue() -> void:
+	var button := %Continue as UiButton
+	var slot := SaveSystem.latest_slot()
+	if continue_lobby != 0:
+		button.disabled = false
+		button.tooltip_text = "Join \"%s\" again (joined last)." % str(Settings.get_value("multiplayer", "last_joined_name"))
+	elif not slot.is_empty():
+		button.disabled = false
+		button.tooltip_text = "Play \"%s\" (last played)." % str(SaveSystem.read_meta(slot).get("name", "world"))
+	else:
+		button.disabled = true
+		button.tooltip_text = "No saved worlds available."
+
+
+## Offers the server joined last instead of the own world, if it was joined after that world was
+## played and Steam says it is still open.
+func _check_last_joined() -> void:
+	var lobby := int(Settings.get_value("multiplayer", "last_joined_lobby"))
+	var joined := float(Settings.get_value("multiplayer", "last_joined_time"))
+	if lobby == 0 or Storage.now() - joined > LAST_JOINED_TOO_OLD or not SteamService.start():
+		return
+	var slot := SaveSystem.latest_slot()
+	if not slot.is_empty() and float(SaveSystem.read_meta(slot).get("last_played", 0.0)) >= joined:
+		return
+	var about: Dictionary = await SteamService.check_lobby(lobby)
+	if not is_inside_tree() or about.is_empty() or about.get("version") != Net.version() or int(about.players) >= int(about.most):
+		return
+	continue_lobby = lobby
+	_show_continue()
 
 
 ## On the first start (or after the benchmark has changed) it has to be run once.

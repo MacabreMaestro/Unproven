@@ -79,7 +79,9 @@ func _run() -> void:
 	for button: Button in menu.get_node("UI/Root/Margin/Columns/Left/ButtonArea/Buttons").get_children():
 		if not button.disabled:
 			enabled.append(str(button.name))
-	_check(enabled.has("NewGame") and enabled.has("Settings"), "main menu: New Game / Settings not enabled")
+	_check(enabled.has("NewGame") and enabled.has("Settings"), "main menu: New World / Settings not enabled")
+	_check(not menu.has_node("%Multiplayer") and menu.get_node("%NewGame").get_index() < menu.get_node("%LoadSave").get_index(),
+		"main menu: Multiplayer is still there, or New World isn't above Load World")
 	var expected := enabled.duplicate()
 	expected.append(enabled[0])   # wraps around
 	for name: String in expected:
@@ -155,6 +157,7 @@ func _run() -> void:
 	_test_tidying()
 	await _test_vehicles()
 	await _test_multiplayer_page()
+	await _test_play_and_join()
 	_clear_test_saves()
 
 
@@ -182,6 +185,22 @@ func _test_multiplayer_page() -> void:
 	setup.queue_free()
 	_check(not (await Net.host()).is_empty() and Net.role == Net.Role.ALONE, "hosting without Steam didn't fail cleanly")
 	page.queue_free()
+	await get_tree().process_frame
+
+
+## The New World cards, and the Join page without Steam.
+func _test_play_and_join() -> void:
+	var play: PlayPage = await _open_page("res://scenes/menus/play_page.tscn")
+	var cards := play.cards()
+	_check(cards.size() == 3 and cards[0].disabled and not cards[1].disabled and not cards[2].disabled,
+		"New World cards: Quick Start should be off, New World and Join on")
+	var join: JoinPage = await _open_page("res://scenes/menus/join_page.tscn")
+	_check(join._status.text == SteamService.problem and join.shown_servers().is_empty() and join._join_button.disabled,
+		"Join: without Steam it should say why and offer nothing")
+	join.set_search("anything")
+	join.set_show(JoinPage.Show.FRIENDS)
+	_check(join._empty.visible, "Join: the empty list says nothing")
+	join.queue_free()   # (opening it freed the cards page)
 	await get_tree().process_frame
 
 
@@ -1951,39 +1970,51 @@ func _wait_for_map(page: Control) -> void:
 func _test_new_world_page() -> String:
 	var page: Control = await _open_page("res://scenes/menus/new_world_page.tscn")
 	var config: Dictionary = page.config
-	_check(config.preset == "default" and is_equal_approx(config.cycle_minutes, 16.0), "New World: doesn't open on Default / 16 min")
-	_check(is_equal_approx(config.size_km, WorldConfig.DEFAULT_SIZE_KM), "New World: default size is %.0f km, not %.0f" % [config.size_km, WorldConfig.DEFAULT_SIZE_KM])
-	for id in WorldConfig.PRESET_ORDER:
-		_check(is_equal_approx(WorldConfig.preset_parameters(id).size_km, WorldConfig.DEFAULT_SIZE_KM), "Preset %s isn't %.0f km" % [id, WorldConfig.DEFAULT_SIZE_KM])
-	_check(config.linked and not page._month_slider.editable, "New World: month/size aren't locked while linked")
-	_check(page._apply_preset.disabled, "New World: Apply preset enabled while matching the preset")
+	_check(config.kind == "war" and config.era == "ww2" and config.progress == "fixed" and config.difficulty == "normal",
+		"New World: doesn't open on War, Second World War, Fixed, Normal")
+	_check(is_equal_approx(config.size_km, WorldConfig.DEFAULT_SIZE_KM) and page._size_option.selected == WorldConfig.SIZE_ORDER.find("standard"),
+		"New World: default size is %.0f km, not Standard" % config.size_km)
+	_check(not str(config.name).is_empty() and not page.is_advanced_shown(), "New World: no random name, or Advanced is open at first")
+	_check(is_equal_approx(config.cycle_minutes, 16.0) and config.days_per_month == WorldConfig.DEFAULT_DAYS_PER_MONTH and config.storms,
+		"New World: day length, month or storms aren't the defaults")
 
+	# Sizes follow the kind of world: World War needs Standard, Peace takes Small.
+	page.select_kind("world_war")
+	page.select_size("small")
+	_check(is_equal_approx(config.size_km, 800.0) and page._size_option.is_item_disabled(0), "New World: World War allowed a Small world")
+	page.select_kind("peace")
+	page.select_size("small")
+	_check(is_equal_approx(config.size_km, 400.0), "New World: Peace didn't take a Small world")
+	page.select_kind("world_war")
+	_check(is_equal_approx(config.size_km, 800.0), "New World: World War kept a world that is too small for it")
+	page.select_kind("war")
+	page.select_size("large")
+	_check(is_equal_approx(config.size_km, 1600.0) and not page._size_warning.visible, "New World: Large isn't 1,600 km, or warns")
+	page.select_era("cold_war")
+	page.select_progress("fast")
+	page.select_difficulty("hard")
+	_check(config.era == "cold_war" and config.progress == "fast" and config.difficulty == "hard", "New World: era, progress or difficulty not taken")
+
+	# Advanced: every value on its own (no link between them).
 	page.set_cycle_minutes(1440.0)
-	_check(config.days_per_month == 30 and is_equal_approx(config.size_km, WorldConfig.MAX_LINKED_SIZE_KM),
-		"New World: 24 h day gave %d days, %.0f km (expected 30, %.0f)" % [config.days_per_month, config.size_km, WorldConfig.MAX_LINKED_SIZE_KM])
-	_check(page._summary.text.contains("360 days (360 d of play)"), "New World: wrong year in '%s'" % page._summary.text)
-	page.set_cycle_minutes(1.0)
-	_check(config.days_per_month == 5 and is_equal_approx(config.size_km, 200.0),
-		"New World: 1 min day gave %d days, %.0f km (expected 5, 200)" % [config.days_per_month, config.size_km])
-	_check(page._summary.text.contains("60 days (1 h of play)"), "New World: wrong year in '%s'" % page._summary.text)
-	_check(not page._apply_preset.disabled, "New World: Apply preset still greyed out after a change")
-	page.apply_preset()
-	_check(is_equal_approx(config.cycle_minutes, 16.0) and page._apply_preset.disabled, "New World: Apply preset didn't restore the preset")
-
-	page.set_linked(false)
-	_check(page._month_slider.editable, "New World: unlinking didn't unlock days per month")
+	_check(config.days_per_month == WorldConfig.DEFAULT_DAYS_PER_MONTH and is_equal_approx(config.size_km, 1600.0),
+		"New World: day length changed the month or the size")
+	_check(page._summary.text.contains("180 days (180 d of play)"), "New World: wrong year in '%s'" % page._summary.text)
 	page.set_days_per_month(20)
 	page.set_size_km(700.0)
-	_check(config.days_per_month == 20 and is_equal_approx(config.size_km, 700.0) and is_equal_approx(config.cycle_minutes, 16.0),
-		"New World: unlinked values aren't independent")
-	_check(not page._size_warning.visible, "New World: warns about a 700 km world")
+	_check(config.days_per_month == 20 and is_equal_approx(config.size_km, 700.0) and is_equal_approx(config.cycle_minutes, 1440.0),
+		"New World: values aren't independent")
+	_check(page._size_option.selected == WorldConfig.SIZE_ORDER.size(), "New World: 700 km doesn't show as Custom")
 	page.set_size_km(40000.0)
 	_check(is_equal_approx(config.size_km, 40000.0) and page._size_warning.visible, "New World: no Earth-sized world with a warning")
-	page.set_linked(true)
-	_check(config.size_km <= WorldConfig.MAX_LINKED_SIZE_KM and not page._size_warning.visible, "New World: linking kept a huge world")
-	_check(config.days_per_month == WorldConfig.linked_days_per_month(16.0), "New World: relinking didn't re-derive the month")
-	page.select_preset("creative")
-	_check(config.preset == "creative" and page._apply_preset.disabled, "New World: picking Creative failed")
+	page.set_size_km(100.0)
+	_check(is_equal_approx(config.size_km, WorldConfig.min_size_km("war")), "New World: a war world smaller than %.0f km" % WorldConfig.min_size_km("war"))
+	page.select_size("standard")
+	page.set_cycle_minutes(16.0)
+	page.set_days_per_month(WorldConfig.DEFAULT_DAYS_PER_MONTH)
+	page.set_storms(false)
+	_check(not config.storms, "New World: storms didn't switch off")
+	page.select_kind("peace")
 
 	page.type_seed(str(int(config.seed)))
 	_check(page._seed_apply.disabled, "New World: Apply world seed enabled for the current seed")
@@ -1992,12 +2023,26 @@ func _test_new_world_page() -> String:
 	page.apply_seed()
 	_check(int(config.seed) == 1234 and page._seed_apply.disabled, "New World: seed not applied (%d)" % int(config.seed))
 
-	page.set_map_shown(true)
-	_check(page.is_generating(), "New World: opening the map didn't start generating it")
+	page.set_advanced_shown(true)
+	_check(page.is_advanced_shown() and page._map_view.loading, "New World: Advanced didn't open at once, dark while the map loads")
+	await get_tree().process_frame
+	_check(page.is_generating(), "New World: opening Advanced didn't start generating the map")
 	await _wait_for_map(page)
 	var map: UnpWorldMap = page.draft.map
 	_check(map != null and map.get_seed() == 1234 and is_equal_approx(map.get_size_km(), float(config.size_km)),
 		"New World: map didn't generate for the applied seed")
+	_check(not page._map_view.loading and not page._politics_check.button_pressed, "New World: the map is still dark, or the overlay is on at first")
+	var politics: Dictionary = map.get_politics()
+	_check(int(politics.kind) == 2 and (politics.nations as Array).size() >= 4 and int(politics.player) > 0,
+		"New World: the map has no nations for Peace: %s" % politics)
+	page.set_politics_shown(true)
+	_check(page._map_view.politics_shown and page.draft.politics_shown, "New World: Political Overlay didn't switch on")
+	page.select_kind("war")
+	await get_tree().create_timer(0.6).timeout   # debounced
+	await _wait_for_map(page)
+	_check(int(page.draft.map.get_politics().kind) == 0 and (page.draft.map.get_politics().problems as PackedStringArray).is_empty(),
+		"New World: the map wasn't made again for War, or has problems: %s" % page.draft.map.get_politics().problems)
+	page.select_kind("peace")
 	page.new_seed()
 	_check(int(config.seed) != 1234 and page.is_generating(), "New World: new seed didn't regenerate the open map")
 
@@ -2007,8 +2052,8 @@ func _test_new_world_page() -> String:
 	var kept_seed := int(config.seed)
 	page = await _open_page("res://scenes/menus/new_world_page.tscn")
 	config = page.config
-	_check(int(config.seed) == kept_seed and is_equal_approx(config.cycle_minutes, 30.0) and config.preset == "creative"
-		and page._name_edit.text == "First world" and page._preset_option.selected == WorldConfig.PRESET_ORDER.find("creative"),
+	_check(int(config.seed) == kept_seed and is_equal_approx(config.cycle_minutes, 30.0) and config.kind == "peace"
+		and page._name_edit.text == "First world" and page._kind_option.selected == WorldConfig.KIND_ORDER.find("peace"),
 		"New World: settings were lost by leaving the page")
 
 	(page.get_node("%Create") as Control).grab_focus()
@@ -2016,7 +2061,10 @@ func _test_new_world_page() -> String:
 	_check(not slot.is_empty(), "New World: saving the new world failed")
 	var data := SaveSystem.load_world(slot)
 	var saved_map := MapFile.load_from(SaveSystem.slot_dir(slot))
-	_check(not data.is_empty() and data.config.preset == "creative", "New World: saved config is missing or wrong")
+	_check(not data.is_empty() and data.config.kind == "peace" and data.config.era == "cold_war" and not data.config.storms,
+		"New World: saved config is missing or wrong")
+	_check(WorldConfig.sanitize({"preset": "creative"}).kind == "sandbox" and not WorldConfig.sanitize({"preset": "creative"}).storms
+		and WorldConfig.sanitize({"preset": "warfare"}).kind == "war", "World config: old game modes don't become kinds of world")
 	_check(saved_map != null and saved_map.pack() == page.draft.map.pack(), "New World: saved map is missing or differs")
 	if saved_map:
 		var spawn := Vector2(float(data.config.spawn_km[0]), float(data.config.spawn_km[1]))
@@ -2171,13 +2219,12 @@ func _test_map_editor() -> void:
 	# leave the page for something other than the map editor.
 	draft.map_shown = false
 	page = await _open_page("res://scenes/menus/new_world_page.tscn")
-	_check(not page.is_map_shown(), "New World: the map isn't closed at first")
-	page.set_map_shown(true)
+	_check(not page.is_advanced_shown(), "New World: Advanced isn't closed at first")
+	page.set_advanced_shown(true)
 	page = await _open_page("res://scenes/menus/map_editor_page.tscn")
 	page = await _open_page("res://scenes/menus/new_world_page.tscn")
-	_check(page.is_map_shown(), "New World: the map closed itself after a visit to the map editor")
+	_check(page.is_advanced_shown(), "New World: Advanced closed itself after a visit to the map editor")
 	_check(draft.has_painted_map() and page._seed_new.requires_confirmation, "New World: painted map isn't protected")
-	page.set_linked(false)
 	page.set_size_km(800.0)
 	page._update_map()
 	_check(draft.map.is_painted() and is_equal_approx(draft.map.get_size_km(), 800.0), "New World: painted map didn't take the new size")
@@ -2223,6 +2270,7 @@ func _test_load_page(slot: String) -> void:
 	_check(page.autosave_count() == 2, "Load: %d autosaves listed, expected 2" % page.autosave_count())
 	_check(page.row_count() == 2, "Load: expected 2 saved worlds, found %d" % page.row_count())
 	_check(page._rows[0].play.disabled and not page._rows[1].play.disabled, "Load: wrong worlds can be played")
+	_check(page._rows[0].host.disabled and not page._rows[1].host.disabled, "Load: wrong worlds can be hosted")
 	_check(not page.rename("old world", slot).is_empty(), "Load: renaming to a taken name was accepted")
 
 	# Rename the way a player does: the field opens with the name selected, type, Enter.

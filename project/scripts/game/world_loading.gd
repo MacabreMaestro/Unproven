@@ -99,7 +99,7 @@ func _step(id: StringName) -> void:
 
 ## Default world with a random seed, or the one given with `-- --seed=N` (to see a test again).
 func _make_throwaway_world() -> void:
-	config = WorldConfig.create("default")
+	config = WorldConfig.create()
 	config.name = SaveSystem.unused_name()
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--seed="):

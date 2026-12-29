@@ -176,7 +176,7 @@ static func save_world(slot: String, config: Dictionary, state: Dictionary, shar
 	meta.merge({
 		"format": FORMAT_VERSION,
 		"name": str(config.get("name", "")),
-		"preset": str(config.get("preset", "default")),
+		"kind": str(WorldConfig.sanitize(config).kind),
 		"size_km": float(config.get("size_km", 0.0)),
 		"seed": int(config.get("seed", 0)),
 		"cycle_minutes": float(config.get("cycle_minutes", 0.0)),

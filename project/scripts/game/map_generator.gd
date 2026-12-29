@@ -57,6 +57,7 @@ func _process(_delta: float) -> void:
 func _make(map: UnpWorldMap, settings: Dictionary) -> void:
 	map.generate(settings)
 	map.update_picture()
+	map.update_politics_picture()
 	map.prepare_painting()
 
 

@@ -25,6 +25,8 @@ const SCENE_NEW_WORLD := "res://scenes/menus/new_world_page.tscn"
 const SCENE_MAP_EDITOR := "res://scenes/menus/map_editor_page.tscn"
 const SCENE_LOAD_GAME := "res://scenes/menus/load_game_page.tscn"
 const SCENE_MULTIPLAYER := "res://scenes/menus/multiplayer_page.tscn"
+const SCENE_PLAY := "res://scenes/menus/play_page.tscn"
+const SCENE_JOIN := "res://scenes/menus/join_page.tscn"
 const SCENE_BENCHMARK := "res://scenes/benchmark/performance_benchmark.tscn"
 const SCENE_WORLD := "res://scenes/world/world.tscn"
 const FADE_SECONDS := 0.25
@@ -38,6 +40,8 @@ var menu_message := ""
 ## Where to go once the running world is left: {"lobby": id} to join, or {"slot", "host": options} to
 ## host a saved world. See go_next().
 var next := {}
+## The saved world the Load page asked to host: the Multiplayer page opens its Host tab with it.
+var host_slot := ""
 
 ## The New World page's settings and map. Kept for the whole session, so leaving the page (or
 ## opening the map editor) never loses them. A WorldDraft, made on first use.
@@ -137,8 +141,26 @@ func open_benchmark_again() -> void:
 	load_with_loading_screen(SCENE_BENCHMARK, State.IN_GAME)
 
 
+## The page that starts a world: Quick Start, New World or Join.
+func open_play() -> void:
+	get_tree().paused = false
+	change_scene(SCENE_PLAY)
+
+
 func open_new_world() -> void:
 	change_scene(SCENE_NEW_WORLD)
+
+
+## Browse the servers of friends and public ones; with Game.next = {"lobby": id} it joins that one.
+func open_join() -> void:
+	get_tree().paused = false
+	change_scene(SCENE_JOIN)
+
+
+## The Multiplayer page's Host tab, with this saved world chosen.
+func open_host(slot: String) -> void:
+	host_slot = slot
+	open_multiplayer()
 
 
 func open_map_editor() -> void:
@@ -158,7 +180,7 @@ func go_next() -> void:
 		get_tree().paused = false
 		play_slot(then.slot, "", then.host)
 	else:
-		open_multiplayer()   # the page joins
+		open_join()   # the page joins
 
 
 ## The player accepted an invitation, or chose "Join Game" on a friend.
@@ -171,7 +193,7 @@ func _on_join_asked(lobby: int) -> void:
 	if state in [State.IN_GAME, State.PAUSED]:
 		wanted_elsewhere.emit()
 	else:
-		open_multiplayer()
+		open_join()
 
 
 func open_load_game() -> void:
@@ -192,6 +214,11 @@ func play_slot(slot: String, autosave := "", host := {}) -> void:
 
 ## Plays the world another player hosts, once Net.join() has fetched it.
 func play_shared() -> void:
+	if not Net.beside_server and SteamService.lobby != 0:   # Continue can join it again
+		var about := SteamService.lobby_details(SteamService.lobby)
+		Settings.set_value("multiplayer", "last_joined_lobby", SteamService.lobby)
+		Settings.set_value("multiplayer", "last_joined_name", str(about.get("name", "")) if not str(about.get("name", "")).is_empty() else str(about.get("world", "")))
+		Settings.set_value("multiplayer", "last_joined_time", Storage.now())
 	_session = {"shared": true}
 	load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
 

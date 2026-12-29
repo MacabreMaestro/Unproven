@@ -282,6 +282,24 @@ func lobby_details(id: int) -> Dictionary:
 	return out if (out.host as String).is_valid_int() else {}
 
 
+## Asks Steam about a lobby and waits for the answer (at most `timeout` seconds): what
+## lobby_details() says then, or {} if it is gone or isn't one of this game's sessions.
+func check_lobby(id: int, timeout := 4.0) -> Dictionary:
+	if not _on or id == 0:
+		return {}
+	var answer := []
+	var on_data := func(_ok: int, about: int, _member: int) -> void:
+		if about == id:
+			answer.assign([true])
+	_steam.lobby_data_update.connect(on_data)
+	if _steam.requestLobbyData(id):
+		var until := Time.get_ticks_msec() + int(timeout * 1000.0)
+		while answer.is_empty() and Time.get_ticks_msec() < until and _on:
+			await get_tree().process_frame
+	_steam.lobby_data_update.disconnect(on_data)
+	return lobby_details(id) if not answer.is_empty() else {}
+
+
 # ------------------------------------------------------------------ public servers
 
 ## Asks Steam for public servers; `public_servers` and `changed` follow. With `share`: for one world.

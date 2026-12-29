@@ -156,6 +156,10 @@ public:
 	// The political map, unrolled like to_image(): nations, borders, fronts, routes and towns over
 	// transparent sea. Call from a worker for large maps.
 	Ref<Image> to_politics_image(int width) const;
+	// The same, 2048 x 1024 with mipmaps, kept until the map changes (as get_picture() is).
+	// update_politics_picture() makes it on a worker; get_politics_picture() makes it if it must.
+	void update_politics_picture();
+	Ref<Image> get_politics_picture();
 	// Which nation BRUSH_NATION paints.
 	void set_brush_nation(int nation) { m_painter.set_nation(nation); }
 
@@ -173,6 +177,8 @@ private:
 	unp::worldgen::MapPainter m_painter;
 	std::shared_ptr<unp::worldgen::MapPicture> m_picture;
 	Ref<Image> m_image;
+	Ref<Image> m_politics_image;
+	int64_t m_politics_revision = -1; // of the map it shows
 	int64_t m_revision = 0;
 };
 

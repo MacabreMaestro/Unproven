@@ -2,7 +2,7 @@ class_name MultiplayerPage
 extends UiPage
 ## Everything about playing together, from the main menu or over a running world:
 ##   Friends        who is online, who plays, whose server can be joined; in a session: inviting them
-##   Host a Server  opens this world or a saved one to others
+##   Host a Server  opens this world or a saved one to others (from the main menu: Host on the Load page)
 ##   Public Servers servers anyone can join, and one that runs on this computer (DedicatedServer)
 ##   Information    the server one is in: who is there and how they are doing, who hosts, the turns
 ##                  of the world so far (WorldShare) and what an admin can do. Without a server: the
@@ -69,13 +69,20 @@ func _ready() -> void:
 	Net.join_ended.connect(_on_join_ended)
 	_rebuild()
 	_tabs.current_tab = Tab.INFO if Net.is_online() else Tab.FRIENDS
-	if not overlay and int(Game.next.get("lobby", 0)) != 0:
-		var next := Game.next
-		Game.next = {}
-		if next.get("beside", false):
-			join_beside.call_deferred()
-		else:
-			join.call_deferred(int(next.lobby))
+	if not Game.host_slot.is_empty():   # Host on the Load page
+		_choose_world(Game.host_slot)
+		Game.host_slot = ""
+
+
+## Opens the Host tab with this saved world chosen.
+func _choose_world(slot: String) -> void:
+	if Net.is_online() or _world == null:
+		return
+	_tabs.current_tab = Tab.HOST
+	for i in _worlds.size():
+		if str(_worlds[i].slot) == slot:
+			_world.select(i)
+			_world.item_selected.emit(i)
 
 
 func go_back() -> void:
@@ -209,7 +216,7 @@ func _show_status() -> void:
 	elif not SteamService.is_on():
 		_status.text = SteamService.problem
 	elif Net.role == Net.Role.HOST:
-		_status.text = "You are hosting. %s" % ("Friends can join from their Multiplayer page or their Steam friends list." if Net.options.friends
+		_status.text = "You are hosting. %s" % ("Friends can join from New World → Join, or from their Steam friends list." if Net.options.friends
 			else "Only players you invite can join.")
 	elif Net.role == Net.Role.GUEST:
 		_status.text = ("%s hosts this world. " % Net.member_name(Net.host_member) + ("It is on this computer." if Net.beside_server else "You have a copy of it.")) if Net.connected \
@@ -366,7 +373,7 @@ func _build_host() -> void:
 		_worlds.append({"slot": str(meta.slot), "share": share})
 		_world.add_item(str(meta.get("name", "World")))
 	if _worlds.is_empty():
-		_world.add_item("No saved worlds. Create one with New Game.")
+		_world.add_item("No saved worlds. Create one with New World.")
 		_world.disabled = true
 	_world.selected = clampi(typed[2], 0, _world.item_count - 1)
 	_add_row(page, "World", _world, "Unavailable (last hosted by another player): " + ", ".join(locked) if not locked.is_empty() else "")

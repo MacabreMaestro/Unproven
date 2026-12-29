@@ -63,7 +63,7 @@ func start() -> void:
 
 
 func _create_world(title: String) -> String:
-	var config := WorldConfig.create("default")
+	var config := WorldConfig.create()
 	config.name = SaveSystem.free_name(title)
 	var map := UnpWorldMap.new()
 	var task := WorkerThreadPool.add_task(func() -> void: map.generate(WorldConfig.map_settings(config)), true, "Make the server's map")
@@ -144,7 +144,7 @@ func _build() -> void:
 	column.add_theme_constant_override(&"separation", 18)
 	margin.add_child(column)
 	_add_label(column, "Public Server", &"Heading")
-	_add_label(column, "Opens a world on this computer that anyone can find and join. The server is a program of its own: it runs without a window, and goes on when you close this one. It needs Steam, and runs under the account signed in here. You can play on it yourself: Multiplayer → Public Servers → On this computer.", &"Body")
+	_add_label(column, "Opens a world on this computer that anyone can find and join. The server is a program of its own: it runs without a window, and goes on when you close this one. It needs Steam, and runs under the account signed in here. You can play on it yourself: New World → Join → On This Computer.", &"Body")
 	var columns := HBoxContainer.new()
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.add_theme_constant_override(&"separation", 56)
