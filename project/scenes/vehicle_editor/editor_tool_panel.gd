@@ -1,18 +1,22 @@
 class_name EditorToolPanel
 extends HBoxContainer
 ## The tools on the right of the vehicle editor: a bar of buttons, and beside it the menu of the
-## tool in use (only one at a time). The editor reads the variables here and is told through the
-## signals; nothing here changes the vehicle.
+## tool in use. The editor reads the variables here and is told through the signals; nothing here
+## changes the vehicle.
 ##
-## Tools without a menu: placing (none chosen) and Delete. The mirror's planes stay on while its
-## menu is closed.
+## Two menus stay open beside others until they are closed: the mirror's, whatever tool is used, and the
+## colors', while parts are placed or deleted. Tools without a menu: placing (none chosen) and Delete. The
+## mirror's planes stay on while its menu is closed.
 
 signal tool_chosen(tool: int)      # VehicleEditor.Tool, or MIRROR
 signal changed                     # the mirror, the paint
+signal painting_wanted             # a way to paint was chosen while parts are placed
 signal centre_wanted
 signal clipboard_wanted(action: StringName)   # &"copy", &"cut", &"paste", &"delete", &"clear", &"all", &"unlink", &"material"
 signal plane_moving(axis: int)     # the mirror plane that is dragged with its arrow, -1: none
 
+const BAR := 18.0                  # pixels: a scroll bar, where one is needed
+const TOP := 96.0                  # pixels: the bar at the top of the editor
 const MIRROR := 100                # as a tool: only the menu
 ## [tool, icon, name, action, what it is for]
 const BUTTONS: Array = [
@@ -42,7 +46,10 @@ var mirror_at := Vector3i.ZERO     # in half cells: odd = through the middle of 
 var moving_plane := -1
 
 var _buttons := {}                 # tool -> Button
+var _arranging := false
+var _menus := BoxContainer.new()   # the two menus, over each other if there is room, else side by side
 var _menu := PanelContainer.new()
+var _mirror_menu := PanelContainer.new()
 var _title := Label.new()
 var _current := Panel.new()        # the paint, beside the title of the paint menu
 var _pages := {}                   # tool -> Control
@@ -51,6 +58,7 @@ var _own: Array[Button] = []
 var _own_chosen := -1
 var _picker := ColorPicker.new()
 var _custom := Button.new()
+var _paint_hint := Label.new()
 var _scopes := {}                  # scope -> Button
 var _axes: Array[CheckBox] = []
 var _centred: Array[Button] = []
@@ -67,14 +75,13 @@ func _init() -> void:
 	add_theme_constant_override(&"separation", 12)
 	alignment = BoxContainer.ALIGNMENT_END
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu.theme_type_variation = &"TextBlock"
-	_menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_menu.visible = false
-	add_child(_menu)
-	var column := VBoxContainer.new()
-	column.custom_minimum_size = Vector2(320, 0)
-	column.add_theme_constant_override(&"separation", 10)
-	_menu.add_child(column)
+	_menus.vertical = true
+	_menus.alignment = BoxContainer.ALIGNMENT_CENTER
+	_menus.add_theme_constant_override(&"separation", 12)
+	_menus.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_menus)
+	var mirror_column := _begin_menu(_mirror_menu)
+	var column := _begin_menu(_menu)
 	_title.theme_type_variation = &"Heading"
 	var heading := HBoxContainer.new()
 	heading.add_theme_constant_override(&"separation", 10)
@@ -84,11 +91,15 @@ func _init() -> void:
 	_current.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_current.tooltip_text = "The current color"
 	heading.add_child(_current)
+	var mirror_title := Label.new()
+	mirror_title.theme_type_variation = &"Heading"
+	mirror_title.text = "Mirror"
+	mirror_column.add_child(mirror_title)
 	for entry: Array in BUTTONS:
 		var page := VBoxContainer.new()
 		page.add_theme_constant_override(&"separation", 8)
-		page.visible = false
-		column.add_child(page)
+		page.visible = entry[0] == MIRROR
+		(mirror_column if entry[0] == MIRROR else column).add_child(page)
 		_pages[entry[0]] = page
 	_build_paint(_pages[2])
 	_build_hint(_pages[3], "Drag from an output (right) to an input (left) to link them. Drag a linked input away to drop its link, or Shift + drag an output to move all of its links.\n\nHold Ctrl and click an output, then one input after another, to link it to them all.\n\nAn input takes one link; an output can feed any number. Click a part's name to keep it open.\n\nRound marks are any number, square ones on or off, half full ones a fraction from 0 to 1, triangles a color. A small sign marks a link between kinds that don't go together.")
@@ -113,20 +124,69 @@ func _init() -> void:
 	set_color(int(Settings.get_value("editor", "paint")))
 
 
-## Shows the tool in use (VehicleEditor.Tool) and its menu; `mirror_menu`: the mirror's instead.
-func show_tool(tool: int, mirror_menu: bool) -> void:
-	var shown := MIRROR if mirror_menu else tool
+static func _begin_menu(menu: PanelContainer) -> VBoxContainer:
+	menu.theme_type_variation = &"TextBlock"
+	menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	menu.visible = false
+	var scroll := ScrollContainer.new()   # only when it is higher than there is room (_arrange())
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	menu.add_child(scroll)
+	var column := VBoxContainer.new()
+	column.custom_minimum_size = Vector2(320, 0)
+	column.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN   # as wide with a scroll bar as without
+	column.add_theme_constant_override(&"separation", 10)
+	scroll.add_child(column)
+	return column
+
+
+func _ready() -> void:
+	for menu: Control in [_menu, _mirror_menu]:
+		_menus.add_child(menu)
+		menu.get_child(0).get_child(0).minimum_size_changed.connect(_arrange_soon)
+	_menus.move_child(_mirror_menu, 0)
+	get_viewport().size_changed.connect(_arrange_soon)
+
+
+## Once for all that changes in a frame.
+func _arrange_soon() -> void:
+	if not _arranging:
+		_arranging = true
+		_arrange.call_deferred()
+
+
+## The two menus over each other while both fit between the bar at the top and the bottom, else side by side.
+func _arrange() -> void:
+	_arranging = false
+	var room := get_viewport_rect().size.y - 2.0 * TOP
+	var both := 12.0
+	for menu: PanelContainer in [_menu, _mirror_menu]:
+		var scroll: ScrollContainer = menu.get_child(0)
+		var wanted := (scroll.get_child(0) as Control).get_combined_minimum_size()
+		var border := menu.get_theme_stylebox(&"panel").get_minimum_size().y
+		var high := minf(wanted.y, room - border)
+		scroll.custom_minimum_size = Vector2(wanted.x + (BAR if high < wanted.y else 0.0), high)
+		both += high + border
+	_menus.vertical = not (_menu.visible and _mirror_menu.visible) or both <= room
+
+
+## Shows the tool in use (VehicleEditor.Tool) and its menu; `mirror_menu`, `paint_menu`: these are open too
+## (the colors only where the tool has no menu of its own).
+func show_tool(tool: int, mirror_menu: bool, paint_menu := false) -> void:
+	var shown := 2 if paint_menu and tool in [0, 1] else tool
 	for kind: int in _buttons:
-		(_buttons[kind] as Button).set_pressed_no_signal(kind == shown or (kind == MIRROR and has_mirror()))
+		(_buttons[kind] as Button).set_pressed_no_signal(kind == tool or kind == shown or (kind == MIRROR and (mirror_menu or has_mirror())))
 	for kind: int in _pages:
-		(_pages[kind] as Control).visible = kind == shown
+		(_pages[kind] as Control).visible = kind == shown or kind == MIRROR
+	_paint_hint.text = "Ctrl + click takes the color of a face." if tool == 2 else "New parts get this color. Choose one of these ways to paint again."
+	_mirror_menu.visible = mirror_menu
 	_menu.visible = _pages.has(shown) and shown != 1   # Delete has no menu
 	for entry: Array in BUTTONS:
 		if entry[0] == shown:
 			_title.text = entry[2]
 	_current.visible = shown == 2
-	if shown != MIRROR and moving_plane >= 0:
+	if not mirror_menu and moving_plane >= 0:
 		_move_plane(-1)
+	_arrange()
 
 
 func has_mirror() -> bool:
@@ -271,13 +331,14 @@ func _build_paint(page: VBoxContainer) -> void:
 		choice.tooltip_text = {"face": "One face of one part.", "plane": "Faces of joined parts that lie in one flat plane.",
 			"outside": "Every face on the outside of the vehicle.", "same": "Every face in the color of the one clicked.",
 			"all": "Every face of every part."}[entry[0]]
-		choice.pressed.connect(func() -> void: scope = entry[0])
+		choice.pressed.connect(func() -> void:
+			scope = entry[0]
+			painting_wanted.emit())
 		scopes.add_child(choice)
 		_scopes[entry[0]] = choice
-	var hint := Label.new()
-	hint.theme_type_variation = &"Caption"
-	hint.text = "Ctrl + click takes the color of a face."
-	page.add_child(hint)
+	_paint_hint.theme_type_variation = &"Caption"
+	_paint_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(_paint_hint)
 	_show_own()
 
 

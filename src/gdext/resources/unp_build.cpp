@@ -151,7 +151,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("clear"), &UnpBuild::clear);
 	ClassDB::bind_method(D_METHOD("get_step"), &UnpBuild::get_step);
 	ClassDB::bind_method(D_METHOD("take_step", "bytes"), &UnpBuild::take_step);
-	ClassDB::bind_method(D_METHOD("cast", "from", "way"), &UnpBuild::cast);
+	ClassDB::bind_method(D_METHOD("cast", "from", "way", "shapes"), &UnpBuild::cast, DEFVAL(PackedInt32Array()));
 	ClassDB::bind_method(D_METHOD("get_chunks"), &UnpBuild::get_chunks);
 	ClassDB::bind_method(D_METHOD("get_chunk_mesh", "chunk"), &UnpBuild::get_chunk_mesh);
 	ClassDB::bind_method(D_METHOD("get_chunk_meshes", "chunk"), &UnpBuild::get_chunk_meshes);
@@ -828,10 +828,17 @@ TypedArray<Vector3i> UnpBuild::take_step(const PackedByteArray &bytes) {
 	return chunks_of(done);
 }
 
-Dictionary UnpBuild::cast(const Vector3 &from, const Vector3 &way) const {
+// `shapes`: only parts of these, seen through all others; empty: every part.
+Dictionary UnpBuild::cast(const Vector3 &from, const Vector3 &way, const PackedInt32Array &shapes) const {
 	Dictionary out;
 	unp::building::Hit hit;
-	if (!m_build.cast({ float(from.x), float(from.y), float(from.z) }, { float(way.x), float(way.y), float(way.z) }, hit)) {
+	std::vector<bool> only(unp::building::shapes().size(), false);
+	for (const int32_t shape : shapes) {
+		if (shape >= 0 && std::size_t(shape) < only.size()) {
+			only[std::size_t(shape)] = true;
+		}
+	}
+	if (!m_build.cast({ float(from.x), float(from.y), float(from.z) }, { float(way.x), float(way.y), float(way.z) }, hit, shapes.is_empty() ? nullptr : &only)) {
 		return out;
 	}
 	out["part"] = from_cell(hit.part);

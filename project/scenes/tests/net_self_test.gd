@@ -317,6 +317,7 @@ func _build_as_maker(ada: int) -> void:
 	editor.design.edit(func(build: UnpBuild) -> void:   # more than fits into one message
 		for i in 9000:
 			build.place(Vector3i(i % 30, 10 + i / 900, i / 30 % 30), 0, 0, 0, 0, randi() & 0xFFFFFF))
+	editor.area_wanted.emit(Vector3i(400, 350, 450))   # the host makes the building area smaller, for all
 	_say("m_edits")
 	await _until(func() -> bool: return building.why_not_invite(ada).is_empty(), "Maker can't invite Ada: " + building.why_not_invite(ada))
 	building.invite(ada)
@@ -351,6 +352,9 @@ func _build_as_ada() -> void:
 	var building: SharedBuild = _world.shared.building
 	await _hear("m_edits")
 	_world.editor_stations.opened.emit(0)
+	await _until(func() -> bool: return _world.editor_stations.size_of(0) == Vector3i(400, 350, 450) and editor.design.area == Vector3i(400, 350, 450), "Ada's vehicle editor didn't get the size the host set")
+	editor.area_wanted.emit(Vector3i(100, 100, 100))   # not hers to change
+	_check(_world.editor_stations.size_of(0) == Vector3i(400, 350, 450), "A guest changed the size of a vehicle editor")
 	var own := editor.design
 	own.edit(func(build: UnpBuild) -> void: build.place(Vector3i(1, 0, 0), 0, 0, 0, 0, 0xFF0000))
 	await _until(func() -> bool: return not building.invitations.is_empty(), "Ada wasn't invited")

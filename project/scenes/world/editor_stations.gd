@@ -4,7 +4,8 @@ extends Node3D
 ## plinth, its screen (-z) turned to the one using it and the building area behind it (+z), so that
 ## what is built stands in front of them beyond the console; with a mast and a yellow beacon to be found
 ## from afar; solid as a cube of SIZE (the mast is only to be seen). A new world starts with one in
-## front of the character; they are saved with the world and stand where they are.
+## front of the character; they are saved with the world and stand where they are. The building area of each
+## has its own size (size_of()), up to VehicleDesign.AREA each way: the area grows from its near edge.
 ##
 ## Multiplayer: the host sends where they are. What someone builds at one is their own business: the
 ## editor runs only on their computer (VehicleEditor).
@@ -12,6 +13,7 @@ extends Node3D
 const SIZE := 1.0                  # metres
 const COLOR := Color(0.2, 0.72, 0.34)
 const SEEN_UP_TO := 2000.0         # metres
+const RETURN_FROM := 50.0          # metres round the building area from where a vehicle goes back (R)
 const SOLID_FROM := 5.0            # metres from where something moving is or is about to be
 const SOLID_UNTIL := 8.0
 const AHEAD := 0.5                 # seconds
@@ -21,11 +23,12 @@ const SCREEN := Color(0.16, 0.62, 0.82)
 const BEACON := Color(1.0, 0.78, 0.2)
 
 signal opened(index: int)
+signal resized(index: int)            # by set_size() here
 
 @export var physics_world: UnpPhysicsWorld
 @export var reach: Reach
 
-var _stations: Array[Dictionary] = []   # {place: [x, altitude, z] of its middle, body (-1: nothing is near), node}
+var _stations: Array[Dictionary] = []   # {place: [x, altitude, z, turn] of its middle and maybe the size of its area in cells (+ [x, y, z]), body (-1: nothing is near), node}
 var _collider_view := false
 var _tick := 0
 var _model: ArrayMesh
@@ -94,7 +97,7 @@ func _make_solid() -> void:
 		if station.body < 0 and away < SOLID_FROM:
 			station.body = physics_world.add_static_box(at, Vector3.ONE * SIZE * 0.5)
 			reach.add(station.body, func() -> void: opened.emit(i), "Open the vehicle editor",
-				"%s: return the vehicle in the zone to the editor" % InputActions.text(&"return_vehicle"))
+				"%s: return a vehicle within 50 m to the editor" % InputActions.text(&"return_vehicle"))
 		elif station.body >= 0 and away > SOLID_UNTIL:
 			_let_go(station)
 
@@ -138,18 +141,56 @@ func area_of(index: int) -> Transform3D:
 	return Transform3D(back, at - turn.y * SIZE * 0.5 + turn.z * (SIZE * 0.5 + VehicleDesign.FRONT))
 
 
-## The one whose building area `at` is in, up to `margin` metres outside it; the nearest if the areas
-## of several overlap there. -1 for none.
-func area_holding(at: Vector3, margin := 2.0) -> int:
-	var side := VehicleDesign.AREA * VehicleDesign.GRID
+## How large the building area of one is, in cells.
+func size_of(index: int) -> Vector3i:
+	var place: Array = _stations[index].place
+	return fitting(Vector3i(int(place[4]), int(place[5]), int(place[6]))) if place.size() == 7 else Vector3i.ONE * VehicleDesign.AREA
+
+
+static func fitting(cells: Vector3i) -> Vector3i:
+	return cells.clamp(Vector3i.ONE * VehicleDesign.LEAST_AREA, Vector3i.ONE * VehicleDesign.AREA)
+
+
+func set_size(index: int, cells: Vector3i) -> void:
+	cells = fitting(cells)
+	if cells == size_of(index):
+		return
+	var place: Array = (_stations[index].place as Array).slice(0, 4)
+	if place.size() < 4:
+		place.append(0.0)
+	_stations[index].place = place + [cells.x, cells.y, cells.z]
+	resized.emit(index)
+
+
+## The sizes of all, from the host (sizes()).
+func take_sizes(said: PackedInt32Array) -> void:
+	for i in mini(_stations.size(), said.size() / 3):
+		set_size(i, Vector3i(said[i * 3], said[i * 3 + 1], said[i * 3 + 2]))
+
+
+func sizes() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for i in _stations.size():
+		var cells := size_of(i)
+		out.append_array([cells.x, cells.y, cells.z])
+	return out
+
+
+## The one whose building area `at` is in, or up to `margin` metres outside it on any side (RETURN_FROM: from
+## where a vehicle can be brought back); of several the one it is nearest to the area of, then the nearest
+## editor. -1 for none.
+func area_holding(at: Vector3, margin := RETURN_FROM) -> int:
 	var best := -1
-	var best_away := INF
+	var best_away := Vector2(INF, INF)
 	for i in _stations.size():
 		var local := area_of(i).affine_inverse() * at
-		if absf(local.x) > side * 0.5 + margin or local.z > margin or local.z < -side - margin or local.y < -margin or local.y > side + margin:
+		var cells := size_of(i)
+		var low := Vector3(-(cells.x / 2), 0, -cells.z) * VehicleDesign.GRID
+		var outside := local - local.clamp(low, low + Vector3(cells) * VehicleDesign.GRID)
+		if maxf(absf(outside.x), maxf(absf(outside.y), absf(outside.z))) > margin:
 			continue
-		var away := position_of(i).distance_squared_to(at)
-		if away < best_away:
+		var away := Vector2(outside.length(), position_of(i).distance_to(at))
+		if away.x < best_away.x - 0.01 or (away.x < best_away.x + 0.01 and away.y < best_away.y):
 			best = i
 			best_away = away
 	return best
@@ -190,8 +231,8 @@ func deserialize(places: Variant) -> void:
 	if not places is Array:
 		return
 	for place: Variant in places.slice(0, 1000):
-		# [x, altitude, z, turn]: older ones have no turn and face north.
-		if place is Array and place.size() in [3, 4] and place.all(func(v: Variant) -> bool: return (v is float or v is int) and is_finite(v)):
+		# [x, altitude, z, turn, size]: older ones have no turn and face north, or no size (the largest).
+		if place is Array and place.size() in [3, 4, 7] and place.all(func(v: Variant) -> bool: return (v is float or v is int) and is_finite(v)):
 			_add(place)
 
 

@@ -15,9 +15,13 @@ extends CanvasLayer
 ## in EditorDrag, the select tool's box and clipboard in BuildSelection.
 
 signal closed
+signal area_wanted(cells: Vector3i)   # another size of the building area was chosen (the world decides)
+
+const TOO_LARGE := "This vehicle is larger than the building area of this editor. Editor Settings, Building Area makes it larger."
+const NO_AREA := "The vehicle would be larger than the building area of this editor. Editor Settings sets its size."
 
 ## What a click does. Placing is what happens when no other tool is chosen; the mirror is only a
-## menu (EditorToolPanel.MIRROR) and leaves placing on.
+## menu (EditorToolPanel.MIRROR) and leaves the tool as it is. The colors stay open while parts are placed.
 enum Tool {PLACE, DELETE, PAINT, LOGIC, TUNE, BODIES, SELECT, MOVE, STRETCH, VOLUMES, MATERIAL}
 
 const SLOTS := 10
@@ -50,7 +54,9 @@ var stage: EditorStage
 var view := EditorCamera.new()
 var ui: VehicleEditorUi
 var tool := Tool.PLACE
-var mirror_menu := false           # the mirror's menu is open (placing goes on)
+var mirror_menu := false           # the mirror's menu is open (whatever tool is used)
+var paint_menu := false            # the colors are open: with the paint tool, and then until they are closed
+var area_cells := Vector3i.ONE * VehicleDesign.AREA   # how large the building area here is (EditorStations.size_of())
 var part := &"block"
 var _program := {}                   # a preset or saved processor chosen from the parts (choose_program())
 var sharing: SharedBuild           # building together, or null
@@ -80,6 +86,7 @@ var _paste_low := Vector3i.ZERO    # ... with its low corner here
 var _paste_was := [Vector3i.ZERO, Vector3i.ZERO]   # the selection before pasting began (back on Esc)
 var _merging := {}                 # the body chosen with the bodies tool: a click on another merges the two
 var _body_parts := {}              # body id -> its parts ({at, shape, turn}), found when first wanted
+static var _tunable := PackedInt32Array()   # _tunable_shapes()
 var _tuned: Variant = null         # the cell of the part whose options are shown
 var _stretching := {}              # the part the stretch tool works on (UnpBuild.get_part()), or {}
 var _stretch_alone := UnpBuild.new()   # that part alone: the mouse finds its sides through the rest
@@ -140,6 +147,8 @@ func open(player: Player, hud: Control, area_frame := Callable(), vehicles: Vehi
 	set_process(true)
 	_use(VehicleLibrary.current())
 	get_tree().root.disable_3d = true   # the world is drawn only in the editor's own picture
+	mirror_menu = false
+	paint_menu = false
 	set_tool(Tool.PLACE)
 	_show_settings()
 	ui.show_sharing()
@@ -254,12 +263,27 @@ func _use(which: VehicleDesign) -> void:
 		design.extras_changed.disconnect(_on_extras_changed)
 	design = which
 	if design:
+		design.area = area_cells
 		view.design = design
 		ui.logic_view.design = design
 		design.changed.connect(_on_changed)
 		design.replaced.connect(_on_replaced)
 		design.extras_changed.connect(_on_extras_changed)
 		_on_replaced()
+
+
+## The building area is this large (cells) from now on.
+func set_area(cells: Vector3i) -> void:
+	area_cells = cells
+	if design == null or design.area == cells:
+		return
+	design.area = cells
+	design.settle(is_centred())
+	stage.set_area(cells)
+	ui.tools.say_where(design.shift)
+	ui.show_settings()
+	if not design.is_in_area():
+		ui.say(TOO_LARGE)
 
 
 func _on_changed(chunks: Array) -> void:
@@ -275,6 +299,7 @@ func _on_replaced() -> void:
 	_show_vehicle()
 	design.fixed = design.middle()
 	_place = Vector3(design.place_in_area(is_centred())) * VehicleDesign.GRID
+	stage.set_area(design.area)
 	_backed_up = -INF
 	_press = {}
 	_pasting = false
@@ -306,9 +331,14 @@ func _catch_up() -> void:
 		_set_tuned(null)
 	_show_room()
 	_show_turns()
+	_show_ends()
 	_show_controls()
 	_show_volumes()
 	_show_materials()
+
+
+func _show_ends() -> void:
+	stage.show_ends(design.bounds(), bool(Settings.get_value("editor", "front_and_back")))
 
 
 func _on_extras_changed() -> void:
@@ -429,6 +459,18 @@ func _why_not(one: Dictionary) -> String:
 	return design.build.why_not(one.at, one.shape, one.turn, one.get("size", Vector3i.ZERO))
 
 
+## Whether the building area is large enough for the vehicle with these parts too.
+func _has_room(parts: Array[Dictionary]) -> bool:
+	var span := _span(parts)
+	return parts.is_empty() or design.has_room_for(span[0], span[1] - Vector3i.ONE)
+
+
+## Two of some parts at most as far out as all of them, enough for _has_room().
+static func _ends_of(parts: Array[Dictionary]) -> Array[Dictionary]:
+	var span := _span(parts)
+	return [{"at": span[0], "size": span[1] - span[0]}]
+
+
 func _turn_for(side: Vector3i) -> int:
 	var pointing: Variant = pointing_of(part)
 	if _turned_by_hand or pointing == null:
@@ -479,6 +521,13 @@ func _placeable(parts: Array[Dictionary]) -> Dictionary:
 	var bodies := design.build.get_mirrored_bodies(first, first.get("on", {}), first.get("side", Vector3i.ZERO), _mirrors(), ui.tools.mirror_at)
 	var groups := parts.map(mirrored)
 	var fits := design.build.get_placing(groups)
+	if design.area != Vector3i.ONE * VehicleDesign.AREA:   # (the largest is as far as a build reaches)
+		var so_far: Array[Dictionary] = []
+		for i in groups.size():
+			if _has_room(so_far + groups[i]):
+				so_far = _ends_of(so_far + groups[i])
+			else:
+				fits[i] = PackedStringArray([NO_AREA] + Array(fits[i]).slice(1))
 	for i in groups.size():
 		var fit: PackedStringArray = fits[i]
 		var group: Array[Dictionary] = groups[i]
@@ -533,7 +582,7 @@ func place_on(aim: Dictionary) -> void:
 ## What is under the mouse, or for an empty vehicle the floor of the area: there it can begin.
 func _find_aim(point: Vector2) -> Dictionary:
 	var ray := _ray(point)
-	var hit := design.build.cast(ray[0], ray[1])
+	var hit := design.build.cast(ray[0], ray[1], _tunable_shapes() if tool == Tool.TUNE else PackedInt32Array())
 	if tool == Tool.PAINT:   # a control's knob, frame or lens, in front of its part (ControlLook)
 		var piece := stage.control_hit(ray[0], ray[1])
 		var part := {} if piece.is_empty() else design.build.get_part(piece.at)
@@ -548,6 +597,15 @@ func _find_aim(point: Vector2) -> Dictionary:
 	var cell := Vector3i((at / VehicleDesign.GRID).floor())
 	return {"part": Vector3i(cell.x, -1, cell.z), "free": Vector3i(cell.x, 0, cell.z), "front": Vector3i(cell.x, 0, cell.z),
 		"side": Vector3i.UP, "paint": 0, "moving": false, "point": at, "normal": Vector3.UP, "distance": ray[0].distance_to(at), "floor": true}
+
+
+## The shapes of parts that have options: the tune tool goes through all others.
+static func _tunable_shapes() -> PackedInt32Array:
+	if _tunable.is_empty():
+		for id: StringName in PartCatalog.PARTS:
+			if VehicleDesign.is_tunable(id):
+				_tunable.append(PartCatalog.number_of(id))
+	return _tunable
 
 
 ## The parts in the box two of them span (or just the one), and what is where their mirror images would be,
@@ -715,7 +773,12 @@ func _drag_stretch(point: Vector2) -> void:
 
 ## Why the chosen part can't have that box ("" if it can), with its mirror images.
 func _stretch_problem(at: Vector3i, size: Vector3i) -> String:
-	for pair in _stretch_pairs(at, size):
+	var pairs := _stretch_pairs(at, size)
+	var would: Array[Dictionary] = []
+	would.assign(pairs.map(func(pair: Array) -> Dictionary: return pair[1]))
+	if not _has_room(would):
+		return NO_AREA
+	for pair in pairs:
 		var problem := design.build.why_not_reshape(pair[0].at, int(pair[0].turn), pair[1].at, pair[1].size)
 		if not problem.is_empty():
 			return problem
@@ -929,7 +992,7 @@ static func put_in_slot(number: int, id: StringName) -> void:
 func set_tool(to: Tool) -> void:
 	var was := tool
 	tool = to
-	mirror_menu = false
+	paint_menu = to == Tool.PAINT or (paint_menu and to in [Tool.PLACE, Tool.DELETE])
 	_press = {}
 	if _pasting:   # (what was being pasted isn't)
 		selection.low = _paste_was[0]
@@ -958,24 +1021,34 @@ func set_tool(to: Tool) -> void:
 	refresh_tools()
 
 
-## A tool's button or key: it is chosen, or if it is in use put away (back to placing). Only one
-## menu is open at a time.
+## A tool's button or key: it is chosen, or if it is in use put away (back to placing). The mirror's opens
+## and closes its menu and leaves the tool as it is; the paint tool's closes the colors where they are open.
 func toggle_tool(which: int) -> void:
 	if which == EditorToolPanel.MIRROR:
-		var open_it := not mirror_menu
-		set_tool(Tool.PLACE)
-		mirror_menu = open_it
-		if open_it:
+		mirror_menu = not mirror_menu
+		if mirror_menu:
 			ui.close_panels()
 		refresh_tools()
-		return
-	set_tool(Tool.PLACE if tool == which and not mirror_menu else which as Tool)
+	elif which == Tool.PAINT and paint_menu:
+		paint_menu = false
+		if tool == Tool.PAINT:
+			set_tool(Tool.PLACE)
+		refresh_tools()
+	else:
+		set_tool(Tool.PLACE if tool == which else which as Tool)
+
+
+func _close_colors() -> void:
+	paint_menu = false
+	refresh_tools()
 
 
 ## The settings or the people at the top right are opened: no tool menu beside them.
 func close_tool_menus() -> void:
-	if tool != Tool.PLACE and tool != Tool.DELETE or mirror_menu:
+	mirror_menu = false
+	if tool != Tool.PLACE and tool != Tool.DELETE:
 		set_tool(Tool.PLACE)
+	_close_colors()
 
 
 ## The part whose options the panel on the left shows, or null.
@@ -991,10 +1064,10 @@ func _show_editable() -> void:
 	elif on and build.get_count() > 0:
 		for part: Dictionary in build.get_parts_in(build.get_low(), build.get_high()):
 			var id := PartCatalog.id_of(part.shape)
-			var editable := LogicPorts.has_ports(id) if tool == Tool.LOGIC else (VehicleDesign.PART_SETTINGS.has(id) or id in LogicKeys.NAMED)
+			var editable := LogicPorts.has_ports(id) if tool == Tool.LOGIC else VehicleDesign.is_tunable(id)
 			if editable and cells.size() < EditorStage.MOST_MARKED:
 				cells.append(part)
-	stage.set_see_through(on, build, cells)
+	stage.set_see_through(on, build, cells, tool == Tool.TUNE)
 
 
 func _set_tuned(cell: Variant) -> void:
@@ -1387,6 +1460,7 @@ func _paste_plan(at: Vector3i) -> Dictionary:
 	var refused: Array[Dictionary] = []
 	var taken := {}
 	var kept: Array = []
+	var so_far: Array[Dictionary] = []
 	for copy: Array in copies:
 		var fits: Array[Dictionary] = []
 		for one: Dictionary in copy:
@@ -1396,6 +1470,10 @@ func _paste_plan(at: Vector3i) -> Dictionary:
 			if bool(UnpBuild.get_shape_info(int(one.shape)).frame):   # on glass that may come with it: tried after the rest
 				fits.append(one)
 				continue
+			if not _has_room(so_far + ([one] as Array[Dictionary])):
+				refused.append(one)
+				continue
+			so_far = _ends_of(so_far + ([one] as Array[Dictionary]))
 			if not _why_not(one).is_empty():
 				var way := design.build.get_in_the_way(one.at, one.shape, one.turn, one.size)
 				if way.is_empty():
@@ -1536,6 +1614,9 @@ func spawn() -> void:
 		return
 	if design.build.get_count() == 0:
 		ui.say("There is nothing to spawn yet.")
+		return
+	if not design.is_in_area():
+		ui.say(TOO_LARGE)
 		return
 	_spawning = true
 	_stop_moving()
@@ -1944,8 +2025,12 @@ func _go_back() -> void:
 	elif ui.part_panel.visible:
 		_set_tuned(null)
 		ui.part_panel.close()
-	elif tool != Tool.PLACE or mirror_menu:
+	elif tool != Tool.PLACE:
+		paint_menu = paint_menu and tool != Tool.PAINT
 		set_tool(Tool.PLACE)
+	elif mirror_menu or paint_menu:
+		mirror_menu = false
+		_close_colors()
 	else:
 		ask_close()
 
@@ -1975,7 +2060,7 @@ func _on_press(event: InputEvent) -> void:
 	var modifiers := event as InputEventWithModifiers
 	UI.clear_focus()
 	_aim = _find_aim(point)
-	var plane := ui.tools.moving_plane if mirror_menu else -1
+	var plane := ui.tools.moving_plane if mirror_menu and tool != Tool.MOVE else -1
 	if plane >= 0 and _arrow_under(point, _plane_point(plane), plane) >= 0:
 		_press = {"plane": plane, "start": _along(point, _plane_point(plane), plane), "at": ui.tools.mirror_at[plane]}
 		return
@@ -2177,10 +2262,9 @@ func _drag_plane(point: Vector2) -> void:
 	var cells := roundi((_along(point, _plane_point(axis), axis) - _press.start) / VehicleDesign.GRID)
 	var wanted: int = _press.at + cells * 2
 	# Within the area, and half a block past its edge at most.
-	var half := VehicleDesign.AREA / 2
 	var place := design.place_in_area(is_centred())
-	var low: int = [-half, 0, -VehicleDesign.AREA][axis] - place[axis]
-	var high: int = [half, VehicleDesign.AREA, 0][axis] - place[axis]
+	var low: int = design.area_low()[axis] - place[axis]
+	var high: int = design.area_high()[axis] - place[axis]
 	wanted = clampi(wanted, low * 2 - 1, high * 2 + 1)
 	if wanted != ui.tools.mirror_at[axis]:
 		ui.tools.mirror_at[axis] = wanted
@@ -2745,7 +2829,7 @@ func _show_ghost_turns(parts: Array[Dictionary]) -> void:
 func refresh_tools() -> void:
 	if ui == null or design == null:
 		return
-	ui.show_tool(tool, mirror_menu, part, design.shift)
+	ui.show_tool(tool, mirror_menu, paint_menu, part, design.shift)
 	ui.show_hints(tool, _pasting)
 	_show_mirror()
 
@@ -2757,4 +2841,5 @@ func _show_settings() -> void:
 	ui.tools.set_color(int(Settings.get_value("editor", "paint")))
 	ui.show_settings()
 	_show_turns()
+	_show_ends()
 	refresh_tools()

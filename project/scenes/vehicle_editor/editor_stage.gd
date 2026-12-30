@@ -31,6 +31,8 @@ const MOST_MARKED := 600           # parts shown one by one, above that only the
 const EDGE_HEIGHT := 0.6           # metres: the band around the area
 const VOLUME_SHADER := preload("res://assets/shaders/volume_shape.gdshader")
 const EDGE_OUTSIDE := 0.015        # metres the drawn edges lie outside the area (no flicker with what is at the edge)
+const FRONT := Color(1.0, 0.82, 0.25)   # the marks of the two ends
+const BACK := Color(0.86, 0.9, 0.96)
 const HANDLE := 0.012              # half the side of a handle of the selection, per metre away
 
 static var camera_turn := Basis(Vector3.RIGHT, PI / 2) * Basis(Vector3.UP, PI / 4)   # a cone that opens forward, flat side up
@@ -60,6 +62,10 @@ var _planes: Array[MeshInstance3D] = []
 var _arrows := Node3D.new()
 var _area := Node3D.new()          # the area one can build in, with its edge: moves against the vehicle
 var _area_lines := MeshInstance3D.new()
+var _area_edge := MeshInstance3D.new()
+var _area_cells := Vector3i.ZERO     # what they are made for (set_area())
+var _ends: Array[Node3D] = []        # FRONT and BACK: of the vehicle, then of the area (_make_end())
+var _ends_shown := true
 var _turns := Node3D.new()         # which way servos and hinges turn
 var _ghost_turns := Node3D.new()   # the same for the part about to be placed
 var _ghost_turns_key := ""
@@ -84,6 +90,7 @@ var _depth_material := ShaderMaterial.new()
 var _own_world := World3D.new()    # held on to, also while the world is shown
 var _in_world := false
 var _seeing_through := false
+var _grid_shown := true
 var _dirty := true
 var _drawn_from := Transform3D()
 var _drawn_size := Vector2i.ZERO
@@ -161,6 +168,7 @@ const SHARP_AFTER := 0.15          # seconds
 func _process(delta: float) -> void:
 	_eye.transform = camera.transform
 	_eye.far = camera.far
+	_show_ends_near()
 	var moved := camera.global_transform != _drawn_from
 	_still_for = 0.0 if moved else _still_for + delta
 	var draw := _dirty or moved or size != _drawn_size
@@ -211,6 +219,7 @@ func _set_materials() -> void:
 
 ## Thin lines on the borders of parts (Settings "editor", "grid").
 func set_grid(on: bool) -> void:
+	_grid_shown = on
 	for material: ShaderMaterial in [_plain_material, _see_through_material]:
 		material.set_shader_parameter(&"grid", 1.0 if on else 0.0)
 	request_draw()
@@ -236,7 +245,11 @@ func set_active_body(key: float) -> void:
 
 ## The vehicle can be seen through (the logic, tune and stretch tools), apart from `parts` (those
 ## that can be linked or tuned, the one being stretched: UnpBuild.get_part()), which are drawn whole.
-func set_see_through(on: bool, build: UnpBuild = null, parts: Array[Dictionary] = []) -> void:
+## `faint`: the rest has no lines on it (the tune tool, which goes through it to those parts).
+func set_see_through(on: bool, build: UnpBuild = null, parts: Array[Dictionary] = [], faint := false) -> void:
+	_see_through_material.set_shader_parameter(&"grid", 1.0 if _grid_shown and not faint else 0.0)
+	for lines: MeshInstance3D in _glass_lines.values():
+		lines.visible = _glass_lines_shown and not faint
 	if on != _seeing_through:
 		_seeing_through = on
 		_set_materials()
@@ -998,24 +1011,41 @@ func _make_selection() -> void:
 	_over.add_child(_selection)
 
 
-## The ground of the area with a line every metre (shown with the move tool), and a band all round
-## its edge (always), which shows how far one can build.
 func _make_area() -> void:
-	var side := VehicleDesign.AREA * VehicleDesign.GRID
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_LINES)
-	for i in 101:   # a line every metre
-		var at := -side * 0.5 + i * side / 100.0
-		tool.set_color(Color(0.1, 0.15, 0.25, 0.55 if i % 10 == 0 else 0.16))
-		for corner: Vector3 in [Vector3(at, 0, 0), Vector3(at, 0, -side), Vector3(-side * 0.5, 0, at - side * 0.5), Vector3(side * 0.5, 0, at - side * 0.5)]:
-			tool.add_vertex(corner)
-	_area_lines.mesh = tool.commit()
 	var material := _overlay_material(Color.WHITE, 1.0)
 	material.vertex_color_use_as_albedo = true
 	material.grow = false
 	_area_lines.material_override = material
 	_area_lines.visible = false
 	_area.add_child(_area_lines)
+	_area_edge.material_override = material
+	_area.add_child(_area_edge)
+	_over.add_child(_area)
+	for i in 4:
+		var end := _make_end(i % 2 == 0)
+		_ends.append(end)
+		(_over if i < 2 else _area).add_child(end)
+	set_area(Vector3i.ONE * VehicleDesign.AREA)
+
+
+## The area one can build in is this large (cells): its ground with a line every metre (shown with the
+## move tool), a band all round its edge (always), which shows how far one can build, and which of its
+## ends is the front.
+func set_area(cells: Vector3i) -> void:
+	if cells == _area_cells:
+		return
+	_area_cells = cells
+	var side := Vector3(cells) * VehicleDesign.GRID
+	var left := -(cells.x / 2) * VehicleDesign.GRID
+	var right := left + side.x
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_LINES)
+	for axis: int in [0, 2]:   # a line every metre, stronger every ten
+		for i in floori(side[axis] + 0.01) + 1:
+			tool.set_color(Color(0.1, 0.15, 0.25, 0.55 if i % 10 == 0 else 0.16))
+			tool.add_vertex(Vector3(left + i, 0, 0) if axis == 0 else Vector3(left, 0, -i))
+			tool.add_vertex(Vector3(left + i, 0, -side.z) if axis == 0 else Vector3(right, 0, -i))
+	_area_lines.mesh = tool.commit()
 	# The edges: a band that fades upward from the floor, one that fades downward from the ceiling
 	# (the highest one can build), posts at the corners and thin lines between them.
 	# Drawn a little outside the area itself, so that it never lies in one plane with a part or the
@@ -1023,10 +1053,11 @@ func _make_area() -> void:
 	var band := SurfaceTool.new()
 	band.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var out := EDGE_OUTSIDE
-	var corners: Array[Vector3] = [Vector3(-side * 0.5 - out, -out, out), Vector3(side * 0.5 + out, -out, out),
-		Vector3(side * 0.5 + out, -out, -side - out), Vector3(-side * 0.5 - out, -out, -side - out)]
-	var up := Vector3.UP * EDGE_HEIGHT
-	var top := Vector3.UP * (side + 2.0 * out)
+	var corners: Array[Vector3] = [Vector3(left - out, -out, out), Vector3(right + out, -out, out),
+		Vector3(right + out, -out, -side.z - out), Vector3(left - out, -out, -side.z - out)]
+	var up := Vector3.UP * minf(EDGE_HEIGHT, side.y * 0.1)
+	var post := Vector3.UP * minf(4.0, side.y * 0.3)
+	var top := Vector3.UP * (side.y + 2.0 * out)
 	for i in 4:
 		var a := corners[i]
 		var b := corners[(i + 1) % 4]
@@ -1037,19 +1068,72 @@ func _make_area() -> void:
 			band.set_color(Color(1.0, 0.78, 0.2, point[1]))
 			band.add_vertex(point[0])
 		band.set_color(Color(1.0, 0.78, 0.2, 0.8))
-		_bar(band, a, a + up * 4.0, 0.05)
-		_bar(band, a + top, a + top - up * 4.0, 0.05)
+		_bar(band, a, a + post, 0.05)
+		_bar(band, a + top, a + top - post, 0.05)
 		band.set_color(Color(1.0, 0.78, 0.2, 0.3))
 		_bar(band, a, a + top, 0.02)
 		_bar(band, a + top, b + top, 0.02)
-	var edge := MeshInstance3D.new()
-	edge.mesh = band.commit()
-	var look := _overlay_material(Color.WHITE, 1.0)
-	look.vertex_color_use_as_albedo = true
+	_area_edge.mesh = band.commit()
+	var large := clampf(minf(side.x, side.z) * 0.035, 0.35, 3.0)   # just outside its edges, in the middle
+	_place_end(_ends[2], Vector3((left + right) * 0.5, 0.0, -side.z), large)
+	_place_end(_ends[3], Vector3((left + right) * 0.5, 0.0, 0.0), large)
+	request_draw()
+
+
+## Which end of the vehicle is its front, on the ground before and behind it: as large as it needs.
+func show_ends(bounds: AABB, on: bool) -> void:
+	_ends_shown = on
+	var large := clampf(maxf(bounds.size.x, bounds.size.z) * 0.1, 0.2, 3.5)
+	var middle := bounds.get_center().x
+	_place_end(_ends[0], Vector3(middle, bounds.position.y, bounds.position.z), large)
+	_place_end(_ends[1], Vector3(middle, bounds.position.y, bounds.end.z), large)
+	_show_ends_near()
+
+
+## Those of the area only from far enough away to be read as marks (the vehicle has its own).
+func _show_ends_near() -> void:
+	for i in _ends.size():
+		var end := _ends[i]
+		end.visible = _ends_shown and (i < 2 or _eye.global_position.distance_to(end.global_position) > end.scale.x * 14.0)
+
+
+static func _place_end(end: Node3D, edge: Vector3, large: float) -> void:
+	end.position = edge
+	end.scale = Vector3.ONE * large
+
+
+## FRONT or BACK, one unit large, to be put at the middle of an edge: an arrow flat on the ground that
+## points ahead (-z), and over it the word, turned to whoever looks.
+func _make_end(front: bool) -> Node3D:
+	var end := Node3D.new()
+	var color := FRONT if front else BACK
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var outline := PackedVector2Array([Vector2(0.0, -1.0), Vector2(0.8, 0.0), Vector2(0.32, 0.0), Vector2(0.32, 0.8), Vector2(-0.32, 0.8), Vector2(-0.32, 0.0), Vector2(-0.8, 0.0)]) if front \
+		else PackedVector2Array([Vector2(-0.8, -0.16), Vector2(0.8, -0.16), Vector2(0.8, 0.16), Vector2(-0.8, 0.16)])
+	var corners := Geometry2D.triangulate_polygon(outline)
+	for i in corners:
+		tool.add_vertex(Vector3(outline[i].x, 0.0, outline[i].y))
+	var mark := MeshInstance3D.new()
+	mark.mesh = tool.commit()
+	var look := _overlay_material(color, 0.9)
 	look.grow = false
-	edge.material_override = look
-	_area.add_child(edge)
-	_over.add_child(_area)
+	look.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mark.material_override = look
+	mark.position.z = -1.5 if front else 0.75
+	end.add_child(mark)
+	var word := Label3D.new()
+	word.text = "FRONT" if front else "BACK"
+	word.font_size = 96
+	word.outline_size = 28
+	word.pixel_size = 0.0105
+	word.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	word.modulate = color
+	word.outline_modulate = Color(0.03, 0.04, 0.06, 0.9)
+	word.double_sided = true
+	word.position = Vector3(0.0, 0.5, -3.0 if front else 1.7)
+	end.add_child(word)
+	return end
 
 
 ## A picture of some meshes, seen from above one corner. Waits for the next frame.

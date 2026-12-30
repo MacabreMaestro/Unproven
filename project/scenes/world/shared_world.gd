@@ -17,11 +17,12 @@ extends Node3D
 ##   CHAT     a line of text chat (Chat)
 ##   VOICE    sound from someone's microphone (Voice); the host passes it only to those near
 ##   NATION   the nation somebody plays for here
+##   EDITOR_SIZES   the host: how large the building area of each vehicle editor is (EditorStations)
 ##   BUILD_TALK   chat and voice of those who build together, a channel of their own (SharedBuild)
 ##
 ## The host checks and passes on what guests send (receive() returning true).
 
-enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT, VOICE, BUILD_TALK, NATION }
+enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT, VOICE, BUILD_TALK, NATION, EDITOR_SIZES }
 
 const MOST_BYTES := 65536          # in one message
 const PLAYER_EVERY := 1.0 / 20.0
@@ -402,6 +403,9 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 			if data.size() == 1 and _keys.has(from) and data[0] > 0 and data[0] <= (world.world_map.get_politics().nations as Array).size():
 				nations[_keys[from]] = data[0]
 				return true
+		Kind.EDITOR_SIZES:
+			if from == Net.host_member and Net.role == Net.Role.GUEST and data.size() % 12 == 0:
+				world.editor_stations.take_sizes(data.to_int32_array())
 		Kind.CHAT: return hud.chat.take(from, data)
 		Kind.VOICE:
 			if Net.role == Net.Role.HOST and voice.may_pass(from, data.size()):
@@ -722,6 +726,12 @@ func _tell_weather() -> void:
 	if Net.is_online() and is_ready:
 		_weather_in = WEATHER_EVERY
 		Net.send(Kind.WEATHER, weather.own_patches().to_byte_array())
+
+
+## The host changed the size of a vehicle editor's building area.
+func tell_editor_sizes() -> void:
+	if Net.role == Net.Role.HOST:
+		_tell(Kind.EDITOR_SIZES, world.editor_stations.sizes().to_byte_array())
 
 
 ## The host set another time, or says what time it is.

@@ -147,7 +147,7 @@ public:
 
 	// {part, turn (with `part`, which one), free, front, side: Vector3i (the way out), paint, moving,
 	// point, normal, distance}, or {}.
-	Dictionary cast(const Vector3 &from, const Vector3 &way) const;
+	Dictionary cast(const Vector3 &from, const Vector3 &way, const PackedInt32Array &shapes) const;
 
 	TypedArray<Vector3i> get_chunks() const;
 	Array get_chunk_mesh(const Vector3i &chunk) const; // [] if there is nothing in it

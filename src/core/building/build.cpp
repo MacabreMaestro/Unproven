@@ -719,7 +719,7 @@ void Build::move(const Cell &by) {
 
 // ------------------------------------------------------------------ finding
 
-bool Build::cast(const Point &from, const Point &way, Hit &out) const {
+bool Build::cast(const Point &from, const Point &way, Hit &out, const std::vector<bool> *shapes) const {
 	if (m_parts.empty() || way.length() < 1e-6f) {
 		return false;
 	}
@@ -774,6 +774,9 @@ bool Build::cast(const Point &from, const Point &way, Hit &out) const {
 		for (const Spot &spot : here) {
 			tried.push_back(spot);
 			const Part &part = m_parts.at(spot);
+			if (shapes != nullptr && !(*shapes)[std::size_t(part.shape)]) {
+				continue;
+			}
 			const Cell &at = spot.at;
 			const Point local = start - to_point(at);
 			// Where the ray meets a face of it (`t` along it from `start`), if nearer than the best yet.

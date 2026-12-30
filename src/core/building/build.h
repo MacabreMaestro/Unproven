@@ -297,7 +297,8 @@ public:
 	Step redo();
 	void forget_steps();
 
-	bool cast(const Point &from, const Point &way, Hit &out) const; // metres
+	// What a ray meets first (metres). `shapes`: only parts of these (a flag for each shape), seen through all others.
+	bool cast(const Point &from, const Point &way, Hit &out, const std::vector<bool> *shapes = nullptr) const;
 	// Parts with a cell in the box.
 	std::vector<Spot> parts_in(const Cell &low, const Cell &high) const;
 	// Faces (part, paint) that can be seen from outside, without looking through openings.

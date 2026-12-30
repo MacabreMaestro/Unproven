@@ -146,11 +146,9 @@ func _orbit(way: Vector3, delta: float) -> void:
 
 
 ## How far the camera may go, in the area's frame (VehicleDesign): its box, and a little past it.
-static func area_low() -> Vector3:
-	var side := VehicleDesign.AREA * VehicleDesign.GRID
-	return Vector3(-side * 0.5, 0.0, -side) - Vector3.ONE * PAST_EDGE
+func area_low() -> Vector3:
+	return Vector3(design.area_low()) * VehicleDesign.GRID - Vector3.ONE * PAST_EDGE
 
 
-static func area_high() -> Vector3:
-	var side := VehicleDesign.AREA * VehicleDesign.GRID
-	return Vector3(side * 0.5, side, 0.0) + Vector3.ONE * PAST_EDGE
+func area_high() -> Vector3:
+	return Vector3(design.area_high()) * VehicleDesign.GRID + Vector3.ONE * PAST_EDGE

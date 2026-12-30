@@ -445,6 +445,7 @@ func _test_vehicles() -> void:
 	await _test_editor_tools(editor)
 	await _test_shared_and_stretched(editor)
 	_test_mirror(editor)
+	await _test_area_and_tuning(editor)
 	await _test_drive_parts(editor)
 	await _test_processor_tools(editor)
 	_test_tiles()
@@ -1581,12 +1582,27 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	_check(editor.tool == VehicleEditor.Tool.SELECT and build.get_count() == 0, "Vehicle editor: Ctrl+X chose tool %d and left %d parts" % [editor.tool, build.get_count()])
 	editor.undo()
 	editor.set_tool(VehicleEditor.Tool.PLACE)
-	# A tool's key chooses it and puts it away again; only one menu is open.
+	# A tool's key chooses it and puts it away again.
 	for entry: Array in [[KEY_X, VehicleEditor.Tool.DELETE], [KEY_X, VehicleEditor.Tool.PLACE], [KEY_C, VehicleEditor.Tool.PAINT],
-			[KEY_V, VehicleEditor.Tool.SELECT], [KEY_H, VehicleEditor.Tool.PLACE]]:
+			[KEY_C, VehicleEditor.Tool.PLACE], [KEY_V, VehicleEditor.Tool.SELECT], [KEY_V, VehicleEditor.Tool.PLACE], [KEY_C, VehicleEditor.Tool.PAINT], [KEY_H, VehicleEditor.Tool.PAINT]]:
 		await _key(entry[0])
 		_check(editor.tool == entry[1], "Vehicle editor: key %s leaves tool %d" % [OS.get_keycode_string(entry[0]), editor.tool])
-	_check(editor.mirror_menu and not editor.ui.tools._pages[VehicleEditor.Tool.SELECT].visible, "Vehicle editor: the mirror menu didn't take the place of the others")
+	# The colors and the mirror stay open as parts are chosen and placed, until their own key closes them.
+	var its_tools := editor.ui.tools
+	for choose: Callable in [func() -> void: editor.choose_part(&"wedge"), func() -> void: editor.choose_slot(0), func() -> void: editor.set_tool(VehicleEditor.Tool.DELETE), func() -> void: editor.choose_part(&"block")]:
+		choose.call()
+		await get_tree().process_frame
+		_check(editor.mirror_menu and editor.paint_menu and its_tools._mirror_menu.is_visible_in_tree() and its_tools._pages[VehicleEditor.Tool.PAINT].is_visible_in_tree(), "Vehicle editor: the colors or the mirror closed with tool %d" % editor.tool)
+	await get_tree().process_frame
+	for menu: Control in [its_tools._menu, its_tools._mirror_menu]:
+		var box := menu.get_global_rect()
+		_check(box.position.y >= 90.0 and box.end.y <= editor.ui.size.y and not its_tools._menu.get_global_rect().intersects(its_tools._mirror_menu.get_global_rect()), "Vehicle editor: two menus open cover %s of %s" % [box, editor.ui.size])
+	(its_tools._scopes["plane"] as Button).pressed.emit()
+	_check(editor.tool == VehicleEditor.Tool.PAINT, "Vehicle editor: choosing a way to paint left tool %d" % editor.tool)
+	its_tools.scope = "face"
+	editor.choose_part(&"block")
+	await _key(KEY_C)
+	_check(not editor.paint_menu and editor.mirror_menu and editor.tool == VehicleEditor.Tool.PLACE, "Vehicle editor: C didn't close just the colors")
 	await _key(KEY_H)
 	_check(not editor.mirror_menu, "Vehicle editor: H didn't close the mirror menu")
 	# Deleting a box of them, and everything: an empty editor still takes a part.
@@ -1787,8 +1803,8 @@ func _test_all_wheel_parts(editor: VehicleEditor) -> void:
 		editor.ui.tools.show_tool(entry[0], entry[0] == EditorToolPanel.MIRROR)
 		for i in 3:
 			await get_tree().process_frame
-		var box := editor.ui.tools._menu.get_global_rect()
-		_check(not editor.ui.tools._menu.visible or (box.position.y >= 90.0 and box.end.y <= editor.ui.size.y), "Editor: the menu of the %s tool covers %s of %s" % [entry[2], box, editor.ui.size])
+		var box := (editor.ui.tools._mirror_menu if entry[0] == EditorToolPanel.MIRROR else editor.ui.tools._menu).get_global_rect()
+		_check(entry[0] == VehicleEditor.Tool.DELETE or (box.position.y >= 90.0 and box.end.y <= editor.ui.size.y), "Editor: the menu of the %s tool covers %s of %s" % [entry[2], box, editor.ui.size])
 	# The room of a wheel: a tuned one shows it, with what is in its way.
 	editor.set_tool(VehicleEditor.Tool.TUNE)
 	editor._set_tuned(Vector3i(7, 0, 0))
@@ -1806,6 +1822,91 @@ func _test_all_wheel_parts(editor: VehicleEditor) -> void:
 		_check((basis * Vector3.RIGHT).is_equal_approx(Vector3(side)) and basis.y.is_equal_approx(Vector3.UP), "Suspension arm: put on the side %s it is turned %s" % [side, basis])
 	editor.choose_part(&"block")
 	design.reset()
+
+
+## A smaller building area holds a vehicle no larger than itself; the tune tool goes through what has no options;
+## an input takes the last link it was given.
+func _test_area_and_tuning(editor: VehicleEditor) -> void:
+	var design := editor.design
+	var build := design.build
+	design.reset()
+	editor.set_area(Vector3i(40, 30, 60))
+	_check(design.area == Vector3i(40, 30, 60) and editor.stage._area_cells == design.area and design.area_low() == Vector3i(-20, 0, -60) and design.area_high() == Vector3i(20, 30, 0), "Building area: it is %s" % design.area)
+	editor.choose_part(&"block")
+	var aim := func(at: Vector3i) -> Dictionary: return {"part": Vector3i.ZERO, "turn": 0, "free": at, "front": at, "side": Vector3i.UP, "moving": false, "paint": 0, "point": Vector3(at) * VehicleDesign.GRID, "normal": Vector3.UP}
+	editor.place_on(aim.call(Vector3i(39, 0, 0)))
+	editor.place_on(aim.call(Vector3i(40, 0, 0)))
+	editor.place_on(aim.call(Vector3i(-1, 0, 0)))
+	editor.place_on(aim.call(Vector3i(0, 29, 0)))
+	editor.place_on(aim.call(Vector3i(0, 30, 0)))
+	_check(build.get_count() == 3 and design.is_in_area(), "Building area: %d parts, not 3, went into an area of 40 by 30" % build.get_count())
+	editor.ui.tools.mirror_at = Vector3i(39, 1, 1)
+	editor.ui.tools.set_mirror([false, false, true])
+	editor.place_on(aim.call(Vector3i(0, 0, 30)))   # each side alone would fit, both together don't
+	_check(build.get_count() == 3, "Building area: mirror images made the vehicle longer than the area")
+	editor.ui.tools.set_mirror([false, false, false])
+	var place := design.place_in_area(true)
+	_check(place + build.get_low() == Vector3i(-20, 0, -1) or place + build.get_low() == Vector3i(-20, 1, -1), "Building area: the vehicle stands at %s" % [place + build.get_low()])
+	editor.set_area(Vector3i(25, 25, 25))
+	_check(not design.is_in_area() and (design.place_in_area(true) + build.get_low()).y == 0, "Building area: a vehicle too large for it stands at %s" % [design.place_in_area(true) + build.get_low()])
+	editor.place_on(aim.call(Vector3i(5, 1, 0)))
+	_check(build.get_count() == 4, "Building area: a vehicle too large for it can't be worked on")
+	editor.set_area(Vector3i.ONE * VehicleDesign.AREA)
+	var other := EditorStations.new()   # each editor keeps its own
+	other._stations = [{"place": [1.0, 2.0, 3.0], "body": -1, "node": null}, {"place": [1.0, 2.0, 3.0, 0.5], "body": -1, "node": null}]
+	_check(other.size_of(0) == Vector3i.ONE * VehicleDesign.AREA, "Building area: an editor of an older world is %s large" % other.size_of(0))
+	other.set_size(1, Vector3i(60, 1, 9999))
+	_check(other.size_of(1) == Vector3i(60, VehicleDesign.LEAST_AREA, VehicleDesign.AREA) and other.serialize()[1].size() == 7 and other.sizes().size() == 6, "Building area: set to %s" % other.size_of(1))
+	other.free()
+	# Through blocks to the servo behind them.
+	design.reset()
+	design.edit(func(b: UnpBuild) -> void:
+		b.place(Vector3i(1, 0, 0), 0, 0, 0, 0, 0xFFFFFF)
+		b.place(Vector3i(2, 0, 0), PartCatalog.number_of(&"servo"), 0, 0, 0, 0xFFFFFF))
+	var from := Vector3(-1.0, 0.1, 0.1)
+	_check(build.cast(from, Vector3.RIGHT).part == Vector3i.ZERO and build.cast(from, Vector3.RIGHT, VehicleEditor._tunable_shapes()).get("part") == Vector3i(2, 0, 0), "Tune tool: it doesn't go through blocks")
+	for id: StringName in PartCatalog.PARTS:
+		_check(VehicleEditor._tunable_shapes().has(PartCatalog.number_of(id)) == (VehicleDesign.PART_SETTINGS.has(id) or id in LogicKeys.NAMED), "Tune tool: whether it takes the %s" % id)
+	# The new link in place of the old, dragged from an output and from the input.
+	design.edit(func(b: UnpBuild) -> void:
+		b.place(Vector3i(3, 0, 0), PartCatalog.number_of(&"knob"), 0, 0, 0, 0xFFFFFF)
+		b.place(Vector3i(4, 0, 0), PartCatalog.number_of(&"knob"), 0, 0, 0, 0xFFFFFF)
+		b.place(Vector3i(5, 0, 0), PartCatalog.number_of(&"processor"), 0, 0, 0, 0xFFFFFF))
+	editor.set_tool(VehicleEditor.Tool.LOGIC)
+	var logic := editor.ui.logic_view
+	editor.view.show_all()
+	for i in 3:
+		await get_tree().process_frame
+	for onto: String in ["2,0,0", "5,0,0/in/1"]:
+		design.apply_extra(["link", onto, "3,0,0"])
+		logic._from = "4,0,0"
+		logic.hovered = {"kind": "in", "key": onto}
+		_check(logic._takes_place_of() == onto, "Logic: the link that would be replaced isn't known")
+		logic._from = ""
+		_drag_link(logic, "4,0,0", onto)
+		_check(design.links.get(onto, "") == "4,0,0" and design.links.values().count("3,0,0") == 0, "Logic: a new link onto %s left %s" % [onto, design.links])
+		design.apply_extra(["link", onto, ""])
+	editor.set_tool(VehicleEditor.Tool.PLACE)
+	design.reset()
+
+
+## Drags a link in the logic view from an output's ring to an input's, their lists open.
+func _drag_link(logic: EditorLogicView, output: String, input: String) -> void:
+	logic.step(Vector2.ZERO)
+	var ring_at := func(key: String, way: String) -> Vector2:
+		var plate := LogicKeys.part(key)
+		logic._pinned = plate
+		logic._focus = ""
+		logic._open.clear()
+		logic._open[plate] = 1.0
+		logic.step(Vector2.ZERO)
+		for ring: Dictionary in logic._shown[plate][way]:
+			if ring.key == key:
+				return ring.at
+		return Vector2.ZERO
+	logic.press(ring_at.call(output, "outs"))
+	_check(logic._from == output, "Logic: the ring of %s wasn't taken" % output)
+	logic.release(ring_at.call(input, "ins"))
 
 
 ## Building on both sides at once: every part that moves or takes links is placed with its image, linked on

@@ -269,6 +269,14 @@ func press(point: Vector2, shift := false) -> bool:
 	return true
 
 
+## The input whose link gives way if what is dragged is let go of now ("" if none does): an input takes one
+## link, the last one it was given.
+func _takes_place_of() -> String:
+	if not _to.is_empty():
+		return _to if hovered.get("kind", "") == "out" else ""
+	return hovered.key if hovered.get("kind", "") == "in" and _carried.is_empty() and design.links.get(hovered.key, "") != _from else ""
+
+
 func is_dragging() -> bool:
 	return not _from.is_empty() or not _to.is_empty()
 
@@ -371,8 +379,9 @@ func _draw() -> void:
 			continue
 		var a: Variant = _end_at(design.links[input], "out")
 		var b: Variant = _end_at(input, "in")
-		if a != null and b != null:
-			_curve(a, b, LINK * minf(_scale_of(input), _scale_of(design.links[input])), _color(design.kind_of(design.links[input], "out")))
+		if a != null and b != null:   # one that the link being dragged would take the place of: faint
+			var kept := not is_dragging() or input != _takes_place_of()
+			_curve(a, b, LINK * minf(_scale_of(input), _scale_of(design.links[input])), Color(_color(design.kind_of(design.links[input], "out")), 1.0 if kept else 0.2))
 	if not _from.is_empty():
 		var a: Variant = _end_at(_from, "out")
 		if a != null:

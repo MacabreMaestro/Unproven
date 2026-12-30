@@ -4,7 +4,7 @@ extends RefCounted
 ## stands, and what is set for its parts (`settings`) and how they are linked (`links`). No drawing
 ## here, so the editor, files, other players and the vehicles in the world all use the same thing.
 ##
-## The area: AREA cells each way, its near edge FRONT metres behind the editor (the side away from
+## The area: `area` cells each way (AREA at most; each vehicle editor has its own, EditorStations), its near edge FRONT metres behind the editor (the side away from
 ## its screen, EditorStations), its bottom level with it. Its frame has x to the right and -z away from the editor, 0 at the middle of the near edge.
 ##
 ## Settings and links are keyed by the cell a part begins in ("x,y,z"; links to and from processors
@@ -14,7 +14,8 @@ extends RefCounted
 ## (setting &"inputs", LogicKeys).
 
 const GRID := 0.2          # metres
-const AREA := 500          # cells
+const AREA := 500          # cells: the largest
+const LEAST_AREA := 25     # cells: the smallest
 const FRONT := 1.0         # metres
 const ABOVE := 1           # cells: how high it is put above the ground
 
@@ -28,6 +29,7 @@ var build := UnpBuild.new()
 var name := ""                       # "" = never saved
 var file := ""                       # where (VehicleLibrary)
 var locked := false                  # somebody else's, only to look at
+var area := Vector3i.ONE * AREA      # cells: of the vehicle editor it is in now
 var unsaved := false                 # changed since it was last saved (or begun)
 var shift := Vector3i.ZERO           # moved by the move tool
 var fixed := Vector3i.ZERO           # where it stands if it isn't centred by itself
@@ -182,8 +184,36 @@ func place_in_area(centred: bool) -> Vector3i:
 	var low := build.get_low()
 	var high := build.get_high()
 	var at := (middle() if centred else fixed) + shift
-	var half := AREA / 2
-	return at.clamp(Vector3i(-half, 0, -AREA) - low, Vector3i(half, AREA, 0) - high - Vector3i.ONE)
+	var least := area_low() - low
+	return at.clamp(least, (area_high() - high - Vector3i.ONE).max(least))   # (one larger than the area stands on its floor)
+
+
+## The cells of the area: from this one ...
+func area_low() -> Vector3i:
+	return Vector3i(-area.x / 2, 0, -area.z)
+
+
+## ... to the one before this.
+func area_high() -> Vector3i:
+	return Vector3i(area.x - area.x / 2, area.y, 0)
+
+
+## Whether the vehicle fits in the area.
+func is_in_area() -> bool:
+	return build.get_count() == 0 or not _exceeds(build.get_high() - build.get_low() + Vector3i.ONE, area)
+
+
+## Whether parts can be added at these cells without the vehicle becoming larger than the area. One that is
+## already (from a larger editor) can be worked on, but not grow that way.
+func has_room_for(low: Vector3i, high: Vector3i) -> bool:
+	if build.get_count() == 0:
+		return not _exceeds(high - low + Vector3i.ONE, area)
+	var now := build.get_high() - build.get_low() + Vector3i.ONE
+	return not _exceeds(build.get_high().max(high) - build.get_low().min(low) + Vector3i.ONE, area.max(now))
+
+
+static func _exceeds(size: Vector3i, most: Vector3i) -> bool:
+	return size.x > most.x or size.y > most.y or size.z > most.z
 
 
 ## Where it stands if it is centred.
@@ -401,6 +431,11 @@ func take_extras(its_settings: Variant, its_links: Variant) -> void:
 		for key: String in keys:
 			apply_extra(["link", key, its_links[key]], true)
 	extras_changed.emit()
+
+
+## Whether a part has options (the tune tool).
+static func is_tunable(id: StringName) -> bool:
+	return PART_SETTINGS.has(id) or id in LogicKeys.NAMED
 
 
 static func _is_key(key: String) -> bool:

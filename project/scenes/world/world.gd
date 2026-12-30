@@ -138,6 +138,13 @@ func _ready() -> void:
 	pause_menu.save_requested.connect(func() -> void: save_game())
 	pause_menu.leave_requested.connect(leave)
 	editor_stations.opened.connect(_open_editor)
+	editor_stations.resized.connect(func(index: int) -> void:
+		if vehicle_editor.station == index:
+			vehicle_editor.set_area(editor_stations.size_of(index))
+		shared.tell_editor_sizes())
+	vehicle_editor.area_wanted.connect(func(cells: Vector3i) -> void:
+		if Net.role != Net.Role.GUEST and vehicle_editor.station >= 0 and vehicle_editor.station < editor_stations.count():
+			editor_stations.set_size(vehicle_editor.station, cells))
 	vehicles.return_asked.connect(_return_vehicle)
 	reach.cast = vehicles.raycast
 	reach.also = climb.aim
@@ -285,6 +292,7 @@ func _spawn_new() -> void:
 ## While the vehicle editor is open nothing in the world moves by itself where it can be seen.
 func _open_editor(index: int) -> void:
 	vehicle_editor.station = index
+	vehicle_editor.set_area(editor_stations.size_of(index))
 	vehicle_editor.open(player, hud, editor_stations.area_of.bind(index), vehicles, shared.building)
 	_hold_still(vehicle_editor.is_open())
 
@@ -296,7 +304,7 @@ func _return_vehicle(vehicle: Vehicle) -> void:
 		return
 	var index := editor_stations.area_holding(vehicle.frame() * vehicle.bounds().get_center())
 	if index < 0:
-		hud.show_toast("Vehicles go back to a vehicle editor only from its building area", 3.0)
+		hud.show_toast("Vehicles go back to a vehicle editor only from within %d m of its building area" % roundi(EditorStations.RETURN_FROM), 3.0)
 		return
 	_bring_back(vehicle, index)
 
@@ -890,34 +898,42 @@ func _check_logic(failures: PackedStringArray) -> void:
 
 
 ## Somewhere to drive: takes the player to the nearest place where nothing stands for 60 m ahead and it is
-## nearly level, without ditches. Where a vehicle can stand there, looking that way.
+## nearly level, without ditches, or to the most level one where there is none within 7 km. Where a vehicle can
+## stand there, looking that way.
 func _open_ground() -> Transform3D:
 	var from: PackedFloat64Array = physics_world.to_world(player.feet_position())
+	var best := Vector3.ZERO   # x and z in the world, and the altitude
+	var best_uneven := INF     # how much more uneven than it may be (0: nearly level)
 	for i in 4000:
 		var by := Vector2.from_angle(i * 2.4) * 25.0 * sqrt(i) * (1.0 + maxf(i - 300, 0.0) / 1000.0)
 		var x := from[0] + by.x
 		var z := from[2] + by.y
 		var here := surface.get_height(x, z)
-		var level := here > 2.0
+		if here <= 2.0:
+			continue
+		var uneven := 0.0
 		for ahead: float in [15.0, 30.0, 45.0, 60.0]:
 			for side: float in [-15.0, 0.0, 15.0]:
-				level = level and absf(surface.get_height(x + side, z - ahead) - here) < 0.06 * ahead
+				uneven = maxf(uneven, absf(surface.get_height(x + side, z - ahead) - here) - 0.06 * ahead)
 		for step in 16:   # no ditch where it stands and starts: with its weight on two wheels it can't pull away
 			for side: float in [-1.0, 1.0, 3.0]:
-				level = level and absf(surface.get_height(x + side, z + 6.0 - 2.0 * step) - here) < 0.15 + 0.03 * absf(6.0 - 2.0 * step)
-		if not level or not surface.get_trees(x, z - 30.0, 45.0).is_empty() or editor_stations.get_children().any(func(station: Node) -> bool: return station is Node3D and (station as Node3D).global_position.distance_to(physics_world.from_world(x, here, z)) < 80.0):
+				uneven = maxf(uneven, 4.0 * (absf(surface.get_height(x + side, z + 6.0 - 2.0 * step) - here) - 0.15 - 0.03 * absf(6.0 - 2.0 * step)))
+		if uneven >= best_uneven or not surface.get_trees(x, z - 30.0, 45.0).is_empty() or editor_stations.get_children().any(func(station: Node) -> bool: return station is Node3D and (station as Node3D).global_position.distance_to(physics_world.from_world(x, here, z)) < 80.0):
 			continue
-		var at := physics_world.from_world(x, here, z)
-		if physics_world.get_water_level(at) > here:
+		if physics_world.get_water_level(physics_world.from_world(x, here, z)) > here:
 			continue
-		player.spawn(physics_world.put_on_ground(at + Vector3(4.0, 0.0, 0.0), 0.05))
-		await _physics_frames(10)
-		while not is_loaded():
-			await get_tree().process_frame
-		at = physics_world.put_on_ground(physics_world.from_world(x, here, z), 0.3)
-		return Transform3D(physics_world.get_upright(at), at)
-	push_warning("no open ground within 7 km")
-	return editor_stations.area_of(0) * Transform3D(Basis(), Vector3(-0.7, 0.3, -6.5))
+		best = Vector3(x, here, z)
+		best_uneven = uneven
+		if uneven <= 0.0:
+			break
+	var x := best.x
+	var z := best.z
+	player.spawn(physics_world.put_on_ground(physics_world.from_world(x, best.y, z) + Vector3(4.0, 0.0, 0.0), 0.05))
+	await _physics_frames(10)
+	while not is_loaded():
+		await get_tree().process_frame
+	var at := physics_world.put_on_ground(physics_world.from_world(x, best.y, z), 0.3)
+	return Transform3D(physics_world.get_upright(at), at)
 
 
 ## Takes the player back to a place in world metres (the scene's origin may have moved since).

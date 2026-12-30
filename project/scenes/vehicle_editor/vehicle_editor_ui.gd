@@ -136,8 +136,8 @@ static func size_text(cells: Vector3i) -> String:
 	return "x %.1f (%d)   y %.1f (%d)   z %.1f (%d) m" % [metres.x, cells.x, metres.y, cells.y, metres.z, cells.z]
 
 
-func show_tool(tool: int, mirror_menu: bool, part: StringName, shift: Vector3i) -> void:
-	tools.show_tool(tool, mirror_menu)
+func show_tool(tool: int, mirror_menu: bool, paint_menu: bool, part: StringName, shift: Vector3i) -> void:
+	tools.show_tool(tool, mirror_menu, paint_menu)
 	tools.say_where(shift)
 	var placing := tool == VehicleEditor.Tool.PLACE
 	for slot in _slots:
@@ -443,6 +443,9 @@ func _build_tools() -> void:
 	tools.grow_vertical = Control.GROW_DIRECTION_BOTH
 	tools.tool_chosen.connect(_editor.toggle_tool)
 	tools.changed.connect(_editor.refresh_tools)
+	tools.painting_wanted.connect(func() -> void:
+		if _editor.tool != VehicleEditor.Tool.PAINT:
+			_editor.set_tool(VehicleEditor.Tool.PAINT))
 	tools.changed.connect(func() -> void: icons.set_tint(tools.color))
 	icons.set_tint(tools.color)
 	tools.centre_wanted.connect(_editor.put_in_the_middle)
@@ -495,6 +498,8 @@ func _build_settings() -> void:
 	_add_switch(column, "Show grid", "grid", "Thin lines on the borders of the blocks, on flat and sloping faces.")
 	_add_switch(column, "Placement Indicators", "placement_indicators",
 		"Arrows on servos, hinges and carriages for the way they move: one color for a positive angle or ahead (clockwise, right, up), another for the other way. Settings, Accessibility sets the colors. And thin blue lines on the edges of every glass part, to help place panes.")
+	_add_switch(column, "Front and Back Marks", "front_and_back", "Shows which end of the vehicle and of the building area is the front.")
+	_build_area_size(column)
 	var steps := Label.new()
 	steps.theme_type_variation = &"Body"
 	column.add_child(steps)
@@ -510,6 +515,55 @@ func _build_settings() -> void:
 		slider.set_value_no_signal(value)
 		steps.text = "Undo Steps: %d" % value)
 	column.add_child(slider)
+
+
+## How large the building area of this vehicle editor is: each one has its own, for small or large vehicles.
+func _build_area_size(column: Container) -> void:
+	var title := Label.new()
+	title.theme_type_variation = &"Body"
+	title.text = "Building Area"
+	column.add_child(title)
+	var sliders: Array[HSlider] = []
+	var values: Array[Label] = []
+	for axis: int in [0, 2, 1]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override(&"separation", 10)
+		column.add_child(row)
+		var name_of := Label.new()
+		name_of.text = ["Width", "Height", "Length"][axis]
+		name_of.theme_type_variation = &"Caption"
+		name_of.custom_minimum_size.x = 64
+		row.add_child(name_of)
+		var slider := HSlider.new()
+		slider.min_value = VehicleDesign.LEAST_AREA * VehicleDesign.GRID
+		slider.max_value = VehicleDesign.AREA * VehicleDesign.GRID
+		slider.step = 1.0
+		slider.focus_mode = Control.FOCUS_NONE
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		slider.value_changed.connect(func(value: float) -> void:
+			var cells := _editor.design.area
+			cells[axis] = roundi(value / VehicleDesign.GRID)
+			_editor.area_wanted.emit(cells))
+		row.add_child(slider)
+		var said := Label.new()
+		said.theme_type_variation = &"Caption"
+		said.custom_minimum_size.x = 52
+		said.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(said)
+		sliders.append(slider)
+		values.append(said)
+	_shown_settings.append(func() -> void:
+		if _editor.design == null:
+			return
+		var guest := Net.role == Net.Role.GUEST
+		title.text = "Building Area (only the host changes it)" if guest else "Building Area"
+		for i in 3:
+			var metres: float = _editor.design.area[[0, 2, 1][i]] * VehicleDesign.GRID
+			sliders[i].set_value_no_signal(metres)
+			sliders[i].editable = not guest and _editor.station >= 0
+			sliders[i].tooltip_text = "Each vehicle editor keeps its own size. The vehicle can't grow past it."
+			values[i].text = "%d m" % roundi(metres))
 
 
 func _add_switch(column: Container, text: String, key: String, tip: String, before := Callable()) -> void:
