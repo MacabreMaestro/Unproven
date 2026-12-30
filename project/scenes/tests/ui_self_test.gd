@@ -56,6 +56,40 @@ func _click(control: Control) -> void:
 			await get_tree().process_frame
 
 
+## The interface's sounds: all computed, each with its place in SoundBook, on a volume that exists and
+## can be set; buttons click, except where it is hushed.
+func _test_sounds() -> void:
+	for i in 3000:
+		if Sounds.is_ready_to_play():
+			break
+		await get_tree().process_frame
+	_check(Sounds.is_ready_to_play(), "Sounds: they weren't all computed")
+	for name in UnpSounds.get_names():
+		var how := SoundBook.of(name)
+		_check(how.size() == 5 and AudioServer.get_bus_index(how[SoundBook.BUS]) > 0, "Sounds: %s has no place in SoundBook" % name)
+		_check(Sounds.stream(name) != null, "Sounds: %s can't be played" % name)
+	for name: String in SoundBook.HOW:
+		_check(name in UnpSounds.get_names() or name + "_soft" in UnpSounds.get_names(), "Sounds: SoundBook has %s, which doesn't exist" % name)
+	for bus: String in Settings.DEFAULTS.audio:
+		_check(AudioServer.get_bus_index(bus) >= 0, "Sounds: no volume %s" % bus)
+	Settings.set_value("audio", "Environment", 0.5, false)
+	_check(absf(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Environment")) - linear_to_db(0.5)) < 0.1, "Sounds: the Environment volume does nothing")
+	Settings.set_value("audio", "Environment", 1.0, false)
+	var button := Button.new()
+	add_child(button)
+	await get_tree().process_frame
+	var clicks := func() -> float: return Sounds._heard_at.get("ui_click", -1.0)
+	for hushed: bool in [true, false]:
+		await get_tree().create_timer(0.1).timeout
+		var before: float = clicks.call()
+		Sounds.hushed = hushed
+		button.pressed.emit()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_check((clicks.call() == before) == hushed, "Sounds: a button %s" % ("clicked where it is hushed" if hushed else "didn't click"))
+	button.free()
+
+
 func _run() -> void:
 	# Saves live in a scratch folder for the whole test: real saves are never read or touched.
 	SaveSystem.root = "user://test_saves_ui"
@@ -151,6 +185,7 @@ func _run() -> void:
 	await _test_benchmark_question(menu)
 	await _test_settings_page(menu)
 	await _test_controls()
+	await _test_sounds()
 	var slot: String = await _test_new_world_page()
 	await _test_map_editor()
 	await _test_nations()

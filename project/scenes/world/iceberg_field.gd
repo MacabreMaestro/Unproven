@@ -201,6 +201,17 @@ func _size_now(berg: Array) -> float:
 	return smoothstep(0.0, 1.0, (there - berg[6]) / 0.12)
 
 
+## Where one of the bergs within `reach` metres of a place is, any of them; Vector2.INF if none is.
+func any_near(x: float, z: float, reach: float) -> Vector2:
+	var near: Array[Vector2] = []
+	for c: Vector2i in _cells:
+		for berg: Array in _cells[c]:
+			var at := Vector2(berg[0], berg[1])
+			if at.distance_to(Vector2(x, z)) < reach and _size_now(berg) > 0.12:
+				near.append(at)
+	return near.pick_random() if not near.is_empty() else Vector2.INF
+
+
 static func _turn_and_size(berg: Array, size: float) -> Basis:
 	return Basis(Vector3.UP, berg[5]).scaled_local(Vector3(berg[2], berg[3], berg[2]) * size)
 

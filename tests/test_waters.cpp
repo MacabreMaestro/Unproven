@@ -4,6 +4,7 @@
 
 #include "core/worldgen/forest.h"
 #include "core/worldgen/noise.h"
+#include "core/worldgen/waterside.h"
 #include "core/worldgen/world_surface.h"
 
 #include <algorithm>
@@ -542,4 +543,37 @@ TEST_CASE("rivers, lakes and volcanoes drawn on the map take shape on the ground
 	const std::vector<std::uint8_t> bytes = map.pack();
 	REQUIRE(copy.unpack(bytes.data(), bytes.size()));
 	CHECK(copy.features() == map.features());
+}
+
+TEST_CASE("water's edge: found where wet meets dry, pointing at the water") {
+	const WorldSurface &surface = water_surface();
+	const auto wet = [&](double x, double z) {
+		InlandWater water;
+		const float height = surface.height(x, z);
+		return (surface.inland_water(x, z, water) && water.level > height) || (height < 0.0f && surface.sea_possible(x, z));
+	};
+	int edges = 0, rivers = 0, lakes = 0;
+	const auto look = [&](double x, double z) {
+		for (const unp::worldgen::Waterside &edge : unp::worldgen::find_waterside(surface, x, z, 1500.0f, 24)) {
+			++edges;
+			rivers += edge.kind == unp::worldgen::Waterside::kRiver;
+			lakes += edge.kind == unp::worldgen::Waterside::kLake;
+			CHECK(wet(edge.x, edge.z));
+			CHECK(std::hypot(edge.x - x, edge.z - z) <= 1560.0);
+			CHECK(std::hypot(edge.out_x, edge.out_z) == doctest::Approx(1.0).epsilon(0.001));
+			CHECK_FALSE(wet(edge.x - 3.0 * edge.out_x, edge.z - 3.0 * edge.out_z));   // dry a step back
+		}
+	};
+	const auto &all = surface.waters().rivers();
+	for (std::size_t i = 0; i < all.size() && i < 12; ++i) {
+		const auto &course = surface.waters().course(i);
+		const auto &middle = course.points[course.main / 2];
+		look(middle.x + middle.half * 3.0, middle.z);
+	}
+	for (std::size_t i = 0; i < surface.waters().lakes().size() && i < 12; ++i) {
+		look(surface.waters().lakes()[i].x, surface.waters().lakes()[i].z);
+	}
+	CHECK(edges > 100);
+	CHECK(rivers > 20);
+	CHECK(lakes > 20);
 }

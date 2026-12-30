@@ -277,6 +277,7 @@ func take_picture() -> void:
 	if _taking or _saving >= 0:
 		return
 	_taking = true
+	Sounds.interface("ui_shutter")
 	var height := int(Settings.get_value("graphics", "photo_height"))
 	var screen := get_viewport().get_visible_rect().size
 	var image: Image

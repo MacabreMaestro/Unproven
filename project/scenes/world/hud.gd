@@ -91,6 +91,7 @@ func toggle_hint() -> void:
 
 func show_toast(text: String, seconds := 2.5) -> void:
 	_toast.text = text
+	Sounds.notice()
 	if _toast_tween and _toast_tween.is_valid():
 		_toast_tween.kill()
 	_toast.modulate.a = 1.0

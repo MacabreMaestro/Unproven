@@ -306,6 +306,11 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 		material.set_shader_parameter(&"wave", _wave)
 
 
+## How wet the rain has made the ground, 0..1.
+func wetness() -> float:
+	return _wetness
+
+
 ## The waves of wind that roll over fields and woods (plant.gdshaderinc). They are counted from the
 ## camera, so that a change of the wind's direction turns them around it and nothing far away jumps;
 ## what the camera moves is taken back out, so they stay where they are in the world.

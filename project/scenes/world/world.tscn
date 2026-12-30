@@ -25,6 +25,7 @@
 [ext_resource type="Script" path="res://scenes/world/editor_stations.gd" id="19_benches"]
 [ext_resource type="Script" path="res://scenes/vehicle_editor/vehicle_editor.gd" id="20_vehicles"]
 [ext_resource type="Script" path="res://scenes/world/vehicles.gd" id="21_vehicles"]
+[ext_resource type="Script" path="res://scenes/world/world_sounds.gd" id="22_sounds"]
 
 [node name="World" type="Node3D"]
 script = ExtResource("1_world")
@@ -194,3 +195,17 @@ tracks = NodePath("../Tracks")
 
 [node name="VehicleEditor" type="CanvasLayer" parent="."]
 script = ExtResource("20_vehicles")
+
+[node name="Sounds" type="Node3D" parent="." node_paths=PackedStringArray("world", "physics_world", "player", "weather", "weather_effects", "view", "vehicles", "shared", "photo_mode", "vehicle_editor", "icebergs")]
+script = ExtResource("22_sounds")
+world = NodePath("..")
+physics_world = NodePath("../UnpPhysicsWorld")
+player = NodePath("../Player")
+weather = NodePath("../Weather")
+weather_effects = NodePath("../WeatherEffects")
+view = NodePath("../View")
+vehicles = NodePath("../Vehicles")
+shared = NodePath("../Shared")
+photo_mode = NodePath("../PhotoMode")
+vehicle_editor = NodePath("../VehicleEditor")
+icebergs = NodePath("../Icebergs")

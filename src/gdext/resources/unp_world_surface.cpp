@@ -1,5 +1,6 @@
 #include "gdext/resources/unp_world_surface.h"
 
+#include "core/worldgen/waterside.h"
 #include "core/worldgen/clouds.h"
 #include "core/worldgen/forest.h"
 #include "core/worldgen/net.h"
@@ -30,6 +31,7 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_river_ends", "river"), &UnpWorldSurface::get_river_ends);
 	ClassDB::bind_method(D_METHOD("get_cave_roofs", "x", "z", "radius"), &UnpWorldSurface::get_cave_roofs);
 	ClassDB::bind_method(D_METHOD("get_wetness", "x", "z"), &UnpWorldSurface::get_wetness);
+	ClassDB::bind_method(D_METHOD("get_waterside", "x", "z", "reach", "ways"), &UnpWorldSurface::get_waterside);
 	ClassDB::bind_method(D_METHOD("make_water", "x", "z", "side", "step", "narrowest"), &UnpWorldSurface::make_water);
 	ClassDB::bind_method(D_METHOD("get_volcanoes"), &UnpWorldSurface::get_volcanoes);
 	ClassDB::bind_method(D_METHOD("set_clearings", "areas"), &UnpWorldSurface::set_clearings);
@@ -105,6 +107,17 @@ PackedFloat64Array UnpWorldSurface::get_rivers() const {
 		const unp::worldgen::RiverNode &b = nodes[1];
 		const double length = std::max(std::sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)), 1.0);
 		for (const double v : { a.x, a.z, double(a.level), double(river.from), double(a.level - b.level) / length, river.arctic ? 1.0 : 0.0 }) {
+			out.push_back(v);
+		}
+	}
+	return out;
+}
+
+PackedFloat64Array UnpWorldSurface::get_waterside(double x, double z, double reach, int ways) const {
+	PackedFloat64Array out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	for (const unp::worldgen::Waterside &edge : unp::worldgen::find_waterside(*m_surface, x, z, float(reach), ways)) {
+		for (const double v : { double(edge.kind), edge.x, edge.z, double(edge.level), double(edge.out_x), double(edge.out_z), double(edge.speed), edge.arctic ? 1.0 : 0.0 }) {
 			out.push_back(v);
 		}
 	}

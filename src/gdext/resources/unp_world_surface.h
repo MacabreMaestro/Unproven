@@ -64,6 +64,10 @@ public:
 	// What ground_point() knows about water there: x wet (0..1, mud), y level of the lake or river
 	// above the ground (or -1e5), z oasis, w frozen lake.
 	Vector4 get_wetness(double x, double z) const;
+	// The water's edge around a place, up to `reach` metres away in each of `ways` directions, eight
+	// numbers each: kind (0 sea, 1 lake, 2 river), x, z, level, the way out to the water (x, z),
+	// speed (of a river, m/s), 1 = a river that only runs in summer. May be called from any thread.
+	PackedFloat64Array get_waterside(double x, double z, double reach, int ways) const;
 	// The lakes and rivers of a square as a mesh for inland_water.gdshader, places from its corner:
 	// {arrays, format, low, high}, or empty. May run on any thread.
 	Dictionary make_water(double x, double z, double side, double step, double narrowest) const;

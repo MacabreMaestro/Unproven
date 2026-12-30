@@ -621,11 +621,13 @@ func take(from: int, data: PackedByteArray) -> bool:
 	if _heard.size() > 2000:
 		_heard.clear()
 	if channel == ANNOUNCE:
+		Sounds.interface("ui_chat")
 		_add(Channel.SYSTEM, _line_of(from, text, true), &"admin")
 		return true
 	var other: OtherPlayer = shared.get_other(from) if shared else null
 	var near := other != null and other.is_known() and player != null and other.feet.distance_to(player.feet_position()) <= LOCAL_RADIUS
 	if channel == Channel.GLOBAL or near:
+		Sounds.interface("ui_chat")
 		_add(channel, _line_of(from, text), &"local" if channel == Channel.LOCAL else &"global")
 		if channel == Channel.LOCAL and said_nearby.is_valid():
 			said_nearby.call(from, text)

@@ -97,11 +97,23 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
-## What exists today (v0.4.0)
+### Sound
+There are no sound files: `src/core/audio/` computes every sound from tones and noise when the game starts (about 2 s of work on two worker threads, about 45 MB; a dedicated server skips it).
+
+* **Making one:** `synth.h` has the building blocks (struck tones, noise bursts, bubbles, grains, filters, wandering values, closing a loop without a seam). Each sound is a function in `sounds_*.cpp` with a line in its table: name, number of variants, whether it loops. `UnpSounds` hands them to Godot.
+* **Placing one:** `SoundBook` (`scripts/audio/sound_book.gd`) has one line for each: volume (bus), dB, how far it carries, and how much quieter it is behind one's back. A sound without a line fails the UI self test.
+* **Hearing them:** `WorldSounds` is the ear. `play_at()` plays a short sound at a place; a `SoundLoop` is told every update where it is and how strong. It feels for walls and a roof around the ear, and "Outside" sounds are dulled by them; under water nearly everything is. Its parts are `NatureSounds`, `BodySounds` and `VehicleSounds`.
+* **Volumes:** Music (nothing yet), Environment (with Outside inside it), Vehicles, SFX ("Effects" in Settings), UI ("Interface") and Voice.
+* **Interface:** the `Sounds` autoload finds every button, slider, tab and list by itself; a new menu needs nothing. The vehicle editor is silent (`Sounds.hushed`).
+* **Multiplayer:** nothing about sound is sent. Steps, strikes, waves and joints are the same everywhere, so each computer makes their sounds itself.
+
+## What exists today (v0.5.0)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |
 | `Settings` autoload | `project/autoload/settings.gd` | `user://settings.cfg` load/save/apply (display, frame-rate limit, graphics quality, audio buses, gameplay, palette, UI scale, debug overlay). `--default-settings` = ephemeral |
+| `Sounds` autoload | `project/autoload/sounds.gd` | Computes all sounds at the start, plays the interface's, effects of the volumes (see Sound) |
+| `UnpSounds` (C++) | `src/gdext/resources/unp_sounds.*`, `src/core/audio/` | The sounds themselves, computed |
 | `SteamService` autoload | `project/autoload/steam_service.gd` | Steam: signing in, lobby, friends, invitations. Never started headless |
 | `Net` autoload | `project/autoload/net.gd` | Multiplayer session: hosting, joining, who is there, changing the host. Where a world that `moves` goes: `host_score()`, a third each for being the host already, the benchmark score and how well a computer runs now (smoothed); it moves only after a clear lead for 60 s and 5 minutes after the last move. Old, missing or odd measurements only keep it where it is, and one who could not take it isn't asked again for 5 minutes |
 | `Game` autoload | `project/autoload/game.gd` | State machine, fades, loading-screen flow, new game / continue sessions, pause (Esc), F3 overlay, `--screenshot=` / `--goto=` dev flags |

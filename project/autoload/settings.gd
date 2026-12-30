@@ -17,7 +17,7 @@ const DEFAULTS := {
 	"display": {"fullscreen": false, "vsync": true, "max_fps": 0},
 	"graphics": {"quality": "ultra", "view_distance": 120.0, "ground_detail": 2, "object_distance": 250.0, "tree_distance": 3.0, "shadows": "high", "photo_height": 0,
 		"effects": true, "falling_leaves": 2},   # particle effects: blowing dust and snow, spray, puffs, smoke   # km, m, km: read by WorldView and Forests
-	"audio": {"Master": 1.0, "Music": 0.8, "SFX": 1.0, "UI": 1.0, "Voice": 1.0},   # keys = audio bus names
+	"audio": {"Master": 1.0, "Music": 0.8, "Environment": 1.0, "Vehicles": 1.0, "SFX": 1.0, "UI": 1.0, "Voice": 1.0},   # keys = audio bus names
 	# color_vision: ColorVision.CHOICES. The hints of the keys stay until F4 hides them.
 	"interface": {"palette": "storm", "ui_scale": 1.0, "show_debug_overlay": false, "show_waypoints": true,
 		"show_controls_hint": true, "show_editor_hint": true, "show_vehicles_on_map": true, "color_vision": "standard",

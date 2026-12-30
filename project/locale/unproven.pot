@@ -3,186 +3,199 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
-#: res://autoload/game.gd:251
+#: res://autoload/game.gd:291
 msgid "world %d"
 msgstr ""
 
-#: res://autoload/game.gd:252
+#: res://autoload/game.gd:292
 msgid "Prepare world"
 msgstr ""
 
-#: res://autoload/game.gd:254
-#: res://scripts/game/world_loading.gd:14
+#: res://autoload/game.gd:295
+#: res://scripts/game/world_loading.gd:15
 msgid "Loading models and materials"
 msgstr ""
 
-#: res://autoload/game.gd:254
+#: res://autoload/game.gd:295
 msgid "Setting up"
 msgstr ""
 
-#: res://autoload/game.gd:256
+#: res://autoload/game.gd:297
 msgid "PackedScene"
 msgstr ""
 
-#: res://autoload/game.gd:270
+#: res://autoload/game.gd:311
 msgid "%s could not be loaded."
 msgstr ""
 
-#: res://autoload/game.gd:400
+#: res://autoload/game.gd:384
+#: res://scenes/world/world.gd:520
+msgid "Leaving…"
+msgstr ""
+
+#: res://autoload/game.gd:389
+msgid "The world is ready"
+msgstr ""
+
+#: res://autoload/game.gd:389
+msgid "Loading the world: %d%%"
+msgstr ""
+
+#: res://autoload/game.gd:523
 msgid "PhotoMode"
 msgstr ""
 
-#: res://autoload/game.gd:412
+#: res://autoload/game.gd:536
 msgid "The screenshot could not be taken"
 msgstr ""
 
-#: res://autoload/game.gd:424
+#: res://autoload/game.gd:548
 msgid "Save screenshot"
 msgstr ""
 
-#: res://autoload/game.gd:429
+#: res://autoload/game.gd:553
 msgid "Screenshot saved"
 msgstr ""
 
-#: res://autoload/game.gd:429
+#: res://autoload/game.gd:553
 msgid "The screenshot could not be saved (%s)"
 msgstr ""
 
-#: res://autoload/game.gd:473
+#: res://autoload/game.gd:597
 msgid "GameOverlay"
 msgstr ""
 
-#: res://autoload/game.gd:478
+#: res://autoload/game.gd:602
 msgid "Fade"
 msgstr ""
 
-#: res://autoload/net.gd:1049
+#: res://autoload/net.gd:1052
 msgid "The host changed while you were joining. Join again."
 msgstr ""
 
-#: res://autoload/net.gd:1092
+#: res://autoload/net.gd:1095
 msgid "Nobody could be reached. Your copy of the world is kept."
 msgstr ""
 
-#: res://autoload/net.gd:1102
+#: res://autoload/net.gd:1105
 msgid "%s is now the host"
 msgstr ""
 
-#: res://autoload/net.gd:1128
+#: res://autoload/net.gd:1131
 msgid "The host is gone, and your computer could not take over. Your copy of the world is kept."
 msgstr ""
 
-#: res://autoload/net.gd:1144
+#: res://autoload/net.gd:1147
 msgid "You are now the host"
 msgstr ""
 
-#: res://autoload/net.gd:1172
+#: res://autoload/net.gd:1175
 msgid "Your connection to the others broke, and they went on without you. Join them again."
 msgstr ""
 
-#: res://autoload/net.gd:1191
+#: res://autoload/net.gd:1194
 msgid "While you were cut off, the others went on with another host. Join them again."
 msgstr ""
 
-#: res://autoload/net.gd:1198
+#: res://autoload/net.gd:1201
 msgid "On %s (%d of %d players)"
 msgstr ""
 
-#: res://autoload/net.gd:1214
-#: res://scenes/world/world.gd:93
-#: res://scripts/game/world_loading.gd:60
+#: res://autoload/net.gd:1217
+#: res://scenes/world/world.gd:96
+#: res://scripts/game/world_loading.gd:71
 msgid "The connection to the host was lost."
 msgstr ""
 
-#: res://autoload/net.gd:1218
+#: res://autoload/net.gd:1221
 msgid "The host is gone. Looking for a new one…"
 msgstr ""
 
-#: res://autoload/net.gd:1235
+#: res://autoload/net.gd:1238
 msgid "Your connection broke for too long. Join again."
 msgstr ""
 
-#: res://autoload/net.gd:1242
+#: res://autoload/net.gd:1245
 msgid "The server is gone. Join again once it is back."
 msgstr ""
 
-#: res://autoload/net.gd:1245
+#: res://autoload/net.gd:1248
 msgid "Your connection to Steam is gone. The world goes on with the others; your copy is kept."
 msgstr ""
 
-#: res://autoload/net.gd:144
+#: res://autoload/net.gd:145
 msgid "unproven session "
 msgstr ""
 
-#: res://autoload/net.gd:149
+#: res://autoload/net.gd:150
 msgid "unproven %d"
 msgstr ""
 
-#: res://autoload/net.gd:153
+#: res://autoload/net.gd:154
 msgid "Somebody"
 msgstr ""
 
-#: res://autoload/net.gd:214
+#: res://autoload/net.gd:215
 msgid "You are already playing together."
 msgstr ""
 
-#: res://autoload/net.gd:229
+#: res://autoload/net.gd:230
 msgid "The server could not be opened."
 msgstr ""
 
-#: res://autoload/net.gd:260
-#: res://scenes/menus/multiplayer_page.gd:375
+#: res://autoload/net.gd:261
+#: res://scenes/menus/multiplayer_page.gd:382
 msgid "Player"
 msgstr ""
 
-#: res://autoload/net.gd:273
+#: res://autoload/net.gd:274
 msgid "Asking Steam…"
 msgstr ""
 
-#: res://autoload/net.gd:277
+#: res://autoload/net.gd:278
 msgid "Connecting to the host…"
 msgstr ""
 
-#: res://autoload/net.gd:279
+#: res://autoload/net.gd:280
 msgid "The host could not be reached."
 msgstr ""
 
-#: res://autoload/net.gd:289
+#: res://autoload/net.gd:290
 msgid "The connection was lost while the world was being fetched."
 msgstr ""
 
-#: res://autoload/net.gd:306
+#: res://autoload/net.gd:307
 msgid "Cancelled."
 msgstr ""
 
-#: res://autoload/net.gd:358
-#: res://autoload/net.gd:558
+#: res://autoload/net.gd:359
+#: res://autoload/net.gd:560
 msgid "%s closed the server."
 msgstr ""
 
-#: res://autoload/net.gd:459
+#: res://autoload/net.gd:460
 msgid "The host plays version %s of the game, you have %s."
 msgstr ""
 
-#: res://autoload/net.gd:459
+#: res://autoload/net.gd:460
 msgid "another one"
 msgstr ""
 
-#: res://autoload/net.gd:464
-#: res://autoload/net.gd:551
+#: res://autoload/net.gd:465
+#: res://autoload/net.gd:553
 msgid "The host removed you from this session."
 msgstr ""
 
-#: res://autoload/net.gd:470
+#: res://autoload/net.gd:471
 msgid "Your place in the game is gone. Join it again."
 msgstr ""
 
-#: res://autoload/net.gd:477
+#: res://autoload/net.gd:478
 #: res://autoload/steam_service.gd:204
 msgid "The game is full."
 msgstr ""
 
-#: res://autoload/net.gd:485
+#: res://autoload/net.gd:486
 msgid "Player %d"
 msgstr ""
 
@@ -190,73 +203,94 @@ msgstr ""
 msgid "The password is wrong."
 msgstr ""
 
-#: res://autoload/net.gd:548
+#: res://autoload/net.gd:550
 msgid "%s removed you from this session."
 msgstr ""
 
-#: res://autoload/net.gd:554
+#: res://autoload/net.gd:556
 msgid "%s can't take over right now."
 msgstr ""
 
-#: res://autoload/net.gd:588
+#: res://autoload/net.gd:590
 msgid "Nobody here has that state of the world."
 msgstr ""
 
-#: res://autoload/net.gd:597
+#: res://autoload/net.gd:599
 msgid "%s took the world back to an earlier state"
 msgstr ""
 
-#: res://autoload/net.gd:605
+#: res://autoload/net.gd:607
 msgid "The world was taken back to an earlier state"
 msgstr ""
 
-#: res://autoload/net.gd:697
-#: res://autoload/net.gd:814
+#: res://autoload/net.gd:699
+#: res://autoload/net.gd:817
 msgid "%s left"
 msgstr ""
 
-#: res://autoload/net.gd:723
+#: res://autoload/net.gd:725
 msgid "The host sent a world this game can't read."
 msgstr ""
 
-#: res://autoload/net.gd:728
+#: res://autoload/net.gd:731
 msgid "Creating the world from its seed…"
 msgstr ""
 
-#: res://autoload/net.gd:730
+#: res://autoload/net.gd:733
 msgid "Make the host's map"
 msgstr ""
 
-#: res://autoload/net.gd:738
-#: res://autoload/net.gd:783
+#: res://autoload/net.gd:741
+#: res://autoload/net.gd:786
 msgid "Receiving the map…"
 msgstr ""
 
-#: res://autoload/net.gd:779
+#: res://autoload/net.gd:782
 msgid "The map arrived damaged. Try again."
 msgstr ""
 
-#: res://autoload/net.gd:791
+#: res://autoload/net.gd:794
 msgid "The host sent a map this game can't read."
 msgstr ""
 
-#: res://autoload/net.gd:825
+#: res://autoload/net.gd:828
 msgid "%s joined"
 msgstr ""
 
 #: res://autoload/settings.gd:20
+#: res://scenes/menus/settings_menu.gd:128
 #: res://scenes/menus/settings_menu.gd:128
 msgid "Master"
 msgstr ""
 
 #: res://autoload/settings.gd:20
 #: res://scenes/menus/settings_menu.gd:129
+#: res://scenes/menus/settings_menu.gd:129
 msgid "Music"
 msgstr ""
 
 #: res://autoload/settings.gd:20
-#: res://scenes/menus/settings_menu.gd:132
+#: res://scenes/menus/settings_menu.gd:130
+#: res://scenes/menus/settings_menu.gd:130
+#: res://scenes/world/game_settings.gd:185
+msgid "Environment"
+msgstr ""
+
+#: res://autoload/settings.gd:20
+#: res://scenes/menus/settings_menu.gd:131
+#: res://scenes/menus/settings_menu.gd:131
+#: res://scripts/core/input_actions.gd:144
+msgid "Vehicles"
+msgstr ""
+
+#: res://autoload/settings.gd:20
+#: res://scenes/menus/settings_menu.gd:134
+#: res://scenes/menus/settings_menu.gd:134
 msgid "Voice"
+msgstr ""
+
+#: res://autoload/sounds.gd:45
+msgid "Compute sounds"
 msgstr ""
 
 #: res://autoload/steam_service.gd:166
@@ -313,8 +347,115 @@ msgstr ""
 msgid "Steam could not be reached. Is it running, and does your account have this game?"
 msgstr ""
 
-#: res://scenes/loading/loading_screen.gd:249
+#: res://scenes/loading/loading_screen.gd:258
 msgid "Ready"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:107
+#: res://scenes/menus/about_page.tscn:105
+#: res://scenes/menus/join_page.gd:542
+#: res://scenes/menus/load_game_page.tscn:138
+#: res://scenes/menus/multiplayer_page.gd:281
+msgid "Back"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:108
+msgid "Leave this world?"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:213
+msgid "Choose Your Nation"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:214
+msgid "Select a nation to read about it. The world loads in the meantime."
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:217
+#: res://scenes/loading/nation_page.gd:258
+msgid "Neutral Nation"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:217
+msgid "One of the smaller nations of this world"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:217
+msgid "None in this world"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:221
+msgid "Choose a Neutral Nation"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:222
+msgid "Smaller nations that belong to no side."
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:223
+msgid "The %d largest of this world's %d neutral nations. They belong to no side."
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:227
+msgid "Choose Where to Start"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:228
+msgid "You play for the %s. Naval bases, airfields and trenches become places to start in later updates."
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:229
+#: res://scenes/loading/nation_page.gd:255
+#: res://scenes/world/world_map.gd:233
+msgid "Vehicle Editor"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:229
+msgid "Next to a vehicle editor, ready to build"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:239
+msgid "Join World"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:239
+#: res://scenes/menus/main_menu.tscn:107
+msgid "Continue"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:252
+msgid "No Nation Selected"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:253
+msgid "Select a card to read more about it."
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:259
+msgid "Every world has its own neutral nations, with their own flags and histories, made from the land they live on.\n\nThey belong to neither side of a war and are smaller than the main nations, with fewer towns and less industry.\n\nSelect Continue to see the ones in this world."
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:265
+msgid "  ·  Suggested for this difficulty"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:322
+msgid "Suggested"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:322
+msgid "At war"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:322
+#: res://scenes/loading/nation_page.gd:322
+#: res://scenes/loading/nation_page.gd:323
+#: res://scripts/game/nation_book.gd:163
+msgid "Neutral"
+msgstr ""
+
+#: res://scenes/loading/nation_page.gd:324
+msgid "Suggested  ·  At war"
 msgstr ""
 
 #: res://scenes/main/boot.gd:8
@@ -363,171 +504,433 @@ msgstr ""
 msgid "not loaded"
 msgstr ""
 
-#: res://scenes/menus/about_page.tscn:105
-#: res://scenes/menus/load_game_page.tscn:138
-#: res://scenes/menus/multiplayer_page.gd:274
-#: res://scenes/menus/new_world_page.tscn:103
-#: res://scenes/vehicle_editor/vehicle_picker.gd:86
-msgid "Back"
-msgstr ""
-
 #: res://scenes/menus/about_page.tscn:53
-#: res://scenes/menus/main_menu.tscn:142
+#: res://scenes/menus/main_menu.tscn:135
 #: res://scenes/world/game_settings.gd:187
 msgid "About"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:102
-msgid "A server on this computer runs this world. Join it under Multiplayer → Public Servers."
+#: res://scenes/menus/join_page.gd:123
+#: res://scenes/menus/multiplayer_page.gd:159
+#: res://scenes/menus/multiplayer_page.gd:544
+msgid "Joining…"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:111
+#: res://scenes/menus/join_page.gd:148
+#: res://scenes/menus/join_page.gd:359
+#: res://scenes/menus/join_page.gd:395
+#: res://scenes/menus/multiplayer_page.gd:172
+#: res://scenes/menus/multiplayer_page.gd:401
+msgid "Password"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:148
+#: res://scenes/menus/multiplayer_page.gd:172
+msgid "This server has a password."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:148
+#: res://scenes/menus/join_page.gd:539
+#: res://scenes/menus/multiplayer_page.gd:172
+#: res://scenes/menus/multiplayer_page.gd:343
+#: res://scenes/menus/multiplayer_page.gd:460
+msgid "Join"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:15
+msgid "All Servers"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:15
+#: res://scenes/menus/multiplayer_page.gd:274
+msgid "Friends"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:15
+#: res://scenes/menus/multiplayer_page.gd:276
+msgid "Public Servers"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:15
+msgid "On This Computer"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:150
+#: res://scenes/menus/multiplayer_page.gd:174
+msgid "Enter the password."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:193
+msgid "You are already in a server. Leave it to join another."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:195
+#: res://scenes/menus/join_page.gd:287
+#: res://scenes/menus/multiplayer_page.gd:451
+msgid "Looking for servers…"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:197
+#: res://scenes/menus/multiplayer_page.gd:225
+msgid "Signed in to Steam as %s."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:222
+msgid "The server is starting or closing."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:238
+msgid "You are already in a server."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:240
+msgid "This server plays version %s; you have %s. You both need the same version."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:242
+msgid "This server is full."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:245
+#: res://scenes/menus/join_page.gd:486
+#: res://scenes/menus/multiplayer_page.gd:497
+#: res://scenes/menus/multiplayer_page.gd:536
+#: res://scenes/world/game_settings.gd:312
+msgid "Server"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:285
+msgid "Servers appear here once Steam is connected."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:289
+msgid "No servers right now. Friends' servers appear here as soon as they open one; Refresh looks for public servers again."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:291
+msgid "No servers match. Change the search or the filter, or tick Show Unjoinable."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:352
+msgid "Friend: %s"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:353
+msgid "Public"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:354
+msgid "On this computer"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:361
+#: res://scenes/menus/multiplayer_page.gd:343
+msgid "Full"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:361
+msgid "Can't join"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:366
+#: res://scenes/vehicle_editor/vehicle_editor_ui.gd:167
+#: res://scenes/world/hud.gd:142
+#: res://scenes/world/hud.gd:144
+#: res://scenes/world/hud.gd:146
+msgid "%s / %s"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:371
+#: res://scenes/world/chat.gd:38
+msgid "Local"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:372
+#: res://scenes/menus/multiplayer_page.gd:467
+#: res://scenes/menus/multiplayer_page.gd:616
+#: res://scenes/server/server_setup.gd:110
+#: res://scripts/ui/performance_overlay.gd:177
+msgid "%d ms"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:385
+msgid "No Server Selected"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:386
+msgid "Select a server in the list to see more about it. Double-click a server to join it at once."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:391
+msgid "Source"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:391
+msgid "Hosted by your friend %s"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:391
+msgid "Public server"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:391
+msgid "Dedicated server on this computer"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:392
+#: res://scenes/menus/multiplayer_page.gd:371
+#: res://scenes/menus/multiplayer_page.gd:374
+#: res://scenes/menus/multiplayer_page.gd:379
+#: res://scenes/menus/multiplayer_page.gd:504
+msgid "World"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:393
+#: res://scenes/menus/join_page.gd:486
+msgid "Players"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:394
+#: res://scenes/menus/join_page.gd:486
+#: res://scenes/menus/multiplayer_page.gd:506
+#: res://scenes/menus/multiplayer_page.gd:616
+#: res://scripts/ui/performance_overlay.gd:177
+msgid "Ping"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:394
+msgid "About %d ms"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:394
+#: res://scenes/menus/multiplayer_page.gd:507
+#: res://scenes/menus/multiplayer_page.gd:617
+msgid "This computer"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:394
+msgid "Not known"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:395
+#: res://scripts/game/nation_book.gd:143
+msgid "Yes"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:395
+#: res://scenes/vehicle_editor/vehicle_editor_ui.gd:274
+msgid "No"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:396
+msgid "Version"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:396
+msgid " (yours: %s)"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:412
+msgid "You will be asked for the password. The world is copied to this computer while you join; with a large world this takes a moment."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:414
+msgid "The world is copied to this computer while you join; with a large world this takes a moment."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:423
+msgid "Join a World"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:440
+#: res://scenes/menus/multiplayer_page.gd:265
+#: res://scripts/ui/components/ui_dialog.gd:51
+msgid "Cancel"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:442
+#: res://scenes/menus/multiplayer_page.gd:267
+msgid "Try Again"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:456
+msgid "Search by server, friend or world"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:468
+msgid "Show Unjoinable"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:469
+msgid "Also list servers that are full or play another version of the game."
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:472
+#: res://scenes/menus/multiplayer_page.gd:431
+msgid "Refresh"
+msgstr ""
+
+#: res://scenes/menus/join_page.gd:473
+msgid "Looks for public servers again. Friends' servers are kept up to date by themselves."
+msgstr ""
+
+#: res://scenes/menus/load_game_page.gd:103
+msgid "A server on this computer runs this world. Join it under New World → Join."
+msgstr ""
+
+#: res://scenes/menus/load_game_page.gd:112
 msgid "PanelContainer"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:121
+#: res://scenes/menus/load_game_page.gd:122
 msgid "Others May Have Gone On"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:121
-msgid "You lost contact with the other players while this world was last open. If they went on with it, join them under Multiplayer: there should be only one of it."
+#: res://scenes/menus/load_game_page.gd:122
+msgid "You lost contact with the other players while this world was last open. If they went on with it, join them under New World → Join: there should be only one of it."
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:122
+#: res://scenes/menus/load_game_page.gd:123
 msgid "Open It Anyway"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:137
+#: res://scenes/menus/load_game_page.gd:138
 msgid "Another world already has this name."
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:138
-#: res://scenes/menus/map_editor_page.gd:321
+#: res://scenes/menus/load_game_page.gd:139
+#: res://scenes/menus/map_editor_page.gd:350
 #: res://scenes/vehicle_editor/vehicle_editor.gd:1679
 msgid "Enter a name."
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:139
+#: res://scenes/menus/load_game_page.gd:140
 msgid "The world could not be renamed."
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:174
+#: res://scenes/menus/load_game_page.gd:175
 msgid "%s  ·  %s  ·  Played %s"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:175
+#: res://scenes/menus/load_game_page.gd:176
 msgid "Created with an earlier, incompatible version."
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:182
+#: res://scenes/menus/load_game_page.gd:183
 msgid "  ·  Open as a server"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:182
+#: res://scenes/menus/load_game_page.gd:183
 msgid "  ·  Shared, goes on from %s's computer"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:188
-#: res://scenes/menus/map_editor_page.gd:682
+#: res://scenes/menus/load_game_page.gd:189
+#: res://scenes/menus/multiplayer_page.gd:540
+msgid "Host"
+msgstr ""
+
+#: res://scenes/menus/load_game_page.gd:191
+msgid "Opens this world to friends or other players (Multiplayer → Host a Server)."
+msgstr ""
+
+#: res://scenes/menus/load_game_page.gd:197
+#: res://scenes/menus/map_editor_page.gd:816
 msgid "Rename"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:198
-#: res://scenes/menus/map_editor_page.gd:685
+#: res://scenes/menus/load_game_page.gd:207
+#: res://scenes/menus/map_editor_page.gd:819
 msgid "Confirm deletion"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:220
+#: res://scenes/menus/load_game_page.gd:230
 msgid "No Saved Worlds"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:222
+#: res://scenes/menus/load_game_page.gd:232
 msgid "Each world is stored in its own save slot. Select New World to create one."
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:228
+#: res://scenes/menus/load_game_page.gd:238
 msgid "This world was created with an incompatible version of the game and can only be deleted."
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:231
-msgid "Mode: %s"
+#: res://scenes/menus/load_game_page.gd:241
+msgid "Kind of world: %s"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:232
+#: res://scenes/menus/load_game_page.gd:242
 msgid "World: %s"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:233
+#: res://scenes/menus/load_game_page.gd:243
 msgid "Day/night cycle: %s"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:234
+#: res://scenes/menus/load_game_page.gd:244
 msgid "Seed: %d"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:235
+#: res://scenes/menus/load_game_page.gd:245
 msgid "Created: %s"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:236
+#: res://scenes/menus/load_game_page.gd:246
 msgid "Played: %s"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:248
+#: res://scenes/menus/load_game_page.gd:258
 msgid "Untitled world"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:253
-msgid "Unknown mode"
-msgstr ""
-
-#: res://scenes/menus/load_game_page.gd:258
+#: res://scenes/menus/load_game_page.gd:268
 msgid "Under a minute"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:48
+#: res://scenes/menus/load_game_page.gd:49
 msgid "%s  (%d)"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:57
+#: res://scenes/menus/load_game_page.gd:58
 msgid "No autosaves available. They are created at regular intervals while you play. Configure them under Settings → General."
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:77
+#: res://scenes/menus/load_game_page.gd:78
 msgid "%s  ·  %s played"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:77
+#: res://scenes/menus/load_game_page.gd:78
 #: res://scenes/menus/settings_menu.gd:116
 msgid "Autosave"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:80
-#: res://scenes/menus/load_game_page.gd:179
+#: res://scenes/menus/load_game_page.gd:81
+#: res://scenes/menus/load_game_page.gd:180
 msgid "Play"
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:81
+#: res://scenes/menus/load_game_page.gd:82
 msgid "Resume from this point. Your main save is only replaced when you save."
 msgstr ""
 
-#: res://scenes/menus/load_game_page.gd:87
-#: res://scenes/menus/load_game_page.gd:196
-#: res://scenes/menus/map_editor_page.gd:683
+#: res://scenes/menus/load_game_page.gd:88
+#: res://scenes/menus/load_game_page.gd:205
+#: res://scenes/menus/map_editor_page.gd:817
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:19
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:427
 msgid "Delete"
 msgstr ""
 
 #: res://scenes/menus/load_game_page.tscn:146
-#: res://scenes/menus/main_menu.tscn:121
-#: res://scenes/menus/new_world_page.gd:708
+#: res://scenes/menus/main_menu.tscn:114
+#: res://scenes/menus/new_world_page.gd:865
 #: res://scenes/menus/new_world_page.tscn:47
+#: res://scenes/menus/play_page.gd:20
 msgid "New World"
 msgstr ""
 
 #: res://scenes/menus/load_game_page.tscn:47
-#: res://scenes/menus/main_menu.tscn:114
+#: res://scenes/menus/main_menu.tscn:121
 #: res://scenes/world/pause_menu.gd:74
 msgid "Load World"
 msgstr ""
@@ -536,398 +939,386 @@ msgstr ""
 msgid "No saved worlds. Select New World to create one."
 msgstr ""
 
-#: res://scenes/menus/main_menu.gd:19
-#: res://scenes/menus/main_menu.gd:25
-msgid "No saved worlds available."
-msgstr ""
-
-#: res://scenes/menus/main_menu.gd:20
-msgid "Play \"%s\" (last played)."
-msgstr ""
-
-#: res://scenes/menus/main_menu.gd:25
-msgid "Play, rename or delete a saved world."
-msgstr ""
-
-#: res://scenes/menus/main_menu.gd:30
-msgid "Configure and create a new world."
+#: res://scenes/menus/main_menu.gd:28
+msgid "Start a new world, or join one hosted by others."
 msgstr ""
 
 #: res://scenes/menus/main_menu.gd:33
-msgid "Host a world or join one hosted by others."
+#: res://scenes/menus/main_menu.gd:68
+msgid "No saved worlds available."
+msgstr ""
+
+#: res://scenes/menus/main_menu.gd:33
+msgid "Play, host, rename or delete a saved world."
 msgstr ""
 
 #: res://scenes/menus/main_menu.gd:40
 msgid "Game Ended"
 msgstr ""
 
-#: res://scenes/menus/main_menu.gd:50
+#: res://scenes/menus/main_menu.gd:65
+msgid "Play \"%s\" (last played)."
+msgstr ""
+
+#: res://scenes/menus/main_menu.gd:90
 #: res://scenes/menus/settings_menu.gd:100
 msgid "Performance Benchmark"
 msgstr ""
 
-#: res://scenes/menus/main_menu.gd:51
+#: res://scenes/menus/main_menu.gd:91
 msgid "Before you play, Unproven measures how well this computer runs it. This takes about half a minute. "
 msgstr ""
 
-#: res://scenes/menus/main_menu.gd:52
+#: res://scenes/menus/main_menu.gd:92
 msgid "The score is used in multiplayer to choose which computer hosts a world. "
 msgstr ""
 
-#: res://scenes/menus/main_menu.gd:53
+#: res://scenes/menus/main_menu.gd:93
 msgid "You can run it again at any time under Settings → General."
 msgstr ""
 
-#: res://scenes/menus/main_menu.gd:54
+#: res://scenes/menus/main_menu.gd:94
 msgid "Run Benchmark"
 msgstr ""
 
-#: res://scenes/menus/main_menu.tscn:107
-msgid "Continue"
-msgstr ""
-
 #: res://scenes/menus/main_menu.tscn:128
-#: res://scenes/menus/multiplayer_page.gd:244
-#: res://scenes/world/game_settings.gd:189
-#: res://scenes/world/pause_menu.gd:75
-msgid "Multiplayer"
-msgstr ""
-
-#: res://scenes/menus/main_menu.tscn:135
 #: res://scenes/menus/settings_menu.tscn:47
 #: res://scenes/world/pause_menu.gd:76
 msgid "Settings"
 msgstr ""
 
-#: res://scenes/menus/main_menu.tscn:149
+#: res://scenes/menus/main_menu.tscn:142
 msgid "Quit"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:105
+#: res://scenes/menus/map_editor_page.gd:114
 msgid "Generate"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:106
+#: res://scenes/menus/map_editor_page.gd:115
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:20
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:174
+#: res://scripts/core/input_actions.gd:133
 msgid "Paint"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:107
+#: res://scenes/menus/map_editor_page.gd:116
+msgid "Nations"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:117
 msgid "Saved Maps"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:115
-#: res://scenes/world/world_map.gd:412
+#: res://scenes/menus/map_editor_page.gd:125
+#: res://scenes/world/world_map.gd:437
 #: res://scenes/world/world_view.gd:730
 msgid "Globe"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:116
+#: res://scenes/menus/map_editor_page.gd:126
 msgid "Flat Map"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:128
-#: res://scenes/menus/new_world_page.gd:71
+#: res://scenes/menus/map_editor_page.gd:138
+#: res://scenes/menus/new_world_page.gd:88
 msgid "Confirm overwrite"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:155
-#: res://scenes/menus/map_editor_page.gd:196
+#: res://scenes/menus/map_editor_page.gd:165
+#: res://scenes/menus/map_editor_page.gd:208
 msgid "Paint map"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:23
+#: res://scenes/menus/map_editor_page.gd:26
+#: res://scripts/game/nation_book.gd:140
 msgid "Land"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:23
+#: res://scenes/menus/map_editor_page.gd:26
 msgid "Raises land out of the sea. Coasts come out smooth. Rivers, lakes and volcanoes under it are removed."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:24
+#: res://scenes/menus/map_editor_page.gd:27
 msgid "Ocean"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:24
+#: res://scenes/menus/map_editor_page.gd:27
 msgid "Sinks land below the sea. Small waters cut off from the ocean fill in again. Rivers, lakes and volcanoes under it are removed."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:25
+#: res://scenes/menus/map_editor_page.gd:28
+#: res://scripts/game/world_config.gd:95
 msgid "Plains"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:25
+#: res://scenes/menus/map_editor_page.gd:28
 msgid "Flattens hills and mountains."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:26
+#: res://scenes/menus/map_editor_page.gd:29
 msgid "Hills"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:26
+#: res://scenes/menus/map_editor_page.gd:29
 msgid "Rolling hills."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:27
+#: res://scenes/menus/map_editor_page.gd:30
 msgid "Mountains"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:27
+#: res://scenes/menus/map_editor_page.gd:30
 msgid "Mountain ranges. Wide areas grow the tallest peaks; by the sea they form cliffs."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:278
+#: res://scenes/menus/map_editor_page.gd:307
 msgid "The map could not be saved. Please check the available disk space."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:28
+#: res://scenes/menus/map_editor_page.gd:31
 #: res://scripts/vehicles/processor_library.gd:123
 msgid "Smooth"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:28
+#: res://scenes/menus/map_editor_page.gd:31
 msgid "Evens out coasts, terrain and biome borders."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:285
+#: res://scenes/menus/map_editor_page.gd:314
 msgid "Map \"%s\" saved, including its settings."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:29
-#: res://scenes/menus/map_editor_page.gd:376
-#: res://scripts/game/world_config.gd:235
+#: res://scenes/menus/map_editor_page.gd:32
+#: res://scenes/menus/map_editor_page.gd:405
+#: res://scripts/game/nation_book.gd:97
+#: res://scripts/game/world_config.gd:301
 msgid "Grassland"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:29
+#: res://scenes/menus/map_editor_page.gd:32
 msgid "Turns land into grassland. The land keeps its shape."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:291
+#: res://scenes/menus/map_editor_page.gd:320
 msgid "The map could not be read. The file may be damaged."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:30
-#: res://scenes/menus/map_editor_page.gd:377
+#: res://scenes/menus/map_editor_page.gd:33
+#: res://scenes/menus/map_editor_page.gd:406
+#: res://scripts/game/nation_book.gd:97
 msgid "Desert"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:30
+#: res://scenes/menus/map_editor_page.gd:33
 msgid "Turns land into desert. Mountains in a desert stay low and never have snow."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:307
+#: res://scenes/menus/map_editor_page.gd:336
 msgid "Map \"%s\" loaded."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:31
-#: res://scenes/menus/map_editor_page.gd:375
+#: res://scenes/menus/map_editor_page.gd:34
+#: res://scenes/menus/map_editor_page.gd:404
+#: res://scripts/game/nation_book.gd:97
 msgid "Arctic"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:31
+#: res://scenes/menus/map_editor_page.gd:34
 msgid "Turns land into arctic."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:32
-#: res://scenes/menus/map_editor_page.gd:378
-msgid "Rainforest"
-msgstr ""
-
-#: res://scenes/menus/map_editor_page.gd:32
-msgid "Turns land into rainforest: thick, tall trees with vines, ferns and palms on dark green ground."
-msgstr ""
-
-#: res://scenes/menus/map_editor_page.gd:320
+#: res://scenes/menus/map_editor_page.gd:349
 msgid "Another map already has this name."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:322
+#: res://scenes/menus/map_editor_page.gd:35
+#: res://scenes/menus/map_editor_page.gd:407
+#: res://scripts/game/nation_book.gd:97
+msgid "Rainforest"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:35
+msgid "Turns land into rainforest: thick, tall trees with vines, ferns and palms on dark green ground."
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:351
 msgid "The map could not be renamed."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:328
+#: res://scenes/menus/map_editor_page.gd:357
 msgid "The map could not be deleted."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:33
+#: res://scenes/menus/map_editor_page.gd:36
 msgid "River"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:33
+#: res://scenes/menus/map_editor_page.gd:36
 msgid "Draw where a river should run. It finds its own bed along the line, downhill to the sea."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:34
+#: res://scenes/menus/map_editor_page.gd:37
 msgid "Lake"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:34
+#: res://scenes/menus/map_editor_page.gd:37
 msgid "Draw a lake. Its water fills what is drawn; only tall hills in it stay islands."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:35
+#: res://scenes/menus/map_editor_page.gd:38
 msgid "Volcano"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:35
+#: res://scenes/menus/map_editor_page.gd:38
 msgid "Click a mountain for a volcano: one each click, on the highest mountain within the brush. The brush size sets the size of the volcano."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:357
+#: res://scenes/menus/map_editor_page.gd:386
 msgid "The same seed and settings always make exactly the same map."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:36
-#: res://scenes/menus/multiplayer_page.gd:551
+#: res://scenes/menus/map_editor_page.gd:39
+#: res://scenes/menus/multiplayer_page.gd:558
 #: res://scenes/vehicle_editor/editor_people_panel.gd:70
 msgid "Remove"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:36
+#: res://scenes/menus/map_editor_page.gd:39
 msgid "Removes rivers, lakes and volcanoes, and keeps new ones away."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:361
+#: res://scenes/menus/map_editor_page.gd:390
 msgid "Apply Seed"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:362
-#: res://scenes/menus/map_editor_page.gd:404
-#: res://scenes/menus/map_editor_page.gd:409
-#: res://scenes/menus/map_editor_page.gd:679
-#: res://scenes/menus/new_world_page.gd:519
+#: res://scenes/menus/map_editor_page.gd:391
+#: res://scenes/menus/map_editor_page.gd:433
+#: res://scenes/menus/map_editor_page.gd:438
+#: res://scenes/menus/map_editor_page.gd:813
+#: res://scenes/menus/new_world_page.gd:678
 msgid "Discard painting?"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:366
-#: res://scenes/menus/new_world_page.gd:525
+#: res://scenes/menus/map_editor_page.gd:395
+#: res://scenes/menus/new_world_page.gd:684
 msgid "Discard?"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:367
-#: res://scenes/menus/new_world_page.gd:526
+#: res://scenes/menus/map_editor_page.gd:396
+#: res://scenes/menus/new_world_page.gd:685
 msgid "Random seed"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:369
+#: res://scenes/menus/map_editor_page.gd:398
 msgid "Seed"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:37
-msgid "Set Start Location"
-msgstr ""
-
-#: res://scenes/menus/map_editor_page.gd:37
-msgid "Click on land to choose where this world begins."
-msgstr ""
-
-#: res://scenes/menus/map_editor_page.gd:371
+#: res://scenes/menus/map_editor_page.gd:400
 #: res://scenes/world/inland_waters.gd:227
 msgid "Water"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:371
+#: res://scenes/menus/map_editor_page.gd:400
 msgid "Share of the world that is ocean."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:375
+#: res://scenes/menus/map_editor_page.gd:404
 msgid "Share of the land that is arctic. The other biomes make room."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:376
+#: res://scenes/menus/map_editor_page.gd:405
 msgid "Share of the land that is grassland and hills. The other biomes make room."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:377
+#: res://scenes/menus/map_editor_page.gd:406
 msgid "Share of the land that is desert. The other biomes make room."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:378
+#: res://scenes/menus/map_editor_page.gd:407
 msgid "Share of the land that is rainforest, in the hottest and wettest places, most of all near the sea. Only such land can be rainforest, so a world may have less than this. The other biomes make room."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:384
+#: res://scenes/menus/map_editor_page.gd:413
+#: res://scenes/menus/new_world_page.gd:588
 msgid "Automatic"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:387
+#: res://scenes/menus/map_editor_page.gd:416
 msgid "How many continents to place. Some may merge into one. Automatic picks by world size."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:391
+#: res://scenes/menus/map_editor_page.gd:420
 msgid "Continents"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:398
+#: res://scenes/menus/map_editor_page.gd:427
 msgid "Islands"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:402
+#: res://scenes/menus/map_editor_page.gd:431
 msgid "Generate Map"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:403
+#: res://scenes/menus/map_editor_page.gd:432
 msgid "Replaces the painted map with one generated from these settings."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:407
+#: res://scenes/menus/map_editor_page.gd:436
 msgid "Blank Map"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:408
+#: res://scenes/menus/map_editor_page.gd:437
 msgid "Starts with open ocean, ready for painting."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:45
-#: res://scenes/menus/multiplayer_page.gd:390
+#: res://scenes/menus/map_editor_page.gd:47
+#: res://scenes/menus/multiplayer_page.gd:397
+#: res://scenes/menus/new_world_page.gd:588
 #: res://scenes/server/server_setup.gd:172
 #: res://scenes/world/photo_mode.gd:30
-#: res://scenes/world/photo_mode.gd:383
 msgid "None"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:45
-#: res://scenes/menus/settings_menu.gd:178
+#: res://scenes/menus/map_editor_page.gd:47
+#: res://scenes/menus/settings_menu.gd:180
 msgid "Few"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:45
-#: res://scenes/menus/settings_menu.gd:155
+#: res://scenes/menus/map_editor_page.gd:47
+#: res://scenes/menus/settings_menu.gd:157
 #: res://scenes/world/chat.gd:40
+#: res://scripts/game/world_config.gd:85
 msgid "Normal"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:45
+#: res://scenes/menus/map_editor_page.gd:47
 msgid "Many"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:491
+#: res://scenes/menus/map_editor_page.gd:522
 msgid "Land and Terrain"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:492
+#: res://scenes/menus/map_editor_page.gd:523
 msgid "Biomes"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:493
+#: res://scenes/menus/map_editor_page.gd:524
 msgid "Rivers, Lakes and Volcanoes"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:494
-msgid "Start Location"
-msgstr ""
-
-#: res://scenes/menus/map_editor_page.gd:496
+#: res://scenes/menus/map_editor_page.gd:526
+#: res://scenes/menus/map_editor_page.gd:681
 msgid "Brush size"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:496
+#: res://scenes/menus/map_editor_page.gd:526
+#: res://scenes/menus/map_editor_page.gd:681
 msgid "Width of the brush on the ground. Keys: %s smaller, %s larger."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:499
+#: res://scenes/menus/map_editor_page.gd:529
 #: res://scripts/vehicles/vehicle_design.gd:40
 #: res://scripts/vehicles/vehicle_design.gd:41
 #: res://scripts/vehicles/vehicle_design.gd:42
@@ -935,11 +1326,11 @@ msgstr ""
 msgid "Strength"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:499
+#: res://scenes/menus/map_editor_page.gd:529
 msgid "How fully terrain and biome brushes apply."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:504
+#: res://scenes/menus/map_editor_page.gd:534
 #: res://scenes/vehicle_editor/logic_board.gd:130
 #: res://scenes/vehicle_editor/processor_page.gd:281
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:361
@@ -947,7 +1338,7 @@ msgstr ""
 msgid "Undo"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:508
+#: res://scenes/menus/map_editor_page.gd:538
 #: res://scenes/vehicle_editor/logic_board.gd:131
 #: res://scenes/vehicle_editor/processor_page.gd:282
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:362
@@ -955,45 +1346,143 @@ msgstr ""
 msgid "Redo"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:598
-msgid "The start location is now under water and has been removed."
+#: res://scenes/menus/map_editor_page.gd:650
+msgid "Paint land to give it to the nation selected above; Nobody leaves it unclaimed. Towns, roads and rail lines are worked out again after each stroke."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:608
-msgid "The start location must be on land."
-msgstr ""
-
-#: res://scenes/menus/map_editor_page.gd:612
-msgid "Start location set to %s. The nearest flat ground is used."
-msgstr ""
-
-#: res://scenes/menus/map_editor_page.gd:622
+#: res://scenes/menus/map_editor_page.gd:652
 msgid "The map updates as settings change. Use the Paint tab to edit it manually."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:624
+#: res://scenes/menus/map_editor_page.gd:654
 msgid "Saved maps include their settings and painting, and can be used for any new world."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:640
+#: res://scenes/menus/map_editor_page.gd:662
+msgid "Political Overlay on Every Tab"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:663
+msgid "This tab always shows the nations, towns, roads and rail lines. This shows them on the other tabs and on the New World page too."
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:669
+msgid "Generate Nations"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:671
+msgid "Replace the nations?"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:672
+msgid "Divides the land among the great powers and neutral nations again, for the kind of world, difficulty and numbers of nations set on the New World page."
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:676
+msgid "Paint Land For"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:686
+msgid "Towns and Infrastructure"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:716
+msgid "Nobody"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:734
+msgid "Main nation"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:734
+msgid "Unclaimed land"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:734
+msgid "Neutral nation"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:736
+msgid ", side %d"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:738
+msgid ", suggested to you"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:739
+msgid "  ·  %s km²"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:747
+#: res://scripts/game/nation_book.gd:123
+#: res://scripts/game/nation_book.gd:139
+msgid "Capital"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:747
+msgid "City"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:747
+msgid "Town"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:747
+#: res://scripts/game/nation_book.gd:125
+msgid "Village"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:750
+#: res://scenes/menus/map_editor_page.gd:754
+msgid "Rail Line"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:750
+#: res://scenes/menus/map_editor_page.gd:754
+msgid "Two-Lane Road"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:750
+#: res://scenes/menus/map_editor_page.gd:754
+msgid "Dirt Road"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:753
+msgid "%d capitals, %d cities, %d towns and %d villages, each with its own size and seed. %d rail lines, %d two-lane roads and %d dirt roads. %d sites for docks, factories, airfields and the like, and %d areas set aside for buildings%s."
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:755
+msgid ", battle lines and trenches"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:756
+msgid "\n\nThey follow from the land and its nations, so they change as you paint. Buildings arrive in a later update."
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:758
+msgid "\n\nCheck: %s"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:774
 msgid "No saved maps. Enter a name above and select Save Map."
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:670
+#: res://scenes/menus/map_editor_page.gd:804
 #: res://scenes/menus/settings_menu.gd:108
 msgid "%s  ·  %s  ·  %s"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:670
+#: res://scenes/menus/map_editor_page.gd:804
 msgid "Painted"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:670
-#: res://scenes/menus/new_world_page.gd:607
+#: res://scenes/menus/map_editor_page.gd:804
+#: res://scenes/menus/new_world_page.gd:753
 msgid "Seed %d"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:677
+#: res://scenes/menus/map_editor_page.gd:811
 #: res://scenes/vehicle_editor/processor_library_page.gd:154
 #: res://scenes/vehicle_editor/processor_page.gd:167
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:366
@@ -1001,25 +1490,30 @@ msgstr ""
 msgid "Load"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:699
+#: res://scenes/menus/map_editor_page.gd:833
 msgid "%s  ·  Continents: %d  ·  Islands: %d  ·  Water: %d%%"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:702
+#: res://scenes/menus/map_editor_page.gd:836
 msgid "  ·  Arctic: %d%%  ·  Grassland: %d%%  ·  Desert: %d%%  ·  Rainforest: %d%%"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:738
-#: res://scenes/menus/new_world_page.gd:75
+#: res://scenes/menus/map_editor_page.gd:867
+#: res://scenes/menus/new_world_page.gd:92
 msgid "Generating map…"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:746
+#: res://scenes/menus/map_editor_page.gd:875
 msgid "%s  ·  %s  ·  %s m %s"
 msgstr ""
 
-#: res://scenes/menus/map_editor_page.gd:809
-#: res://scenes/menus/settings_menu.gd:152
+#: res://scenes/menus/map_editor_page.gd:880
+#: res://scenes/world/world_map.gd:175
+msgid "Unclaimed"
+msgstr ""
+
+#: res://scenes/menus/map_editor_page.gd:942
+#: res://scenes/menus/settings_menu.gd:154
 #: res://scenes/world/waypoints.gd:101
 msgid "%d km"
 msgstr ""
@@ -1048,766 +1542,806 @@ msgstr ""
 msgid "Save Map"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:108
+#: res://scenes/menus/multiplayer_page.gd:115
 msgid "%s can join “%s”, up to %d players%s. %s"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:108
+#: res://scenes/menus/multiplayer_page.gd:115
 msgid "Your friends, and players you invite,"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:108
-#: res://scenes/menus/multiplayer_page.gd:379
+#: res://scenes/menus/multiplayer_page.gd:115
+#: res://scenes/menus/multiplayer_page.gd:386
 #: res://scenes/server/server_setup.gd:161
 msgid "Only players you invite"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:109
+#: res://scenes/menus/multiplayer_page.gd:116
 msgid ", with the password"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:110
+#: res://scenes/menus/multiplayer_page.gd:117
 msgid "When you leave, it goes on with another player."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:110
+#: res://scenes/menus/multiplayer_page.gd:117
 msgid "When you leave, it closes."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:112
+#: res://scenes/menus/multiplayer_page.gd:119
 msgid "\n\nYou lost contact with the others while this world was last open. If they went on with it, join them instead: otherwise there are two versions of it, and only the later one counts."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:113
+#: res://scenes/menus/multiplayer_page.gd:120
 msgid "Create This Server?"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:113
-#: res://scenes/menus/multiplayer_page.gd:411
+#: res://scenes/menus/multiplayer_page.gd:120
+#: res://scenes/menus/multiplayer_page.gd:418
 msgid "Create Server"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:114
+#: res://scenes/menus/multiplayer_page.gd:121
 msgid "CreateDialog"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:127
+#: res://scenes/menus/multiplayer_page.gd:134
 msgid "Opening the server…"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:152
-#: res://scenes/menus/multiplayer_page.gd:537
-msgid "Joining…"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:165
-#: res://scenes/menus/multiplayer_page.gd:394
-#: res://scenes/server/server_setup.gd:173
-msgid "Password"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:165
-msgid "This server has a password."
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:165
-#: res://scenes/menus/multiplayer_page.gd:336
-#: res://scenes/menus/multiplayer_page.gd:453
-#: res://scenes/menus/multiplayer_page.gd:651
-#: res://scenes/vehicle_editor/vehicle_editor_ui.gd:274
-msgid "Join"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:167
-msgid "Enter the password."
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:212
+#: res://scenes/menus/multiplayer_page.gd:219
 msgid "You are hosting. %s"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:212
-msgid "Friends can join from their Multiplayer page or their Steam friends list."
+#: res://scenes/menus/multiplayer_page.gd:219
+msgid "Friends can join from New World → Join, or from their Steam friends list."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:213
+#: res://scenes/menus/multiplayer_page.gd:220
 msgid "Only players you invite can join."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:215
+#: res://scenes/menus/multiplayer_page.gd:222
 msgid "%s hosts this world. "
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:215
+#: res://scenes/menus/multiplayer_page.gd:222
 msgid "It is on this computer."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:215
+#: res://scenes/menus/multiplayer_page.gd:222
 msgid "You have a copy of it."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:216
+#: res://scenes/menus/multiplayer_page.gd:223
 msgid "The host is gone. Looking for another one…"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:218
-msgid "Signed in to Steam as %s."
+#: res://scenes/menus/multiplayer_page.gd:251
+#: res://scenes/world/game_settings.gd:189
+#: res://scenes/world/pause_menu.gd:75
+msgid "Multiplayer"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:258
-#: res://scripts/ui/components/ui_dialog.gd:51
-msgid "Cancel"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:260
-msgid "Try Again"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:267
-msgid "Friends"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:268
+#: res://scenes/menus/multiplayer_page.gd:275
 msgid "Host a Server"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:269
-msgid "Public Servers"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:270
+#: res://scenes/menus/multiplayer_page.gd:277
 msgid "Information"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:302
+#: res://scenes/menus/multiplayer_page.gd:309
 msgid "Friends appear here once Steam is connected."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:304
+#: res://scenes/menus/multiplayer_page.gd:311
 msgid "No friends online."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:311
-#: res://scenes/menus/multiplayer_page.gd:320
+#: res://scenes/menus/multiplayer_page.gd:318
+#: res://scenes/menus/multiplayer_page.gd:327
 msgid "Online"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:311
-#: res://scenes/menus/multiplayer_page.gd:317
+#: res://scenes/menus/multiplayer_page.gd:318
+#: res://scenes/menus/multiplayer_page.gd:324
 #: res://scenes/vehicle_editor/editor_people_panel.gd:70
 msgid "Invited"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:311
+#: res://scenes/menus/multiplayer_page.gd:318
 #: res://scenes/vehicle_editor/editor_people_panel.gd:73
 msgid "Invite"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:323
+#: res://scenes/menus/multiplayer_page.gd:330
 msgid "In game"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:332
+#: res://scenes/menus/multiplayer_page.gd:339
 msgid "%s  ·  %s of %s players%s"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:333
+#: res://scenes/menus/multiplayer_page.gd:340
 msgid "  ·  Password"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:335
+#: res://scenes/menus/multiplayer_page.gd:342
 msgid "  ·  Plays version %s"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:336
-msgid "Full"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:338
+#: res://scenes/menus/multiplayer_page.gd:345
 msgid "You both need the same version of the game."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:349
+#: res://scenes/menus/multiplayer_page.gd:356
 msgid "You are already connected to a server."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:356
+#: res://scenes/menus/multiplayer_page.gd:363
 msgid "This world"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:364
+#: res://scenes/menus/multiplayer_page.gd:371
 msgid "%s (with %s)"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:364
-#: res://scenes/menus/multiplayer_page.gd:367
-#: res://scenes/menus/multiplayer_page.gd:372
-#: res://scenes/menus/multiplayer_page.gd:497
-#: res://scenes/menus/new_world_page.gd:105
-msgid "World"
+#: res://scenes/menus/multiplayer_page.gd:376
+msgid "No saved worlds. Create one with New World."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:369
-msgid "No saved worlds. Create one with New Game."
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:372
+#: res://scenes/menus/multiplayer_page.gd:379
 msgid "Unavailable (last hosted by another player): "
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:375
-#: res://scenes/world/shared_world.gd:193
+#: res://scenes/menus/multiplayer_page.gd:382
+#: res://scenes/world/shared_world.gd:218
 msgid "%s's server"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:376
+#: res://scenes/menus/multiplayer_page.gd:383
 #: res://scenes/server/server_setup.gd:159
 msgid "Server name"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:378
+#: res://scenes/menus/multiplayer_page.gd:385
 msgid "Friends, and players you invite"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:381
-#: res://scenes/menus/multiplayer_page.gd:501
+#: res://scenes/menus/multiplayer_page.gd:388
+#: res://scenes/menus/multiplayer_page.gd:508
 #: res://scenes/server/server_setup.gd:163
 msgid "Access"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:386
+#: res://scenes/menus/multiplayer_page.gd:393
 #: res://scenes/server/server_setup.gd:168
 msgid "Maximum players"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:396
+#: res://scenes/menus/multiplayer_page.gd:403
 msgid "Keep running after you leave"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:397
-#: res://scenes/menus/multiplayer_page.gd:502
+#: res://scenes/menus/multiplayer_page.gd:404
+#: res://scenes/menus/multiplayer_page.gd:509
 msgid "Persistent"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:397
+#: res://scenes/menus/multiplayer_page.gd:404
 msgid "On: when you leave, the server continues on another player's computer. Off: the server closes when you leave. In both cases, if the host's game stops unexpectedly, another player takes over without anyone reloading."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:399
+#: res://scenes/menus/multiplayer_page.gd:406
 msgid "Migrate host to the fastest computer"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:400
+#: res://scenes/menus/multiplayer_page.gd:407
 #: res://scenes/server/server_setup.gd:176
 msgid "Performance"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:400
+#: res://scenes/menus/multiplayer_page.gd:407
 msgid "If another player's computer runs the world significantly better for one minute, it becomes the host. This happens at most once every five minutes."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:410
+#: res://scenes/menus/multiplayer_page.gd:417
 msgid "There is only one of each shared world. Everyone who plays in it keeps a copy, but only the player who hosted it last can open it again; the other copies are brought up to date when their players join. If that player doesn't come back, whoever opened the world first can go on from their own copy (Information)."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:424
-msgid "Refresh"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:425
+#: res://scenes/menus/multiplayer_page.gd:432
 msgid "Dedicated Server"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:426
+#: res://scenes/menus/multiplayer_page.gd:433
 msgid "Opens a separate window to set up a server that runs on this computer without the game."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:443
+#: res://scenes/menus/multiplayer_page.gd:450
 msgid "Public servers appear here once Steam is connected."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:444
-msgid "Looking for servers…"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:444
+#: res://scenes/menus/multiplayer_page.gd:451
 msgid "No public servers right now."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:444
+#: res://scenes/menus/multiplayer_page.gd:451
 msgid "%d public servers"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:444
+#: res://scenes/menus/multiplayer_page.gd:451
 msgid "1 public server"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:453
+#: res://scenes/menus/multiplayer_page.gd:460
 msgid "On this computer: %s"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:453
+#: res://scenes/menus/multiplayer_page.gd:460
 msgid "%d of %d players"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:453
+#: res://scenes/menus/multiplayer_page.gd:460
 msgid "Starting or closing…"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:460
-#: res://scenes/menus/multiplayer_page.gd:609
-#: res://scenes/server/server_setup.gd:110
-#: res://scripts/ui/performance_overlay.gd:177
-msgid "%d ms"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:482
+#: res://scenes/menus/multiplayer_page.gd:489
 msgid "Players (%d of %d)"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:490
-#: res://scenes/menus/multiplayer_page.gd:529
-#: res://scenes/world/game_settings.gd:312
-msgid "Server"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:498
-#: res://scenes/menus/multiplayer_page.gd:607
+#: res://scenes/menus/multiplayer_page.gd:505
+#: res://scenes/menus/multiplayer_page.gd:614
 msgid "Connection"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:499
-#: res://scenes/menus/multiplayer_page.gd:609
-#: res://scripts/ui/performance_overlay.gd:177
-msgid "Ping"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:500
-#: res://scenes/menus/multiplayer_page.gd:610
-msgid "This computer"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:501
+#: res://scenes/menus/multiplayer_page.gd:508
 msgid "Everyone"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:501
+#: res://scenes/menus/multiplayer_page.gd:508
 msgid "Friends and invited players"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:501
+#: res://scenes/menus/multiplayer_page.gd:508
 msgid "Invited players"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:502
+#: res://scenes/menus/multiplayer_page.gd:509
 msgid "Dedicated server (runs until stopped)"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:502
+#: res://scenes/menus/multiplayer_page.gd:509
 msgid "Yes (continues when the host leaves)"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:502
+#: res://scenes/menus/multiplayer_page.gd:509
 msgid "No (closes when the host leaves)"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:503
+#: res://scenes/menus/multiplayer_page.gd:510
 msgid "Hosted by"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:503
+#: res://scenes/menus/multiplayer_page.gd:510
 msgid " (you)"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:507
+#: res://scenes/menus/multiplayer_page.gd:514
 msgid "Close Server"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:508
+#: res://scenes/menus/multiplayer_page.gd:515
 msgid "Closing the server…"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:514
+#: res://scenes/menus/multiplayer_page.gd:521
 msgid "Returns all players to the main menu and stops the server."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:514
+#: res://scenes/menus/multiplayer_page.gd:521
 msgid "Returns all other players to the main menu. You continue in the world alone."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:531
-#: res://scenes/world/world_map.gd:161
+#: res://scenes/menus/multiplayer_page.gd:538
+#: res://scenes/world/world_map.gd:186
 msgid "You"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:533
-msgid "Host"
-msgstr ""
-
-#: res://scenes/menus/multiplayer_page.gd:535
+#: res://scenes/menus/multiplayer_page.gd:542
 msgid "Admin"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:547
+#: res://scenes/menus/multiplayer_page.gd:554
 msgid "Make Host"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:549
+#: res://scenes/menus/multiplayer_page.gd:556
 msgid "Moves the host to this player's computer. All players stay connected."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:551
+#: res://scenes/menus/multiplayer_page.gd:558
 msgid "The player cannot rejoin for the rest of this session."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:581
+#: res://scenes/menus/multiplayer_page.gd:588
 msgid "Hosted before (%d)"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:584
+#: res://scenes/menus/multiplayer_page.gd:591
 msgid "Nobody else so far. Each time the world moves to another computer, its state is kept here."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:587
+#: res://scenes/menus/multiplayer_page.gd:594
 msgid "Until %s  ·  %s played%s"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:588
+#: res://scenes/menus/multiplayer_page.gd:595
 msgid "  ·  Nobody here has it"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:588
+#: res://scenes/menus/multiplayer_page.gd:595
 msgid "Recover"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:591
+#: res://scenes/menus/multiplayer_page.gd:598
 msgid "The world goes on from how it was then. How it is now is kept in this list."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:595
-#: res://scenes/world/world.gd:441
+#: res://scenes/menus/multiplayer_page.gd:602
+#: res://scenes/world/world.gd:474
 msgid "%d h %02d min"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:602
+#: res://scenes/menus/multiplayer_page.gd:609
 msgid "%d fps  ·  %.1f ms of work per frame%s"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:603
+#: res://scenes/menus/multiplayer_page.gd:610
 msgid "  ·  %d ms ping"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:607
+#: res://scenes/menus/multiplayer_page.gd:614
 msgid "Connected"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:607
+#: res://scenes/menus/multiplayer_page.gd:614
 msgid "Migrating to a new host…"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:609
+#: res://scenes/menus/multiplayer_page.gd:616
 msgid "You are the host"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:610
+#: res://scenes/menus/multiplayer_page.gd:617
 msgid "%d fps, %.1f ms of work per frame"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:615
+#: res://scenes/menus/multiplayer_page.gd:622
 msgid "You are not in a server."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:616
+#: res://scenes/menus/multiplayer_page.gd:623
 msgid "Shared worlds on this computer"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:624
+#: res://scenes/menus/multiplayer_page.gd:631
 msgid "%s  ·  as of %s  ·  "
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:626
+#: res://scenes/menus/multiplayer_page.gd:633
 msgid "The world is on this computer"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:626
+#: res://scenes/menus/multiplayer_page.gd:633
 msgid ", but others may have gone on with it"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:628
+#: res://scenes/menus/multiplayer_page.gd:635
 msgid "Goes on from %s's computer"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:630
+#: res://scenes/menus/multiplayer_page.gd:637
 msgid "  ·  Open now"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:634
-#: res://scenes/menus/multiplayer_page.gd:654
+#: res://scenes/menus/multiplayer_page.gd:641
+#: res://scenes/menus/multiplayer_page.gd:661
 msgid "Go On from Here"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:636
+#: res://scenes/menus/multiplayer_page.gd:643
 msgid "None. A world is listed here once you have hosted or joined it."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:650
+#: res://scenes/menus/multiplayer_page.gd:657
 msgid "It Is Running Now"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:650
+#: res://scenes/menus/multiplayer_page.gd:657
 msgid "“%s” is open right now, with %s players. Join it, and your copy is brought up to date."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:653
+#: res://scenes/menus/multiplayer_page.gd:660
 msgid "Go On from Your Copy?"
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:653
+#: res://scenes/menus/multiplayer_page.gd:660
 msgid "%s was the last to host this world. If you go on from your copy, whatever happened after it was saved here is no longer part of the world. It isn't lost: should %s join you later, their version appears under Information and can be brought back."
 msgstr ""
 
-#: res://scenes/menus/multiplayer_page.gd:656
+#: res://scenes/menus/multiplayer_page.gd:663
 msgid "That copy could not be read."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:158
-msgid "%s settings applied."
+#: res://scenes/menus/new_world_page.gd:107
+#: res://scenes/world/world.gd:465
+msgid "Kind of world"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:17
-msgid "Default (temperate climate)"
+#: res://scenes/menus/new_world_page.gd:111
+msgid "Era"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:17
-msgid "Random"
+#: res://scenes/menus/new_world_page.gd:113
+msgid "Where technology starts: in the %s.\n\n%s"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:17
-msgid "Set in map editor"
+#: res://scenes/menus/new_world_page.gd:114
+msgid "Progress"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:19
-msgid "Begin in a temperate region on the nearest flat stretch of land, away from ice and desert."
+#: res://scenes/menus/new_world_page.gd:117
+#: res://scenes/vehicle_editor/processor_page.gd:219
+#: res://scripts/vehicles/logic_words.gd:39
+msgid "Size"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:20
-msgid "Begin at a random place on land, chosen when the world is created."
+#: res://scenes/menus/new_world_page.gd:119
+#: res://scenes/vehicle_editor/editor_tool_panel.gd:222
+msgid "Custom"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:202
-msgid "This map contains no land. Open the map editor and add some before creating the world."
+#: res://scenes/menus/new_world_page.gd:120
+msgid "Difficulty"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:208
-msgid "The world could not be saved. Please check the available disk space."
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:21
-msgid "Begin at the location set in the map editor. Available once a location has been set."
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:218
-#: res://scenes/menus/new_world_page.gd:220
-#: res://scenes/menus/new_world_page.gd:224
-msgid "World name"
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:221
-msgid "Shown on the Load page. You can have as many worlds as you like; each has its own save."
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:223
-msgid "\n\nA saved world already has this name. Creating this one will replace it, so pick another name to keep both."
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:238
-msgid "Replaces the saved world with the same name."
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:239
-msgid "Saves this world to its own slot and starts the game."
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:253
-#: res://scenes/menus/settings_menu.tscn:113
-msgid "Apply"
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:255
-msgid "Load this mode's day length, month length and world size."
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:265
-#: res://scenes/menus/new_world_page.gd:270
-#: res://scenes/world/world.gd:432
-msgid "Game mode"
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:267
-msgid "Sets how the world plays.\n\n%s: %s"
+#: res://scenes/menus/new_world_page.gd:22
+msgid "This is stored with the world but does not change anything yet: it takes effect in a later update."
 msgstr ""
 
 #: res://scenes/menus/new_world_page.gd:268
-msgid "\n\nApply loads the mode's recommended day length, month length and world size. It lights up once yours differ."
+msgid "Creating World…"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:269
-msgid "\n\nMissions, the economy and war arrive in later updates; your world keeps its mode for them."
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:277
-msgid "Link"
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:278
-msgid "Day length also sets days per month and world size."
+#: res://scenes/menus/new_world_page.gd:276
+#: res://scenes/menus/new_world_page.tscn:112
+msgid "Create World"
 msgstr ""
 
 #: res://scenes/menus/new_world_page.gd:288
-#: res://scenes/menus/new_world_page.gd:290
-msgid "Day length"
+msgid "This map contains no land. Open the map editor and add some before creating the world."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:290
-msgid "One full day/night cycle takes %s: %s of day and %s of night. It can last from 1 minute to 24 hours.\n\n"
+#: res://scenes/menus/new_world_page.gd:293
+msgid "The world could not be saved. Please check the available disk space."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:291
-msgid "Day and night are equally long.\n\n"
+#: res://scenes/menus/new_world_page.gd:305
+#: res://scenes/menus/new_world_page.gd:317
+#: res://scenes/menus/new_world_page.gd:321
+msgid "World name"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:292
-msgid "Link (on by default) makes day length set days per month and world size too."
+#: res://scenes/menus/new_world_page.gd:312
+msgid "Random name"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:318
+msgid "Shown on the Load page. You can have as many worlds as you like; each has its own save. A new world gets a random name; type another or use the arrow for a new one."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:320
+msgid "\n\nA saved world already has this name. Creating this one will replace it, so pick another name to keep both."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:335
+msgid "Replaces the saved world with the same name."
 msgstr ""
 
 #: res://scenes/menus/new_world_page.gd:336
-msgid "Linked to day length: 1-minute days give 5-day months and a 200 km world, 24-hour days give 30-day months and a 1,000 km world. Untick Link beside Day length to set this freely, and for larger worlds."
+msgid "Saves this world to its own slot. Next, choose your nation."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:337
-msgid "Set freely (Link is off)."
+#: res://scenes/menus/new_world_page.gd:363
+msgid "The map is made for it: two continents grow together where the front runs, and the main nations get the same share of land. Worlds of this kind are at least %s around.\n\n"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:365
+msgid "The main nations share the world without a front.\n\n"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:367
+msgid "Choosing it sets every other value, which you can then change: %s, %s around, %d%% sea, %s for a day, technology %s.\n\n"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:370
+msgid "For now the kind decides the nations, who is at war and where the front is. Missions, the economy and the fighting itself arrive in later updates."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:375
+msgid "Technology stays in the era it starts in.\n\n"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:376
+msgid "Technology moves on from the era it starts in: %s.\n\n%s"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:381
+msgid "the best placed great power: much land and coast, and short fronts"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:382
+msgid "one of the great powers, at random"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:383
+msgid "the worst placed great power, possibly cut off from its allies or facing long fronts"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:385
+msgid "Decides which nation is suggested to you once the world is created: %s. In a war it is always one at war. You can choose any other.\n\nOther effects of the difficulty arrive in later updates."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:389
+msgid "%s (%s)"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:393
+msgid "How far it is around the world. Worlds are round: keep going in one direction and you come back to where you started.\n\n"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:394
+msgid "Small is %s, Standard %s and Large %s. Advanced sets any size from %s to %s, the size of the Earth.\n\n"
 msgstr ""
 
 #: res://scenes/menus/new_world_page.gd:395
-msgid "%d days"
+msgid "War needs at least %s, World War %s: room for the sides to meet on land."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:400
-msgid " At %s, crossing a continent on foot takes many hours."
+#: res://scenes/menus/new_world_page.gd:403
+msgid "\n\nThis map is painted, so its nations stay as they are until you select Generate Nations in the map editor."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:406
-msgid "Full day/night cycle: %s  ·  Month: %d days (%s of play)  ·  Year (12 months): %d days (%s of play)  ·  World: %s"
+#: res://scenes/menus/new_world_page.gd:408
+msgid "How much faster than its own speed every %s travels over long distances: %s added to whatever speed it was built for. It is added, not multiplied, so a small difference between two of them stays small.\n\n"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:434
-#: res://scenes/menus/new_world_page.gd:590
-msgid "Show World Map"
+#: res://scenes/menus/new_world_page.gd:409
+msgid "An average one of the Second World War makes %s by itself. With this it crosses a quarter of this world in %s and goes all the way around in %s.\n\n%s\n\n%s"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:452
-msgid "Reveals the entire world"
+#: res://scenes/menus/new_world_page.gd:411
+msgid "It follows the size of the world."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:469
-msgid "Edit Map /\nSet Start Location"
+#: res://scenes/menus/new_world_page.gd:411
+msgid "Set by hand. The value that fits a world of this size is %s."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:489
-msgid "World map"
+#: res://scenes/menus/new_world_page.gd:423
+msgid "Advanced"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:489
-msgid "The whole world: Ice at both poles, grassland and hills in between, and deserts on either side of the equator, mostly in the south. If you leave it closed, the map is made when you select Create World.\n\n"
+#: res://scenes/menus/new_world_page.gd:445
+msgid "Reveals the entire world map"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:490
-msgid "The marker shows where you start, unless the start is random.\n\n"
+#: res://scenes/menus/new_world_page.gd:454
+#: res://scenes/menus/new_world_page.gd:456
+msgid "Exact size"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:518
-msgid "Apply World Seed"
+#: res://scenes/menus/new_world_page.gd:456
+msgid "\n\nBigger worlds have more continents: 2–3 on the smallest, 3–5 at 1,000 km and about 15 on the largest, some of them grown together. Painted maps are stretched to fit."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:531
-#: res://scenes/menus/new_world_page.gd:535
-msgid "World seed"
+#: res://scenes/menus/new_world_page.gd:463
+#: res://scenes/menus/new_world_page.gd:464
+msgid "Sea"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:532
-msgid "The number the whole map is generated from. The same seed and settings always make exactly the same world.\n\nCurrent seed: %d. Type another (digits only) and select Apply World Seed, or use the arrow for a random one."
+#: res://scenes/menus/new_world_page.gd:464
+msgid "How much of the world is sea. Less sea brings the nations closer together, with more land borders; more sea leaves room for fleets. War and World War start at 55%, Peace and Sandbox at 70%.\n\nThe map editor sets the climate, continents and islands. A painted map keeps the sea it has."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:534
-msgid "\n\nYou painted this map, so a new seed would replace your work. The buttons ask first."
+#: res://scenes/menus/new_world_page.gd:466
+#: res://scenes/menus/new_world_page.gd:468
+msgid "Main nations"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:542
-msgid "Set a start location in the map editor first."
+#: res://scenes/menus/new_world_page.gd:468
+msgid "How many of the four main nations (Hallstrand, Meridian, Vostrel and Aokai) are in this world. Which ones is decided by the seed. Each gets the same share of land; the rest goes to neutral nations.\n\nWar needs two. World War always has all four, two on each side."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:552
-#: res://scenes/menus/new_world_page.gd:554
-msgid "Start location"
+#: res://scenes/menus/new_world_page.gd:470
+#: res://scenes/menus/new_world_page.gd:472
+msgid "Neutral nations"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:554
-msgid "Where on the map you begin.\n\n%s"
+#: res://scenes/menus/new_world_page.gd:472
+msgid "How many smaller nations there are besides the main ones. Automatic makes as many as fit the land that the main nations leave, so larger worlds have more.\n\nWith fewer, land is left that belongs to nobody. With more than there is room for, you get as many as fit; the text below the map says how many."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:584
-msgid "Seed %d applied."
+#: res://scenes/menus/new_world_page.gd:474
+#: res://scenes/menus/new_world_page.gd:477
+msgid "Day length"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:590
-msgid "Hide World Map"
+#: res://scenes/menus/new_world_page.gd:477
+msgid "One full day/night cycle takes %s: %s of day and %s of night. It can last from 1 minute to 24 hours."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:609
-msgid "Painted map"
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:609
-msgid "Painted map: %s"
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:610
-msgid "%s  ·  %s  ·  Continents: %d  ·  Islands: %d  ·  Land: %d%%"
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:709
-msgid "Pick a game mode and how long days are (which also sets the month length and the size of the world), then select Create World.\n\nHover over any setting for details."
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:85
-msgid "Main Parameters"
-msgstr ""
-
-#: res://scenes/menus/new_world_page.gd:89
-#: res://scenes/menus/new_world_page.gd:91
-#: res://scenes/menus/new_world_page.gd:304
+#: res://scenes/menus/new_world_page.gd:480
+#: res://scenes/menus/new_world_page.gd:482
 msgid "Days per month"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:91
-msgid "How many days make a month. A year is always 12 months, so %d days make a year.\n\n%s"
+#: res://scenes/menus/new_world_page.gd:482
+msgid "How long the seasons are: each season lasts three months, and the moon goes round once a month. %d days make a year of seasons, %s of play.\n\n"
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:93
-#: res://scenes/menus/new_world_page.gd:94
-msgid "World size"
+#: res://scenes/menus/new_world_page.gd:483
+msgid "Day length, months and the size of the world are set independently. The year that technology has reached is separate and will follow Era and Progress."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.gd:94
-msgid "How far it is around the world. Worlds are round: Keep going in one direction and you come back to where you started. Sizes go from 200 km to 40,000 km, the size of the Earth.\n\nBigger worlds have more continents: 2–3 on the smallest, 3–5 at 1,000 km and about 15 on the largest, some of them grown together. Painted maps are stretched to fit.\n\n"
+#: res://scenes/menus/new_world_page.gd:486
+#: res://scenes/menus/new_world_page.gd:488
+msgid "Travel speed: ships"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:490
+#: res://scenes/menus/new_world_page.gd:492
+msgid "Travel speed: aircraft"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:495
+msgid "Reset to Preset"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:558
+msgid "Too small for %s."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:561
+msgid "Custom (%s)"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:584
+msgid "%d days"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:589
+#: res://scenes/menus/new_world_page.gd:590
+msgid "+%s km/h"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:594
+msgid " At %s, crossing a continent on foot takes many hours."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:595
+msgid "Full day/night cycle: %s  ·  Month: %d days (%s of play)  ·  Year of seasons (12 months): %d days (%s of play)  ·  World: %s"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:612
+#: res://scenes/world/world_map.gd:443
+msgid "Political Overlay"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:628
+msgid "Edit Map"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:648
+msgid "World map"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:648
+msgid "The whole world: Ice at both poles, grassland and hills in between, and deserts on either side of the equator, mostly in the south.\n\n"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:649
+msgid "Political Overlay (off by default) shows the nations: the main nations in their colors, neutral nations in grey, with their towns, roads, rail lines and, in a war, the front in red.\n\n"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:650
+msgid "Click the map to open the map editor. It changes how the map is generated (climate, continents, islands), paints your own map and its nations, and saves or loads maps."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:677
+msgid "Apply World Seed"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:690
+#: res://scenes/menus/new_world_page.gd:694
+msgid "World seed"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:691
+msgid "The number the whole map is generated from. The same seed and settings always make exactly the same world.\n\nCurrent seed: %d. Type another (digits only) and select Apply World Seed, or use the arrow for a random one."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:693
+msgid "\n\nYou painted this map, so a new seed would replace your work. The buttons ask first."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:724
+msgid "Seed %d applied."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:755
+msgid "Painted map"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:755
+msgid "Painted map: %s"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:756
+msgid "%s  ·  %s  ·  Continents: %d  ·  Islands: %d  ·  Land: %d%%"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:767
+msgid "Main nations: %d  ·  Neutral nations: %d%s"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:767
+msgid "  ·  Suggested to you: %s"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:769
+msgid "Nations: %s"
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:772
+msgid "This map has no nations (it was saved before they were added). To add them, select Generate Nations in the map editor."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:774
+msgid "The nations of this painted map were made for %s. To make them for %s, select Generate Nations in the map editor."
+msgstr ""
+
+#: res://scenes/menus/new_world_page.gd:866
+msgid "Choose the kind of world, then select Create World. The kind sets everything else; change what you like. The name and seed are filled in at random.\n\nAdvanced holds the map with its nations and the map editor, the sea, the numbers of nations, day length, the seasons and travel speeds. Opening it shows the entire world.\n\nYou choose your nation after creating the world.\n\nHover over any setting for details."
 msgstr ""
 
 #: res://scenes/menus/new_world_page.tscn:111
 msgid "Generates the world, saves it to a new slot and starts the game."
 msgstr ""
 
-#: res://scenes/menus/new_world_page.tscn:112
-msgid "Create World"
+#: res://scenes/menus/play_page.gd:24
+msgid "Start a world of your own, or join one that others host."
+msgstr ""
+
+#: res://scenes/menus/play_page.gd:32
+msgid "Quick Start"
+msgstr ""
+
+#: res://scenes/menus/play_page.gd:32
+msgid "A world in a single click, with recommended settings."
+msgstr ""
+
+#: res://scenes/menus/play_page.gd:34
+msgid "Not available yet: Quick Start arrives in a later update."
+msgstr ""
+
+#: res://scenes/menus/play_page.gd:36
+msgid "Choose the kind of world, its era, size and difficulty, and shape its map."
+msgstr ""
+
+#: res://scenes/menus/play_page.gd:37
+msgid "Play in a world hosted by a friend, or on a public or dedicated server."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:100
@@ -1855,10 +2389,10 @@ msgid "Lists the controls in the top-left corner while you play. F4 toggles it i
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:117
-#: res://scenes/menus/settings_menu.gd:174
-#: res://scenes/menus/settings_menu.gd:178
-#: res://scenes/menus/settings_menu.gd:248
-#: res://scenes/menus/settings_menu.gd:421
+#: res://scenes/menus/settings_menu.gd:176
+#: res://scenes/menus/settings_menu.gd:180
+#: res://scenes/menus/settings_menu.gd:250
+#: res://scenes/menus/settings_menu.gd:423
 msgid "Off"
 msgstr ""
 
@@ -1891,59 +2425,63 @@ msgid "Overall volume of everything."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:129
-msgid "Background music."
+msgid "Background music. There are no tracks yet."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:130
-msgid "World sounds: Building, impacts, wind and thunder."
+msgid "Wind, rain, thunder, the sea, rivers and animals."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:131
-msgid "Menu clicks and interface sounds."
+msgid "Hinges, servos, pistons, controls and impacts."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:132
+msgid "Effects"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:132
+msgid "Footsteps, swimming, climbing and landing."
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:133
+msgid "Interface"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:133
+msgid "Clicks in menus, notices and the camera."
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:134
 msgid "Other players talking."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:137
+#: res://scenes/menus/settings_menu.gd:139
 msgid "Voice chat"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:138
+#: res://scenes/menus/settings_menu.gd:140
 msgid "Hear players within 50 m in a shared world, and talk to them while you hold the talk key (T; Controls, Chat). The microphone is used only while the key is held."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:142
+#: res://scenes/menus/settings_menu.gd:144
 msgid "Fullscreen"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:142
+#: res://scenes/menus/settings_menu.gd:144
 msgid "Fill the whole screen instead of a window."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:143
+#: res://scenes/menus/settings_menu.gd:145
 msgid "V-Sync"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:144
+#: res://scenes/menus/settings_menu.gd:146
 msgid "Locks the frame rate to the monitor's refresh rate. Prevents tearing; can add a little input delay."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:147
-msgid "Frame rate limit"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:148
-msgid "Unlimited"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:148
-msgid "%d FPS"
-msgstr ""
-
 #: res://scenes/menus/settings_menu.gd:149
-msgid "Limits the number of frames drawn per second. Lower limits reduce power use and heat."
+msgid "Frame rate limit"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:15
@@ -1958,22 +2496,34 @@ msgid "General options and diagnostics."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:150
-msgid "View distance"
+msgid "Unlimited"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:150
+msgid "%d FPS"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:151
-msgid "How far the ground and the sea are drawn in detail. The planet is as large as the Earth: Standing on a beach, the horizon is only 5 km away; from a plane at 10 km it is 360 km. Beyond this distance you see a simple picture of the planet. High up it grows by itself."
+msgid "Limits the number of frames drawn per second. Lower limits reduce power use and heat."
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:152
+msgid "View distance"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:153
-msgid "Ground detail"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:154
-msgid "How fine the triangles of the ground and the sea are close to you, and how quickly they get coarser with distance. Lower is faster. It only changes how the ground looks, never where you can walk."
+msgid "How far the ground and the sea are drawn in detail. The planet is as large as the Earth: Standing on a beach, the horizon is only 5 km away; from a plane at 10 km it is 360 km. Beyond this distance you see a simple picture of the planet. High up it grows by itself."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:155
+msgid "Ground detail"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:156
+msgid "How fine the triangles of the ground and the sea are close to you, and how quickly they get coarser with distance. Lower is faster. It only changes how the ground looks, never where you can walk."
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:157
 #: res://scripts/vehicles/logic_words.gd:42
 #: res://scripts/vehicles/vehicle_design.gd:57
 #: res://scripts/vehicles/vehicle_design.gd:60
@@ -1981,16 +2531,17 @@ msgstr ""
 msgid "Lowest"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:155
-#: res://scenes/menus/settings_menu.gd:174
+#: res://scenes/menus/settings_menu.gd:157
+#: res://scenes/menus/settings_menu.gd:176
 msgid "Low"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:155
+#: res://scenes/menus/settings_menu.gd:157
+#: res://scripts/game/world_config.gd:92
 msgid "High"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:155
+#: res://scenes/menus/settings_menu.gd:157
 #: res://scripts/vehicles/logic_words.gd:42
 #: res://scripts/vehicles/vehicle_design.gd:57
 #: res://scripts/vehicles/vehicle_design.gd:60
@@ -1998,22 +2549,12 @@ msgstr ""
 msgid "Highest"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:156
+#: res://scenes/menus/settings_menu.gd:158
 msgid "Object distance"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:157
-msgid "How far you see small things: Grass, stones, shrubs and the footprints you leave. Zooming in shows them further away."
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:158
-#: res://scenes/world/waypoints.gd:98
-#: res://scenes/world/world.gd:440
-msgid "%d m"
-msgstr ""
-
 #: res://scenes/menus/settings_menu.gd:159
-msgid "Tree distance"
+msgid "How far you see small things: Grass, stones, shrubs and the footprints you leave. Zooming in shows them further away."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:16
@@ -2026,36 +2567,42 @@ msgid "Volume levels."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:160
-msgid "How far you see single trees. Beyond it, woods are only a darker green on the ground. Up close they are full models, further away flat pictures of them, so a long distance costs less than it seems."
+#: res://scenes/world/waypoints.gd:98
+#: res://scenes/world/world.gd:473
+msgid "%d m"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:161
+msgid "Tree distance"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:162
+msgid "How far you see single trees. Beyond it, woods are only a darker green on the ground. Up close they are full models, further away flat pictures of them, so a long distance costs less than it seems."
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:163
 #: res://scenes/world/waypoints.gd:100
 msgid "%.1f km"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:164
+#: res://scenes/menus/settings_menu.gd:166
 msgid "Photo resolution"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:165
+#: res://scenes/menus/settings_menu.gd:167
 msgid "Same as the screen"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:165
+#: res://scenes/menus/settings_menu.gd:167
 msgid "Full HD (1080)"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:165
+#: res://scenes/menus/settings_menu.gd:167
 msgid "QHD (1440)"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:166
+#: res://scenes/menus/settings_menu.gd:168
 msgid "Height in pixels of the pictures you take in photo mode; they keep the shape of your screen. Larger ones are drawn again for the picture, so the game pauses briefly while it is taken. 8K needs a lot of graphics memory."
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:169
-msgid "Graphics quality"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:17
@@ -2068,48 +2615,40 @@ msgstr ""
 msgid "Display mode and rendering quality."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:170
+#: res://scenes/menus/settings_menu.gd:171
+msgid "Graphics quality"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:172
 msgid " (recommended)"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:171
+#: res://scenes/menus/settings_menu.gd:173
 msgid "Overall rendering quality: Lighting, reflections, clouds and effects."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:174
+#: res://scenes/menus/settings_menu.gd:176
 msgid "Shadows"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:174
+#: res://scenes/menus/settings_menu.gd:176
 msgid "High (recommended)"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:174
+#: res://scenes/menus/settings_menu.gd:176
 msgid "Ultra"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:175
+#: res://scenes/menus/settings_menu.gd:177
 msgid "How sharp shadows are and how far they reach. Turning them off is the quickest way to a higher frame rate."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:176
+#: res://scenes/menus/settings_menu.gd:178
 msgid "Particle effects"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:177
-msgid "Blowing sand and snow, sea spray, the puffs of your steps and volcanic smoke. Turning them off saves the most where there is a lot of it; rain and snowfall stay. Volcanoes then show only a thin, cheap plume."
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:178
-msgid "Falling leaves"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:178
-msgid "Many (recommended)"
-msgstr ""
-
 #: res://scenes/menus/settings_menu.gd:179
-msgid "Leaves falling from nearby trees, more of them in autumn, and snow blowing off trees in arctic winters. Needs particle effects; off on the lowest graphics quality."
+msgid "Blowing sand and snow, sea spray, the puffs of your steps and volcanic smoke. Turning them off saves the most where there is a lot of it; rain and snowfall stay. Volcanoes then show only a thin, cheap plume."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:18
@@ -2124,6 +2663,18 @@ msgstr ""
 msgid "All key and mouse bindings. Expand a group and click a box to change it. Each control supports up to three bindings."
 msgstr ""
 
+#: res://scenes/menus/settings_menu.gd:180
+msgid "Falling leaves"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:180
+msgid "Many (recommended)"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:181
+msgid "Leaves falling from nearby trees, more of them in autumn, and snow blowing off trees in arctic winters. Needs particle effects; off on the lowest graphics quality."
+msgstr ""
+
 #: res://scenes/menus/settings_menu.gd:19
 #: res://scenes/menus/settings_menu.gd:66
 msgid "Gameplay"
@@ -2131,10 +2682,6 @@ msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:19
 msgid "Camera and how the controls feel."
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:198
-msgid "Click an empty box to add a key, a combination such as Ctrl+Shift+Z, or a mouse button. Click a filled box twice to replace it.\n\nFn combinations work if your keyboard turns them into a key the game can see; most don't report Fn itself."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:20
@@ -2146,42 +2693,42 @@ msgstr ""
 msgid "Colours, interface size and tooltips."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:216
+#: res://scenes/menus/settings_menu.gd:200
+msgid "Click an empty box to add a key, a combination such as Ctrl+Shift+Z, or a mouse button. Click a filled box twice to replace it.\n\nFn combinations work if your keyboard turns them into a key the game can see; most don't report Fn itself."
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:218
 #: res://scripts/vehicles/vehicle_design.gd:61
 msgid "Toggle"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:217
+#: res://scenes/menus/settings_menu.gd:219
 msgid "On: press once to start and again to stop. Off: hold it down."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:225
+#: res://scenes/menus/settings_menu.gd:227
 msgid "Mouse sensitivity"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:226
+#: res://scenes/menus/settings_menu.gd:228
 msgid "How far the camera turns as you move the mouse."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:228
+#: res://scenes/menus/settings_menu.gd:230
 msgid "Invert vertical look"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:228
+#: res://scenes/menus/settings_menu.gd:230
 msgid "Moving the mouse up turns the view down."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:229
-#: res://scenes/world/photo_mode.gd:487
+#: res://scenes/menus/settings_menu.gd:231
+#: res://scenes/world/photo_mode.gd:488
 msgid "Field of view"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:230
+#: res://scenes/menus/settings_menu.gd:232
 msgid "How wide the camera sees. Wider shows more but makes things look smaller."
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:238
-msgid "Colour scheme"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:24
@@ -2189,39 +2736,27 @@ msgid "Fastest. No glow, ambient occlusion, reflections, fog effects or bounce l
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:240
+msgid "Colour scheme"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:242
 msgid "Colours used by every menu and HUD."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:243
+#: res://scenes/menus/settings_menu.gd:245
 msgid "Interface scale"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:245
+#: res://scenes/menus/settings_menu.gd:247
 msgid "Scales all menus and text."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:246
+#: res://scenes/menus/settings_menu.gd:248
 msgid "Colour vision"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:247
-msgid "Which colours stand for right and left, clockwise and counter-clockwise, up and down, and for good and bad: on the vehicle editor's arrows, the axes of the mirror and the select box, and in the menus."
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:248
-msgid "Tooltips"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:248
-msgid "Names and Hints"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:248
-msgid "Names Only"
-msgstr ""
-
 #: res://scenes/menus/settings_menu.gd:249
-msgid "What is shown under the crosshair and the mouse."
+msgid "Which colours stand for right and left, clockwise and counter-clockwise, up and down, and for good and bad: on the vehicle editor's arrows, the axes of the mirror and the select box, and in the menus."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:25
@@ -2229,49 +2764,65 @@ msgid "Ambient occlusion, glow, footprints, light rays underwater and on the sea
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:250
-msgid "The name and state of what you look at (a switch, knob, light, processor, servo), the key that uses it and what it does, and small tips under the mouse in menus and the vehicle editor."
+msgid "Tooltips"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:250
+msgid "Names and Hints"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:250
+msgid "Names Only"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:251
-msgid "Only the name and state of what you look at, such as \"Lights: on\". No keys, and no tips in menus."
+msgid "What is shown under the crosshair and the mouse."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:252
-msgid "Nothing under the crosshair or the mouse."
+msgid "The name and state of what you look at (a switch, knob, light, processor, servo), the key that uses it and what it does, and small tips under the mouse in menus and the vehicle editor."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:253
-msgid "Crosshair"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:253
-msgid "The cross in the middle of the screen while you walk around."
+msgid "Only the name and state of what you look at, such as \"Lights: on\". No keys, and no tips in menus."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:254
-msgid "Chat Messages"
+msgid "Nothing under the crosshair or the mouse."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:255
+msgid "Crosshair"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:255
+msgid "The cross in the middle of the screen while you walk around."
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:256
+msgid "Chat Messages"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:257
 msgid "New chat messages in the corner while the chat is closed. Off: they show only when you open the chat."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:256
+#: res://scenes/menus/settings_menu.gd:258
 msgid "Vehicle editor background"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:256
-#: res://scenes/world/vehicle.gd:823
+#: res://scenes/menus/settings_menu.gd:258
+#: res://scenes/world/vehicle.gd:847
 #: res://scripts/vehicles/part_catalog.gd:93
 msgid "Light"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:256
-#: res://scenes/world/vehicle.gd:493
+#: res://scenes/menus/settings_menu.gd:258
+#: res://scenes/world/vehicle.gd:501
 msgid "Dark"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:257
+#: res://scenes/menus/settings_menu.gd:259
 msgid "What is behind the vehicle you are building: a plain color, or the editor and the land around it. Also in the editor itself, behind the gear."
 msgstr ""
 
@@ -2283,7 +2834,7 @@ msgstr ""
 msgid "Everything on: Global illumination (SDFGI), the finest clouds, every particle, light on the sea floor up to 160 m and the best filtering. Recommended for modern GPUs."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:302
+#: res://scenes/menus/settings_menu.gd:304
 msgid "Settings applied."
 msgstr ""
 
@@ -2295,11 +2846,11 @@ msgstr ""
 msgid "Cool slate blues with amber highlights: The house style."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:313
+#: res://scenes/menus/settings_menu.gd:315
 msgid "Recommended defaults loaded. Select Apply to keep them."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:313
+#: res://scenes/menus/settings_menu.gd:315
 msgid "The recommended defaults are already in use."
 msgstr ""
 
@@ -2335,15 +2886,15 @@ msgstr ""
 msgid "The sharpest shadows, up to 280 m: plants up to 160 m, stones up to 280 m."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:421
-#: res://scenes/menus/settings_menu.gd:424
-#: res://scenes/world/vehicle.gd:497
-#: res://scenes/world/vehicle.gd:499
-#: res://scenes/world/vehicle.gd:840
+#: res://scenes/menus/settings_menu.gd:423
+#: res://scenes/menus/settings_menu.gd:426
+#: res://scenes/world/vehicle.gd:505
+#: res://scenes/world/vehicle.gd:507
+#: res://scenes/world/vehicle.gd:864
 msgid "On"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:482
+#: res://scenes/menus/settings_menu.gd:484
 msgid "\n\n%s: %s"
 msgstr ""
 
@@ -2365,6 +2916,10 @@ msgstr ""
 
 #: res://scenes/menus/settings_menu.tscn:112
 msgid "Apply and save all changes."
+msgstr ""
+
+#: res://scenes/menus/settings_menu.tscn:113
+msgid "Apply"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.tscn:121
@@ -2427,7 +2982,7 @@ msgid "Public Server"
 msgstr ""
 
 #: res://scenes/server/server_setup.gd:147
-msgid "Opens a world on this computer that anyone can find and join. The server is a program of its own: it runs without a window, and goes on when you close this one. It needs Steam, and runs under the account signed in here. You can play on it yourself: Multiplayer → Public Servers → On this computer."
+msgid "Opens a world on this computer that anyone can find and join. The server is a program of its own: it runs without a window, and goes on when you close this one. It needs Steam, and runs under the account signed in here. You can play on it yourself: New World → Join → On This Computer."
 msgstr ""
 
 #: res://scenes/server/server_setup.gd:158
@@ -2601,7 +3156,7 @@ msgid "No outputs in its code"
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_logic_view.gd:440
-#: res://scenes/world/vehicle.gd:508
+#: res://scenes/world/vehicle.gd:516
 msgid "No outputs"
 msgstr ""
 
@@ -2675,10 +3230,10 @@ msgid "Nothing linked yet, and no outputs in its code."
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_part_panel.gd:252
-#: res://scenes/world/vehicle.gd:490
-#: res://scenes/world/vehicle.gd:507
-#: res://scripts/ui/performance_overlay.gd:370
-#: res://scripts/vehicles/logic_words.gd:101
+#: res://scenes/world/vehicle.gd:498
+#: res://scenes/world/vehicle.gd:515
+#: res://scripts/game/nation_book.gd:205
+#: res://scripts/game/nation_book.gd:228
 msgid "%s %s"
 msgstr ""
 
@@ -2846,10 +3401,6 @@ msgstr ""
 msgid "Stretch a part's flat sides, a block at a time."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_tool_panel.gd:222
-msgid "Custom"
-msgstr ""
-
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:227
 msgid "Mix a color of your own."
 msgstr ""
@@ -2880,8 +3431,8 @@ msgstr ""
 
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:25
 #: res://scenes/vehicle_editor/processor_page.gd:175
-#: res://scenes/world/world.gd:808
-#: res://scenes/world/world.gd:815
+#: res://scenes/world/world.gd:846
+#: res://scenes/world/world.gd:853
 msgid "Logic"
 msgstr ""
 
@@ -2939,7 +3490,7 @@ msgstr ""
 
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:29
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:520
-#: res://scenes/world/hud.gd:139
+#: res://scenes/world/hud.gd:140
 msgid "Move"
 msgstr ""
 
@@ -3363,7 +3914,7 @@ msgid "While"
 msgstr ""
 
 #: res://scenes/vehicle_editor/logic_board.gd:679
-#: res://scenes/world/vehicle.gd:280
+#: res://scenes/world/vehicle.gd:283
 #: res://scripts/vehicles/logic_words.gd:75
 #: res://scripts/vehicles/logic_words.gd:135
 msgid "Stop"
@@ -3602,8 +4153,8 @@ msgid "Save as New"
 msgstr ""
 
 #: res://scenes/vehicle_editor/processor_page.gd:161
-#: res://scenes/world/vehicle.gd:508
-#: res://scenes/world/vehicle.gd:510
+#: res://scenes/world/vehicle.gd:516
+#: res://scenes/world/vehicle.gd:518
 #: res://scripts/ui/performance_overlay.gd:173
 #: res://scripts/ui/performance_overlay.gd:233
 msgid "Processor"
@@ -3649,11 +4200,6 @@ msgstr ""
 #: res://scenes/vehicle_editor/processor_page.gd:216
 #: res://scenes/vehicle_editor/processor_page.gd:806
 msgid "Shown on its top: as many letters as its size has room for (%d)."
-msgstr ""
-
-#: res://scenes/vehicle_editor/processor_page.gd:219
-#: res://scripts/vehicles/logic_words.gd:39
-msgid "Size"
 msgstr ""
 
 #: res://scenes/vehicle_editor/processor_page.gd:225
@@ -3909,7 +4455,7 @@ msgid "Description (shown in the logic tool)"
 msgstr ""
 
 #: res://scenes/vehicle_editor/processor_page.gd:597
-#: res://scenes/world/vehicle.gd:499
+#: res://scenes/world/vehicle.gd:507
 msgid "Up"
 msgstr ""
 
@@ -4279,7 +4825,7 @@ msgstr ""
 msgid "This vehicle"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:2072
+#: res://scenes/vehicle_editor/vehicle_editor.gd:2074
 msgid "%d %s had no room and %s left out."
 msgstr ""
 
@@ -4292,7 +4838,7 @@ msgid "You can only watch. %s hasn't unlocked this vehicle for building."
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor.gd:523
-#: res://scenes/vehicle_editor/vehicle_editor.gd:2068
+#: res://scenes/vehicle_editor/vehicle_editor.gd:2070
 msgid "There is no room for this part here."
 msgstr ""
 
@@ -4367,13 +4913,6 @@ msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:166
 msgid "Take the part under the mouse"
-msgstr ""
-
-#: res://scenes/vehicle_editor/vehicle_editor_ui.gd:167
-#: res://scenes/world/hud.gd:141
-#: res://scenes/world/hud.gd:143
-#: res://scenes/world/hud.gd:145
-msgid "%s / %s"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:167
@@ -4507,7 +5046,7 @@ msgid "Undo, redo, focus on build"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:211
-#: res://scenes/world/hud.gd:146
+#: res://scenes/world/hud.gd:147
 msgid "%s / Esc"
 msgstr ""
 
@@ -4530,10 +5069,6 @@ msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:274
 msgid "%s invites you to build together: %s"
-msgstr ""
-
-#: res://scenes/vehicle_editor/vehicle_editor_ui.gd:274
-msgid "No"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:345
@@ -4738,10 +5273,6 @@ msgid "Lists the players in this world."
 msgstr ""
 
 #: res://scenes/world/chat.gd:38
-msgid "Local"
-msgstr ""
-
-#: res://scenes/world/chat.gd:38
 msgid "Global"
 msgstr ""
 
@@ -4766,10 +5297,12 @@ msgid "Type the message after it: /announce Back in five minutes."
 msgstr ""
 
 #: res://scenes/world/chat.gd:40
+#: res://scripts/game/world_config.gd:88
 msgid "Small"
 msgstr ""
 
 #: res://scenes/world/chat.gd:40
+#: res://scripts/game/world_config.gd:88
 msgid "Large"
 msgstr ""
 
@@ -4918,10 +5451,6 @@ msgstr ""
 msgid "Game Settings"
 msgstr ""
 
-#: res://scenes/world/game_settings.gd:185
-msgid "Environment"
-msgstr ""
-
 #: res://scenes/world/game_settings.gd:190
 msgid "Host this world or another, or join a server."
 msgstr ""
@@ -4931,7 +5460,6 @@ msgid "Restores the world's own weather and time of day."
 msgstr ""
 
 #: res://scenes/world/game_settings.gd:225
-#: res://scripts/game/world_config.gd:51
 msgid "Default"
 msgstr ""
 
@@ -4952,7 +5480,7 @@ msgid "Holds the time of day at the set value. Everything else continues."
 msgstr ""
 
 #: res://scenes/world/game_settings.gd:252
-#: res://scenes/world/photo_mode.gd:478
+#: res://scenes/world/photo_mode.gd:479
 msgid "Time of day"
 msgstr ""
 
@@ -5000,35 +5528,35 @@ msgstr ""
 msgid "Only admins of the server can change these."
 msgstr ""
 
-#: res://scenes/world/hud.gd:140
+#: res://scenes/world/hud.gd:141
 msgid "Jump, sprint, crouch"
 msgstr ""
 
-#: res://scenes/world/hud.gd:141
+#: res://scenes/world/hud.gd:142
 msgid "Zoom, camera view"
 msgstr ""
 
-#: res://scenes/world/hud.gd:142
+#: res://scenes/world/hud.gd:143
 msgid "Use (editor, doors, controls)"
 msgstr ""
 
-#: res://scenes/world/hud.gd:143
+#: res://scenes/world/hud.gd:144
 msgid "Vehicle you look at: back to the editor, clear"
 msgstr ""
 
-#: res://scenes/world/hud.gd:144
+#: res://scenes/world/hud.gd:145
 msgid "Map, photo mode, game settings"
 msgstr ""
 
-#: res://scenes/world/hud.gd:145
+#: res://scenes/world/hud.gd:146
 msgid "Chat, talk (hold)"
 msgstr ""
 
-#: res://scenes/world/hud.gd:146
+#: res://scenes/world/hud.gd:147
 msgid "Save, pause"
 msgstr ""
 
-#: res://scenes/world/hud.gd:147
+#: res://scenes/world/hud.gd:148
 msgid "Performance, graphs, collider view"
 msgstr ""
 
@@ -5055,6 +5583,10 @@ msgstr ""
 
 #: res://scenes/world/name_tags.gd:101
 msgid "Talking"
+msgstr ""
+
+#: res://scenes/world/nature_sounds.gd:287
+msgid "Find the water's edge"
 msgstr ""
 
 #: res://scenes/world/pause_menu.gd:100
@@ -5162,19 +5694,19 @@ msgstr ""
 msgid "View reset"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:289
+#: res://scenes/world/photo_mode.gd:290
 msgid "Rendering picture…"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:293
+#: res://scenes/world/photo_mode.gd:294
 msgid "The picture could not be taken"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:302
+#: res://scenes/world/photo_mode.gd:303
 msgid "Saving picture…"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:303
+#: res://scenes/world/photo_mode.gd:304
 msgid "Save picture"
 msgstr ""
 
@@ -5187,6 +5719,7 @@ msgid "Warm"
 msgstr ""
 
 #: res://scenes/world/photo_mode.gd:33
+#: res://scripts/game/world_config.gd:92
 msgid "Cold"
 msgstr ""
 
@@ -5194,11 +5727,11 @@ msgstr ""
 msgid "Film"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:340
+#: res://scenes/world/photo_mode.gd:341
 msgid "Picture saved"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:340
+#: res://scenes/world/photo_mode.gd:341
 msgid "The picture could not be saved (%s)"
 msgstr ""
 
@@ -5206,57 +5739,57 @@ msgstr ""
 msgid "Black and White"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:471
+#: res://scenes/world/photo_mode.gd:472
 msgid "Photo Mode"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:476
+#: res://scenes/world/photo_mode.gd:477
 msgid "Use world time"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:483
+#: res://scenes/world/photo_mode.gd:484
 msgid "Filter"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:484
+#: res://scenes/world/photo_mode.gd:485
 #: res://scripts/vehicles/vehicle_design.gd:64
 #: res://scripts/vehicles/vehicle_design.gd:67
 msgid "Brightness"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:490
+#: res://scenes/world/photo_mode.gd:491
 msgid "Hide character"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:491
+#: res://scenes/world/photo_mode.gd:492
 msgid "Follow character"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:492
+#: res://scenes/world/photo_mode.gd:493
 msgid "Teleport to Current Location"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:493
+#: res://scenes/world/photo_mode.gd:494
 msgid "Reset View"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:494
+#: res://scenes/world/photo_mode.gd:495
 msgid "Take Picture"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:495
+#: res://scenes/world/photo_mode.gd:496
 msgid "Open Pictures Folder"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:534
+#: res://scenes/world/photo_mode.gd:535
 msgid "%s %s %s %s: Fly  ·  %s / %s: Down / Up  ·  %s, %s or both: Fly faster  ·  %s: Fly slower\n"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:535
+#: res://scenes/world/photo_mode.gd:536
 msgid "%s (hold): Look around  ·  %s: Pause or resume world  ·  %s: Toggle panel  ·  %s: Take picture\n"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:536
+#: res://scenes/world/photo_mode.gd:537
 msgid "%s: Follow character or fly free  ·  %s: Teleport to current location  ·  %s: Reset view  ·  %s: Exit photo mode"
 msgstr ""
 
@@ -5332,53 +5865,53 @@ msgstr ""
 msgid "shader_type canvas_item;\nrender_mode blend_disabled, unshaded;\n"
 msgstr ""
 
-#: res://scenes/world/vehicle.gd:280
+#: res://scenes/world/vehicle.gd:283
 #: res://scripts/vehicles/logic_words.gd:74
 msgid "Start"
 msgstr ""
 
-#: res://scenes/world/vehicle.gd:281
+#: res://scenes/world/vehicle.gd:284
 msgid "Open"
 msgstr ""
 
-#: res://scenes/world/vehicle.gd:38
+#: res://scenes/world/vehicle.gd:41
 msgid "x,y,z/out/Slider 2"
 msgstr ""
 
-#: res://scenes/world/vehicle.gd:493
-#: res://scenes/world/vehicle.gd:497
-#: res://scenes/world/vehicle.gd:500
 #: res://scenes/world/vehicle.gd:501
+#: res://scenes/world/vehicle.gd:505
 #: res://scenes/world/vehicle.gd:508
+#: res://scenes/world/vehicle.gd:509
+#: res://scenes/world/vehicle.gd:516
 msgid "%s: %s"
 msgstr ""
 
-#: res://scenes/world/vehicle.gd:493
+#: res://scenes/world/vehicle.gd:501
 msgid "Lit (%d)"
 msgstr ""
 
-#: res://scenes/world/vehicle.gd:499
+#: res://scenes/world/vehicle.gd:507
 #: res://scripts/vehicles/logic_ports.gd:78
 msgid "Pressed"
 msgstr ""
 
-#: res://scenes/world/vehicle.gd:514
+#: res://scenes/world/vehicle.gd:522
 msgid "Carriage: Given %s, at %s blocks"
 msgstr ""
 
-#: res://scenes/world/vehicle.gd:517
+#: res://scenes/world/vehicle.gd:525
 msgid "%s: Given %s, at %s°"
 msgstr ""
 
-#: res://scenes/world/vehicle.gd:517
+#: res://scenes/world/vehicle.gd:525
 msgid "Servo"
 msgstr ""
 
-#: res://scenes/world/vehicle.gd:517
+#: res://scenes/world/vehicle.gd:525
 msgid "Hinge"
 msgstr ""
 
-#: res://scenes/world/vehicle.gd:60
+#: res://scenes/world/vehicle.gd:63
 msgid "x,y,z/out/Name"
 msgstr ""
 
@@ -5408,7 +5941,7 @@ msgstr ""
 
 #: res://scenes/world/vehicles.gd:337
 #: res://scenes/world/vehicles.gd:339
-#: res://scenes/world/world_map.gd:346
+#: res://scenes/world/world_map.gd:371
 msgid "this vehicle"
 msgstr ""
 
@@ -5481,264 +6014,336 @@ msgstr ""
 msgid "Spray"
 msgstr ""
 
-#: res://scenes/world/world.gd:1001
-msgid "expected exactly one test save, found %d"
+#: res://scenes/world/world.gd:1002
+msgid "start point %s is not on land"
 msgstr ""
 
-#: res://scenes/world/world.gd:1014
-msgid "a buried box didn't come back up"
+#: res://scenes/world/world.gd:1008
+msgid "player isn't standing on the ground (feet %s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1027
-msgid "moving far away: player at %s, expected %s"
+#: res://scenes/world/world.gd:1010
+msgid "player feet %.2f m off the terrain"
 msgstr ""
 
-#: res://scenes/world/world.gd:1029
-msgid "moving the origin moved a box"
+#: res://scenes/world/world.gd:1023
+msgid "the storm brought no wind or rain (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1036
-msgid "once around the world the box is at %s, not %s"
+#: res://scenes/world/world.gd:1025
+msgid "the wind pushes a standing character"
+msgstr ""
+
+#: res://scenes/world/world.gd:1030
+msgid "the game settings panel didn't open"
+msgstr ""
+
+#: res://scenes/world/world.gd:1034
+msgid "resetting the environment left something set by hand"
+msgstr ""
+
+#: res://scenes/world/world.gd:1038
+msgid "closing the game settings didn't give the controls back"
+msgstr ""
+
+#: res://scenes/world/world.gd:1042
+msgid "the map didn't open"
 msgstr ""
 
 #: res://scenes/world/world.gd:1045
-msgid "photo mode didn't pause the world"
+msgid "closing the map didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1052
-msgid "photo mode: the camera didn't fly, the HUD stayed, or the time didn't change"
-msgstr ""
-
-#: res://scenes/world/world.gd:1054
-msgid "the character isn't in the picture"
+#: res://scenes/world/world.gd:1051
+msgid "save failed"
 msgstr ""
 
 #: res://scenes/world/world.gd:1058
-msgid "the head shows in first person"
+msgid "reloaded map differs from the saved one"
+msgstr ""
+
+#: res://scenes/world/world.gd:1060
+msgid "reloaded config differs"
 msgstr ""
 
 #: res://scenes/world/world.gd:1064
-msgid "after photo mode the body is gone in third person"
+msgid "reload restored vehicle editors at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1068
-msgid "leaving photo mode didn't restore everything"
+#: res://scenes/world/world.gd:1066
+msgid "reload changed the weather settings"
+msgstr ""
+
+#: res://scenes/world/world.gd:1070
+msgid "Test"
 msgstr ""
 
 #: res://scenes/world/world.gd:1073
-msgid "photo mode forgot its panel (%s)"
+msgid "autosaves: kept %d of 3, or the newest isn't first"
 msgstr ""
 
-#: res://scenes/world/world.gd:1079
-msgid "photo mode didn't bring the character to the camera"
+#: res://scenes/world/world.gd:1075
+msgid "an autosave replaced the real save"
 msgstr ""
 
-#: res://scenes/world/world.gd:1086
-msgid "pausing didn't pause the tree / show the pause menu"
+#: res://scenes/world/world.gd:1077
+msgid "expected exactly one test save, found %d"
 msgstr ""
 
 #: res://scenes/world/world.gd:1090
-msgid "settings overlay didn't open over the pause menu"
+msgid "a buried box didn't come back up"
 msgstr ""
 
-#: res://scenes/world/world.gd:1095
-msgid "closing the settings overlay didn't return to the pause menu"
+#: res://scenes/world/world.gd:1103
+msgid "moving far away: player at %s, expected %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1099
-msgid "the multiplayer page didn't open over the pause menu"
+#: res://scenes/world/world.gd:1105
+msgid "moving the origin moved a box"
 msgstr ""
 
-#: res://scenes/world/world.gd:1114
-msgid "Esc in the save question didn't just go back to the pause menu"
+#: res://scenes/world/world.gd:1112
+msgid "once around the world the box is at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1118
-msgid "resume didn't unpause"
+#: res://scenes/world/world.gd:1121
+msgid "photo mode didn't pause the world"
 msgstr ""
 
 #: res://scenes/world/world.gd:1128
+msgid "photo mode: the camera didn't fly, the HUD stayed, or the time didn't change"
+msgstr ""
+
+#: res://scenes/world/world.gd:1130
+msgid "the character isn't in the picture"
+msgstr ""
+
+#: res://scenes/world/world.gd:1134
+msgid "the head shows in first person"
+msgstr ""
+
+#: res://scenes/world/world.gd:1140
+msgid "after photo mode the body is gone in third person"
+msgstr ""
+
+#: res://scenes/world/world.gd:1144
+msgid "leaving photo mode didn't restore everything"
+msgstr ""
+
+#: res://scenes/world/world.gd:1149
+msgid "photo mode forgot its panel (%s)"
+msgstr ""
+
+#: res://scenes/world/world.gd:1155
+msgid "photo mode didn't bring the character to the camera"
+msgstr ""
+
+#: res://scenes/world/world.gd:1162
+msgid "pausing didn't pause the tree / show the pause menu"
+msgstr ""
+
+#: res://scenes/world/world.gd:1166
+msgid "settings overlay didn't open over the pause menu"
+msgstr ""
+
+#: res://scenes/world/world.gd:1171
+msgid "closing the settings overlay didn't return to the pause menu"
+msgstr ""
+
+#: res://scenes/world/world.gd:1175
+msgid "the multiplayer page didn't open over the pause menu"
+msgstr ""
+
+#: res://scenes/world/world.gd:1190
+msgid "Esc in the save question didn't just go back to the pause menu"
+msgstr ""
+
+#: res://scenes/world/world.gd:1194
+msgid "resume didn't unpause"
+msgstr ""
+
+#: res://scenes/world/world.gd:1204
 msgid "FAIL\n  - "
 msgstr ""
 
-#: res://scenes/world/world.gd:161
+#: res://scenes/world/world.gd:164
 msgid "“%s” is open. Your friends can join now"
 msgstr ""
 
-#: res://scenes/world/world.gd:161
+#: res://scenes/world/world.gd:164
 msgid "“%s” is open. Invite friends from Esc → Multiplayer"
 msgstr ""
 
-#: res://scenes/world/world.gd:162
+#: res://scenes/world/world.gd:165
 msgid "This world isn't shared. "
 msgstr ""
 
-#: res://scenes/world/world.gd:281
+#: res://scenes/world/world.gd:298
 msgid "Vehicles go back to a vehicle editor only from its building area"
 msgstr ""
 
-#: res://scenes/world/world.gd:292
+#: res://scenes/world/world.gd:309
 msgid "This vehicle is locked: only who made it, or the host, can take it back"
 msgstr ""
 
-#: res://scenes/world/world.gd:433
+#: res://scenes/world/world.gd:464
+msgid "Your nation"
+msgstr ""
+
+#: res://scenes/world/world.gd:466
 msgid "Date"
 msgstr ""
 
-#: res://scenes/world/world.gd:433
+#: res://scenes/world/world.gd:466
 msgid "Day %d, month %d, year %d"
 msgstr ""
 
-#: res://scenes/world/world.gd:435
+#: res://scenes/world/world.gd:468
 #: res://scripts/vehicles/logic_words.gd:61
 msgid "Time"
 msgstr ""
 
-#: res://scenes/world/world.gd:436
+#: res://scenes/world/world.gd:469
 msgid "Season here"
 msgstr ""
 
-#: res://scenes/world/world.gd:437
+#: res://scenes/world/world.gd:470
 msgid "Moon"
 msgstr ""
 
-#: res://scenes/world/world.gd:438
+#: res://scenes/world/world.gd:471
 msgid "Latitude"
 msgstr ""
 
-#: res://scenes/world/world.gd:438
-#: res://scenes/world/world.gd:439
+#: res://scenes/world/world.gd:471
+#: res://scenes/world/world.gd:472
 msgid "%.3f° %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:439
+#: res://scenes/world/world.gd:472
 msgid "Longitude"
 msgstr ""
 
-#: res://scenes/world/world.gd:440
+#: res://scenes/world/world.gd:473
 msgid "Altitude"
 msgstr ""
 
-#: res://scenes/world/world.gd:441
+#: res://scenes/world/world.gd:474
 msgid "Time played"
 msgstr ""
 
-#: res://scenes/world/world.gd:473
+#: res://scenes/world/world.gd:506
 msgid "Window closed"
 msgstr ""
 
-#: res://scenes/world/world.gd:487
-msgid "Leaving…"
-msgstr ""
-
-#: res://scenes/world/world.gd:501
+#: res://scenes/world/world.gd:534
 msgid "Quick save complete"
 msgstr ""
 
-#: res://scenes/world/world.gd:535
+#: res://scenes/world/world.gd:570
 msgid "Game saved"
 msgstr ""
 
-#: res://scenes/world/world.gd:538
+#: res://scenes/world/world.gd:573
 msgid "%s hosts and saves this world. You have a local copy."
 msgstr ""
 
-#: res://scenes/world/world.gd:560
+#: res://scenes/world/world.gd:595
 msgid "Save failed (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:576
+#: res://scenes/world/world.gd:611
 msgid "Autosaved"
 msgstr ""
 
-#: res://scenes/world/world.gd:576
+#: res://scenes/world/world.gd:611
 msgid "Autosave failed (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:598
-#: res://scenes/world/world.gd:610
+#: res://scenes/world/world.gd:636
+#: res://scenes/world/world.gd:648
 msgid "vehicle editors"
 msgstr ""
 
-#: res://scenes/world/world.gd:662
-msgid "teleport to (%.0f, %.0f), ground %.1f m: feet %.2f m off the ground, %.2f m after a jump"
-msgstr ""
-
-#: res://scenes/world/world.gd:665
-msgid "the character's ground had to be repaired %d times while teleporting"
-msgstr ""
-
-#: res://scenes/world/world.gd:67
+#: res://scenes/world/world.gd:70
 msgid "Waypoints"
 msgstr ""
 
-#: res://scenes/world/world.gd:680
-msgid "in a lake at %.1f m: swimming %s, water at %.1f m"
+#: res://scenes/world/world.gd:700
+msgid "teleport to (%.0f, %.0f), ground %.1f m: feet %.2f m off the ground, %.2f m after a jump"
 msgstr ""
 
-#: res://scenes/world/world.gd:698
-msgid "a river %.0f m wide didn't carry the character along"
+#: res://scenes/world/world.gd:703
+msgid "the character's ground had to be repaired %d times while teleporting"
 msgstr ""
 
 #: res://scenes/world/world.gd:718
+msgid "in a lake at %.1f m: swimming %s, water at %.1f m"
+msgstr ""
+
+#: res://scenes/world/world.gd:736
+msgid "a river %.0f m wide didn't carry the character along"
+msgstr ""
+
+#: res://scenes/world/world.gd:756
 msgid "no tree within 60 km of the start"
 msgstr ""
 
-#: res://scenes/world/world.gd:729
+#: res://scenes/world/world.gd:767
 msgid "walking into a tree (radius %.2f m) ended %.2f m from it, %.2f m aside"
 msgstr ""
 
-#: res://scenes/world/world.gd:731
+#: res://scenes/world/world.gd:769
 msgid "%d trees are solid around one character"
 msgstr ""
 
-#: res://scenes/world/world.gd:739
+#: res://scenes/world/world.gd:777
 msgid "a tree threw out the character put down in its place"
 msgstr ""
 
-#: res://scenes/world/world.gd:753
+#: res://scenes/world/world.gd:791
 msgid "a new world has %d vehicle editors"
 msgstr ""
 
-#: res://scenes/world/world.gd:759
+#: res://scenes/world/world.gd:797
 msgid "the vehicle editor is %.1f m away, %.2f m over the ground"
 msgstr ""
 
-#: res://scenes/world/world.gd:761
+#: res://scenes/world/world.gd:799
 msgid "a new world starts in the building area of the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:765
+#: res://scenes/world/world.gd:803
 msgid "the vehicle editor can be used from 4 m away"
 msgstr ""
 
-#: res://scenes/world/world.gd:769
+#: res://scenes/world/world.gd:807
 msgid "the vehicle editor can't be used from in front of its screen"
 msgstr ""
 
-#: res://scenes/world/world.gd:773
+#: res://scenes/world/world.gd:811
 msgid "using the vehicle editor didn't open the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:776
+#: res://scenes/world/world.gd:814
 msgid "closing the vehicle editor didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:799
+#: res://scenes/world/world.gd:837
 #: res://scripts/vehicles/logic_ports.gd:77
 msgid "Press"
 msgstr ""
 
-#: res://scenes/world/world.gd:800
+#: res://scenes/world/world.gd:838
 msgid "output(\"Product\", input(\"A\") * input(\"B\"))\noutput(\"Colour\", 255255255)\noutput(\"Lit\", input(\"Press\"))\n"
 msgstr ""
 
-#: res://scenes/world/world.gd:803
-#: res://scenes/world/world.gd:803
+#: res://scenes/world/world.gd:841
+#: res://scenes/world/world.gd:841
 msgid "Product"
 msgstr ""
 
-#: res://scenes/world/world.gd:804
+#: res://scenes/world/world.gd:842
 #: res://scripts/vehicles/logic_ports.gd:25
 #: res://scripts/vehicles/logic_ports.gd:80
 #: res://scripts/vehicles/logic_words.gd:64
@@ -5746,263 +6351,224 @@ msgstr ""
 msgid "Colour"
 msgstr ""
 
-#: res://scenes/world/world.gd:804
+#: res://scenes/world/world.gd:842
 msgid "Lit"
 msgstr ""
 
-#: res://scenes/world/world.gd:806
+#: res://scenes/world/world.gd:844
 msgid "logic: %s couldn't be linked to %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:811
+#: res://scenes/world/world.gd:849
 msgid "logic: the vehicle wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:821
+#: res://scenes/world/world.gd:859
 msgid "logic: 6 times 7 gave the dial %s and turned the servo to %.1f degrees"
 msgstr ""
 
-#: res://scenes/world/world.gd:828
+#: res://scenes/world/world.gd:866
 msgid "logic: holding the button lit the light: %s, letting go put it out: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:836
+#: res://scenes/world/world.gd:874
 msgid "logic: a button held by two players (down after one let go: %s) stayed down after the other left"
 msgstr ""
 
-#: res://scenes/world/world.gd:841
+#: res://scenes/world/world.gd:879
 msgid "logic: a vehicle standing still is still awake"
 msgstr ""
 
-#: res://scenes/world/world.gd:853
-#: res://scenes/world/world.gd:908
+#: res://scenes/world/world.gd:891
+#: res://scenes/world/world.gd:946
 msgid "Van"
 msgstr ""
 
-#: res://scenes/world/world.gd:856
+#: res://scenes/world/world.gd:894
 msgid "the van wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:864
+#: res://scenes/world/world.gd:902
 msgid "the van isn't at rest on the ground (%.2f m, %s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:866
+#: res://scenes/world/world.gd:904
 msgid "the van has the bodies %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:872
+#: res://scenes/world/world.gd:910
 msgid "standing in the van: they are at %s of it"
 msgstr ""
 
-#: res://scenes/world/world.gd:875
+#: res://scenes/world/world.gd:913
 msgid "the door can't be used from inside"
 msgstr ""
 
-#: res://scenes/world/world.gd:880
+#: res://scenes/world/world.gd:918
 msgid "the door only opened by %.0f degrees"
 msgstr ""
 
-#: res://scenes/world/world.gd:888
+#: res://scenes/world/world.gd:926
 msgid "the saved van didn't come back"
 msgstr ""
 
-#: res://scenes/world/world.gd:893
+#: res://scenes/world/world.gd:931
 msgid "the saved van came back at %s with %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:897
+#: res://scenes/world/world.gd:935
 msgid "the van isn't on the map"
 msgstr ""
 
-#: res://scenes/world/world.gd:901
+#: res://scenes/world/world.gd:939
 msgid "the van isn't in the vehicle editor's area"
 msgstr ""
 
-#: res://scenes/world/world.gd:907
+#: res://scenes/world/world.gd:945
 msgid "the van didn't go back into the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:909
+#: res://scenes/world/world.gd:947
 msgid "the van in the editor is called “%s”, unsaved %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:912
+#: res://scenes/world/world.gd:950
 msgid "the player isn't in front of the vehicle editor (%.1f m away)"
 msgstr ""
 
-#: res://scenes/world/world.gd:917
+#: res://scenes/world/world.gd:955
 msgid "the van wasn't removed"
 msgstr ""
 
-#: res://scenes/world/world.gd:927
-msgid "start point %s is not on land"
+#: res://scenes/world/world.gd:967
+msgid "the sounds weren't computed"
 msgstr ""
 
-#: res://scenes/world/world.gd:933
-msgid "player isn't standing on the ground (feet %s)"
+#: res://scenes/world/world.gd:979
+msgid "the sea is as loud behind one's back (%s dB)"
 msgstr ""
 
-#: res://scenes/world/world.gd:935
-msgid "player feet %.2f m off the terrain"
+#: res://scenes/world/world.gd:981
+msgid "a step wasn't played"
 msgstr ""
 
-#: res://scenes/world/world.gd:947
-msgid "the storm brought no wind or rain (%s)"
-msgstr ""
-
-#: res://scenes/world/world.gd:949
-msgid "the wind pushes a standing character"
-msgstr ""
-
-#: res://scenes/world/world.gd:954
-msgid "the game settings panel didn't open"
-msgstr ""
-
-#: res://scenes/world/world.gd:958
-msgid "resetting the environment left something set by hand"
-msgstr ""
-
-#: res://scenes/world/world.gd:962
-msgid "closing the game settings didn't give the controls back"
-msgstr ""
-
-#: res://scenes/world/world.gd:966
-msgid "the map didn't open"
-msgstr ""
-
-#: res://scenes/world/world.gd:969
-msgid "closing the map didn't give the controls back"
-msgstr ""
-
-#: res://scenes/world/world.gd:975
-msgid "save failed"
-msgstr ""
-
-#: res://scenes/world/world.gd:982
-msgid "reloaded map differs from the saved one"
-msgstr ""
-
-#: res://scenes/world/world.gd:984
-msgid "reloaded config differs"
+#: res://scenes/world/world.gd:983
+msgid "a step was heard from half a kilometre away"
 msgstr ""
 
 #: res://scenes/world/world.gd:988
-msgid "reload restored vehicle editors at %s, not %s"
+msgid "the vehicle editor isn't silent (%s playing)"
 msgstr ""
 
-#: res://scenes/world/world.gd:990
-msgid "reload changed the weather settings"
+#: res://scenes/world/world.gd:993
+msgid "the world stayed silent after the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:994
-msgid "Test"
-msgstr ""
-
-#: res://scenes/world/world.gd:997
-msgid "autosaves: kept %d of 3, or the newest isn't first"
-msgstr ""
-
-#: res://scenes/world/world.gd:999
-msgid "an autosave replaced the real save"
-msgstr ""
-
-#: res://scenes/world/world_map.gd:112
+#: res://scenes/world/world_map.gd:120
 msgid "Position  "
 msgstr ""
 
-#: res://scenes/world/world_map.gd:133
+#: res://scenes/world/world_map.gd:141
 msgid "%.3f° %s  %.3f° %s  ·  %d m"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:208
-msgid "Vehicle Editor"
+#: res://scenes/world/world_map.gd:160
+msgid "Draw the nations"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:230
+#: res://scenes/world/world_map.gd:255
 msgid "Waypoint %d"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:269
+#: res://scenes/world/world_map.gd:294
 #: res://scripts/vehicles/vehicle_library.gd:228
 msgid "Vehicle"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:270
+#: res://scenes/world/world_map.gd:295
 msgid "%s body %d"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:305
+#: res://scenes/world/world_map.gd:330
 msgid "Teleport Here"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:306
+#: res://scenes/world/world_map.gd:331
 msgid "Place Waypoint"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:309
-#: res://scenes/world/world_map.gd:322
+#: res://scenes/world/world_map.gd:334
+#: res://scenes/world/world_map.gd:347
 msgid "Remove Waypoint %d"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:311
-#: res://scenes/world/world_map.gd:323
+#: res://scenes/world/world_map.gd:336
+#: res://scenes/world/world_map.gd:348
 msgid "Clear All Waypoints"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:331
+#: res://scenes/world/world_map.gd:356
 msgid "Return to Editor"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:332
-#: res://scenes/world/world_map.gd:348
+#: res://scenes/world/world_map.gd:357
+#: res://scenes/world/world_map.gd:373
 msgid "Clear Vehicle"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:337
+#: res://scenes/world/world_map.gd:362
 msgid "Unlock Vehicle"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:339
+#: res://scenes/world/world_map.gd:364
 msgid "Lock Vehicle"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:341
+#: res://scenes/world/world_map.gd:366
 msgid "Locked by its owner"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:347
+#: res://scenes/world/world_map.gd:372
 msgid "Clear Vehicle?"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:347
+#: res://scenes/world/world_map.gd:372
 msgid "This removes %s from the world. It can't be undone; a saved copy in the vehicle editor stays."
 msgstr ""
 
-#: res://scenes/world/world_map.gd:407
+#: res://scenes/world/world_map.gd:432
 #: res://scripts/core/input_actions.gd:30
 #: res://scripts/core/input_actions.gd:140
 msgid "Map"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:413
+#: res://scenes/world/world_map.gd:438
 msgid "Flat"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:420
+#: res://scenes/world/world_map.gd:444
+msgid "Shows the nations, their towns, roads and rail lines, and the fronts."
+msgstr ""
+
+#: res://scenes/world/world_map.gd:451
 msgid "Center View"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:441
+#: res://scenes/world/world_map.gd:472
 msgid "Preparing map..."
 msgstr ""
 
-#: res://scenes/world/world_map.gd:457
+#: res://scenes/world/world_map.gd:488
 msgid "%s: pan  ·  %s / %s: zoom  ·  %s: options"
 msgstr ""
 
-#: res://scenes/world/world_map.gd:65
+#: res://scenes/world/world_map.gd:69
 msgid "Draw the map"
+msgstr ""
+
+#: res://scenes/world/world_sounds.gd:159
+#: res://scenes/world/world_sounds.gd:213
+msgid "SoundLoop"
 msgstr ""
 
 #: res://scenes/world/world_view.gd:157
@@ -6202,10 +6768,6 @@ msgstr ""
 msgid "Map editor"
 msgstr ""
 
-#: res://scripts/core/input_actions.gd:133
-msgid "Paint / set start location"
-msgstr ""
-
 #: res://scripts/core/input_actions.gd:134
 msgid "Rotate / move map (hold)"
 msgstr ""
@@ -6240,10 +6802,6 @@ msgstr ""
 
 #: res://scripts/core/input_actions.gd:142
 msgid "Waypoint menu"
-msgstr ""
-
-#: res://scripts/core/input_actions.gd:144
-msgid "Vehicles"
 msgstr ""
 
 #: res://scripts/core/input_actions.gd:144
@@ -6833,6 +7391,418 @@ msgstr ""
 msgid "Generate world map"
 msgstr ""
 
+#: res://scripts/game/nation_book.gd:140
+msgid "%s km²"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:141
+msgid "Population"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:142
+msgid "Towns"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:143
+#: res://scripts/game/world_config.gd:94
+msgid "Coast"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:144
+msgid "Borders"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:144
+msgid "None on land"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:149
+msgid "Known for"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:152
+msgid "%d %d %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:169
+msgid "At war with %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:169
+#: res://scripts/game/nation_book.gd:170
+#: res://scripts/game/nation_book.gd:183
+#: res://scripts/game/nation_book.gd:183
+msgid " and "
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:170
+msgid "%s, allied with %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:182
+msgid "%s and %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:183
+msgid "%s on one side and %s on the other"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:193
+msgid "Farming"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:193
+msgid "its farms and markets"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:20
+msgid "Hallstrand Federation"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:20
+msgid "Engineers and industry"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:203
+msgid "on the coast"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:203
+msgid "without a coast"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:206
+msgid "%s neutral nation %s, governed by %s. It lives from %s; around the capital, %s, lies %s."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:207
+msgid "A large"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:207
+msgid "A small"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:22
+msgid "A federation of industrial provinces, led by a directorate of engineers. Hallstrand respects competence, precision and procedure, and would rather build one good machine than three poor ones.\n\nIts factories are the best anywhere, but they run on ore and fuel from abroad. That dependence is behind most of its quarrels."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:23
+msgid "Its provinces joined over a shared railway: first the timetable, then the tariffs, then the government. The directorate that ran the line never gave the power back. It argues to this day whether the federation should grow by trade or by force."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:24
+msgid "Precision machinery, engines, combined arms"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:25
+msgid "Meridian Commonwealth"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:25
+msgid "Size, supply and mass production"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:27
+msgid "An elected union of states with a great deal of farmland, and even more factories. Meridian is slow to enter a war and hard to stop once it has: what it builds, it builds by the thousand.\n\nPublic opinion decides here. Governments that start wars lightly, or lose them slowly, do not last."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:28
+msgid "The states signed their union after a long drought, to share grain and pay for harbors together. Since then every generation has argued about the same thing: whether the rest of the world is any of their business. Volunteers usually leave before the vote is counted."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:29
+msgid "Logistics, air and sea power, trucks"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:30
+msgid "Vostrel Union"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:30
+msgid "Endurance and numbers"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:32
+msgid "A union governed by a council and its powerful chairman. Vostrel expects to be attacked and prepares for it: deep defenses, great stocks, and machines that anyone can repair with a hammer.\n\nIt gives ground, waits, and comes back with everything at once."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:33
+msgid "It has been invaded more often than any other nation, and every town keeps a monument to one siege or another. The council was formed during the last of them and promised to step down after the war. The state of emergency has been extended every year since."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:34
+msgid "Artillery, armor in great numbers, raw materials"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:35
+msgid "Aokai Isles"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:35
+msgid "Seafarers and shipbuilders"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:37
+msgid "A council of seafaring houses under a ceremonial sovereign. Aokai values discipline and continuity, plans for years, and then acts within a day.\n\nIt kept the name of the islands it came from. It has little of its own to mine or drill, so its shipping lanes are its lifeline, and its weak spot."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:38
+msgid "The houses fought one another for two centuries before they agreed to share a fleet. Each still builds its own ships and watches how the others build theirs. An old dispute over a strait has never been settled, only postponed."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:39
+msgid "Fleets, long-range aircraft, electronics"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:43
+msgid "Republic of %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:43
+msgid "an elected assembly"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:44
+msgid "Kingdom of %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:44
+msgid "an old royal house and its ministers"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:45
+msgid "Duchy of %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:45
+msgid "a duke and a small council"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:46
+msgid "Free State of %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:46
+msgid "free state"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:46
+msgid "a council of its towns"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:47
+msgid "Confederation of %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:47
+msgid "delegates from its districts"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:48
+msgid "Principality of %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:48
+msgid "a princely family and a parliament"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:49
+msgid "Regency of %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:49
+msgid "a regent, until the succession is settled"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:50
+msgid "Assembly of %s"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:50
+msgid "assembly state"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:50
+msgid "guilds and unions that vote together"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:53
+msgid "%s was founded %d years ago by settlers from three rival towns, who agreed on little except a name."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:54
+msgid "%s began %d years ago as a toll station, and grew because nobody could go around it."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:55
+msgid "%s became independent %d years ago, when a distant government stopped answering its letters."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:56
+msgid "%s is %d years old. It was drawn on a map to keep two larger neighbors apart, and has taken the job seriously ever since."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:57
+msgid "%s was united %d years ago by a marriage, a debt and a very short war."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:58
+msgid "%s broke away %d years ago in a revolt that started over the price of salt."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:61
+msgid "A great fire destroyed much of %s some generations ago. The city was rebuilt in stone, with wide streets, and is proud of both."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:62
+msgid "A flood once cut %s off for a whole winter. Every house there still keeps a boat."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:63
+msgid "Two failed harvests in a row nearly ended the state. Since then the granaries of %s have never been less than half full."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:64
+msgid "A bank in %s once collapsed and took the government with it. Budgets have been read aloud in public ever since."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:65
+msgid "The mint of %s was robbed in broad daylight, and the culprits were never found. Everyone in the city claims to know who did it."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:66
+msgid "An epidemic emptied %s for two years. Its hospital has been the best funded building in the country since."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:69
+msgid "Its border with %s has been moved four times in a century, never by more than a village."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:70
+msgid "It fought %s once over a river crossing. Both sides still celebrate it as a victory."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:71
+msgid "Half of what it sells goes to %s, which makes for polite and careful diplomacy."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:72
+msgid "It and %s have not agreed on the course of their border, and have agreed not to mention it."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:75
+msgid "It shares no border on land, and treats every ship on the horizon as either a customer or a problem."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:76
+msgid "With no neighbors on land, it has never needed much of an army. Some of its officers would like that to change."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:79
+msgid "It declared itself neutral on the first day of the war between %s, and has turned away envoys from both sides."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:80
+msgid "The war between %s has made it nervous and rather rich. It sells to both sides and trusts neither."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:81
+msgid "It stays out of the war between %s, but volunteers leave quietly every week, in both directions."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:84
+msgid "It belongs to no alliance, and hosts the conferences of those who do."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:85
+msgid "It watches the main nations closely and keeps its reserves called up a little longer each year."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:86
+msgid "Its ministers say that it has no enemies. Its generals say that it has no plans for any."
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:90
+#: res://scripts/game/nation_book.gd:198
+msgid "Shipyard"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:90
+msgid "Shipbuilding"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:90
+msgid "its shipyards"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:91
+msgid "Dock"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:91
+msgid "Seafaring"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:91
+msgid "its harbors and shipping"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:92
+#: res://scripts/game/nation_book.gd:198
+msgid "Steelworks"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:92
+msgid "Steelmaking"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:92
+msgid "its steelworks"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:93
+#: res://scripts/game/nation_book.gd:198
+msgid "Refinery"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:93
+msgid "Oil-rich"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:93
+msgid "its refineries"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:94
+msgid "Factory"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:94
+msgid "Manufacturing"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:94
+msgid "its factories"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:95
+#: res://scripts/game/nation_book.gd:198
+msgid "Research"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:95
+msgid "Scholarly"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:95
+msgid "its laboratories and schools"
+msgstr ""
+
+#: res://scripts/game/nation_book.gd:97
+msgid "the far cold"
+msgstr ""
+
 #: res://scripts/game/save_system.gd:70
 msgid "%s (%d)"
 msgstr ""
@@ -6898,68 +7868,256 @@ msgstr ""
 msgid "Waning crescent"
 msgstr ""
 
-#: res://scripts/game/world_config.gd:277
+#: res://scripts/game/world_config.gd:343
 msgid "%d min"
 msgstr ""
 
-#: res://scripts/game/world_config.gd:279
+#: res://scripts/game/world_config.gd:345
 msgid "%d s"
 msgstr ""
 
-#: res://scripts/game/world_config.gd:286
+#: res://scripts/game/world_config.gd:352
 msgid "%s d %d h"
 msgstr ""
 
-#: res://scripts/game/world_config.gd:286
+#: res://scripts/game/world_config.gd:352
 msgid "%s d"
 msgstr ""
 
-#: res://scripts/game/world_config.gd:287
+#: res://scripts/game/world_config.gd:353
 msgid "%d h %d min"
 msgstr ""
 
-#: res://scripts/game/world_config.gd:287
+#: res://scripts/game/world_config.gd:353
 msgid "%d h"
 msgstr ""
 
-#: res://scripts/game/world_config.gd:292
+#: res://scripts/game/world_config.gd:358
 msgid " km"
 msgstr ""
 
-#: res://scripts/game/world_config.gd:297
+#: res://scripts/game/world_config.gd:363
+msgid "%s km/h (%s kn)"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:368
 msgid "%s around"
 msgstr ""
 
-#: res://scripts/game/world_config.gd:304
+#: res://scripts/game/world_config.gd:375
 msgid "%d° %s, %d° %s"
 msgstr ""
 
-#: res://scripts/game/world_config.gd:52
-msgid "A balanced mix of missions and war."
+#: res://scripts/game/world_config.gd:65
+msgid "War"
 msgstr ""
 
-#: res://scripts/game/world_config.gd:57
-msgid "Creative"
+#: res://scripts/game/world_config.gd:67
+msgid "Two great powers at war, meeting on a front where their continents join. The other two stay neutral."
 msgstr ""
 
-#: res://scripts/game/world_config.gd:58
-msgid "Build freely. Calm weather, no missions and no war."
-msgstr ""
-
-#: res://scripts/game/world_config.gd:63
-msgid "Missions"
-msgstr ""
-
-#: res://scripts/game/world_config.gd:64
-msgid "Frequent missions and a full economy, without war."
-msgstr ""
-
-#: res://scripts/game/world_config.gd:69
-msgid "Warfare"
+#: res://scripts/game/world_config.gd:68
+msgid "World War"
 msgstr ""
 
 #: res://scripts/game/world_config.gd:70
-msgid "All-out war without civilian missions."
+msgid "Two alliances of two great powers each, at war along a front on land."
+msgstr ""
+
+#: res://scripts/game/world_config.gd:71
+msgid "Peace"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:73
+msgid "No war: civilian work only."
+msgstr ""
+
+#: res://scripts/game/world_config.gd:74
+msgid "Sandbox"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:76
+msgid "No war, and everything is free."
+msgstr ""
+
+#: res://scripts/game/world_config.gd:81
+msgid "Second World War"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:81
+msgid "Cold War"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:83
+msgid "Fixed"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:83
+msgid "Slow"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:83
+#: res://scripts/game/world_config.gd:88
+msgid "Standard"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:83
+msgid "Fast"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:85
+msgid "Easy"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:85
+msgid "Hard"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:92
+msgid "Iron"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:92
+msgid "Grey"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:92
+msgid "Storm"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:92
+msgid "Ash"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:92
+#: res://scripts/vehicles/logic_words.gd:64
+#: res://scripts/vehicles/processor_library.gd:127
+msgid "Red"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:92
+msgid "North"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:92
+msgid "Stone"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:92
+msgid "Black"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:93
+msgid "Silver"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:93
+msgid "Amber"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:93
+msgid "Salt"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:93
+msgid "Long"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:93
+msgid "Far"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:93
+msgid "Wind"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:93
+msgid "Copper"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:93
+msgid "Frost"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:93
+msgid "Bright"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:93
+msgid "Deep"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:94
+msgid "Reach"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:94
+msgid "March"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:94
+msgid "Frontier"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:94
+msgid "Isles"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:94
+msgid "Expanse"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:94
+msgid "Shore"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:94
+msgid "Lands"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:94
+#: res://scripts/vehicles/logic_words.gd:21
+msgid "Divide"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:95
+msgid "Front"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:95
+msgid "Basin"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:95
+msgid "Range"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:95
+msgid "Sound"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:95
+msgid "Strait"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:95
+msgid "Hollow"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:95
+msgid "Crossing"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:95
+msgid "Line"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:95
+msgid "Fields"
+msgstr ""
+
+#: res://scripts/game/world_config.gd:95
+msgid "Haven"
 msgstr ""
 
 #: res://scripts/game/world_loading.gd:10
@@ -6967,50 +8125,54 @@ msgid "Reading the world"
 msgstr ""
 
 #: res://scripts/game/world_loading.gd:11
-msgid "Shaping the land, rivers and lakes"
+msgid "Nations and their histories"
 msgstr ""
 
 #: res://scripts/game/world_loading.gd:12
-msgid "Clouds, stars and the moon"
+msgid "Shaping the land, rivers and lakes"
 msgstr ""
 
 #: res://scripts/game/world_loading.gd:13
+msgid "Clouds, stars and the moon"
+msgstr ""
+
+#: res://scripts/game/world_loading.gd:14
 msgid "Painting the planet"
 msgstr ""
 
-#: res://scripts/game/world_loading.gd:15
+#: res://scripts/game/world_loading.gd:16
 msgid "Setting up the world"
 msgstr ""
 
-#: res://scripts/game/world_loading.gd:16
+#: res://scripts/game/world_loading.gd:17
 msgid "Trees, bushes and grass"
 msgstr ""
 
-#: res://scripts/game/world_loading.gd:17
+#: res://scripts/game/world_loading.gd:18
 msgid "Joining the world"
 msgstr ""
 
-#: res://scripts/game/world_loading.gd:18
+#: res://scripts/game/world_loading.gd:19
 msgid "Building the terrain around you"
 msgstr ""
 
-#: res://scripts/game/world_loading.gd:19
+#: res://scripts/game/world_loading.gd:20
 msgid "Planting the forests"
 msgstr ""
 
-#: res://scripts/game/world_loading.gd:20
+#: res://scripts/game/world_loading.gd:21
 msgid "Filling rivers and lakes"
 msgstr ""
 
-#: res://scripts/game/world_loading.gd:21
+#: res://scripts/game/world_loading.gd:22
 msgid "Getting your character ready"
 msgstr ""
 
-#: res://scripts/game/world_loading.gd:65
+#: res://scripts/game/world_loading.gd:76
 msgid "This world is running as a server on this computer. Join it under Multiplayer → Public Servers."
 msgstr ""
 
-#: res://scripts/game/world_loading.gd:71
+#: res://scripts/game/world_loading.gd:82
 msgid "This world can't be opened: its save is missing or damaged."
 msgstr ""
 
@@ -9042,10 +10204,6 @@ msgid "A times B."
 msgstr ""
 
 #: res://scripts/vehicles/logic_words.gd:21
-msgid "Divide"
-msgstr ""
-
-#: res://scripts/vehicles/logic_words.gd:21
 msgid "divided by over ratio /"
 msgstr ""
 
@@ -9405,11 +10563,6 @@ msgstr ""
 
 #: res://scripts/vehicles/logic_words.gd:63
 msgid "how many inputs number of inputs"
-msgstr ""
-
-#: res://scripts/vehicles/logic_words.gd:64
-#: res://scripts/vehicles/processor_library.gd:127
-msgid "Red"
 msgstr ""
 
 #: res://scripts/vehicles/logic_words.gd:64

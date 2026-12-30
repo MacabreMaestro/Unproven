@@ -41,6 +41,7 @@ var waypoints := Waypoints.new()
 @onready var shared: SharedWorld = $Shared
 @onready var inland_waters: InlandWaters = $InlandWaters
 @onready var sea_caves: SeaCaves = $SeaCaves
+@onready var sounds: WorldSounds = $Sounds
 
 var config := {}          # WorldConfig dictionary
 var world_map: UnpWorldMap
@@ -257,6 +258,7 @@ func _on_origin_shifted(move: Transform3D) -> void:
 	climb.shift(move)
 	weather_effects.shift(move)
 	photo_mode.shift(move)   # after the player, which it may follow
+	sounds.shift(move)
 
 
 ## Scene position of the start point, on the ground: beside a river or lake, if it lies in one (the
@@ -954,6 +956,43 @@ func _check_vehicles(failures: PackedStringArray) -> void:
 	player.spawn(start)
 
 
+## Smoke test: steps are heard, louder at a run; the sea ahead but hardly behind; nothing in the
+## vehicle editor.
+func _check_sounds(failures: PackedStringArray) -> void:
+	for i in 1200:
+		if Sounds.is_ready_to_play() and sounds.presence >= 1.0:
+			break
+		await get_tree().process_frame
+	if not Sounds.is_ready_to_play():
+		failures.append("the sounds weren't computed")
+		return
+	var spot := sounds.ear + sounds.ahead * 30.0
+	var back := sounds.ear - sounds.ahead * 30.0
+	var levels: Array[float] = []
+	for at: Vector3 in [spot, back]:
+		var node := AudioStreamPlayer3D.new()
+		sounds.add_child(node)
+		sounds.aim(node, SoundBook.of("wave_big"), at, 0.0)
+		levels.append(node.volume_db)
+		node.free()
+	if levels[0] - levels[1] < 15.0:
+		failures.append("the sea is as loud behind one's back (%s dB)" % [levels])
+	if not sounds.play_at("step_rock_soft", player.feet_position()) or sounds.count().x < 1:
+		failures.append("a step wasn't played")
+	if sounds.play_at("step_rock_soft", sounds.ear + Vector3.RIGHT * 500.0):
+		failures.append("a step was heard from half a kilometre away")
+	_open_editor(0)
+	for i in 90:
+		await get_tree().process_frame
+	if not Sounds.hushed or sounds.play_at("step_rock_soft", player.feet_position()) or sounds.count() != Vector2i.ZERO:
+		failures.append("the vehicle editor isn't silent (%s playing)" % sounds.count())
+	vehicle_editor.close()
+	for i in 90:
+		await get_tree().process_frame
+	if Sounds.hushed or sounds.presence < 0.5:
+		failures.append("the world stayed silent after the vehicle editor")
+
+
 func _run_smoke_test() -> void:
 	var failures: PackedStringArray = []
 	SaveSystem.root = "user://test_saves_%d" % OS.get_process_id()   # never touch real saves
@@ -975,6 +1014,7 @@ func _run_smoke_test() -> void:
 
 	await _check_vehicles(failures)
 	await _check_logic(failures)
+	await _check_sounds(failures)
 
 	# 3. A storm.
 	weather.choose(STORMY, true)

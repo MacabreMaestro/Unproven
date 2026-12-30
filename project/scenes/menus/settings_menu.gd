@@ -124,15 +124,17 @@ func _build_general(page: VBoxContainer) -> void:
 
 
 func _build_audio(page: VBoxContainer) -> void:
-	var info := {
-		"Master": "Overall volume of everything.",
-		"Music": "Background music.",
-		"SFX": "World sounds: Building, impacts, wind and thunder.",
-		"UI": "Menu clicks and interface sounds.",
-		"Voice": "Other players talking.",
+	var info := {   # bus: [title, what it is]
+		"Master": ["Master", "Overall volume of everything."],
+		"Music": ["Music", "Background music. There are no tracks yet."],
+		"Environment": ["Environment", "Wind, rain, thunder, the sea, rivers and animals."],
+		"Vehicles": ["Vehicles", "Hinges, servos, pistons, controls and impacts."],
+		"SFX": ["Effects", "Footsteps, swimming, climbing and landing."],
+		"UI": ["Interface", "Clicks in menus, notices and the camera."],
+		"Voice": ["Voice", "Other players talking."],
 	}
 	for bus: String in info:
-		_add_slider(page, bus, "audio", bus, info[bus], 0.0, 1.0, 0.05,
+		_add_slider(page, info[bus][0], "audio", bus, info[bus][1], 0.0, 1.0, 0.05,
 			func(v: float) -> String: return "%d%%" % roundi(v * 100.0))
 	_add_toggle(page, "Voice chat", "multiplayer", "voice_chat",
 		"Hear players within 50 m in a shared world, and talk to them while you hold the talk key (T; Controls, Chat). The microphone is used only while the key is held.")

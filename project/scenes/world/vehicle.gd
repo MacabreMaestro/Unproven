@@ -16,6 +16,9 @@ extends Node3D
 ## The physics moves it (UnpPhysicsWorld); this draws it where it is between two steps, like the
 ## character, so that nobody sees the two shake against each other. Vehicles makes and keeps them.
 
+## A knob, slider, switch or button (its output) was moved: by a player here or elsewhere, or by logic.
+signal control_moved(key: String, value: float)
+
 const OPEN_ANGLE := 90.0         # degrees, what "use" opens to
 const BLOCKED_AFTER := 1.6       # seconds: a joint that hasn't come far by then tries the other way
 const MOST_SPEED := 12.0         # radians per second, at speed 100
@@ -289,6 +292,11 @@ func use(body: int, state: int) -> void:
 	_waits[body] = 0.0 if state != 0 else -1.0
 	_changed = true
 	_drive(true)
+
+
+## Whether a body turns or slides on another.
+func is_joint(body: int) -> bool:
+	return body > 0 and body < _hinges.size() and _hinges[body] >= 0
 
 
 ## Degrees from how it was built (servos: as far round as it went); a carriage: blocks along its track.
@@ -583,6 +591,12 @@ func part_at(body: int, at: Vector3, way: Vector3) -> String:
 	return best
 
 
+## What the part at a point is made of (its number in PartCatalog.MATERIALS), as part_at().
+func material_at(body: int, at: Vector3, way: Vector3) -> int:
+	var key := part_at(body, at, way)
+	return int(_cells.get_part(LogicKeys.cell(key)).get("material", 0)) if not key.is_empty() else 0
+
+
 # ------------------------------------------------------------------ knobs, dials, sliders, lights
 
 func _make_controls(controls: Array) -> void:
@@ -635,6 +649,15 @@ func _own(key: String, name: StringName) -> StringName:
 	if _kinds.get(LogicKeys.part(key), &"") != &"slider":
 		return name
 	return LogicPorts.slider_setting(name, maxi(LogicPorts.slider_of(LogicKeys.suffix(key)), 0))
+
+
+## The logic part an output is of: {key, kind, at (its cell), turn, body, look}, {} if there is none.
+func control_of(key: String) -> Dictionary:
+	var part := LogicKeys.part(key)
+	for control in _controls:
+		if control.key == part:
+			return control
+	return {}
 
 
 ## [lowest, highest] of the value of a knob, dial or slider (its output), or a switch's position.
@@ -776,6 +799,7 @@ func _set_value(key: String, value: float) -> void:
 	_changed = true
 	_drive()
 	_turn_controls()
+	control_moved.emit(key, value)
 
 
 func let_go_of_knob(key: String) -> void:

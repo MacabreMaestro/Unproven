@@ -528,6 +528,7 @@ func _take_screenshot() -> void:
 	if _screenshot_task >= 0:
 		return
 	_screenshot_task = -2   # taking it
+	Sounds.interface("ui_shutter")
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()
 	if image == null or image.is_empty():
