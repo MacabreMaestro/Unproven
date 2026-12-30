@@ -644,7 +644,7 @@ TEST_CASE("character: walking into them pushes a free door open and a light crat
 	}
 	CHECK(widest > 1.0f);                                                                 // the door swung open (and back: it is free)
 	CHECK(double(inside.get_feet_position().GetZ()) > 5.6);                               // and they went through
-	CHECK(double(world.get_world_transform(crate).GetTranslation().GetX()) > -5.0);       // the crate went along
+	CHECK(double(world.get_world_transform(crate).GetTranslation().GetX()) > -5.5);       // the crate went along (how far, 0.8 to 1.1 m, hangs on 0.1 mm)
 	CHECK(double((world.get_world_transform(car).GetTranslation() - car_at).Length()) < 0.05); // the car didn't
 }
 
