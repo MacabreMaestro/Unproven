@@ -5,7 +5,7 @@ extends UiPage
 ##   Generate    seed, water, biome shares, continents, islands. The map follows every change,
 ##               until it has been painted: then Generate asks before replacing the painting.
 ##   Paint       land, ocean, terrain and biome brushes, smoothing, rivers, lakes and volcanoes,
-##               start point, undo / redo. All work on the map happens on a worker, step by step
+##               undo / redo. All work on the map happens on a worker, step by step
 ##               (_later), so drawing never stutters.
 ##   Nations     Political Overlay, Generate Nations (for the kind of world on the New World page),
 ##               a brush for each nation and for unclaimed land, and what the map holds in towns,
@@ -18,11 +18,10 @@ extends UiPage
 const REGENERATE_DELAY := 0.25
 const MIN_BRUSH := 1.0     # radius in degrees on the globe
 const MAX_BRUSH := 32.0
-const SPAWN_TOOL := -1
 const PAINT_TAB := 1
 const NATIONS_TAB := 2
 
-## Tool id (UnpWorldMap brush or SPAWN_TOOL) -> [label, colour, hint]
+## Tool id (UnpWorldMap brush) -> [label, colour, hint]
 const TOOLS := {
 	UnpWorldMap.BRUSH_LAND: ["Land", Color("7ea052"), "Raises land out of the sea. Coasts come out smooth. Rivers, lakes and volcanoes under it are removed."],
 	UnpWorldMap.BRUSH_OCEAN: ["Ocean", Color("1e4a7e"), "Sinks land below the sea. Small waters cut off from the ocean fill in again. Rivers, lakes and volcanoes under it are removed."],
@@ -38,7 +37,6 @@ const TOOLS := {
 	UnpWorldMap.BRUSH_LAKE: ["Lake", Color("6fb6e8"), "Draw a lake. Its water fills what is drawn; only tall hills in it stay islands."],
 	UnpWorldMap.BRUSH_VOLCANO: ["Volcano", Color("c0492e"), "Click a mountain for a volcano: one each click, on the highest mountain within the brush. The brush size sets the size of the volcano."],
 	UnpWorldMap.BRUSH_BARE: ["Remove", Color("96927f"), "Removes rivers, lakes and volcanoes, and keeps new ones away."],
-	SPAWN_TOOL: ["Set Start Location", Color("ffc754"), "Click on land to choose where this world begins."],
 }
 const TERRAIN_TOOLS := [UnpWorldMap.BRUSH_LAND, UnpWorldMap.BRUSH_OCEAN, UnpWorldMap.BRUSH_SMOOTH,
 	UnpWorldMap.BRUSH_PLAINS, UnpWorldMap.BRUSH_HILLS, UnpWorldMap.BRUSH_MOUNTAINS]
@@ -293,9 +291,8 @@ func select_nation(nation: int) -> void:
 func generate_nations() -> void:
 	if not _can_edit() or _painting:
 		return
-	var kind := int(WorldConfig.KINDS[str(config.kind)].map)
-	var difficulty := maxi(0, WorldConfig.DIFFICULTY_ORDER.find(str(config.difficulty)))
-	_later(draft.map.generate_politics.bind(kind, difficulty))
+	var wanted := WorldConfig.map_settings(config)
+	_later(draft.map.generate_politics.bind(wanted.kind, wanted.difficulty, wanted.great_powers, wanted.minor_nations))
 	_nation = 0
 
 
@@ -525,7 +522,6 @@ func _build_paint(page: VBoxContainer) -> void:
 	_add_tools(page, "Land and Terrain", TERRAIN_TOOLS, group)
 	_add_tools(page, "Biomes", BIOME_TOOLS, group)
 	_add_tools(page, "Rivers, Lakes and Volcanoes", DETAIL_TOOLS, group)
-	_add_tools(page, "Start Location", [SPAWN_TOOL], group)
 
 	_size = _add_slider(page, "Brush size", MIN_BRUSH, MAX_BRUSH, "Width of the brush on the ground. Keys: %s smaller, %s larger." % [InputActions.text(&"brush_smaller"), InputActions.text(&"brush_larger")])
 	_size.value = 8.0
@@ -589,10 +585,6 @@ func _on_map_pressed(at: Vector3) -> void:
 		_last_dab = at
 		_dab(at)
 		return
-	if _tool == SPAWN_TOOL:
-		_finish_steps()
-		_place_start(at)
-		return
 	_painting = true
 	_later(draft.map.begin_stroke.bind(_tool))
 	_last_dab = at
@@ -639,32 +631,17 @@ func _end_stroke() -> void:
 
 func _map_edited() -> void:
 	draft.map_saved = false
-	if draft.custom_spawn is Vector3 and not draft.map.is_land(draft.custom_spawn_km()):
-		draft.custom_spawn = null
-		if config.spawn_mode == "custom":
-			config.spawn_mode = "center"
-		_hint.text = "The start location is now under water and has been removed."
 	if draft.has_painted_map():
 		WorldConfig.adopt_map(config, draft.map)
 	_show_map()
 	_show_settings()
 
 
-func _place_start(at: Vector3) -> void:
-	var km := draft.map.position_of(at)
-	if not draft.map.is_land(km):
-		_hint.text = "The start location must be on land."
-		return
-	draft.set_custom_spawn(km)
-	_refresh_marker()
-	_hint.text = "Start location set to %s. The nearest flat ground is used." % WorldConfig.format_place(at)
-
-
 func _refresh_tool() -> void:
 	var painting := _tabs.current_tab == PAINT_TAB
 	var nations := _tabs.current_tab == NATIONS_TAB
 	# A river is a line: its brush only shows where it is.
-	_view.brush_radius = deg_to_rad(_nation_size.value) if nations else 0.0 if not painting or _tool == SPAWN_TOOL \
+	_view.brush_radius = deg_to_rad(_nation_size.value) if nations else 0.0 if not painting \
 		else 0.006 if _tool == UnpWorldMap.BRUSH_RIVER else deg_to_rad(_size.value)
 	_view.politics_shown = nations or draft.politics_shown
 	if painting:
@@ -692,7 +669,7 @@ func _build_nations(page: VBoxContainer) -> void:
 	_generate_nations = _small_button("Generate Nations", generate_nations)
 	_generate_nations.requires_confirmation = true
 	_generate_nations.confirm_text = "Replace the nations?"
-	_generate_nations.tooltip_text = "Divides the land among the four great powers and neutral nations again, for the kind of world and difficulty set on the New World page."
+	_generate_nations.tooltip_text = "Divides the land among the great powers and neutral nations again, for the kind of world, difficulty and numbers of nations set on the New World page."
 	page.add_child(_generate_nations)
 	var label := Label.new()
 	label.theme_type_variation = &"Body"
@@ -754,11 +731,11 @@ func _list_nations(force: bool) -> void:
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			button.clip_text = true
 			button.button_pressed = int(nation.id) == _nation
-			var role := "Great power" if int(nation.great) >= 0 else ("Unclaimed land" if int(nation.id) == 0 else "Neutral nation")
+			var role := "Main nation" if int(nation.great) >= 0 else ("Unclaimed land" if int(nation.id) == 0 else "Neutral nation")
 			if int(nation.side) > 0:
 				role += ", side %d" % int(nation.side)
 			if int(nation.id) == int(politics.player):
-				role += ", your nation"
+				role += ", suggested to you"
 			button.tooltip_text = "%s%s" % [role, "" if int(nation.id) == 0 else "  ·  %s km²" % WorldConfig.group_digits(roundi(float(nation.area_km2)))]
 			var id := int(nation.id)
 			button.toggled.connect(func(on: bool) -> void:
@@ -859,14 +836,8 @@ func _show_map() -> void:
 		_stats += "  ·  Arctic: %d%%  ·  Grassland: %d%%  ·  Desert: %d%%  ·  Rainforest: %d%%" % [
 			roundi(arctic * 100.0), roundi((1.0 - arctic - desert - rainforest) * 100.0), roundi(desert * 100.0), roundi(rainforest * 100.0)]
 	_status.text = _stats
-	_refresh_marker(stats.land_fraction > 0.0)
 	_list_nations(false)
 	_refresh()
-
-
-func _refresh_marker(has_land := true) -> void:
-	var has_start: bool = config.spawn_mode != "random" and draft.map != null and has_land
-	_view.marker = draft.map.direction_at(draft.start_point(0)) if has_start else null
 
 
 ## Which buttons are available, and which must ask first.

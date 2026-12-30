@@ -39,7 +39,9 @@ struct WorldMapSettings {
 	float island_amount = 1.0f;     // 0 = no islands, 1 = normal, 2 = many
 	bool blank = false;             // open ocean only: a canvas to paint on
 	int kind = 2;                   // WorldKind: the war the world is made for (politics.h); Peace needs no front
-	int difficulty = 1;             // Difficulty: which nation the player gets
+	int difficulty = 1;             // Difficulty: which nation is suggested to the player
+	int great_powers = 4;           // how many of the great powers are in it, 2..4 (a world war always has all four)
+	int minor_nations = -1;         // how many minor nations; -1 = as many as fit the land the great powers leave
 
 	// Copy with every value forced into its valid range.
 	WorldMapSettings sanitized() const;
@@ -72,10 +74,13 @@ public:
 
 	bool empty() const { return m_elevation.empty(); }
 	const WorldMapSettings &settings() const { return m_settings; }
-	// The kind of world and difficulty the nations are made for (generate_politics()).
-	void settings_for_politics(int kind, int difficulty) {
+	// What the nations are made from (generate_politics()).
+	void settings_for_politics(int kind, int difficulty, int great_powers, int minor_nations) {
 		m_settings.kind = kind;
 		m_settings.difficulty = difficulty;
+		m_settings.great_powers = great_powers;
+		m_settings.minor_nations = minor_nations;
+		m_settings = m_settings.sanitized();
 	}
 	int resolution() const { return empty() ? 0 : m_settings.resolution; }
 	float size_km() const { return m_settings.size_km; }
@@ -148,8 +153,6 @@ public:
 	// Nearest good place to start near (x_km, y_km): land, away from the shore, gentle and not
 	// too high. Falls back to any land. Returns false only if the map has no land at all.
 	bool find_spawn(double x_km, double y_km, double &out_x_km, double &out_y_km) const;
-	// A random good place to start (same criteria), from `seed`.
-	bool random_spawn(std::uint64_t seed, double &out_x_km, double &out_y_km) const;
 
 private:
 	bool good_spawn_pixel(int x, int y) const;

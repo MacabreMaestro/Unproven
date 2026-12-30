@@ -111,6 +111,12 @@ static func delete_slot(slot: String) -> Error:
 	return Storage.delete_folder(slot_dir(slot)) if not slot.is_empty() else ERR_DOES_NOT_EXIST
 
 
+## Deletes a world that was made just now and never entered. Not to the recycle bin: there is nothing in it.
+static func discard_new(slot: String) -> void:
+	if not slot.is_empty() and (load_world(slot).get("state", {}) as Dictionary).is_empty():
+		Storage.delete_folder(slot_dir(slot), true)
+
+
 ## Whether a save is only a guest's copy that nobody will ever need: of a server that ends with its
 ## host, which sends everything again to whoever joins. Copies of persistent servers stay (the world
 ## may go on from here), and so does anything that holds an earlier state or autosaves.

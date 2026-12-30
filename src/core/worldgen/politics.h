@@ -42,9 +42,12 @@ inline constexpr std::array<GreatPower, 4> kGreatPowers{ {
 		{ "Aokai", 0xC9973A },
 } };
 inline constexpr std::uint32_t kNeutralColor = 0x9A9C9E;
-// Nation numbers in the map's layer: 0 nobody, 1..4 the great powers, then the minor nations.
-inline constexpr int kFirstMinor = 5;
+// Nation numbers in the map's layer: 0 nobody, then the great powers, then the minor nations.
 inline constexpr int kMaxNations = 40;
+// How many of each a world can be given (WorldMapSettings). A war needs two great powers, a world
+// war all four.
+inline constexpr int kMinGreatPowers = 2;
+inline constexpr int kMaxMinorNations = 30;
 
 struct Nation {
 	std::string name;
@@ -107,7 +110,7 @@ struct Front {
 struct Politics {
 	WorldKind kind = WorldKind::War;
 	Difficulty difficulty = Difficulty::Normal;
-	int player = 0;            // the nation the player belongs to (number in the layer), 0 = none
+	int player = 0;            // the nation suggested to the player (number in the layer), 0 = none
 	std::vector<Nation> nations; // index = number in the layer; [0] is nobody
 	// Derived:
 	std::vector<Settlement> settlements;
@@ -123,14 +126,16 @@ struct Politics {
 	bool unpack(const std::uint8_t *bytes, std::size_t size);
 };
 
-// Makes the nations of a map from scratch: territories, capitals, sides, the player's nation,
-// then everything derived. Deterministic.
+// Makes the nations of a map from scratch: territories, capitals, sides, the nation suggested to
+// the player, then everything derived. How many there are is in the map's settings. Deterministic.
 void generate_politics(WorldMap &map, WorldKind kind, Difficulty difficulty, std::uint64_t seed);
 // Everything derived from the layer and the nations: towns, sites, routes, fronts, areas, and the
 // strength of each nation. Call it after the layer was painted.
 void derive_politics(WorldMap &map);
 // What is wrong with them, for the world's kind: empty if nothing.
 std::vector<std::string> check_politics(const WorldMap &map);
+// The nations each nation shares a land border with, by number, in order.
+std::vector<std::vector<int>> nation_borders(const WorldMap &map);
 // The political map as a square picture like the map (RGBA8): nations in their colours, minor ones
 // grey, borders, fronts, roads, rails and towns; alpha 0 at sea.
 std::vector<std::uint8_t> politics_rgba(const WorldMap &map);

@@ -153,11 +153,13 @@ func _run() -> void:
 	await _test_controls()
 	var slot: String = await _test_new_world_page()
 	await _test_map_editor()
+	await _test_nations()
 	await _test_load_page(slot)
 	_test_tidying()
 	await _test_vehicles()
 	await _test_multiplayer_page()
 	await _test_play_and_join()
+	await _test_first_entry()
 	_clear_test_saves()
 
 
@@ -1972,11 +1974,42 @@ func _test_new_world_page() -> String:
 	var config: Dictionary = page.config
 	_check(config.kind == "war" and config.era == "ww2" and config.progress == "fixed" and config.difficulty == "normal",
 		"New World: doesn't open on War, Second World War, Fixed, Normal")
-	_check(is_equal_approx(config.size_km, WorldConfig.DEFAULT_SIZE_KM) and page._size_option.selected == WorldConfig.SIZE_ORDER.find("standard"),
-		"New World: default size is %.0f km, not Standard" % config.size_km)
+	_check(is_equal_approx(config.size_km, 400.0) and page._size_option.selected == WorldConfig.SIZE_ORDER.find("small"),
+		"New World: War doesn't start Small, but at %.0f km" % config.size_km)
 	_check(not str(config.name).is_empty() and not page.is_advanced_shown(), "New World: no random name, or Advanced is open at first")
 	_check(is_equal_approx(config.cycle_minutes, 16.0) and config.days_per_month == WorldConfig.DEFAULT_DAYS_PER_MONTH and config.storms,
 		"New World: day length, month or storms aren't the defaults")
+	_check(page._reveal_warning.is_visible_in_tree() and not page._advanced.is_ancestor_of(page._reveal_warning), "New World: the warning about the map can't be seen before Advanced is open")
+
+	# Each kind of world is a preset: it sets everything, and all of it can be changed after.
+	for kind: String in WorldConfig.KIND_ORDER:
+		page.set_cycle_minutes(90.0)
+		page.set_sea(0.8)
+		page.set_neutral_nations(3)
+		page.set_ship_boost(10.0)
+		_check(not WorldConfig.is_preset(config) and not page._preset_button.disabled, "New World: changed values still count as the preset")
+		page.select_kind(kind)
+		_check(WorldConfig.is_preset(config) and page._preset_button.disabled, "New World: choosing %s didn't set its values" % kind)
+		var wanted := WorldConfig.preset(kind)
+		_check(float(wanted.size_km) >= WorldConfig.min_size_km(kind) and page._sea_readout.text == "%d%%" % roundi(wanted.water_fraction * 100.0)
+			and page._neutral_readout.text == "Automatic", "New World: %s shows other values than its preset" % kind)
+	page.set_main_nations(2)
+	_check(config.main_nations == 2, "New World: two main nations not taken")
+	page.select_kind("world_war")
+	page.set_main_nations(2)
+	_check(WorldConfig.map_settings(config).great_powers == 4 and not page._main_slider.editable, "New World: World War without all four main nations")
+	# Travel: a quarter of the world in 10 to 15 minutes for an average ship, whatever its size.
+	for km: float in [200.0, 400.0, 800.0, 1600.0, 4000.0, 40000.0]:
+		var quarter := km * 0.25 / (WorldConfig.SHIP_KMH + WorldConfig.fitting_ship_boost(km)) * 60.0
+		_check(quarter >= 10.0 and quarter <= 15.5, "Travel: an average ship takes %.1f min for a quarter of %.0f km" % [quarter, km])
+		_check(WorldConfig.fitting_aircraft_boost(km) + WorldConfig.AIRCRAFT_KMH >= 1.4 * km, "Travel: aircraft are no faster than ships on %.0f km" % km)
+	_check(is_equal_approx(WorldConfig.ship_boost(config), 745.0), "Travel: ships get %.0f km/h on 800 km" % WorldConfig.ship_boost(config))
+	page.set_ship_boost(300.0)
+	page.set_size_km(1000.0)
+	_check(is_equal_approx(WorldConfig.ship_boost(config), 300.0), "Travel: a speed set by hand changed with the size")
+	page.set_ship_boost(948.0)
+	page.select_size("standard")
+	_check(is_equal_approx(WorldConfig.ship_boost(config), 745.0), "Travel: the fitting speed doesn't follow the size again")
 
 	# Sizes follow the kind of world: World War needs Standard, Peace takes Small.
 	page.select_kind("world_war")
@@ -2012,9 +2045,8 @@ func _test_new_world_page() -> String:
 	page.select_size("standard")
 	page.set_cycle_minutes(16.0)
 	page.set_days_per_month(WorldConfig.DEFAULT_DAYS_PER_MONTH)
-	page.set_storms(false)
-	_check(not config.storms, "New World: storms didn't switch off")
 	page.select_kind("peace")
+	page.select_era("cold_war")
 
 	page.type_seed(str(int(config.seed)))
 	_check(page._seed_apply.disabled, "New World: Apply world seed enabled for the current seed")
@@ -2038,11 +2070,16 @@ func _test_new_world_page() -> String:
 	page.set_politics_shown(true)
 	_check(page._map_view.politics_shown and page.draft.politics_shown, "New World: Political Overlay didn't switch on")
 	page.select_kind("war")
+	page.set_main_nations(3)
+	page.set_neutral_nations(2)
 	await get_tree().create_timer(0.6).timeout   # debounced
 	await _wait_for_map(page)
+	_check((page.draft.map.get_politics().nations as Array).size() == 5 and page._map_status.text.contains("Main nations: 3  ·  Neutral nations: 2"),
+		"New World: not 3 main and 2 neutral nations, but: %s" % page._map_status.text)
 	_check(int(page.draft.map.get_politics().kind) == 0 and (page.draft.map.get_politics().problems as PackedStringArray).is_empty(),
 		"New World: the map wasn't made again for War, or has problems: %s" % page.draft.map.get_politics().problems)
 	page.select_kind("peace")
+	page.select_era("cold_war")
 	page.new_seed()
 	_check(int(config.seed) != 1234 and page.is_generating(), "New World: new seed didn't regenerate the open map")
 
@@ -2061,7 +2098,7 @@ func _test_new_world_page() -> String:
 	_check(not slot.is_empty(), "New World: saving the new world failed")
 	var data := SaveSystem.load_world(slot)
 	var saved_map := MapFile.load_from(SaveSystem.slot_dir(slot))
-	_check(not data.is_empty() and data.config.kind == "peace" and data.config.era == "cold_war" and not data.config.storms,
+	_check(not data.is_empty() and data.config.kind == "peace" and data.config.era == "cold_war" and data.config.storms,
 		"New World: saved config is missing or wrong")
 	_check(WorldConfig.sanitize({"preset": "creative"}).kind == "sandbox" and not WorldConfig.sanitize({"preset": "creative"}).storms
 		and WorldConfig.sanitize({"preset": "warfare"}).kind == "war", "World config: old game modes don't become kinds of world")
@@ -2218,13 +2255,6 @@ func _test_map_editor() -> void:
 		var middle: Variant = view.to_place(view.size * 0.5)
 		_check(middle is Vector3 and middle.distance_to(there) < 0.02, "Editor: the middle of the view is %s, not %s" % [middle, there])
 
-	# Start point: land only.
-	page.select_tool(page.SPAWN_TOOL)
-	page._on_map_pressed(-here)
-	_check(draft.custom_spawn == null, "Editor: start point allowed in the ocean")
-	page._on_map_pressed(here)
-	_check(draft.custom_spawn is Vector3 and config.spawn_mode == "custom", "Editor: start point wasn't set")
-
 	# Library: save, change, load back exactly, rename, delete.
 	page._name_edit.text = "My map"
 	page.save_map()
@@ -2255,6 +2285,128 @@ func _test_map_editor() -> void:
 	page.set_size_km(800.0)
 	page._update_map()
 	_check(draft.map.is_painted() and is_equal_approx(draft.map.get_size_km(), 800.0), "New World: painted map didn't take the new size")
+
+
+## What is told about the nations of a world, and the pages on which one is chosen.
+func _test_nations() -> void:
+	var config := WorldConfig.create("peace")
+	config.seed = 77
+	var map := UnpWorldMap.new()
+	map.generate(WorldConfig.map_settings(config))
+	var book := NationBook.make(map)
+	_check(str(book) == str(NationBook.make(map)), "Nations: told differently the second time")
+	_check(book.size() == (map.get_politics().nations as Array).size() and book.size() > 5, "Nations: %d told of" % book.size())
+	var titles := {}
+	for entry in book:
+		titles[entry.title] = true
+		_check(str(entry.text).length() > 200 and not str(entry.text).contains("%") and str(entry.short).length() < 40 and entry.flag.colors.size() == 3,
+			"Nations: something is missing about %s: %s" % [entry.name, entry])
+	_check(titles.size() == book.size(), "Nations: two have the same name")
+
+	var page := NationPage.new(book, true)
+	add_child(page)
+	var result := [0, false]
+	page.chosen.connect(func(nation: int) -> void: result[0] = nation)
+	page.left.connect(func() -> void: result[1] = true)
+	await get_tree().process_frame
+	_check(page.size.is_equal_approx(get_viewport().get_visible_rect().size) and page._scroll.size.y > 400.0, "Nation page: only %s large" % page.size)
+	_check(page.card_ids().size() == 5 and page.card_ids().has(NationPage.NEUTRAL), "Nation page: %s on the first page" % [page.card_ids()])
+	page.select(NationPage.NEUTRAL)
+	page.press_continue()
+	_check(page.leaf() == NationPage.Leaf.NEUTRAL and page._continue.disabled and not page.card_ids().is_empty(), "Nation page: Neutral Nation doesn't lead to the neutral nations")
+	page.go_back()
+	_check(page.leaf() == NationPage.Leaf.MAIN and not result[1], "Nation page: Back from the neutral nations didn't lead to the main ones")
+	page.press_continue()
+	var neutral: int = page.card_ids()[0]
+	page.select(neutral)
+	page.press_continue()
+	_check(page.leaf() == NationPage.Leaf.START and page._continue.text == "Join World" and result[0] == 0, "Nation page: no page to choose where to start")
+	page.press_continue()
+	_check(result[0] == neutral, "Nation page: chose %d, not %d" % [result[0], neutral])
+	page.go_back()
+	page.go_back()
+	page.go_back()
+	_check(not result[1], "Nation page: left the world without asking")
+	page.press_back()
+	_check(result[1], "Nation page: Back twice on the first page didn't leave")
+	page.queue_free()
+	var short := NationPage.new(book, false)   # someone who has been there before
+	add_child(short)
+	short.select(int(book[0].id))
+	_check(short._continue.text == "Join World", "Nation page: asks where to start in a world one has been in")
+	short.queue_free()
+	await get_tree().process_frame
+
+
+## The whole way in: a new world is left again, then entered for a nation, saved and opened again.
+func _test_first_entry() -> void:
+	var stand_in := Node.new()   # Game replaces the current scene, which must not be this test
+	get_tree().root.add_child(stand_in)
+	get_tree().current_scene = stand_in
+	var draft: WorldDraft = Game.world_draft
+	draft.discard_map()
+	draft.config = WorldConfig.create("war")
+	draft.config.name = "First entry"
+	draft.map = UnpWorldMap.new()
+	draft.map.generate(WorldConfig.map_settings(draft.config))
+	draft.config.spawn_km = WorldConfig.start_to_array(WorldConfig.default_start(draft.map))
+	var seed := int(draft.config.seed)
+
+	var slot := SaveSystem.create_world(WorldConfig.sanitize(draft.config), draft.map)
+	Game.play_new(slot)
+	await _until_page()
+	if Game._page == null:
+		_failures.append("First entry: no nation page")
+		return
+	Game._page.press_back()
+	Game._page.press_back()
+	await _until_settled()
+	_check(SaveSystem.find_slot("First entry").is_empty() and int(draft.config.seed) == seed and get_tree().current_scene.scene_file_path == Game.SCENE_NEW_WORLD,
+		"First entry: going back didn't return to the New World page as it was, without the world")
+
+	slot = SaveSystem.create_world(WorldConfig.sanitize(draft.config), draft.map)
+	Game.play_new(slot)
+	await _until_page()
+	var page: NationPage = Game._page
+	var mine: int = page.card_ids()[1]
+	page.select(mine)
+	page.press_continue()
+	for i in 400:   # it goes on loading behind the page
+		if Game._loading.is_complete():
+			break
+		await get_tree().create_timer(0.05).timeout
+	_check(Game._loading.is_complete() and Game.state == Game.State.LOADING and Game.is_transitioning(), "First entry: the world didn't load behind the page, or runs already")
+	page.press_continue()
+	await _until_settled()
+	var world := get_tree().current_scene
+	_check(Game.state == Game.State.IN_GAME and world.nation == mine and world.editor_stations.count() == 1, "First entry: not in the world, for nation %d" % mine)
+	_check(int(SaveSystem.load_world(slot).state.get("player", {}).get("nation", 0)) == mine, "First entry: the nation wasn't saved")
+	_check(int(draft.config.seed) != seed, "First entry: the next world would be the same one")
+	Game.goto_main_menu()
+	await _until_settled()
+	Game.play_slot(slot)
+	await _until_settled()
+	world = get_tree().current_scene
+	_check(Game._page == null and world.nation == mine, "First entry: asked again, or the nation was lost")
+	Game.goto_main_menu()
+	await _until_settled()
+	SaveSystem.delete_slot(slot)
+
+
+func _until_page() -> void:
+	for i in 600:
+		if Game._page:
+			return
+		await get_tree().create_timer(0.05).timeout
+
+
+func _until_settled() -> void:
+	await get_tree().process_frame
+	for i in 1200:
+		if not Game.is_transitioning():
+			return
+		await get_tree().create_timer(0.05).timeout
+	_failures.append("The game didn't finish loading in a minute")
 
 
 ## Only what nobody can ever need is cleared up.

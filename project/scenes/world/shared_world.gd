@@ -16,11 +16,12 @@ extends Node3D
 ##   BUILD, BUILD_LOOK   between players who build one vehicle together (SharedBuild), to one of them each
 ##   CHAT     a line of text chat (Chat)
 ##   VOICE    sound from someone's microphone (Voice); the host passes it only to those near
+##   NATION   the nation somebody plays for here
 ##   BUILD_TALK   chat and voice of those who build together, a channel of their own (SharedBuild)
 ##
 ## The host checks and passes on what guests send (receive() returning true).
 
-enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT, VOICE, BUILD_TALK }
+enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT, VOICE, BUILD_TALK, NATION }
 
 const MOST_BYTES := 65536          # in one message
 const PLAYER_EVERY := 1.0 / 20.0
@@ -42,6 +43,8 @@ const STRIKES_APART := 2000.0      # players closer together than this share the
 var world: Node
 ## Where players of this world were last: Net.key_of() -> {position, yaw, pitch}. Saved with it.
 var places := {}
+## The nation each player of this world plays for: Net.key_of() -> its number. Saved with it.
+var nations := {}
 ## What makes it one world on many computers (WorldShare); {} until it is opened to others.
 var share := {}
 ## The line of this computer's own copy when it joined, if it had something the world doesn't come from.
@@ -157,6 +160,11 @@ func describe() -> Dictionary:
 	return {"config": world.config, "map": _recipe, "share": WorldShare.for_others(share)}
 
 
+## Host: what is known here of a player who comes in, by their Net.key_of().
+func describe_player(key: String) -> Dictionary:
+	return {"nation": nation_of(key), "known": places.has(key)}
+
+
 ## The map itself, for someone who can't make it from its recipe.
 func map_bytes() -> PackedByteArray:
 	if _map_bytes.is_empty():
@@ -182,6 +190,23 @@ func all_places() -> Dictionary:
 	if Net.is_online() and is_ready and not Net.is_server(Net.member):
 		places[Net.own_key()] = {"position": Array(physics_world.to_world(player.feet_position())), "yaw": player.yaw, "pitch": player.pitch}
 	return places
+
+
+## Who plays for which nation, to save with the world.
+func all_nations() -> Dictionary:
+	if Net.is_online() and is_ready and world.nation > 0:
+		nations[Net.own_key()] = world.nation
+	return nations
+
+
+func nation_of(key: String) -> int:
+	return int(nations.get(key, 0))
+
+
+## The nation this player has chosen.
+func tell_nation() -> void:
+	all_nations()
+	_tell(Kind.NATION, PackedByteArray([world.nation]))
 
 
 # ------------------------------------------------------------------ one world on many computers
@@ -301,8 +326,18 @@ func state_for(who: int) -> Dictionary:
 	patches[Net.member] = weather.own_patches()
 	state["patches"] = patches
 	var mine: Variant = places.get(_keys.get(who, ""))
-	state["player"] = mine if mine is Dictionary else {"position": Array(physics_world.to_world(_free_place_near_me())), "yaw": player.yaw, "pitch": 0.0}
+	state["player"] = (mine as Dictionary).duplicate() if mine is Dictionary else _first_place(who)
+	state.player["nation"] = nation_of(_keys.get(who, ""))
 	return state
+
+
+## Where someone new begins: at the first vehicle editor, those who come one after the other side by side.
+func _first_place(who: int) -> Dictionary:
+	var stations: EditorStations = world.editor_stations
+	if stations.count() == 0:
+		return {"position": Array(physics_world.to_world(_free_place_near_me())), "yaw": player.yaw, "pitch": 0.0}
+	var at: Dictionary = world.place_at_editor(0, (who % 5 - 2) * 1.2)
+	return {"position": Array(physics_world.to_world(at.feet)), "yaw": at.yaw, "pitch": at.pitch}
 
 
 ## On the ground a few steps behind the host.
@@ -361,6 +396,10 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 		Kind.BUILD: building.receive(from, data)
 		Kind.BUILD_LOOK: building.take_look(from, data)
 		Kind.BUILD_TALK: building.take_talk(from, data)
+		Kind.NATION:
+			if data.size() == 1 and _keys.has(from) and data[0] > 0 and data[0] <= (world.world_map.get_politics().nations as Array).size():
+				nations[_keys[from]] = data[0]
+				return true
 		Kind.CHAT: return hud.chat.take(from, data)
 		Kind.VOICE:
 			if Net.role == Net.Role.HOST and voice.may_pass(from, data.size()):

@@ -205,3 +205,70 @@ TEST_CASE("politics: a blank map has no nations, and says so") {
 	CHECK(map.politics().nations.size() <= 1);
 	CHECK(std::all_of(map.nation().begin(), map.nation().end(), [](std::uint8_t n) { return n == 0; }));
 }
+
+TEST_CASE("politics: as many nations as asked for") {
+	// The sea of the war presets, at their smallest sizes.
+	int failed = 0;
+	for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+		for (const WorldKind kind : { WorldKind::War, WorldKind::WorldWar, WorldKind::Peace }) {
+			WorldMapSettings s;
+			s.seed = seed * 104729u;
+			s.resolution = 256;
+			s.kind = int(kind);
+			s.size_km = kind == WorldKind::War ? 400.0f : 800.0f;
+			s.water_fraction = kind == WorldKind::Peace ? 0.7f : 0.55f;
+			const WorldMap map = generate_world_map(s);
+			if (!map.politics().problems.empty()) {
+				++failed;
+				MESSAGE("seed ", s.seed, " kind ", s.kind, ": ", problems_of(map));
+			}
+		}
+	}
+	CHECK(failed == 0);
+
+	for (const int powers : { 2, 3, 4 }) {
+		for (const int minor : { 0, 1, 6, 30 }) {
+			WorldMapSettings s;
+			s.seed = 4242;
+			s.resolution = 512;
+			s.size_km = 800.0f;
+			s.kind = int(WorldKind::War);
+			s.great_powers = powers;
+			s.minor_nations = minor;
+			WorldMap map = generate_world_map(s);
+			const Politics &p = map.politics();
+			INFO("powers ", powers, " minor ", minor, " ", problems_of(map));
+			CHECK(p.problems.empty());
+			const int great = int(std::count_if(p.nations.begin(), p.nations.end(), [](const Nation &n) { return n.great >= 0; }));
+			CHECK(great == powers);
+			CHECK(int(p.nations.size()) - 1 - great <= minor);
+			if (minor <= 6) {
+				CHECK(int(p.nations.size()) - 1 - great == minor);
+			}
+			for (std::size_t i = 1; i < p.nations.size(); ++i) {
+				CHECK(p.nations[i].area_km2 > 0.0f);
+			}
+			// Borders are mutual, and the two at war have one.
+			const std::vector<std::vector<int>> borders = nation_borders(map);
+			REQUIRE(borders.size() == p.nations.size());
+			for (std::size_t i = 1; i < borders.size(); ++i) {
+				for (const int j : borders[i]) {
+					CHECK(std::count(borders[std::size_t(j)].begin(), borders[std::size_t(j)].end(), int(i)) == 1);
+				}
+			}
+			CHECK(std::count(borders[1].begin(), borders[1].end(), 2) == 1);
+			// Few nations leave land to nobody.
+			long unclaimed = 0;
+			for (std::size_t i = 0; i < map.nation().size(); ++i) {
+				unclaimed += map.shape()[i] > 0.0f && map.nation()[i] == 0 ? 1 : 0;
+			}
+			if (minor == 0) {
+				CHECK(unclaimed > 0);
+			}
+		}
+	}
+	WorldMapSettings s;
+	s.kind = int(WorldKind::WorldWar);
+	s.great_powers = 2;
+	CHECK(s.sanitized().great_powers == 4);
+}

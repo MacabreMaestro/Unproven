@@ -1,6 +1,6 @@
 class_name MapView
 extends Control
-## Shows a world map as a globe or unrolled flat, with an optional start marker, brush outline, nations,
+## Shows a world map as a globe or unrolled flat, with a brush outline, nations,
 ## zoom, and turning or panning (see InputActions, "map_editor"). Its rivers, lakes and volcanoes
 ## appear a moment after the map, the smaller ones as you zoom in (MapDetails). Places are directions from the
 ## middle of the planet: unit vectors, see UnpWorldMap.direction_at().
@@ -67,11 +67,6 @@ var loading := false:
 	set(value):
 		loading = value
 		_refresh()
-## Where the start marker is (Vector3); null hides it.
-var marker: Variant = null:
-	set(value):
-		marker = value
-		_refresh()
 
 var _map: UnpWorldMap
 var _texture: ImageTexture
@@ -88,7 +83,7 @@ var _turning := false
 var _click_moved := 0.0            # pixels moved since "map_drag" was pressed
 var _picture: ColorRect
 var _material: ShaderMaterial
-var _marks: ColorRect              # brush and start marker, over everything
+var _marks: ColorRect              # the brush, over everything
 var _drawn_scale := 0.0
 var _rest := 0.0                   # seconds until the globe turns again
 var _poles: Array[Label] = []
@@ -405,7 +400,6 @@ func _refresh() -> void:
 		_details.queue_redraw()
 	var brush: Variant = to_place(_mouse) if _mouse != null and brush_radius > 0.0 else null
 	marks.set_shader_parameter(&"brush", Vector4(brush.x, brush.y, brush.z, brush_radius) if brush is Vector3 else Vector4.ZERO)
-	marks.set_shader_parameter(&"marker", Vector4(marker.x, marker.y, marker.z, 1.0) if marker is Vector3 else Vector4.ZERO)
 	_material.set_shader_parameter(&"axis", show_axis)
 	_use_politics()
 	_material.set_shader_parameter(&"politics_shown", politics_shown and _politics != null)
@@ -414,7 +408,6 @@ func _refresh() -> void:
 		var label := _poles[i]
 		label.visible = show_axis and not flat and (pole.z > 0.0 or Vector2(pole.x, pole.y).length() * AXIS > 1.0)
 		label.position = size * 0.5 + Vector2(pole.x, -pole.y) * _scale() * (AXIS + 0.05) - label.get_minimum_size() * 0.5
-	marks.set_shader_parameter(&"marker_color", UI.palette.highlight)
 	_material.set_shader_parameter(&"space_color", UI.palette.background.darkened(0.35))
 
 

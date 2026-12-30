@@ -69,7 +69,8 @@ var host_member := 0
 ## can everyone), dedicated (bool: by a DedicatedServer), most, password
 ## (a hash, "" = none)}. Everybody has it, as anyone may become the host.
 var options := DEFAULT_OPTIONS.duplicate()   # its name and admins belong to the world: WorldShare
-## For the world scene when it opens a shared world: {config, map (UnpWorldMap)}.
+## For the world scene when it opens a shared world: {config, share, map (UnpWorldMap), nation (0: this
+## player has none there yet), known (they have been there)}.
 var welcome := {}
 ## The running world (SharedWorld), or null.
 var world: Node = null
@@ -488,6 +489,7 @@ func _hello(info: Dictionary) -> void:
 	var answer := {"member": who, "host": member, "options": options, "share": WorldShare.for_others(world.share)}
 	if not back:
 		answer.merge(world.describe())
+		answer.merge(world.describe_player(key_of(address)))
 	_welcome.rpc_id(peer, answer)
 	_tell_roster()
 
@@ -722,7 +724,8 @@ func _welcome(answer: Dictionary) -> void:
 	if not answer.get("config") is Dictionary or not recipe is Dictionary:
 		_refused = "The host sent a world this game can't read."
 		return
-	_parcel = {"config": answer.config, "share": answer.get("share"), "parts": [], "got": 0}
+	_parcel = {"config": answer.config, "share": answer.get("share"), "parts": [], "got": 0,
+		"nation": answer.nation if answer.get("nation") is int else 0, "known": answer.get("known") == true}
 	# The same seed makes the same map everywhere, so it is made here rather than sent.
 	if MapFile.can_be_made(recipe):
 		join_progress.emit("Creating the world from its seed…", 0.0)
@@ -741,7 +744,7 @@ func _welcome(answer: Dictionary) -> void:
 
 func _take_map(map: UnpWorldMap) -> void:
 	if role == Role.GUEST and world == null and not _parcel.is_empty():
-		welcome = {"config": _parcel.config, "share": _parcel.share, "map": map}
+		welcome = {"config": _parcel.config, "share": _parcel.share, "map": map, "nation": _parcel.nation, "known": _parcel.known}
 		_parcel = {}
 
 

@@ -308,12 +308,6 @@ TEST_CASE("world map: spawn points are on land") {
 		REQUIRE(map.find_spawn(0.0f, 0.0f, x, y));
 		CHECK(map.elevation_m(x, y) > 0.0f);
 		CHECK(std::fabs(x) <= map.side() / 2000.0);
-		REQUIRE(map.random_spawn(seed, x, y));
-		CHECK(map.elevation_m(x, y) > 0.0f);
-		double x2 = 0.0;
-		double y2 = 0.0;
-		map.random_spawn(seed, x2, y2);
-		CHECK(x == x2); // deterministic for a given seed
 	}
 	const std::vector<std::uint8_t> picture = small_map(5).to_rgba();
 	CHECK(picture.size() == std::size_t(256 * 256 * 4));

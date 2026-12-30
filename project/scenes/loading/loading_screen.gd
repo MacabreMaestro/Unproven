@@ -180,6 +180,15 @@ func complete() -> void:
 		await get_tree().process_frame
 
 
+## What the number says, and whether it was the last.
+func percent() -> int:
+	return int(_shown + 0.001)
+
+
+func is_complete() -> bool:
+	return _complete
+
+
 func fade(to: float) -> void:
 	var tween := create_tween()
 	tween.tween_property(self, "modulate:a", to, FADE)

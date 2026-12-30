@@ -8,6 +8,7 @@ extends RefCounted
 ## measured here. From then on the screen goes by how long it takes on this computer.
 const STEPS := [
 	[&"save", "Reading the world", 0.4],
+	[&"nations", "Nations and their histories", 0.1],
 	[&"ground", "Shaping the land, rivers and lakes", 1.0],
 	[&"sky", "Clouds, stars and the moon", 1.2],
 	[&"planet", "Painting the planet", 0.6],
@@ -34,7 +35,14 @@ var state := {}                 # {} = a new world
 var map: UnpWorldMap
 var surface: UnpWorldSurface
 var pictures := {}              # WorldView.make_pictures(); {} when nothing is drawn
+var is_new := false             # made on the New World page just now and never opened
+## NationBook.make(), if the player here has to choose a nation: they have none in this world yet.
+## To be read once `choice_known` is true, which is long before work() is over.
+var nations: Array[Dictionary] = []
+var choice_known := false
+var with_start := true          # ... and where to begin: they have never been here
 
+var _nation := 0                # the player's in this world, 0 = none yet
 var _session: Dictionary
 var _begin: Callable
 
@@ -46,10 +54,13 @@ func _init(session: Dictionary, begin := Callable()) -> void:
 	slot = str(session.get("slot", ""))
 	shared = bool(session.get("shared", false))
 	host = session.get("host", {})
+	is_new = bool(session.get("new", false))
 	if shared and not Net.welcome.is_empty():   # the host sent these
 		config = Net.welcome.config
 		map = Net.welcome.map
 		share = WorldShare.read(Net.welcome.share)
+		_nation = int(Net.welcome.nation)
+		with_start = not bool(Net.welcome.known)
 		Net.welcome = {}
 
 
@@ -77,7 +88,14 @@ func work() -> void:
 		config = data.config
 		config.name = str(SaveSystem.read_meta(slot).get("name", config.get("name", "")))   # an autosave may carry an old name
 		state = data.state
+		var p: Variant = state.get("player")
+		_nation = int(p.get("nation", 0)) if p is Dictionary else 0
+		with_start = state.is_empty()
 	config = WorldConfig.sanitize(config)
+	if _nation == 0 and (shared or not slot.is_empty()) and not DedicatedServer.is_one():
+		_step(&"nations")
+		nations = NationBook.make(map)
+	choice_known = true
 	_step(&"ground")
 	surface = UnpWorldSurface.new()
 	surface.create(map)

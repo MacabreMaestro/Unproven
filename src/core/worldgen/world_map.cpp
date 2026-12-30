@@ -52,6 +52,8 @@ WorldMapSettings WorldMapSettings::sanitized() const {
 	s.island_amount = std::clamp(s.island_amount, 0.0f, 3.0f);
 	s.kind = std::clamp(s.kind, 0, int(WorldKind::Count) - 1);
 	s.difficulty = std::clamp(s.difficulty, 0, int(Difficulty::Count) - 1);
+	s.great_powers = WorldKind(s.kind) == WorldKind::WorldWar ? int(kGreatPowers.size()) : std::clamp(s.great_powers, kMinGreatPowers, int(kGreatPowers.size()));
+	s.minor_nations = std::clamp(s.minor_nations, -1, kMaxMinorNations);
 	return s;
 }
 
@@ -469,24 +471,6 @@ bool WorldMap::find_spawn(double x_km, double y_km, double &out_x_km, double &ou
 	pixel_to_km(bx, by, out_x_km, out_y_km);
 	wrap_place(out_x_km, out_y_km, side_km);
 	return true;
-}
-
-bool WorldMap::random_spawn(std::uint64_t seed, double &out_x_km, double &out_y_km) const {
-	if (empty()) {
-		return false;
-	}
-	Rng rng(seed ^ 0x5EEDF00D5EEDF00Dull);
-	for (int attempt = 0; attempt < 4000; ++attempt) {
-		const int x = rng.range_int(0, m_settings.resolution - 1);
-		const int y = rng.range_int(0, m_settings.resolution - 1);
-		if (good_spawn_pixel(x, y)) {
-			pixel_to_km(x, y, out_x_km, out_y_km);
-			return true;
-		}
-	}
-	const float half = float(side() / 2000.0);
-	const float x = rng.range(-half, half);
-	return find_spawn(x, rng.range(-half, half), out_x_km, out_y_km);
 }
 
 } // namespace unp::worldgen

@@ -79,7 +79,6 @@ public:
 	bool is_mountain(const Vector2 &position_km) const;
 	// Nearest good starting point (land, gentle, off the shore). Returns `near_km` if no land.
 	Vector2 find_spawn(const Vector2 &near_km) const;
-	Vector2 random_spawn(int64_t seed) const;
 	// Places on the sphere are unit vectors: +y north pole, +x where longitude 0 crosses the
 	// equator, +z 90 degrees west of it. (See also unp::worldgen::latitude_of.)
 	Vector3 direction_at(const Vector2 &position_km) const;
@@ -147,9 +146,12 @@ public:
 	Array get_routes() const;
 	// The nation that owns a place: its number (see get_politics), 0 = nobody or the sea.
 	int get_nation_at(const Vector2 &position_km) const;
-	// Makes the nations again from scratch for this kind of world (WorldKind) and difficulty,
-	// on the map as it is. For painted maps; generated ones come with theirs. Call from a worker.
-	void generate_politics(int kind, int difficulty);
+	// The nations each nation shares a land border with: [PackedInt32Array], index = its number.
+	Array get_nation_borders() const;
+	// Makes the nations again from scratch for this kind of world (WorldKind), difficulty and
+	// numbers of great powers and minor nations (-1: as fits the land), on the map as it is. For
+	// painted maps; generated ones come with theirs. Call from a worker.
+	void generate_politics(int kind, int difficulty, int great_powers, int minor_nations);
 	// Works out towns, sites, routes, fronts and areas again from who owns the land (after the
 	// nations were painted). Call from a worker.
 	void derive_politics();

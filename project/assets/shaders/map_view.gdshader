@@ -1,6 +1,6 @@
 shader_type canvas_item;
 // The world map, as a globe or unrolled (scripts/ui/components/map_view.gd). Rivers and
-// lakes lie over it (map_details.gdshader), then brush and start marker (map_marks.gdshader).
+// lakes lie over it (map_details.gdshader), then the brush (map_marks.gdshader).
 // Directions: +y north pole, +x longitude 0, +z 90 degrees west (src/core/worldgen/net.h).
 
 uniform sampler2D map : filter_linear_mipmap, repeat_enable;

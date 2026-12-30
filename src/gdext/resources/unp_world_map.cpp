@@ -23,6 +23,8 @@ unp::worldgen::WorldMapSettings read_settings(const Dictionary &d) {
 	s.blank = bool(d.get("blank", s.blank));
 	s.kind = int(d.get("kind", s.kind));
 	s.difficulty = int(d.get("difficulty", s.difficulty));
+	s.great_powers = int(d.get("great_powers", s.great_powers));
+	s.minor_nations = int(d.get("minor_nations", s.minor_nations));
 	return s.sanitized();
 }
 
@@ -44,7 +46,6 @@ void UnpWorldMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_rainforest", "position_km"), &UnpWorldMap::get_rainforest);
 	ClassDB::bind_method(D_METHOD("is_mountain", "position_km"), &UnpWorldMap::is_mountain);
 	ClassDB::bind_method(D_METHOD("find_spawn", "near_km"), &UnpWorldMap::find_spawn);
-	ClassDB::bind_method(D_METHOD("random_spawn", "seed"), &UnpWorldMap::random_spawn);
 	ClassDB::bind_method(D_METHOD("get_side_m"), &UnpWorldMap::get_side_m);
 	ClassDB::bind_static_method("UnpWorldMap", D_METHOD("size_for_side", "side_m"), &UnpWorldMap::size_for_side);
 	ClassDB::bind_method(D_METHOD("direction_at", "position_km"), &UnpWorldMap::direction_at);
@@ -74,8 +75,9 @@ void UnpWorldMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_sites"), &UnpWorldMap::get_sites);
 	ClassDB::bind_method(D_METHOD("get_areas"), &UnpWorldMap::get_areas);
 	ClassDB::bind_method(D_METHOD("get_routes"), &UnpWorldMap::get_routes);
+	ClassDB::bind_method(D_METHOD("get_nation_borders"), &UnpWorldMap::get_nation_borders);
 	ClassDB::bind_method(D_METHOD("get_nation_at", "position_km"), &UnpWorldMap::get_nation_at);
-	ClassDB::bind_method(D_METHOD("generate_politics", "kind", "difficulty"), &UnpWorldMap::generate_politics);
+	ClassDB::bind_method(D_METHOD("generate_politics", "kind", "difficulty", "great_powers", "minor_nations"), &UnpWorldMap::generate_politics);
 	ClassDB::bind_method(D_METHOD("derive_politics"), &UnpWorldMap::derive_politics);
 	ClassDB::bind_method(D_METHOD("to_politics_image", "width"), &UnpWorldMap::to_politics_image);
 	ClassDB::bind_method(D_METHOD("set_brush_nation", "nation"), &UnpWorldMap::set_brush_nation);
@@ -124,6 +126,8 @@ Dictionary UnpWorldMap::get_settings() const {
 	d["blank"] = s.blank;
 	d["kind"] = s.kind;
 	d["difficulty"] = s.difficulty;
+	d["great_powers"] = s.great_powers;
+	d["minor_nations"] = s.minor_nations;
 	return d;
 }
 
@@ -179,15 +183,6 @@ Vector2 UnpWorldMap::find_spawn(const Vector2 &near_km) const {
 	double y = near_km.y;
 	if (!m_map.find_spawn(near_km.x, near_km.y, x, y)) {
 		return near_km;
-	}
-	return Vector2(float(x), float(y));
-}
-
-Vector2 UnpWorldMap::random_spawn(int64_t seed) const {
-	double x = 0.0;
-	double y = 0.0;
-	if (!m_map.random_spawn(std::uint64_t(seed), x, y)) {
-		return Vector2();
 	}
 	return Vector2(float(x), float(y));
 }
@@ -430,9 +425,21 @@ int UnpWorldMap::get_nation_at(const Vector2 &position_km) const {
 	return m_map.nation()[std::size_t(py) * res + px];
 }
 
-void UnpWorldMap::generate_politics(int kind, int difficulty) {
+Array UnpWorldMap::get_nation_borders() const {
+	Array out;
+	for (const std::vector<int> &of : nation_borders(m_map)) {
+		PackedInt32Array ids;
+		for (const int id : of) {
+			ids.push_back(id);
+		}
+		out.push_back(ids);
+	}
+	return out;
+}
+
+void UnpWorldMap::generate_politics(int kind, int difficulty, int great_powers, int minor_nations) {
 	ERR_FAIL_COND_MSG(m_map.empty(), "UnpWorldMap.generate_politics: no map.");
-	m_map.settings_for_politics(std::clamp(kind, 0, int(WorldKind::Count) - 1), std::clamp(difficulty, 0, int(Difficulty::Count) - 1));
+	m_map.settings_for_politics(kind, difficulty, great_powers, minor_nations);
 	unp::worldgen::generate_politics(m_map, WorldKind(m_map.settings().kind), Difficulty(m_map.settings().difficulty), m_map.settings().seed);
 	++m_revision;
 }

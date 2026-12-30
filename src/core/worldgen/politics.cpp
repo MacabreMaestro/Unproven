@@ -1150,7 +1150,7 @@ struct Derive {
 	}
 };
 
-// The player's nation: the kind of world says which ones may be, the difficulty which of them.
+// The nation suggested to the player: the kind of world says which ones may be, the difficulty which of them.
 int choose_player(const Politics &p, Rng &rng) {
 	std::vector<int> options;
 	for (std::size_t i = 1; i < p.nations.size(); ++i) {
@@ -1286,6 +1286,7 @@ void generate_politics(WorldMap &map, WorldKind kind, Difficulty difficulty, std
 		return;
 	}
 	const Grid g = make_grid(map);
+	const int powers = map.settings().great_powers;
 	Rng rng(seed ^ 0x6F7C2B1E5A9D3C47ull);
 	std::vector<int> masses(g.mass_size.size());
 	std::iota(masses.begin(), masses.end(), 0);
@@ -1299,13 +1300,13 @@ void generate_politics(WorldMap &map, WorldKind kind, Difficulty difficulty, std
 		p.problems = check_politics(map);
 		return;
 	}
-	// The great powers, in a random order: the first two are at war with each other in a war, the
+	// The great powers, in a random order (with fewer than four, the first ones of it): the first two are at war with each other in a war, the
 	// first and third against the second and fourth in a world war.
 	std::array<int, 4> order{ 0, 1, 2, 3 };
 	for (int i = 3; i > 0; --i) {
 		std::swap(order[std::size_t(i)], order[std::size_t(rng.range_int(0, i))]);
 	}
-	for (int i = 0; i < 4; ++i) {
+	for (int i = 0; i < powers; ++i) {
 		const GreatPower &gp = kGreatPowers[std::size_t(order[std::size_t(i)])];
 		Nation n;
 		n.name = gp.name;
@@ -1322,7 +1323,7 @@ void generate_politics(WorldMap &map, WorldKind kind, Difficulty difficulty, std
 	for (int tries = 0; tries < 60; ++tries) {
 		std::vector<int> on(g.mass_size.size(), 0);
 		bool fits = true;
-		for (int i = 0; i < 4; ++i) {
+		for (int i = 0; i < powers; ++i) {
 			int m = -1;
 			if (has_war(kind) && i < 2) {
 				m = masses[0];
@@ -1348,7 +1349,7 @@ void generate_politics(WorldMap &map, WorldKind kind, Difficulty difficulty, std
 		}
 		quota *= 0.92f;
 		if (quota < 4.0f) {
-			for (int i = 0; i < 4; ++i) {
+			for (int i = 0; i < powers; ++i) {
 				mass_of[std::size_t(i)] = masses[0];
 			}
 			break;
@@ -1359,7 +1360,7 @@ void generate_politics(WorldMap &map, WorldKind kind, Difficulty difficulty, std
 	std::vector<std::pair<std::size_t, int>> seeds;
 	for (const int m : masses) {
 		std::vector<int> here;
-		for (int i = 0; i < 4; ++i) {
+		for (int i = 0; i < powers; ++i) {
 			if (mass_of[std::size_t(i)] == m) {
 				here.push_back(i);
 			}
@@ -1429,22 +1430,25 @@ void generate_politics(WorldMap &map, WorldKind kind, Difficulty difficulty, std
 			++have[std::size_t(o)];
 		}
 		int least = std::numeric_limits<int>::max();
-		for (int i = 1; i <= 4; ++i) {
+		for (int i = 1; i <= powers; ++i) {
 			least = std::min(least, have[std::size_t(i)]);
 		}
 		if (least >= int(float(quotas[1]) * 0.93f) || least <= 0) {
 			break;
 		}
-		for (int i = 1; i <= 4; ++i) {
+		for (int i = 1; i <= powers; ++i) {
 			quotas[std::size_t(i)] = least;
 		}
 	}
 	// Minor nations on the rest: large stretches split into several, small ones join a neighbour.
+	// With a number of them asked for, the largest stretches get them; the others stay nobody's.
 	std::vector<std::uint8_t> free(g.count(), 0);
 	for (std::size_t c = 0; c < g.count(); ++c) {
 		free[c] = g.land[c] && owner[c] == 0;
 	}
 	const int minor_size = std::max(6, int(0.4f * float(quotas[1])));
+	const int least = std::max(6, minor_size / 4); // cells of land a minor nation needs
+	std::vector<std::vector<std::size_t>> parts;
 	std::vector<std::uint8_t> seen(g.count(), 0);
 	for (std::size_t c0 = 0; c0 < g.count(); ++c0) {
 		if (!free[c0] || seen[c0]) {
@@ -1461,14 +1465,43 @@ void generate_politics(WorldMap &map, WorldKind kind, Difficulty difficulty, std
 				}
 			}
 		}
-		if (int(part.size()) < std::max(6, minor_size / 4) || int(p.nations.size()) >= kMaxNations) {
+		if (int(part.size()) >= least) { // smaller: joins whoever is nearest, below
+			parts.push_back(std::move(part));
+		}
+	}
+	const int asked = map.settings().minor_nations;
+	std::vector<int> shares(parts.size(), 0);
+	for (int n = 0; n < asked; ++n) { // one after the other to where each gets the most land
+		std::size_t to = parts.size();
+		std::size_t most = 5;
+		for (std::size_t k = 0; k < parts.size(); ++k) {
+			const std::size_t each = parts[k].size() / std::size_t(shares[k] + 1);
+			if (each > most) {
+				most = each;
+				to = k;
+			}
+		}
+		if (to == parts.size()) {
+			break; // no room for more
+		}
+		++shares[to];
+	}
+	std::vector<std::size_t> unclaimed;
+	for (std::size_t k = 0; k < parts.size(); ++k) {
+		const std::vector<std::size_t> &part = parts[k];
+		const int room = kMaxNations - int(p.nations.size());
+		if (asked < 0 && room <= 0) {
 			continue; // joins whoever is nearest, below
+		}
+		const int count = asked < 0 ? std::clamp(int(std::lround(float(part.size()) / float(minor_size))), 1, room) : shares[k];
+		if (count == 0) {
+			unclaimed.insert(unclaimed.end(), part.begin(), part.end());
+			continue;
 		}
 		std::vector<std::uint8_t> allowed(g.count(), 0);
 		for (const std::size_t c : part) {
 			allowed[c] = 1;
 		}
-		const int count = std::clamp(int(std::lround(float(part.size()) / float(minor_size))), 1, kMaxNations - int(p.nations.size()));
 		const std::vector<std::size_t> spots = spread_seeds(g, allowed, part[std::size_t(rng.range_int(0, int(part.size()) - 1))], count);
 		std::vector<std::pair<std::size_t, int>> minor_seeds;
 		for (const std::size_t s : spots) {
@@ -1486,9 +1519,12 @@ void generate_politics(WorldMap &map, WorldKind kind, Difficulty difficulty, std
 	// What is left (small islands, slivers): the nearest owner within a few cells, over sea too.
 	{
 		std::vector<std::size_t> frontier;
-		std::vector<int> spread = owner;
+		std::vector<int> spread = owner; // -1: nobody's, and stays so
+		for (const std::size_t c : unclaimed) {
+			spread[c] = -1;
+		}
 		for (std::size_t c = 0; c < g.count(); ++c) {
-			if (spread[c] > 0) {
+			if (spread[c] != 0) {
 				frontier.push_back(c);
 			}
 		}
@@ -1507,7 +1543,7 @@ void generate_politics(WorldMap &map, WorldKind kind, Difficulty difficulty, std
 		}
 		for (std::size_t c = 0; c < g.count(); ++c) {
 			if (g.land[c] && owner[c] == 0) {
-				owner[c] = spread[c];
+				owner[c] = std::max(0, spread[c]);
 			}
 		}
 		// The map's pixels: from their cell, with borders that wander by a cell or so. Coast pixels
@@ -1592,7 +1628,7 @@ std::vector<std::string> check_politics(const WorldMap &map) {
 			out.push_back(n.name + " has no capital.");
 		}
 	}
-	if (great < int(kGreatPowers.size())) {
+	if (great < map.settings().great_powers) {
 		out.push_back("Not every great power has land.");
 	} else if (least > 0.0f && most / least > 1.25f) {
 		out.push_back("The great powers are not evenly matched in land.");
@@ -1618,6 +1654,31 @@ std::vector<std::string> check_politics(const WorldMap &map) {
 	}) >= 2;
 	if (towns && std::none_of(p.routes.begin(), p.routes.end(), [](const Route &r) { return r.kind == std::uint8_t(RouteKind::Road); })) {
 		out.push_back("No roads join the towns.");
+	}
+	return out;
+}
+
+std::vector<std::vector<int>> nation_borders(const WorldMap &map) {
+	const std::size_t count = map.politics().nations.size();
+	const int res = map.resolution();
+	std::vector<std::uint8_t> touch(count * count, 0);
+	for (int y = 0; y < res && !map.empty(); ++y) {
+		for (int x = 0; x < res; ++x) {
+			const std::size_t i = std::size_t(y) * res + x;
+			const std::size_t a = map.nation()[i];
+			for (const std::size_t j : { wrapped_index(x + 1, y, res), wrapped_index(x, y + 1, res) }) {
+				const std::size_t b = map.nation()[j];
+				if (a != b && a > 0 && b > 0 && a < count && b < count && map.shape()[i] > 0.0f && map.shape()[j] > 0.0f) {
+					touch[a * count + b] = touch[b * count + a] = 1;
+				}
+			}
+		}
+	}
+	std::vector<std::vector<int>> out(count);
+	for (std::size_t i = 0; i < touch.size(); ++i) {
+		if (touch[i]) {
+			out[i / count].push_back(int(i % count));
+		}
 	}
 	return out;
 }

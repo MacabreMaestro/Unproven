@@ -46,6 +46,7 @@ var config := {}          # WorldConfig dictionary
 var world_map: UnpWorldMap
 var surface: UnpWorldSurface
 var slot := ""            # save slot; "" = not saved yet
+var nation := 0           # the player's here: its number in UnpWorldMap.get_politics(), 0 = none
 var play_time := 0.0
 var time_of_day := MORNING
 var day := 1
@@ -62,7 +63,8 @@ var _closing := false     # the window was closed once; closing it again quits
 
 
 func _ready() -> void:
-	Game.set_state(Game.State.IN_GAME)
+	if not Game.is_choosing():   # else Game does, once the player has chosen a nation
+		Game.set_state(Game.State.IN_GAME)
 	var marks := CanvasLayer.new()   # its own layer: also seen in photo mode, which hides the HUD
 	marks.name = "Waypoints"
 	marks.layer = (hud.get_parent() as CanvasLayer).layer - 1
@@ -186,6 +188,19 @@ func spawn_km() -> Vector2:
 ## False while the surroundings are still being built; Game keeps the screen covered until then.
 func is_loaded() -> bool:
 	return _failed or (_built and shared.is_ready and vehicles.is_loaded() and view.is_loaded() and forests.is_loaded() and inland_waters.is_loaded())
+
+
+## Whether it couldn't be opened, or was closed before it was shown.
+func has_failed() -> bool:
+	return _failed
+
+
+## The nation the player here has chosen (NationPage).
+func join_nation(id: int) -> void:
+	nation = id
+	shared.tell_nation()
+	if not slot.is_empty() and Net.is_authority():
+		save_copy()
 
 
 ## Tells the loading screen how far the surroundings are.
@@ -320,12 +335,22 @@ func _bring_back(vehicle: Vehicle, index: int) -> void:
 ## Puts the player in front of the screen of a vehicle editor, looking at it (so that it can be
 ## used at once).
 func _stand_at_editor(index: int) -> void:
+	var at := place_at_editor(index)
+	player.spawn(at.feet, at.yaw, at.pitch)
+
+
+## Where one stands in front of the screen of a vehicle editor, looking at it: {feet, yaw, pitch}.
+## `aside`: metres to the right of its middle.
+func place_at_editor(index: int, aside := 0.0) -> Dictionary:
 	var front := editor_stations.front_of(index)
 	var feet: Vector3 = physics_world.put_on_ground(front.feet, 0.05)
+	if aside != 0.0:
+		var right := (front.look as Vector3).cross(physics_world.get_upright(feet).y).normalized()
+		feet = physics_world.put_on_ground(feet + right * aside, 0.05)
 	var up := Basis(physics_world.get_upright(feet))
 	var screen := editor_stations.position_of(index) + up.y * 0.1
 	var to := up.inverse() * (screen - (feet + up.y * Player.EYE_HEIGHT))
-	player.spawn(feet, player.yaw_toward(front.look, feet), atan2(to.y, Vector2(to.x, to.z).length()))
+	return {"feet": feet, "yaw": player.yaw_toward(front.look, feet), "pitch": atan2(to.y, Vector2(to.x, to.z).length())}
 
 
 func _hold_still(on: bool) -> void:
@@ -336,7 +361,8 @@ func _hold_still(on: bool) -> void:
 
 func _process(delta: float) -> void:
 	if surface == null or not Game.state in [Game.State.IN_GAME, Game.State.PAUSED]:   # paused, a shared world goes on
-		return
+		if not (_built and Game.is_choosing() and Net.is_online()):   # ... and while its guest chooses a nation
+			return
 	play_time += delta
 	if PerfStats.enabled:
 		PerfStats.count(&"Physics", &"step ms", physics_world.get_last_step_ms())
@@ -427,8 +453,13 @@ func _facts() -> Array:
 	var longitude := rad_to_deg(atan2(-up.z, up.x))
 	var per_month := int(config.days_per_month)
 	var year := SunPath.year_fraction(day, time_of_day, WorldConfig.days_per_year(config))
+	var mine := "None"
+	for of: Dictionary in world_map.get_politics().nations:
+		if int(of.id) == nation:
+			mine = of.name
 	return [
 		["World", str(config.name)],
+		["Your nation", mine],
 		["Kind of world", WorldConfig.kind_label(config)],
 		["Date", "Day %d, month %d, year %d" % [(day - 1) % per_month + 1, (day - 1) / per_month % WorldConfig.MONTHS_PER_YEAR + 1,
 			(day - 1) / WorldConfig.days_per_year(config) + 1]],
@@ -521,6 +552,7 @@ func collect_state() -> Dictionary:
 			"position": Array(physics_world.to_world(player.feet_position())),
 			"yaw": player.yaw,
 			"pitch": player.pitch,
+			"nation": nation,
 			"waypoints": waypoints.serialize(),
 		},
 		"weather": weather.serialize(),
@@ -528,6 +560,7 @@ func collect_state() -> Dictionary:
 		"vehicles": vehicles.serialize(),
 		"cleared": forests.serialize(),
 		"players": shared.all_places(),
+		"nations": shared.all_nations(),
 	}
 
 
@@ -579,6 +612,9 @@ func autosave(reason: String) -> void:
 func restore(state: Dictionary) -> void:
 	play_time = float(state.get("play_time", 0.0))
 	var p: Dictionary = state.get("player", {})
+	nation = int(p.get("nation", 0))
+	if state.get("nations") is Dictionary:
+		shared.nations = state.nations
 	day = int(state.get("day", 1))
 	time_of_day = clampf(float(state.get("time_of_day", MORNING)), 0.0, 1.0)
 	var position: Variant = p.get("position")

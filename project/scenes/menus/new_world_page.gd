@@ -2,8 +2,11 @@ extends UiPage
 ## New World: set up a world's start conditions, then Create World.
 ##
 ##   World     name, seed, kind of world, era, progress, size, difficulty
-##   Advanced  (folded) the map, with its nations, and the map editor; exact size, day length,
-##             days per month, storms, start location
+##   Advanced  (folded) the map, with its nations (a click opens the map editor); exact size, sea,
+##             numbers of nations, day length, days per month, travel speeds
+##
+## The kind of world is a preset: choosing it sets all the other values (WorldConfig.preset), which
+## can then be changed. Which nation to play for is chosen after Create World (NationPage).
 ##
 ## Everything lives in Game.world_draft, which outlasts this page: settings stay as they are
 ## when you leave and come back, or open the map editor. Hovering or focusing anything describes
@@ -13,13 +16,9 @@ const CONTROL_WIDTH := 480.0
 const MAP_SIZE := 840.0
 const SLIDER_STEPS := 1000.0
 const REGENERATE_DELAY := 0.4
+const MIN_SEA := 0.4
+const MAX_SEA := 0.95
 
-const SPAWN_LABELS := ["Default (temperate climate)", "Random", "Set in map editor"]
-const SPAWN_INFO := [
-	"Begin in a temperate region on the nearest flat stretch of land, away from ice and desert.",
-	"Begin at a random place on land, chosen when the world is created.",
-	"Begin at the location set in the map editor. Available once a location has been set.",
-]
 const LATER := "This is stored with the world but does not change anything yet: it takes effect in a later update."
 
 @onready var _content: VBoxContainer = %Content
@@ -48,17 +47,26 @@ var _month_readout: Label
 var _size_slider: HSlider
 var _size_readout: Label
 var _size_warning: Label
-var _storms_check: CheckBox
+var _reveal_warning: Label
+var _sea_slider: HSlider
+var _sea_readout: Label
+var _main_slider: HSlider
+var _main_readout: Label
+var _neutral_slider: HSlider
+var _neutral_readout: Label
+var _ship_slider: HSlider
+var _ship_readout: Label
+var _aircraft_slider: HSlider
+var _aircraft_readout: Label
+var _preset_button: UiButton
 var _summary: Label
 var _map_view: MapView
 var _map_overlay: Button
 var _map_status: Label
 var _politics_check: CheckBox
-var _editor_button: UiButton
 var _seed_edit: LineEdit
 var _seed_apply: UiButton
 var _seed_new: UiButton
-var _spawn_option: OptionButton
 
 var _generator: MapGenerator
 var _regenerate_timer: Timer
@@ -99,6 +107,7 @@ func _ready() -> void:
 	_kind_option = _build_choice("Kind of world", WorldConfig.KIND_ORDER, func(id: String) -> String: return WorldConfig.KINDS[id].label,
 		select_kind, func(id: String) -> Array:
 			return [WorldConfig.KINDS[id].label, _kind_info(id)])
+	_kind_option.allow_reselect = true   # choosing it again sets its values again
 	_era_option = _build_choice("Era", WorldConfig.ERA_ORDER, func(id: String) -> String: return WorldConfig.ERAS[id],
 		select_era, func(id: String) -> Array:
 			return [WorldConfig.ERAS[id], "Where technology starts: in the %s.\n\n%s" % [WorldConfig.ERAS[id], LATER]])
@@ -135,18 +144,18 @@ func is_generating() -> bool:
 	return _generator.is_running()
 
 
+## Sets everything the way this kind of world is meant to be. A painted map keeps its size, if it
+## is large enough, and its sea.
 func select_kind(kind: String) -> void:
 	if not WorldConfig.KINDS.has(kind):
 		return
+	var wanted := WorldConfig.preset(kind)
+	if draft.has_painted_map():
+		wanted.erase("water_fraction")
+		wanted.size_km = maxf(float(config.size_km), WorldConfig.min_size_km(kind))
 	config.kind = kind
-	var smallest := WorldConfig.min_size_km(kind)
-	if float(config.size_km) < smallest:   # too small for this war: the smallest that fits
-		config.size_km = WorldConfig.SIZES["standard"] if smallest > WorldConfig.SIZES["small"] else smallest
-		_show_parameters()
-		_set_notice("%s needs a world of at least %s, so the size is now %s." % [
-			WorldConfig.KINDS[kind].label, WorldConfig.format_km(smallest), WorldConfig.format_km(config.size_km)])
-	else:
-		_show_parameters()
+	config.merge(wanted, true)
+	_show_parameters()
 	if draft.has_painted_map() and draft.map_is_current() and not _map_view.loading:
 		_show_map()   # its nations stay as painted: say so
 
@@ -190,9 +199,36 @@ func set_size_km(km: float) -> void:
 	_show_parameters()
 
 
-func set_storms(on: bool) -> void:
-	config.storms = on
+## Share of the world that is sea, 0..1.
+func set_sea(share: float) -> void:
+	config.water_fraction = clampf(share, MIN_SEA, MAX_SEA)
 	_show_parameters()
+
+
+func set_main_nations(count: int) -> void:
+	if str(config.kind) != "world_war":
+		config.main_nations = clampi(count, WorldConfig.MIN_MAIN_NATIONS, WorldConfig.MAX_MAIN_NATIONS)
+	_show_parameters()
+
+
+func set_neutral_nations(count: int) -> void:
+	config.neutral_nations = clampi(count, WorldConfig.AUTO, WorldConfig.MAX_NEUTRAL_NATIONS)
+	_show_parameters()
+
+
+## km/h added to ships that travel. Close to what fits the world's size it goes on following that.
+func set_ship_boost(kmh: float) -> void:
+	config.ship_boost = _boost(kmh, WorldConfig.fitting_ship_boost(config.size_km), WorldConfig.most_ship_boost(config.size_km))
+	_show_parameters()
+
+
+func set_aircraft_boost(kmh: float) -> void:
+	config.aircraft_boost = _boost(kmh, WorldConfig.fitting_aircraft_boost(config.size_km), WorldConfig.most_aircraft_boost(config.size_km))
+	_show_parameters()
+
+
+func _boost(kmh: float, fitting: float, most: float) -> float:
+	return float(WorldConfig.AUTO) if absf(kmh - fitting) < most * 0.012 else clampf(snappedf(kmh, 5.0), 0.0, most)
 
 
 func set_politics_shown(shown: bool) -> void:
@@ -228,13 +264,18 @@ func create_world() -> void:
 	if _creating:
 		return
 	_creating = true
+	_create.disabled = true
+	_create.text = "Creating World…"
+	_generator.update()
+	while _generator.is_running():
+		await get_tree().process_frame
 	var slot := save_new_world()
 	if slot.is_empty():
 		_creating = false
+		_create.disabled = false
+		_create.text = "Create World"
 		return
-	draft.start_next_world()
-	draft.map_shown = false
-	Game.play_slot(slot)
+	Game.play_new(slot)
 
 
 ## Saves the world being set up (replacing a world with the same name; the Create button asks
@@ -246,8 +287,7 @@ func save_new_world() -> String:
 	if draft.map.get_stats().land_fraction <= 0.0:
 		_set_notice("This map contains no land. Open the map editor and add some before creating the world.")
 		return ""
-	var spawn := draft.start_point(randi())
-	config.spawn_km = WorldConfig.start_to_array(spawn)
+	config.spawn_km = WorldConfig.start_to_array(WorldConfig.default_start(draft.map))
 	var slot := SaveSystem.create_world(WorldConfig.sanitize(config), draft.map)
 	if slot.is_empty():
 		_set_notice("The world could not be saved. Please check the available disk space.")
@@ -293,7 +333,7 @@ func _refresh_create() -> void:
 	if not _create.requires_confirmation:
 		_create.cancel_confirmation()
 	_create.tooltip_text = "Replaces the saved world with the same name." if _create.requires_confirmation \
-		else "Saves this world to its own slot and starts the game."
+		else "Saves this world to its own slot. Next, choose your nation."
 
 
 ## A row with a drop-down list. `label_of(id)` names each choice, `info(id)` describes it.
@@ -320,10 +360,14 @@ func _build_choice(title: String, ids: Array[String], label_of: Callable, on_sel
 func _kind_info(id: String) -> String:
 	var body := "%s\n\n" % WorldConfig.KINDS[id].summary
 	if WorldConfig.KINDS[id].war:
-		body += "The map is made for it: two continents grow together where the front runs, and the four great powers get the same share of land. Worlds of this kind are at least %s around.\n\n" % WorldConfig.format_km(WorldConfig.min_size_km(id))
+		body += "The map is made for it: two continents grow together where the front runs, and the main nations get the same share of land. Worlds of this kind are at least %s around.\n\n" % WorldConfig.format_km(WorldConfig.min_size_km(id))
 	else:
-		body += "The four great powers share the world without a front.\n\n"
-	return body + "For now the kind decides the nations: who is at war, where the front is and which nation is yours (Advanced shows them on the map). Missions, the economy and the fighting itself arrive in later updates."
+		body += "The main nations share the world without a front.\n\n"
+	var sets := WorldConfig.preset(id)
+	body += "Choosing it sets every other value, which you can then change: %s, %s around, %d%% sea, %s for a day, technology %s.\n\n" % [
+		WorldConfig.ERAS[sets.era], WorldConfig.format_km(sets.size_km), roundi(sets.water_fraction * 100.0),
+		WorldConfig.format_duration(sets.cycle_minutes), WorldConfig.PROGRESS[sets.progress].to_lower()]
+	return body + "For now the kind decides the nations, who is at war and where the front is. Missions, the economy and the fighting itself arrive in later updates."
 
 
 func _progress_info(id: String) -> String:
@@ -338,7 +382,7 @@ func _difficulty_info(id: String) -> String:
 		"normal": "one of the great powers, at random",
 		"hard": "the worst placed great power, possibly cut off from its allies or facing long fronts",
 	}[id]
-	return "Decides which nation is yours: %s. In a war it is always one of the sides at war.\n\nOther effects of the difficulty arrive in later updates." % which
+	return "Decides which nation is suggested to you once the world is created: %s. In a war it is always one at war. You can choose any other.\n\nOther effects of the difficulty arrive in later updates." % which
 
 
 func _size_label(id: String) -> String:
@@ -353,6 +397,19 @@ func _size_info() -> String:
 		WorldConfig.format_km(WorldConfig.SIZES["large"]), WorldConfig.format_km(WorldConfig.MIN_SIZE_KM),
 		WorldConfig.format_km(WorldConfig.MAX_SIZE_KM), WorldConfig.format_km(WorldConfig.min_size_km("war")),
 		WorldConfig.format_km(WorldConfig.min_size_km("world_war"))]
+
+
+func _painted_nations_note() -> String:
+	return "\n\nThis map is painted, so its nations stay as they are until you select Generate Nations in the map editor." if draft.has_painted_map() else ""
+
+
+func _travel_info(what: String, own: float, added: float, fitting: float, automatic: bool) -> String:
+	var around := float(config.size_km) / (own + added) * 60.0
+	return ("How much faster than its own speed every %s travels over long distances: %s added to whatever speed it was built for. It is added, not multiplied, so a small difference between two of them stays small.\n\n"
+		+ "An average one of the Second World War makes %s by itself. With this it crosses a quarter of this world in %s and goes all the way around in %s.\n\n%s\n\n%s") % [what,
+		WorldConfig.format_speed(added), WorldConfig.format_speed(own), WorldConfig.format_duration(roundf(around * 0.25)), WorldConfig.format_duration(roundf(around)),
+		"It follows the size of the world." if automatic else "Set by hand. The value that fits a world of this size is %s." % WorldConfig.format_speed(fitting),
+		LATER]
 
 
 # ------------------------------------------------------------------ advanced
@@ -370,7 +427,24 @@ func _build_advanced() -> void:
 	_advanced_toggle.add_theme_font_size_override(&"font_size", UI.palette.font(26))
 	_advanced_toggle.icon = UiIcons.get_icon("chevron_right", UI.palette.text, 22)
 	_advanced_toggle.toggled.connect(_on_advanced_toggled)
-	_content.add_child(_advanced_toggle)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override(&"separation", 24)
+	_content.add_child(header)
+	header.add_child(_advanced_toggle)
+	# Beside the title, to be read before the map is on show.
+	var warning := HBoxContainer.new()
+	warning.add_theme_constant_override(&"separation", 8)
+	header.add_child(warning)
+	var warning_icon := TextureRect.new()
+	warning_icon.texture = UiIcons.get_icon("warning", UI.palette.danger, 22)
+	warning_icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	warning.add_child(warning_icon)
+	_reveal_warning = Label.new()
+	_reveal_warning.theme_type_variation = &"Body"
+	_reveal_warning.add_theme_color_override(&"font_color", UI.palette.danger)
+	_reveal_warning.text = "Reveals the entire world map"
+	_reveal_warning.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	warning.add_child(_reveal_warning)
 	_advanced = VBoxContainer.new()
 	_advanced.visible = false
 	_advanced.add_theme_constant_override(&"separation", 10)
@@ -386,6 +460,17 @@ func _build_advanced() -> void:
 	_size_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_size_warning.add_theme_color_override(&"font_color", UI.palette.danger)
 	_advanced.add_child(_size_warning)
+	_sea_slider = _build_slider("Sea", MIN_SEA * 100.0, MAX_SEA * 100.0, func(v: float) -> void: set_sea(v / 100.0), func() -> Array:
+		return ["Sea", "How much of the world is sea. Less sea brings the nations closer together, with more land borders; more sea leaves room for fleets. War and World War start at 55%, Peace and Sandbox at 70%.\n\nThe map editor sets the climate, continents and islands. A painted map keeps the sea it has."])
+	_sea_readout = _last_readout
+	_main_slider = _build_slider("Main nations", WorldConfig.MIN_MAIN_NATIONS, WorldConfig.MAX_MAIN_NATIONS, func(v: float) -> void:
+		set_main_nations(roundi(v)), func() -> Array:
+		return ["Main nations", "How many of the four main nations (Hallstrand, Meridian, Vostrel and Aokai) are in this world. Which ones is decided by the seed. Each gets the same share of land; the rest goes to neutral nations.\n\nWar needs two. World War always has all four, two on each side." + _painted_nations_note()])
+	_main_readout = _last_readout
+	_neutral_slider = _build_slider("Neutral nations", WorldConfig.AUTO, WorldConfig.MAX_NEUTRAL_NATIONS, func(v: float) -> void:
+		set_neutral_nations(roundi(v)), func() -> Array:
+		return ["Neutral nations", "How many smaller nations there are besides the main ones. Automatic makes as many as fit the land that the main nations leave, so larger worlds have more.\n\nWith fewer, land is left that belongs to nobody. With more than there is room for, you get as many as fit; the text below the map says how many." + _painted_nations_note()])
+	_neutral_readout = _last_readout
 	_day_slider = _build_slider("Day length", 0.0, SLIDER_STEPS, func(v: float) -> void:
 		set_cycle_minutes(WorldConfig.MIN_CYCLE_MINUTES * pow(WorldConfig.MAX_CYCLE_MINUTES / WorldConfig.MIN_CYCLE_MINUTES, v / SLIDER_STEPS)), func() -> Array:
 		var cycle: float = config.cycle_minutes
@@ -398,12 +483,20 @@ func _build_advanced() -> void:
 			+ "Day length, months and the size of the world are set independently. The year that technology has reached is separate and will follow Era and Progress.") % [
 			WorldConfig.days_per_year(config), WorldConfig.format_duration(float(config.cycle_minutes) * WorldConfig.days_per_year(config))]])
 	_month_readout = _last_readout
-	_storms_check = CheckBox.new()
-	_storms_check.text = "Storms"
-	_storms_check.toggled.connect(set_storms)
-	_add_row("Weather", _storms_check, [_storms_check], func() -> Array:
-		return ["Weather", "With Storms on, storms come now and then: dark skies, strong wind, heavy rain or snow and rough seas. Without them the weather stays fair to cloudy."])
-	_build_spawn()
+	_ship_slider = _build_slider("Travel speed: ships", 0.0, SLIDER_STEPS, func(v: float) -> void:
+		set_ship_boost(v / SLIDER_STEPS * WorldConfig.most_ship_boost(config.size_km)), func() -> Array:
+		return ["Travel speed: ships", _travel_info("ship", WorldConfig.SHIP_KMH, WorldConfig.ship_boost(config), WorldConfig.fitting_ship_boost(config.size_km), float(config.ship_boost) < 0.0)])
+	_ship_readout = _last_readout
+	_aircraft_slider = _build_slider("Travel speed: aircraft", 0.0, SLIDER_STEPS, func(v: float) -> void:
+		set_aircraft_boost(v / SLIDER_STEPS * WorldConfig.most_aircraft_boost(config.size_km)), func() -> Array:
+		return ["Travel speed: aircraft", _travel_info("aircraft", WorldConfig.AIRCRAFT_KMH, WorldConfig.aircraft_boost(config), WorldConfig.fitting_aircraft_boost(config.size_km), float(config.aircraft_boost) < 0.0)])
+	_aircraft_readout = _last_readout
+	_preset_button = UiButton.new()
+	_preset_button.text = "Reset to Preset"
+	_preset_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_preset_button.custom_minimum_size = Vector2(320, 0)
+	_preset_button.activated.connect(func() -> void: select_kind(str(config.kind)))
+	_advanced.add_child(_preset_button)
 	_summary = Label.new()
 	_summary.theme_type_variation = &"Caption"
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -468,7 +561,13 @@ func _show_parameters() -> void:
 	_size_option.set_item_text(custom, "Custom (%s)" % WorldConfig.format_km(config.size_km))
 	_size_option.set_item_disabled(custom, true)   # chosen with Exact size in Advanced
 	_size_option.select(custom if choice.is_empty() else WorldConfig.SIZE_ORDER.find(choice))
-	_storms_check.set_pressed_no_signal(bool(config.storms))
+	_sea_slider.set_value_no_signal(float(config.water_fraction) * 100.0)
+	_main_slider.set_value_no_signal(WorldConfig.map_settings(config).great_powers)
+	_main_slider.editable = kind != "world_war"
+	_neutral_slider.set_value_no_signal(config.neutral_nations)
+	_ship_slider.set_value_no_signal(WorldConfig.ship_boost(config) / WorldConfig.most_ship_boost(config.size_km) * SLIDER_STEPS)
+	_aircraft_slider.set_value_no_signal(WorldConfig.aircraft_boost(config) / WorldConfig.most_aircraft_boost(config.size_km) * SLIDER_STEPS)
+	_preset_button.disabled = WorldConfig.is_preset(config)
 	_day_slider.set_value_no_signal(WorldConfig.cycle_fraction(config.cycle_minutes) * SLIDER_STEPS)
 	_month_slider.set_value_no_signal(config.days_per_month)
 	_size_slider.min_value = floorf(_size_to_slider(smallest))
@@ -484,8 +583,13 @@ func _parameters_changed() -> void:
 	_day_readout.text = WorldConfig.format_duration(cycle)
 	_month_readout.text = "%d days" % days
 	_size_readout.text = WorldConfig.format_km(config.size_km)
+	_sea_readout.text = "%d%%" % roundi(float(config.water_fraction) * 100.0)
+	_main_readout.text = str(int(_main_slider.value))
+	_neutral_readout.text = "Automatic" if int(config.neutral_nations) < 0 else "None" if int(config.neutral_nations) == 0 else str(int(config.neutral_nations))
+	_ship_readout.text = "+%s km/h" % WorldConfig.group_digits(roundi(WorldConfig.ship_boost(config)))
+	_aircraft_readout.text = "+%s km/h" % WorldConfig.group_digits(roundi(WorldConfig.aircraft_boost(config)))
 	_size_warning.visible = config.size_km > WorldConfig.LARGE_WORLD_KM
-	_size_warning.text = "Larger than Large (%s): the larger a world, the longer its map takes to generate and load, the less detail its coastlines have, and the longer its continents take to cross." % WorldConfig.format_km(WorldConfig.LARGE_WORLD_KM)
+	_size_warning.text = "Exploration: not balanced for war. Larger than Large (%s): the larger a world, the longer its map takes to generate and load, the less detail its coastlines have, and the longer its continents take to cross." % WorldConfig.format_km(WorldConfig.LARGE_WORLD_KM)
 	if config.size_km > WorldConfig.LARGE_WORLD_KM * 4.0:
 		_size_warning.text += " At %s, crossing a continent on foot takes many hours." % WorldConfig.format_km(config.size_km)
 	_summary.text = "Full day/night cycle: %s  ·  Month: %d days (%s of play)  ·  Year of seasons (12 months): %d days (%s of play)  ·  World: %s" % [
@@ -504,30 +608,13 @@ func _build_map_panel() -> void:
 	column.add_theme_constant_override(&"separation", 8)
 	panel.add_child(column)
 
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override(&"separation", 16)
-	column.add_child(header)
 	_politics_check = CheckBox.new()
 	_politics_check.text = "Political Overlay"
 	_politics_check.toggled.connect(func(on: bool) -> void:
 		draft.politics_shown = on
 		_map_view.politics_shown = on)
-	header.add_child(_politics_check)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_child(spacer)
-	var warning_icon := TextureRect.new()
-	warning_icon.texture = UiIcons.get_icon("warning", UI.palette.danger, 22)
-	warning_icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
-	warning_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_child(warning_icon)
-	var warning := Label.new()
-	warning.theme_type_variation = &"Caption"
-	warning.add_theme_color_override(&"font_color", UI.palette.danger)
-	warning.text = "Reveals the entire world"
-	warning.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	header.add_child(warning)
+	_politics_check.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	column.add_child(_politics_check)
 
 	_map_view = MapView.new()
 	_map_view.spinning = true
@@ -538,7 +625,7 @@ func _build_map_panel() -> void:
 		_map_view.custom_minimum_size = Vector2.ONE * clampf(column.size.x, 200.0, MAP_SIZE))
 	_map_overlay = Button.new()
 	_map_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_map_overlay.text = "Edit Map /\nSet Start Location"
+	_map_overlay.text = "Edit Map"
 	_map_overlay.clip_text = true   # never wider than the map
 	_map_overlay.add_theme_color_override(&"font_outline_color", Color(0, 0, 0, 0.8))
 	_map_overlay.add_theme_constant_override(&"outline_size", 10)   # readable on snow too
@@ -556,18 +643,11 @@ func _build_map_panel() -> void:
 	_map_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_map_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_map_status)
-	_editor_button = UiButton.new()
-	_editor_button.text = "Open Map Editor"
-	_editor_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_editor_button.custom_minimum_size = Vector2(320, 0)
-	_editor_button.activated.connect(open_map_editor)
-	column.add_child(_editor_button)
 
-	_add_row_panel(panel, [_politics_check, _map_overlay, _editor_button], func() -> Array:
+	_add_row_panel(panel, [_politics_check, _map_overlay], func() -> Array:
 		return ["World map", "The whole world: Ice at both poles, grassland and hills in between, and deserts on either side of the equator, mostly in the south.\n\n"
-			+ "Political Overlay (off by default) shows the nations: the four great powers in their colors, neutral nations in grey, with their towns, roads, rail lines and, in a war, the front in red.\n\n"
-			+ "The marker shows where you start, unless the start is random.\n\n"
-			+ "The map editor changes how the map is generated (climate, continents, islands), paints your own map and its nations, sets a start point, and saves or loads maps."])
+			+ "Political Overlay (off by default) shows the nations: the main nations in their colors, neutral nations in grey, with their towns, roads, rail lines and, in a war, the front in red.\n\n"
+			+ "Click the map to open the map editor. It changes how the map is generated (climate, continents, islands), paints your own map and its nations, and saves or loads maps."])
 	# Once it is in the tree, so it has the page's theme.
 	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"]:
 		_map_overlay.add_theme_stylebox_override(state, _see_through(_map_overlay.get_theme_stylebox(state)))
@@ -612,25 +692,6 @@ func _build_seed() -> void:
 		if draft.has_painted_map():
 			body += "\n\nYou painted this map, so a new seed would replace your work. The buttons ask first."
 		return ["World seed", body])
-
-
-func _build_spawn() -> void:
-	_spawn_option = OptionButton.new()
-	for i in SPAWN_LABELS.size():
-		_spawn_option.add_item(SPAWN_LABELS[i], i)
-	_spawn_option.set_item_tooltip(2, "Set a start location in the map editor first.")
-	_spawn_option.item_selected.connect(func(index: int) -> void:
-		config.spawn_mode = WorldConfig.SPAWN_MODES[index]
-		_refresh_map_controls()
-		_set_notice(""))
-	var popup := _spawn_option.get_popup()
-	popup.id_focused.connect(func(id: int) -> void:
-		_info_title.text = SPAWN_LABELS[id]
-		_info_body.text = SPAWN_INFO[id])
-	popup.popup_hide.connect(_refresh_info.call_deferred)
-	_add_row("Start location", _spawn_option, [_spawn_option], func() -> Array:
-		var i := maxi(0, _spawn_option.selected)
-		return ["Start location", "Where on the map you begin.\n\n%s" % SPAWN_INFO[i]])
 
 
 func open_map_editor() -> void:
@@ -696,9 +757,14 @@ func _show_map() -> void:
 		source, WorldConfig.format_size(map.get_size_km()), stats.continents, stats.islands, roundi(stats.land_fraction * 100.0)]]
 	var politics := map.get_politics()
 	var player := int(politics.player)
+	var main := 0
+	var suggested := ""
 	for nation: Dictionary in politics.nations:
+		main += 1 if int(nation.great) >= 0 else 0
 		if int(nation.id) == player:
-			lines.append("Your nation: %s" % nation.name)
+			suggested = nation.name
+	if not (politics.nations as Array).is_empty():
+		lines.append("Main nations: %d  ·  Neutral nations: %d%s" % [main, politics.nations.size() - main, "  ·  Suggested to you: %s" % suggested if not suggested.is_empty() else ""])
 	if not (politics.problems as PackedStringArray).is_empty():
 		lines.append("Nations: %s" % " ".join(politics.problems))
 	var made_for := WorldConfig.KIND_ORDER[clampi(int(politics.kind), 0, WorldConfig.KIND_ORDER.size() - 1)]
@@ -711,16 +777,12 @@ func _show_map() -> void:
 	_refresh_map_controls()
 
 
-## Seed buttons, start options and the start marker, all of which depend on the map.
+## The seed buttons, which depend on the map.
 func _refresh_map_controls() -> void:
 	var value := WorldConfig.parse_seed(_seed_edit.text)
 	_seed_apply.disabled = value < 0 or (value == int(config.seed) and not draft.has_painted_map())
 	_seed_apply.requires_confirmation = draft.has_painted_map()
 	_seed_new.requires_confirmation = draft.has_painted_map()
-	_spawn_option.set_item_disabled(2, draft.custom_spawn == null)
-	_spawn_option.select(WorldConfig.SPAWN_MODES.find(str(config.spawn_mode)))
-	var has_start: bool = draft.map != null and draft.map.is_generated() and config.spawn_mode != "random"
-	_map_view.marker = draft.map.direction_at(draft.start_point(0)) if has_start else null
 
 
 # ------------------------------------------------------------------ rows + description panel
@@ -801,6 +863,6 @@ func _refresh_info() -> void:
 	for entry in _rows:
 		(entry.row as PanelContainer).theme_type_variation = &"SettingRowActive" if entry == active else &"SettingRow"
 	var info: Array = (active.info as Callable).call() if not active.is_empty() else ["New World",
-		"Choose the kind of world and its size, then select Create World. The name and seed are filled in at random; change them if you like.\n\nAdvanced holds the map with its nations, the map editor, day length, the seasons, the weather and where you start.\n\nHover over any setting for details."]
+		"Choose the kind of world, then select Create World. The kind sets everything else; change what you like. The name and seed are filled in at random.\n\nAdvanced holds the map with its nations and the map editor, the sea, the numbers of nations, day length, the seasons and travel speeds. Opening it shows the entire world.\n\nYou choose your nation after creating the world.\n\nHover over any setting for details."]
 	_info_title.text = info[0]
 	_info_body.text = info[1] if _notice.is_empty() else "%s\n\n%s" % [info[1], _notice]

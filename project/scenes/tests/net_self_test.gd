@@ -110,6 +110,22 @@ func _join(port: int, password := "storm") -> String:
 	return problem
 
 
+## Maker plays for nation 1, Ada for 2 and Ben for 3, and everybody who hosts knows.
+func _same_nations(host: String) -> void:
+	var known: Array = _world.shared.all_nations().values()
+	known.sort()
+	_check(known == [1, 2, 3], "%s knows other nations: %s" % [host, _world.shared.all_nations()])
+
+
+## Someone who comes for the first time stands at the vehicle editor and chooses a nation.
+func _first_time(id: int) -> void:
+	var editor: Array = _world.editor_stations.serialize()[0]
+	var at: PackedFloat64Array = _world.physics_world.to_world(_world.player.feet_position())
+	_check(Vector2(at[0] - editor[0], at[2] - editor[2]).length() < 12.0, "a new player starts at %s, not at the vehicle editor at %s" % [at, editor])
+	_check(_world.nation == 0, "a new player has nation %d already" % _world.nation)
+	_world.join_nation(id)
+
+
 ## The same world, with the same things standing in it.
 func _same_world(theirs: Variant, when: String) -> void:
 	_check(theirs == _world.editor_stations.serialize() and _world.editor_stations.count() == 1, "%s: the vehicle editor is at %s for them, not %s" % [when, theirs, _world.editor_stations.serialize()])
@@ -223,7 +239,7 @@ func _build_as_maker(ada: int) -> void:
 	building.set_unlocked(true)
 	_say("m_unlocked")
 	await _build_wildly(1)
-	_check(building.looks.has(ada), "Maker doesn't see where Ada looks")
+	await _until(func() -> bool: return building.looks.has(ada), "Maker doesn't see where Ada looks")
 	editor.design.edit(func(build: UnpBuild) -> void: build.place(SERVO_AT, PartCatalog.number_of(&"servo"), 0, 0, 0, 0xFFFFFF))
 	editor.design.set_setting(SERVO_AT, &"speed", 77.0)
 	_say("m_built")
@@ -298,6 +314,7 @@ func _run_maker(port: int) -> void:
 	if not problem.is_empty():
 		_check(false, problem)
 		return
+	_world.join_nation(1)
 	for who in ["a", "b"]:
 		_pids[who] = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"),
 			"--log-file", ProjectSettings.globalize_path("user://test_net_%s.log" % who),   # what went wrong for them
@@ -340,6 +357,7 @@ func _check_host_choice() -> void:
 func _test_together(port: int) -> void:
 	_same_world(await _hear("a_there", 90.0), "Ada")
 	_same_world(await _hear("b_there", 90.0), "Ben")
+	_same_nations("Maker")
 
 	# Walking.
 	_sent_bytes()
@@ -458,6 +476,7 @@ func _test_together(port: int) -> void:
 	await _leave_scene()
 	await _join(port + 2)
 	_check(Net.role == Net.Role.GUEST and _world.player.feet_position().is_finite(), "Maker isn't Ben's guest")
+	_check(_world.nation == 1, "Maker came back and has nation %d, not 1" % _world.nation)
 	_check(SaveSystem.list_slots().size() == 1, "Maker has several copies of one world")
 
 	# Back to how it was when Maker handed it to Ben, who has changed the time since.
@@ -496,6 +515,7 @@ func _run_ada(port: int) -> void:
 	Net.join_progress.connect(func(text: String, _part: float) -> void: how[0] = text)
 	await _join(port)
 	_check(how[0].begins_with("Creating"), "the map was sent instead of made from the seed")
+	_first_time(2)
 	_say("a_there", _world.editor_stations.serialize())
 	await _hear("walk")
 	var physics: UnpPhysicsWorld = _world.physics_world
@@ -545,6 +565,7 @@ func _run_ada(port: int) -> void:
 	await _until(func() -> bool: return Net.others().size() == 2, "not everyone came to Ada")
 	await _hear("m_handed_over")
 	_check(_has_ball(2), "Ada hosts without the ball")
+	_same_nations("Ada")
 	for slot in SaveSystem.list_slots():   # she won't get to do it later
 		SaveSystem.delete_slot(slot.slot)
 	DirAccess.remove_absolute(SaveSystem.root)
@@ -555,6 +576,7 @@ func _run_ada(port: int) -> void:
 
 func _run_ben(port: int) -> void:
 	await _join(port)
+	_first_time(3)
 	_say("b_there", _world.editor_stations.serialize())
 	await _hear("weather", 90.0)
 	await get_tree().create_timer(1.0).timeout
@@ -574,6 +596,7 @@ func _run_ben(port: int) -> void:
 	Net.follow_for = usual[0]
 	Net.wait_for_rejoin = usual[1]
 	await _join(port)
+	_check(_world.nation == 3, "Ben came back and has nation %d, not 3" % _world.nation)
 	_say("b_back")
 	await _hear("m_handed_over")
 	await _until(func() -> bool: return Net.others().size() == 2, "not everyone followed to Ada")
@@ -585,6 +608,7 @@ func _run_ben(port: int) -> void:
 	await _hear("m_left")
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Maker left and Ben isn't the host")
 	_check(_has_ball(4), "Ben hosts without the ball")
+	_same_nations("Ben")
 	_world.set_time_of_day(0.3)
 	_say("b_hosts")
 	await _hear("m_back", 90.0)

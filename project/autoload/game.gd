@@ -16,6 +16,7 @@ const _SAVE_SYSTEM := "res://scripts/game/save_system.gd"
 const _WORLD_DRAFT := "res://scripts/game/world_draft.gd"
 const _WORLD_LOADING := "res://scripts/game/world_loading.gd"
 const _LOADING_SCREEN := "res://scenes/loading/loading_screen.gd"
+const _NATION_PAGE := "res://scenes/loading/nation_page.gd"
 
 const PICTURES := "user://pictures"   # shared with photo mode
 const SCENE_MAIN_MENU := "res://scenes/menus/main_menu.tscn"
@@ -52,7 +53,7 @@ var world_draft: RefCounted:
 		return world_draft
 
 # What the world scene should open: { "slot": String, "autosave": String ("" = the save itself),
-# "host": Net options, to open it to others at once }, or
+# "host": Net options, to open it to others at once, "new": true right after it was made }, or
 # { "shared": true } for the world of a host. Empty = a throwaway world (dev runs).
 var _session := {}
 var _fade: ColorRect
@@ -64,6 +65,9 @@ var _loading: Control         # LoadingScreen, while something loads
 var _loading_step := &""      # what the main thread is doing for it
 var _work_step := &""         # ... and what the worker is doing
 var _prepared: RefCounted     # WorldLoading, for the world scene
+var _choosing := false        # until the player has a nation in the world that is loading (_ask_for_nation)
+var _nation := 0              # ... the one chosen just now
+var _page: Control            # NationPage, while it is on show
 var _performance: Control   # PerformanceOverlay: F1 numbers, F2 graphs
 var _transitioning: bool = false
 
@@ -212,6 +216,13 @@ func play_slot(slot: String, autosave := "", host := {}) -> void:
 	load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
 
 
+## Plays a world made on the New World page. If the player goes back instead of choosing a nation,
+## it is deleted again and the page is as they left it.
+func play_new(slot: String) -> void:
+	_session = {"slot": slot, "new": true}
+	load_with_loading_screen(SCENE_WORLD, State.IN_GAME)
+
+
 ## Plays the world another player hosts, once Net.join() has fetched it.
 func play_shared() -> void:
 	if not Net.beside_server and SteamService.lobby != 0:   # Continue can join it again
@@ -261,6 +272,8 @@ func quit_game() -> void:
 ## Opens a scene that takes a while behind the loading screen. It covers everything until the scene
 ## is ready to be used: loaded, set up (is_loaded(), if it has that) and running smoothly. A scene
 ## can tell the screen how far it is with loading_step() and report_loading(screen).
+## A player who has no nation yet in the world that opens is asked for one meanwhile (NationPage):
+## then this is over once both are done.
 func load_with_loading_screen(path: String, state_after: State = State.IN_GAME) -> void:
 	if _transitioning:
 		return
@@ -277,6 +290,7 @@ func load_with_loading_screen(path: String, state_after: State = State.IN_GAME) 
 		work = load(_WORLD_LOADING).new(take_session(), _begin_work)
 		_loading.plan("world %d" % (0 if work.slot.is_empty() and not work.shared else 1), work.STEPS)
 		task = WorkerThreadPool.add_task(work.work, true, "Prepare world")
+		_ask_for_nation(work)
 	else:
 		_loading.plan(path.get_file(), [[&"scene", "Loading models and materials", 1.0], [&"opening", "Setting up", 0.5]])
 	_loading.begin(&"scene")
@@ -298,13 +312,18 @@ func load_with_loading_screen(path: String, state_after: State = State.IN_GAME) 
 	if work and problem.is_empty():
 		problem = work.error
 	if not problem.is_empty():
+		_choosing = false
 		await _give_up_loading(problem)
+		return
+	if _page and _page.has_meta(&"left"):
+		await _leave_loading(work, null)
 		return
 
 	_prepared = work
 	loading_step(&"opening")
 	await get_tree().process_frame
-	set_state(state_after)
+	if not _choosing:
+		set_state(state_after)
 	get_tree().change_scene_to_packed(scene)
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -320,6 +339,82 @@ func load_with_loading_screen(path: String, state_after: State = State.IN_GAME) 
 		await get_tree().process_frame
 	loading_step(&"")
 	await _loading.complete()
+	while _choosing and not (is_instance_valid(opened) and opened.has_method(&"has_failed") and opened.has_failed()):
+		await get_tree().process_frame
+	_choosing = false
+	if _page and _page.has_meta(&"left"):
+		await _leave_loading(work, opened)
+		return
+	if work and is_instance_valid(opened) and not opened.has_failed():
+		if _nation > 0:
+			opened.join_nation(_nation)
+		if work.is_new:
+			world_draft.start_next_world()
+			world_draft.map_shown = false
+	set_state(state_after)
+	await _close_loading()
+
+
+## Whether the player is still choosing a nation for the world that is loading.
+func is_choosing() -> bool:
+	return _choosing
+
+
+## Shows the NationPage over the loading screen as soon as the nations of the world are known, if
+## the player has none there yet. The world goes on loading behind it.
+func _ask_for_nation(work: RefCounted) -> void:
+	_choosing = true
+	_nation = 0
+	while _choosing and not work.choice_known and work.error.is_empty():
+		await get_tree().process_frame
+	if not _choosing or work.nations.is_empty():
+		_choosing = false
+		return
+	var page: Control = load(_NATION_PAGE).new(work.nations, work.with_start)
+	_page = page
+	page.modulate.a = 0.0
+	_overlay.add_child(page)
+	_overlay.move_child(page, 1)   # over the loading screen
+	page.chosen.connect(func(nation: int) -> void:
+		_nation = nation
+		page.set_busy("")
+		_choosing = false
+		_drop_page())
+	page.left.connect(func() -> void:   # as soon as what is running allows it
+		page.set_busy("Leaving…")
+		page.set_meta(&"left", true)
+		_choosing = false)
+	page.create_tween().tween_property(page, "modulate:a", 1.0, FADE_SECONDS)
+	while _choosing and is_instance_valid(page) and _loading:
+		page.set_progress("The world is ready" if _loading.is_complete() else "Loading the world: %d%%" % _loading.percent())
+		await get_tree().process_frame
+
+
+## Uncovers the loading screen or, if that is gone, the world.
+func _drop_page() -> void:
+	if _page == null:
+		return
+	var page := _page
+	_page = null
+	var tween := page.create_tween()
+	tween.tween_property(page, "modulate:a", 0.0, FADE_SECONDS)
+	tween.tween_callback(page.queue_free)
+
+
+## Back on the first of the nation pages: out of the world, to where the player came from.
+func _leave_loading(work: RefCounted, opened: Node) -> void:
+	var slot: String = work.slot
+	if work.shared:
+		slot = str(opened.slot) if is_instance_valid(opened) else ""
+		await Net.leave()
+		load(_SAVE_SYSTEM).drop_spare(slot)
+	elif work.is_new:
+		load(_SAVE_SYSTEM).discard_new(slot)
+	_prepared = null
+	get_tree().change_scene_to_file(SCENE_JOIN if work.shared else SCENE_NEW_WORLD if work.is_new else SCENE_LOAD_GAME)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_drop_page()
 	await _close_loading()
 
 
@@ -364,6 +459,7 @@ func _give_up_loading(why: String) -> void:
 
 
 func _close_loading() -> void:
+	_drop_page()   # if something went wrong meanwhile
 	await _loading.fade(0.0)
 	_loading.queue_free()
 	_loading = null

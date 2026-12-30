@@ -130,7 +130,7 @@ const GROUPS := {
 		&"photo_reset": ["Reset view", "key:R"],
 	}},
 	"map_editor": {"title": "Map editor", "actions": {
-		&"map_paint": ["Paint / set start location", "mouse:1"],
+		&"map_paint": ["Paint", "mouse:1"],
 		&"map_pan": ["Rotate / move map (hold)", "mouse:2", "mouse:3"],
 		&"map_zoom_in": ["Zoom in", "mouse:4"],
 		&"map_zoom_out": ["Zoom out", "mouse:5"],
