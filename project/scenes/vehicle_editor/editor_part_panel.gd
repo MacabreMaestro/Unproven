@@ -12,7 +12,7 @@ signal volume_kind_chosen(first: Vector3i, kind: int)
 
 ## More about some options, shown when the mouse is on them: setting -> text.
 const TIPS := {&"reach": "How far its light reaches.", &"angle": "How wide a spotlight's beam is, edge to edge.",
-	&"brightness": "How bright it is at full colour (255255255); darker colours give less light.",
+	&"brightness": "How bright it is at full color (255255255); darker colors give less light.",
 	&"toggle": "Off: a push button, down only while held. On: each press turns it on or off.",
 	&"style": "How it looks. What it does stays the same.",
 	&"diameter": "Smaller leaves more room around the tire inside its box.",
@@ -85,6 +85,7 @@ var _shown_count := -1             # sliders shown, for a slider panel
 var _shown_three := -1             # 1 if a switch shown has three positions, 0 if two
 var _drive_note: Label = null       # what the drivetrain adds up to, under a part of it
 var _shown_gears := -1             # gears shown, for a gearbox (0: it has no steps)
+var _shown_room := -1              # and how many it has room for
 var _shown_toggle := -1            # 1 if a button shown is a toggle, 0 if a push button
 
 
@@ -133,6 +134,7 @@ func _clear() -> void:
 	_shown_three = -1
 	_shown_toggle = -1
 	_shown_gears = -1
+	_shown_room = -1
 	_drive_note = null
 	for row in _rows.get_children():
 		_rows.remove_child(row)
@@ -193,7 +195,8 @@ func needs_again(design: VehicleDesign, cell: Vector3i) -> bool:
 	if _shown_toggle >= 0 and design.id_at(cell) == &"button":
 		return int(design.get_setting(cell, &"toggle") == true) != _shown_toggle
 	if _shown_gears >= 0 and design.id_at(cell) == &"gearbox_small":
-		return _gears_of(design, cell) != _shown_gears
+		var box := _gearbox_of(design, cell)
+		return _gears_of(box) != _shown_gears or int(box.get("room", 0)) != _shown_room
 	if _shown_three >= 0 and design.id_at(cell) == &"switch":
 		return int(design.get_setting(cell, &"three") == true) != _shown_three
 	return _shown_count >= 0 and design.id_at(cell) == &"slider" and LogicPorts.slider_count(design.setting_of(cell)) != _shown_count
@@ -329,11 +332,18 @@ func _add_sliders(design: VehicleDesign, cell: Vector3i, entries: Array, locked:
 
 ## A gearbox: what it is, and under Advanced each of its gears.
 func _add_gears(design: VehicleDesign, cell: Vector3i, entries: Array, locked: bool) -> void:
-	_shown_gears = _gears_of(design, cell)
+	var box := _gearbox_of(design, cell)
+	_shown_gears = _gears_of(box)
+	_shown_room = int(box.get("room", 0))
 	var single := func(entry: Array) -> int: return int(str(entry[0]).trim_prefix("gear_")) if str(entry[0]).trim_prefix("gear_").is_valid_int() else 0
 	_section("Options")
 	for entry: Array in entries:
-		if single.call(entry) == 0 and (entry[0] != &"gears" or _shown_gears > 0):
+		if entry[0] == &"gears":
+			if _shown_gears > 0:   # no more than it has room for
+				var most := entry.duplicate()
+				most[4] = float(_shown_room)
+				_add_setting(design, cell, most, locked)
+		elif single.call(entry) == 0:
 			_add_setting(design, cell, entry, locked)
 	if _shown_gears > 0:
 		_section("Advanced")
@@ -343,12 +353,17 @@ func _add_gears(design: VehicleDesign, cell: Vector3i, entries: Array, locked: b
 			_add_setting(design, cell, entry, locked)
 
 
-## The gears a gearbox has, 0 for one without steps.
-static func _gears_of(design: VehicleDesign, cell: Vector3i) -> int:
+## What a gearbox is (UnpBuild.get_drive()), {} for none.
+static func _gearbox_of(design: VehicleDesign, cell: Vector3i) -> Dictionary:
 	for box: Dictionary in design.build.get_drive(design.settings).gearboxes:
 		if box.at == cell:
-			return 0 if box.stepless else int(box.gears)
-	return 0
+			return box
+	return {}
+
+
+## The gears it has, 0 without steps.
+static func _gears_of(box: Dictionary) -> int:
+	return 0 if box.is_empty() or box.stepless else int(box.gears)
 
 
 ## One of PART_SETTINGS: a check for a switch, a list for a choice, a slider with its value for a

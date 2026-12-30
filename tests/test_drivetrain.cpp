@@ -292,7 +292,7 @@ TEST_CASE("drivetrain: a wheel off the ground spins, unless the differential is 
 	Track one(truck(), 5000, 11000);
 	one.grip[0] = 0;
 	one.run(3.0, 0.6f);
-	CHECK(std::fabs(one.speed) < 0.3);
+	CHECK(std::fabs(one.speed) < 0.5); // (what turning the other one faster takes)
 	CHECK(one.drive.wheel_speed(0) > 5.0);
 	Track locked(truck(), 5000, 11000);
 	locked.grip[0] = 0;
@@ -300,6 +300,53 @@ TEST_CASE("drivetrain: a wheel off the ground spins, unless the differential is 
 	locked.run(3.0, 0.6f);
 	CHECK(locked.speed > 1.5);
 	CHECK(locked.drive.wheel_speed(0) == doctest::Approx(locked.drive.wheel_speed(1)).epsilon(0.001));
+}
+
+TEST_CASE("drivetrain: the wheel that holds gets a half more than the one that spins") {
+	Track one(truck(), 5000, 11000);
+	one.grip[0] = 1000; // N: as much again, and a half more, for the other
+	one.pull = 2300;
+	one.run(5.0, 1.0f);
+	CHECK(one.drive.wheel_speed(0) > one.drive.wheel_speed(1) + 5.0);
+	CHECK(one.speed == doctest::Approx(5.0 * 200.0 / 5000.0).epsilon(0.5)); // 2500 N in all
+	one.pull = 2700; // more than that: it rolls back
+	const double before = one.speed;
+	one.run(5.0, 1.0f);
+	CHECK(one.speed < before);
+	// In a bend with both holding, the sides still turn as they roll.
+	Track both(truck(), 5000, 11000);
+	both.run(6.0, 0.5f);
+	CHECK(both.drive.wheel_speed(0) == doctest::Approx(both.drive.wheel_speed(1)).epsilon(0.001));
+}
+
+TEST_CASE("drivetrain: stuck with a wheel spinning, it still goes into reverse, and back") {
+	for (const Shift kind : { Shift::kAutomatic, Shift::kManual, Shift::kContinuous }) {
+		for (const float grip : { 0.0f, 1500.0f }) { // in the air, or on something slippery
+			DriveSpec spec = truck();
+			spec.gearboxes[0].kind = kind;
+			Track one(spec, 5000, 11000);
+			one.grip[0] = grip;
+			const auto stuck = [&](double seconds, bool forward) {
+				one.drive.set_forward(forward);
+				for (int step = 0; step < int(seconds * 60.0); ++step) {
+					one.speed = 0; // against a bank
+					for (int i = 0; i < 4; ++i) {
+						one.drive.set_rolling(i, 0.0f);
+					}
+					one.run(1.0 / 60.0 + 1e-6, 1.0f);
+				}
+			};
+			stuck(3.0, true);
+			CHECK(one.drive.gear(0) >= 1);
+			CHECK(one.drive.wheel_speed(0) > 5.0);
+			stuck(2.0, false);
+			CHECK(one.drive.gear(0) == -1);
+			CHECK(one.drive.wheel_speed(0) < -5.0);
+			stuck(2.0, true);
+			CHECK(one.drive.gear(0) >= 1);
+			CHECK(one.drive.wheel_speed(0) > 5.0);
+		}
+	}
 }
 
 TEST_CASE("drivetrain: with little grip the wheels spin and the push is what the tires hold") {

@@ -109,7 +109,7 @@ const PARTS := {
 	&"switch": ["Switch", "Controls", "Flipped with Use; a rocker, toggle or lever (tune tool). Gives 0 or 1, or with three positions 0, 1 or 2."],
 	&"button": ["Button", "Controls", "Pressed with Use; round, square or mushroom (tune tool). Gives 1 while held, or as a toggle until pressed again."],
 	&"slider": ["Slider Panel", "Controls", "Up to three sliders moved with the vehicle controls. Each gives a value between its lowest and highest."],
-	&"light": ["Light", "Controls", "A lamp sunk into a block, lit in any colour. Shines all round, or as a spotlight."],
+	&"light": ["Light", "Controls", "A lamp sunk into a block, lit in any color. Shines all round, or as a spotlight."],
 	&"indicator": ["Indicator", "Controls", "A small round, square or triangular lens that glows in any color but lights nothing. Dashboards and warnings."],
 	&"bulb": ["Bulb", "Controls", "An exposed bulb on a small socket, bare or in a cage, lit in any color. It lights what is around it."],
 	&"processor": ["Processor", "Controls", "A small computer: a program of your own works out what it gives from what it takes."],

@@ -269,8 +269,10 @@ static func frame(way: Vector3, front: Vector3) -> Basis:
 # ------------------------------------------------------------------ posing
 
 ## The pose for this frame, from the joints CharacterRig worked out (in this node's frame).
-## `curl`: how far the fingers bend in (radians at each joint).
-func pose(j: PackedVector3Array, curl: float) -> void:
+## `curl`: how far the fingers bend in (radians at each joint). `hands`: the frame of each hand, left
+## and right, where they hold something (y along the hand, z its thumb's side); else they go on
+## straight from the forearms.
+func pose(j: PackedVector3Array, curl: float, hands: Array[Basis] = []) -> void:
 	var front := j[CharacterRig.FRONT]
 	_place(PELVIS, Transform3D(frame(j[CharacterRig.WAIST_J] - j[CharacterRig.PELVIS_J], front), j[CharacterRig.PELVIS_J]))
 	var spine := j[CharacterRig.NECK_J] - j[CharacterRig.WAIST_J]
@@ -297,7 +299,10 @@ func pose(j: PackedVector3Array, curl: float) -> void:
 		_aim(UPPER_ARM_L + arm, j[CharacterRig.ELBOW_L + at] - j[CharacterRig.SHOULDER_L + at])
 		_aim(FOREARM_L + arm, j[CharacterRig.WRIST_L + at] - j[CharacterRig.ELBOW_L + at])
 		_global[ELBOW_MID_L + i] = _halfway(_global[UPPER_ARM_L + arm], _global[FOREARM_L + arm])
-		_aim(HAND_L + arm, Vector3.ZERO)
+		if hands.is_empty():
+			_aim(HAND_L + arm, Vector3.ZERO)
+		else:
+			_set_basis(HAND_L + arm, hands[i])
 		var hand: Transform3D = _global[HAND_L + arm]
 		for f in 5:
 			var first := FINGERS_L + arm + f * 2

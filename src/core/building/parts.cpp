@@ -1761,6 +1761,18 @@ Body rod(const Point &a, const Point &b, float r, int group, std::uint32_t color
 	return out;
 }
 
+// A box along z whose four long edges are cut off, `cut` cells each way.
+Body housing(float x0, float y0, float x1, float y1, float z0, float z1, float cut, int group, std::uint32_t color) {
+	std::vector<Point> points;
+	for (const float z : { z0, z1 }) {
+		for (const float x : { x0, x1 }) {
+			const float in = x == x0 ? cut : -cut;
+			points.insert(points.end(), { { x + in, y0, z }, { x, y0 + cut, z }, { x, y1 - cut, z }, { x + in, y1, z } });
+		}
+	}
+	return part_of(std::move(points), group, color);
+}
+
 Options machine(Drive drive, float weight, std::vector<Shaft> shafts) {
 	Options options;
 	options.boxed = true;
@@ -1789,22 +1801,43 @@ Shape shaft_bent(const std::string &name, bool tee) {
 	return make(name, { 1, 1, 1 }, bodies, -1, machine(Drive::kShaft, tee ? 11.0f : 9.0f, ends));
 }
 
-// Along z: a housing with a rib round each end, and the shaft in and out in its middle. Longer, it
-// holds more gears; thicker (`thick` cells, an odd number), it takes more torque.
+// Along z: a housing with a bolted flange round each end and a rib round every cell between, and the
+// shaft in and out in its middle, in a bearing. Longer, it holds more gears; thicker (`thick` cells,
+// an odd number), it takes more torque.
 Shape gearbox(const std::string &name, int thick, int length) {
-	const float t = float(thick), l = float(length), middle = 0.5f * t, in = 0.09f + 0.03f * t, edge = 0.03f;
-	std::vector<Body> bodies = { part_of(box(in, in, 0.3f, t - in, t - in, l - 0.3f), 0, kIron),
-		part_of(box(edge, edge, 0.16f, t - edge, t - edge, 0.3f), 1, kDarkIron), part_of(box(edge, edge, l - 0.3f, t - edge, t - edge, l - 0.16f), 1, kDarkIron),
-		rod({ middle, middle, 0 }, { middle, middle, 0.16f }, kShaftR, 2, kBright), rod({ middle, middle, l - 0.16f }, { middle, middle, l }, kShaftR, 2, kBright) };
+	const float t = float(thick), l = float(length), middle = 0.5f * t, in = 0.09f + 0.03f * t, edge = 0.03f, cut = 0.16f * t, bearing = 0.22f + 0.1f * t;
+	std::vector<Body> bodies = { housing(in, in, t - in, t - in, 0.3f, l - 0.3f, cut, 0, kIron),
+		housing(edge, edge, t - edge, t - edge, 0.18f, 0.3f, cut, 1, kDarkIron), housing(edge, edge, t - edge, t - edge, l - 0.3f, l - 0.18f, cut, 1, kDarkIron),
+		rod({ middle, middle, 0.08f }, { middle, middle, 0.18f }, bearing, 0, kIron), rod({ middle, middle, l - 0.18f }, { middle, middle, l - 0.08f }, bearing, 0, kIron),
+		rod({ middle, middle, 0 }, { middle, middle, 0.08f }, kShaftR, 2, kBright), rod({ middle, middle, l - 0.08f }, { middle, middle, l }, kShaftR, 2, kBright) };
+	const float rib = 0.5f * (in + edge);
+	for (int at = 1; at < length; ++at) {
+		bodies.push_back(housing(rib, rib, t - rib, t - rib, float(at) - 0.06f, float(at) + 0.06f, cut, 0, kIron));
+	}
+	if (thick > 1) { // the bolts of the flanges, two by each corner
+		const float near = 0.16f, far = cut + 0.22f, r = 0.07f;
+		for (const auto &[x, y] : { std::pair{ near, far }, std::pair{ far, near } }) {
+			for (const float px : { x, t - x }) {
+				for (const float py : { y, t - y }) {
+					bodies.push_back(part_of(box(px - r, py - r, 0.11f, px + r, py + r, 0.18f), 2, kBright));
+					bodies.push_back(part_of(box(px - r, py - r, l - 0.18f, px + r, py + r, l - 0.11f), 2, kBright));
+				}
+			}
+		}
+	}
 	return make(name, { thick, thick, length }, bodies, 2, machine(Drive::kGearbox, 30.0f * l * std::pow(t, 1.6f), { { { middle, middle, 0 }, { 0, 0, -1 } }, { { middle, middle, l }, { 0, 0, 1 } } }));
 }
 
 // The shaft in at the top, toward -z; out of the bottom one toward -z, under what drives it, and one
 // toward +z.
 Shape transfer_case() {
-	const std::vector<Body> bodies = { part_of(box(0.1f, 1.1f, 0.3f, 0.9f, 1.92f, 1.7f), 0, kIron), part_of(box(0.1f, 0.08f, 0.3f, 0.9f, 1.1f, 1.7f), 0, kIron),
-		part_of(box(0.03f, 0.03f, 0.16f, 0.97f, 1.97f, 0.3f), 1, kDarkIron), part_of(box(0.03f, 0.03f, 1.7f, 0.97f, 1.97f, 1.84f), 1, kDarkIron),
-		rod({ 0.5f, 1.5f, 0 }, { 0.5f, 1.5f, 0.16f }, kShaftR, 2, kBright), rod({ 0.5f, 0.5f, 0 }, { 0.5f, 0.5f, 0.16f }, kShaftR, 2, kBright), rod({ 0.5f, 0.5f, 1.84f }, { 0.5f, 0.5f, 2 }, kShaftR, 2, kBright) };
+	std::vector<Body> bodies = { housing(0.1f, 0.1f, 0.9f, 1.9f, 0.3f, 1.7f, 0.2f, 0, kIron), housing(0.06f, 0.06f, 0.94f, 1.94f, 0.94f, 1.06f, 0.2f, 0, kIron),
+		housing(0.03f, 0.03f, 0.97f, 1.97f, 0.18f, 0.3f, 0.2f, 1, kDarkIron), housing(0.03f, 0.03f, 0.97f, 1.97f, 1.7f, 1.82f, 0.2f, 1, kDarkIron) };
+	for (const auto &[y, z0, z1] : { std::array{ 1.5f, 0.18f, 0.0f }, std::array{ 0.5f, 0.18f, 0.0f }, std::array{ 0.5f, 1.82f, 2.0f } }) { // each in its bearing
+		const float out = z1 > z0 ? z0 + 0.1f : z0 - 0.1f;
+		bodies.push_back(rod({ 0.5f, y, z0 }, { 0.5f, y, out }, 0.32f, 0, kIron));
+		bodies.push_back(rod({ 0.5f, y, out }, { 0.5f, y, z1 }, kShaftR, 2, kBright));
+	}
 	return make("transfer_case", { 1, 2, 2 }, bodies, -1, machine(Drive::kTransfer, 95, { { { 0.5f, 1.5f, 0 }, { 0, 0, -1 } }, { { 0.5f, 0.5f, 0 }, { 0, 0, -1 } }, { { 0.5f, 0.5f, 2 }, { 0, 0, 1 } } }));
 }
 
@@ -1868,10 +1901,11 @@ Shape wishbone(const std::string &name, int wide) {
 	}
 	bodies.push_back(rod({ 0.22f, y, z }, { out, y, z }, 0.15f, 3, kBright, 2));
 	const Point top{ 0.52f, 2.7f, z }, foot{ in + 0.55f * (out - in), low + 0.05f, z }, along = foot - top;
-	bodies.push_back(rod(top, foot, 0.09f, 4, kBright, 3));
-	for (int i = 0; i < 6; ++i) { // the coils
-		const float from = 0.08f + 0.14f * float(i);
-		bodies.push_back(rod(top + along * from, top + along * (from + 0.07f), 0.24f, 5, kSpring, 3));
+	bodies.push_back(rod(top, top + along * 0.5f, 0.07f, 4, kBright, 3)); // the damper: its rod, and its body below
+	bodies.push_back(rod(top + along * 0.5f, foot, 0.13f, 5, kSpring, 3));
+	for (int i = 0; i < 9; ++i) { // the coils
+		const float from = 0.05f + 0.1f * float(i);
+		bodies.push_back(rod(top + along * from, top + along * (from + 0.045f), 0.25f, 5, kSpring, 3));
 	}
 	return make(name, { wide, 3, 3 }, bodies, -1, machine(Drive::kArm, 22.0f + 8.0f * w, { { { 0, y, z }, { -1, 0, 0 } }, { { w, y, z }, { 1, 0, 0 }, true } }));
 }
@@ -1879,7 +1913,7 @@ Shape wishbone(const std::string &name, int wide) {
 // Its axle along x: a tire of kTread sides around a rim, as wide as its box, and a disc in the rim's
 // middle with the hub through it.
 Shape wheel() {
-	constexpr int kTread = 24;
+	constexpr int kTread = 32;
 	constexpr float kD = 5.0f, kC = 2.5f, kRim = 0.6f; // how far out the rim is of the tire
 	const auto ring = [&](float x, float r, float at) { // r to the middle of a side; `at`: which corner
 		const float angle = (at + 0.5f) * 2.0f * kPi / float(kTread), out = r / std::cos(kPi / float(kTread));
@@ -1942,6 +1976,7 @@ Shape engine(const std::string &name, const Cell &size, float cx, float cy, cons
 			bodies.push_back(part_of(std::move(points), group, color));
 		};
 		slab(r - 0.05f, reach - 0.42f, half * 0.8f, 0.1f, 0.9f, 1, kIron);      // the cylinder
+		slab(r - 0.05f, reach - 0.42f, half * 0.6f, 0, 1, 1, kIron);            // the block it is in, on to the next one's
 		slab(reach - 0.42f, reach - 0.14f, half, 0.02f, 0.98f, 2, kDarkIron);   // its head
 		slab(reach - 0.14f, reach, half * 0.6f, 0.02f, 0.98f, 3, Shape::kPlacedColor); // and the cover on that
 	}
@@ -1963,12 +1998,12 @@ Shape driver_seat() {
 	const Point hand = kSeatHand, foot = kSeatFoot;
 	bodies.push_back(part_of(box(1.1f, 0, 0.05f, 1.9f, 0.45f, 0.75f), 0, kDarkIron));
 	bodies.push_back(rod(foot, hand, 0.13f, 0, kDarkIron));
-	// The steering wheel: a ring of twelve pieces across its column, and three spokes.
+	// The steering wheel: a ring of sixteen pieces across its column, three spokes and the hub they meet in.
 	const Point along = (hand - foot).normalized(), u{ 1, 0, 0 }, v = along.cross(u).normalized();
 	const auto around = [&](float r, float angle, float out) { return hand + u * (r * std::cos(angle)) + v * (r * std::sin(angle)) + along * out; };
-	for (int i = 0; i < 12; ++i) {
+	for (int i = 0; i < 16; ++i) {
 		std::vector<Point> points;
-		for (const float angle : { float(i) * kPi / 6.0f, float(i + 1) * kPi / 6.0f }) {
+		for (const float angle : { float(i) * kPi / 8.0f, float(i + 1) * kPi / 8.0f }) {
 			for (const float r : { 0.98f, 1.14f }) {
 				points.push_back(around(r, angle, 0.0f));
 				points.push_back(around(r, angle, 0.14f));
@@ -1979,6 +2014,7 @@ Shape driver_seat() {
 	for (const float angle : { 0.0f, kPi, -0.5f * kPi }) {
 		bodies.push_back(rod(around(0.12f, angle, 0.07f), around(1.0f, angle, 0.07f), 0.06f, 2, kRubber, 1));
 	}
+	bodies.push_back(rod(hand + along * -0.02f, hand + along * 0.17f, 0.24f, 2, kRubber, 1));
 	Options options = machine(Drive::kSeat, 28, {});
 	options.boxed = false;
 	options.point = kSeatHips;

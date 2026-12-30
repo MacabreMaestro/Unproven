@@ -14,6 +14,7 @@ constexpr double kNodeInertia = 0.05;       // kg m^2 of shafts and gears
 constexpr float kShiftTime = 0.3f;          // seconds between two gears
 constexpr float kTakesOver = 0.6f;          // seconds an automatic has to bring the engine down to the next gear's speed
 constexpr double kVaries = 2.0;             // 1/s: how fast a ratio without steps changes (of its logarithm)
+constexpr double kRubs = 0.1;               // of the torque through a differential, between its sides
 constexpr double kStill = 1.0;              // rad/s of the shaft out of a gearbox: slow enough to change between forward and reverse
 
 double factor_at(double share) { // of the peak torque, at this share of the limit
@@ -182,6 +183,8 @@ Drivetrain::Drivetrain(DriveSpec spec) :
 	m_brake_torque.assign(wheels, 0.0f);
 	m_rolling.assign(wheels, std::numeric_limits<float>::quiet_NaN());
 	m_pushed.assign(wheels, 0.0);
+	m_rubs.assign(m_spec.differentials.size(), 0.0);
+	m_rubbed.assign(m_spec.differentials.size(), 0.0);
 }
 
 void Drivetrain::set_engine(int engine, float throttle, bool running) {
@@ -215,6 +218,11 @@ float Drivetrain::ratio(int gearbox) const {
 	const GearboxSpec &spec = m_spec.gearboxes[std::size_t(gearbox)];
 	const Gearbox &box = m_gearboxes[std::size_t(gearbox)];
 	return box.reverse ? spec.reverse : spec.kind == Shift::kContinuous ? float(box.ratio) : spec.ratios.empty() ? 1.0f : spec.ratios[std::size_t(box.gear)];
+}
+
+double Drivetrain::shaft_torque(int wheel) const {
+	const std::size_t i = std::size_t(wheel);
+	return m_spec.wheels[i].node < 0 ? 0.0 : (double(m_spec.wheels[i].radius) * m_pushed[i] - m_braked[i]) / double(m_dt);
 }
 
 bool Drivetrain::is_running() const {
@@ -256,7 +264,7 @@ void Drivetrain::shift_gears(float dt) {
 			box.ratio = double(spec.ratios.front());
 			m_known = false;
 		};
-		const double out = std::fabs(m_x[node_at(spec.out)]);
+		const double out = std::fabs(m_x[node_at(spec.out)]), still = std::fabs(turned(spec.out));
 		const int turned_by = m_engines.empty() ? -1 : std::max(spec.engine, 0);
 		if (spec.kind == Shift::kRange) {
 			const int gear = std::clamp(box.wanted - 1, 0, int(last));
@@ -282,7 +290,7 @@ void Drivetrain::shift_gears(float dt) {
 			}
 			const double way = back ? -m_x[node_at(spec.out)] : m_x[node_at(spec.out)];
 			const double ratio = back ? double(spec.reverse) : double(spec.kind == Shift::kContinuous ? spec.ratios.back() : spec.ratios[std::size_t(gear)]);
-			if (way > -kStill && (turned_by < 0 || way * ratio < 1.05 * double(m_spec.engines[std::size_t(turned_by)].limit) * kRpm)) {
+			if ((way > -kStill || still < kStill) && (turned_by < 0 || way * ratio < 1.05 * double(m_spec.engines[std::size_t(turned_by)].limit) * kRpm)) {
 				shift(gear, back);
 			}
 			continue;
@@ -294,7 +302,7 @@ void Drivetrain::shift_gears(float dt) {
 			}
 		}
 		if (box.neutral || box.reverse != !m_forward) {
-			if (out < kStill) {
+			if (still < kStill) {
 				shift(0, !m_forward);
 			}
 			continue;
@@ -349,6 +357,32 @@ void Drivetrain::vary(std::size_t gearbox, float dt) {
 		box.ratio = next;
 		m_known = false;
 	}
+}
+
+double Drivetrain::turned(int node) const {
+	const double turns = m_x[node_at(node)], rolls = rolled(node);
+	return std::fabs(rolls) < std::fabs(turns) ? rolls : turns; // (rolls may be NaN)
+}
+
+bool Drivetrain::turns_back(std::size_t gearbox) const {
+	const GearboxSpec &spec = m_spec.gearboxes[gearbox];
+	const Gearbox &box = m_gearboxes[gearbox];
+	return spec.kind != Shift::kRange && !spec.ratios.empty() && box.wanted == kByItself && box.reverse != !m_forward;
+}
+
+double Drivetrain::carried(int node, int depth) const {
+	double sum = 0;
+	for (std::size_t i = 0; i < m_spec.wheels.size(); ++i) {
+		if (m_spec.wheels[i].node == node) {
+			sum += double(m_spec.wheels[i].radius) * m_pushed[i] - m_braked[i];
+		}
+	}
+	for (const DifferentialSpec &spec : m_spec.differentials) {
+		if (spec.in == node && depth <= 8) { // (shafts can be joined in a ring)
+			sum += (carried(spec.left, depth + 1) + carried(spec.right, depth + 1)) / double(spec.ratio);
+		}
+	}
+	return sum;
 }
 
 double Drivetrain::rolled(int node, int depth) const {
@@ -447,6 +481,11 @@ void Drivetrain::begin(float dt) {
 	if (!m_known) {
 		work_out();
 	}
+	for (std::size_t i = 0; i < m_rubs.size(); ++i) { // by what went through it in the last step
+		const DifferentialSpec &spec = m_spec.differentials[i];
+		m_rubs[i] = spec.locked ? 0.0 : kRubs * std::fabs(carried(spec.left) + carried(spec.right));
+		m_rubbed[i] = 0;
+	}
 	const std::size_t n = m_x.size();
 	// What is geared together goes at one speed (a gear that has just gone in: its momentum shared),
 	// with what the engines do to themselves; their clutches come in solve().
@@ -471,7 +510,7 @@ void Drivetrain::begin(float dt) {
 		for (std::size_t g = 0; g < m_gearboxes.size(); ++g) {
 			const Gearbox &box = m_gearboxes[g];
 			if (m_spec.gearboxes[g].engine < 0 || m_spec.gearboxes[g].engine == int(e)) {
-				shifting = shifting || box.shifting > 0;
+				shifting = shifting || box.shifting > 0 || turns_back(g); // (else its throttle keeps wheels spinning that it waits for)
 				slows = slows || (m_spec.gearboxes[g].kind == Shift::kAutomatic && box.went_up && box.since < kTakesOver && speed > 1.03 * std::fabs(m_x[node_at(spec.node)]));
 			}
 		}
@@ -502,16 +541,24 @@ void Drivetrain::begin(float dt) {
 
 void Drivetrain::solve(std::vector<Contact> &contacts, const std::vector<double> &mobility, const std::vector<int> &own) {
 	m_solved = true;
-	// The unknown impulses: a push at each contact, what each brake does, what each clutch passes on.
-	// Each turns some speeds (`turns`), and wants one of them to be 0: the slip at the contact, the
-	// wheel's own speed, the slip of the clutch.
+	// The unknown impulses: a push at each contact, what each brake does, what each clutch passes on,
+	// and what the gears of each differential rub. Each turns some speeds, and wants one of them to be 0:
+	// the slip at the contact, the wheel's own speed, the slip of the clutch, one side against the other.
 	struct Row {
 		std::size_t a;
 		double at_a;
 		std::size_t b;
 		double at_b;
 	};
-	const std::size_t c = contacts.size(), n = m_x.size(), size = c + own.size() + m_engines.size();
+	const std::size_t c = contacts.size(), n = m_x.size();
+	std::vector<std::size_t> rubbing; // (not where both sides turn as one anyway)
+	for (std::size_t i = 0; i < m_rubs.size(); ++i) {
+		const std::size_t left = node_at(m_spec.differentials[i].left), right = node_at(m_spec.differentials[i].right);
+		if (m_rubs[i] > 0 && m_a[left * n + left] + m_a[right * n + right] - m_a[left * n + right] - m_a[right * n + left] > 1e-9) {
+			rubbing.push_back(i);
+		}
+	}
+	const std::size_t size = c + own.size() + m_engines.size() + rubbing.size();
 	std::vector<Row> rows;
 	std::vector<double> q, low, high;
 	rows.reserve(size);
@@ -536,6 +583,13 @@ void Drivetrain::solve(std::vector<Contact> &contacts, const std::vector<double>
 		q.push_back(m_x[node] - m_x[self]);
 		low.push_back(-m_engines[e].most - m_engines[e].passed);
 		high.push_back(m_engines[e].most - m_engines[e].passed);
+	}
+	for (const std::size_t i : rubbing) {
+		const std::size_t left = node_at(m_spec.differentials[i].left), right = node_at(m_spec.differentials[i].right);
+		rows.push_back({ left, 1.0, right, -1.0 });
+		q.push_back(m_x[left] - m_x[right]);
+		low.push_back(-m_rubs[i] - m_rubbed[i]);
+		high.push_back(m_rubs[i] - m_rubbed[i]);
 	}
 	std::vector<double> h(size * size), z;
 	for (std::size_t i = 0; i < size; ++i) {
@@ -569,6 +623,9 @@ void Drivetrain::solve(std::vector<Contact> &contacts, const std::vector<double>
 	}
 	for (std::size_t e = 0; e < m_engines.size(); ++e) {
 		m_engines[e].passed += z[c + own.size() + e];
+	}
+	for (std::size_t i = 0; i < rubbing.size(); ++i) {
+		m_rubbed[rubbing[i]] += z[c + own.size() + m_engines.size() + i];
 	}
 }
 

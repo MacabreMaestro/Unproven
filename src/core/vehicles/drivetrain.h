@@ -31,6 +31,8 @@ struct GearboxSpec {
 	Shift kind = Shift::kAutomatic;
 	float loss = 0.0f;         // of the engine's torque
 };
+// Its gears rub on each other: the slower side gets a little more, a half more than the faster one at
+// most. With one wheel on nothing the other still gets nothing, unless it is locked.
 struct DifferentialSpec {
 	int in = 0, left = 1, right = 2;
 	float ratio = 1.0f; // turns in for one of its sides, on average
@@ -92,6 +94,7 @@ public:
 	float ratio(int gearbox) const; // turns in for one out of the gear it is in, or goes into
 	bool forward() const { return m_forward; }
 	double node_speed(int node) const { return m_x[node_at(node)]; }
+	double shaft_torque(int wheel) const; // N m its shaft turned it with in the last step, 0 without one
 	bool is_running() const;
 
 private:
@@ -120,6 +123,9 @@ private:
 	void shift_gears(float dt);
 	void vary(std::size_t gearbox, float dt); // the ratio of a kContinuous one
 	double rolled(int node, int depth = 0) const; // rad/s it would turn if no wheel slipped, NaN if none is on it
+	double turned(int node) const;   // rad/s it turns, or as the vehicle rolls where that is slower: not as wheels that spin
+	bool turns_back(std::size_t gearbox) const; // by itself, it is about to change between forward and reverse
+	double carried(int node, int depth = 0) const; // N m s its wheels took from it in this step
 	void work_out(); // m_a
 
 	DriveSpec m_spec;
@@ -133,6 +139,7 @@ private:
 	std::vector<double> m_brake, m_braked; // N m s in this step at most, and so far
 	std::vector<float> m_brake_torque;
 	std::vector<double> m_pushed;     // N s of each wheel so far
+	std::vector<double> m_rubs, m_rubbed; // N m s the gears of each differential hold its sides together with in this step at most, and so far
 	float m_dt = 1.0f / 60.0f, m_clutch = 1.0f;
 	bool m_forward = true, m_solved = false;
 };

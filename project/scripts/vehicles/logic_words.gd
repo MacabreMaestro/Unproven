@@ -61,10 +61,10 @@ const FUNCTIONS := {
 	"time": ["Time", [], "seconds", "clock seconds since spawned", N],
 	"dt": ["Frame Time", [], "frame_time", "dt delta step seconds per frame", N],
 	"inputs": ["Input Count", [], "input_count", "how many inputs number of inputs", N],
-	"rgb": ["Colour", ["Red", "Green", "Blue"], "colour", "rgb color light", C],
-	"red": ["Red Of", ["Colour"], "red", "red part of a colour", N, [C]],
-	"green": ["Green Of", ["Colour"], "green", "green part of a colour", N, [C]],
-	"blue": ["Blue Of", ["Colour"], "blue", "blue part of a colour", N, [C]],
+	"rgb": ["Color", ["Red", "Green", "Blue"], "color", "rgb color light", C],
+	"red": ["Red Of", ["Color"], "red", "red part of a color", N, [C]],
+	"green": ["Green Of", ["Color"], "green", "green part of a color", N, [C]],
+	"blue": ["Blue Of", ["Color"], "blue", "blue part of a color", N, [C]],
 	"choose": ["Choose", ["If", "Then", "Else"], "choice", "if then else pick select switch condition", N, [S, N, N]],
 }
 

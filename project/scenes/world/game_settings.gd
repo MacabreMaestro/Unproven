@@ -231,7 +231,7 @@ func _build_weather(page: VBoxContainer) -> void:
 	var note := Label.new()
 	note.theme_type_variation = &"Caption"
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.text = "By default, the weather follows the local climate and the sliders show current conditions. Manual settings take effect within seconds over an area a few kilometres wide that moves with you; elsewhere the world keeps its own weather."
+	note.text = "By default, the weather follows the local climate and the sliders show current conditions. Manual settings take effect within seconds over an area a few kilometers wide that moves with you; elsewhere the world keeps its own weather."
 	page.add_child(note)
 	_time = HSlider.new()
 	_time.max_value = 24.0

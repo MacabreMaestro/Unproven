@@ -21,6 +21,8 @@ The front wheels steer unless a wheel's settings say otherwise. Stiffness of spr
 
 **Gearboxes.** An automatic shifts under power, a manual pauses while it shifts but loses the least, a continuously variable one keeps the engine at its best speed but takes half the torque. A gearbox whose Gear input is linked no longer shifts by itself: the driver's seat has a Gear output that follows the Shift Up and Shift Down keys. Then the throttle key only gives throttle and the brake key only brakes. A gear that would turn the engine too fast waits.
 
+**Differentials** that aren't locked rub a little inside: the wheel that holds gets up to a half more than one that spins. With one wheel in the air the other still gets next to nothing; lock it. An automatic goes into reverse once the vehicle has stopped, even while a wheel spins. **Brakes** are stronger than the engine: with both on, it stands.
+
 **Springs** belong to the axle or the suspension arm: travel, ride height, stiffness, damping and anti-roll. 50 is what is worked out from the weight on them.
 
 **Tires and ground.** Grip and rolling resistance come from what the terrain is made of under each wheel (`WorldSurface::mix()`: rock, soil, sand, snow, mud, ice), how wet it is, the kind of tire, its pressure and size, and the load (`traction()`). Low pressure helps on loose ground and rolls harder on firm ground.

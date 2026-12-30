@@ -98,9 +98,11 @@ const LIE_RATE := 2.5            # 1/s: how quickly the body lies down in the wa
 const NECK_TWIST := 0.55         # of the head's turn from the chest that the neck takes
 const CLIMB_RATE := 4.0          # 1/s: into and out of climbing
 const SEAT_HEIGHT := 0.4         # m from the floor under a seat to where the hips are on its cushion (parts.h, kSeatHips)
-const WHEEL_AHEAD := Vector3(0.0, 0.35, -0.56)   # from those to the middle of the steering wheel (kSeatHand)
+const WHEEL_AHEAD := Vector3(0.0, 0.39, -0.44)   # from those to the middle of the steering wheel (kSeatHand)
 const WHEEL_FOOT := Vector3(0.0, -0.34, -0.8)    # and to the foot of its column (kSeatFoot)
 const WHEEL_RADIUS := 0.212      # m
+const WHEEL_SLIP := 0.45         # of the wheel's turn that the hands go round with it: it slips through them, or the arms wouldn't reach
+const HAND_HOLD := Vector2(0.07, 0.036)   # m from the wrist to what a hand is round: along the hand, and off its palm
 const ARM := HumanBody.UPPER_ARM + HumanBody.FOREARM
 
 ## A foot came down on something (footprints: Tracks): where the middle of its sole is and the way
@@ -178,6 +180,7 @@ var _arm_swing := 0.0            # how far the arms swing, easing
 var _flight := 0.0               # 0..1: in the air from a run (the stride held), else hanging
 var _air_time := 0.0             # s off the ground
 var _ground_time := 0.0          # s on it
+var _hands: Array[Basis] = []    # on the steering wheel, in the seat's frame (HumanBody.pose())
 var _reach_drop := 0.0           # m the hips are lowered for the legs to reach the feet, easing
 var _wave := 0.0                 # the arms' waving, falling (cycles)
 var _reach := 0.0                # 0..1: the arms reaching up, going up in a jump, easing
@@ -325,7 +328,10 @@ func animate(delta: float, motion: Vector3, on_ground: bool, crouched: bool, swi
 				_feet[i].loose = held[ANKLE_L + 3 * i]
 			_air_time = 1.0   # let go of in the air, the legs hang from where they are
 			_last_place = Vector3.INF
-			body.pose(held, 0.05 if not seated else 0.75)   # round the steering wheel
+			if seated:
+				body.pose(held, 0.95, [turn * _hands[0], turn * _hands[1]])   # round the steering wheel
+			else:
+				body.pose(held, 0.05)
 			_speak(delta)
 			return
 
@@ -1240,7 +1246,7 @@ func _climbing(look_yaw: float, look_pitch: float) -> PackedVector3Array:
 
 
 ## Sitting in a driver's seat, in its frame: y up its back, -z the way it faces, from the floor under
-## the hips. Both hands are on the steering wheel and turn with it, the feet by the pedals.
+## the hips. Both hands hold the steering wheel's rim (_hands), the feet are by the pedals.
 func _sitting(look_yaw: float, look_pitch: float) -> PackedVector3Array:
 	var j := PackedVector3Array()
 	j.resize(JOINTS)
@@ -1262,6 +1268,7 @@ func _sitting(look_yaw: float, look_pitch: float) -> PackedVector3Array:
 	j[NECK_FRONT] = Basis(Vector3.UP, head_turn * NECK_TWIST) * Vector3.FORWARD
 	var wheel := seat + WHEEL_AHEAD
 	var column := (WHEEL_AHEAD - WHEEL_FOOT).normalized()
+	_hands.resize(2)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var at := 0 if i == 0 else 3
@@ -1277,9 +1284,13 @@ func _sitting(look_yaw: float, look_pitch: float) -> PackedVector3Array:
 		j[FOOT_L + i] = way
 		j[SOLE_L + i] = (Vector3.UP - way * way.y).normalized()
 		var shoulder := j[NECK_J] + upper * Vector3(side * HumanBody.SHOULDER_WIDTH, -HumanBody.SHOULDER_DROP, 0.0)
-		var across := Basis(column, -seat_turn) * (Vector3(side, 0.0, 0.0).rotated(column, side * 0.35) * WHEEL_RADIUS)
-		var grip := wheel + across + column * 0.02
-		var wrist := grip + (shoulder - grip).normalized() * 0.07   # the hand goes on from there round the rim
+		# The palm on the rim's outside, the thumb along it, the fingers round its far side.
+		var out := Vector3(side, 0.0, 0.0).rotated(column, side * 0.05 - seat_turn * WHEEL_SLIP)
+		var grip := wheel + out * WHEEL_RADIUS + column * 0.014
+		var fingers := (grip - shoulder).normalized().slerp(-column, 0.45)
+		fingers = (fingers - out * fingers.dot(out)).normalized()
+		_hands[i] = HumanBody.frame(fingers, out.cross(column) * -side)
+		var wrist := grip - fingers * HAND_HOLD.x + out * HAND_HOLD.y
 		wrist = shoulder + (wrist - shoulder).limit_length(ARM - 0.005)
 		j[SHOULDER_L + at] = shoulder
 		j[ELBOW_L + at] = _elbow(shoulder, wrist, Vector3(side * 0.7, -1.0, 0.2))

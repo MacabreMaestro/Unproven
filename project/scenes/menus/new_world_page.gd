@@ -646,7 +646,7 @@ func _build_map_panel() -> void:
 
 	_add_row_panel(panel, [_politics_check, _map_overlay], func() -> Array:
 		return ["World map", "The whole world: Ice at both poles, grassland and hills in between, and deserts on either side of the equator, mostly in the south.\n\n"
-			+ "Political Overlay (off by default) shows the nations: the main nations in their colors, neutral nations in grey, with their towns, roads, rail lines and, in a war, the front in red.\n\n"
+			+ "Political Overlay (off by default) shows the nations: the main nations in their colors, neutral nations in gray, with their towns, roads, rail lines and, in a war, the front in red.\n\n"
 			+ "Click the map to open the map editor. It changes how the map is generated (climate, continents, islands), paints your own map and its nations, and saves or loads maps."])
 	# Once it is in the tree, so it has the page's theme.
 	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"]:

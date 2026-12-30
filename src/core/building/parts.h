@@ -121,7 +121,7 @@ enum class Drive {
 };
 // Of the driver's seat as it is made (cells): where the hips are on its cushion, and its steering wheel
 // (its middle, and the foot of its column).
-inline constexpr Point kSeatHips{ 1.5f, 2.0f, 4.35f }, kSeatHand{ 1.5f, 3.75f, 1.55f }, kSeatFoot{ 1.5f, 0.3f, 0.35f };
+inline constexpr Point kSeatHips{ 1.5f, 2.0f, 4.35f }, kSeatHand{ 1.5f, 3.95f, 2.15f }, kSeatFoot{ 1.5f, 0.3f, 0.35f };
 
 // Where a shaft or a wheel's hub ends on the outside of a part: joined with one that ends there
 // from the other side.

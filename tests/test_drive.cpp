@@ -254,6 +254,22 @@ TEST_CASE("drive: it steers where its wheels point, and stays on them") {
 	CHECK(truck.drive().state(0).on_ground);
 }
 
+TEST_CASE("drive: its brakes are stronger than its engine") {
+	for (const bool rolling : { false, true }) {
+		Truck truck(flat, 0.15f, 1800.0f); // light: its engine could spin the wheels
+		truck.run(1, 0, 0);
+		if (rolling) {
+			truck.run(4, 1.0f, 0);
+			CHECK(truck.forward() > 5.0f);
+			truck.run(3, 1.0f, 1.0f);
+		}
+		const double from = truck.place().z;
+		truck.run(4, 1.0f, 1.0f);
+		CHECK(std::fabs(truck.forward()) < 0.05f);
+		CHECK(std::fabs(truck.place().z - from) < 0.2);
+	}
+}
+
 TEST_CASE("drive: a handbrake holds it on a steep slope, and first gear climbs one in four") {
 	Truck truck([](double, double z) { return 200.0 - 0.25 * z; }, 0.15f, 5000, 0.08);
 	truck.run(3.0, 0, 1.0f, 0, true);

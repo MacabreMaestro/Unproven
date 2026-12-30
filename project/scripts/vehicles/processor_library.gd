@@ -125,7 +125,7 @@ const PRESETS := [
 	["Blinker", [["On", "Blinks while this is on"]],
 		"# On for half a second, off for half a second, while its input is on.\nif input(\"On\") > 0.5 {\n\toutput(\"Blink\", floor(time() * 2) % 2)\n} else {\n\toutput(\"Blink\", 0)\n}\n"],
 	["Light Test", [["Red", "0 to 255: a knob or slider set from 0 to 255"], ["Green", "0 to 255"], ["Blue", "0 to 255"]],
-		"# A colour for lights and dial backlights, from three knobs or sliders of 0 to 255.\n# Link its Colour output to a light's Colour or a dial's Backlight.\noutput(\"Colour\", rgb(input(\"Red\"), input(\"Green\"), input(\"Blue\")))\n"],
-	["Colour", [],
-		"# One colour for lights and dial backlights: change the three numbers (0 to 255).\noutput(\"Colour\", rgb(255, 180, 90))\n"],
+		"# A color for lights and dial backlights, from three knobs or sliders of 0 to 255.\n# Link its Color output to a light's Color or a dial's Backlight.\noutput(\"Color\", rgb(input(\"Red\"), input(\"Green\"), input(\"Blue\")))\n"],
+	["Color", [],
+		"# One color for lights and dial backlights: change the three numbers (0 to 255).\noutput(\"Color\", rgb(255, 180, 90))\n"],
 ]

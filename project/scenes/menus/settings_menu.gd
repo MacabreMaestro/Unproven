@@ -17,7 +17,7 @@ const TAB_INFO := {
 	"Graphics": "Display mode and rendering quality.",
 	"Controls": "All key and mouse bindings. Expand a group and click a box to change it. Each control supports up to three bindings.",
 	"Gameplay": "Camera and how the controls feel.",
-	"Accessibility": "Colours, interface size and tooltips.",
+	"Accessibility": "Colors, interface size and tooltips.",
 }
 
 const QUALITY_INFO := {
@@ -237,16 +237,16 @@ func _build_accessibility(page: VBoxContainer) -> void:
 	var palette_items := {}
 	for key: String in PALETTE_INFO:
 		palette_items[key] = PALETTE_INFO[key][1]
-	_add_choice(page, "Colour scheme", "interface", "palette", PALETTE_INFO.keys(),
+	_add_choice(page, "Color scheme", "interface", "palette", PALETTE_INFO.keys(),
 		PALETTE_INFO.values().map(func(v: Array) -> String: return v[0]),
-		"Colours used by every menu and HUD.", palette_items)
+		"Colors used by every menu and HUD.", palette_items)
 	var scales: Array = []
 	scales.assign(Settings.UI_SCALES)
 	_add_choice(page, "Interface scale", "interface", "ui_scale", scales,
 		scales.map(func(s: float) -> String: return "%d%%" % roundi(s * 100.0)),
 		"Scales all menus and text.")
-	_add_choice(page, "Colour vision", "interface", "color_vision", ColorVision.CHOICES.keys(), ColorVision.CHOICES.values(),
-		"Which colours stand for right and left, clockwise and counter-clockwise, up and down, and for good and bad: on the vehicle editor's arrows, the axes of the mirror and the select box, and in the menus.")
+	_add_choice(page, "Color vision", "interface", "color_vision", ColorVision.CHOICES.keys(), ColorVision.CHOICES.values(),
+		"Which colors stand for right and left, clockwise and counter-clockwise, up and down, and for good and bad: on the vehicle editor's arrows, the axes of the mirror and the select box, and in the menus.")
 	_add_choice(page, "Tooltips", "interface", "tips", ["all", "names", "off"], ["Names and Hints", "Names Only", "Off"],
 		"What is shown under the crosshair and the mouse.", {
 			"all": "The name and state of what you look at (a switch, knob, light, processor, servo), the key that uses it and what it does, and small tips under the mouse in menus and the vehicle editor.",

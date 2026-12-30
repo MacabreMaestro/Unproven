@@ -22,9 +22,9 @@ extends RefCounted
 
 enum Kind { NUMBER, SWITCH, FRACTION, COLOUR }
 
-const KIND_NAMES: Array[String] = ["Number", "Switch", "Fraction", "Colour"]
+const KIND_NAMES: Array[String] = ["Number", "Switch", "Fraction", "Color"]
 const KIND_TEXTS: Array[String] = ["any number", "on above 0.5, off below it", "a fraction from 0 to 1",
-	"a colour, RRRGGGBBB: red, green and blue, each 0 to 255 (255255255 is white, 0 is off)"]
+	"a color, RRRGGGBBB: red, green and blue, each 0 to 255 (255255255 is white, 0 is off)"]
 const KIND_COLORS: Array[Color] = [Color(0.86, 0.88, 0.92), Color(1.0, 0.6, 0.18), Color(0.69, 0.5, 1.0), Color(0.3, 0.84, 0.78)]
 const SHAFT_COLOR := Color(0.38, 0.8, 0.42)        # kept for shafts
 const ELECTRIC_COLOR := Color(1.0, 0.84, 0.25)     # and for electricity
@@ -63,7 +63,7 @@ static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 	match id:
 		&"dial":
 			out.append(_port("in", "", "Value", Kind.NUMBER, "What it shows, between its lowest and highest."))
-			out.append(_port("in", "/in/Light", "Backlight", Kind.COLOUR, "The colour its face lights up in: RRRGGGBBB, each 0 to 255. Dark while not linked or 0."))
+			out.append(_port("in", "/in/Light", "Backlight", Kind.COLOUR, "The color its face lights up in: RRRGGGBBB, each 0 to 255. Dark while not linked or 0."))
 			out.append(_port("out", "", "Value", Kind.NUMBER, "What it shows."))
 		&"knob":
 			out.append(_port("in", "", "Set", Kind.FRACTION, "Turns it when this changes: 0 to its lowest, 1 to its highest. Players can still turn it."))
@@ -83,7 +83,7 @@ static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 				out.append(_port("in", "", "Press", Kind.SWITCH, "Holds it down while above 0.5, as if a player held it. Players can still press it."))
 				out.append(_port("out", "", "Pressed", Kind.SWITCH, "1 while it is held down, by a player or this input, else 0."))
 		&"light", &"indicator", &"bulb":
-			out.append(_port("in", "", "Colour", Kind.COLOUR, "Its colour and brightness: RRRGGGBBB, each 0 to 255 (255255255 white, 255000000 red). Dark while not linked or 0."))
+			out.append(_port("in", "", "Color", Kind.COLOUR, "Its color and brightness: RRRGGGBBB, each 0 to 255 (255255255 white, 255000000 red). Dark while not linked or 0."))
 			out.append(_port("in", "/in/On", "On", Kind.SWITCH, "Lit above 0.5, dark below. Not linked: on."))
 		&"slider":
 			for i in slider_count(setting):

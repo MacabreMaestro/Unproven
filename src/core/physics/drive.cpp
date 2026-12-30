@@ -400,6 +400,9 @@ void Drive::begin(float dt) {
 		if (!wheel.hold && std::fabs(m_train.wheel_speed(int(i))) * double(wheel.setup.radius) > 1.0) {
 			torque = std::min(torque, kNoLock * holds * wheel.load);
 		}
+		// An engine that still drives the wheel is held as well: brakes are stronger than engines.
+		const double turns = m_train.wheel_speed(int(i)), driven = m_train.shaft_torque(int(i));
+		torque += wheel.brake * float(std::fabs(turns) < 0.1 ? std::fabs(driven) : std::max(0.0, turns > 0 ? driven : -driven));
 		m_train.set_brake(int(i), torque + wheel.traction.rolling * wheel.load * wheel.setup.radius);
 	}
 	m_train.begin(dt);

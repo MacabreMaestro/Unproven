@@ -1765,6 +1765,8 @@ func _test_all_wheel_parts(editor: VehicleEditor) -> void:
 	# The gearbox shows as many gears as it has, and none if it has no steps.
 	panel.show_part(design, TestTruck.ALL_GEARBOX)
 	_check(panel._shown_gears == 5, "Gearbox: its panel shows %d gears" % panel._shown_gears)
+	var most := panel._values[&"gears"][0] as SpinBox
+	_check(int(most.value) == 5 and int(most.max_value) == 5, "Gearbox: with room for five gears its panel says %d of %d" % [int(most.value), int(most.max_value)])
 	design.set_setting(TestTruck.ALL_GEARBOX, &"gears", 3.0)
 	_check(panel.needs_again(design, TestTruck.ALL_GEARBOX) and int(now.call().gears) == 3, "Gearbox: set to three gears it has %d" % int(now.call().gears))
 	var fast := float(now.call().top_speed)
@@ -1778,6 +1780,13 @@ func _test_all_wheel_parts(editor: VehicleEditor) -> void:
 	for at: Vector3i in [Vector3i(7, 0, 0), Vector3i(-1, 0, 0)]:
 		design.set_setting(at, &"powered", false)
 	_check(int(now.call().driven) == 2, "Drivetrain: with the front wheels' power off, %d are driven" % int(now.call().driven))
+	# What each tool says about itself has room between the bar at the top and the bottom.
+	for entry: Array in EditorToolPanel.BUTTONS:
+		editor.ui.tools.show_tool(entry[0], entry[0] == EditorToolPanel.MIRROR)
+		for i in 3:
+			await get_tree().process_frame
+		var box := editor.ui.tools._menu.get_global_rect()
+		_check(not editor.ui.tools._menu.visible or (box.position.y >= 90.0 and box.end.y <= editor.ui.size.y), "Editor: the menu of the %s tool covers %s of %s" % [entry[2], box, editor.ui.size])
 	# The room of a wheel: a tuned one shows it, with what is in its way.
 	editor.set_tool(VehicleEditor.Tool.TUNE)
 	editor._set_tuned(Vector3i(7, 0, 0))
