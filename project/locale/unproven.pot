@@ -3260,7 +3260,7 @@ msgid "50 suits most vehicles. Lower keeps swinging longer, higher feels harder.
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_part_panel.gd:25
-msgid "How much the springs of the two wheels across from each other hold against leaning in bends. 0: not at all."
+msgid "How much the springs of the two wheels across from each other hold against leaning in bends. 0: not at all. Lower keeps all wheels on rough ground."
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_part_panel.gd:26
@@ -3526,8 +3526,8 @@ msgstr ""
 
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:25
 #: res://scenes/vehicle_editor/processor_page.gd:175
-#: res://scenes/world/world.gd:849
-#: res://scenes/world/world.gd:856
+#: res://scenes/world/world.gd:855
+#: res://scenes/world/world.gd:862
 msgid "Logic"
 msgstr ""
 
@@ -6232,240 +6232,256 @@ msgstr ""
 msgid "Spray"
 msgstr ""
 
-#: res://scenes/world/world.gd:1004
-#: res://scenes/world/world.gd:1059
-msgid "Van"
+#: res://scenes/world/world.gd:1003
+msgid "the player still sits in a vehicle that is gone"
 msgstr ""
 
-#: res://scenes/world/world.gd:1007
-msgid "the van wasn't made: %s"
-msgstr ""
-
-#: res://scenes/world/world.gd:1015
-msgid "the van isn't at rest on the ground (%.2f m, %s)"
-msgstr ""
-
-#: res://scenes/world/world.gd:1017
-msgid "the van has the bodies %s"
-msgstr ""
-
-#: res://scenes/world/world.gd:1023
-msgid "standing in the van: they are at %s of it"
-msgstr ""
-
-#: res://scenes/world/world.gd:1026
-msgid "the door can't be used from inside"
-msgstr ""
-
-#: res://scenes/world/world.gd:1031
-msgid "the door only opened by %.0f degrees"
+#: res://scenes/world/world.gd:1020
+msgid "the all-wheel truck wasn't made: %s"
 msgstr ""
 
 #: res://scenes/world/world.gd:1039
+msgid "%d: gear %d, %.1f m"
+msgstr ""
+
+#: res://scenes/world/world.gd:1041
+msgid "the truck shifted by hand: %s"
+msgstr ""
+
+#: res://scenes/world/world.gd:1056
+#: res://scenes/world/world.gd:1111
+msgid "Van"
+msgstr ""
+
+#: res://scenes/world/world.gd:1059
+msgid "the van wasn't made: %s"
+msgstr ""
+
+#: res://scenes/world/world.gd:1067
+msgid "the van isn't at rest on the ground (%.2f m, %s)"
+msgstr ""
+
+#: res://scenes/world/world.gd:1069
+msgid "the van has the bodies %s"
+msgstr ""
+
+#: res://scenes/world/world.gd:1075
+msgid "standing in the van: they are at %s of it"
+msgstr ""
+
+#: res://scenes/world/world.gd:1078
+msgid "the door can't be used from inside"
+msgstr ""
+
+#: res://scenes/world/world.gd:1083
+msgid "the door only opened by %.0f degrees"
+msgstr ""
+
+#: res://scenes/world/world.gd:1091
 msgid "the saved van didn't come back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1044
+#: res://scenes/world/world.gd:1096
 msgid "the saved van came back at %s with %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1048
+#: res://scenes/world/world.gd:1100
 msgid "the van isn't on the map"
 msgstr ""
 
-#: res://scenes/world/world.gd:1052
+#: res://scenes/world/world.gd:1104
 msgid "the van isn't in the vehicle editor's area"
 msgstr ""
 
-#: res://scenes/world/world.gd:1058
+#: res://scenes/world/world.gd:1110
 msgid "the van didn't go back into the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:1060
+#: res://scenes/world/world.gd:1112
 msgid "the van in the editor is called “%s”, unsaved %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1063
+#: res://scenes/world/world.gd:1115
 msgid "the player isn't in front of the vehicle editor (%.1f m away)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1068
+#: res://scenes/world/world.gd:1120
 msgid "the van wasn't removed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1080
+#: res://scenes/world/world.gd:1132
 msgid "the sounds weren't computed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1092
+#: res://scenes/world/world.gd:1144
 msgid "the sea is as loud behind one's back (%s dB)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1094
+#: res://scenes/world/world.gd:1146
 msgid "a step wasn't played"
 msgstr ""
 
-#: res://scenes/world/world.gd:1096
+#: res://scenes/world/world.gd:1148
 msgid "a step was heard from half a kilometre away"
 msgstr ""
 
-#: res://scenes/world/world.gd:1101
+#: res://scenes/world/world.gd:1153
 msgid "the vehicle editor isn't silent (%s playing)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1106
+#: res://scenes/world/world.gd:1158
 msgid "the world stayed silent after the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:1115
+#: res://scenes/world/world.gd:1167
 msgid "start point %s is not on land"
 msgstr ""
 
-#: res://scenes/world/world.gd:1121
+#: res://scenes/world/world.gd:1173
 msgid "player isn't standing on the ground (feet %s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1123
+#: res://scenes/world/world.gd:1175
 msgid "player feet %.2f m off the terrain"
 msgstr ""
 
-#: res://scenes/world/world.gd:1138
+#: res://scenes/world/world.gd:1190
 msgid "the storm brought no wind or rain (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1140
+#: res://scenes/world/world.gd:1192
 msgid "the wind pushes a standing character"
 msgstr ""
 
-#: res://scenes/world/world.gd:1145
+#: res://scenes/world/world.gd:1197
 msgid "the game settings panel didn't open"
 msgstr ""
 
-#: res://scenes/world/world.gd:1149
+#: res://scenes/world/world.gd:1201
 msgid "resetting the environment left something set by hand"
 msgstr ""
 
-#: res://scenes/world/world.gd:1153
+#: res://scenes/world/world.gd:1205
 msgid "closing the game settings didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1157
+#: res://scenes/world/world.gd:1209
 msgid "the map didn't open"
 msgstr ""
 
-#: res://scenes/world/world.gd:1160
+#: res://scenes/world/world.gd:1212
 msgid "closing the map didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1166
+#: res://scenes/world/world.gd:1218
 msgid "save failed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1173
+#: res://scenes/world/world.gd:1225
 msgid "reloaded map differs from the saved one"
 msgstr ""
 
-#: res://scenes/world/world.gd:1175
+#: res://scenes/world/world.gd:1227
 msgid "reloaded config differs"
 msgstr ""
 
-#: res://scenes/world/world.gd:1179
+#: res://scenes/world/world.gd:1231
 msgid "reload restored vehicle editors at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1181
+#: res://scenes/world/world.gd:1233
 msgid "reload changed the weather settings"
 msgstr ""
 
-#: res://scenes/world/world.gd:1185
+#: res://scenes/world/world.gd:1237
 msgid "Test"
 msgstr ""
 
-#: res://scenes/world/world.gd:1188
+#: res://scenes/world/world.gd:1240
 msgid "autosaves: kept %d of 3, or the newest isn't first"
 msgstr ""
 
-#: res://scenes/world/world.gd:1190
+#: res://scenes/world/world.gd:1242
 msgid "an autosave replaced the real save"
 msgstr ""
 
-#: res://scenes/world/world.gd:1192
+#: res://scenes/world/world.gd:1244
 msgid "expected exactly one test save, found %d"
 msgstr ""
 
-#: res://scenes/world/world.gd:1205
+#: res://scenes/world/world.gd:1257
 msgid "a buried box didn't come back up"
 msgstr ""
 
-#: res://scenes/world/world.gd:1218
+#: res://scenes/world/world.gd:1270
 msgid "moving far away: player at %s, expected %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1220
+#: res://scenes/world/world.gd:1272
 msgid "moving the origin moved a box"
 msgstr ""
 
-#: res://scenes/world/world.gd:1227
+#: res://scenes/world/world.gd:1279
 msgid "once around the world the box is at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1236
+#: res://scenes/world/world.gd:1288
 msgid "photo mode didn't pause the world"
 msgstr ""
 
-#: res://scenes/world/world.gd:1243
+#: res://scenes/world/world.gd:1295
 msgid "photo mode: the camera didn't fly, the HUD stayed, or the time didn't change"
 msgstr ""
 
-#: res://scenes/world/world.gd:1245
+#: res://scenes/world/world.gd:1297
 msgid "the character isn't in the picture"
 msgstr ""
 
-#: res://scenes/world/world.gd:1249
+#: res://scenes/world/world.gd:1301
 msgid "the head shows in first person"
 msgstr ""
 
-#: res://scenes/world/world.gd:1255
+#: res://scenes/world/world.gd:1307
 msgid "after photo mode the body is gone in third person"
 msgstr ""
 
-#: res://scenes/world/world.gd:1259
+#: res://scenes/world/world.gd:1311
 msgid "leaving photo mode didn't restore everything"
 msgstr ""
 
-#: res://scenes/world/world.gd:1264
+#: res://scenes/world/world.gd:1316
 msgid "photo mode forgot its panel (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1270
+#: res://scenes/world/world.gd:1322
 msgid "photo mode didn't bring the character to the camera"
 msgstr ""
 
-#: res://scenes/world/world.gd:1277
+#: res://scenes/world/world.gd:1329
 msgid "pausing didn't pause the tree / show the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1281
+#: res://scenes/world/world.gd:1333
 msgid "settings overlay didn't open over the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1286
+#: res://scenes/world/world.gd:1338
 msgid "closing the settings overlay didn't return to the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1290
+#: res://scenes/world/world.gd:1342
 msgid "the multiplayer page didn't open over the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1305
+#: res://scenes/world/world.gd:1357
 msgid "Esc in the save question didn't just go back to the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1309
+#: res://scenes/world/world.gd:1361
 msgid "resume didn't unpause"
 msgstr ""
 
-#: res://scenes/world/world.gd:1319
+#: res://scenes/world/world.gd:1371
 msgid "FAIL\n  - "
 msgstr ""
 
@@ -6568,11 +6584,11 @@ msgstr ""
 msgid "vehicle editors"
 msgstr ""
 
-#: res://scenes/world/world.gd:703
+#: res://scenes/world/world.gd:704
 msgid "teleport to (%.0f, %.0f), ground %.1f m: feet %.2f m off the ground, %.2f m after a jump"
 msgstr ""
 
-#: res://scenes/world/world.gd:706
+#: res://scenes/world/world.gd:707
 msgid "the character's ground had to be repaired %d times while teleporting"
 msgstr ""
 
@@ -6580,73 +6596,73 @@ msgstr ""
 msgid "Waypoints"
 msgstr ""
 
-#: res://scenes/world/world.gd:721
+#: res://scenes/world/world.gd:722
 msgid "in a lake at %.1f m: swimming %s, water at %.1f m"
 msgstr ""
 
-#: res://scenes/world/world.gd:739
+#: res://scenes/world/world.gd:745
 msgid "a river %.0f m wide didn't carry the character along"
 msgstr ""
 
-#: res://scenes/world/world.gd:759
+#: res://scenes/world/world.gd:765
 msgid "no tree within 60 km of the start"
 msgstr ""
 
-#: res://scenes/world/world.gd:770
+#: res://scenes/world/world.gd:776
 msgid "walking into a tree (radius %.2f m) ended %.2f m from it, %.2f m aside"
 msgstr ""
 
-#: res://scenes/world/world.gd:772
+#: res://scenes/world/world.gd:778
 msgid "%d trees are solid around one character"
 msgstr ""
 
-#: res://scenes/world/world.gd:780
+#: res://scenes/world/world.gd:786
 msgid "a tree threw out the character put down in its place"
 msgstr ""
 
-#: res://scenes/world/world.gd:794
+#: res://scenes/world/world.gd:800
 msgid "a new world has %d vehicle editors"
 msgstr ""
 
-#: res://scenes/world/world.gd:800
+#: res://scenes/world/world.gd:806
 msgid "the vehicle editor is %.1f m away, %.2f m over the ground"
 msgstr ""
 
-#: res://scenes/world/world.gd:802
+#: res://scenes/world/world.gd:808
 msgid "a new world starts in the building area of the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:806
+#: res://scenes/world/world.gd:812
 msgid "the vehicle editor can be used from 4 m away"
 msgstr ""
 
-#: res://scenes/world/world.gd:810
+#: res://scenes/world/world.gd:816
 msgid "the vehicle editor can't be used from in front of its screen"
 msgstr ""
 
-#: res://scenes/world/world.gd:814
+#: res://scenes/world/world.gd:820
 msgid "using the vehicle editor didn't open the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:817
+#: res://scenes/world/world.gd:823
 msgid "closing the vehicle editor didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:840
+#: res://scenes/world/world.gd:846
 #: res://scripts/vehicles/logic_ports.gd:83
 msgid "Press"
 msgstr ""
 
-#: res://scenes/world/world.gd:841
+#: res://scenes/world/world.gd:847
 msgid "output(\"Product\", input(\"A\") * input(\"B\"))\noutput(\"Colour\", 255255255)\noutput(\"Lit\", input(\"Press\"))\n"
 msgstr ""
 
-#: res://scenes/world/world.gd:844
-#: res://scenes/world/world.gd:844
+#: res://scenes/world/world.gd:850
+#: res://scenes/world/world.gd:850
 msgid "Product"
 msgstr ""
 
-#: res://scenes/world/world.gd:845
+#: res://scenes/world/world.gd:851
 #: res://scripts/vehicles/logic_ports.gd:25
 #: res://scripts/vehicles/logic_ports.gd:86
 #: res://scripts/vehicles/logic_words.gd:64
@@ -6654,89 +6670,73 @@ msgstr ""
 msgid "Colour"
 msgstr ""
 
-#: res://scenes/world/world.gd:845
+#: res://scenes/world/world.gd:851
 msgid "Lit"
 msgstr ""
 
-#: res://scenes/world/world.gd:847
+#: res://scenes/world/world.gd:853
 msgid "logic: %s couldn't be linked to %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:852
+#: res://scenes/world/world.gd:858
 msgid "logic: the vehicle wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:862
+#: res://scenes/world/world.gd:868
 msgid "logic: 6 times 7 gave the dial %s and turned the servo to %.1f degrees"
 msgstr ""
 
-#: res://scenes/world/world.gd:869
+#: res://scenes/world/world.gd:875
 msgid "logic: holding the button lit the light: %s, letting go put it out: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:877
+#: res://scenes/world/world.gd:883
 msgid "logic: a button held by two players (down after one let go: %s) stayed down after the other left"
 msgstr ""
 
-#: res://scenes/world/world.gd:882
+#: res://scenes/world/world.gd:888
 msgid "logic: a vehicle standing still is still awake"
 msgstr ""
 
-#: res://scenes/world/world.gd:895
-#: res://scenes/world/world.gd:966
+#: res://scenes/world/world.gd:941
+#: res://scenes/world/world.gd:1017
 msgid "Truck"
 msgstr ""
 
-#: res://scenes/world/world.gd:898
+#: res://scenes/world/world.gd:944
 msgid "the truck wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:904
+#: res://scenes/world/world.gd:951
 msgid "the truck isn't what it should be: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:912
+#: res://scenes/world/world.gd:960
 msgid "the truck's seat can't be used"
 msgstr ""
 
-#: res://scenes/world/world.gd:917
+#: res://scenes/world/world.gd:965
 msgid "using the truck's seat didn't sit down in it"
 msgstr ""
 
-#: res://scenes/world/world.gd:929
+#: res://scenes/world/world.gd:977
 msgid "driving the truck: %.1f m/s, %d rpm, steering right turned it by %.2f"
 msgstr ""
 
-#: res://scenes/world/world.gd:935
+#: res://scenes/world/world.gd:983
 msgid "the truck didn't stop (%.1f m/s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:939
+#: res://scenes/world/world.gd:989
 msgid "getting out of the truck didn't leave it parked"
 msgstr ""
 
-#: res://scenes/world/world.gd:941
+#: res://scenes/world/world.gd:991
 msgid "the parked truck is still awake"
 msgstr ""
 
-#: res://scenes/world/world.gd:948
+#: res://scenes/world/world.gd:998
 msgid "whoever was driving when the world was saved isn't in the seat"
-msgstr ""
-
-#: res://scenes/world/world.gd:953
-msgid "the player still sits in a vehicle that is gone"
-msgstr ""
-
-#: res://scenes/world/world.gd:969
-msgid "the all-wheel truck wasn't made: %s"
-msgstr ""
-
-#: res://scenes/world/world.gd:987
-msgid "%d: gear %d, %.1f m"
-msgstr ""
-
-#: res://scenes/world/world.gd:989
-msgid "the truck shifted by hand: %s"
 msgstr ""
 
 #: res://scenes/world/world_map.gd:120

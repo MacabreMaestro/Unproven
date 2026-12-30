@@ -22,7 +22,7 @@ const TIPS := {&"reach": "How far its light reaches.", &"angle": "How wide a spo
 	&"travel": "How far the wheel can go up and down.",
 	&"height": "Above 0 the vehicle stands higher than it was built, below 0 lower.",
 	&"damping": "50 suits most vehicles. Lower keeps swinging longer, higher feels harder.",
-	&"anti_roll": "How much the springs of the two wheels across from each other hold against leaning in bends. 0: not at all.",
+	&"anti_roll": "How much the springs of the two wheels across from each other hold against leaning in bends. 0: not at all. Lower keeps all wheels on rough ground.",
 	&"gear_kind": "Automatic: never stops pulling. Manual: loses the least power, but pauses while it shifts. Variable: keeps the engine at its best speed, but takes half the torque.",
 	&"gears": "As many as it has room for: 3, 5 or 8 when it is two, three or four cubes long.",
 	&"low_range": "How much slower, and stronger, the wheels turn in the low range.",

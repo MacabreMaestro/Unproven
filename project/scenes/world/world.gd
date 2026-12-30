@@ -266,8 +266,8 @@ func _on_origin_shifted(move: Transform3D) -> void:
 ## map it was chosen on doesn't show them).
 func start_position() -> Vector3:
 	var start := spawn_km() * 1000.0
-	for i in 300:
-		var at := start + Vector2.from_angle(i * 2.4) * 25.0 * sqrt(i)   # ever further out, up to 430 m
+	for i in 3000:
+		var at := start + Vector2.from_angle(i * 2.4) * 25.0 * sqrt(i) * (1.0 + maxf(i - 300, 0.0) / 1000.0)   # ever further out: 430 m, then up to 5 km, over the largest lakes
 		var here := surface.get_wetness(at.x, at.y)
 		if here.x < 0.05 and here.y < -1.0e4 and here.w <= 0.0:
 			if surface.get_height(at.x, at.y) > 0.5 or i == 0:
@@ -697,7 +697,8 @@ func _check_teleports(failures: PackedStringArray) -> void:
 		# On a slope the edge of the feet rests on it, not their middle.
 		var slope := Vector2(surface.get_height(x + 0.5, z) - surface.get_height(x - 0.5, z), surface.get_height(x, z + 0.5) - surface.get_height(x, z - 0.5)).length()
 		var allowed := 0.3 + slope * Player.RADIUS
-		if absf(off) > allowed or absf(after) > allowed:
+		var cliff := slope > 1.5   # too steep to stand on: they fall or slide down it, but never into it
+		if minf(off, after) < -allowed or (not cliff and maxf(off, after) > allowed):
 			problems += 1
 			if problems <= 3:
 				failures.append("teleport to (%.0f, %.0f), ground %.1f m: feet %.2f m off the ground, %.2f m after a jump" % [x, z, ground, off, after])
@@ -728,14 +729,19 @@ func _check_waters(failures: PackedStringArray) -> void:
 	if widest >= 0:
 		var course := surface.get_river_course(widest / 6)   # it may start and end in a lake
 		var middle := course.size() / 8 * 4
-		player.spawn(physics_world.from_world(course[middle], course[middle + 2] - 0.8, course[middle + 1]))
-		await _physics_frames(20)
+		for share: int in [4, 5, 3, 6, 2, 7, 1]:   # where no lake lies over it, whose water stands still
+			middle = course.size() / 4 * share / 8 * 4
+			player.spawn(physics_world.from_world(course[middle], course[middle + 2] - 0.8, course[middle + 1]))
+			await _physics_frames(20)
+			if physics_world.get_water(player.feet_position()).get("kind", &"") != &"lake":
+				break
 		var before := physics_world.to_world(player.feet_position())
 		await _physics_frames(180)
 		var after := physics_world.to_world(player.feet_position())
 		# One that is too shallow to swim in only tugs at the legs.
 		var deep := float(course[middle + 2]) - surface.get_height(course[middle], course[middle + 1]) > 1.4
-		if deep and Vector2(after[0] - before[0], after[2] - before[2]).length() < 0.15:
+		var lake: bool = physics_world.get_water(player.feet_position()).get("kind", &"") == &"lake"
+		if deep and not lake and Vector2(after[0] - before[0], after[2] - before[2]).length() < 0.15:
 			failures.append("a river %.0f m wide didn't carry the character along" % (rivers[widest + 3] * 2.0))
 
 
@@ -883,19 +889,60 @@ func _check_logic(failures: PackedStringArray) -> void:
 	vehicles.remove(made.id)
 
 
+## Somewhere to drive: takes the player to the nearest place where nothing stands for 60 m ahead and it is
+## nearly level, without ditches. Where a vehicle can stand there, looking that way.
+func _open_ground() -> Transform3D:
+	var from: PackedFloat64Array = physics_world.to_world(player.feet_position())
+	for i in 4000:
+		var by := Vector2.from_angle(i * 2.4) * 25.0 * sqrt(i) * (1.0 + maxf(i - 300, 0.0) / 1000.0)
+		var x := from[0] + by.x
+		var z := from[2] + by.y
+		var here := surface.get_height(x, z)
+		var level := here > 2.0
+		for ahead: float in [15.0, 30.0, 45.0, 60.0]:
+			for side: float in [-15.0, 0.0, 15.0]:
+				level = level and absf(surface.get_height(x + side, z - ahead) - here) < 0.06 * ahead
+		for step in 16:   # no ditch where it stands and starts: with its weight on two wheels it can't pull away
+			for side: float in [-1.0, 1.0, 3.0]:
+				level = level and absf(surface.get_height(x + side, z + 6.0 - 2.0 * step) - here) < 0.15 + 0.03 * absf(6.0 - 2.0 * step)
+		if not level or not surface.get_trees(x, z - 30.0, 45.0).is_empty() or editor_stations.get_children().any(func(station: Node) -> bool: return station is Node3D and (station as Node3D).global_position.distance_to(physics_world.from_world(x, here, z)) < 80.0):
+			continue
+		var at := physics_world.from_world(x, here, z)
+		if physics_world.get_water_level(at) > here:
+			continue
+		player.spawn(physics_world.put_on_ground(at + Vector3(4.0, 0.0, 0.0), 0.05))
+		await _physics_frames(10)
+		while not is_loaded():
+			await get_tree().process_frame
+		at = physics_world.put_on_ground(physics_world.from_world(x, here, z), 0.3)
+		return Transform3D(physics_world.get_upright(at), at)
+	push_warning("no open ground within 7 km")
+	return editor_stations.area_of(0) * Transform3D(Basis(), Vector3(-0.7, 0.3, -6.5))
+
+
+## Takes the player back to a place in world metres (the scene's origin may have moved since).
+func _go_back(to: PackedFloat64Array) -> void:
+	player.spawn(physics_world.from_world(to[0], to[1], to[2]))
+	await _physics_frames(10)
+	while not is_loaded():
+		await get_tree().process_frame
+
+
 ## A truck: one sits down in it by looking at its seat, drives, steers, stops and gets out; it stands
 ## still and asleep; saved with its driver in it, they sit in it again.
 func _check_truck(failures: PackedStringArray) -> void:
-	var start := player.feet_position()
+	var start: PackedFloat64Array = physics_world.to_world(player.feet_position())
 	var build := UnpBuild.new()
 	build.begin()
 	TestTruck.build_in(build)
 	build.end(1)
-	var area := editor_stations.area_of(0)
-	var problem: String = await vehicles.spawn("Truck", build.to_bytes(), func() -> Transform3D: return area * Transform3D(Basis(), Vector3(-0.7, 0.3, -6.5)),
-		func() -> Dictionary: return EditorStations.stand_at(area))
+	var place := await _open_ground()
+	var beside := player.feet_position()
+	var problem: String = await vehicles.spawn("Truck", build.to_bytes(), func() -> Transform3D: return place,
+		func() -> Dictionary: return {"feet": beside, "look": Vector3.FORWARD})
 	if not problem.is_empty():
 		failures.append("the truck wasn't made: %s" % problem)
+		await _go_back(start)
 		return
 	await _physics_frames(120)
 	var truck: Vehicle = vehicles.all().back()
@@ -903,6 +950,7 @@ func _check_truck(failures: PackedStringArray) -> void:
 	if machines == null or truck.seat_count() != 1 or int(machines.info.driven) != 2 or int(machines.info.steered) != 2 or not (machines.info.problems as Array).is_empty():
 		failures.append("the truck isn't what it should be: %s" % [machines.info if machines != null else {}])
 		vehicles.remove(truck.id)
+		await _go_back(start)
 		return
 	var seat := truck.body_frame(0) * (truck.seat_place(0).frame as Transform3D)
 	player.spawn(seat * Vector3(0.0, 0.05, -0.75))
@@ -934,7 +982,9 @@ func _check_truck(failures: PackedStringArray) -> void:
 	if absf(machines.speed()) > 0.1:
 		failures.append("the truck didn't stop (%.1f m/s)" % machines.speed())
 	seating.leave()
-	await _physics_frames(300)
+	await _physics_frames(5)
+	player.spawn(physics_world.put_on_ground(truck.frame() * Vector3(5.0, 0.0, 0.0), 0.05))   # off its deck: whoever stands on it keeps it awake
+	await _physics_frames(295)
 	if player.is_seated() or truck.driver() != Vehicle.FREE or not machines.is_handbrake_on():
 		failures.append("getting out of the truck didn't leave it parked")
 	if physics_world.get_awake_bodies().has(truck.bodies[0]):
@@ -951,22 +1001,24 @@ func _check_truck(failures: PackedStringArray) -> void:
 	await _physics_frames(5)
 	if player.is_seated() or physics_world.is_character_held(player.character_handle()):
 		failures.append("the player still sits in a vehicle that is gone")
-	player.spawn(start)
+	await _go_back(start)
 
 
 ## A truck on all wheels whose driver shifts: it goes on in the gear they pick, backward in reverse, and
 ## not at all in neutral.
 func _check_shifting(failures: PackedStringArray) -> void:
-	var start := player.feet_position()
+	var start: PackedFloat64Array = physics_world.to_world(player.feet_position())
 	var build := UnpBuild.new()
 	build.begin()
 	TestTruck.build_all_in(build)
 	build.end(1)
-	var area := editor_stations.area_of(0)
-	var problem: String = await vehicles.spawn("Truck", build.to_bytes(), func() -> Transform3D: return area * Transform3D(Basis(), Vector3(-0.7, 0.3, -6.5)),
-		func() -> Dictionary: return EditorStations.stand_at(area), {"links": TestTruck.ALL_LINKS})
+	var place := await _open_ground()
+	var beside := player.feet_position()
+	var problem: String = await vehicles.spawn("Truck", build.to_bytes(), func() -> Transform3D: return place,
+		func() -> Dictionary: return {"feet": beside, "look": Vector3.FORWARD}, {"links": TestTruck.ALL_LINKS})
 	if not problem.is_empty():
 		failures.append("the all-wheel truck wasn't made: %s" % problem)
+		await _go_back(start)
 		return
 	await _physics_frames(90)
 	var truck: Vehicle = vehicles.all().back()
@@ -990,7 +1042,7 @@ func _check_shifting(failures: PackedStringArray) -> void:
 			break
 	vehicles.remove(truck.id)
 	await _physics_frames(5)
-	player.spawn(start)
+	await _go_back(start)
 
 
 ## A vehicle made at the vehicle editor: it stands, one walks in, its door opens, it is saved and removed.
@@ -1008,6 +1060,10 @@ func _check_vehicles(failures: PackedStringArray) -> void:
 		return
 	await _physics_frames(150)
 	var van: Vehicle = vehicles.all()[0]
+	for i in 30:   # on a slope it takes longer
+		if physics_world.get_body_motion(van.bodies[0])[0].length() < 0.02:
+			break
+		await _physics_frames(10)
 	var low := INF
 	for corner in 8:
 		low = minf(low, physics_world.get_height_above_ground(van.frame() * van.bounds().get_endpoint(corner)))
@@ -1021,6 +1077,8 @@ func _check_vehicles(failures: PackedStringArray) -> void:
 	var inside := van.frame().affine_inverse() * player.feet_position()
 	if not player.is_on_ground() or inside.distance_to(Vector3(1.0, 0.2, 2.5)) > 0.4:
 		failures.append("standing in the van: they are at %s of it" % inside)
+	player.spawn(van.frame() * Vector3(1.0, 0.25, 3.2))   # within reach of the door, also where the van stands on a slope
+	await _physics_frames(20)
 	var seen := reach.find(player.eye_position(), van.frame().basis.z)
 	if seen != van.bodies[door]:
 		failures.append("the door can't be used from inside")
@@ -1133,10 +1191,12 @@ func _run_smoke_test() -> void:
 
 	# 3. A storm.
 	weather.choose(STORMY, true)
-	await _physics_frames(180)
+	await _physics_frames(120)
+	var stood := player.feet_position()
+	await _physics_frames(60)
 	if player.wind.length() < 1.0 or weather.here.rain < 0.3:
 		failures.append("the storm brought no wind or rain (%s)" % weather.here.values())
-	if Vector2(player.velocity().x, player.velocity().z).length() > 0.05:
+	if player.feet_position().distance_to(stood) > 0.02:
 		failures.append("the wind pushes a standing character")
 	weather.strike()
 	game_settings.open()
