@@ -76,6 +76,8 @@ public:
 	void set_drive_controls(int drive, double steering, double brake, bool handbrake, bool forward);
 	void set_drive_engine(int drive, int engine, double throttle, bool running);
 	void set_drive_lock(int drive, int differential, bool locked);
+	void set_drive_gear(int drive, int gearbox, int gear); // 1 ...: that one, 0: none, -1: reverse, 1000: by itself
+	void set_drive_transfer(int drive, int transfer, bool locked, bool low);
 	// One wheel otherwise than the rest, until set again: its angle (radians to the left) and its brake (0
 	// to 1); NAN: as the rest.
 	void set_drive_wheel(int drive, int wheel, double steering, double brake);
@@ -85,6 +87,7 @@ public:
 	PackedFloat32Array get_drive_wheels(int drive) const;
 	// Per engine: rpm, load (0 to 1).
 	PackedFloat32Array get_drive_engines(int drive) const;
+	bool is_drive_low(int drive, int transfer) const;
 	int get_drive_gear(int drive, int gearbox) const; // -1 reverse, 0 between two
 	// Turns what is on a hinge to an angle (radians), strongly but not at any cost.
 	void set_hinge_drive(int hinge, bool spin, double value, double speed, double torque);
@@ -110,6 +113,7 @@ public:
 	// --- Ground and origin ---
 	// The world's ground; with `sea`, water at height 0. Collision exists only around things.
 	void set_ground(const Ref<UnpWorldSurface> &surface, bool sea);
+	void set_ground_wetness(double wet); // by rain, 0 to 1: tires hold less
 	// Altitude of the ground below or above a position.
 	double get_ground_height(const Vector3 &position) const;
 	// Moves the scene's origin (whole metres, a place). Nothing moves in the world; what has a

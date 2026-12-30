@@ -215,6 +215,39 @@ Samples wheels_roll(Random &random, int) {
 	return running(out, 0.12f);
 }
 
+// The same tires on rock and ice: their tread hums, and nothing gives under them.
+Samples wheels_rock(Random &random, int) {
+	Samples out(count_of(kLoop) + count_of(0.4f));
+	Pink pink;
+	Filter low, high;
+	low.set(170.0f, 0.8f);
+	high.set(720.0f, 0.8f);
+	for (float &s : out) {
+		const float in = pink.next(random);
+		s = low.band(in) * 1.1f + high.band(in) * 0.5f;
+	}
+	close_loop(out, 0.4f);
+	add_hum(out, random, 118.0f, 5, 1.2f, 0.10f, 9.0f, 0.3f);
+	return running(out, 0.11f);
+}
+
+// In sand, snow and mud: they sink in and press it together.
+Samples wheels_loose(Random &random, int) {
+	Samples out(count_of(kLoop) + count_of(0.4f));
+	Pink pink;
+	Filter low, high;
+	low.set(150.0f, 0.6f);
+	high.set(1500.0f, 0.5f);
+	Wander gives(random, 6.0f);
+	for (float &s : out) {
+		const float in = pink.next(random);
+		s = low.band(in) * 0.7f + high.band(in) * mix(0.25f, 0.8f, gives.next());
+	}
+	add_grains(out, random, 0.0f, kLoop + 0.4f, [](float) { return 620.0f; }, 1250.0f, 0.8f, 0.14f);
+	close_loop(out, 0.4f);
+	return running(out, 0.11f);
+}
+
 // Tires that slide over it: they tear at the ground and throw it up.
 Samples wheels_slip(Random &random, int) {
 	Samples out(count_of(kLoop) + count_of(0.4f));
@@ -229,6 +262,35 @@ Samples wheels_slip(Random &random, int) {
 	add_grains(out, random, 0.0f, kLoop + 0.4f, [](float) { return 420.0f; }, 1700.0f, 1.1f, 0.5f);
 	close_loop(out, 0.4f);
 	return running(out, 0.13f);
+}
+
+// On rock they squeal: the rubber sticks and lets go, a little differently each time.
+Samples wheels_squeal(Random &random, int) {
+	Samples out(count_of(kLoop) + count_of(0.4f));
+	Filter low, tone, over;
+	low.set(520.0f, 0.8f);
+	tone.set(810.0f, 9.0f);
+	over.set(1630.0f, 9.0f);
+	Wander tear(random, 14.0f);
+	for (float &s : out) {
+		const float in = random.white();
+		s = low.band(in) * 0.35f + (tone.band(in) * 0.9f + over.band(in) * 0.4f) * mix(0.5f, 1.0f, tear.next());
+	}
+	close_loop(out, 0.4f);
+	return running(out, 0.12f);
+}
+
+// A gear goes in: the fork slides it over, and its teeth take up the load.
+Samples gear_change(Random &random, int) {
+	Samples out(count_of(0.45f));
+	add_burst(out, random, 0.0f, 1500.0f, 900.0f, 1.2f, 0.002f, 0.014f, 0.35f);
+	const float at = random.between(0.045f, 0.065f);
+	add_burst(out, random, at, 900.0f, 300.0f, 0.8f, 0.0008f, 0.016f, 0.9f);
+	add_ring(out, random, at, random.between(225.0f, 250.0f), 5, 0.045f, 0.35f, 0.6f);
+	clear_lows(out, 45.0f);
+	set_loudness(out, 0.13f, 0.08f);
+	fade_out(out, 0.12f);
+	return out;
 }
 
 // ------------------------------------------------------------------ motors
@@ -458,6 +520,7 @@ void list_machines(std::vector<Sound> &out) {
 		{ "engine_low", 1, true, engine_low }, { "engine_high", 1, true, engine_high }, { "engine_roar", 1, true, engine_roar },
 		{ "engine_start", 2, false, engine_start }, { "engine_stop", 2, false, engine_stop },
 		{ "driveline", 1, true, driveline }, { "wheels_roll", 1, true, wheels_roll }, { "wheels_slip", 1, true, wheels_slip },
+		{ "wheels_rock", 1, true, wheels_rock }, { "wheels_loose", 1, true, wheels_loose }, { "wheels_squeal", 1, true, wheels_squeal }, { "gear_change", 3, false, gear_change },
 		{ "placed", 1, false, placed }, { "cleared", 1, false, cleared },
 	};
 	out.insert(out.end(), std::begin(own), std::end(own));

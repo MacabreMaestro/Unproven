@@ -39,11 +39,11 @@ const PARTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent
 	&"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right", &"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right",
 	&"carriage", &"carriage_heavy", &"dial", &"knob", &"switch", &"button", &"slider", &"light", &"indicator", &"bulb", &"processor", &"processor_1x2", &"processor_2x2",
 	&"engine_small", &"engine_small_v60", &"engine_small_v90", &"engine_small_flat", &"engine_small_radial_3", &"engine_small_radial_5", &"engine_small_radial_7", &"engine_small_radial_9",
-	&"gearbox_small", &"differential", &"leaf_axle", &"wheel", &"driver_seat"]
+	&"gearbox_small", &"transfer_case", &"differential", &"leaf_axle", &"wheel", &"driver_seat"]
 ## Parts of a drivetrain with ports: what their outputs are called after ("Engine RPM").
 const MACHINES := {&"engine_small": "Engine", &"engine_small_v60": "Engine", &"engine_small_v90": "Engine", &"engine_small_flat": "Engine",
 	&"engine_small_radial_3": "Engine", &"engine_small_radial_5": "Engine", &"engine_small_radial_7": "Engine", &"engine_small_radial_9": "Engine",
-	&"gearbox_small": "Gearbox", &"differential": "Differential", &"leaf_axle": "Axle", &"wheel": "Wheel", &"driver_seat": "Seat"}
+	&"gearbox_small": "Gearbox", &"transfer_case": "Transfer Case", &"differential": "Differential", &"leaf_axle": "Axle", &"wheel": "Wheel", &"driver_seat": "Seat"}
 
 
 static func has_ports(id: StringName) -> bool:
@@ -95,7 +95,12 @@ static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 		&"differential", &"leaf_axle":
 			out.append(_port("in", "", "Lock", Kind.SWITCH, "Locked above 0.5: both sides turn as one. Linked, it takes the place of the option."))
 		&"gearbox_small":
+			out.append(_port("in", "", "Gear", Kind.NUMBER, "The gear to be in: 1 the lowest, 0 neutral, -1 reverse. It waits until the engine can take it. Linked, it no longer shifts by itself."))
 			out.append(_port("out", "", "Gear", Kind.NUMBER, "The gear it is in: 1 the lowest, -1 reverse."))
+		&"transfer_case":
+			out.append(_port("in", "", "Lock", Kind.SWITCH, "Locked above 0.5: front and back turn as one. Linked, it takes the place of the option."))
+			out.append(_port("in", "/in/Low Range", "Low Range", Kind.SWITCH, "In its low range above 0.5, once it is slow enough. Linked, it takes the place of the option."))
+			out.append(_port("out", "", "Low Range", Kind.SWITCH, "1 while it is in its low range, else 0."))
 		&"wheel":
 			out.append(_port("in", "", "Steering", Kind.NUMBER, "The angle to steer to, in degrees: right above 0, left below. Linked, the driver's seat no longer steers it."))
 			out.append(_port("in", "/in/Brake", "Brake", Kind.NUMBER, "How hard it brakes, 0 to 100. Linked, the driver's seat no longer brakes it."))
@@ -104,6 +109,7 @@ static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 			out.append(_port("out", "", "Steering", Kind.NUMBER, "Where the driver steers: -100 all the way left, 100 all the way right."))
 			out.append(_port("out", "/out/Throttle", "Throttle", Kind.NUMBER, "The driver's throttle, 0 to 100."))
 			out.append(_port("out", "/out/Brake", "Brake", Kind.NUMBER, "The driver's brake, 0 to 100."))
+			out.append(_port("out", "/out/Gear", "Gear", Kind.NUMBER, "The gear the driver picks with the Shift Up and Shift Down keys: 1 the lowest, 0 neutral, -1 reverse. Link it to a gearbox to shift by hand."))
 			out.append(_port("out", "/out/Reverse", "Reverse", Kind.SWITCH, "1 while the driver has the vehicle in reverse, else 0."))
 			out.append(_port("out", "/out/Handbrake", "Handbrake", Kind.SWITCH, "1 while the handbrake is on, else 0."))
 			out.append(_port("out", "/out/Speed", "Speed", Kind.NUMBER, "How fast the vehicle goes, in km/h: below 0 backward."))

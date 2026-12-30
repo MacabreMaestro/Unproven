@@ -33,7 +33,7 @@ const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"servo_hea
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK,
 	&"panel": Vector3i.BACK, &"panel_triangle": Vector3i.BACK, &"panel_mitre": Vector3i.BACK, &"glass": Vector3i.BACK,
 	&"panel_thin": Vector3i.BACK, &"panel_thin_triangle": Vector3i.BACK, &"panel_thin_mitre": Vector3i.BACK,
-	&"glass_triangle": Vector3i.BACK, &"shaft": Vector3i.BACK, &"shaft_corner": Vector3i.BACK, &"shaft_tee": Vector3i.BACK, &"hub": Vector3i.RIGHT, &"wheel": Vector3i.RIGHT, &"handle": Vector3i.BACK, &"handle_wide": Vector3i.BACK, &"ladder": Vector3i.BACK}
+	&"glass_triangle": Vector3i.BACK, &"shaft": Vector3i.BACK, &"shaft_corner": Vector3i.BACK, &"shaft_tee": Vector3i.BACK, &"hub": Vector3i.RIGHT, &"wishbone": Vector3i.RIGHT, &"wheel": Vector3i.RIGHT, &"handle": Vector3i.BACK, &"handle_wide": Vector3i.BACK, &"ladder": Vector3i.BACK}
 ## The key of each tool (and of the mirror's menu).
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
 	Tool.BODIES: &"editor_bodies", Tool.SELECT: &"editor_select", Tool.MOVE: &"editor_move_tool", Tool.STRETCH: &"editor_stretch",
@@ -304,6 +304,7 @@ func _catch_up() -> void:
 		ui.logic_view.refresh()
 	if _tuned != null and design.id_at(_tuned).is_empty():
 		_set_tuned(null)
+	_show_room()
 	_show_turns()
 	_show_controls()
 	_show_volumes()
@@ -312,6 +313,7 @@ func _catch_up() -> void:
 
 func _on_extras_changed() -> void:
 	_refresh()
+	_show_room()
 	_show_controls()
 	_show_volumes()
 	if _tuned != null and ui.part_panel.visible and not ui.part_panel.report_shown:   # changed by others too
@@ -429,6 +431,12 @@ func _why_not(one: Dictionary) -> String:
 func _turn_for(side: Vector3i) -> int:
 	var pointing: Variant = pointing_of(part)
 	if _turned_by_hand or pointing == null:
+		return _turn
+	if PartCatalog.catalog_id(part) == &"wishbone":   # its spring stays above it
+		for turn: int in [_turn] + range(24):
+			var basis := UnpBuild.get_turn_basis(turn)
+			if (basis * Vector3(pointing)).round() == Vector3(side) and basis.y.y > 0.9:
+				return turn
 		return _turn
 	return UnpBuild.turn_toward(pointing, side, _turn)
 
@@ -939,6 +947,7 @@ func set_tool(to: Tool) -> void:
 	_stretching = {}
 	ui.logic_view.cancel()
 	_tuned = null
+	_show_room()
 	ui.part_panel.close()
 	if was != to and (was == Tool.BODIES or to == Tool.BODIES):
 		_show_vehicle()
@@ -998,11 +1007,17 @@ func _show_editable() -> void:
 
 func _set_tuned(cell: Variant) -> void:
 	_tuned = cell
+	_show_room()
 	if cell == null:
 		if tool == Tool.TUNE:
 			ui.part_panel.close()
 	else:
 		ui.part_panel.show_part(design, cell)
+
+
+## The room a tuned wheel needs, or those of a tuned axle or suspension arm.
+func _show_room() -> void:
+	stage.show_room(design.build.get_wheel_room(design.settings, _tuned) if tool == Tool.TUNE and _tuned != null and design.id_at(_tuned) in [&"wheel", &"leaf_axle", &"wishbone"] else {})
 
 
 ## The processor's own page (ProcessorPage): what it gives back goes onto the part when it closes.

@@ -102,6 +102,7 @@ struct Hull {
 };
 // Whether two such have something in common, more than touching. Places in cells.
 bool overlap(const Hull &a, const Point &at_a, const Hull &b, const Point &at_b);
+Hull hull_of(const std::vector<Point> &points); // around them
 
 // What a part does in a drivetrain (drive_plan.h). Whatever is joined at its shaft faces (Shaft) turns
 // together, or in a ratio.
@@ -109,10 +110,12 @@ enum class Drive {
 	kNone,
 	kShaft,        // straight, a corner or a tee: all its faces turn as one
 	kEngine,       // a section of crankshaft with its cylinders
-	kGearbox,      // two faces, in a gear between them
+	kGearbox,      // two faces, in a gear between them; the thicker the more torque it takes
 	kDifferential, // a shaft through it along z, and one to each side (x) that share its torque
 	kAxle,         // the same with a wheel's hub at each end, on leaf springs
 	kHub,          // a shaft face in, a wheel's hub out, held fast
+	kArm,          // an independent suspension: a shaft face on the vehicle, a wheel's hub that goes up and down
+	kTransfer,     // a shaft face in, above, and two out that share its torque, one each way
 	kWheel,        // a hub face on each side
 	kSeat,         // whoever sits in it drives
 };

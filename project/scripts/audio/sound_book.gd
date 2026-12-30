@@ -89,6 +89,10 @@ const HOW := {
 	"driveline": [&"Vehicles", -15.0, 3.0, 110.0, -5.0],
 	"wheels_roll": [&"Vehicles", -8.0, 4.0, 220.0, -4.0],
 	"wheels_slip": [&"Vehicles", -7.0, 4.0, 240.0, -4.0],
+	"wheels_rock": [&"Vehicles", -9.0, 4.0, 220.0, -4.0],
+	"wheels_loose": [&"Vehicles", -9.0, 4.0, 180.0, -4.0],
+	"wheels_squeal": [&"Vehicles", -8.0, 4.0, 300.0, -4.0],
+	"gear_change": [&"Vehicles", -10.0, 3.0, 110.0, -4.0],
 	"placed": [&"Vehicles", -8.0, 8.0, 150.0, -3.0],
 	"cleared": [&"Vehicles", -10.0, 8.0, 120.0, -3.0],
 	# The interface (autoload/sounds.gd): flat, from the screen

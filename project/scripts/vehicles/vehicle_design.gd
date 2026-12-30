@@ -76,10 +76,20 @@ const PART_SETTINGS := {
 		[&"start_3", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01]],
 	# Of a drivetrain: read in C++ too (apply_settings(), drive_info.cpp), with the same ranges.
 	&"wheel": [[&"diameter", "Diameter (% of its box)", 95.0, 70.0, 100.0, 1.0], [&"steering", "Steering", 0.0, 0.0, 3.0, 1.0, ["Automatic", "Off", "Normal", "Reversed"]],
-		[&"stiffness", "Spring stiffness", 50.0, 0.0, 100.0, 1.0], [&"brakes", "Brake strength", 100.0, 0.0, 100.0, 1.0]],
-	&"gearbox_small": [[&"low", "Lowest gear (turns in for one out)", 5.0, 1.0, 12.0, 0.1], [&"high", "Highest gear (turns in for one out)", 1.0, 0.5, 3.0, 0.05]],
+		[&"steer_most", "Largest steering angle (°)", 30.0, 5.0, 45.0, 1.0], [&"powered", "Powered", true],
+		[&"tire", "Tire", 0.0, 0.0, 5.0, 1.0, ["All-Terrain", "Road", "Mud", "Snow", "Sand", "Solid"]], [&"pressure", "Tire pressure", 50.0, 0.0, 100.0, 1.0],
+		[&"brakes", "Brake strength", 100.0, 0.0, 100.0, 1.0]],
+	&"gearbox_small": [[&"gear_kind", "Kind", 0.0, 0.0, 2.0, 1.0, ["Automatic", "Manual", "Variable"]], [&"gears", "Number of gears", 8.0, 1.0, 8.0, 1.0],
+		[&"low", "Lowest gear (turns in for one out)", 5.0, 1.0, 12.0, 0.1], [&"high", "Highest gear (turns in for one out)", 1.0, 0.5, 3.0, 0.05],
+		[&"gear_1", "Gear 1 (0: even steps)", 0.0, 0.0, 12.0, 0.05], [&"gear_2", "Gear 2 (0: even steps)", 0.0, 0.0, 12.0, 0.05], [&"gear_3", "Gear 3 (0: even steps)", 0.0, 0.0, 12.0, 0.05], [&"gear_4", "Gear 4 (0: even steps)", 0.0, 0.0, 12.0, 0.05],
+		[&"gear_5", "Gear 5 (0: even steps)", 0.0, 0.0, 12.0, 0.05], [&"gear_6", "Gear 6 (0: even steps)", 0.0, 0.0, 12.0, 0.05], [&"gear_7", "Gear 7 (0: even steps)", 0.0, 0.0, 12.0, 0.05], [&"gear_8", "Gear 8 (0: even steps)", 0.0, 0.0, 12.0, 0.05]],
+	&"transfer_case": [[&"low_range", "Low range (turns in for one out)", 2.0, 1.0, 5.0, 0.1], [&"range", "Low range at spawn", false], [&"lock", "Locked", false]],
 	&"differential": [[&"ratio", "Gearing (turns in for one out)", 6.6, 1.0, 20.0, 0.1], [&"lock", "Locked", false]],
-	&"leaf_axle": [[&"ratio", "Gearing (turns in for one out)", 6.6, 1.0, 20.0, 0.1], [&"lock", "Locked", false]],
+	&"leaf_axle": [[&"ratio", "Gearing (turns in for one out)", 6.6, 1.0, 20.0, 0.1], [&"lock", "Locked", false],
+		[&"travel", "Spring travel (cm)", 16.0, 4.0, 30.0, 1.0], [&"height", "Ride height (cm)", 0.0, -8.0, 12.0, 1.0],
+		[&"stiffness", "Spring stiffness", 50.0, 0.0, 100.0, 1.0], [&"damping", "Damping", 50.0, 0.0, 100.0, 1.0], [&"anti_roll", "Anti-roll", 50.0, 0.0, 100.0, 1.0]],
+	&"wishbone": [[&"travel", "Spring travel (cm)", 16.0, 4.0, 30.0, 1.0], [&"height", "Ride height (cm)", 0.0, -8.0, 12.0, 1.0],
+		[&"stiffness", "Spring stiffness", 50.0, 0.0, 100.0, 1.0], [&"damping", "Damping", 50.0, 0.0, 100.0, 1.0], [&"anti_roll", "Anti-roll", 50.0, 0.0, 100.0, 1.0]],
 }
 const SLIDER_NAMES: Array[StringName] = [&"name", &"name_2", &"name_3"]
 ## Characters of a processor's name, which its top shows: as many as fit across it at one size, in

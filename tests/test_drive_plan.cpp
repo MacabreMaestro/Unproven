@@ -260,6 +260,206 @@ TEST_CASE("drive plan: hubs, twin wheels, free wheels, corners and a differentia
 	CHECK(summarize(plan).top_speed * 3.6f > 200.0f); // no differential: straight from the gearbox
 }
 
+TEST_CASE("drive plan: a gearbox is as strong as it is thick, and says when it is too weak") {
+	// Nine cylinders in a star, sections in a row: 405 N m each.
+	const auto rig = [](int sections, int thick) {
+		Build build;
+		const int off = (5 - thick) / 2;
+		for (int i = 0; i < sections; ++i) {
+			put(build, "engine_small_radial_9", { 0, 0, i });
+		}
+		put(build, "gearbox_small", { off, off, sections }, 0, { thick, thick, 3 });
+		put(build, "shaft", { 2, 2, sections + 3 });
+		put(build, "shaft", { 2, 2, sections + 4 });
+		put(build, "differential", { 2, 2, sections + 5 });
+		return build;
+	};
+	const auto strained = [&](int sections, int thick, unp::vehicles::Shift kind) {
+		const Build build = rig(sections, thick);
+		DrivePlan plan = plan_drive(build, build.bodies());
+		REQUIRE(plan.gearboxes.size() == 1);
+		plan.gearboxes[0].kind = kind;
+		CHECK(plan.gearboxes[0].most == 5);
+		return strain(plan)[0];
+	};
+	using unp::vehicles::Shift;
+	CHECK(strained(1, 1, Shift::kAutomatic) < 1.0f);
+	CHECK(strained(2, 1, Shift::kAutomatic) > 1.0f);
+	CHECK(strained(1, 1, Shift::kContinuous) > 1.0f); // takes half
+	CHECK(strained(4, 3, Shift::kManual) < 0.5f);
+	CHECK(strained(4, 3, Shift::kManual) == doctest::Approx(5 * strained(4, 5, Shift::kManual)));
+
+	const Build build = truck();
+	DrivePlan plan = plan_drive(build, build.bodies());
+	CHECK(make_spec(plan).engines[0].clutch == doctest::Approx(1.7));
+	plan.gearboxes[0].takes = 200;
+	check(plan);
+	CHECK(troubles(plan, DrivePlan::Trouble::kWeakGearbox) == 1);
+	CHECK(make_spec(plan).engines[0].clutch == doctest::Approx(200.0 / 268.6).epsilon(0.01));
+	plan.gearboxes[0].takes = 600;
+	check(plan);
+	CHECK(plan.problems.empty());
+	// Its gears: as many as are set, each its own ratio if that is set, never slower than the one below.
+	plan.gearboxes[0].gears = 4;
+	plan.gearboxes[0].own[1] = 3.5f;
+	plan.gearboxes[0].own[2] = 9.0f;
+	const std::vector<float> ratios = make_spec(plan).gearboxes[0].ratios;
+	REQUIRE(ratios.size() == 4);
+	CHECK(ratios[0] == doctest::Approx(5));
+	CHECK(ratios[1] == doctest::Approx(3.5));
+	CHECK(ratios[2] == doctest::Approx(3.5));
+	CHECK(ratios[3] == doctest::Approx(1));
+	CHECK(summarize(plan).gears == 4);
+	plan.gearboxes[0].kind = Shift::kContinuous;
+	CHECK(make_spec(plan).gearboxes[0].ratios.size() == 2);
+	CHECK(summarize(plan).stepless);
+}
+
+TEST_CASE("drive plan: a transfer case drives both axles, and its low range pulls harder") {
+	// The engine and gearbox a row above the axles; the shaft to the front one goes under them.
+	Build build;
+	for (const int z : { 0, 20 }) {
+		put(build, "leaf_axle", { 0, 0, z });
+		put(build, "wheel", { -1, -2, z });
+		put(build, "wheel", { 7, -2, z });
+	}
+	for (int i = 0; i < 6; ++i) {
+		put(build, "engine_small", { 3, 1, 6 + i });
+	}
+	put(build, "gearbox_small", { 3, 1, 12 }, 0, { 1, 1, 3 });
+	put(build, "transfer_case", { 3, 0, 15 });
+	for (int z = 5; z < 15; ++z) {
+		put(build, "shaft", { 3, 0, z });
+	}
+	for (int z = 17; z < 20; ++z) {
+		put(build, "shaft", { 3, 0, z });
+	}
+	put(build, "driver_seat", { 0, 4, 8 });
+	DrivePlan plan = plan_drive(build, build.bodies());
+	CHECK(plan.problems.empty());
+	REQUIRE(plan.transfers.size() == 1);
+	CHECK_FALSE(plan.transfers[0].blind);
+	CHECK(plan.transfers[0].engine == 0);
+	const DriveSummary sum = summarize(plan);
+	CHECK(sum.driven == 4);
+	CHECK(sum.top_speed * 3.6f == doctest::Approx(76).epsilon(0.03)); // in its high range
+	const auto after = [&](bool low, double seconds) {
+		unp::vehicles::Drivetrain drive(make_spec(plan));
+		drive.set_gear(1, low ? 1 : 2);
+		drive.set_engine(0, 1.0f, true);
+		for (int i = 0; i < int(seconds * 60); ++i) {
+			drive.begin(1.0f / 60.0f);
+			drive.finish();
+		}
+		for (int i = 1; i < 4; ++i) {
+			CHECK(drive.wheel_speed(i) == doctest::Approx(drive.wheel_speed(0)).epsilon(0.01));
+		}
+		return drive.wheel_speed(0);
+	};
+	CHECK(after(false, 20) == doctest::Approx(2 * after(true, 20)).epsilon(0.03));
+	// With only one axle that is driven it turns that one alone; both sides of the other roll free.
+	for (DrivePlan::Wheel &wheel : plan.wheels) {
+		wheel.node = wheel.middle.z < 1.0f ? -1 : wheel.node;
+	}
+	check(plan);
+	CHECK(plan.transfers[0].blind);
+	CHECK(plan.problems.empty());
+	CHECK(summarize(plan).driven == 2);
+	unp::vehicles::Drivetrain drive(make_spec(plan));
+	drive.set_engine(0, 1.0f, true);
+	drive.set_brake(2, 50), drive.set_brake(3, 50);
+	for (int i = 0; i < 300; ++i) {
+		drive.begin(1.0f / 60.0f);
+		drive.finish();
+	}
+	int turning = 0;
+	for (int i = 0; i < 4; ++i) {
+		turning += drive.wheel_speed(i) > 5.0 ? 1 : 0;
+	}
+	CHECK(turning == 2);
+}
+
+TEST_CASE("drive plan: wheels on suspension arms, each with the one across from it") {
+	// A car: at each end a differential with an arm at each side, the front pair without a shaft.
+	const int mirrored = turn_that({ 0, 1, 0 }, { 0, 1, 0 }, { 1, 0, 0 }, { -1, 0, 0 });
+	Build build;
+	const auto arms = [&](int z) {
+		put(build, "wishbone", { 4, 0, z });
+		put(build, "wheel", { 7, -1, z - 1 });
+		put(build, "wishbone", { 0, 0, z }, mirrored);
+		put(build, "wheel", { -1, -1, z - 1 });
+	};
+	for (int i = 0; i < 4; ++i) {
+		put(build, "engine_small", { 3, 1, 8 + i });
+	}
+	put(build, "gearbox_small", { 3, 1, 12 }, 0, { 1, 1, 3 });
+	put(build, "differential", { 3, 1, 15 });
+	arms(14);
+	put(build, "block", { 3, 1, 1 });
+	arms(0);
+	put(build, "driver_seat", { 2, 5, 5 });
+	DrivePlan plan = plan_drive(build, build.bodies());
+	CHECK(plan.problems.empty());
+	CHECK(plan.arms.size() == 4);
+	REQUIRE(plan.wheels.size() == 4);
+	for (std::size_t i = 0; i < 4; ++i) {
+		const DrivePlan::Wheel &wheel = plan.wheels[i];
+		CHECK(wheel.held);
+		REQUIRE(wheel.arm >= 0);
+		const DrivePlan::Arm &arm = plan.arms[std::size_t(wheel.arm)];
+		CHECK((arm.to - arm.from).length() == doctest::Approx(0.6));
+		CHECK(std::fabs(arm.to.y - wheel.middle.y) < 0.01f);
+		CHECK(std::fabs(arm.to.x - wheel.middle.x) == doctest::Approx(0.1));
+		REQUIRE(wheel.partner >= 0);
+		const DrivePlan::Wheel &other = plan.wheels[std::size_t(wheel.partner)];
+		CHECK(other.partner == int(i));
+		CHECK(other.along == doctest::Approx(wheel.along));
+		CHECK(other.across == doctest::Approx(-wheel.across + 2 * 0.5f * (wheel.across + other.across)));
+		CHECK(other.across != doctest::Approx(wheel.across));
+	}
+	CHECK(summarize(plan).driven == 2);
+	CHECK(summarize(plan).steered == 2);
+	// How far it steers: of the whole vehicle, so that its wheels still roll around one point.
+	const std::vector<float> all = steering(plan, 0.7f), own = steering(plan, 0.5236f);
+	CHECK(all == own);
+	for (DrivePlan::Wheel &wheel : plan.wheels) {
+		wheel.most_steer = 0.78f;
+	}
+	CHECK(steering(plan, 0.7f) != own);
+	// On its side it is no suspension.
+	Build tilted;
+	put(tilted, "wishbone", { 0, 0, 0 }, turn_that({ 0, 1, 0 }, { 0, 0, 1 }, { 1, 0, 0 }, { 1, 0, 0 }));
+	CHECK(troubles(plan_drive(tilted, tilted.bodies()), DrivePlan::Trouble::kTiltedAxle) == 1);
+}
+
+TEST_CASE("drive plan: the room a wheel needs as it steers and its springs give") {
+	const auto in_the_way = [](const char *what, const Cell &at, bool steers) {
+		Build build;
+		put(build, "leaf_axle", { 0, 2, 0 });
+		put(build, "wheel", { 7, 0, 0 });
+		put(build, "leaf_axle", { 0, 2, 20 });
+		put(build, "wheel", { 7, 0, 20 });
+		put(build, what, at);
+		DrivePlan plan = plan_drive(build, build.bodies());
+		REQUIRE(plan.wheels.size() == 2);
+		for (DrivePlan::Wheel &wheel : plan.wheels) {
+			wheel.steer = steers ? DrivePlan::Steer::kAutomatic : DrivePlan::Steer::kOff;
+		}
+		const int front = plan.wheels[0].at.z == 0 ? 0 : 1;
+		const WheelRoom room = wheel_room(build, plan, front);
+		CHECK(room.tires.size() == (steers ? 10 : 2));
+		for (const Spot &spot : room.in_the_way) {
+			CHECK(spot.at == at);
+		}
+		return int(room.in_the_way.size());
+	};
+	CHECK(in_the_way("block", { 8, 9, 2 }, true) == 0); // well above it
+	CHECK(in_the_way("block", { 7, 5, 2 }, false) == 1); // just above: its springs
+	CHECK(in_the_way("block", { 6, 1, 4 }, false) == 0); // beside it, free as long as it goes straight
+	CHECK(in_the_way("block", { 6, 1, 4 }, true) == 1);
+	CHECK(in_the_way("block", { 7, 2, 8 }, true) == 0); // in front, too far to reach
+}
+
 TEST_CASE("drive plan: a machine put against a shaft or a hub is joined to it, whatever way it is turned") {
 	const auto fit = [](const Build &build, const Spot &on, int side, const Point &at, const char *name, const Cell &size, int turn, bool keep, ShaftFit &out) {
 		return fit_shaft(build, on, side, at, shape_of(name), size, turn, keep, out);

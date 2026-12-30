@@ -17,7 +17,19 @@ const TIPS := {&"reach": "How far its light reaches.", &"angle": "How wide a spo
 	&"style": "How it looks. What it does stays the same.",
 	&"diameter": "Smaller leaves more room around the tire inside its box.",
 	&"steering": "Automatic: the front wheels steer. Reversed: turns the other way, for rear wheels that steer too.",
+	&"steer_most": "How far it turns when the vehicle stands or goes slowly. Fast, it turns less.",
+	&"powered": "Off: the shaft on its hub doesn't turn it. Set both wheels of an axle the same.",
+	&"travel": "How far the wheel can go up and down.",
+	&"height": "Above 0 the vehicle stands higher than it was built, below 0 lower.",
+	&"damping": "50 suits most vehicles. Lower keeps swinging longer, higher feels harder.",
+	&"anti_roll": "How much the springs of the two wheels across from each other hold against leaning in bends. 0: not at all.",
+	&"gear_kind": "Automatic: never stops pulling. Manual: loses the least power, but pauses while it shifts. Variable: keeps the engine at its best speed, but takes half the torque.",
+	&"gears": "As many as it has room for: 3, 5 or 8 when it is two, three or four cubes long.",
+	&"low_range": "How much slower, and stronger, the wheels turn in the low range.",
+	&"range": "The range it begins in. A linked Low Range input takes its place.",
 	&"stiffness": "Worked out from the weight on the wheel: 50 suits most vehicles, 0 is half as stiff and 100 twice.",
+	&"tire": "All-Terrain: good on most ground. Road: best on rock and hard ground, slips on the rest. Mud, Snow and Sand: best on theirs. Solid: hard rubber, holds least.",
+	&"pressure": "50 suits most vehicles. Lower sinks in less on sand, snow and mud, but rolls harder on hard ground.",
 	&"brakes": "100 is as hard as a loaded tire can hold.",
 	&"low": "Higher pulls harder from a standstill.", &"high": "Lower goes faster, with less pull.",
 	&"ratio": "Higher pulls harder but goes slower."}
@@ -72,6 +84,7 @@ var _values := {}                  # setting -> [its control, the label of its v
 var _shown_count := -1             # sliders shown, for a slider panel
 var _shown_three := -1             # 1 if a switch shown has three positions, 0 if two
 var _drive_note: Label = null       # what the drivetrain adds up to, under a part of it
+var _shown_gears := -1             # gears shown, for a gearbox (0: it has no steps)
 var _shown_toggle := -1            # 1 if a button shown is a toggle, 0 if a push button
 
 
@@ -79,7 +92,7 @@ var _shown_toggle := -1            # 1 if a button shown is a toggle, 0 if a pus
 ## changed here this moment.
 func show_values(design: VehicleDesign, cell: Vector3i) -> void:
 	if _drive_note != null:
-		_show_drive(design)
+		_show_drive(design, cell)
 	for setting: StringName in _values:
 		var shown: Array = _values[setting]
 		var value: Variant = design.get_setting(cell, setting)
@@ -119,6 +132,7 @@ func _clear() -> void:
 	_shown_count = -1
 	_shown_three = -1
 	_shown_toggle = -1
+	_shown_gears = -1
 	_drive_note = null
 	for row in _rows.get_children():
 		_rows.remove_child(row)
@@ -148,6 +162,8 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 	var entries: Array = VehicleDesign.PART_SETTINGS.get(id, [])
 	if id == &"slider":
 		_add_sliders(design, cell, entries, locked)
+	elif id == &"gearbox_small":
+		_add_gears(design, cell, entries, locked)
 	elif not entries.is_empty():
 		_section("Options")
 		for entry: Array in entries:
@@ -158,16 +174,17 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 		_section("Drivetrain")
 		_drive_note = _note("")
 		_rows.add_child(_drive_note)
-		_show_drive(design)
+		_show_drive(design, cell)
 
 
-## What the drivetrain of the vehicle adds up to, and what is wrong with it.
-func _show_drive(design: VehicleDesign) -> void:
+## What the drivetrain of the vehicle adds up to, and what is wrong with it, or with the room of a wheel.
+func _show_drive(design: VehicleDesign, cell: Vector3i) -> void:
 	var state := [design.build.get_fingerprint(), design.settings.hash()]
 	if _drive_note.has_meta(&"of") and _drive_note.get_meta(&"of") == state:
 		return
 	_drive_note.set_meta(&"of", state)
-	_drive_note.text = "\n".join(DriveText.lines(design.build.get_drive(design.settings)))
+	var room := DriveText.room(design.build.get_wheel_room(design.settings, cell))
+	_drive_note.text = "\n".join(DriveText.lines(design.build.get_drive(design.settings)) + PackedStringArray([room] if not room.is_empty() else []))
 
 
 ## Whether what is shown no longer fits the part (a slider panel's count changed, a button became a
@@ -175,6 +192,8 @@ func _show_drive(design: VehicleDesign) -> void:
 func needs_again(design: VehicleDesign, cell: Vector3i) -> bool:
 	if _shown_toggle >= 0 and design.id_at(cell) == &"button":
 		return int(design.get_setting(cell, &"toggle") == true) != _shown_toggle
+	if _shown_gears >= 0 and design.id_at(cell) == &"gearbox_small":
+		return _gears_of(design, cell) != _shown_gears
 	if _shown_three >= 0 and design.id_at(cell) == &"switch":
 		return int(design.get_setting(cell, &"three") == true) != _shown_three
 	return _shown_count >= 0 and design.id_at(cell) == &"slider" and LogicPorts.slider_count(design.setting_of(cell)) != _shown_count
@@ -306,6 +325,30 @@ func _add_sliders(design: VehicleDesign, cell: Vector3i, entries: Array, locked:
 		for entry: Array in entries:
 			if entry[0] in [LogicPorts.slider_setting(&"min", i), LogicPorts.slider_setting(&"max", i), LogicPorts.slider_setting(&"start", i)]:
 				_add_setting(design, cell, entry, locked)
+
+
+## A gearbox: what it is, and under Advanced each of its gears.
+func _add_gears(design: VehicleDesign, cell: Vector3i, entries: Array, locked: bool) -> void:
+	_shown_gears = _gears_of(design, cell)
+	var single := func(entry: Array) -> int: return int(str(entry[0]).trim_prefix("gear_")) if str(entry[0]).trim_prefix("gear_").is_valid_int() else 0
+	_section("Options")
+	for entry: Array in entries:
+		if single.call(entry) == 0 and (entry[0] != &"gears" or _shown_gears > 0):
+			_add_setting(design, cell, entry, locked)
+	if _shown_gears > 0:
+		_section("Advanced")
+		_rows.add_child(_note("Turns in for one out, for a gear of its own ratio."))
+	for entry: Array in entries:
+		if single.call(entry) > 0 and single.call(entry) <= _shown_gears:
+			_add_setting(design, cell, entry, locked)
+
+
+## The gears a gearbox has, 0 for one without steps.
+static func _gears_of(design: VehicleDesign, cell: Vector3i) -> int:
+	for box: Dictionary in design.build.get_drive(design.settings).gearboxes:
+		if box.at == cell:
+			return 0 if box.stepless else int(box.gears)
+	return 0
 
 
 ## One of PART_SETTINGS: a check for a switch, a list for a choice, a slider with its value for a

@@ -154,6 +154,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_volume_along", "from", "way"), &UnpBuild::get_volume_along);
 	ClassDB::bind_method(D_METHOD("bake", "fills"), &UnpBuild::bake, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("get_drive", "settings"), &UnpBuild::get_drive);
+	ClassDB::bind_method(D_METHOD("get_wheel_room", "settings", "at"), &UnpBuild::get_wheel_room);
 	ClassDB::bind_method(D_METHOD("get_shaft_fit", "on", "on_turn", "side", "point", "shape", "size", "turn", "keep_turn"), &UnpBuild::get_shaft_fit);
 	ClassDB::bind_method(D_METHOD("to_bytes"), &UnpBuild::to_bytes);
 	ClassDB::bind_method(D_METHOD("take_bytes", "bytes"), &UnpBuild::take_bytes);
@@ -811,6 +812,41 @@ Dictionary UnpBuild::get_drive(const Dictionary &settings) const {
 	unp::building::DrivePlan plan = unp::building::plan_drive(m_build, m_build.bodies());
 	apply_settings(plan, settings);
 	return drive_info(plan);
+}
+
+// The room the wheel at a cell needs, or all wheels of the axle or suspension arm there: {tires: [Transform3D
+// of a tire, y along its axle, stretched to its size from one 1 m wide and across], parts: [what is in
+// the way]}; {} if it has none.
+Dictionary UnpBuild::get_wheel_room(const Dictionary &settings, const Vector3i &at) const {
+	unp::building::DrivePlan plan = unp::building::plan_drive(m_build, m_build.bodies());
+	apply_settings(plan, settings);
+	const unp::building::Cell cell{ at.x, at.y, at.z };
+	Dictionary out;
+	Array tires, parts;
+	std::vector<unp::building::Spot> said;
+	for (std::size_t i = 0; i < plan.wheels.size(); ++i) {
+		const unp::building::DrivePlan::Wheel &wheel = plan.wheels[i];
+		if (!(wheel.at == cell || (wheel.axle >= 0 && plan.axles[std::size_t(wheel.axle)].at == cell) || (wheel.arm >= 0 && plan.arms[std::size_t(wheel.arm)].at == cell))) {
+			continue;
+		}
+		const unp::building::WheelRoom room = unp::building::wheel_room(m_build, plan, int(i));
+		const float across = wheel.size * wheel.fill;
+		for (const unp::building::WheelRoom::Tire &tire : room.tires) {
+			const Vector3 axle(tire.axle.x, tire.axle.y, tire.axle.z), up(0, 1, 0);
+			tires.push_back(Transform3D(Basis(up * across, axle * wheel.width, up.cross(axle) * across), Vector3(tire.middle.x, tire.middle.y, tire.middle.z)));
+		}
+		for (const Spot &spot : room.in_the_way) {
+			if (std::find(said.begin(), said.end(), spot) == said.end()) {
+				said.push_back(spot);
+				parts.push_back(get_part(Vector3i(spot.at.x, spot.at.y, spot.at.z), spot.turn));
+			}
+		}
+	}
+	if (!tires.is_empty()) {
+		out["tires"] = tires;
+		out["parts"] = parts;
+	}
+	return out;
 }
 
 // Where a part goes for its shaft to meet one of the part at `on` ({at, turn}), {} if none could:

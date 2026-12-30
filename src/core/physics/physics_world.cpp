@@ -759,9 +759,13 @@ void PhysicsWorld::step(float dt) {
 		}
 	}
 	m_system->Update(dt, m_settings.collision_steps, m_temp.get(), m_jobs.get());
+	const Drive::GroundAt ground_at = [this](JPH::RVec3Arg at) {
+		const Place place = m_chart.place(to_planet(at));
+		return m_ground ? m_ground->ground().mix(place.x, place.z) : GroundMix{};
+	};
 	for (const std::unique_ptr<Drive> &drive : m_drives) {
 		if (drive) {
-			drive->finish(dt);
+			drive->finish(dt, ground_at, m_wet);
 		}
 	}
 	if (m_ground) {

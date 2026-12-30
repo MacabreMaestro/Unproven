@@ -594,6 +594,29 @@ bool WorldSurface::inland_water(double x, double z, InlandWater &out) const {
 	return true;
 }
 
+// As the ground is painted (terrain.gdshader): beaches, snow on high mountains, mud by the water.
+GroundMix WorldSurface::mix(double x, double z) const {
+	const SurfacePoint p = sample(x, z);
+	GroundMix out;
+	out.hard = 0.0f, out.soil = 1.0f;
+	const auto put = [&out](float GroundMix::*kind, float share) {
+		share = std::clamp(share, 0.0f, 1.0f);
+		for (float GroundMix::*one : { &GroundMix::hard, &GroundMix::soil, &GroundMix::sand, &GroundMix::snow, &GroundMix::mud, &GroundMix::ice }) {
+			out.*one *= 1.0f - share;
+		}
+		out.*kind += share;
+	};
+	put(&GroundMix::sand, p.desert * (1.0f - p.oasis));
+	put(&GroundMix::snow, p.arctic);
+	put(&GroundMix::sand, (1.0f - smoothstep(2.2f, 4.2f, p.height)) * (1.0f - p.cliff) * (1.0f - 0.8f * p.arctic));
+	put(&GroundMix::mud, p.wet * (1.0f - p.arctic));
+	put(&GroundMix::hard, std::max(p.rock, p.volcanic));
+	const float snow_line = 900.0f + 4000.0f * p.desert;
+	put(&GroundMix::snow, smoothstep(snow_line, snow_line + 250.0f, p.height) * (1.0f - p.volcanic));
+	put(&GroundMix::ice, p.frozen);
+	return out;
+}
+
 bool WorldSurface::reef_at(double x, double z, SeaCave &cave) const {
 	wrap_place(x, z, m_size);
 	// Neighbouring points ask for the same reef: its floor is kept.

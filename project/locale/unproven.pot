@@ -450,7 +450,7 @@ msgstr ""
 #: res://scenes/loading/nation_page.gd:322
 #: res://scenes/loading/nation_page.gd:322
 #: res://scenes/loading/nation_page.gd:323
-#: res://scenes/world/vehicle_drive.gd:281
+#: res://scenes/world/vehicle_drive.gd:352
 #: res://scripts/game/nation_book.gd:163
 msgid "Neutral"
 msgstr ""
@@ -635,9 +635,9 @@ msgstr ""
 
 #: res://scenes/menus/join_page.gd:366
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:167
-#: res://scenes/world/hud.gd:161
+#: res://scenes/world/hud.gd:160
 #: res://scenes/world/hud.gd:164
-#: res://scenes/world/hud.gd:171
+#: res://scenes/world/hud.gd:167
 msgid "%s / %s"
 msgstr ""
 
@@ -801,7 +801,7 @@ msgstr ""
 
 #: res://scenes/menus/load_game_page.gd:139
 #: res://scenes/menus/map_editor_page.gd:350
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1676
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1691
 msgid "Enter a name."
 msgstr ""
 
@@ -1243,6 +1243,7 @@ msgstr ""
 #: res://scenes/menus/map_editor_page.gd:413
 #: res://scenes/menus/new_world_page.gd:588
 #: res://scripts/vehicles/vehicle_design.gd:78
+#: res://scripts/vehicles/vehicle_design.gd:82
 msgid "Automatic"
 msgstr ""
 
@@ -2133,6 +2134,7 @@ msgid "Set by hand. The value that fits a world of this size is %s."
 msgstr ""
 
 #: res://scenes/menus/new_world_page.gd:423
+#: res://scenes/vehicle_editor/editor_part_panel.gd:339
 msgid "Advanced"
 msgstr ""
 
@@ -2658,7 +2660,7 @@ msgstr ""
 #: res://scenes/menus/settings_menu.gd:65
 #: res://scenes/vehicle_editor/part_inventory.gd:154
 #: res://scripts/vehicles/part_catalog.gd:12
-#: res://scripts/vehicles/part_catalog.gd:104
+#: res://scripts/vehicles/part_catalog.gd:106
 msgid "Controls"
 msgstr ""
 
@@ -2816,7 +2818,7 @@ msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:258
 #: res://scenes/world/vehicle.gd:938
-#: res://scripts/vehicles/part_catalog.gd:110
+#: res://scripts/vehicles/part_catalog.gd:112
 msgid "Light"
 msgstr ""
 
@@ -3185,47 +3187,48 @@ msgstr ""
 msgid "How wide a spotlight's beam is, edge to edge."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:140
-#: res://scenes/vehicle_editor/editor_part_panel.gd:305
-#: res://scenes/vehicle_editor/processor_page.gd:211
-msgid "Name"
-msgstr ""
-
-#: res://scenes/vehicle_editor/editor_part_panel.gd:143
-msgid "Inputs and Outputs"
-msgstr ""
-
-#: res://scenes/vehicle_editor/editor_part_panel.gd:146
-msgid "Program"
-msgstr ""
-
 #: res://scenes/vehicle_editor/editor_part_panel.gd:15
 msgid "How bright it is at full colour (255255255); darker colours give less light."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:152
-#: res://scenes/vehicle_editor/editor_part_panel.gd:299
-msgid "Options"
+#: res://scenes/vehicle_editor/editor_part_panel.gd:154
+#: res://scenes/vehicle_editor/editor_part_panel.gd:324
+#: res://scenes/vehicle_editor/processor_page.gd:211
+msgid "Name"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:156
-msgid "This part has no options."
-msgstr ""
-
-#: res://scenes/vehicle_editor/editor_part_panel.gd:158
-#: res://scripts/vehicles/part_catalog.gd:12
-#: res://scripts/vehicles/part_catalog.gd:88
-#: res://scripts/vehicles/part_catalog.gd:89
-#: res://scripts/vehicles/part_catalog.gd:90
-msgid "Drivetrain"
+#: res://scenes/vehicle_editor/editor_part_panel.gd:157
+msgid "Inputs and Outputs"
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_part_panel.gd:16
 msgid "Off: a push button, down only while held. On: each press turns it on or off."
 msgstr ""
 
+#: res://scenes/vehicle_editor/editor_part_panel.gd:160
+msgid "Program"
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:168
+#: res://scenes/vehicle_editor/editor_part_panel.gd:318
+#: res://scenes/vehicle_editor/editor_part_panel.gd:334
+msgid "Options"
+msgstr ""
+
 #: res://scenes/vehicle_editor/editor_part_panel.gd:17
 msgid "How it looks. What it does stays the same."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:172
+msgid "This part has no options."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:174
+#: res://scripts/vehicles/part_catalog.gd:12
+#: res://scripts/vehicles/part_catalog.gd:88
+#: res://scripts/vehicles/part_catalog.gd:89
+#: res://scripts/vehicles/part_catalog.gd:90
+msgid "Drivetrain"
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_part_panel.gd:18
@@ -3237,38 +3240,58 @@ msgid "Automatic: the front wheels steer. Reversed: turns the other way, for rea
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_part_panel.gd:20
-msgid "Worked out from the weight on the wheel: 50 suits most vehicles, 0 is half as stiff and 100 twice."
+msgid "How far it turns when the vehicle stands or goes slowly. Fast, it turns less."
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_part_panel.gd:21
-msgid "100 is as hard as a loaded tire can hold."
+msgid "Off: the shaft on its hub doesn't turn it. Set both wheels of an axle the same."
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_part_panel.gd:22
-msgid "Higher pulls harder from a standstill."
-msgstr ""
-
-#: res://scenes/vehicle_editor/editor_part_panel.gd:22
-msgid "Lower goes faster, with less pull."
+msgid "How far the wheel can go up and down."
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_part_panel.gd:23
-msgid "Higher pulls harder but goes slower."
+msgid "Above 0 the vehicle stands higher than it was built, below 0 lower."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:253
+#: res://scenes/vehicle_editor/editor_part_panel.gd:24
+msgid "50 suits most vehicles. Lower keeps swinging longer, higher feels harder."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:25
+msgid "How much the springs of the two wheels across from each other hold against leaning in bends. 0: not at all."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:26
+msgid "Automatic: never stops pulling. Manual: loses the least power, but pauses while it shifts. Variable: keeps the engine at its best speed, but takes half the torque."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:27
+msgid "As many as it has room for: 3, 5 or 8 when it is two, three or four cubes long."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:272
 msgid "Linked to its input."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:255
+#: res://scenes/vehicle_editor/editor_part_panel.gd:274
 msgid "Set by its code with output(\"%s\", …)."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:257
+#: res://scenes/vehicle_editor/editor_part_panel.gd:276
 msgid "Nothing linked yet, and no outputs in its code."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:276
+#: res://scenes/vehicle_editor/editor_part_panel.gd:28
+msgid "How much slower, and stronger, the wheels turn in the low range."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:29
+msgid "The range it begins in. A linked Low Range input takes its place."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:295
 #: res://scenes/world/vehicle.gd:585
 #: res://scenes/world/vehicle.gd:606
 #: res://scripts/game/nation_book.gd:205
@@ -3276,77 +3299,110 @@ msgstr ""
 msgid "%s %s"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:286
+#: res://scenes/vehicle_editor/editor_part_panel.gd:30
+msgid "Worked out from the weight on the wheel: 50 suits most vehicles, 0 is half as stiff and 100 twice."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:305
 msgid "Its code has a mistake on line %d: it gives nothing until that is fixed."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:288
+#: res://scenes/vehicle_editor/editor_part_panel.gd:307
 msgid "Edit Processor"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:291
+#: res://scenes/vehicle_editor/editor_part_panel.gd:31
+msgid "All-Terrain: good on most ground. Road: best on rock and hard ground, slips on the rest. Mud, Snow and Sand: best on theirs. Solid: hard rubber, holds least."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:310
 msgid "Its own page: overview, code, saving and loading (or double click the processor)."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:304
-#: res://scripts/vehicles/logic_ports.gd:221
-#: res://scripts/vehicles/vehicle_design.gd:253
+#: res://scenes/vehicle_editor/editor_part_panel.gd:32
+msgid "50 suits most vehicles. Lower sinks in less on sand, snow and mud, but rolls harder on hard ground."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:323
+#: res://scripts/vehicles/logic_ports.gd:227
+#: res://scripts/vehicles/vehicle_design.gd:263
 msgid "Slider %d"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:318
+#: res://scenes/vehicle_editor/editor_part_panel.gd:33
+msgid "100 is as hard as a loaded tire can hold."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:34
+msgid "Higher pulls harder from a standstill."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:34
+msgid "Lower goes faster, with less pull."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:340
+msgid "Turns in for one out, for a gear of its own ratio."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:35
+msgid "Higher pulls harder but goes slower."
+msgstr ""
+
+#: res://scenes/vehicle_editor/editor_part_panel.gd:361
 msgid "How much of its travel a slider moves in a second while its key is held."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:415
+#: res://scenes/vehicle_editor/editor_part_panel.gd:458
 msgid "Main Body"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:415
+#: res://scenes/vehicle_editor/editor_part_panel.gd:458
 msgid "Body %d"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:420
+#: res://scenes/vehicle_editor/editor_part_panel.gd:463
 msgid "Everything that isn't on a servo or hinge. It is always primary."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:422
+#: res://scenes/vehicle_editor/editor_part_panel.gd:465
 msgid "Not joined to the vehicle: merge it into another body to join it. Until then it is free, and always primary."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:424
+#: res://scenes/vehicle_editor/editor_part_panel.gd:467
 msgid "On the %s at %s."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:425
+#: res://scenes/vehicle_editor/editor_part_panel.gd:468
 msgid "%d %s, %.2f m³, %s."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:426
+#: res://scenes/vehicle_editor/editor_part_panel.gd:469
 msgid "Primary bodies collide with everything and show in the collider view (%s). Secondary bodies collide with nothing and have no collision shape."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:428
+#: res://scenes/vehicle_editor/editor_part_panel.gd:471
 msgid "Click another body to merge the two. The merged body is primary or secondary as this one is."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:434
+#: res://scenes/vehicle_editor/editor_part_panel.gd:477
 msgid "Primary"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:446
+#: res://scenes/vehicle_editor/editor_part_panel.gd:489
 msgid "Space %d"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:451
+#: res://scenes/vehicle_editor/editor_part_panel.gd:494
 msgid "%.2f m³ of room, %d %s inside it."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:452
+#: res://scenes/vehicle_editor/editor_part_panel.gd:495
 msgid "%s by %s by %s m at most."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_part_panel.gd:454
+#: res://scenes/vehicle_editor/editor_part_panel.gd:497
+#: res://scripts/vehicles/vehicle_design.gd:82
 msgid "Kind"
 msgstr ""
 
@@ -3529,7 +3585,7 @@ msgstr ""
 
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:29
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:520
-#: res://scenes/world/hud.gd:169
+#: res://scenes/world/hud.gd:172
 msgid "Move"
 msgstr ""
 
@@ -3903,7 +3959,7 @@ msgid "There is no room for a loop there."
 msgstr ""
 
 #: res://scenes/vehicle_editor/logic_board.gd:1738
-#: res://scenes/world/drive_sounds.gd:79
+#: res://scenes/world/drive_sounds.gd:120
 #: res://scripts/vehicles/logic_keys.gd:192
 msgid "%s %d"
 msgstr ""
@@ -4055,7 +4111,7 @@ msgid "Presets"
 msgstr ""
 
 #: res://scenes/vehicle_editor/part_inventory.gd:166
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1697
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1712
 msgid "Saved"
 msgstr ""
 
@@ -4203,7 +4259,7 @@ msgstr ""
 #: res://scenes/vehicle_editor/processor_page.gd:166
 #: res://scenes/vehicle_editor/processor_page.gd:918
 #: res://scenes/vehicle_editor/vehicle_editor.gd:188
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1673
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1688
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:364
 msgid "Save"
 msgstr ""
@@ -4625,225 +4681,225 @@ msgstr ""
 msgid "Code only"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1034
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1049
 msgid "%d %s the code doesn't use %s unlinked."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1142
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1157
 msgid "Body is primary: it collides with everything."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1142
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1157
 msgid "Body is secondary: it collides with nothing."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1164
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1179
 msgid "Merged into the main body."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1164
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1179
 msgid "Merged."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1193
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1208
 msgid "Working out the rest…"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1194
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1196
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1227
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1209
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1211
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1242
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:305
 msgid "Vehicle Report"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1222
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1237
 msgid "Triangles in the world: %d"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1223
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1238
 msgid "Collision boxes: %d"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1225
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1240
 msgid "Filled spaces: %d"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1226
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1241
 msgid "Mass: %.0f kg"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1234
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1249
 msgid "Parts: %d"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1236
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1251
 msgid "Size: %s"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1244
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1259
 msgid "Physics bodies: %d (%d on servos, %d on hinges, %d on carriages, %d loose)"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1245
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1260
 msgid "Volume: %.2f m³   Mass: %s"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1251
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1266
 msgid "Closed spaces: %d (%.2f m³)"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1252
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1267
 msgid "Controls: %d   Logic links: %d"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1269
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1296
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1310
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1284
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1311
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1325
 msgid "Select parts first."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1272
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1287
 msgid "Nothing to copy here."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1272
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1287
 msgid "Too many parts: at most %d at once."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1277
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1292
 msgid "Cut %d parts."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1277
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1292
 msgid "Copied %d parts."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1280
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1295
 msgid "Nothing is copied yet."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1287
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1302
 msgid "Drag the copy over the vehicle or along its arrows, turn or mirror it with the keys; click outside it to place it."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1299
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1314
 msgid "Cleared %d links to parts outside the selection."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1299
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1314
 msgid "No links go in or out of the selection."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1326
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1341
 msgid "Every part in the selection is now %s (%d changed)."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1328
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1343
 msgid "No light alloy parts in the selection to change. Double-click Set Material to change every part."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1330
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1345
 msgid "%d light alloy %s now %s. Double-click Set Material to change every part."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1330
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1345
 msgid "part is"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1330
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1345
 msgid "parts are"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1478
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1493
 msgid "There is no room for this here."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1513
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1528
 msgid "%d parts had no room and were left out."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1515
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1530
 msgid "Pasted; %d parts in the way were deleted. Use Merge on the Bodies tool to join it to the vehicle."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1517
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1532
 msgid "Pasted as separate bodies. Use Merge on the Bodies tool to join them to the vehicle."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1527
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1542
 msgid "There is nothing to spawn yet."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1551
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1566
 msgid "Building the vehicle"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1576
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1590
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1591
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1605
 msgid "“%s” is back in the editor"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1576
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1590
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1591
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1605
 msgid "The vehicle is back in the editor"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1580
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1595
 msgid "Bring the vehicle back?"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1583
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1727
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1598
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1742
 #: res://scenes/world/vehicles.gd:126
 msgid "This vehicle can't be read."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1606
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1621
 msgid "Start a new vehicle?"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1616
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1631
 msgid "%s has changes that aren't saved."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1617
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1632
 msgid "Save First"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1673
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1688
 msgid "Save a Copy"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1673
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1688
 msgid "What is it called?"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1678
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1693
 msgid "Another vehicle already has this name."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1682
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1697
 msgid "Saving failed."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1684
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1699
 msgid "Saved among your own vehicles"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1692
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1707
 msgid "Saving failed (%s)"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1725
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1729
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1740
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1744
 msgid "Load another vehicle?"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1732
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1747
 msgid "The backup is back. How it was before is a backup now."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1734
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1749
 msgid "This backup can't be read."
 msgstr ""
 
@@ -4856,7 +4912,7 @@ msgid "%s has changes that aren't saved. They stay in the editor either way."
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor.gd:188
-#: res://scenes/vehicle_editor/vehicle_editor.gd:1620
+#: res://scenes/vehicle_editor/vehicle_editor.gd:1635
 msgid "Don't Save"
 msgstr ""
 
@@ -4865,7 +4921,7 @@ msgstr ""
 msgid "This vehicle"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:2071
+#: res://scenes/vehicle_editor/vehicle_editor.gd:2086
 msgid "%d %s had no room and %s left out."
 msgstr ""
 
@@ -4877,40 +4933,40 @@ msgstr ""
 msgid "You can only watch. %s hasn't unlocked this vehicle for building."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:527
-#: res://scenes/vehicle_editor/vehicle_editor.gd:2067
+#: res://scenes/vehicle_editor/vehicle_editor.gd:535
+#: res://scenes/vehicle_editor/vehicle_editor.gd:2082
 msgid "There is no room for this part here."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:619
+#: res://scenes/vehicle_editor/vehicle_editor.gd:627
 msgid "%s can't be stretched: only blocks, wedges, corners, pyramids, panels, glass, straight pipes and shafts, gearboxes, axles and wheels can."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:761
+#: res://scenes/vehicle_editor/vehicle_editor.gd:769
 msgid "Its mirror images would meet."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:767
+#: res://scenes/vehicle_editor/vehicle_editor.gd:775
 msgid "It can't be stretched that way."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:772
+#: res://scenes/vehicle_editor/vehicle_editor.gd:780
 msgid "%d by %d by %d blocks."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:822
+#: res://scenes/vehicle_editor/vehicle_editor.gd:830
 msgid "Color #%06X"
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:842
+#: res://scenes/vehicle_editor/vehicle_editor.gd:850
 msgid "Placing it stretched: %d by %d by %d blocks. Choose it again from the parts for its own size."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:908
+#: res://scenes/vehicle_editor/vehicle_editor.gd:916
 msgid "Processors placed now get \"%s\"."
 msgstr ""
 
-#: res://scenes/vehicle_editor/vehicle_editor.gd:914
+#: res://scenes/vehicle_editor/vehicle_editor.gd:922
 msgid "This slot is empty. %s opens the parts."
 msgstr ""
 
@@ -5086,8 +5142,8 @@ msgid "Undo, redo, focus on build"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:211
-#: res://scenes/world/hud.gd:165
-#: res://scenes/world/hud.gd:176
+#: res://scenes/world/hud.gd:168
+#: res://scenes/world/hud.gd:179
 msgid "%s / Esc"
 msgstr ""
 
@@ -5241,7 +5297,7 @@ msgid "  ·  %.1f × %.1f × %.1f m"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_picker.gd:194
-#: res://scripts/vehicles/drive_text.gd:50
+#: res://scripts/vehicles/drive_text.gd:68
 msgid "%d %s%s"
 msgstr ""
 
@@ -5570,62 +5626,70 @@ msgstr ""
 msgid "Only admins of the server can change these."
 msgstr ""
 
-#: res://scenes/world/hud.gd:158
+#: res://scenes/world/hud.gd:160
+msgid "Shift up, down"
+msgstr ""
+
+#: res://scenes/world/hud.gd:161
+msgid "Drive, steer and brake"
+msgstr ""
+
+#: res://scenes/world/hud.gd:161
 msgid "Drive, steer, brake and reverse"
 msgstr ""
 
-#: res://scenes/world/hud.gd:159
+#: res://scenes/world/hud.gd:162
 #: res://scripts/core/input_actions.gd:153
 msgid "Handbrake (hold)"
 msgstr ""
 
-#: res://scenes/world/hud.gd:160
-#: res://scripts/core/input_actions.gd:154
+#: res://scenes/world/hud.gd:163
+#: res://scripts/core/input_actions.gd:156
 msgid "Leave the seat"
 msgstr ""
 
-#: res://scenes/world/hud.gd:161
-#: res://scenes/world/hud.gd:171
+#: res://scenes/world/hud.gd:164
+#: res://scenes/world/hud.gd:174
 msgid "Zoom, camera view"
 msgstr ""
 
-#: res://scenes/world/hud.gd:162
+#: res://scenes/world/hud.gd:165
 msgid "Use (switches, knobs, buttons)"
 msgstr ""
 
-#: res://scenes/world/hud.gd:163
-#: res://scenes/world/hud.gd:174
+#: res://scenes/world/hud.gd:166
+#: res://scenes/world/hud.gd:177
 msgid "Map, photo mode, game settings"
 msgstr ""
 
-#: res://scenes/world/hud.gd:164
-#: res://scenes/world/hud.gd:175
+#: res://scenes/world/hud.gd:167
+#: res://scenes/world/hud.gd:178
 msgid "Chat, talk (hold)"
 msgstr ""
 
-#: res://scenes/world/hud.gd:165
-#: res://scenes/world/hud.gd:176
+#: res://scenes/world/hud.gd:168
+#: res://scenes/world/hud.gd:179
 msgid "Save, pause"
 msgstr ""
 
-#: res://scenes/world/hud.gd:170
+#: res://scenes/world/hud.gd:173
 msgid "Jump, sprint, crouch"
 msgstr ""
 
-#: res://scenes/world/hud.gd:172
+#: res://scenes/world/hud.gd:175
 msgid "Use (editor, doors, controls)"
 msgstr ""
 
-#: res://scenes/world/hud.gd:173
+#: res://scenes/world/hud.gd:176
 msgid "Vehicle you look at: back to the editor, clear"
 msgstr ""
 
-#: res://scenes/world/hud.gd:177
+#: res://scenes/world/hud.gd:180
 msgid "Performance, graphs, collider view"
 msgstr ""
 
-#: res://scenes/world/hud.gd:79
-#: res://scripts/vehicles/logic_ports.gd:174
+#: res://scenes/world/hud.gd:80
+#: res://scripts/vehicles/logic_ports.gd:180
 msgid "%s to %s"
 msgstr ""
 
@@ -5865,7 +5929,7 @@ msgstr ""
 msgid "Rig"
 msgstr ""
 
-#: res://scenes/world/seating.gd:172
+#: res://scenes/world/seating.gd:173
 msgid "That seat is taken"
 msgstr ""
 
@@ -5939,7 +6003,7 @@ msgid "Start"
 msgstr ""
 
 #: res://scenes/world/vehicle.gd:369
-#: res://scenes/world/vehicle_drive.gd:276
+#: res://scenes/world/vehicle_drive.gd:347
 msgid "Open"
 msgstr ""
 
@@ -5984,59 +6048,84 @@ msgstr ""
 msgid "x,y,z/out/Name"
 msgstr ""
 
-#: res://scenes/world/vehicle_drive.gd:211
-#: res://scripts/vehicles/logic_ports.gd:105
-#: res://scripts/vehicles/logic_ports.gd:111
-#: res://scripts/vehicles/logic_ports.gd:185
+#: res://scenes/world/vehicle_drive.gd:202
+#: res://scenes/world/vehicle_drive.gd:335
+msgid "Drive"
+msgstr ""
+
+#: res://scenes/world/vehicle_drive.gd:277
+#: res://scripts/vehicles/logic_ports.gd:110
+#: res://scripts/vehicles/logic_ports.gd:117
+#: res://scripts/vehicles/logic_ports.gd:191
 msgid "Throttle"
 msgstr ""
 
-#: res://scenes/world/vehicle_drive.gd:211
-#: res://scripts/vehicles/logic_ports.gd:101
+#: res://scenes/world/vehicle_drive.gd:277
 #: res://scripts/vehicles/logic_ports.gd:106
-#: res://scripts/vehicles/logic_ports.gd:185
+#: res://scripts/vehicles/logic_ports.gd:111
+#: res://scripts/vehicles/logic_ports.gd:191
 msgid "Brake"
 msgstr ""
 
-#: res://scenes/world/vehicle_drive.gd:211
-#: res://scenes/world/vehicle_drive.gd:281
-#: res://scripts/vehicles/logic_ports.gd:107
+#: res://scenes/world/vehicle_drive.gd:277
+#: res://scenes/world/vehicle_drive.gd:352
+#: res://scripts/vehicles/logic_ports.gd:113
 msgid "Reverse"
 msgstr ""
 
-#: res://scenes/world/vehicle_drive.gd:211
-#: res://scripts/ui/components/drive_gauge.gd:52
-#: res://scripts/vehicles/logic_ports.gd:108
+#: res://scenes/world/vehicle_drive.gd:277
+#: res://scripts/ui/components/drive_gauge.gd:54
+#: res://scripts/vehicles/logic_ports.gd:114
 msgid "Handbrake"
 msgstr ""
 
-#: res://scenes/world/vehicle_drive.gd:211
-#: res://scripts/vehicles/logic_ports.gd:102
-#: res://scripts/vehicles/logic_ports.gd:109
-#: res://scripts/vehicles/logic_ports.gd:185
+#: res://scenes/world/vehicle_drive.gd:277
+#: res://scripts/vehicles/logic_ports.gd:107
+#: res://scripts/vehicles/logic_ports.gd:115
+#: res://scripts/vehicles/logic_ports.gd:191
 #: res://scripts/vehicles/vehicle_design.gd:40
 msgid "Speed"
 msgstr ""
 
-#: res://scenes/world/vehicle_drive.gd:268
+#: res://scenes/world/vehicle_drive.gd:279
+#: res://scripts/vehicles/logic_ports.gd:98
+#: res://scripts/vehicles/logic_ports.gd:99
+#: res://scripts/vehicles/logic_ports.gd:112
+#: res://scripts/vehicles/logic_ports.gd:191
+msgid "Gear"
+msgstr ""
+
+#: res://scenes/world/vehicle_drive.gd:337
+#: res://scripts/ui/components/drive_gauge.gd:50
+#: res://scripts/vehicles/logic_ports.gd:102
+#: res://scripts/vehicles/logic_ports.gd:103
+msgid "Low Range"
+msgstr ""
+
+#: res://scenes/world/vehicle_drive.gd:337
+msgid "High Range"
+msgstr ""
+
+#: res://scenes/world/vehicle_drive.gd:339
 msgid "%s: %d km/h"
 msgstr ""
 
-#: res://scenes/world/vehicle_drive.gd:271
+#: res://scenes/world/vehicle_drive.gd:342
 msgid "Free"
 msgstr ""
 
-#: res://scenes/world/vehicle_drive.gd:271
+#: res://scenes/world/vehicle_drive.gd:342
 msgid "Taken"
 msgstr ""
 
-#: res://scenes/world/vehicle_drive.gd:276
-#: res://scripts/vehicles/vehicle_design.gd:81
-#: res://scripts/vehicles/vehicle_design.gd:82
+#: res://scenes/world/vehicle_drive.gd:347
+#: res://scripts/vehicles/vehicle_design.gd:86
+#: res://scripts/vehicles/vehicle_design.gd:87
+#: res://scripts/vehicles/vehicle_design.gd:88
 msgid "Locked"
 msgstr ""
 
-#: res://scenes/world/vehicle_drive.gd:281
+#: res://scenes/world/vehicle_drive.gd:352
 msgid "Gear %d"
 msgstr ""
 
@@ -6143,211 +6232,240 @@ msgstr ""
 msgid "Spray"
 msgstr ""
 
-#: res://scenes/world/world.gd:1000
+#: res://scenes/world/world.gd:1004
+#: res://scenes/world/world.gd:1059
+msgid "Van"
+msgstr ""
+
+#: res://scenes/world/world.gd:1007
+msgid "the van wasn't made: %s"
+msgstr ""
+
+#: res://scenes/world/world.gd:1015
+msgid "the van isn't at rest on the ground (%.2f m, %s)"
+msgstr ""
+
+#: res://scenes/world/world.gd:1017
+msgid "the van has the bodies %s"
+msgstr ""
+
+#: res://scenes/world/world.gd:1023
+msgid "standing in the van: they are at %s of it"
+msgstr ""
+
+#: res://scenes/world/world.gd:1026
+msgid "the door can't be used from inside"
+msgstr ""
+
+#: res://scenes/world/world.gd:1031
+msgid "the door only opened by %.0f degrees"
+msgstr ""
+
+#: res://scenes/world/world.gd:1039
 msgid "the saved van didn't come back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1005
+#: res://scenes/world/world.gd:1044
 msgid "the saved van came back at %s with %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1009
+#: res://scenes/world/world.gd:1048
 msgid "the van isn't on the map"
 msgstr ""
 
-#: res://scenes/world/world.gd:1013
+#: res://scenes/world/world.gd:1052
 msgid "the van isn't in the vehicle editor's area"
 msgstr ""
 
-#: res://scenes/world/world.gd:1019
+#: res://scenes/world/world.gd:1058
 msgid "the van didn't go back into the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:1021
+#: res://scenes/world/world.gd:1060
 msgid "the van in the editor is called “%s”, unsaved %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1024
+#: res://scenes/world/world.gd:1063
 msgid "the player isn't in front of the vehicle editor (%.1f m away)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1029
+#: res://scenes/world/world.gd:1068
 msgid "the van wasn't removed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1041
+#: res://scenes/world/world.gd:1080
 msgid "the sounds weren't computed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1053
+#: res://scenes/world/world.gd:1092
 msgid "the sea is as loud behind one's back (%s dB)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1055
+#: res://scenes/world/world.gd:1094
 msgid "a step wasn't played"
 msgstr ""
 
-#: res://scenes/world/world.gd:1057
+#: res://scenes/world/world.gd:1096
 msgid "a step was heard from half a kilometre away"
 msgstr ""
 
-#: res://scenes/world/world.gd:1062
+#: res://scenes/world/world.gd:1101
 msgid "the vehicle editor isn't silent (%s playing)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1067
+#: res://scenes/world/world.gd:1106
 msgid "the world stayed silent after the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:1076
+#: res://scenes/world/world.gd:1115
 msgid "start point %s is not on land"
 msgstr ""
 
-#: res://scenes/world/world.gd:1082
+#: res://scenes/world/world.gd:1121
 msgid "player isn't standing on the ground (feet %s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1084
+#: res://scenes/world/world.gd:1123
 msgid "player feet %.2f m off the terrain"
 msgstr ""
 
-#: res://scenes/world/world.gd:1098
+#: res://scenes/world/world.gd:1138
 msgid "the storm brought no wind or rain (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1100
+#: res://scenes/world/world.gd:1140
 msgid "the wind pushes a standing character"
 msgstr ""
 
-#: res://scenes/world/world.gd:1105
+#: res://scenes/world/world.gd:1145
 msgid "the game settings panel didn't open"
 msgstr ""
 
-#: res://scenes/world/world.gd:1109
+#: res://scenes/world/world.gd:1149
 msgid "resetting the environment left something set by hand"
 msgstr ""
 
-#: res://scenes/world/world.gd:1113
+#: res://scenes/world/world.gd:1153
 msgid "closing the game settings didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1117
+#: res://scenes/world/world.gd:1157
 msgid "the map didn't open"
 msgstr ""
 
-#: res://scenes/world/world.gd:1120
+#: res://scenes/world/world.gd:1160
 msgid "closing the map didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1126
+#: res://scenes/world/world.gd:1166
 msgid "save failed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1133
+#: res://scenes/world/world.gd:1173
 msgid "reloaded map differs from the saved one"
 msgstr ""
 
-#: res://scenes/world/world.gd:1135
+#: res://scenes/world/world.gd:1175
 msgid "reloaded config differs"
 msgstr ""
 
-#: res://scenes/world/world.gd:1139
+#: res://scenes/world/world.gd:1179
 msgid "reload restored vehicle editors at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1141
+#: res://scenes/world/world.gd:1181
 msgid "reload changed the weather settings"
 msgstr ""
 
-#: res://scenes/world/world.gd:1145
+#: res://scenes/world/world.gd:1185
 msgid "Test"
 msgstr ""
 
-#: res://scenes/world/world.gd:1148
+#: res://scenes/world/world.gd:1188
 msgid "autosaves: kept %d of 3, or the newest isn't first"
 msgstr ""
 
-#: res://scenes/world/world.gd:1150
+#: res://scenes/world/world.gd:1190
 msgid "an autosave replaced the real save"
 msgstr ""
 
-#: res://scenes/world/world.gd:1152
+#: res://scenes/world/world.gd:1192
 msgid "expected exactly one test save, found %d"
 msgstr ""
 
-#: res://scenes/world/world.gd:1165
+#: res://scenes/world/world.gd:1205
 msgid "a buried box didn't come back up"
 msgstr ""
 
-#: res://scenes/world/world.gd:1178
+#: res://scenes/world/world.gd:1218
 msgid "moving far away: player at %s, expected %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1180
+#: res://scenes/world/world.gd:1220
 msgid "moving the origin moved a box"
 msgstr ""
 
-#: res://scenes/world/world.gd:1187
+#: res://scenes/world/world.gd:1227
 msgid "once around the world the box is at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1196
+#: res://scenes/world/world.gd:1236
 msgid "photo mode didn't pause the world"
 msgstr ""
 
-#: res://scenes/world/world.gd:1203
+#: res://scenes/world/world.gd:1243
 msgid "photo mode: the camera didn't fly, the HUD stayed, or the time didn't change"
 msgstr ""
 
-#: res://scenes/world/world.gd:1205
+#: res://scenes/world/world.gd:1245
 msgid "the character isn't in the picture"
 msgstr ""
 
-#: res://scenes/world/world.gd:1209
+#: res://scenes/world/world.gd:1249
 msgid "the head shows in first person"
 msgstr ""
 
-#: res://scenes/world/world.gd:1215
+#: res://scenes/world/world.gd:1255
 msgid "after photo mode the body is gone in third person"
 msgstr ""
 
-#: res://scenes/world/world.gd:1219
+#: res://scenes/world/world.gd:1259
 msgid "leaving photo mode didn't restore everything"
 msgstr ""
 
-#: res://scenes/world/world.gd:1224
+#: res://scenes/world/world.gd:1264
 msgid "photo mode forgot its panel (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1230
+#: res://scenes/world/world.gd:1270
 msgid "photo mode didn't bring the character to the camera"
 msgstr ""
 
-#: res://scenes/world/world.gd:1237
+#: res://scenes/world/world.gd:1277
 msgid "pausing didn't pause the tree / show the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1241
+#: res://scenes/world/world.gd:1281
 msgid "settings overlay didn't open over the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1246
+#: res://scenes/world/world.gd:1286
 msgid "closing the settings overlay didn't return to the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1250
+#: res://scenes/world/world.gd:1290
 msgid "the multiplayer page didn't open over the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1265
+#: res://scenes/world/world.gd:1305
 msgid "Esc in the save question didn't just go back to the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1269
+#: res://scenes/world/world.gd:1309
 msgid "resume didn't unpause"
 msgstr ""
 
-#: res://scenes/world/world.gd:1279
+#: res://scenes/world/world.gd:1319
 msgid "FAIL\n  - "
 msgstr ""
 
@@ -6565,6 +6683,7 @@ msgid "logic: a vehicle standing still is still awake"
 msgstr ""
 
 #: res://scenes/world/world.gd:895
+#: res://scenes/world/world.gd:966
 msgid "Truck"
 msgstr ""
 
@@ -6608,33 +6727,16 @@ msgstr ""
 msgid "the player still sits in a vehicle that is gone"
 msgstr ""
 
-#: res://scenes/world/world.gd:965
-#: res://scenes/world/world.gd:1020
-msgid "Van"
-msgstr ""
-
-#: res://scenes/world/world.gd:968
-msgid "the van wasn't made: %s"
-msgstr ""
-
-#: res://scenes/world/world.gd:976
-msgid "the van isn't at rest on the ground (%.2f m, %s)"
-msgstr ""
-
-#: res://scenes/world/world.gd:978
-msgid "the van has the bodies %s"
-msgstr ""
-
-#: res://scenes/world/world.gd:984
-msgid "standing in the van: they are at %s of it"
+#: res://scenes/world/world.gd:969
+msgid "the all-wheel truck wasn't made: %s"
 msgstr ""
 
 #: res://scenes/world/world.gd:987
-msgid "the door can't be used from inside"
+msgid "%d: gear %d, %.1f m"
 msgstr ""
 
-#: res://scenes/world/world.gd:992
-msgid "the door only opened by %.0f degrees"
+#: res://scenes/world/world.gd:989
+msgid "the truck shifted by hand: %s"
 msgstr ""
 
 #: res://scenes/world/world_map.gd:120
@@ -7013,35 +7115,47 @@ msgstr ""
 msgid "In a driver's seat, the movement keys drive: Forward is the throttle, Back brakes and then reverses, Left and Right steer. Knobs and sliders turn while you look at them."
 msgstr ""
 
+#: res://scripts/core/input_actions.gd:154
+msgid "Shift up (where the seat's gear is linked)"
+msgstr ""
+
 #: res://scripts/core/input_actions.gd:155
+msgid "Shift down (where the seat's gear is linked)"
+msgstr ""
+
+#: res://scripts/core/input_actions.gd:155
+msgid "key:Ctrl@left"
+msgstr ""
+
+#: res://scripts/core/input_actions.gd:157
 msgid "Increase (hold to keep turning)"
 msgstr ""
 
-#: res://scripts/core/input_actions.gd:156
+#: res://scripts/core/input_actions.gd:158
 msgid "Decrease (hold to keep turning)"
 msgstr ""
 
-#: res://scripts/core/input_actions.gd:166
+#: res://scripts/core/input_actions.gd:168
 msgid "Wheel up"
 msgstr ""
 
-#: res://scripts/core/input_actions.gd:166
+#: res://scripts/core/input_actions.gd:168
 msgid "Wheel down"
 msgstr ""
 
-#: res://scripts/core/input_actions.gd:167
+#: res://scripts/core/input_actions.gd:169
 msgid "Wheel left"
 msgstr ""
 
-#: res://scripts/core/input_actions.gd:167
+#: res://scripts/core/input_actions.gd:169
 msgid "Wheel right"
 msgstr ""
 
-#: res://scripts/core/input_actions.gd:167
+#: res://scripts/core/input_actions.gd:169
 msgid "Mouse 4"
 msgstr ""
 
-#: res://scripts/core/input_actions.gd:167
+#: res://scripts/core/input_actions.gd:169
 msgid "Mouse 5"
 msgstr ""
 
@@ -7106,20 +7220,12 @@ msgstr ""
 msgid "key:F3"
 msgstr ""
 
-#: res://scripts/core/input_actions.gd:333
+#: res://scripts/core/input_actions.gd:335
 msgid "Win"
 msgstr ""
 
-#: res://scripts/core/input_actions.gd:336
+#: res://scripts/core/input_actions.gd:338
 msgid "Mouse %d"
-msgstr ""
-
-#: res://scripts/core/input_actions.gd:338
-msgid "Left "
-msgstr ""
-
-#: res://scripts/core/input_actions.gd:338
-msgid "Right "
 msgstr ""
 
 #: res://scripts/core/input_actions.gd:34
@@ -7130,7 +7236,15 @@ msgstr ""
 msgid "key:F4"
 msgstr ""
 
-#: res://scripts/core/input_actions.gd:352
+#: res://scripts/core/input_actions.gd:340
+msgid "Left "
+msgstr ""
+
+#: res://scripts/core/input_actions.gd:340
+msgid "Right "
+msgstr ""
+
+#: res://scripts/core/input_actions.gd:354
 msgid "Unbound"
 msgstr ""
 
@@ -7210,6 +7324,7 @@ msgstr ""
 
 #: res://scripts/core/input_actions.gd:46
 #: res://scripts/core/input_actions.gd:121
+#: res://scripts/core/input_actions.gd:154
 msgid "key:Shift@left"
 msgstr ""
 
@@ -7362,7 +7477,7 @@ msgid "Focus on the build"
 msgstr ""
 
 #: res://scripts/core/input_actions.gd:74
-#: res://scripts/core/input_actions.gd:154
+#: res://scripts/core/input_actions.gd:156
 msgid "key:F"
 msgstr ""
 
@@ -9916,7 +10031,7 @@ msgstr ""
 msgid "%d km/h"
 msgstr ""
 
-#: res://scripts/ui/components/drive_gauge.gd:50
+#: res://scripts/ui/components/drive_gauge.gd:52
 msgid "%d rpm"
 msgstr ""
 
@@ -10076,7 +10191,7 @@ msgid "PerformanceOverlay"
 msgstr ""
 
 #: res://scripts/vehicles/drive_text.gd:10
-msgid "The power comes into a differential at one of its sides. Turn it so that the engine's shaft meets its front or back."
+msgid "The power comes into a differential or a transfer case where it should go out. Turn it round: a differential takes it at its front or back, a transfer case at its upper shaft."
 msgstr ""
 
 #: res://scripts/vehicles/drive_text.gd:11
@@ -10084,7 +10199,7 @@ msgid "A wheel lies on its side. It can't roll."
 msgstr ""
 
 #: res://scripts/vehicles/drive_text.gd:12
-msgid "An axle's springs aren't above it. It is held without springs."
+msgid "An axle or a suspension arm lies on its side or upside down. It is held without springs."
 msgstr ""
 
 #: res://scripts/vehicles/drive_text.gd:13
@@ -10100,31 +10215,55 @@ msgid "An engine turns some wheels through a gearbox and others without it, so t
 msgstr ""
 
 #: res://scripts/vehicles/drive_text.gd:16
+msgid "A gearbox gets more torque than it can take, so its clutch slips. Stretch it thicker, or put it before what gears the engine down."
+msgstr ""
+
+#: res://scripts/vehicles/drive_text.gd:17
 msgid "There is no driver's seat, so nobody can drive it."
 msgstr ""
 
-#: res://scripts/vehicles/drive_text.gd:33
+#: res://scripts/vehicles/drive_text.gd:34
 msgid "%s%s, %.1f L, %d hp"
 msgstr ""
 
-#: res://scripts/vehicles/drive_text.gd:33
+#: res://scripts/vehicles/drive_text.gd:34
 msgid "%d engines: "
 msgstr ""
 
-#: res://scripts/vehicles/drive_text.gd:33
+#: res://scripts/vehicles/drive_text.gd:34
 msgid "Engine: "
 msgstr ""
 
-#: res://scripts/vehicles/drive_text.gd:36
+#: res://scripts/vehicles/drive_text.gd:37
 msgid "%s: %d driven, %d steered"
 msgstr ""
 
-#: res://scripts/vehicles/drive_text.gd:38
+#: res://scripts/vehicles/drive_text.gd:39
+msgid "Continuously variable gears"
+msgstr ""
+
+#: res://scripts/vehicles/drive_text.gd:41
 msgid "forward gear"
 msgstr ""
 
-#: res://scripts/vehicles/drive_text.gd:40
+#: res://scripts/vehicles/drive_text.gd:47
+msgid "Gearbox: takes %d N m, gets up to %d"
+msgstr ""
+
+#: res://scripts/vehicles/drive_text.gd:49
 msgid "Top speed by its gears: %d km/h"
+msgstr ""
+
+#: res://scripts/vehicles/drive_text.gd:63
+msgid "Room for the tire: clear"
+msgstr ""
+
+#: res://scripts/vehicles/drive_text.gd:63
+msgid "• The tire goes through %s as it steers or its springs give. They are marked red."
+msgstr ""
+
+#: res://scripts/vehicles/drive_text.gd:64
+msgid "• The tire goes through a part as it steers or its springs give. It is marked red."
 msgstr ""
 
 #: res://scripts/vehicles/drive_text.gd:8
@@ -10132,7 +10271,7 @@ msgid "An engine's shaft is joined to nothing."
 msgstr ""
 
 #: res://scripts/vehicles/drive_text.gd:9
-msgid "No engine's shaft reaches a gearbox, a differential or an axle. Its wheels only roll."
+msgid "No engine's shaft reaches a gearbox, a transfer case or a differential. What is behind it only rolls."
 msgstr ""
 
 #: res://scripts/vehicles/logic_code.gd:380
@@ -10227,117 +10366,133 @@ msgstr ""
 msgid "\"%s\" is used before it is made."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:100
-#: res://scripts/vehicles/logic_ports.gd:104
-#: res://scripts/vehicles/logic_ports.gd:185
+#: res://scripts/vehicles/logic_ports.gd:101
+msgid "Locked above 0.5: front and back turn as one. Linked, it takes the place of the option."
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:102
+msgid "In its low range above 0.5, once it is slow enough. Linked, it takes the place of the option."
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:103
+msgid "1 while it is in its low range, else 0."
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:105
+#: res://scripts/vehicles/logic_ports.gd:109
+#: res://scripts/vehicles/logic_ports.gd:191
 #: res://scripts/vehicles/vehicle_design.gd:78
 msgid "Steering"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:100
+#: res://scripts/vehicles/logic_ports.gd:105
 msgid "The angle to steer to, in degrees: right above 0, left below. Linked, the driver's seat no longer steers it."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:101
+#: res://scripts/vehicles/logic_ports.gd:106
 msgid "How hard it brakes, 0 to 100. Linked, the driver's seat no longer brakes it."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:102
+#: res://scripts/vehicles/logic_ports.gd:107
 msgid "How fast it rolls, in km/h: below 0 backward."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:104
+#: res://scripts/vehicles/logic_ports.gd:109
 msgid "Where the driver steers: -100 all the way left, 100 all the way right."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:105
+#: res://scripts/vehicles/logic_ports.gd:110
 msgid "The driver's throttle, 0 to 100."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:106
+#: res://scripts/vehicles/logic_ports.gd:111
 msgid "The driver's brake, 0 to 100."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:107
-msgid "1 while the driver has the vehicle in reverse, else 0."
-msgstr ""
-
-#: res://scripts/vehicles/logic_ports.gd:108
-msgid "1 while the handbrake is on, else 0."
-msgstr ""
-
-#: res://scripts/vehicles/logic_ports.gd:109
-msgid "How fast the vehicle goes, in km/h: below 0 backward."
-msgstr ""
-
-#: res://scripts/vehicles/logic_ports.gd:111
-msgid "0 to 100. Linked, the engine runs by this alone (above 0.5) and the driver's seat no longer moves it. Any part of an engine can take it."
-msgstr ""
-
 #: res://scripts/vehicles/logic_ports.gd:112
-msgid "Turns a minute of its shaft, 0 while it is off."
+msgid "The gear the driver picks with the Shift Up and Shift Down keys: 1 the lowest, 0 neutral, -1 reverse. Link it to a gearbox to shift by hand."
 msgstr ""
 
 #: res://scripts/vehicles/logic_ports.gd:113
+msgid "1 while the driver has the vehicle in reverse, else 0."
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:114
+msgid "1 while the handbrake is on, else 0."
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:115
+msgid "How fast the vehicle goes, in km/h: below 0 backward."
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:117
+msgid "0 to 100. Linked, the engine runs by this alone (above 0.5) and the driver's seat no longer moves it. Any part of an engine can take it."
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:118
+msgid "Turns a minute of its shaft, 0 while it is off."
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:119
 msgid "How hard it works, 0 to 100."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:143
-#: res://scripts/vehicles/logic_ports.gd:146
-#: res://scripts/vehicles/logic_ports.gd:156
-#: res://scripts/vehicles/logic_ports.gd:157
-#: res://scripts/vehicles/logic_ports.gd:164
+#: res://scripts/vehicles/logic_ports.gd:149
+#: res://scripts/vehicles/logic_ports.gd:152
+#: res://scripts/vehicles/logic_ports.gd:162
+#: res://scripts/vehicles/logic_ports.gd:163
+#: res://scripts/vehicles/logic_ports.gd:170
 msgid "Nothing"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:151
+#: res://scripts/vehicles/logic_ports.gd:157
 msgid "Carriage position"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:153
-#: res://scripts/vehicles/vehicle_design.gd:490
+#: res://scripts/vehicles/logic_ports.gd:159
+#: res://scripts/vehicles/vehicle_design.gd:500
 msgid "Servo angle"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:153
-#: res://scripts/vehicles/vehicle_design.gd:490
+#: res://scripts/vehicles/logic_ports.gd:159
+#: res://scripts/vehicles/vehicle_design.gd:500
 msgid "Hinge angle"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:164
+#: res://scripts/vehicles/logic_ports.gd:170
 msgid "(%s, %s)"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:176
+#: res://scripts/vehicles/logic_ports.gd:182
 msgid "0 to 2"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:176
-#: res://scripts/vehicles/logic_ports.gd:178
-#: res://scripts/vehicles/logic_ports.gd:185
+#: res://scripts/vehicles/logic_ports.gd:182
+#: res://scripts/vehicles/logic_ports.gd:184
+#: res://scripts/vehicles/logic_ports.gd:191
 msgid "0 or 1"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:185
+#: res://scripts/vehicles/logic_ports.gd:191
 msgid "-100 to 100"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:185
-#: res://scripts/vehicles/logic_ports.gd:185
-#: res://scripts/vehicles/logic_ports.gd:185
+#: res://scripts/vehicles/logic_ports.gd:191
+#: res://scripts/vehicles/logic_ports.gd:191
+#: res://scripts/vehicles/logic_ports.gd:191
 msgid "0 to 100"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:185
+#: res://scripts/vehicles/logic_ports.gd:191
 msgid "turns a minute"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:186
+#: res://scripts/vehicles/logic_ports.gd:192
 msgid "(%s, %s%s)"
 msgstr ""
 
 #: res://scripts/vehicles/logic_ports.gd:25
-#: res://scripts/vehicles/part_catalog.gd:107
+#: res://scripts/vehicles/part_catalog.gd:109
 #: res://scripts/vehicles/processor_library.gd:119
 msgid "Switch"
 msgstr ""
@@ -10371,7 +10526,13 @@ msgid "Engine"
 msgstr ""
 
 #: res://scripts/vehicles/logic_ports.gd:46
+#: res://scripts/vehicles/part_catalog.gd:96
 msgid "Gearbox"
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:46
+#: res://scripts/vehicles/part_catalog.gd:101
+msgid "Transfer Case"
 msgstr ""
 
 #: res://scripts/vehicles/logic_ports.gd:46
@@ -10384,7 +10545,7 @@ msgid "Axle"
 msgstr ""
 
 #: res://scripts/vehicles/logic_ports.gd:46
-#: res://scripts/vehicles/part_catalog.gd:103
+#: res://scripts/vehicles/part_catalog.gd:105
 msgid "Wheel"
 msgstr ""
 
@@ -10511,6 +10672,7 @@ msgid "Moves %s when this changes: 0 to its lowest, 1 to its highest. Players ca
 msgstr ""
 
 #: res://scripts/vehicles/logic_ports.gd:96
+#: res://scripts/vehicles/logic_ports.gd:101
 msgid "Lock"
 msgstr ""
 
@@ -10519,11 +10681,10 @@ msgid "Locked above 0.5: both sides turn as one. Linked, it takes the place of t
 msgstr ""
 
 #: res://scripts/vehicles/logic_ports.gd:98
-#: res://scripts/vehicles/logic_ports.gd:185
-msgid "Gear"
+msgid "The gear to be in: 1 the lowest, 0 neutral, -1 reverse. It waits until the engine can take it. Linked, it no longer shifts by itself."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:98
+#: res://scripts/vehicles/logic_ports.gd:99
 msgid "The gear it is in: 1 the lowest, -1 reverse."
 msgstr ""
 
@@ -11053,139 +11214,135 @@ msgid "Splits a shaft's power between two sides, so that the wheels can turn at 
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:101
+msgid "Splits a gearbox's power between a front and a back axle, for driving on all wheels. It has a low range for steep ground."
+msgstr ""
+
+#: res://scripts/vehicles/part_catalog.gd:102
 msgid "Leaf Spring Axle"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:101
+#: res://scripts/vehicles/part_catalog.gd:102
 msgid "A differential in a beam with a hub at each end, on leaf springs. Stretch it wider; a wheel goes on each hub."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:102
-msgid "Wheel Hub"
-msgstr ""
-
-#: res://scripts/vehicles/part_catalog.gd:102
-msgid "Holds one wheel without springs. It can steer, and a shaft into its back drives it."
+#: res://scripts/vehicles/part_catalog.gd:103
+msgid "Suspension Arm"
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:103
+msgid "Lets one wheel go up and down by itself, on a coil spring. A shaft into its back drives the wheel."
+msgstr ""
+
+#: res://scripts/vehicles/part_catalog.gd:104
+msgid "Wheel Hub"
+msgstr ""
+
+#: res://scripts/vehicles/part_catalog.gd:104
+msgid "Holds one wheel without springs. It can steer, and a shaft into its back drives it."
+msgstr ""
+
+#: res://scripts/vehicles/part_catalog.gd:105
 msgid "A tire on a rim, for a hub or an axle. Stretch it from 0.6 to 3 m across and up to 1 m wide."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:104
+#: res://scripts/vehicles/part_catalog.gd:106
 msgid "Driver's Seat"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:104
+#: res://scripts/vehicles/part_catalog.gd:106
 msgid "Sit in it to drive: throttle, brakes and steering reach the engine and wheels by themselves. Forward is where it faces."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:105
+#: res://scripts/vehicles/part_catalog.gd:107
 msgid "Dial"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:105
+#: res://scripts/vehicles/part_catalog.gd:107
 msgid "A round control with a pointer: turned by the player or by logic, it gives a value."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:106
+#: res://scripts/vehicles/part_catalog.gd:108
 msgid "Knob"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:106
+#: res://scripts/vehicles/part_catalog.gd:108
 msgid "A small knob turned with the vehicle controls. Gives a value between its lowest and highest."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:107
+#: res://scripts/vehicles/part_catalog.gd:109
 msgid "Flipped with Use; a rocker, toggle or lever (tune tool). Gives 0 or 1, or with three positions 0, 1 or 2."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:108
+#: res://scripts/vehicles/part_catalog.gd:110
 msgid "Button"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:108
+#: res://scripts/vehicles/part_catalog.gd:110
 msgid "Pressed with Use; round, square or mushroom (tune tool). Gives 1 while held, or as a toggle until pressed again."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:109
+#: res://scripts/vehicles/part_catalog.gd:111
 msgid "Slider Panel"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:109
+#: res://scripts/vehicles/part_catalog.gd:111
 msgid "Up to three sliders moved with the vehicle controls. Each gives a value between its lowest and highest."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:110
+#: res://scripts/vehicles/part_catalog.gd:112
 msgid "A lamp sunk into a block, lit in any colour. Shines all round, or as a spotlight."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:111
+#: res://scripts/vehicles/part_catalog.gd:113
 msgid "Indicator"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:111
+#: res://scripts/vehicles/part_catalog.gd:113
 msgid "A small round, square or triangular lens that glows in any color but lights nothing. Dashboards and warnings."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:112
+#: res://scripts/vehicles/part_catalog.gd:114
 msgid "Bulb"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:112
+#: res://scripts/vehicles/part_catalog.gd:114
 msgid "An exposed bulb on a small socket, bare or in a cage, lit in any color. It lights what is around it."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:113
+#: res://scripts/vehicles/part_catalog.gd:115
 msgid "A small computer: a program of your own works out what it gives from what it takes."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:114
+#: res://scripts/vehicles/part_catalog.gd:116
 msgid "Processor 1x2"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:114
+#: res://scripts/vehicles/part_catalog.gd:116
 msgid "A larger processor, one cube by two, with room for a longer name."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:115
+#: res://scripts/vehicles/part_catalog.gd:117
 msgid "Processor 2x2"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:115
+#: res://scripts/vehicles/part_catalog.gd:117
 msgid "A large processor, two cubes by two, with room for many pins."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:116
+#: res://scripts/vehicles/part_catalog.gd:118
 msgid "Small Pipe"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:116
+#: res://scripts/vehicles/part_catalog.gd:118
 msgid "A thin round tube, 0.1 m across. Rails, handles, masts."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:117
+#: res://scripts/vehicles/part_catalog.gd:119
 msgid "Small Pipe Bend"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:117
+#: res://scripts/vehicles/part_catalog.gd:119
 msgid "Turns a thin round tube by 90 degrees. An elbow."
-msgstr ""
-
-#: res://scripts/vehicles/part_catalog.gd:118
-msgid "Large Pipe"
-msgstr ""
-
-#: res://scripts/vehicles/part_catalog.gd:118
-msgid "A thick round tube, 0.2 m across. Axles, barrels, chimneys."
-msgstr ""
-
-#: res://scripts/vehicles/part_catalog.gd:119
-msgid "Large Pipe Bend"
-msgstr ""
-
-#: res://scripts/vehicles/part_catalog.gd:119
-msgid "Turns a thick round tube by 90 degrees. An elbow."
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:12
@@ -11209,122 +11366,138 @@ msgid "Mechanical"
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:12
-#: res://scripts/vehicles/part_catalog.gd:116
-#: res://scripts/vehicles/part_catalog.gd:117
 #: res://scripts/vehicles/part_catalog.gd:118
 #: res://scripts/vehicles/part_catalog.gd:119
+#: res://scripts/vehicles/part_catalog.gd:120
+#: res://scripts/vehicles/part_catalog.gd:121
 msgid "Fluid"
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:120
-msgid "Small Pipe End"
+msgid "Large Pipe"
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:120
+msgid "A thick round tube, 0.2 m across. Axles, barrels, chimneys."
+msgstr ""
+
+#: res://scripts/vehicles/part_catalog.gd:121
+msgid "Large Pipe Bend"
+msgstr ""
+
+#: res://scripts/vehicles/part_catalog.gd:121
+msgid "Turns a thick round tube by 90 degrees. An elbow."
+msgstr ""
+
+#: res://scripts/vehicles/part_catalog.gd:122
+msgid "Small Pipe End"
+msgstr ""
+
+#: res://scripts/vehicles/part_catalog.gd:122
 msgid "A thin pipe junction: closes a pipe with a round knot."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:121
+#: res://scripts/vehicles/part_catalog.gd:123
 msgid "Small Pipe Tee"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:121
+#: res://scripts/vehicles/part_catalog.gd:123
 msgid "A thin pipe junction: a straight run with one branch to the side."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:122
+#: res://scripts/vehicles/part_catalog.gd:124
 msgid "Small Pipe Corner"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:122
+#: res://scripts/vehicles/part_catalog.gd:124
 msgid "A thin pipe junction: three ways at right angles to each other."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:123
+#: res://scripts/vehicles/part_catalog.gd:125
 msgid "Small Pipe Cross"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:123
+#: res://scripts/vehicles/part_catalog.gd:125
 msgid "A thin pipe junction: four ways in one flat cross."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:124
+#: res://scripts/vehicles/part_catalog.gd:126
 msgid "Small Pipe Tee Corner"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:124
+#: res://scripts/vehicles/part_catalog.gd:126
 msgid "A thin pipe junction: a straight run with two branches at right angles to each other."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:125
+#: res://scripts/vehicles/part_catalog.gd:127
 msgid "Small Pipe 5-Way"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:125
+#: res://scripts/vehicles/part_catalog.gd:127
 msgid "A thin pipe junction: five ways: all but one side."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:126
+#: res://scripts/vehicles/part_catalog.gd:128
 msgid "Small Pipe 6-Way"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:126
+#: res://scripts/vehicles/part_catalog.gd:128
 msgid "A thin pipe junction: all six ways."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:127
+#: res://scripts/vehicles/part_catalog.gd:129
 msgid "Large Pipe End"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:127
+#: res://scripts/vehicles/part_catalog.gd:129
 msgid "A thick pipe junction: closes a pipe with a round knot."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:128
+#: res://scripts/vehicles/part_catalog.gd:130
 msgid "Large Pipe Tee"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:128
+#: res://scripts/vehicles/part_catalog.gd:130
 msgid "A thick pipe junction: a straight run with one branch to the side."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:129
+#: res://scripts/vehicles/part_catalog.gd:131
 msgid "Large Pipe Corner"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:129
+#: res://scripts/vehicles/part_catalog.gd:131
 msgid "A thick pipe junction: three ways at right angles to each other."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:130
+#: res://scripts/vehicles/part_catalog.gd:132
 msgid "Large Pipe Cross"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:130
+#: res://scripts/vehicles/part_catalog.gd:132
 msgid "A thick pipe junction: four ways in one flat cross."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:131
+#: res://scripts/vehicles/part_catalog.gd:133
 msgid "Large Pipe Tee Corner"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:131
+#: res://scripts/vehicles/part_catalog.gd:133
 msgid "A thick pipe junction: a straight run with two branches at right angles to each other."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:132
+#: res://scripts/vehicles/part_catalog.gd:134
 msgid "Large Pipe 5-Way"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:132
+#: res://scripts/vehicles/part_catalog.gd:134
 msgid "A thick pipe junction: five ways: all but one side."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:133
+#: res://scripts/vehicles/part_catalog.gd:135
 msgid "Large Pipe 6-Way"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:133
+#: res://scripts/vehicles/part_catalog.gd:135
 msgid "A thick pipe junction: all six ways."
 msgstr ""
 
@@ -11344,35 +11517,35 @@ msgstr ""
 msgid "A slope of 45 degrees. Smooths edges and noses."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:173
+#: res://scripts/vehicles/part_catalog.gd:175
 msgid "Light Alloy"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:173
+#: res://scripts/vehicles/part_catalog.gd:175
 msgid "A thin skin on a frame. Light, and what new parts are made of."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:174
+#: res://scripts/vehicles/part_catalog.gd:176
 msgid "Wood"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:174
+#: res://scripts/vehicles/part_catalog.gd:176
 msgid "Solid wood: about twice as heavy as light alloy. It floats."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:175
+#: res://scripts/vehicles/part_catalog.gd:177
 msgid "Aluminum"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:175
+#: res://scripts/vehicles/part_catalog.gd:177
 msgid "Solid aluminum: nearly ten times as heavy as light alloy. It sinks."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:176
+#: res://scripts/vehicles/part_catalog.gd:178
 msgid "Steel"
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:176
+#: res://scripts/vehicles/part_catalog.gd:178
 msgid "Solid steel: 28 times as heavy as light alloy. Ballast and keels."
 msgstr ""
 
@@ -11408,15 +11581,15 @@ msgstr ""
 msgid "Joins two slopes around the outside of a corner."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:210
+#: res://scripts/vehicles/part_catalog.gd:212
 msgid "%s N: pushes about %s blocks straight up."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:212
+#: res://scripts/vehicles/part_catalog.gd:214
 msgid "%s N m: holds about %s blocks 5 cubes from its axis."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:217
+#: res://scripts/vehicles/part_catalog.gd:219
 msgid "%s kg"
 msgstr ""
 
@@ -11468,16 +11641,16 @@ msgstr ""
 msgid "Joins slopes four and eight cubes long around the outside of a corner."
 msgstr ""
 
-#: res://scripts/vehicles/part_catalog.gd:278
-msgid "%.1f × %.1f × %.1f m"
-msgstr ""
-
 #: res://scripts/vehicles/part_catalog.gd:28
 msgid "Inner Corner 1x1"
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:28
 msgid "Joins two slopes on the inside of a corner."
+msgstr ""
+
+#: res://scripts/vehicles/part_catalog.gd:280
+msgid "%.1f × %.1f × %.1f m"
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:29
@@ -12013,11 +12186,7 @@ msgid "Nine cylinders in a star around the crankshaft."
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:96
-msgid "Small Gearbox"
-msgstr ""
-
-#: res://scripts/vehicles/part_catalog.gd:96
-msgid "Shifts by itself and reverses. Between an engine and its wheels; two cubes long for 3 gears, three for 5, four for 8."
+msgid "Shifts by itself or as told, and reverses. Longer has more gears, thicker takes more torque. Goes between engine and wheels."
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:97
@@ -12099,6 +12268,30 @@ msgstr ""
 #: res://scripts/vehicles/processor_library.gd:127
 #: res://scripts/vehicles/processor_library.gd:127
 msgid "0 to 255"
+msgstr ""
+
+#: res://scripts/vehicles/test_truck.gd:38
+msgid "2,5,-1/out/Gear"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:102
+msgid "Room"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:102
+msgid "Can be walked in. Everything inside is drawn and solid, and moves as built."
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:103
+msgid "Filled: the inside and its walls are one solid body, still drawn. Doors in its walls still open; bodies inside become secondary."
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:104
+msgid "Hidden"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:104
+msgid "Filled and not drawn inside: one solid body out to the outside of its walls. Servos and hinges in it or its walls are fixed, unless what they turn is outside it. Logic in it still works."
 msgstr ""
 
 #: res://scripts/vehicles/vehicle_design.gd:40
@@ -12199,47 +12392,137 @@ msgid "Reversed"
 msgstr ""
 
 #: res://scripts/vehicles/vehicle_design.gd:79
-msgid "Spring stiffness"
+msgid "Largest steering angle (°)"
 msgstr ""
 
 #: res://scripts/vehicles/vehicle_design.gd:79
-msgid "Brake strength"
+msgid "Powered"
 msgstr ""
 
 #: res://scripts/vehicles/vehicle_design.gd:80
-msgid "Lowest gear (turns in for one out)"
+msgid "Tire"
 msgstr ""
 
 #: res://scripts/vehicles/vehicle_design.gd:80
-msgid "Highest gear (turns in for one out)"
+msgid "All-Terrain"
 msgstr ""
 
-#: res://scripts/vehicles/vehicle_design.gd:81
-#: res://scripts/vehicles/vehicle_design.gd:82
-msgid "Gearing (turns in for one out)"
+#: res://scripts/vehicles/vehicle_design.gd:80
+msgid "Road"
 msgstr ""
 
-#: res://scripts/vehicles/vehicle_design.gd:92
-msgid "Room"
+#: res://scripts/vehicles/vehicle_design.gd:80
+msgid "Mud"
 msgstr ""
 
-#: res://scripts/vehicles/vehicle_design.gd:92
-msgid "Can be walked in. Everything inside is drawn and solid, and moves as built."
+#: res://scripts/vehicles/vehicle_design.gd:80
+msgid "Snow"
 msgstr ""
 
-#: res://scripts/vehicles/vehicle_design.gd:93
+#: res://scripts/vehicles/vehicle_design.gd:80
+msgid "Sand"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:80
+#: res://scripts/vehicles/vehicle_design.gd:103
 msgid "Solid"
 msgstr ""
 
-#: res://scripts/vehicles/vehicle_design.gd:93
-msgid "Filled: the inside and its walls are one solid body, still drawn. Doors in its walls still open; bodies inside become secondary."
+#: res://scripts/vehicles/vehicle_design.gd:80
+msgid "Tire pressure"
 msgstr ""
 
-#: res://scripts/vehicles/vehicle_design.gd:94
-msgid "Hidden"
+#: res://scripts/vehicles/vehicle_design.gd:81
+msgid "Brake strength"
 msgstr ""
 
-#: res://scripts/vehicles/vehicle_design.gd:94
-msgid "Filled and not drawn inside: one solid body out to the outside of its walls. Servos and hinges in it or its walls are fixed, unless what they turn is outside it. Logic in it still works."
+#: res://scripts/vehicles/vehicle_design.gd:82
+msgid "Manual"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:82
+msgid "Variable"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:82
+msgid "Number of gears"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:83
+msgid "Lowest gear (turns in for one out)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:83
+msgid "Highest gear (turns in for one out)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:84
+msgid "Gear 1 (0: even steps)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:84
+msgid "Gear 2 (0: even steps)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:84
+msgid "Gear 3 (0: even steps)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:84
+msgid "Gear 4 (0: even steps)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:85
+msgid "Gear 5 (0: even steps)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:85
+msgid "Gear 6 (0: even steps)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:85
+msgid "Gear 7 (0: even steps)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:85
+msgid "Gear 8 (0: even steps)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:86
+msgid "Low range (turns in for one out)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:86
+msgid "Low range at spawn"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:87
+#: res://scripts/vehicles/vehicle_design.gd:88
+msgid "Gearing (turns in for one out)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:89
+#: res://scripts/vehicles/vehicle_design.gd:91
+msgid "Spring travel (cm)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:89
+#: res://scripts/vehicles/vehicle_design.gd:91
+msgid "Ride height (cm)"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:90
+#: res://scripts/vehicles/vehicle_design.gd:92
+msgid "Spring stiffness"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:90
+#: res://scripts/vehicles/vehicle_design.gd:92
+msgid "Damping"
+msgstr ""
+
+#: res://scripts/vehicles/vehicle_design.gd:90
+#: res://scripts/vehicles/vehicle_design.gd:92
+msgid "Anti-roll"
 msgstr ""
 

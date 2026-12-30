@@ -16,6 +16,7 @@ var _name_text := ""               # the name and state of the part of a vehicle
 var _crosshair: Control
 var _gauge := DriveGauge.new()
 var _seated := false               # in a seat of a vehicle: other keys
+var _shifts := false               # ... which takes the gear its driver picks
 ## Text chat, bottom left above the keys; the names over other players.
 var chat := Chat.new()
 var name_tags := NameTags.new()
@@ -84,8 +85,10 @@ func _refresh_tip() -> void:
 
 
 ## The character sat down in a seat of a vehicle, or got up.
-func show_seated(on: bool) -> void:
+## `shifts`: their vehicle takes the gear they pick.
+func show_seated(on: bool, shifts := false) -> void:
 	_seated = on
+	_shifts = on and shifts
 	if not on:
 		_gauge.visible = false
 	_refresh_hint()
@@ -154,8 +157,8 @@ func _refresh_hint() -> void:
 	var move: Array = [&"move_forward", &"move_left", &"move_back", &"move_right"].map(
 		func(a: StringName) -> String: return InputActions.text(a))
 	if _seated:
-		_hint.set_hints([
-			[" ".join(move), "Drive, steer, brake and reverse"],
+		var shifting: Array = [["%s / %s" % [key.call(&"shift_up"), key.call(&"shift_down")], "Shift up, down"]] if _shifts else []
+		_hint.set_hints([[" ".join(move), "Drive, steer and brake" if _shifts else "Drive, steer, brake and reverse"]] + shifting + [
 			[key.call(&"handbrake"), "Handbrake (hold)"],
 			[key.call(&"leave_seat"), "Leave the seat"],
 			["%s / %s" % [InputActions.text(&"zoom", true), key.call(&"camera_view")], "Zoom, camera view"],

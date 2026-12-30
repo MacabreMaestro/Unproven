@@ -21,6 +21,12 @@ struct InlandWater {
 	bool arctic_river = false;           // these only run in summer
 };
 
+// What the ground is made of, as shares of it.
+struct GroundMix {
+	float hard = 1.0f; // rock, and whatever isn't ground at all
+	float soil = 0.0f, sand = 0.0f, snow = 0.0f, mud = 0.0f, ice = 0.0f;
+};
+
 class GroundSource {
 public:
 	virtual ~GroundSource() = default;
@@ -37,6 +43,7 @@ public:
 	// nothing should swim there either).
 	virtual bool sea_possible(double x, double z) const { return true; }
 	// Lakes and rivers: false if there is none here. The ground may still stand above its surface.
+	virtual GroundMix mix(double x, double z) const { return {}; }
 	virtual bool inland_water(double x, double z, InlandWater &out) const { return false; }
 };
 

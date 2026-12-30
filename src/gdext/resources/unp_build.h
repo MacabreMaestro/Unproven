@@ -150,6 +150,7 @@ public:
 
 	// What its machines make together, with the settings of its parts (drive_info.h). Found anew each time.
 	Dictionary get_drive(const Dictionary &settings) const;
+	Dictionary get_wheel_room(const Dictionary &settings, const Vector3i &at) const;
 	Dictionary get_shaft_fit(const Vector3i &on, int on_turn, const Vector3i &side, const Vector3 &point, int shape, const Vector3i &size, int turn, bool keep_turn) const;
 
 	PackedByteArray to_bytes() const;

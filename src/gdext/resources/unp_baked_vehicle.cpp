@@ -94,7 +94,7 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, const unp::buildin
 	m_apart.clear();
 	for (const auto &[spot, part] : build.parts()) {
 		const unp::building::Drive drive = part.form().drive;
-		if ((drive != unp::building::Drive::kWheel && drive != unp::building::Drive::kAxle && drive != unp::building::Drive::kSeat) ||
+		if ((drive != unp::building::Drive::kWheel && drive != unp::building::Drive::kAxle && drive != unp::building::Drive::kArm && drive != unp::building::Drive::kSeat) ||
 				std::find(m_hidden.begin(), m_hidden.end(), spot.at) != m_hidden.end()) {
 			continue;
 		}
@@ -115,7 +115,7 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, const unp::buildin
 			one.middle = (low + (frame.shafts[last - 1].at + frame.shafts[last].at) * 0.5f) * unp::building::kCell;
 			one.axis = frame.shafts[last].way;
 		}
-		if (drive == unp::building::Drive::kAxle) {
+		if (drive == unp::building::Drive::kAxle || drive == unp::building::Drive::kArm) {
 			one.springs[0] = unp::building::Build::apart_mesh(part, 2);
 			one.springs[1] = unp::building::Build::apart_mesh(part, 3);
 		}

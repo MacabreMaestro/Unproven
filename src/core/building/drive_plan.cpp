@@ -138,6 +138,11 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 		} else if (drive == Drive::kDifferential || drive == Drive::kAxle) {
 			const int in = sets.add(), left = sets.add(), right = sets.add();
 			one.ends = { in, in, left, right };
+		} else if (drive == Drive::kTransfer) {
+			one.ends = { sets.add(), sets.add(), sets.add() };
+		} else if (drive == Drive::kArm) {
+			const int through = sets.add();
+			one.ends = { through, through };
 		} else {
 			one.ends.assign(shafts.size(), shafts.empty() ? -1 : sets.add());
 		}
@@ -240,7 +245,7 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 			plan.problems.push_back({ DrivePlan::Trouble::kLooseEngine, engine.sections[0] });
 		}
 	}
-	std::vector<int> axle_of(machines.size(), -1);
+	std::vector<int> axle_of(machines.size(), -1), arm_of(machines.size(), -1);
 	for (std::size_t m = 0; m < machines.size(); ++m) {
 		const Machine &one = machines[m];
 		const Drive drive = one.part->form().drive;
@@ -250,9 +255,30 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 			box.in = node(one.ends[0]);
 			box.out = node(one.ends[1]);
 			const Cell size = one.part->turned().size;
-			const int length = std::max({ size.x, size.y, size.z });
-			box.gears = length <= 2 ? 3 : length == 3 ? 5 : 8;
+			const int along = main_axis(one.part->turned().shafts[0].way), length = size[along], thick = size[(along + 1) % 3];
+			box.most = box.gears = length <= 2 ? 3 : length == 3 ? 5 : 8;
+			box.takes = thick <= 1 ? 600.0f : thick <= 3 ? 6000.0f : 30000.0f;
 			plan.gearboxes.push_back(box);
+		} else if (drive == Drive::kTransfer) {
+			DrivePlan::Transfer transfer;
+			transfer.at = one.spot.at;
+			transfer.in = node(one.ends[0]);
+			transfer.front = node(one.ends[1]);
+			transfer.rear = node(one.ends[2]);
+			plan.transfers.push_back(transfer);
+		} else if (drive == Drive::kArm) {
+			arm_of[m] = int(plan.arms.size());
+			DrivePlan::Arm arm;
+			arm.at = one.spot.at;
+			arm.body = one.body;
+			const Point low{ float(one.spot.at.x), float(one.spot.at.y), float(one.spot.at.z) };
+			arm.from = (low + one.part->turned().shafts[0].at) * kCell;
+			arm.to = (low + one.part->turned().shafts[1].at) * kCell;
+			plan.arms.push_back(arm);
+			if (turn_point(one.spot.turn, { 0, 1, 0 }).y < 0.5f) {
+				plan.problems.push_back({ DrivePlan::Trouble::kTiltedAxle, one.spot.at });
+				arm_of[m] = -2;
+			}
 		} else if (drive == Drive::kDifferential || drive == Drive::kAxle) {
 			DrivePlan::Differential diff;
 			diff.at = one.spot.at;
@@ -306,6 +332,11 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 				reach(diff.in), reach(diff.left), reach(diff.right);
 			}
 		}
+		for (const DrivePlan::Transfer &one : plan.transfers) {
+			if (one.in == at || one.front == at || one.rear == at) {
+				reach(one.in), reach(one.front), reach(one.rear);
+			}
+		}
 	}
 	for (DrivePlan::Gearbox &box : plan.gearboxes) {
 		if (far[std::size_t(box.in)] < 0) {
@@ -317,12 +348,28 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 		}
 		box.engine = whose[std::size_t(box.in)];
 	}
+	const bool any = std::any_of(plan.engines.begin(), plan.engines.end(), [](const DrivePlan::Engine &one) { return one.node >= 0; });
 	for (std::size_t i = 0; i < plan.differentials.size(); ++i) {
 		DrivePlan::Differential &diff = plan.differentials[i];
 		const int in = far[std::size_t(diff.in)];
+		// An axle nothing drives is fine (a front axle); a differential alone is for power.
+		if (any && !diff.axle && in < 0) {
+			plan.problems.push_back({ DrivePlan::Trouble::kNoPower, diff.at });
+		}
 		if (in >= 0 && (far[std::size_t(diff.left)] < in || far[std::size_t(diff.right)] < in)) {
 			plan.problems.push_back({ DrivePlan::Trouble::kTurnedRound, diff.at });
 		}
+	}
+	for (DrivePlan::Transfer &one : plan.transfers) {
+		const int in = far[std::size_t(one.in)];
+		if (in < 0) {
+			plan.problems.push_back({ DrivePlan::Trouble::kNoPower, one.at });
+			continue;
+		}
+		if (far[std::size_t(one.front)] < in || far[std::size_t(one.rear)] < in) {
+			plan.problems.push_back({ DrivePlan::Trouble::kTurnedRound, one.at });
+		}
+		one.engine = whose[std::size_t(one.in)];
 	}
 	// One that shares between others: what its sides turn (through gearboxes too) leads into another.
 	for (DrivePlan::Differential &diff : plan.differentials) {
@@ -336,6 +383,9 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 			}
 			for (const DrivePlan::Differential &other : plan.differentials) {
 				diff.between = diff.between || (&other != &diff && other.in == at);
+			}
+			for (const DrivePlan::Transfer &other : plan.transfers) {
+				diff.between = diff.between || other.in == at;
 			}
 		}
 	}
@@ -387,64 +437,161 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 						}
 					}
 				}
+				if (drive == Drive::kArm && arm_of[std::size_t(other)] >= 0 && wheel.arm < 0) {
+					wheel.arm = arm_of[std::size_t(other)];
+				}
 			}
 		}
 		if (wheel.axle >= 0) {
 			plan.axles[std::size_t(wheel.axle)].wheels[wheel.side].push_back(int(plan.wheels.size()));
 		}
+		if (wheel.arm >= 0) {
+			plan.arms[std::size_t(wheel.arm)].wheels.push_back(int(plan.wheels.size()));
+		}
 		plan.wheels.push_back(wheel);
 	}
 
-	// What is missing.
+	// The wheel across: at the other end of its axle, or on the nearest arm at the other side.
+	for (std::size_t i = 0; i < plan.wheels.size(); ++i) {
+		DrivePlan::Wheel &wheel = plan.wheels[i];
+		if (wheel.axle >= 0) {
+			const std::vector<int> &across = plan.axles[std::size_t(wheel.axle)].wheels[1 - wheel.side];
+			wheel.partner = across.empty() ? -1 : across[0];
+		}
+		float nearest = 1e9f;
+		for (std::size_t k = 0; k < plan.wheels.size() && wheel.arm >= 0; ++k) {
+			const DrivePlan::Wheel &other = plan.wheels[k];
+			const float away = std::fabs(other.across - wheel.across);
+			const bool faces = other.arm >= 0 && other.arm != wheel.arm && other.body == wheel.body && std::fabs(other.along - wheel.along) < kLine && std::fabs(other.middle.y - wheel.middle.y) < kLine;
+			const auto out = [&](const DrivePlan::Wheel &one) { return (plan.arms[std::size_t(one.arm)].to - plan.arms[std::size_t(one.arm)].from).dot(left); };
+			if (faces && out(other) * out(wheel) < 0 && away < nearest) {
+				nearest = away;
+				wheel.partner = int(k);
+			}
+		}
+	}
 	far.resize(std::size_t(plan.nodes), -1); // (with those only wheels are on)
-	bool drives = false;
-	for (const DrivePlan::Wheel &wheel : plan.wheels) {
-		drives = drives || (wheel.node >= 0 && far[std::size_t(wheel.node)] >= 0);
+	for (const int one : far) {
+		plan.powered.push_back(one >= 0);
 	}
-	const bool any = std::any_of(plan.engines.begin(), plan.engines.end(), [](const DrivePlan::Engine &one) { return one.node >= 0; });
-	if (any && !drives) {
-		plan.problems.push_back({ DrivePlan::Trouble::kNoWheels, plan.engines[0].sections[0] });
+	check(plan);
+	return plan;
+}
+
+std::vector<float> strain(const DrivePlan &plan) {
+	std::vector<float> torque(std::size_t(plan.nodes), 0.0f), out;
+	for (const DrivePlan::Engine &engine : plan.engines) {
+		if (engine.node >= 0) {
+			vehicles::EngineSpec spec;
+			spec.litres = engine.litres;
+			torque[std::size_t(engine.node)] += spec.peak_torque();
+		}
 	}
-	if (drives) {
-		// What the engines turn without a gearbox between.
-		std::vector<bool> direct(std::size_t(plan.nodes), false);
-		for (const DrivePlan::Engine &engine : plan.engines) {
-			if (engine.node >= 0) {
-				direct[std::size_t(engine.node)] = true;
-			}
+	const auto pass = [&](int from, int to, float by) { torque[std::size_t(to)] = std::max(torque[std::size_t(to)], std::min(torque[std::size_t(from)] * by, 1e9f)); };
+	for (std::size_t round = 0; round < plan.gearboxes.size() + plan.differentials.size() + plan.transfers.size(); ++round) {
+		for (const DrivePlan::Gearbox &box : plan.gearboxes) {
+			pass(box.in, box.out, box.lowest);
 		}
-		for (bool more = true; more;) {
-			more = false;
-			for (const DrivePlan::Differential &diff : plan.differentials) {
-				for (const int side : { diff.left, diff.right }) {
-					if (direct[std::size_t(diff.in)] && !direct[std::size_t(side)]) {
-						direct[std::size_t(side)] = more = true;
-					}
-				}
-			}
-		}
-		int with = 0, without = 0;
-		for (const DrivePlan::Wheel &wheel : plan.wheels) {
-			if (wheel.node >= 0 && far[std::size_t(wheel.node)] >= 0) {
-				++(direct[std::size_t(wheel.node)] ? without : with);
-			}
-		}
-		if (with == 0) {
-			plan.problems.push_back({ DrivePlan::Trouble::kNoGearbox, plan.engines[0].sections[0] });
-		} else if (without > 0) {
-			plan.problems.push_back({ DrivePlan::Trouble::kUnevenGears, plan.engines[0].sections[0] });
+		for (const DrivePlan::Transfer &one : plan.transfers) { // (locked, one side may have it all)
+			pass(one.in, one.front, one.low);
+			pass(one.in, one.rear, one.low);
 		}
 		for (const DrivePlan::Differential &diff : plan.differentials) {
-			// An axle nothing drives is fine (a front axle); a differential alone is for power.
-			if (!diff.axle && far[std::size_t(diff.in)] < 0) {
-				plan.problems.push_back({ DrivePlan::Trouble::kNoPower, diff.at });
-			}
-		}
-		if (plan.seats.empty()) {
-			plan.problems.push_back({ DrivePlan::Trouble::kNoSeat, plan.engines[0].sections[0] });
+			const float by = 0.5f * (diff.between ? 1.0f : diff.ratio);
+			pass(diff.in, diff.left, by);
+			pass(diff.in, diff.right, by);
 		}
 	}
-	return plan;
+	for (const DrivePlan::Gearbox &box : plan.gearboxes) {
+		const float takes = box.kind == vehicles::Shift::kContinuous ? 0.5f * box.takes : box.takes;
+		out.push_back(box.engine >= 0 ? torque[std::size_t(box.in)] / takes : 0.0f);
+	}
+	return out;
+}
+
+void check(DrivePlan &plan) {
+	plan.problems.erase(std::remove_if(plan.problems.begin(), plan.problems.end(), [](const DrivePlan::Problem &one) { return one.what >= DrivePlan::Trouble::kNoWheels; }), plan.problems.end());
+	const auto powered = [&](int node) { return node >= 0 && plan.powered[std::size_t(node)]; };
+	// What leads to a wheel that is turned: a side that doesn't would spin alone.
+	std::vector<bool> leads(std::size_t(plan.nodes), false);
+	bool drives = false;
+	for (const DrivePlan::Wheel &wheel : plan.wheels) {
+		drives = drives || powered(wheel.node);
+		if (wheel.node >= 0) {
+			leads[std::size_t(wheel.node)] = true;
+		}
+	}
+	for (bool more = true; more;) {
+		more = false;
+		const auto lead = [&](int in, int out) {
+			if (leads[std::size_t(out)] && !leads[std::size_t(in)]) {
+				leads[std::size_t(in)] = more = true;
+			}
+		};
+		for (const DrivePlan::Gearbox &box : plan.gearboxes) {
+			lead(box.in, box.out);
+		}
+		for (const DrivePlan::Differential &diff : plan.differentials) {
+			lead(diff.in, diff.left), lead(diff.in, diff.right);
+		}
+		for (const DrivePlan::Transfer &one : plan.transfers) {
+			lead(one.in, one.front), lead(one.in, one.rear);
+		}
+	}
+	for (DrivePlan::Differential &diff : plan.differentials) {
+		diff.blind = leads[std::size_t(diff.left)] != leads[std::size_t(diff.right)];
+	}
+	for (DrivePlan::Transfer &one : plan.transfers) {
+		one.blind = leads[std::size_t(one.front)] != leads[std::size_t(one.rear)];
+	}
+	const auto runs = std::find_if(plan.engines.begin(), plan.engines.end(), [](const DrivePlan::Engine &one) { return one.node >= 0; });
+	if (runs != plan.engines.end() && !drives) {
+		plan.problems.push_back({ DrivePlan::Trouble::kNoWheels, runs->sections[0] });
+	}
+	if (!drives) {
+		return;
+	}
+	// What the engines turn without a gearbox between.
+	std::vector<bool> direct(std::size_t(plan.nodes), false);
+	for (const DrivePlan::Engine &engine : plan.engines) {
+		if (engine.node >= 0) {
+			direct[std::size_t(engine.node)] = true;
+		}
+	}
+	for (bool more = true; more;) {
+		more = false;
+		const auto lead = [&](int in, int out) {
+			if (direct[std::size_t(in)] && !direct[std::size_t(out)]) {
+				direct[std::size_t(out)] = more = true;
+			}
+		};
+		for (const DrivePlan::Differential &diff : plan.differentials) {
+			lead(diff.in, diff.left), lead(diff.in, diff.right);
+		}
+		for (const DrivePlan::Transfer &one : plan.transfers) {
+			lead(one.in, one.front), lead(one.in, one.rear);
+		}
+	}
+	int with = 0, without = 0;
+	for (const DrivePlan::Wheel &wheel : plan.wheels) {
+		if (powered(wheel.node)) {
+			++(direct[std::size_t(wheel.node)] ? without : with);
+		}
+	}
+	if (with == 0) {
+		plan.problems.push_back({ DrivePlan::Trouble::kNoGearbox, runs->sections[0] });
+	} else if (without > 0) {
+		plan.problems.push_back({ DrivePlan::Trouble::kUnevenGears, runs->sections[0] });
+	}
+	const std::vector<float> strained = strain(plan);
+	for (std::size_t i = 0; i < strained.size(); ++i) {
+		if (strained[i] > 1.0f) {
+			plan.problems.push_back({ DrivePlan::Trouble::kWeakGearbox, plan.gearboxes[i].at });
+		}
+	}
+	if (plan.seats.empty()) {
+		plan.problems.push_back({ DrivePlan::Trouble::kNoSeat, runs->sections[0] });
+	}
 }
 
 vehicles::DriveSpec make_spec(const DrivePlan &plan) {
@@ -461,13 +608,38 @@ vehicles::DriveSpec make_spec(const DrivePlan &plan) {
 		vehicles::GearboxSpec one;
 		one.in = box.in;
 		one.out = box.out;
-		one.ratios = vehicles::spread_ratios(box.gears, box.lowest, box.highest);
+		one.kind = box.kind;
+		one.ratios = box.kind == vehicles::Shift::kContinuous ? std::vector<float>{ box.lowest, box.highest } : vehicles::spread_ratios(box.gears, box.lowest, box.highest);
+		for (std::size_t g = 0; g < one.ratios.size() && box.kind != vehicles::Shift::kContinuous; ++g) {
+			one.ratios[g] = box.own[g] > 0 ? box.own[g] : one.ratios[g];
+			one.ratios[g] = g > 0 ? std::min(one.ratios[g], one.ratios[g - 1]) : one.ratios[g]; // each at least as fast as the one below it
+		}
 		one.reverse = box.lowest;
 		one.engine = box.engine;
+		one.loss = box.kind == vehicles::Shift::kManual ? 0.02f : box.kind == vehicles::Shift::kAutomatic ? 0.06f : 0.1f;
 		spec.gearboxes.push_back(std::move(one));
 	}
+	const std::vector<float> strained = strain(plan);
+	for (std::size_t i = 0; i < strained.size(); ++i) {
+		if (strained[i] > 1.0f / vehicles::EngineSpec{}.clutch) { // what is on that shaft shares what the gearbox takes
+			for (std::size_t e = 0; e < plan.engines.size(); ++e) {
+				if (plan.engines[e].node >= 0 && plan.engines[e].node == plan.engines[std::size_t(plan.gearboxes[i].engine)].node) {
+					spec.engines[e].clutch = std::min(spec.engines[e].clutch, 1.0f / strained[i]);
+				}
+			}
+		}
+	}
+	std::vector<int> ranged; // what comes out of the gears of each transfer case
+	for (const DrivePlan::Transfer &one : plan.transfers) {
+		ranged.push_back(extra());
+		spec.gearboxes.push_back({ one.in, ranged.back(), { one.low, 1.0f }, 1.0f, one.engine, vehicles::Shift::kRange, 0.0f });
+	}
 	for (const DrivePlan::Differential &diff : plan.differentials) {
-		spec.differentials.push_back({ diff.in, diff.left, diff.right, diff.between ? 1.0f : diff.ratio, diff.locked });
+		spec.differentials.push_back({ diff.in, diff.left, diff.right, diff.between ? 1.0f : diff.ratio, diff.locked || diff.blind });
+	}
+	for (std::size_t i = 0; i < plan.transfers.size(); ++i) {
+		const DrivePlan::Transfer &one = plan.transfers[i];
+		spec.differentials.push_back({ ranged[i], one.front, one.rear, 1.0f, one.locked || one.blind });
 	}
 	for (const DrivePlan::Wheel &wheel : plan.wheels) {
 		vehicles::WheelSpec one;
@@ -551,16 +723,80 @@ std::vector<float> steering(const DrivePlan &plan, float angle) {
 	for (const DrivePlan::Wheel &wheel : plan.wheels) {
 		middle += wheel.across / float(plan.wheels.size());
 	}
-	const float centre = reach / std::tan(angle); // what it turns about is this far to the left
 	for (std::size_t i = 0; i < signs.size(); ++i) {
 		if (signs[i] == 0) {
 			continue;
 		}
+		const float centre = reach / std::tan(std::clamp(angle, -plan.wheels[i].most_steer, plan.wheels[i].most_steer)); // what it turns about is this far to the left
 		const float ahead = plan.wheels[i].along - pivot;
 		const float far = std::max(std::fabs(ahead), 0.1f * reach);
 		const bool natural = ahead * float(signs[i]) > 0; // it rolls around that point; else (all wheels one way) only as far
 		const float from = natural ? std::fabs(centre) - (centre > 0 ? 1.0f : -1.0f) * (plan.wheels[i].across - middle) : std::fabs(centre);
 		out[i] = std::atan2(far, std::max(from, 0.1f)) * float(signs[i]) * (angle > 0 ? 1.0f : -1.0f);
+	}
+	return out;
+}
+
+WheelRoom wheel_room(const Build &build, const DrivePlan &plan, int index) {
+	constexpr int kSides = 16;
+	const DrivePlan::Wheel &wheel = plan.wheels[std::size_t(index)];
+	WheelRoom out;
+	const float radius = 0.5f * wheel.size * wheel.fill, half = 0.5f * wheel.width;
+	std::vector<float> angles = { 0.0f }, heights = { 0.0f };
+	if (steered(plan)[std::size_t(index)]) {
+		for (const float share : { -1.0f, -0.5f, 0.5f, 1.0f }) {
+			angles.push_back(steering(plan, share * wheel.most_steer)[std::size_t(index)]);
+		}
+	}
+	if (wheel.axle >= 0 || wheel.arm >= 0) {
+		heights = { vehicles::spring_rise(wheel.travel, radius), -wheel.height };
+	}
+	std::vector<std::pair<Hull, Point>> tires; // in cells
+	Point low{ 1e9f, 1e9f, 1e9f }, high{ -1e9f, -1e9f, -1e9f };
+	for (const float angle : angles) {
+		const Point forward = wheel.forward * std::cos(angle) + left_of(wheel.forward) * std::sin(angle), axle = left_of(forward);
+		std::vector<Point> corners;
+		for (int i = 0; i < kSides; ++i) {
+			const float around = 6.2831853f * (float(i) + 0.5f) / float(kSides);
+			for (const float side : { -half, half }) {
+				corners.push_back((axle * side + forward * (radius * std::cos(around)) + Point{ 0, radius * std::sin(around), 0 }) * (1.0f / kCell));
+			}
+		}
+		const Hull hull = hull_of(corners);
+		for (const float up : heights) {
+			const Point middle = wheel.middle + Point{ 0, up, 0 };
+			out.tires.push_back({ middle, axle });
+			tires.push_back({ hull, middle * (1.0f / kCell) });
+			for (const Point &corner : corners) {
+				for (int k = 0; k < 3; ++k) {
+					low[k] = std::min(low[k], corner[k] + middle[k] / kCell);
+					high[k] = std::max(high[k], corner[k] + middle[k] / kCell);
+				}
+			}
+		}
+	}
+	const auto cell = [](const Point &p) { return Cell{ int(std::floor(p.x)), int(std::floor(p.y)), int(std::floor(p.z)) }; };
+	for (const Spot &spot : build.parts_in(cell(low), cell(high))) {
+		const Part *part = build.part(spot);
+		const Drive drive = part != nullptr ? part->form().drive : Drive::kNone;
+		// What is held by the same hub: other wheels beside it, the axle, the arm, the hub itself.
+		if (part == nullptr || spot.at == wheel.at || drive == Drive::kHub || (wheel.axle >= 0 && spot.at == plan.axles[std::size_t(wheel.axle)].at) || (wheel.arm >= 0 && spot.at == plan.arms[std::size_t(wheel.arm)].at)) {
+			continue;
+		}
+		const auto other = std::find_if(plan.wheels.begin(), plan.wheels.end(), [&](const DrivePlan::Wheel &one) { return one.at == spot.at; });
+		if (drive == Drive::kWheel && other != plan.wheels.end() && std::fabs(other->along - wheel.along) < kLine && std::fabs(other->middle.y - wheel.middle.y) < kLine) {
+			continue;
+		}
+		const Point at{ float(spot.at.x), float(spot.at.y), float(spot.at.z) };
+		bool meets = false;
+		for (const Hull &hull : part->turned().hulls) {
+			for (const auto &[tire, middle] : tires) {
+				meets = meets || overlap(hull, at, tire, middle);
+			}
+		}
+		if (meets) {
+			out.in_the_way.push_back(spot);
+		}
 	}
 	return out;
 }
@@ -592,7 +828,9 @@ DriveSummary summarize(const DrivePlan &plan) {
 		}
 	}
 	for (const DrivePlan::Gearbox &box : plan.gearboxes) {
-		out.gears = std::max(out.gears, box.gears);
+		const bool stepless = box.kind == vehicles::Shift::kContinuous;
+		out.stepless = out.stepless || stepless;
+		out.gears = std::max(out.gears, stepless ? 1 : box.gears);
 	}
 	const std::vector<bool> turned = steered(plan);
 	for (std::size_t i = 0; i < spec.wheels.size(); ++i) {

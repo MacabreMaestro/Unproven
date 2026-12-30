@@ -44,6 +44,9 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("create_drive", "vehicle", "bodies", "settings"), &UnpPhysicsWorld::create_drive);
 	ClassDB::bind_method(D_METHOD("set_drive_controls", "drive", "steering", "brake", "handbrake", "forward"), &UnpPhysicsWorld::set_drive_controls);
 	ClassDB::bind_method(D_METHOD("set_drive_engine", "drive", "engine", "throttle", "running"), &UnpPhysicsWorld::set_drive_engine);
+	ClassDB::bind_method(D_METHOD("set_drive_gear", "drive", "gearbox", "gear"), &UnpPhysicsWorld::set_drive_gear);
+	ClassDB::bind_method(D_METHOD("set_drive_transfer", "drive", "transfer", "locked", "low"), &UnpPhysicsWorld::set_drive_transfer);
+	ClassDB::bind_method(D_METHOD("is_drive_low", "drive", "transfer"), &UnpPhysicsWorld::is_drive_low);
 	ClassDB::bind_method(D_METHOD("set_drive_lock", "drive", "differential", "locked"), &UnpPhysicsWorld::set_drive_lock);
 	ClassDB::bind_method(D_METHOD("set_drive_wheel", "drive", "wheel", "steering", "brake"), &UnpPhysicsWorld::set_drive_wheel);
 	ClassDB::bind_method(D_METHOD("get_drive_wheels", "drive"), &UnpPhysicsWorld::get_drive_wheels);
@@ -64,6 +67,7 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_body_motion", "body_id"), &UnpPhysicsWorld::get_body_motion);
 	ClassDB::bind_method(D_METHOD("frame_at", "x", "altitude", "z"), &UnpPhysicsWorld::frame_at);
 	ClassDB::bind_method(D_METHOD("set_ground", "surface", "sea"), &UnpPhysicsWorld::set_ground);
+	ClassDB::bind_method(D_METHOD("set_ground_wetness", "wet"), &UnpPhysicsWorld::set_ground_wetness);
 	ClassDB::bind_method(D_METHOD("get_ground_height", "position"), &UnpPhysicsWorld::get_ground_height);
 	ClassDB::bind_method(D_METHOD("set_origin", "x", "z", "around"), &UnpPhysicsWorld::set_origin, DEFVAL(Vector3()));
 	ClassDB::bind_method(D_METHOD("get_altitude", "position"), &UnpPhysicsWorld::get_altitude);
@@ -336,6 +340,7 @@ int UnpPhysicsWorld::create_drive(const Ref<UnpBakedVehicle> &vehicle, const Pac
 		}
 	}
 	const unp::vehicles::DriveSpec spec = unp::building::make_spec(made->plan);
+	std::vector<int> low; // transfer cases that begin in their low range
 	std::vector<unp::physics::WheelSetup> wheels;
 	for (std::size_t i = 0; i < made->plan.wheels.size(); ++i) {
 		const unp::building::DrivePlan::Wheel &from = made->plan.wheels[i];
@@ -350,18 +355,30 @@ int UnpPhysicsWorld::create_drive(const Ref<UnpBakedVehicle> &vehicle, const Pac
 		wheel.radius = spec.wheels[i].radius;
 		wheel.width = from.width * 0.9f;
 		wheel.stiffness = from.stiffness;
-		if (from.axle >= 0) {
-			wheel.travel = unp::building::DrivePlan::kSpringTravel;
-			const std::vector<int> &across = made->plan.axles[std::size_t(from.axle)].wheels[1 - from.side];
-			wheel.partner = across.empty() ? -1 : across[0];
+		wheel.damping = from.damping;
+		wheel.height = from.height;
+		wheel.roll = from.roll;
+		wheel.tire = from.tire;
+		wheel.inflated = from.inflated;
+		if (from.axle >= 0 || from.arm >= 0) {
+			wheel.travel = from.travel;
+			wheel.partner = from.partner;
 		}
 		wheels.push_back(wheel);
+	}
+	for (std::size_t i = 0; i < made->plan.transfers.size(); ++i) {
+		if (made->plan.transfers[i].range) {
+			low.push_back(int(made->plan.gearboxes.size() + i));
+		}
 	}
 	made->own_steering.assign(wheels.size(), NAN);
 	made->own_brake.assign(wheels.size(), NAN);
 	made->drive = m_world->create_drive(spec, wheels, all);
 	if (made->drive < 0) {
 		return -1;
+	}
+	for (const int box : low) {
+		m_world->drive(made->drive)->train().set_gear(box, 1);
 	}
 	auto slot = std::find(m_drives.begin(), m_drives.end(), nullptr);
 	if (slot == m_drives.end()) {
@@ -411,9 +428,34 @@ void UnpPhysicsWorld::set_drive_engine(int index, int engine, double throttle, b
 
 void UnpPhysicsWorld::set_drive_lock(int index, int differential, bool locked) {
 	UNP_DRIVE(index, )
-	if (differential >= 0 && std::size_t(differential) < of->plan.differentials.size() && drive->train().spec().differentials[std::size_t(differential)].locked != locked) {
+	if (differential >= 0 && std::size_t(differential) < of->plan.differentials.size() && !of->plan.differentials[std::size_t(differential)].blind && drive->train().spec().differentials[std::size_t(differential)].locked != locked) {
 		drive->train().set_locked(differential, locked);
 	}
+}
+
+void UnpPhysicsWorld::set_drive_gear(int index, int gearbox, int gear) {
+	UNP_DRIVE(index, )
+	if (gearbox >= 0 && std::size_t(gearbox) < of->plan.gearboxes.size()) {
+		drive->train().set_gear(gearbox, gear);
+	}
+}
+
+void UnpPhysicsWorld::set_drive_transfer(int index, int transfer, bool locked, bool low) {
+	UNP_DRIVE(index, )
+	if (transfer < 0 || std::size_t(transfer) >= of->plan.transfers.size()) {
+		return;
+	}
+	const int box = int(of->plan.gearboxes.size()) + transfer, differential = int(of->plan.differentials.size()) + transfer;
+	drive->train().set_gear(box, low ? 1 : 2);
+	const bool fast = locked || of->plan.transfers[std::size_t(transfer)].blind;
+	if (drive->train().spec().differentials[std::size_t(differential)].locked != fast) {
+		drive->train().set_locked(differential, fast);
+	}
+}
+
+bool UnpPhysicsWorld::is_drive_low(int index, int transfer) const {
+	UNP_DRIVE(index, false)
+	return transfer >= 0 && std::size_t(transfer) < of->plan.transfers.size() && drive->train().ratio(int(of->plan.gearboxes.size()) + transfer) > 1.0f;
 }
 
 void UnpPhysicsWorld::set_drive_wheel(int index, int wheel, double steering, double brake) {
@@ -434,7 +476,8 @@ PackedFloat32Array UnpPhysicsWorld::get_drive_wheels(int index) const {
 	UNP_DRIVE(index, out)
 	for (int i = 0; i < drive->wheel_count(); ++i) {
 		const unp::physics::Drive::WheelState now = drive->state(i);
-		for (const float number : { now.drop, now.steering, now.angle, now.speed, now.slip, now.load, now.on_ground ? 1.0f : 0.0f }) {
+		const float loose = now.ground.sand + now.ground.snow + now.ground.mud;
+		for (const float number : { now.drop, now.steering, now.angle, now.speed, now.slip, now.load, now.on_ground ? 1.0f : 0.0f, now.grip, now.ground.hard + now.ground.ice, loose }) {
 			out.push_back(number);
 		}
 	}
@@ -616,6 +659,11 @@ void UnpPhysicsWorld::set_ground(const Ref<UnpWorldSurface> &surface, bool sea) 
 	m_ground = surface->surface();
 	m_map_side = surface->surface()->size();
 	m_world->set_ground(m_ground, sea);
+}
+
+void UnpPhysicsWorld::set_ground_wetness(double wet) {
+	ensure_world();
+	m_world->set_wetness(float(std::clamp(wet, 0.0, 1.0)));
 }
 
 double UnpPhysicsWorld::get_ground_height(const Vector3 &position) const {

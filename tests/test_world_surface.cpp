@@ -210,6 +210,41 @@ TEST_CASE("world surface: arctic ground is the roughest, desert the smoothest bu
 	CHECK(share < 0.9f);
 }
 
+TEST_CASE("world surface: what tires stand on is as it looks") {
+	const WorldSurface &surface = *test_surface();
+	const auto at = [&](double x, double z) {
+		const GroundMix mix = surface.mix(x, z);
+		CHECK(mix.hard + mix.soil + mix.sand + mix.snow + mix.mud + mix.ice == doctest::Approx(1.0));
+		CHECK(std::min({ mix.hard, mix.soil, mix.sand, mix.snow, mix.mud, mix.ice }) >= 0.0f);
+		return mix;
+	};
+	int snow = 0, sand = 0, soil = 0;
+	const double side = surface.size();
+	for (int i = 0; i < 60; ++i) {
+		for (int j = 0; j < 60; ++j) {
+			const double x = (double(i) / 60.0 - 0.5) * side, z = (double(j) / 60.0 - 0.5) * side;
+			const SurfacePoint p = surface.sample(x, z);
+			if (p.height < 6.0f || p.rock > 0.05f || p.wet > 0.05f || p.frozen > 0.0f || p.oasis > 0.0f || p.volcanic > 0.0f || p.height > 800.0f) {
+				continue;
+			}
+			const GroundMix mix = at(x, z);
+			if (p.arctic > 0.95f) {
+				++snow;
+				CHECK(mix.snow > 0.9f);
+			} else if (p.desert > 0.95f && p.arctic < 0.05f) {
+				++sand;
+				CHECK(mix.sand > 0.9f);
+			} else if (p.desert < 0.05f && p.arctic < 0.05f) {
+				++soil;
+				CHECK(mix.soil > 0.85f);
+			}
+		}
+	}
+	CHECK(snow > 0);
+	CHECK(soil > 0);
+	CHECK(sand + snow + soil > 100);
+}
+
 TEST_CASE("terrain chunks: neighbours and levels meet, triangles face up") {
 	const auto surface = test_surface();
 	const int cells = 16;

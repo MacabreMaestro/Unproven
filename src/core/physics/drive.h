@@ -6,7 +6,9 @@
 #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
 
 #include "core/vehicles/drivetrain.h"
+#include "core/vehicles/tires.h"
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -20,8 +22,12 @@ struct WheelSetup {
 	float radius = 0.5f, width = 0.2f;
 	float travel = 0.0f;   // m up and down from there on its springs; 0: held fast, only the tire gives
 	float stiffness = 1.0f; // of its springs: 1 as it should be for the weight on it, 0.5 half as fast a swing, 2 twice
-	int partner = -1;      // the wheel at the other end of its axle
-	float grip = 0.9f;     // of the weight on it: what its tire holds
+	float damping = 1.0f;  // of its springs: 1 as it should be
+	float height = 0.0f;   // m it stands lower than it was built, which lifts the vehicle
+	float roll = 1.0f;     // against leaning: 1 as usual, 0 not at all
+	int partner = -1;      // the wheel across from it
+	vehicles::Tire tire = vehicles::Tire::kAllTerrain;
+	float inflated = 1.0f; // 1 as usual, 0.5 half the pressure, 2 twice
 };
 
 // The wheels of a vehicle on the ground, and the drivetrain that turns them. They are no bodies: a
@@ -54,13 +60,17 @@ public:
 		float slip = 0;     // m/s its tire slides over the ground
 		float load = 0;     // N on it
 		bool on_ground = false;
+		float grip = 0;     // of the weight on it: what its tire holds there
+		GroundMix ground;   // what it stands on
 	};
 	WheelState state(int wheel) const;
 	void set_angle(int wheel, float angle);
 
-	// Around PhysicsSystem::Update().
+	// Around PhysicsSystem::Update(). `ground_at`: what the ground is made of at a place, asked where a
+	// wheel stands on it; `wet`: by rain, 0 to 1.
+	using GroundAt = std::function<GroundMix(JPH::RVec3Arg)>;
 	void begin(float dt);
-	void finish(float dt);
+	void finish(float dt, const GroundAt &ground_at, float wet);
 	// False once none of its wheels are on anything any more.
 	bool remove_body(const JPH::BodyID &id);
 	bool has(const JPH::BodyID &id) const;
@@ -83,6 +93,10 @@ private:
 		int constraint = -1, index = -1; // and its number there
 		float slip = 0, load = 0, drop = 0;
 		bool on_ground = false;
+		vehicles::Traction traction; // where it stands
+		GroundMix ground;
+		JPH::RVec3 looked = JPH::RVec3::sZero(); // where `ground` was asked for
+		bool on_tile = false;        // it was the ground itself
 	};
 	struct Part { // the wheels of one body
 		JPH::BodyID body;

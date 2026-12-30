@@ -2,7 +2,7 @@ class_name DriveSounds
 extends RefCounted
 ## What the drivetrain of one vehicle sounds like (VehicleSounds): each engine at the pitch of its
 ## strokes, louder the more cylinders it has and the harder it works; the gears and shafts behind it;
-## and the wheels, that roll over the ground or slide on it.
+## and shift; and the wheels, that roll over the ground or slide on it, each kind of ground its own way.
 
 const RUNS := 120.0              # rpm: less than this it is off
 const FULL := 2800.0
@@ -18,6 +18,8 @@ var _sounds: WorldSounds
 var _vehicle: Vehicle
 var _drive: VehicleDrive
 var _on: Array[bool] = []        # each engine
+var _gears: PackedInt32Array     # each gearbox
+var _low := false                # a transfer case in its low range
 var _loops := {}                 # name, or name and engine -> SoundLoop
 
 
@@ -27,6 +29,8 @@ func _init(sounds: WorldSounds, vehicle: Vehicle) -> void:
 	_drive = vehicle.machines
 	for i in mini(_drive.engine_count(), MOST_ENGINES):
 		_on.append(_drive.rpm(i) > RUNS)   # it ran before one came near
+	_gears = _gears_now()
+	_low = _drive.is_low()
 
 
 func hush() -> void:
@@ -35,6 +39,8 @@ func hush() -> void:
 	_loops.clear()
 	for i in _on.size():
 		_on[i] = _drive.rpm(i) > RUNS
+	_gears = _gears_now()
+	_low = _drive.is_low()
 
 
 func update(delta: float) -> void:
@@ -44,8 +50,16 @@ func update(delta: float) -> void:
 	rolls = ground.on > 0
 	var speed: float = ground.speed
 	var slip: float = ground.slip
-	_run("wheels_roll", ground.at, smoothstep(0.3, 16.0, speed) * 1.1, delta, lerpf(0.6, 1.25, smoothstep(0.0, 25.0, speed)))
-	_run("wheels_slip", ground.slip_at, smoothstep(SLIDES, 7.0, slip), delta, lerpf(0.8, 1.15, smoothstep(SLIDES, 12.0, slip)))
+	var loud := smoothstep(0.3, 16.0, speed) * 1.1
+	var pitch := lerpf(0.6, 1.25, smoothstep(0.0, 25.0, speed))
+	_run("wheels_roll", ground.at, loud * sqrt(clampf(1.0 - ground.hard - ground.loose, 0.0, 1.0)), delta, pitch)
+	_run("wheels_rock", ground.at, loud * sqrt(clampf(ground.hard, 0.0, 1.0)), delta, pitch)
+	_run("wheels_loose", ground.at, loud * sqrt(clampf(ground.loose, 0.0, 1.0)), delta, pitch)
+	var slides := smoothstep(SLIDES, 7.0, slip)
+	var tears := lerpf(0.8, 1.15, smoothstep(SLIDES, 12.0, slip))
+	_run("wheels_slip", ground.slip_at, slides * sqrt(clampf(1.0 - ground.slip_hard, 0.0, 1.0)), delta, tears)
+	_run("wheels_squeal", ground.slip_at, slides * sqrt(clampf(ground.slip_hard, 0.0, 1.0)), delta, tears)
+	_shifts()
 	if not _on.is_empty():
 		var works := 0.0
 		for i in _on.size():
@@ -55,6 +69,33 @@ func update(delta: float) -> void:
 		var at := _vehicle.body_frame(_drive.info.engines[0].body) * ((Vector3(from) + Vector3(0.5, 0.5, 0.5)) * VehicleDesign.GRID)
 		var pace := absf(_drive.speed())
 		_run("driveline", at, smoothstep(0.4, 14.0, pace) * lerpf(0.45, 1.0, works), delta, clampf(pace / 16.0, 0.12, 2.0))
+
+
+## The gears as they go in, of gearboxes that turn: those without steps only as they turn round.
+func _shifts() -> void:
+	var now := _gears_now()
+	var low := _drive.is_low()
+	var turns := _on.has(true)
+	for i in now.size():
+		if turns and now[i] != _gears[i]:
+			_shift(_drive.info.gearboxes[i].at, float(_drive.info.gearboxes[i].takes))
+	if turns and low != _low:
+		_shift(_drive.info.transfers[0].at, 6000.0)
+	_gears = now
+	_low = low
+
+
+func _shift(at: Vector3i, takes: float) -> void:
+	var size := clampf(log(maxf(takes, 600.0) / 600.0) / log(50.0), 0.0, 1.0)   # 600 N m small, 30,000 large
+	_sounds.play_at("gear_change", _vehicle.body_frame(_drive.info.engines[0].body) * ((Vector3(at) + Vector3(0.5, 0.5, 0.5)) * VehicleDesign.GRID),
+		lerpf(-3.0, 4.0, size), lerpf(1.1, 0.7, size))
+
+
+func _gears_now() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for i in (_drive.info.gearboxes as Array).size():
+		out.append(_drive.gear(i))
+	return out
 
 
 func _engine(i: int, delta: float) -> void:

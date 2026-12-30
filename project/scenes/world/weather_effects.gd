@@ -295,6 +295,7 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	var raining := look.rain > 0.08
 	_wetness = move_toward(_wetness, 1.0 if raining else 0.0, delta * (0.08 * look.rain if raining else 0.01))
 	MaterialLibrary.terrain().set_shader_parameter(&"wetness", _wetness)
+	physics_world.set_ground_wetness(_wetness)
 	if not _frozen:
 		var blowing := look.wind if look.wind.length() > BREEZE.length() else BREEZE
 		_breeze = _breeze.lerp(blowing, 1.0 - exp(-delta * 1.5))

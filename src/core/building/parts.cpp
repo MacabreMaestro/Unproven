@@ -1741,7 +1741,8 @@ Shape ladder(Ladder kind, const std::string &name) {
 constexpr std::uint32_t kIron = 0x6E7378, kDarkIron = 0x3C4045, kRubber = 0x1C1D1F, kBright = 0xB4B8BC, kSpring = 0x2E3136, kCloth = 0x33302C;
 constexpr int kSmallestWheel = 3, kLargestWheel = 15, kWidestWheel = 5; // cells
 constexpr int kShortestAxle = 5, kLongestAxle = 15;
-constexpr int kShortestGearbox = 2, kLongestGearbox = 4;
+constexpr int kShortestGearbox = 2, kLongestGearbox = 4, kThickestGearbox = 5;
+constexpr int kShortestArm = 2, kLongestArm = 5;
 constexpr float kShaftR = 0.2f; // of a shaft, cells
 
 Body part_of(std::vector<Point> points, int group, std::uint32_t color, int apart = 0) {
@@ -1788,12 +1789,23 @@ Shape shaft_bent(const std::string &name, bool tee) {
 	return make(name, { 1, 1, 1 }, bodies, -1, machine(Drive::kShaft, tee ? 11.0f : 9.0f, ends));
 }
 
-// Along z: a housing with a rib round each end, and the shaft in and out. Stretched, it holds more gears.
-Shape gearbox() {
-	const std::vector<Body> bodies = { part_of(box(0.12f, 0.12f, 0.3f, 0.88f, 0.88f, 1.7f), 0, kIron),
-		part_of(box(0.03f, 0.03f, 0.16f, 0.97f, 0.97f, 0.3f), 1, kDarkIron), part_of(box(0.03f, 0.03f, 1.7f, 0.97f, 0.97f, 1.84f), 1, kDarkIron),
-		rod({ 0.5f, 0.5f, 0 }, { 0.5f, 0.5f, 0.16f }, kShaftR, 2, kBright), rod({ 0.5f, 0.5f, 1.84f }, { 0.5f, 0.5f, 2 }, kShaftR, 2, kBright) };
-	return make("gearbox_small", { 1, 1, 2 }, bodies, 2, machine(Drive::kGearbox, 60, { { { 0.5f, 0.5f, 0 }, { 0, 0, -1 } }, { { 0.5f, 0.5f, 2 }, { 0, 0, 1 } } }));
+// Along z: a housing with a rib round each end, and the shaft in and out in its middle. Longer, it
+// holds more gears; thicker (`thick` cells, an odd number), it takes more torque.
+Shape gearbox(const std::string &name, int thick, int length) {
+	const float t = float(thick), l = float(length), middle = 0.5f * t, in = 0.09f + 0.03f * t, edge = 0.03f;
+	std::vector<Body> bodies = { part_of(box(in, in, 0.3f, t - in, t - in, l - 0.3f), 0, kIron),
+		part_of(box(edge, edge, 0.16f, t - edge, t - edge, 0.3f), 1, kDarkIron), part_of(box(edge, edge, l - 0.3f, t - edge, t - edge, l - 0.16f), 1, kDarkIron),
+		rod({ middle, middle, 0 }, { middle, middle, 0.16f }, kShaftR, 2, kBright), rod({ middle, middle, l - 0.16f }, { middle, middle, l }, kShaftR, 2, kBright) };
+	return make(name, { thick, thick, length }, bodies, 2, machine(Drive::kGearbox, 30.0f * l * std::pow(t, 1.6f), { { { middle, middle, 0 }, { 0, 0, -1 } }, { { middle, middle, l }, { 0, 0, 1 } } }));
+}
+
+// The shaft in at the top, toward -z; out of the bottom one toward -z, under what drives it, and one
+// toward +z.
+Shape transfer_case() {
+	const std::vector<Body> bodies = { part_of(box(0.1f, 1.1f, 0.3f, 0.9f, 1.92f, 1.7f), 0, kIron), part_of(box(0.1f, 0.08f, 0.3f, 0.9f, 1.1f, 1.7f), 0, kIron),
+		part_of(box(0.03f, 0.03f, 0.16f, 0.97f, 1.97f, 0.3f), 1, kDarkIron), part_of(box(0.03f, 0.03f, 1.7f, 0.97f, 1.97f, 1.84f), 1, kDarkIron),
+		rod({ 0.5f, 1.5f, 0 }, { 0.5f, 1.5f, 0.16f }, kShaftR, 2, kBright), rod({ 0.5f, 0.5f, 0 }, { 0.5f, 0.5f, 0.16f }, kShaftR, 2, kBright), rod({ 0.5f, 0.5f, 1.84f }, { 0.5f, 0.5f, 2 }, kShaftR, 2, kBright) };
+	return make("transfer_case", { 1, 2, 2 }, bodies, -1, machine(Drive::kTransfer, 95, { { { 0.5f, 1.5f, 0 }, { 0, 0, -1 } }, { { 0.5f, 0.5f, 0 }, { 0, 0, -1 } }, { { 0.5f, 0.5f, 2 }, { 0, 0, 1 } } }));
 }
 
 Shape differential() {
@@ -1840,6 +1852,28 @@ Shape leaf_axle(const std::string &name, int wide) {
 	}
 	Options options = machine(Drive::kAxle, 60.0f + 17.0f * w, { { { middle, y, 0 }, { 0, 0, -1 } }, { { middle, y, 5 }, { 0, 0, 1 } }, { { 0, y, z }, { -1, 0, 0 }, true }, { { w, y, z }, { 1, 0, 0 }, true } });
 	return make(name, { wide, 2, 5 }, bodies, -1, options);
+}
+
+// Along x, `wide` cells: bolted to the vehicle on its -x side, where a shaft may come in; two
+// wishbones lead out to the hub on its +x side, with the shaft between them and a coil spring from the
+// bracket's top down to the lower one. Drawn apart: 1 what goes up and down with the wheel, 2 what
+// swings between that and the bracket, 3 the spring.
+Shape wishbone(const std::string &name, int wide) {
+	const float w = float(wide), z = 1.5f, y = 1.5f, low = 0.62f, high = 2.36f, out = w - 0.42f, in = 0.3f;
+	std::vector<Body> bodies = { part_of(box(0, 0.3f, 0.1f, 0.22f, 2.95f, 2.9f), 0, kIron), part_of(box(0.22f, 2.7f, 1.1f, 0.75f, 2.95f, 1.9f), 0, kIron),
+		part_of(box(out - 0.13f, 0.42f, 1.22f, out + 0.13f, 2.56f, 1.78f), 1, kDarkIron, 1), rod({ out + 0.1f, y, z }, { w, y, z }, 0.42f, 1, kIron, 1) };
+	for (const float side : { -1.0f, 1.0f }) {
+		bodies.push_back(rod({ in, low, z + side * 1.05f }, { out - 0.1f, low, z + side * 0.12f }, 0.11f, 2, kDarkIron, 2));
+		bodies.push_back(rod({ in, high, z + side * 0.85f }, { out - 0.1f, high, z + side * 0.12f }, 0.09f, 2, kDarkIron, 2));
+	}
+	bodies.push_back(rod({ 0.22f, y, z }, { out, y, z }, 0.15f, 3, kBright, 2));
+	const Point top{ 0.52f, 2.7f, z }, foot{ in + 0.55f * (out - in), low + 0.05f, z }, along = foot - top;
+	bodies.push_back(rod(top, foot, 0.09f, 4, kBright, 3));
+	for (int i = 0; i < 6; ++i) { // the coils
+		const float from = 0.08f + 0.14f * float(i);
+		bodies.push_back(rod(top + along * from, top + along * (from + 0.07f), 0.24f, 5, kSpring, 3));
+	}
+	return make(name, { wide, 3, 3 }, bodies, -1, machine(Drive::kArm, 22.0f + 8.0f * w, { { { 0, y, z }, { -1, 0, 0 } }, { { w, y, z }, { 1, 0, 0 }, true } }));
 }
 
 // Its axle along x: a tire of kTread sides around a rim, as wide as its box, and a disc in the rim's
@@ -2205,12 +2239,14 @@ std::vector<Shape> make_all() {
 	out.push_back(shaft_straight());
 	out.push_back(shaft_bent("shaft_corner", false));
 	out.push_back(shaft_bent("shaft_tee", true));
-	out.push_back(gearbox());
+	out.push_back(gearbox("gearbox_small", 1, 2));
 	out.push_back(differential());
 	out.push_back(hub());
 	out.push_back(leaf_axle("leaf_axle", 7));
 	out.push_back(wheel());
 	out.push_back(driver_seat());
+	out.push_back(transfer_case());
+	out.push_back(wishbone("wishbone", 3));
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
 	//              along its length; not joints, controls, lights, bends or junctions
@@ -2221,7 +2257,7 @@ std::vector<Shape> make_all() {
 		shape.stretchy = shape.joint == Joint::kNone && (!shape.boxed || (pipe && straight));
 		shape.seals_box = shape.boxed && shape.joint == Joint::kNone && !pipe && shape.ladder < 0;
 		if (shape.drive != Drive::kNone) { // machines: how far is in most_of(), least_of()
-			shape.stretchy = shape.drive == Drive::kWheel || shape.drive == Drive::kAxle || shape.drive == Drive::kGearbox || (shape.drive == Drive::kShaft && straight);
+			shape.stretchy = shape.drive == Drive::kWheel || shape.drive == Drive::kAxle || shape.drive == Drive::kArm || shape.drive == Drive::kGearbox || (shape.drive == Drive::kShaft && straight);
 			shape.seals_box = false;
 		}
 	}
@@ -2313,6 +2349,12 @@ Shape remade(const Shape &form, const Cell &size) {
 	if (form.drive == Drive::kAxle) {
 		return leaf_axle(form.name, size.x);
 	}
+	if (form.drive == Drive::kArm) {
+		return wishbone(form.name, size.x);
+	}
+	if (form.drive == Drive::kGearbox) {
+		return gearbox(form.name, size.x, size.z);
+	}
 	const Pane kind = Pane(form.window);
 	if (form.glass) {
 		return glass(window_of(kind, form.name, size));
@@ -2342,13 +2384,15 @@ Shape remade(const Shape &form, const Cell &size) {
 
 } // namespace
 
+Hull hull_of(const std::vector<Point> &points) { return make_hull(points, hull_planes(points)); }
+
 const Turned &turned_of(int shape, int turn, const Cell &size) {
 	const Shape &form = shapes()[std::size_t(shape)];
 	const Turned &own = form.turned[std::size_t(turn)];
 	if (size.x <= 0 || size.y <= 0 || size.z <= 0 || size == own.size) {
 		return own;
 	}
-	if (form.window >= 0 || form.stair >= 0 || form.drive == Drive::kAxle) {
+	if (form.window >= 0 || form.stair >= 0 || form.drive == Drive::kAxle || form.drive == Drive::kArm || form.drive == Drive::kGearbox) {
 		static std::mutex lock;
 		static std::unordered_map<std::uint64_t, std::unique_ptr<Shape>> made; // (its elements never move)
 		const Point back = turn_point(turn_back(turn), Point{ float(size.x), float(size.y), float(size.z) });
@@ -2389,7 +2433,9 @@ bool machine_fits(const Shape &form, const Cell &size) {
 		case Drive::kAxle:
 			return size.x % 2 == 1 && size.x >= kShortestAxle && size.x <= kLongestAxle && size.y == own.y && size.z == own.z;
 		case Drive::kGearbox:
-			return size.x == own.x && size.y == own.y && size.z >= kShortestGearbox && size.z <= kLongestGearbox;
+			return size.x == size.y && size.x % 2 == 1 && size.x >= 1 && size.x <= kThickestGearbox && size.z >= kShortestGearbox && size.z <= kLongestGearbox;
+		case Drive::kArm:
+			return size.x >= kShortestArm && size.x <= kLongestArm && size.y == own.y && size.z == own.z;
 		case Drive::kShaft:
 			return size.x == own.x && size.y == own.y && size.z >= 1 && size.z <= kMostStretch;
 		default:
@@ -2404,8 +2450,8 @@ void drag_side(int shape, int turn, Cell &at, Cell &size, int side, int cells) {
 	bool all_round = form.drive == Drive::kAxle;
 	Cell round; // 1 along the axes that grow together
 	round[axis] = 1;
-	if (form.drive == Drive::kWheel) {
-		const Point along = turn_point(turn, Point{ 1, 0, 0 }); // its axle
+	if (form.drive == Drive::kWheel || form.drive == Drive::kGearbox) {
+		const Point along = turn_point(turn, form.drive == Drive::kWheel ? Point{ 1, 0, 0 } : Point{ 0, 0, 1 }); // its axle, or its shaft
 		if (std::fabs(along[axis]) < 0.5f) {
 			all_round = true;
 			for (int k = 0; k < 3; ++k) {

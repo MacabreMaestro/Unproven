@@ -20,7 +20,7 @@ const MOST_IN_ALL := 300000      # of all together: what someone who joins has t
 const MOVES_EVERY := 1.0 / 15.0  # seconds
 const PLACES_EVERY := 2.0        # seconds: also of those that stand still
 const MOST_MOVES := 20           # vehicles in one message
-const MOVE_BYTES := 49           # for each
+const MOVE_BYTES := 50           # for each
 const IN_THE_WAY := 0.4          # metres around the place of a new one in which a player is moved away
 const LOOKS := 12.0              # metres from which one can clear one or take it back
 const TURNS_FROM := 3.0          # metres from which one can turn a knob
@@ -750,6 +750,7 @@ func _tell_moves() -> void:
 		buffer.put_u8(roundi(does.throttle * 255.0) if does != null else 0)
 		buffer.put_u8(roundi(does.brake * 255.0) if does != null else 0)
 		buffer.put_u8((1 if does.handbrake else 0) | (2 if does.reverse else 0) if does != null else 0)
+		buffer.put_8(does.picked if does != null else 0)
 	if told > 0:
 		shared.tell_vehicle_moves(buffer.data_array)
 
@@ -776,6 +777,7 @@ func take_moves(from: int, data: PackedByteArray) -> bool:
 		var throttle := buffer.get_u8() / 255.0
 		var brake := buffer.get_u8() / 255.0
 		var flags := buffer.get_u8()
+		var picked := clampi(buffer.get_8(), -1, VehicleDrive.MOST_GEARS)
 		if vehicle == null or vehicle.holder != from or not is_place(place) or not motion[0].is_finite() or not motion[1].is_finite():
 			continue
 		fits = true
@@ -786,6 +788,7 @@ func take_moves(from: int, data: PackedByteArray) -> bool:
 				vehicle.machines.brake = brake
 				vehicle.machines.handbrake = flags & 1 != 0
 				vehicle.machines.reverse = flags & 2 != 0
+				vehicle.machines.picked = picked
 			_follow_word(vehicle, place, motion, moving)
 		else:
 			vehicle.place = place

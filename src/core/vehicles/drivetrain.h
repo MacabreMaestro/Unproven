@@ -15,14 +15,21 @@ struct EngineSpec {
 	int node = 0;         // what its shaft is joined to, by a clutch that works by itself
 	float litres = 4.5f;  // of all its cylinders
 	float idle = 600.0f, limit = 2800.0f; // rpm
+	float clutch = 1.7f;  // of its peak torque: the most its clutch passes on (less: what is behind it takes no more)
 	float peak_torque() const; // N m
 	float power() const;       // W, at its limit
 };
+// kAutomatic: shifts under power. kManual: lets go of the engine between two gears. kContinuous: any
+// ratio between its first and its last, so that the engine turns as fast as is best. kRange: only as it
+// is told, and without a reverse (a transfer case).
+enum class Shift { kAutomatic, kManual, kContinuous, kRange };
 struct GearboxSpec {
 	int in = 0, out = 1;
 	std::vector<float> ratios; // turns in for one out, the highest first
 	float reverse = 5.0f;
 	int engine = -1;           // whose speed it shifts by
+	Shift kind = Shift::kAutomatic;
+	float loss = 0.0f;         // of the engine's torque
 };
 struct DifferentialSpec {
 	int in = 0, left = 1, right = 2;
@@ -52,6 +59,10 @@ public:
 	void set_engine(int engine, float throttle, bool running); // throttle 0 to 1
 	void set_brake(int wheel, float torque);                   // N m at most, against its turning
 	void set_forward(bool forward);   // gearboxes: a forward gear or reverse, changed once it is nearly still
+	// 1 ...: that gear (kContinuous: forward), 0: none, -1: reverse, each as soon as the engine and the
+	// gears can take it. kByItself: it shifts by itself, the way set_forward() says.
+	static constexpr int kByItself = 1000;
+	void set_gear(int gearbox, int gear);
 	void set_locked(int differential, bool locked);
 	void set_rolling(int wheel, float speed); // rad/s it would turn if it didn't slip; as it turns, if never told
 	void set_clutch(float share);     // 1 as it works by itself, 0 held open
@@ -76,8 +87,9 @@ public:
 	void set_engine_rpm(int engine, float rpm);
 	float engine_load(int engine) const { return m_engines[std::size_t(engine)].load; } // 0 to 1
 	float engine_torque(int engine) const { return m_engines[std::size_t(engine)].torque; }  // N m it gives
-	// 0: between two gears, 1 ...: forward, -1: reverse.
+	// 0: between two gears or in none, 1 ...: forward, -1: reverse.
 	int gear(int gearbox) const;
+	float ratio(int gearbox) const; // turns in for one out of the gear it is in, or goes into
 	bool forward() const { return m_forward; }
 	double node_speed(int node) const { return m_x[node_at(node)]; }
 	bool is_running() const;
@@ -89,10 +101,13 @@ private:
 		float load = 0, torque = 0;
 		double most = 0;    // N s m its clutch passes on in this step
 		double passed = 0;  // and has so far
+		double keeps = 1;   // of its torque, after what its gearbox loses
 	};
 	struct Gearbox {
 		int gear = 0;       // of its ratios
-		bool reverse = false;
+		int wanted = kByItself; // set_gear()
+		bool reverse = false, neutral = false;
+		double ratio = 1;   // kContinuous: as it is now
 		float shifting = 0; // seconds until it is in it
 		float since = 100;  // seconds in this gear
 		bool went_up = false; // into it from the one below
@@ -103,6 +118,7 @@ private:
 	std::size_t node_at(int i) const { return m_spec.engines.size() + std::size_t(i); }
 	std::size_t wheel_at(int i) const { return m_spec.engines.size() + std::size_t(m_spec.nodes) + std::size_t(i); }
 	void shift_gears(float dt);
+	void vary(std::size_t gearbox, float dt); // the ratio of a kContinuous one
 	double rolled(int node, int depth = 0) const; // rad/s it would turn if no wheel slipped, NaN if none is on it
 	void work_out(); // m_a
 

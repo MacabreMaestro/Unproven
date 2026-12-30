@@ -12,6 +12,8 @@ constexpr double kRpm = 2.0 * kPi / 60.0;   // rad/s
 constexpr double kPressure = 7.5e5;         // Pa: the mean in the cylinders at full throttle, without a supercharger
 constexpr double kNodeInertia = 0.05;       // kg m^2 of shafts and gears
 constexpr float kShiftTime = 0.3f;          // seconds between two gears
+constexpr float kTakesOver = 0.6f;          // seconds an automatic has to bring the engine down to the next gear's speed
+constexpr double kVaries = 2.0;             // 1/s: how fast a ratio without steps changes (of its logarithm)
 constexpr double kStill = 1.0;              // rad/s of the shaft out of a gearbox: slow enough to change between forward and reverse
 
 double factor_at(double share) { // of the peak torque, at this share of the limit
@@ -160,6 +162,20 @@ Drivetrain::Drivetrain(DriveSpec spec) :
 	for (const WheelSpec &wheel : m_spec.wheels) {
 		m_inverse.push_back(1.0 / std::max(double(wheel.inertia), 0.01));
 	}
+	for (std::size_t i = 0; i < m_gearboxes.size(); ++i) {
+		const GearboxSpec &spec = m_spec.gearboxes[i];
+		Gearbox &box = m_gearboxes[i];
+		box.ratio = spec.ratios.empty() ? 1.0 : double(spec.ratios.front());
+		if (spec.kind == Shift::kRange && !spec.ratios.empty()) {
+			box.gear = int(spec.ratios.size()) - 1;
+			box.wanted = box.gear + 1;
+		}
+		for (std::size_t e = 0; e < m_engines.size(); ++e) { // (of several beside each other the one that loses most)
+			if (spec.engine < 0 || m_spec.engines[std::size_t(spec.engine)].node == m_spec.engines[e].node) {
+				m_engines[e].keeps = std::min(m_engines[e].keeps, 1.0 - std::clamp(double(spec.loss), 0.0, 0.9));
+			}
+		}
+	}
 	m_x.assign(m_inverse.size(), 0.0);
 	m_brake.assign(wheels, 0.0);
 	m_braked.assign(wheels, 0.0);
@@ -176,6 +192,7 @@ void Drivetrain::set_engine(int engine, float throttle, bool running) {
 
 void Drivetrain::set_brake(int wheel, float torque) { m_brake_torque[std::size_t(wheel)] = std::isfinite(torque) ? std::max(torque, 0.0f) : 0.0f; }
 void Drivetrain::set_forward(bool forward) { m_forward = forward; }
+void Drivetrain::set_gear(int gearbox, int gear) { m_gearboxes[std::size_t(gearbox)].wanted = gear; }
 void Drivetrain::set_clutch(float share) { m_clutch = std::clamp(share, 0.0f, 1.0f); }
 
 void Drivetrain::set_locked(int differential, bool locked) {
@@ -191,7 +208,13 @@ void Drivetrain::set_engine_rpm(int engine, float rpm) { m_x[engine_at(engine)] 
 
 int Drivetrain::gear(int gearbox) const {
 	const Gearbox &box = m_gearboxes[std::size_t(gearbox)];
-	return box.shifting > 0 ? 0 : box.reverse ? -1 : box.gear + 1;
+	return box.shifting > 0 || box.neutral ? 0 : box.reverse ? -1 : box.gear + 1;
+}
+
+float Drivetrain::ratio(int gearbox) const {
+	const GearboxSpec &spec = m_spec.gearboxes[std::size_t(gearbox)];
+	const Gearbox &box = m_gearboxes[std::size_t(gearbox)];
+	return box.reverse ? spec.reverse : spec.kind == Shift::kContinuous ? float(box.ratio) : spec.ratios.empty() ? 1.0f : spec.ratios[std::size_t(box.gear)];
 }
 
 bool Drivetrain::is_running() const {
@@ -202,6 +225,8 @@ bool Drivetrain::is_running() const {
 // as far apart as the gears are, so that it never goes straight back; and where the higher gear turns
 // out to be too much (uphill), it stays in the lower one for a while. It goes up only if the vehicle is
 // as fast as its wheels say: while they spin, the engine is fast but the vehicle isn't.
+//
+// Told which gear to be in, it waits until that gear wouldn't turn the engine too fast, or the wrong way.
 void Drivetrain::shift_gears(float dt) {
 	for (std::size_t i = 0; i < m_gearboxes.size(); ++i) {
 		const GearboxSpec &spec = m_spec.gearboxes[i];
@@ -217,27 +242,68 @@ void Drivetrain::shift_gears(float dt) {
 			}
 			continue;
 		}
+		if (spec.ratios.empty()) {
+			continue;
+		}
+		const std::size_t last = spec.ratios.size() - 1;
 		const auto shift = [&](int gear, bool reverse) {
-			box.went_up = !reverse && !box.reverse && gear > box.gear;
+			box.went_up = !reverse && !box.reverse && !box.neutral && gear > box.gear;
+			box.shifting = spec.kind == Shift::kAutomatic && reverse == box.reverse && !box.neutral ? 0.0f : kShiftTime;
 			box.gear = gear;
 			box.reverse = reverse;
-			box.shifting = kShiftTime;
+			box.neutral = false;
+			box.since = 0;
+			box.ratio = double(spec.ratios.front());
 			m_known = false;
 		};
 		const double out = std::fabs(m_x[node_at(spec.out)]);
-		if (box.reverse != !m_forward) {
+		const int turned_by = m_engines.empty() ? -1 : std::max(spec.engine, 0);
+		if (spec.kind == Shift::kRange) {
+			const int gear = std::clamp(box.wanted - 1, 0, int(last));
+			if (gear != box.gear) {
+				const double step = double(spec.ratios[std::size_t(gear)]) / double(spec.ratios[std::size_t(box.gear)]);
+				if (turned_by < 0 || std::fabs(m_x[node_at(m_spec.engines[std::size_t(turned_by)].node)]) * step < 1.05 * double(m_spec.engines[std::size_t(turned_by)].limit) * kRpm) {
+					shift(gear, false);
+				}
+			}
+			continue;
+		}
+		if (box.wanted != kByItself) {
+			if (box.wanted == 0) {
+				m_known = m_known && box.neutral;
+				box.neutral = true;
+				continue;
+			}
+			const bool back = box.wanted < 0;
+			const int gear = back || spec.kind == Shift::kContinuous ? 0 : std::clamp(box.wanted - 1, 0, int(last));
+			if (!box.neutral && box.reverse == back && box.gear == gear) {
+				vary(i, dt);
+				continue;
+			}
+			const double way = back ? -m_x[node_at(spec.out)] : m_x[node_at(spec.out)];
+			const double ratio = back ? double(spec.reverse) : double(spec.kind == Shift::kContinuous ? spec.ratios.back() : spec.ratios[std::size_t(gear)]);
+			if (way > -kStill && (turned_by < 0 || way * ratio < 1.05 * double(m_spec.engines[std::size_t(turned_by)].limit) * kRpm)) {
+				shift(gear, back);
+			}
+			continue;
+		}
+		if (box.neutral) { // by itself again: the highest gear is taken, and it goes down from there
+			if (box.reverse == !m_forward && !box.reverse) {
+				shift(spec.kind == Shift::kContinuous ? 0 : int(last), false);
+				continue;
+			}
+		}
+		if (box.neutral || box.reverse != !m_forward) {
 			if (out < kStill) {
 				shift(0, !m_forward);
 			}
 			continue;
 		}
-		if (box.reverse || spec.ratios.size() < 2) {
+		vary(i, dt);
+		if (box.reverse || spec.ratios.size() < 2 || turned_by < 0 || spec.kind == Shift::kContinuous) {
 			continue;
 		}
-		const int engine = spec.engine >= 0 ? spec.engine : 0;
-		if (m_engines.empty()) {
-			continue;
-		}
+		const int engine = turned_by;
 		const double limit = double(m_spec.engines[std::size_t(engine)].limit) * kRpm;
 		const double throttle = m_engines[std::size_t(engine)].throttle;
 		const double share = out * double(spec.ratios[std::size_t(box.gear)]) / limit;
@@ -246,7 +312,6 @@ void Drivetrain::shift_gears(float dt) {
 			box.failed = 0;
 			box.hold = throttle < 0.3 ? 0.0f : box.hold;
 		}
-		const std::size_t last = spec.ratios.size() - 1;
 		const double enough = box.hold > 0 ? 1.1 : up_at;
 		if (std::size_t(box.gear) < last && share > enough && box.since > 0.4f &&
 				!(std::fabs(rolled(spec.out)) * double(spec.ratios[std::size_t(box.gear)]) / limit < enough * 0.85)) { // (some slip is usual)
@@ -263,6 +328,26 @@ void Drivetrain::shift_gears(float dt) {
 				shift(box.gear - 1, false);
 			}
 		}
+	}
+}
+
+// Low at first, then as the vehicle gets faster so that the engine stays as fast as it should be for
+// its throttle: near its limit, where it gives the most, or slower and quieter.
+void Drivetrain::vary(std::size_t gearbox, float dt) {
+	const GearboxSpec &spec = m_spec.gearboxes[gearbox];
+	Gearbox &box = m_gearboxes[gearbox];
+	if (spec.kind != Shift::kContinuous || box.reverse || m_engines.empty()) {
+		return;
+	}
+	const std::size_t engine = std::size_t(std::max(spec.engine, 0));
+	const double best = double(m_spec.engines[engine].limit) * kRpm * (0.45 + 0.5 * double(m_engines[engine].throttle));
+	const double rolls = std::fabs(rolled(spec.out)), turns = std::fabs(m_x[node_at(spec.out)]);
+	const double out = std::isnan(rolls) ? turns : std::min(turns, rolls); // not as fast as wheels that spin
+	const double low = double(spec.ratios.back()), high = double(spec.ratios.front()), most = std::exp(kVaries * double(dt));
+	const double next = std::clamp(std::clamp(best / std::max(out, 1e-3), low, high), box.ratio / most, box.ratio * most);
+	if (std::fabs(next / box.ratio - 1.0) > 1e-3) {
+		box.ratio = next;
+		m_known = false;
 	}
 }
 
@@ -297,8 +382,8 @@ void Drivetrain::work_out() {
 	for (std::size_t i = 0; i < m_gearboxes.size(); ++i) {
 		const GearboxSpec &spec = m_spec.gearboxes[i];
 		const Gearbox &box = m_gearboxes[i];
-		if (box.shifting <= 0 && !spec.ratios.empty()) {
-			const double ratio = box.reverse ? -double(spec.reverse) : double(spec.ratios[std::size_t(box.gear)]);
+		if (box.shifting <= 0 && !box.neutral && !spec.ratios.empty()) {
+			const double ratio = box.reverse ? -double(spec.reverse) : spec.kind == Shift::kContinuous ? box.ratio : double(spec.ratios[std::size_t(box.gear)]);
 			rows.push_back({ { node_at(spec.in), 1.0 }, { node_at(spec.out), -ratio } });
 		}
 	}
@@ -382,24 +467,30 @@ void Drivetrain::begin(float dt) {
 		double &speed = m_x[engine_at(int(e))];
 		const double idle = double(spec.idle) * kRpm, limit = double(spec.limit) * kRpm, friction = friction_of(spec, speed);
 		double given = 0;
-		bool shifting = false;
+		bool shifting = false, slows = false; // between two gears; or going up under power, still too fast for the next
 		for (std::size_t g = 0; g < m_gearboxes.size(); ++g) {
-			shifting = shifting || (m_gearboxes[g].shifting > 0 && (m_spec.gearboxes[g].engine < 0 || m_spec.gearboxes[g].engine == int(e)));
+			const Gearbox &box = m_gearboxes[g];
+			if (m_spec.gearboxes[g].engine < 0 || m_spec.gearboxes[g].engine == int(e)) {
+				shifting = shifting || box.shifting > 0;
+				slows = slows || (m_spec.gearboxes[g].kind == Shift::kAutomatic && box.went_up && box.since < kTakesOver && speed > 1.03 * std::fabs(m_x[node_at(spec.node)]));
+			}
 		}
 		one.load = 0;
 		if (one.running) {
 			const double full = double(spec.peak_torque()) * factor_at(speed / limit) + friction;
 			const double keep = std::clamp(friction / full + 4.0 * (idle - speed) / idle, 0.0, 1.0); // it doesn't go under its idle speed
 			const double cut = std::clamp((1.02 - speed / limit) / 0.04, 0.0, 1.0);                 // nor over its limit
-			const double asked = std::max(keep, double(one.throttle) * (shifting ? 0.1 : 1.0) * cut);
+			const double asked = std::max(keep, double(one.throttle) * (shifting ? 0.1 : slows ? 0.4 : 1.0) * cut);
 			given = asked * full;
 			one.load = float(asked);
 		}
-		one.torque = float(given - friction);
-		speed = std::max(0.0, speed + (given - friction) * m_inverse[engine_at(int(e))] * double(dt));
+		double net = given - friction;
+		net *= net > 0 ? one.keeps : 1.0;
+		one.torque = float(net);
+		speed = std::max(0.0, speed + net * m_inverse[engine_at(int(e))] * double(dt));
 		// The clutch takes hold as the engine gets off its idle speed, and lets go again as it comes near it.
 		const double grip = std::clamp((speed / idle - 1.12) / 0.9, 0.0, 1.0);
-		one.most = shifting ? 0.0 : 1.7 * double(spec.peak_torque()) * grip * grip * (3.0 - 2.0 * grip) * double(m_clutch) * double(dt);
+		one.most = shifting ? 0.0 : double(slows ? std::min(spec.clutch, 1.0f) : spec.clutch) * double(spec.peak_torque()) * grip * grip * (3.0 - 2.0 * grip) * double(m_clutch) * double(dt);
 		one.passed = 0;
 	}
 	for (std::size_t i = 0; i < m_brake.size(); ++i) {

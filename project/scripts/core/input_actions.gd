@@ -151,6 +151,8 @@ const GROUPS := {
 	}},
 	"vehicle_controls": {"title": "Vehicle controls", "note": "In a driver's seat, the movement keys drive: Forward is the throttle, Back brakes and then reverses, Left and Right steer. Knobs and sliders turn while you look at them.", "actions": {
 		&"handbrake": ["Handbrake (hold)", "key:Space"],
+		&"shift_up": ["Shift up (where the seat's gear is linked)", "key:Shift@left"],
+		&"shift_down": ["Shift down (where the seat's gear is linked)", "key:Ctrl@left"],
 		&"leave_seat": ["Leave the seat", "key:F"],
 		&"vehicle_increase": ["Increase (hold to keep turning)", "mouse:1"],
 		&"vehicle_decrease": ["Decrease (hold to keep turning)", "mouse:2"],

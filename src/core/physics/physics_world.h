@@ -152,6 +152,8 @@ public:
 		Kind kind = kSea;
 	};
 	bool water_at(const Place &place, Water &out) const;
+	// How wet the rain has made the ground, 0 to 1: tires hold less on it.
+	void set_wetness(float wet) { m_wet = wet; }
 	// Arctic rivers run in summer only.
 	void set_arctic_rivers(bool running) { m_arctic_rivers = running; }
 
@@ -215,6 +217,7 @@ private:
 	Chart m_chart;
 	bool m_sea = false;
 	bool m_arctic_rivers = true;
+	float m_wet = 0.0f;
 	double m_sea_time = 0.0;
 	unp::SeaHeading m_sea_heading;
 	float m_sea_storm = 0.0f;

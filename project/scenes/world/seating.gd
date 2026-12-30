@@ -5,7 +5,8 @@ extends Node
 ## the look go with the seat (Player), the body sits in it with its hands on the wheel (CharacterRig).
 ##
 ## The movement keys drive: forward is the throttle, back brakes and, once the vehicle stands,
-## reverses; left and right steer. Letting go of them all at a standstill holds it there. Whoever is in
+## reverses; left and right steer. Where a gearbox is told its gear, forward and back are only throttle
+## and brake, and the shift keys pick the gear. Letting go of them all at a standstill holds it there. Whoever is in
 ## the first taken seat drives (Vehicle.driver()), the others are passengers.
 ##
 ## Multiplayer: one sits down at once here and tells the others; if somebody else was first, the host
@@ -84,7 +85,7 @@ func sit(on: Vehicle, seat: int) -> bool:
 	player.pitch = 0.0
 	_hold()
 	_shown_in = 0.0
-	hud.show_seated(true)
+	hud.show_seated(true, on.machines != null and on.machines.takes_picked())
 	return true
 
 
@@ -203,7 +204,11 @@ func _drive(delta: float, controlled: bool) -> void:
 	var speed := machines.speed()
 	var throttle := 0.0
 	var brake := 0.0
-	if back > 0.05:
+	if machines.is_shifted():   # which way it goes is up to the gear it is told
+		machines.reverse = false
+		throttle = ahead
+		brake = back if back > 0.05 else 1.0 if ahead < 0.05 and absf(speed) < HELD_BELOW else 0.0
+	elif back > 0.05:
 		if ahead > 0.05 or speed > STILL or int(machines.info.gears) == 0:   # (nothing can reverse it)
 			brake = back
 		else:
@@ -232,6 +237,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_seated() and player.active and Game.state == Game.State.IN_GAME and not Game.is_transitioning() and InputActions.triggered(event, &"leave_seat"):
 		get_viewport().set_input_as_handled()
 		leave()
+	elif is_driving() and player.active and Game.state == Game.State.IN_GAME and _vehicle.machines.takes_picked():
+		if InputActions.triggered(event, &"shift_up"):
+			_vehicle.machines.pick(1)
+		elif InputActions.triggered(event, &"shift_down"):
+			_vehicle.machines.pick(-1)
 
 
 func _process(delta: float) -> void:

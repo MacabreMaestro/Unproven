@@ -2,6 +2,7 @@
 
 #include "core/physics/drive.h"
 
+#include "core/physics/ground_collision.h"
 #include "core/physics/layers.h"
 
 #include <Jolt/Core/StreamIn.h>
@@ -20,8 +21,9 @@ namespace {
 constexpr float kSpringHertz = 1.7f, kSpringDamping = 0.4f; // of an axle's springs at stiffness 1
 constexpr float kTireHertz = 4.5f, kTireDamping = 0.5f;     // of the tire alone, where nothing else gives
 constexpr float kTireTravel = 0.02f;                        // m up, of the same
-constexpr float kRolling = 0.015f;  // of the weight on a wheel: what it takes to roll it
+constexpr float kGrip = 0.9f;       // of the weight on a wheel: what its brakes are made for
 constexpr float kBrakes = 1.15f;    // of what the tire holds at rest, a brake at full
+constexpr float kLookAgain = 1.0f;  // m a wheel goes until it is asked again what the ground is made of
 constexpr float kNoLock = 0.92f;    // of what the tire holds now: as far as a brake goes that doesn't lock it
 constexpr float kSlipAngle = 0.12f; // sideways slip (of the speed) at which a tire holds all it can
 constexpr float kDrag = 0.8f;       // of its cross-section: a truck's, not a brick's
@@ -152,7 +154,7 @@ protected:
 			const OwnWheel &wheel = wheel_at(touch.index);
 			const JPH::Vec3 over = touch.over(body);
 			// Along and across share what the tire holds.
-			const float most = wheels[std::size_t(touch.wheel)].setup.grip * wheel.GetSuspensionLambda(), sideways = wheel.GetLateralLambda();
+			const float most = wheels[std::size_t(touch.wheel)].traction.grip * wheel.GetSuspensionLambda(), sideways = wheel.GetLateralLambda();
 			m_contacts.push_back({ touch.wheel, over.Dot(touch.along), std::sqrt(std::max(0.05f * most * most, most * most - 0.9f * sideways * sideways)) });
 		}
 		m_drive.m_train.solve(m_contacts, m_mobility, own);
@@ -169,7 +171,7 @@ protected:
 		}
 		for (const Touch &touch : m_touching) {
 			OwnWheel &wheel = wheel_at(touch.index);
-			const float most = wheels[std::size_t(touch.wheel)].setup.grip * wheel.GetSuspensionLambda();
+			const float most = wheels[std::size_t(touch.wheel)].traction.grip * wheel.GetSuspensionLambda();
 			const float left = touch.across * std::sqrt(std::max(0.1f * most * most, most * most - 0.9f * touch.pushed * touch.pushed));
 			any |= wheel.SolveLateralConstraintPart(mConstraint, -left, left);
 		}
@@ -287,8 +289,10 @@ Drive::Drive(JPH::PhysicsSystem &system, vehicles::DriveSpec spec, const std::ve
 			const bool sprung = setup.travel > 0;
 			const float omega = 6.2831853f * (sprung ? kSpringHertz * std::clamp(setup.stiffness, 0.4f, 2.5f) : kTireHertz);
 			const float carried = wheel.share / gravity, stiffness = carried * omega * omega, rests = gravity / (omega * omega);
-			wheel.up = sprung ? std::min(setup.travel, 0.3f * setup.radius) : kTireTravel;
-			wheel.down = sprung ? std::min(setup.travel, rests) : rests;
+			const float height = sprung ? std::clamp(setup.height, -0.2f, 0.2f) : 0.0f;
+			const float up = sprung ? vehicles::spring_rise(setup.travel, setup.radius) : kTireTravel; // from where it rests
+			wheel.up = std::max(up, 0.02f - height);
+			wheel.down = (sprung ? std::min(setup.travel, rests) : rests) + height;
 			JPH::Ref<JPH::WheelSettings> one = new JPH::WheelSettings;
 			one->mPosition = setup.middle + setup.up * wheel.up;
 			one->mSuspensionDirection = -setup.up;
@@ -297,8 +301,8 @@ Drive::Drive(JPH::PhysicsSystem &system, vehicles::DriveSpec spec, const std::ve
 			one->mWheelForward = setup.forward;
 			one->mSuspensionMinLength = 0;
 			one->mSuspensionMaxLength = wheel.up + wheel.down;
-			one->mSuspensionPreloadLength = rests - wheel.down;
-			one->mSuspensionSpring = JPH::SpringSettings(JPH::ESpringMode::StiffnessAndDamping, stiffness, 2.0f * (sprung ? kSpringDamping : kTireDamping) * carried * omega);
+			one->mSuspensionPreloadLength = rests + height - wheel.down;
+			one->mSuspensionSpring = JPH::SpringSettings(JPH::ESpringMode::StiffnessAndDamping, stiffness, 2.0f * (sprung ? kSpringDamping * std::clamp(setup.damping, 0.1f, 4.0f) : kTireDamping) * carried * omega);
 			one->mRadius = setup.radius;
 			one->mWidth = setup.width;
 			settings.mWheels.push_back(one);
@@ -308,7 +312,7 @@ Drive::Drive(JPH::PhysicsSystem &system, vehicles::DriveSpec spec, const std::ve
 				bar.mRightWheel = m_wheels[std::size_t(setup.partner)].index;
 				bar.mStiffness = 0; // begin()
 				settings.mAntiRollBars.push_back(bar);
-				part.bars.push_back({ kRollCenter * stiffness, stiffness, one->mSuspensionSpring.mDamping });
+				part.bars.push_back({ kRollCenter * std::clamp(0.5f * (setup.roll + m_wheels[std::size_t(setup.partner)].setup.roll), 0.0f, 3.0f) * stiffness, stiffness, one->mSuspensionSpring.mDamping });
 			}
 		}
 		JPH::Ref<Controller::Settings> controller = new Controller::Settings;
@@ -375,6 +379,8 @@ Drive::WheelState Drive::state(int wheel) const {
 	out.slip = one.slip;
 	out.load = one.load;
 	out.on_ground = one.on_ground;
+	out.grip = one.traction.grip;
+	out.ground = one.ground;
 	return out;
 }
 
@@ -389,12 +395,12 @@ void Drive::wake() {
 void Drive::begin(float dt) {
 	for (std::size_t i = 0; i < m_wheels.size(); ++i) {
 		const Wheel &wheel = m_wheels[i];
-		const float holds = wheel.setup.grip * wheel.setup.radius;
-		float torque = wheel.brake * kBrakes * holds * std::max(wheel.share, wheel.load);
+		const float holds = wheel.traction.grip * wheel.setup.radius;
+		float torque = wheel.brake * kBrakes * kGrip * wheel.setup.radius * std::max(wheel.share, wheel.load);
 		if (!wheel.hold && std::fabs(m_train.wheel_speed(int(i))) * double(wheel.setup.radius) > 1.0) {
 			torque = std::min(torque, kNoLock * holds * wheel.load);
 		}
-		m_train.set_brake(int(i), torque + kRolling * wheel.load * wheel.setup.radius);
+		m_train.set_brake(int(i), torque + wheel.traction.rolling * wheel.load * wheel.setup.radius);
 	}
 	m_train.begin(dt);
 	// Jolt adds what a bar gives to the speed that the spring beside it works against, and that spring
@@ -421,7 +427,7 @@ void Drive::begin(float dt) {
 	}
 }
 
-void Drive::finish(float dt) {
+void Drive::finish(float dt, const GroundAt &ground_at, float wet) {
 	m_train.finish();
 	for (std::size_t i = 0; i < m_wheels.size(); ++i) {
 		Wheel &wheel = m_wheels[i];
@@ -444,6 +450,14 @@ void Drive::finish(float dt) {
 		wheel.load = wheel.on_ground ? one.GetSuspensionLambda() / dt : 0.0f;
 		wheel.slip = 0;
 		if (wheel.on_ground) {
+			const JPH::RVec3 at = one.GetContactPosition();
+			const bool tile = GroundCollision::is_tile(m_system.GetBodyInterfaceNoLock().GetUserData(one.GetContactBodyID()));
+			if (tile != wheel.on_tile || (tile && JPH::Vec3(at - wheel.looked).LengthSq() > kLookAgain * kLookAgain)) {
+				wheel.ground = tile && ground_at ? ground_at(at) : GroundMix{};
+				wheel.on_tile = tile;
+				wheel.looked = at;
+			}
+			wheel.traction = vehicles::traction(wheel.setup.tire, wheel.ground, wet, std::max(wheel.load, 0.5f * wheel.share), wheel.setup.radius, wheel.setup.width, wheel.setup.inflated);
 			const JPH::Vec3 over = body.GetPointVelocityCOM(JPH::Vec3(one.GetContactPosition() - body.GetCenterOfMassPosition())) - one.GetContactPointVelocity();
 			const float along = over.Dot(one.GetContactLongitudinal()) - speed * wheel.setup.radius, across = over.Dot(one.GetContactLateral());
 			wheel.slip = std::sqrt(along * along + across * across);

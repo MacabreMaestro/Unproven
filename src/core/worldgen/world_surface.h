@@ -70,6 +70,7 @@ public:
 	std::vector<SeaCave> reefs_near(double x, double z, double radius) const;
 	const Waters &waters() const { return *m_waters; }
 	bool inland_water(double x, double z, InlandWater &out) const override;
+	GroundMix mix(double x, double z) const override;
 	// count_x * count_z points, `step` metres apart, from a multiple of `step`. At kGroundCell these
 	// are the corners of the ground's triangles; there rock is pulled toward triangles twice as
 	// wide, which makes it coarser and more jagged than soil. At smaller steps: points on them.

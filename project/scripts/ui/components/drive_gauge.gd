@@ -45,7 +45,9 @@ func show_drive(machines: VehicleDrive, drives: bool) -> void:
 	_speed.text = "%d km/h" % roundi(absf(machines.speed()) * 3.6)
 	var more := PackedStringArray()
 	if drives and int(machines.info.gears) > 0:
-		more.append(VehicleDrive.gear_text(machines.gear()))
+		more.append(machines.gear_name())
+	if drives and machines.is_low():
+		more.append("Low Range")
 	if drives and machines.engine_count() > 0:
 		more.append("%d rpm" % (roundi(machines.rpm(0) / 10.0) * 10))
 	if drives and machines.is_handbrake_on():

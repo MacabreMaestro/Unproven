@@ -198,6 +198,7 @@ func _drive_as_maker(ada: int) -> void:
 	_say("m_drive")
 	await _until(func() -> bool: return truck.machines.throttle > 0.9 and truck.machines.rpm(0) > 700.0, "the engine doesn't turn for Maker as Ada drives")
 	await _until(func() -> bool: return truck.frame().origin.distance_to(from) > 3.0, "the truck doesn't go for Maker as Ada drives")
+	await _until(func() -> bool: return truck.machines.picked == 2, "Maker doesn't get the gear Ada picks")
 	var other: OtherPlayer = _world.shared.get_other(ada)
 	var seat: Dictionary = truck.seat_place(0)
 	var off := other.feet.distance_to(truck.drawn_frame(seat.body) * (seat.frame as Transform3D).origin)
@@ -223,6 +224,7 @@ func _drive_as_ada() -> void:
 	_check(seating.sit(truck, 0), "Ada can't sit down in the truck")
 	await _hear("m_drive")
 	Input.action_press(&"move_forward")
+	truck.machines.pick(1)
 	await get_tree().create_timer(3.0).timeout
 	Input.action_release(&"move_forward")
 	Input.action_press(&"handbrake")

@@ -1737,11 +1737,63 @@ func _test_drive_parts(editor: VehicleEditor) -> void:
 		design.edit(func(b: UnpBuild) -> void: b.remove(lost[0]))
 		_check(says.call().contains(DriveText.PROBLEMS[lost[1]]), "Drivetrain: without its part at %s it is “%s”" % [lost[0], says.call()])
 		editor.undo()
+	await _test_all_wheel_parts(editor)
+	design.edit(func(b: UnpBuild) -> void: TestTruck.build_in(b))
 	# Wheels and axles keep their middle as they are stretched.
 	var wheel := design.build.get_part(Vector3i(7, 0, 0))
 	var box := UnpBuild.get_dragged_box(int(wheel.shape), int(wheel.turn), wheel.at, wheel.size, 3, 1)
 	_check(Vector3(box[0]) + Vector3(box[1]) * 0.5 == Vector3(wheel.at) + Vector3(wheel.size) * 0.5 and box[1] != wheel.size, "Drivetrain: a stretched wheel went from %s %s to %s" % [wheel.at, wheel.size, box])
 	editor.ui.part_panel.close()
+	design.reset()
+
+
+## A gearbox's kinds and its own gears, a transfer case, suspension arms, and the room their wheels need.
+func _test_all_wheel_parts(editor: VehicleEditor) -> void:
+	var design := editor.design
+	var panel := editor.ui.part_panel
+	design.reset()
+	design.edit(func(b: UnpBuild) -> void: TestTruck.build_all_in(b))
+	var now := func() -> Dictionary: return design.build.get_drive(design.settings)
+	var info: Dictionary = now.call()
+	_check((info.problems as Array).is_empty() and int(info.driven) == 4 and int(info.steered) == 2 and (info.arms as Array).size() == 2 and (info.transfers as Array).size() == 1 and int(info.gears) == 5,
+		"Drivetrain: the all-wheel truck is “%s”" % " | ".join(DriveText.lines(info)))
+	for at: Vector3i in [TestTruck.ALL_TRANSFER, TestTruck.ALL_ARM, Vector3i(3, 2, 2)]:
+		var id := design.id_at(at)
+		panel.show_part(design, design.build.get_part(at).at)
+		_check(panel._drive_note != null and panel._drive_note.text.contains("4 driven"), "Drivetrain: the panel of the %s doesn't say what it is part of" % id)
+		_check(LogicPorts.has_ports(id) == LogicPorts.MACHINES.has(id), "Drivetrain: the ports of the %s" % id)
+	# The gearbox shows as many gears as it has, and none if it has no steps.
+	panel.show_part(design, TestTruck.ALL_GEARBOX)
+	_check(panel._shown_gears == 5, "Gearbox: its panel shows %d gears" % panel._shown_gears)
+	design.set_setting(TestTruck.ALL_GEARBOX, &"gears", 3.0)
+	_check(panel.needs_again(design, TestTruck.ALL_GEARBOX) and int(now.call().gears) == 3, "Gearbox: set to three gears it has %d" % int(now.call().gears))
+	var fast := float(now.call().top_speed)
+	design.set_setting(TestTruck.ALL_GEARBOX, &"gear_3", 2.0)
+	_check(absf(float(now.call().top_speed) / fast - 0.5) < 0.02, "Gearbox: a highest gear of its own ratio changed the top speed from %.1f to %.1f" % [fast, float(now.call().top_speed)])
+	design.set_setting(TestTruck.ALL_GEARBOX, &"gear_kind", 2.0)
+	panel.show_part(design, TestTruck.ALL_GEARBOX)
+	_check(bool(now.call().stepless) and panel._shown_gears == 0, "Gearbox: made continuously variable it still has gears")
+	design.set_setting(TestTruck.ALL_GEARBOX, &"gear_kind", 0.0)
+	# Wheels that aren't powered.
+	for at: Vector3i in [Vector3i(7, 0, 0), Vector3i(-1, 0, 0)]:
+		design.set_setting(at, &"powered", false)
+	_check(int(now.call().driven) == 2, "Drivetrain: with the front wheels' power off, %d are driven" % int(now.call().driven))
+	# The room of a wheel: a tuned one shows it, with what is in its way.
+	editor.set_tool(VehicleEditor.Tool.TUNE)
+	editor._set_tuned(Vector3i(7, 0, 0))
+	var room := editor.stage._room.get_child_count()
+	design.edit(func(b: UnpBuild) -> void: b.place(Vector3i(8, 5, 2), 0, 0, 0, 0, 0xFFFFFF))
+	await get_tree().process_frame
+	var marked := func() -> int: return editor.stage._room_parts.filter(func(lines: MeshInstance3D) -> bool: return lines.visible).size()
+	_check(room == 10 and marked.call() >= 1 and panel._drive_note.text.contains("marked red"), "Wheel room: %d places shown, %d parts marked, the panel says “%s”" % [room, marked.call(), panel._drive_note.text])
+	editor.set_tool(VehicleEditor.Tool.PLACE)
+	_check(editor.stage._room.get_child_count() == 0 and marked.call() == 0, "Wheel room: still shown with the tool put away")
+	# A suspension arm is put on any side with its spring up.
+	editor.choose_part(&"wishbone")
+	for side: Vector3i in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+		var basis := UnpBuild.get_turn_basis(editor._turn_for(side))
+		_check((basis * Vector3.RIGHT).is_equal_approx(Vector3(side)) and basis.y.is_equal_approx(Vector3.UP), "Suspension arm: put on the side %s it is turned %s" % [side, basis])
+	editor.choose_part(&"block")
 	design.reset()
 
 

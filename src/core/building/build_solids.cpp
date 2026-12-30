@@ -162,7 +162,7 @@ void join_boxes(std::vector<std::pair<Point, Point>> &boxes) {
 	}
 }
 
-// A machine is one shape to the physics: its box; of an axle, what is above its beam (which goes up
+// A machine is one shape to the physics: its box; of an axle or a suspension arm, what is above its lowest part (which goes up
 // and down); of a wheel, a round core well inside its tire, so that things don't go through it and
 // it lies on its side or its back as it should. What it rolls on is found apart (physics/drive.h).
 Solid machine_solid(const Cell &at, const Part &part) {
@@ -190,7 +190,7 @@ Solid machine_solid(const Cell &at, const Part &part) {
 		}
 		space = 3.0f * radius * radius * 2.0f * half; // of twelve sides
 	} else {
-		if (part.form().drive == Drive::kAxle) {
+		if (part.form().drive == Drive::kAxle || part.form().drive == Drive::kArm) {
 			const Point up = turn_point(part.turn, Point{ 0, 1, 0 });
 			for (int axis = 0; axis < 3; ++axis) {
 				from[axis] = up[axis] > 0.5f ? Build::kAxleClear : from[axis];

@@ -954,6 +954,45 @@ func _check_truck(failures: PackedStringArray) -> void:
 	player.spawn(start)
 
 
+## A truck on all wheels whose driver shifts: it goes on in the gear they pick, backward in reverse, and
+## not at all in neutral.
+func _check_shifting(failures: PackedStringArray) -> void:
+	var start := player.feet_position()
+	var build := UnpBuild.new()
+	build.begin()
+	TestTruck.build_all_in(build)
+	build.end(1)
+	var area := editor_stations.area_of(0)
+	var problem: String = await vehicles.spawn("Truck", build.to_bytes(), func() -> Transform3D: return area * Transform3D(Basis(), Vector3(-0.7, 0.3, -6.5)),
+		func() -> Dictionary: return EditorStations.stand_at(area), {"links": TestTruck.ALL_LINKS})
+	if not problem.is_empty():
+		failures.append("the all-wheel truck wasn't made: %s" % problem)
+		return
+	await _physics_frames(90)
+	var truck: Vehicle = vehicles.all().back()
+	var machines := truck.machines
+	seating.sit(truck, 0)
+	var said := PackedStringArray()
+	for pick: int in [1, 0, -1]:
+		while machines.picked != pick:
+			machines.pick(signi(pick - machines.picked))
+		Input.action_press(&"handbrake")
+		await _physics_frames(100)
+		Input.action_release(&"handbrake")
+		var from := truck.frame()
+		Input.action_press(&"move_forward")
+		await _physics_frames(120)
+		Input.action_release(&"move_forward")
+		var went := -(from.affine_inverse() * truck.frame().origin).z
+		said.append("%d: gear %d, %.1f m" % [pick, machines.gear(), went])
+		if machines.gear() != pick or (went < 1.0 if pick > 0 else went > -1.0 if pick < 0 else absf(went) > 1.0):
+			failures.append("the truck shifted by hand: %s" % ", ".join(said))
+			break
+	vehicles.remove(truck.id)
+	await _physics_frames(5)
+	player.spawn(start)
+
+
 ## A vehicle made at the vehicle editor: it stands, one walks in, its door opens, it is saved and removed.
 func _check_vehicles(failures: PackedStringArray) -> void:
 	var start := player.feet_position()
@@ -1089,6 +1128,7 @@ func _run_smoke_test() -> void:
 	await _check_vehicles(failures)
 	await _check_logic(failures)
 	await _check_truck(failures)
+	await _check_shifting(failures)
 	await _check_sounds(failures)
 
 	# 3. A storm.

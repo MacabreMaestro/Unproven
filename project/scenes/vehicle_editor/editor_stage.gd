@@ -22,6 +22,7 @@ const SMALL_THINGS := 2            # render layer of grass and stones (UnpTerrai
 const SEEN_IN_WORLD := 1500.0      # metres: only the surroundings
 const REFUSED := Color(1.0, 0.45, 0.1)
 const DELETE := Color(1.0, 0.1, 0.08)
+const ROOM := Color(0.35, 0.8, 1.0)   # where a tire needs room, with nothing in its way
 const CLASH := Color(1.0, 0.12, 0.1)  # parts in the ground or in the way, with the world behind
 const SELECTION := Color(0.3, 0.7, 1.0)
 const NAMES_FROM := 1.2            # metres between two cameras: closer, the other one isn't shown
@@ -63,6 +64,8 @@ var _turns := Node3D.new()         # which way servos and hinges turn
 var _ghost_turns := Node3D.new()   # the same for the part about to be placed
 var _ghost_turns_key := ""
 var _clashes: Array[MeshInstance3D] = []   # outlines of parts in the ground or in the way
+var _room := Node3D.new()                 # where a tire is as it steers and its springs give
+var _room_parts: Array[MeshInstance3D] = []   # outlines of what is in its way
 var _solid := Node3D.new()                # parts drawn whole while the rest is see-through
 var _controls := Node3D.new()             # what logic parts show besides their shape (ControlLook)
 var _controls_key := ""
@@ -595,15 +598,44 @@ func show_face_lines(lines: PackedVector3Array, color: Color, key: String, width
 
 ## Red outlines on parts that would be in the ground or in something else ([{at, shape, turn}]).
 func show_clashes(parts: Array) -> void:
-	while _clashes.size() < mini(parts.size(), MOST_MARKED):
+	_outline(parts, _clashes)
+
+
+## The room a wheel needs (UnpBuild.get_wheel_room()), with red outlines on what is in its way; {} for none.
+func show_room(room: Dictionary) -> void:
+	for tire in _room.get_children():
+		_room.remove_child(tire)
+		tire.queue_free()
+	_outline(room.get("parts", []), _room_parts)
+	if room.is_empty():
+		return
+	if _room.get_parent() == null:
+		_over.add_child(_room)
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.5
+	mesh.bottom_radius = 0.5
+	mesh.height = 1.0
+	mesh.radial_segments = 32
+	mesh.rings = 0
+	var look := _overlay_material(CLASH if not (room.parts as Array).is_empty() else ROOM, 0.12)
+	for place: Transform3D in room.tires:
+		var tire := MeshInstance3D.new()
+		tire.mesh = mesh
+		tire.material_override = look
+		tire.transform = place
+		_room.add_child(tire)
+
+
+func _outline(parts: Array, marks: Array[MeshInstance3D]) -> void:
+	while marks.size() < mini(parts.size(), MOST_MARKED):
 		var lines := MeshInstance3D.new()
 		var look := _overlay_material(CLASH, 1.0)
 		look.no_depth_test = true   # also where they are in the ground
 		lines.material_override = look
 		_over.add_child(lines)
-		_clashes.append(lines)
-	for i in _clashes.size():
-		var lines := _clashes[i]
+		marks.append(lines)
+	for i in marks.size():
+		var lines := marks[i]
 		lines.visible = i < parts.size()
 		if lines.visible:
 			lines.mesh = _meshes_of(parts[i].shape, parts[i].turn, VehicleDesign.box_of(parts[i]))[1]

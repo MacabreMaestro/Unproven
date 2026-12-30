@@ -59,7 +59,7 @@ struct Track {
 				}
 			}
 			drive.finish();
-			shifts += before != 0 && !drive.spec().gearboxes.empty() && drive.gear(0) == 0 ? 1 : 0;
+			shifts += before != 0 && !drive.spec().gearboxes.empty() && drive.gear(0) != before ? 1 : 0;
 			REQUIRE(std::isfinite(speed));
 		}
 	}
@@ -135,6 +135,141 @@ TEST_CASE("drivetrain: the reference truck pulls, shifts and goes as fast as its
 	CHECK(truck_.drive.gear(0) == -1);
 	CHECK(truck_.speed < -2.0);
 	CHECK(truck_.drive.wheel_speed(0) < 0);
+}
+
+TEST_CASE("drivetrain: each kind of gearbox does what it is for") {
+	const auto with = [](Shift kind, float loss) {
+		DriveSpec spec = truck();
+		spec.gearboxes[0].kind = kind;
+		spec.gearboxes[0].loss = loss;
+		return spec;
+	};
+	// From rest, with full throttle: the pull never stops with an automatic, and does with a manual.
+	const auto goes = [&](Shift kind, float loss) {
+		Track track(with(kind, loss), 5000, 20000);
+		double least = 1e9, before = 0, high = 0, low = 1e9;
+		for (int i = 0; i < 60 * 12; ++i) {
+			track.run(1.0 / 60.0 + 1e-6, 1.0f);
+			const double gained = (track.speed - before) * 60.0;
+			before = track.speed;
+			if (i > 60 && track.speed < 14.0) {
+				least = std::min(least, gained);
+			}
+			if (i > 5 * 60) {
+				high = std::max(high, double(track.drive.engine_rpm(0)));
+				low = std::min(low, double(track.drive.engine_rpm(0)));
+			}
+		}
+		MESSAGE("kind " << int(kind) << ": " << track.speed * 3.6 << " km/h after 12 s, least gain " << least << " m/s^2, engine " << low << " to " << high << " rpm");
+		if (kind == Shift::kContinuous) {
+			CHECK(low > 2450);
+			CHECK(high < 2800);
+			CHECK(track.drive.gear(0) == 1);
+		}
+		CHECK((least < 0.02) == (kind == Shift::kManual));
+		return track.speed;
+	};
+	const double manual = goes(Shift::kManual, 0.0f), automatic = goes(Shift::kAutomatic, 0.0f);
+	goes(Shift::kContinuous, 0.0f);
+	CHECK(automatic > manual);
+	// What a gearbox loses is missing on a climb.
+	Track best(with(Shift::kManual, 0.02f), 5000, 20000), worse(with(Shift::kManual, 0.12f), 5000, 20000);
+	best.drive.set_gear(0, 2);
+	worse.drive.set_gear(0, 2);
+	best.pull = worse.pull = 4000;
+	best.run(4, 1.0f);
+	worse.run(4, 1.0f);
+	CHECK(best.speed > worse.speed * 1.05);
+}
+
+TEST_CASE("drivetrain: told which gear to be in, it takes that and no other, once it can") {
+	for (const Shift kind : { Shift::kManual, Shift::kAutomatic }) {
+		CAPTURE(int(kind));
+		DriveSpec spec = truck();
+		spec.gearboxes[0].kind = kind;
+		Track track(spec, 5000, 20000);
+		track.drive.set_gear(0, 2);
+		track.run(15, 1.0f);
+		CHECK(track.drive.gear(0) == 2);
+		const double second = 2800.0 / 60.0 * 6.2831853 / (double(spec.gearboxes[0].ratios[1]) * 6.6) * 0.45;
+		CHECK(track.speed == doctest::Approx(second).epsilon(0.04));
+		track.drive.set_gear(0, 5);
+		track.run(20, 1.0f);
+		CHECK(track.drive.gear(0) == 5);
+		const double fast = track.speed;
+		CHECK(fast > second * 1.8);
+		track.drive.set_gear(0, 1); // too fast for that, and for reverse
+		track.run(0.5, 0.0f);
+		CHECK(track.drive.gear(0) == 5);
+		CHECK(track.drive.engine_rpm(0) < 2900);
+		track.drive.set_gear(0, -1);
+		track.run(0.5, 0.0f);
+		CHECK(track.drive.gear(0) == 5);
+		track.drive.set_gear(0, 0); // out of gear the engine turns nothing
+		track.run(1.0, 1.0f);
+		CHECK(track.drive.gear(0) == 0);
+		CHECK(track.speed <= fast + 0.01);
+		track.run(10, 0.0f, 3000);
+		CHECK(std::fabs(track.speed) < 0.1);
+		track.run(3, 1.0f);
+		CHECK(std::fabs(track.speed) < 0.1);
+		track.drive.set_gear(0, -1);
+		track.run(4, 1.0f);
+		CHECK(track.drive.gear(0) == -1);
+		CHECK(track.speed < -1.0);
+		track.run(10, 0.0f, 3000);
+		track.drive.set_gear(0, 99);
+		track.run(1, 0.0f);
+		CHECK(track.drive.gear(0) == 5);
+		track.drive.set_gear(0, Drivetrain::kByItself);
+		track.run(3, 1.0f);
+		CHECK(track.speed > 1.0);
+		CHECK(track.drive.gear(0) < 5);
+	}
+}
+
+TEST_CASE("drivetrain: a low range pulls harder and goes slower, and a clutch passes on what it can") {
+	DriveSpec spec = truck(); // the range between the gearbox and the axle
+	spec.nodes = 5;
+	spec.differentials[0].in = 4;
+	spec.gearboxes.push_back({ 1, 4, { 2.0f, 1.0f }, 1.0f, 0, Shift::kRange });
+	const auto runs = [&](int range, double seconds, double pull) {
+		Track track(spec, 5000, 30000);
+		track.pull = pull;
+		track.drive.set_gear(1, range);
+		track.run(1, 0.0f, 9000);
+		track.run(seconds, 1.0f);
+		CHECK(track.drive.gear(1) == range);
+		return track.speed;
+	};
+	const double high = runs(2, 40, 0), low = runs(1, 40, 0);
+	CHECK(high == doctest::Approx(low * 2).epsilon(0.05));
+	CHECK(runs(1, 6, 24000) > 0.5); // more than first gear pushes alone
+	CHECK(runs(2, 6, 24000) < 0.1);
+	// Not into the low one at full speed; into the high one at any.
+	Track track(spec, 5000, 30000);
+	track.run(40, 1.0f);
+	track.drive.set_gear(1, 1);
+	track.run(1, 1.0f);
+	CHECK(track.drive.gear(1) == 2);
+	// Backward it is the gearbox before it that reverses.
+	track.run(12, 0.0f, 4000);
+	track.drive.set_forward(false);
+	track.run(3, 1.0f);
+	CHECK(track.speed < -0.5);
+	CHECK(track.drive.gear(1) == 1);
+
+	DriveSpec weak = truck();
+	weak.engines[0].clutch = 0.5f;
+	const auto climbs = [](const DriveSpec &of, double pull) {
+		Track one(of, 5000, 30000);
+		one.pull = pull;
+		one.run(5, 1.0f);
+		return one.speed;
+	};
+	CHECK(climbs(weak, 7000) > 0.3);
+	CHECK(climbs(weak, 11000) < 0.1);
+	CHECK(climbs(truck(), 11000) > 0.3);
 }
 
 TEST_CASE("drivetrain: brakes hold it on a slope, first gear climbs, and it doesn't hunt between gears") {

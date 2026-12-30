@@ -104,12 +104,12 @@ There are no sound files: `src/core/audio/` computes every sound from tones and 
 * **Making one:** `synth.h` has the building blocks (struck tones, noise bursts, bubbles, grains, filters, wandering values, closing a loop without a seam). Each sound is a function in `sounds_*.cpp` with a line in its table: name, number of variants, whether it loops. `UnpSounds` hands them to Godot.
 * **Placing one:** `SoundBook` (`scripts/audio/sound_book.gd`) has one line for each: volume (bus), dB, how far it carries, and how much quieter it is behind one's back. A sound without a line fails the UI self test.
 * **Hearing them:** `WorldSounds` is the ear. `play_at()` plays a short sound at a place; a `SoundLoop` is told every update where it is and how strong. It feels for walls and a roof around the ear, and "Outside" sounds are dulled by them; under water nearly everything is. Its parts are `NatureSounds`, `BodySounds` and `VehicleSounds`.
-* **Engines:** `DriveSounds` plays each at the pitch of its strokes (rpm and cylinders), blending a loop of single strokes into one where they run together, with a roar as it works harder.
+* **Engines:** `DriveSounds` plays each at the pitch of its strokes (rpm and cylinders), blending a loop of single strokes into one where they run together, with a roar as it works harder. Gears are heard going in, and tires roll and slide differently on rock, soil and loose ground.
 * **Volumes:** Music (nothing yet), Environment (with Outside inside it), Vehicles, SFX ("Effects" in Settings), UI ("Interface") and Voice.
 * **Interface:** the `Sounds` autoload finds every button, slider, tab and list by itself; a new menu needs nothing. The vehicle editor is silent (`Sounds.hushed`).
 * **Multiplayer:** nothing about sound is sent. Steps, strikes, waves, joints and engines are the same everywhere, so each computer makes their sounds itself.
 
-## What exists today (v0.6.0)
+## What exists today (v0.7.0)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |
