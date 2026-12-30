@@ -74,6 +74,12 @@ const PART_SETTINGS := {
 		[&"start_2", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01],
 		[&"min_3", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max_3", "Highest", 100.0, -100000.0, 100000.0, 0.01],
 		[&"start_3", "Value at spawn", 0.0, -100000.0, 100000.0, 0.01]],
+	# Of a drivetrain: read in C++ too (apply_settings(), drive_info.cpp), with the same ranges.
+	&"wheel": [[&"diameter", "Diameter (% of its box)", 95.0, 70.0, 100.0, 1.0], [&"steering", "Steering", 0.0, 0.0, 3.0, 1.0, ["Automatic", "Off", "Normal", "Reversed"]],
+		[&"stiffness", "Spring stiffness", 50.0, 0.0, 100.0, 1.0], [&"brakes", "Brake strength", 100.0, 0.0, 100.0, 1.0]],
+	&"gearbox_small": [[&"low", "Lowest gear (turns in for one out)", 5.0, 1.0, 12.0, 0.1], [&"high", "Highest gear (turns in for one out)", 1.0, 0.5, 3.0, 0.05]],
+	&"differential": [[&"ratio", "Gearing (turns in for one out)", 6.6, 1.0, 20.0, 0.1], [&"lock", "Locked", false]],
+	&"leaf_axle": [[&"ratio", "Gearing (turns in for one out)", 6.6, 1.0, 20.0, 0.1], [&"lock", "Locked", false]],
 }
 const SLIDER_NAMES: Array[StringName] = [&"name", &"name_2", &"name_3"]
 ## Characters of a processor's name, which its top shows: as many as fit across it at one size, in

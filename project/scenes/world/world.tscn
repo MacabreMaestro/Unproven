@@ -26,6 +26,7 @@
 [ext_resource type="Script" path="res://scenes/vehicle_editor/vehicle_editor.gd" id="20_vehicles"]
 [ext_resource type="Script" path="res://scenes/world/vehicles.gd" id="21_vehicles"]
 [ext_resource type="Script" path="res://scenes/world/world_sounds.gd" id="22_sounds"]
+[ext_resource type="Script" path="res://scenes/world/seating.gd" id="23_seating"]
 
 [node name="World" type="Node3D"]
 script = ExtResource("1_world")
@@ -44,10 +45,11 @@ physics_world = NodePath("../UnpPhysicsWorld")
 weather = NodePath("../Weather")
 lighting = NodePath("../LightingRig")
 
-[node name="Player" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "climb")]
+[node name="Player" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "climb", "seating")]
 script = ExtResource("3_player")
 physics_world = NodePath("../UnpPhysicsWorld")
 climb = NodePath("../Climb")
+seating = NodePath("../Seating")
 
 [node name="Camera" type="Camera3D" parent="Player"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, 0)
@@ -120,6 +122,14 @@ script = ExtResource("18_climb")
 physics_world = NodePath("../UnpPhysicsWorld")
 player = NodePath("../Player")
 vehicles = NodePath("../Vehicles")
+
+[node name="Seating" type="Node" parent="." node_paths=PackedStringArray("physics_world", "player", "vehicles", "shared", "hud")]
+script = ExtResource("23_seating")
+physics_world = NodePath("../UnpPhysicsWorld")
+player = NodePath("../Player")
+vehicles = NodePath("../Vehicles")
+shared = NodePath("../Shared")
+hud = NodePath("../HUD/Hud")
 
 [node name="EditorStations" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "reach")]
 script = ExtResource("19_benches")

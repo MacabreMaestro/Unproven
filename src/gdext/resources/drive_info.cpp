@@ -1,0 +1,180 @@
+#include "gdext/resources/drive_info.h"
+
+#include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/string.hpp>
+#include <godot_cpp/variant/string_name.hpp>
+#include <godot_cpp/variant/variant.hpp>
+#include <godot_cpp/variant/vector3.hpp>
+#include <godot_cpp/variant/vector3i.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace unp::gdext {
+using namespace godot;
+using unp::building::Cell;
+using unp::building::DrivePlan;
+using unp::building::Point;
+
+namespace {
+Vector3 vec(const Point &p) { return Vector3(p.x, p.y, p.z); }
+Vector3i cell(const Cell &c) { return Vector3i(c.x, c.y, c.z); }
+
+class Settings {
+public:
+	Settings(const Dictionary &all, const Cell &at) {
+		const Variant own = all.get(String::num_int64(at.x) + "," + String::num_int64(at.y) + "," + String::num_int64(at.z), Variant());
+		if (own.get_type() == Variant::DICTIONARY) {
+			m_own = own;
+		}
+	}
+	float number(const char *name, float otherwise, float low, float high) const {
+		const Variant value = m_own.get(StringName(name), Variant());
+		if (value.get_type() != Variant::FLOAT && value.get_type() != Variant::INT) {
+			return otherwise;
+		}
+		const double given = value;
+		return std::isfinite(given) ? std::clamp(float(given), low, high) : otherwise;
+	}
+	bool flag(const char *name) const {
+		const Variant value = m_own.get(StringName(name), Variant());
+		return value.get_type() == Variant::BOOL && bool(value);
+	}
+
+private:
+	Dictionary m_own;
+};
+
+const char *name_of(DrivePlan::Trouble what) {
+	switch (what) {
+		case DrivePlan::Trouble::kLooseEngine: return "loose_engine";
+		case DrivePlan::Trouble::kNoPower: return "no_power";
+		case DrivePlan::Trouble::kTurnedRound: return "turned_round";
+		case DrivePlan::Trouble::kFlatWheel: return "flat_wheel";
+		case DrivePlan::Trouble::kTiltedAxle: return "tilted_axle";
+		case DrivePlan::Trouble::kNoWheels: return "no_wheels";
+		case DrivePlan::Trouble::kNoGearbox: return "no_gearbox";
+		case DrivePlan::Trouble::kUnevenGears: return "uneven_gears";
+		case DrivePlan::Trouble::kNoSeat: return "no_seat";
+	}
+	return "";
+}
+} // namespace
+
+void apply_settings(DrivePlan &plan, const Dictionary &settings) {
+	for (DrivePlan::Gearbox &box : plan.gearboxes) {
+		const Settings own(settings, box.at);
+		box.lowest = own.number("low", box.lowest, 1.0f, 12.0f);
+		box.highest = std::min(own.number("high", box.highest, 0.5f, 3.0f), box.lowest);
+	}
+	for (DrivePlan::Differential &diff : plan.differentials) {
+		const Settings own(settings, diff.at);
+		diff.ratio = own.number("ratio", diff.ratio, 1.0f, 20.0f);
+		diff.locked = own.flag("lock");
+	}
+	for (DrivePlan::Wheel &wheel : plan.wheels) {
+		const Settings own(settings, wheel.at);
+		wheel.fill = 0.01f * own.number("diameter", 100.0f * wheel.fill, 70.0f, 100.0f);
+		wheel.steer = DrivePlan::Steer(int(std::lround(own.number("steering", 0.0f, 0.0f, 3.0f))));
+		wheel.stiffness = std::pow(2.0f, (own.number("stiffness", 50.0f, 0.0f, 100.0f) - 50.0f) / 50.0f);
+		wheel.brakes = 0.01f * own.number("brakes", 100.0f, 0.0f, 100.0f);
+	}
+}
+
+Dictionary drive_info(const DrivePlan &plan) {
+	const unp::building::DriveSummary sum = unp::building::summarize(plan);
+	const unp::vehicles::DriveSpec spec = unp::building::make_spec(plan);
+	const std::vector<bool> steers = unp::building::steered(plan);
+	Dictionary out;
+	out["cylinders"] = sum.cylinders;
+	out["litres"] = sum.litres;
+	out["power"] = sum.power;
+	out["torque"] = sum.torque;
+	out["top_speed"] = sum.top_speed;
+	out["driven"] = sum.driven;
+	out["steered"] = sum.steered;
+	out["gears"] = sum.gears;
+	out["forward"] = vec(plan.forward);
+	out["reach"] = unp::building::steering_reach(plan);
+	Array engines, gearboxes, differentials, wheels, axles, seats, problems;
+	for (const DrivePlan::Engine &engine : plan.engines) {
+		Dictionary one;
+		Array sections;
+		for (const Cell &at : engine.sections) {
+			sections.push_back(cell(at));
+		}
+		one["sections"] = sections;
+		one["cylinders"] = engine.cylinders;
+		one["litres"] = engine.litres;
+		one["body"] = int(engine.body);
+		one["middle"] = vec(engine.middle);
+		engines.push_back(one);
+	}
+	for (const DrivePlan::Gearbox &box : plan.gearboxes) {
+		Dictionary one;
+		one["at"] = cell(box.at);
+		one["gears"] = box.gears;
+		gearboxes.push_back(one);
+	}
+	for (const DrivePlan::Differential &diff : plan.differentials) {
+		Dictionary one;
+		one["at"] = cell(diff.at);
+		one["axle"] = diff.axle;
+		differentials.push_back(one);
+	}
+	for (std::size_t i = 0; i < plan.wheels.size(); ++i) {
+		const DrivePlan::Wheel &wheel = plan.wheels[i];
+		Dictionary one;
+		one["at"] = cell(wheel.at);
+		one["body"] = wheel.body;
+		one["middle"] = vec(wheel.middle);
+		one["radius"] = spec.wheels[i].radius;
+		one["box"] = 0.5f * wheel.size;
+		one["width"] = wheel.width;
+		one["forward"] = vec(wheel.forward);
+		one["axle"] = wheel.axle;
+		one["side"] = wheel.side;
+		one["steers"] = bool(steers[i]);
+		one["driven"] = wheel.node >= 0;
+		wheels.push_back(one);
+	}
+	for (const DrivePlan::Axle &axle : plan.axles) {
+		Dictionary one;
+		one["at"] = cell(axle.at);
+		one["body"] = axle.body;
+		for (int side = 0; side < 2; ++side) {
+			PackedInt32Array on;
+			for (const int wheel : axle.wheels[side]) {
+				on.push_back(wheel);
+			}
+			one[side == 0 ? "left" : "right"] = on;
+		}
+		axles.push_back(one);
+	}
+	for (const DrivePlan::Seat &seat : plan.seats) {
+		Dictionary one;
+		one["at"] = cell(seat.at);
+		one["body"] = seat.body;
+		one["hips"] = vec(seat.hips);
+		one["forward"] = vec(seat.forward);
+		one["up"] = vec(seat.up);
+		seats.push_back(one);
+	}
+	for (const DrivePlan::Problem &problem : plan.problems) {
+		Dictionary one;
+		one["what"] = StringName(name_of(problem.what));
+		one["at"] = cell(problem.at);
+		problems.push_back(one);
+	}
+	out["engines"] = engines;
+	out["gearboxes"] = gearboxes;
+	out["differentials"] = differentials;
+	out["wheels"] = wheels;
+	out["axles"] = axles;
+	out["seats"] = seats;
+	out["problems"] = problems;
+	return out;
+}
+
+} // namespace unp::gdext

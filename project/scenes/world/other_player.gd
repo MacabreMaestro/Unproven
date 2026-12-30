@@ -15,7 +15,8 @@ extends Node3D
 ## On a vehicle (standing on it, climbing it, jumping about on it) their machine says where they are
 ## on it, and that is played back the same way in the frame of the vehicle as it is here: they stay
 ## on it however fast it goes, instead of lagging behind it by the time played back late. Climbing,
-## the body is posed from the few numbers their machine says (CharacterRig.climb_*).
+## the body is posed from the few numbers their machine says (CharacterRig.climb_*). In a seat, they
+## are drawn in it as the vehicle is here, with their hands on its wheel.
 
 const KEPT := 16           # positions remembered
 const LEAST_DELAY := 0.07  # s behind their clock, at least and at most
@@ -176,6 +177,9 @@ func _process(delta: float) -> void:
 		var local := _local_at(k, a, b, t, now)
 		var spot := carrier.drawn_frame(int(a.ride[1])) * local
 		frame = Transform3D(_physics.get_upright(spot), spot)
+	var seat := _seat_of(b, carrier)
+	if not seat.is_empty():
+		frame = carrier.drawn_frame(seat.body) * (seat.frame as Transform3D)
 	feet = frame.origin
 	yaw = lerp_angle(a.yaw, b.yaw, t)
 	pitch = lerpf(a.pitch, b.pitch, t)
@@ -191,6 +195,9 @@ func _process(delta: float) -> void:
 	_rig.jump_crouch = move_toward(_rig.jump_crouch, 1.0 if b.get("preparing", false) else 0.0, delta / Player.JUMP_CROUCH)
 	var motion: Vector3 = (a.get("motion", Vector3.ZERO) as Vector3).lerp(b.get("motion", Vector3.ZERO), t)
 	_pose_climb(a, b, t, carrier)
+	_rig.seated = not seat.is_empty()
+	if _rig.seated:
+		Seating.pose_in(_rig, carrier, carrier.driver() == member)
 	_rig.animate(delta, motion, on_ground, bool(b.crouched), swimming, yaw, pitch, int(b.get("move", 0)))
 
 
@@ -200,6 +207,20 @@ func _carrier(a: Dictionary, b: Dictionary) -> Vehicle:
 		return null
 	var vehicle := _vehicles.get_vehicle(int(a.ride[0]))
 	return vehicle if vehicle != null and vehicle.is_made() and int(a.ride[1]) < vehicle.body_count() else null
+
+
+## The seat they say they sit in (Vehicle.seat_place()), {} if in none: the nearest to where they are.
+func _seat_of(b: Dictionary, carrier: Vehicle) -> Dictionary:
+	var best := {}
+	if carrier != null and b.get("sitting", false):
+		var nearest := 0.3
+		for i in carrier.seat_count():
+			var place := carrier.seat_place(i)
+			var away := (place.frame as Transform3D).origin.distance_to(b.ride[2])
+			if place.body == int(b.ride[1]) and away < nearest:
+				nearest = away
+				best = place
+	return best
 
 
 ## Where they are on the vehicle `a` and `b` say, between them (as _process() does with places): the

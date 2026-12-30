@@ -26,6 +26,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var player: Player = $Player
 @onready var reach: Reach = $Reach
 @onready var climb: Climb = $Climb
+@onready var seating: Seating = $Seating
 @onready var editor_stations: EditorStations = $EditorStations
 @onready var vehicles: Vehicles = $Vehicles
 @onready var vehicle_editor: VehicleEditor = $VehicleEditor
@@ -554,6 +555,7 @@ func collect_state() -> Dictionary:
 			"position": Array(physics_world.to_world(player.feet_position())),
 			"yaw": player.yaw,
 			"pitch": player.pitch,
+			"seat": seating.describe(),
 			"nation": nation,
 			"waypoints": waypoints.serialize(),
 		},
@@ -625,6 +627,7 @@ func restore(state: Dictionary) -> void:
 		_place_origin(Vector2(position[0], position[2]))
 		feet = physics_world.from_world(position[0], position[1] + 0.05, position[2])
 	player.spawn(feet, float(p.get("yaw", 0.0)), float(p.get("pitch", 0.0)))
+	seating.resume(p.get("seat"))
 	if Net.role != Net.Role.GUEST:   # a guest's own stay with them
 		waypoints.deserialize(p.get("waypoints"))
 	time_held = bool(state.get("time_held", false))
@@ -880,6 +883,77 @@ func _check_logic(failures: PackedStringArray) -> void:
 	vehicles.remove(made.id)
 
 
+## A truck: one sits down in it by looking at its seat, drives, steers, stops and gets out; it stands
+## still and asleep; saved with its driver in it, they sit in it again.
+func _check_truck(failures: PackedStringArray) -> void:
+	var start := player.feet_position()
+	var build := UnpBuild.new()
+	build.begin()
+	TestTruck.build_in(build)
+	build.end(1)
+	var area := editor_stations.area_of(0)
+	var problem: String = await vehicles.spawn("Truck", build.to_bytes(), func() -> Transform3D: return area * Transform3D(Basis(), Vector3(-0.7, 0.3, -6.5)),
+		func() -> Dictionary: return EditorStations.stand_at(area))
+	if not problem.is_empty():
+		failures.append("the truck wasn't made: %s" % problem)
+		return
+	await _physics_frames(120)
+	var truck: Vehicle = vehicles.all().back()
+	var machines := truck.machines
+	if machines == null or truck.seat_count() != 1 or int(machines.info.driven) != 2 or int(machines.info.steered) != 2 or not (machines.info.problems as Array).is_empty():
+		failures.append("the truck isn't what it should be: %s" % [machines.info if machines != null else {}])
+		vehicles.remove(truck.id)
+		return
+	var seat := truck.body_frame(0) * (truck.seat_place(0).frame as Transform3D)
+	player.spawn(seat * Vector3(0.0, 0.05, -0.75))
+	await _physics_frames(5)
+	var aim := reach.find(player.eye_position(), seat * Vector3(0.0, 0.3, 0.1) - player.eye_position())
+	if aim != truck.bodies[0]:
+		failures.append("the truck's seat can't be used")
+	else:
+		vehicles._use(seat * Vector3(0.0, 0.39, 0.0), truck, 0)
+	if not seating.is_driving():
+		seating.sit(truck, 0)
+		failures.append("using the truck's seat didn't sit down in it")
+	Input.action_press(&"move_forward")
+	await _physics_frames(200)
+	var fast := machines.speed()
+	var revs := machines.rpm(0)
+	var turned := truck.frame().basis
+	Input.action_press(&"move_right")
+	await _physics_frames(60)
+	Input.action_release(&"move_forward")
+	Input.action_release(&"move_right")
+	var by := (turned.inverse() * truck.frame().basis).get_euler().y
+	if fast < 3.0 or revs < 500.0 or by > -0.05:
+		failures.append("driving the truck: %.1f m/s, %d rpm, steering right turned it by %.2f" % [fast, revs, by])
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(collect_state()))
+	Input.action_press(&"handbrake")
+	await _physics_frames(200)
+	Input.action_release(&"handbrake")
+	if absf(machines.speed()) > 0.1:
+		failures.append("the truck didn't stop (%.1f m/s)" % machines.speed())
+	seating.leave()
+	await _physics_frames(300)
+	if player.is_seated() or truck.driver() != Vehicle.FREE or not machines.is_handbrake_on():
+		failures.append("getting out of the truck didn't leave it parked")
+	if physics_world.get_awake_bodies().has(truck.bodies[0]):
+		failures.append("the parked truck is still awake")
+	vehicles.deserialize(saved.vehicles)
+	seating.resume(saved.player.seat)
+	while not vehicles.is_loaded():
+		await get_tree().process_frame
+	await _physics_frames(3)
+	if not seating.is_driving():
+		failures.append("whoever was driving when the world was saved isn't in the seat")
+	for vehicle: Vehicle in vehicles.all():   # from under them
+		vehicles.remove(vehicle.id)
+	await _physics_frames(5)
+	if player.is_seated() or physics_world.is_character_held(player.character_handle()):
+		failures.append("the player still sits in a vehicle that is gone")
+	player.spawn(start)
+
+
 ## A vehicle made at the vehicle editor: it stands, one walks in, its door opens, it is saved and removed.
 func _check_vehicles(failures: PackedStringArray) -> void:
 	var start := player.feet_position()
@@ -1014,6 +1088,7 @@ func _run_smoke_test() -> void:
 
 	await _check_vehicles(failures)
 	await _check_logic(failures)
+	await _check_truck(failures)
 	await _check_sounds(failures)
 
 	# 3. A storm.

@@ -74,7 +74,7 @@ func is_climbing() -> bool:
 ## [does, action, detail]; [] for none.
 func aim(eye: Vector3, direction: Vector3, nearest: float) -> Array:
 	_aimed = {}
-	if mode != NONE or player.character_handle() < 0:
+	if mode != NONE or player.character_handle() < 0 or player.is_seated():
 		return []
 	var way := direction.normalized()
 	var chest := player.feet_position().lerp(player.eye_position(), Reach.CHEST)

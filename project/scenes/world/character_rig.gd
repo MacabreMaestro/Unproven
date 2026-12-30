@@ -97,6 +97,10 @@ const STROKE_RATE := 1.6         # 1/s: from treading water to swimming and back
 const LIE_RATE := 2.5            # 1/s: how quickly the body lies down in the water or rises
 const NECK_TWIST := 0.55         # of the head's turn from the chest that the neck takes
 const CLIMB_RATE := 4.0          # 1/s: into and out of climbing
+const SEAT_HEIGHT := 0.4         # m from the floor under a seat to where the hips are on its cushion (parts.h, kSeatHips)
+const WHEEL_AHEAD := Vector3(0.0, 0.35, -0.56)   # from those to the middle of the steering wheel (kSeatHand)
+const WHEEL_FOOT := Vector3(0.0, -0.34, -0.8)    # and to the foot of its column (kSeatFoot)
+const WHEEL_RADIUS := 0.212      # m
 const ARM := HumanBody.UPPER_ARM + HumanBody.FOREARM
 
 ## A foot came down on something (footprints: Tracks): where the middle of its sole is and the way
@@ -130,6 +134,12 @@ var climb_top := 0
 var climb_edge := 0.25
 var climb_way := 0.5
 var climb_basis := Basis()
+## In a driver's seat (Seating), its frame being the parent's (Vehicle.seat_place()): how far round
+## the steering wheel is (radians, to the right) and how far each pedal is down (0..1).
+var seated := false
+var seat_turn := 0.0
+var seat_throttle := 0.0
+var seat_brake := 0.0
 
 
 ## One foot: where it stands, in the frame of what it stands on (`anchor`: a body, or -1 the
@@ -293,10 +303,10 @@ func animate(delta: float, motion: Vector3, on_ground: bool, crouched: bool, swi
 		_height = up_now
 		_started = true
 	_frames.clear()
-	_climb = move_toward(_climb, 1.0 if climb != 0 else 0.0, CLIMB_RATE * delta)
-	if climb != 0:
-		_climb_frame = climb_basis.orthonormalized()
-		_climb_joints = _climbing(look_yaw, look_pitch)
+	_climb = move_toward(_climb, 1.0 if climb != 0 or seated else 0.0, CLIMB_RATE * delta)
+	if climb != 0 or seated:
+		_climb_frame = climb_basis.orthonormalized() if not seated else Basis()
+		_climb_joints = _climbing(look_yaw, look_pitch) if not seated else _sitting(look_yaw, look_pitch)
 		# The hips face it, so that they let go of it facing it.
 		var facing := _climb_frame * Vector3.FORWARD
 		if Vector2(facing.x, facing.z).length() > 0.1:
@@ -315,7 +325,7 @@ func animate(delta: float, motion: Vector3, on_ground: bool, crouched: bool, swi
 				_feet[i].loose = held[ANKLE_L + 3 * i]
 			_air_time = 1.0   # let go of in the air, the legs hang from where they are
 			_last_place = Vector3.INF
-			body.pose(held, 0.05)
+			body.pose(held, 0.05 if not seated else 0.75)   # round the steering wheel
 			_speak(delta)
 			return
 
@@ -1225,6 +1235,54 @@ func _climbing(look_yaw: float, look_pitch: float) -> PackedVector3Array:
 			wrist = shoulder + to.normalized() * (ARM - 0.005)
 		j[SHOULDER_L + at] = shoulder
 		j[ELBOW_L + at] = _elbow(shoulder, wrist, Vector3(side * 0.8, -0.5, 0.5))
+		j[WRIST_L + at] = wrist
+	return j
+
+
+## Sitting in a driver's seat, in its frame: y up its back, -z the way it faces, from the floor under
+## the hips. Both hands are on the steering wheel and turn with it, the feet by the pedals.
+func _sitting(look_yaw: float, look_pitch: float) -> PackedVector3Array:
+	var j := PackedVector3Array()
+	j.resize(JOINTS)
+	var seat := Vector3(0.0, SEAT_HEIGHT, 0.0)
+	var pelvis := seat + Vector3(0.0, 0.1, 0.02)
+	var spine := Basis(Vector3.RIGHT, 0.1)   # leaning back
+	var upper := Basis(Vector3.RIGHT, -0.06)
+	j[PELVIS_J] = pelvis
+	j[WAIST_J] = pelvis + spine * Vector3.UP * HumanBody.PELVIS_LENGTH
+	j[NECK_J] = j[WAIST_J] + upper * Vector3.UP * HumanBody.CHEST_LENGTH
+	j[FRONT] = spine * Vector3.FORWARD
+	j[CHEST_FRONT] = upper * Vector3.FORWARD
+	var head_turn := clampf(wrapf(look_yaw, -PI, PI), -HEAD_TURN * 0.9, HEAD_TURN * 0.9)
+	var nod := clampf(look_pitch, -0.8, 1.0)
+	var head := Basis(Vector3.UP, head_turn) * Basis(Vector3.RIGHT, nod)
+	j[HEAD_UP] = head * Vector3.UP
+	j[HEAD_FRONT] = head * Vector3.FORWARD
+	j[NECK_UP] = Basis(Vector3.RIGHT, 0.3 * nod - 0.06) * Vector3.UP
+	j[NECK_FRONT] = Basis(Vector3.UP, head_turn * NECK_TWIST) * Vector3.FORWARD
+	var wheel := seat + WHEEL_AHEAD
+	var column := (WHEEL_AHEAD - WHEEL_FOOT).normalized()
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var at := 0 if i == 0 else 3
+		var hip := pelvis + Vector3(side * HumanBody.HIP_WIDTH, -HumanBody.HIP_DROP, 0.0)
+		# The right foot is on the throttle or, braking, moves over to the brake.
+		var press := maxf(seat_throttle, seat_brake) if i == 1 else 0.0
+		var ankle := Vector3(side * 0.13 - (0.08 * seat_brake if i == 1 else 0.0), 0.12, -0.56 - 0.03 * press)
+		ankle = _soft_reach(hip, ankle)
+		j[HIP_L + at] = hip
+		j[KNEE_L + at] = _knee(hip, ankle, Vector3(side * 0.35, 1.0, -0.4))
+		j[ANKLE_L + at] = ankle
+		var way := Vector3(side * 0.12, 0.3 - 0.35 * press, -1.0).normalized()
+		j[FOOT_L + i] = way
+		j[SOLE_L + i] = (Vector3.UP - way * way.y).normalized()
+		var shoulder := j[NECK_J] + upper * Vector3(side * HumanBody.SHOULDER_WIDTH, -HumanBody.SHOULDER_DROP, 0.0)
+		var across := Basis(column, -seat_turn) * (Vector3(side, 0.0, 0.0).rotated(column, side * 0.35) * WHEEL_RADIUS)
+		var grip := wheel + across + column * 0.02
+		var wrist := grip + (shoulder - grip).normalized() * 0.07   # the hand goes on from there round the rim
+		wrist = shoulder + (wrist - shoulder).limit_length(ARM - 0.005)
+		j[SHOULDER_L + at] = shoulder
+		j[ELBOW_L + at] = _elbow(shoulder, wrist, Vector3(side * 0.7, -1.0, 0.2))
 		j[WRIST_L + at] = wrist
 	return j
 

@@ -159,11 +159,12 @@ func _until_put_out() -> String:
 	return reason[0]
 
 
-## Makes a van in front of the vehicle editor, `right` metres beside its middle. Returns its id, 0 if it couldn't be made.
-func _make_van(title: String, right: float) -> int:
+## Makes a van (or what `build_in` makes) in front of the vehicle editor, `right` metres beside its
+## middle. Returns its id, 0 if it couldn't be made.
+func _make_van(title: String, right: float, build_in := TestVan.build_in) -> int:
 	var build := UnpBuild.new()
 	build.begin()
-	TestVan.build_in(build)
+	build_in.call(build)
 	build.end(1)
 	var area: Transform3D = _world.editor_stations.area_of(0) * Transform3D(Basis(), Vector3(right - 1.0, 0.3, -4.0))
 	var problem: String = await _world.vehicles.spawn(title, build.to_bytes(), func() -> Transform3D: return area, func() -> Dictionary: return {"feet": area * Vector3(0.0, 0.0, 5.0), "look": area.basis.z})
@@ -180,6 +181,64 @@ func _vehicles() -> Dictionary:
 	for vehicle: Vehicle in _world.vehicles.all():
 		out[vehicle.id] = [Array(vehicle.get_place()), Array(vehicle.used)]
 	return out
+
+
+# Driving: Maker's truck, with Ada at the wheel.
+
+func _drive_as_maker(ada: int) -> void:
+	var truck: Vehicle = _world.vehicles.get_vehicle(await _make_van("Maker's truck", -5.0, TestTruck.build_in))
+	if truck == null:
+		return
+	await get_tree().create_timer(1.0).timeout
+	_say("truck", truck.id)
+	await _until(func() -> bool: return truck.driver() == ada, "Maker doesn't see Ada sit down in the truck")
+	_check(truck.holder == ada, "the driver doesn't hold the truck")
+	_check(not _world.seating.sit(truck, 0), "Maker could sit down on Ada's lap")
+	var from := truck.frame().origin
+	_say("m_drive")
+	await _until(func() -> bool: return truck.machines.throttle > 0.9 and truck.machines.rpm(0) > 700.0, "the engine doesn't turn for Maker as Ada drives")
+	await _until(func() -> bool: return truck.frame().origin.distance_to(from) > 3.0, "the truck doesn't go for Maker as Ada drives")
+	var other: OtherPlayer = _world.shared.get_other(ada)
+	var seat: Dictionary = truck.seat_place(0)
+	var off := other.feet.distance_to(truck.drawn_frame(seat.body) * (seat.frame as Transform3D).origin)
+	_check(other.rig().seated and off < 0.15, "Ada isn't drawn in the seat (%.2f m off, seated %s)" % [off, other.rig().seated])
+	_same_vehicles(await _hear("a_drove"), "Ada, having driven")
+	# Both at once: Maker is in it, and Ada sits down before she has heard of it.
+	await _until(func() -> bool: return truck.driver() == Vehicle.FREE, "Maker doesn't see Ada get out")
+	_check(_world.seating.sit(truck, 0), "Maker can't sit down in the free seat")
+	_say("m_sat")
+	_check(await _hear("a_put_out") == true, "Ada kept a seat that Maker was in first")
+	_check(_world.seating.is_driving(), "Maker lost the seat to Ada")
+	_world.seating.leave()
+	_world.vehicles.remove(truck.id)
+
+
+func _drive_as_ada() -> void:
+	var id: int = await _hear("truck")
+	await _until(func() -> bool: return _world.vehicles.get_vehicle(id) != null and _world.vehicles.is_loaded(), "Ada doesn't get the truck")
+	var truck: Vehicle = _world.vehicles.get_vehicle(id)
+	if truck == null:
+		return
+	var seating: Seating = _world.seating
+	_check(seating.sit(truck, 0), "Ada can't sit down in the truck")
+	await _hear("m_drive")
+	Input.action_press(&"move_forward")
+	await get_tree().create_timer(3.0).timeout
+	Input.action_release(&"move_forward")
+	Input.action_press(&"handbrake")
+	await get_tree().create_timer(3.0).timeout
+	Input.action_release(&"handbrake")
+	_check(seating.is_driving(), "Ada was put out of the seat")
+	_say("a_drove", _vehicles())
+	await get_tree().create_timer(1.0).timeout
+	seating.leave()
+	await _hear("m_sat")
+	await _until(func() -> bool: return truck.driver() == Net.host_member, "Ada doesn't see Maker in the seat")
+	truck.seated.clear()
+	_check(seating.sit(truck, 0), "Ada can't sit down in a seat she takes for free")
+	await _until(func() -> bool: return not seating.is_seated(), "Ada isn't told that the seat was taken")
+	_say("a_put_out", not seating.is_seated() and truck.driver() == Net.host_member)
+	await _until(func() -> bool: return _world.vehicles.count() == 1, "Maker's truck is still here")
 
 
 func _same_vehicles(theirs: Dictionary, when: String) -> void:
@@ -357,6 +416,7 @@ func _check_host_choice() -> void:
 func _test_together(port: int) -> void:
 	_same_world(await _hear("a_there", 90.0), "Ada")
 	_same_world(await _hear("b_there", 90.0), "Ben")
+	await _until(func() -> bool: return _world.shared.all_nations().size() == 3, "Maker doesn't hear which nations the others chose")
 	_same_nations("Maker")
 
 	# Walking.
@@ -417,6 +477,7 @@ func _test_together(port: int) -> void:
 	_say("m_sees")
 	await _hear("a_removed")
 	await _until(func() -> bool: return _world.vehicles.count() == 1, "Ada's van is still here")
+	await _drive_as_maker(there.member)
 
 	await _build_as_maker(there.member)
 
@@ -560,6 +621,7 @@ func _run_ada(port: int) -> void:
 	await _hear("m_sees")
 	_world.vehicles.remove(own)
 	_say("a_removed")
+	await _drive_as_ada()
 	await _build_as_ada()
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Ada was never made host", 90.0)
 	await _until(func() -> bool: return Net.others().size() == 2, "not everyone came to Ada")

@@ -14,7 +14,13 @@ signal volume_kind_chosen(first: Vector3i, kind: int)
 const TIPS := {&"reach": "How far its light reaches.", &"angle": "How wide a spotlight's beam is, edge to edge.",
 	&"brightness": "How bright it is at full colour (255255255); darker colours give less light.",
 	&"toggle": "Off: a push button, down only while held. On: each press turns it on or off.",
-	&"style": "How it looks. What it does stays the same."}
+	&"style": "How it looks. What it does stays the same.",
+	&"diameter": "Smaller leaves more room around the tire inside its box.",
+	&"steering": "Automatic: the front wheels steer. Reversed: turns the other way, for rear wheels that steer too.",
+	&"stiffness": "Worked out from the weight on the wheel: 50 suits most vehicles, 0 is half as stiff and 100 twice.",
+	&"brakes": "100 is as hard as a loaded tire can hold.",
+	&"low": "Higher pulls harder from a standstill.", &"high": "Lower goes faster, with less pull.",
+	&"ratio": "Higher pulls harder but goes slower."}
 
 var _title := Label.new()
 var _text := Label.new()
@@ -65,12 +71,15 @@ var report_shown := false          # the vehicle report is what it shows
 var _values := {}                  # setting -> [its control, the label of its value or null, its entry in PART_SETTINGS, (strength) its note]
 var _shown_count := -1             # sliders shown, for a slider panel
 var _shown_three := -1             # 1 if a switch shown has three positions, 0 if two
+var _drive_note: Label = null       # what the drivetrain adds up to, under a part of it
 var _shown_toggle := -1            # 1 if a button shown is a toggle, 0 if a push button
 
 
 ## The values of the part's options as they are now (others build along), unless one is being
 ## changed here this moment.
 func show_values(design: VehicleDesign, cell: Vector3i) -> void:
+	if _drive_note != null:
+		_show_drive(design)
 	for setting: StringName in _values:
 		var shown: Array = _values[setting]
 		var value: Variant = design.get_setting(cell, setting)
@@ -110,6 +119,7 @@ func _clear() -> void:
 	_shown_count = -1
 	_shown_three = -1
 	_shown_toggle = -1
+	_drive_note = null
 	for row in _rows.get_children():
 		_rows.remove_child(row)
 		row.queue_free()
@@ -144,6 +154,20 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 			_add_setting(design, cell, entry, locked)
 	elif not id in LogicKeys.NAMED and not LogicKeys.is_processor(id):
 		_rows.add_child(_note("This part has no options."))
+	if DriveText.is_machine(id):
+		_section("Drivetrain")
+		_drive_note = _note("")
+		_rows.add_child(_drive_note)
+		_show_drive(design)
+
+
+## What the drivetrain of the vehicle adds up to, and what is wrong with it.
+func _show_drive(design: VehicleDesign) -> void:
+	var state := [design.build.get_fingerprint(), design.settings.hash()]
+	if _drive_note.has_meta(&"of") and _drive_note.get_meta(&"of") == state:
+		return
+	_drive_note.set_meta(&"of", state)
+	_drive_note.text = "\n".join(DriveText.lines(design.build.get_drive(design.settings)))
 
 
 ## Whether what is shown no longer fits the part (a slider panel's count changed, a button became a

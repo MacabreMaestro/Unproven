@@ -67,6 +67,7 @@ struct Face {
 	bool grid = true;            // the editor may draw the grid on it (not on round things inside a box)
 	bool glass = false;          // seen through: drawn apart (Build::Drawn), hides only other glass
 	bool joint = false;          // of a frame's end, where another frame may meet it (Piece::joint)
+	int apart = 0;               // Piece::apart
 	int piece = -1;              // the piece it is a side of; -1: a whole side of the box
 };
 
@@ -88,6 +89,10 @@ struct Piece {
 	// What the physics has of the part in place of the rest (a stair's ramp): never drawn, not
 	// where nothing else may go, no weight, and no wall to air or to the faces of others.
 	bool ramp = false;
+	// Drawn by the game, not with the hull: 1 what turns or goes up and down with the wheels (a wheel,
+	// an axle's beam, a steering wheel), 2 and 3 what bends with it (an axle's springs at its -x end and
+	// its +x end). Nothing to the physics by itself (Build::body_solids()).
+	int apart = 0;
 };
 
 // A convex piece as far as what else may go there is concerned: its corners, the ways its faces
@@ -97,6 +102,31 @@ struct Hull {
 };
 // Whether two such have something in common, more than touching. Places in cells.
 bool overlap(const Hull &a, const Point &at_a, const Hull &b, const Point &at_b);
+
+// What a part does in a drivetrain (drive_plan.h). Whatever is joined at its shaft faces (Shaft) turns
+// together, or in a ratio.
+enum class Drive {
+	kNone,
+	kShaft,        // straight, a corner or a tee: all its faces turn as one
+	kEngine,       // a section of crankshaft with its cylinders
+	kGearbox,      // two faces, in a gear between them
+	kDifferential, // a shaft through it along z, and one to each side (x) that share its torque
+	kAxle,         // the same with a wheel's hub at each end, on leaf springs
+	kHub,          // a shaft face in, a wheel's hub out, held fast
+	kWheel,        // a hub face on each side
+	kSeat,         // whoever sits in it drives
+};
+// Of the driver's seat as it is made (cells): where the hips are on its cushion, and its steering wheel
+// (its middle, and the foot of its column).
+inline constexpr Point kSeatHips{ 1.5f, 2.0f, 4.35f }, kSeatHand{ 1.5f, 3.75f, 1.55f }, kSeatFoot{ 1.5f, 0.3f, 0.35f };
+
+// Where a shaft or a wheel's hub ends on the outside of a part: joined with one that ends there
+// from the other side.
+struct Shaft {
+	Point at;         // cells, on a side of the part's box
+	Point way;        // out of the part
+	bool hub = false; // a wheel goes on it, or this is the wheel's; else a shaft
+};
 
 // What turns on a servo (around an axis through its head, without end) or a hinge (between limits).
 // kSlider: a carriage that slides along a run of track (Shape::rides): its own and the tracks in line
@@ -145,6 +175,7 @@ struct Turned {
 	Point track_at;                               // of a carriage: the middle of its own cell of track
 	int hand = 0;                                 // built turned to one end (-1, 1); a mirror image has the other hand
 	std::vector<Rod> rods;                        // its pistons (Rod)
+	std::vector<Shaft> shafts;                    // of a part of a drivetrain (Shape::drive)
 	// Of a joint that collides as boxes (Shape::box_collision): the cells of its box that are its
 	// moving half's (heavy duty hinges); none (head_high not above head_low) for the rest, whose
 	// whole box is what they stand on. With a base box as well, only these two boxes are the part's,
@@ -206,6 +237,10 @@ struct Shape {
 	// Of a servo or hinge: N m it turns with at strength 100 (kSmallTorque, kLargeTorque); the
 	// game gives it that share of this its strength setting is.
 	float torque = 0;
+	Drive drive = Drive::kNone;
+	int cylinders = 0;   // of an engine's section
+	float litres = 0;    // of one cylinder
+	float weight = 0;    // kg, of a machine as it is made (stretched, by its volume); 0: as its material
 	float volume = 0;    // cells
 	int paints = 1;
 	// Colours of what the game draws on it (a control's handle and frame, a lamp's lens and cage):
@@ -213,6 +248,9 @@ struct Shape {
 	// `decor_colors` (0xRRGGBB), whatever colour the part is placed in.
 	int decor = 0, decor_from = 0;
 	std::array<std::uint32_t, 4> decor_colors{};
+	// The colours its paints have as it is placed (0xRRGGBB); kPlacedColor: the one it is placed in.
+	static constexpr std::uint32_t kPlacedColor = 0xFF000000u;
+	std::array<std::uint32_t, kPaints> own_colors{};
 	// Files before format 4 kept only this many colours of it (0: all of them), and the colour it
 	// gained since takes that of `copies` when such a file is read.
 	int old_paints = 0;
@@ -241,6 +279,10 @@ const Turned &turned_of(int shape, int turn, const Cell &size);
 // Whether a part can have that box: its own, or a stretch of it (Shape::stretchy, 1..kMostStretch
 // along each axis, a straight pipe only along its length, none along its fixed_axes).
 bool can_stretch(int shape, int turn, const Cell &size);
+// The box a part has once a side of its box (0..5: -x, +x, -y ...) is dragged out by `cells` (in: less
+// than 0), as near to it as it can have. Most parts grow at that side alone; a wheel all
+// round, and an axle at both ends, so that the hub or the shaft stays in the middle of a cell.
+void drag_side(int shape, int turn, Cell &at, Cell &size, int side, int cells);
 
 // Where the axes go in a turn: the image of `p`, around 0.
 Point turn_point(int turn, const Point &p);

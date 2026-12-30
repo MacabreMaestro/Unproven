@@ -1,6 +1,7 @@
 #include "gdext/resources/unp_baked_vehicle.h"
 
 #include "core/physics/physics_world.h"
+#include "gdext/resources/drive_info.h"
 #include "gdext/resources/unp_build.h"
 
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
@@ -8,6 +9,8 @@
 
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
+
+#include <algorithm>
 
 namespace unp::gdext {
 
@@ -19,6 +22,8 @@ Vector3 from_point(const unp::building::Point &p) { return Vector3(p.x, p.y, p.z
 void UnpBakedVehicle::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_body_count"), &UnpBakedVehicle::get_body_count);
 	ClassDB::bind_method(D_METHOD("get_body", "body"), &UnpBakedVehicle::get_body);
+	ClassDB::bind_method(D_METHOD("get_drive", "settings"), &UnpBakedVehicle::get_drive);
+	ClassDB::bind_method(D_METHOD("get_apart"), &UnpBakedVehicle::get_apart);
 	ClassDB::bind_method(D_METHOD("get_mesh", "body"), &UnpBakedVehicle::get_mesh);
 	ClassDB::bind_method(D_METHOD("get_glass_mesh", "body"), &UnpBakedVehicle::get_glass_mesh);
 	ClassDB::bind_method(D_METHOD("get_dark_glass_mesh", "body"), &UnpBakedVehicle::get_dark_glass_mesh);
@@ -85,6 +90,37 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, const unp::buildin
 		}
 		m_bodies[std::size_t(carrier[i])].mass += plan[i].mass;
 	}
+	m_drive = unp::building::plan_drive(build, plan);
+	m_apart.clear();
+	for (const auto &[spot, part] : build.parts()) {
+		const unp::building::Drive drive = part.form().drive;
+		if ((drive != unp::building::Drive::kWheel && drive != unp::building::Drive::kAxle && drive != unp::building::Drive::kSeat) ||
+				std::find(m_hidden.begin(), m_hidden.end(), spot.at) != m_hidden.end()) {
+			continue;
+		}
+		Apart one;
+		one.spot = spot;
+		one.shape = part.shape;
+		for (std::size_t i = 0; i < plan.size(); ++i) {
+			one.body = plan[i].has(part.body) ? int(i) : one.body;
+		}
+		one.mesh = unp::building::Build::apart_mesh(part, 1);
+		const unp::building::Turned &frame = part.turned();
+		const unp::building::Point low{ float(spot.at.x), float(spot.at.y), float(spot.at.z) };
+		if (drive == unp::building::Drive::kSeat) {
+			one.middle = (low + frame.joint_point + unp::building::turn_point(spot.turn, unp::building::kSeatHand - unp::building::kSeatHips)) * unp::building::kCell;
+			one.axis = unp::building::turn_point(spot.turn, (unp::building::kSeatHand - unp::building::kSeatFoot).normalized());
+		} else { // between its two hubs, the last of its shafts
+			const std::size_t last = frame.shafts.size() - 1;
+			one.middle = (low + (frame.shafts[last - 1].at + frame.shafts[last].at) * 0.5f) * unp::building::kCell;
+			one.axis = frame.shafts[last].way;
+		}
+		if (drive == unp::building::Drive::kAxle) {
+			one.springs[0] = unp::building::Build::apart_mesh(part, 2);
+			one.springs[1] = unp::building::Build::apart_mesh(part, 3);
+		}
+		m_apart.push_back(std::move(one));
+	}
 	unp::building::Cell low, high;
 	build.bounds(low, high);
 	const float cell = unp::building::kCell;
@@ -96,6 +132,33 @@ TypedArray<Vector3i> UnpBakedVehicle::get_hidden() const {
 	TypedArray<Vector3i> out;
 	for (const unp::building::Cell &c : m_hidden) {
 		out.push_back(Vector3i(c.x, c.y, c.z));
+	}
+	return out;
+}
+
+Dictionary UnpBakedVehicle::get_drive(const Dictionary &settings) const {
+	if (m_drive.empty() && m_drive.seats.empty()) {
+		return Dictionary();
+	}
+	unp::building::DrivePlan plan = m_drive;
+	apply_settings(plan, settings);
+	return drive_info(plan);
+}
+
+Array UnpBakedVehicle::get_apart() const {
+	Array out;
+	for (const Apart &one : m_apart) {
+		Dictionary of;
+		of["at"] = Vector3i(one.spot.at.x, one.spot.at.y, one.spot.at.z);
+		of["turn"] = one.spot.turn;
+		of["shape"] = one.shape;
+		of["body"] = one.body;
+		of["low"] = Vector3(float(one.spot.at.x), float(one.spot.at.y), float(one.spot.at.z)) * unp::building::kCell;
+		of["mesh"] = to_arrays(one.mesh);
+		of["springs"] = one.springs[0].indices.empty() ? Array() : Array::make(to_arrays(one.springs[0]), to_arrays(one.springs[1]));
+		of["middle"] = Vector3(one.middle.x, one.middle.y, one.middle.z);
+		of["axis"] = Vector3(one.axis.x, one.axis.y, one.axis.z);
+		out.push_back(of);
 	}
 	return out;
 }

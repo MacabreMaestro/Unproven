@@ -453,7 +453,7 @@ bool Build::set_paint(const Spot &at, int paint, std::uint32_t color) {
 
 bool Build::set_material(const Spot &at, int material) {
 	const auto found = m_parts.find(at);
-	if (found == m_parts.end() || material < 0 || material >= kMaterials || found->second.material == material) {
+	if (found == m_parts.end() || material < 0 || material >= kMaterials || found->second.material == material || found->second.form().weight > 0) {
 		return false;
 	}
 	Change change;
@@ -1166,6 +1166,7 @@ bool Build::hidden(const Spot &spot, const Part &part, const Face &face, bool dr
 }
 
 struct Build::Drawn {
+	int apart = kAllApart; // only faces of this (Piece::apart)
 	// Whole squares by the plane they are on: (side, place along it, colour, body) -> (a, b).
 	std::map<std::tuple<int, int, std::uint32_t, float>, std::vector<std::pair<int, int>>> squares;
 	Mesh mesh;
@@ -1560,7 +1561,7 @@ void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low
 	}
 	const bool trim = part.form().glass || part.form().frame;
 	for (const Face &face : turned.faces) {
-		if ((moving != 2 && face.moving != (moving == 1)) || (face.glass && out.glass == nullptr)) {
+		if ((moving != 2 && face.moving != (moving == 1)) || (face.glass && out.glass == nullptr) || (out.apart != kAllApart && face.apart != out.apart)) {
 			continue;
 		}
 		Drawn &to = face.glass ? (dark ? *out.dark : *out.glass) : out;
@@ -1723,9 +1724,10 @@ Mesh Build::chunk_mesh(const Cell &chunk, Mesh *glass, std::vector<Point> *glass
 	return finish(drawn);
 }
 
-Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling, Mesh *glass, Mesh *dark) const {
+Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling, Mesh *glass, Mesh *dark, int apart) const {
 	const BodyPlan &own = plan[std::size_t(body)];
 	Drawn drawn, glassy, darker;
+	drawn.apart = apart;
 	drawn.glass = glass != nullptr ? &glassy : nullptr;
 	drawn.dark = dark != nullptr ? &darker : nullptr;
 	for (const auto &[at, part] : m_parts) {
@@ -1749,6 +1751,14 @@ Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling
 	return finish(drawn);
 }
 
+Mesh Build::apart_mesh(const Part &given, int apart) {
+	Build one;
+	Part part = given;
+	part.body = part.head = 0;
+	one.put({}, part);
+	return one.body_mesh(one.bodies(), 0, nullptr, nullptr, nullptr, apart);
+}
+
 Mesh Build::part_mesh(int shape, int turn) {
 	Part part;
 	part.shape = std::uint16_t(shape);
@@ -1762,11 +1772,11 @@ Mesh Build::part_mesh(const Part &given, Mesh *glass_apart) {
 	part.body = part.head = 0; // a joint with no head of its own: both halves are drawn as the main body
 	one.put({}, part);
 	if (glass_apart != nullptr) {
-		return one.body_mesh(one.bodies(), 0, nullptr, glass_apart);
+		return one.body_mesh(one.bodies(), 0, nullptr, glass_apart, nullptr, kAllApart);
 	}
 	// Its glass too, in the same picture (as the ghost shows it).
 	Mesh glass;
-	Mesh mesh = one.body_mesh(one.bodies(), 0, nullptr, &glass);
+	Mesh mesh = one.body_mesh(one.bodies(), 0, nullptr, &glass, nullptr, kAllApart);
 	const std::int32_t shift = std::int32_t(mesh.points.size());
 	mesh.points.insert(mesh.points.end(), glass.points.begin(), glass.points.end());
 	mesh.normals.insert(mesh.normals.end(), glass.normals.begin(), glass.normals.end());

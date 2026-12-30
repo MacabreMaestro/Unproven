@@ -1,5 +1,6 @@
 #include "gdext/resources/unp_build.h"
 
+#include "gdext/resources/drive_info.h"
 #include "gdext/resources/unp_baked_vehicle.h"
 
 #include <godot_cpp/classes/mesh.hpp>
@@ -83,6 +84,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_volume", "shape"), &UnpBuild::get_shape_volume);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_mesh", "shape", "turn", "size"), &UnpBuild::get_shape_mesh, DEFVAL(Vector3i()));
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_meshes", "shape", "turn"), &UnpBuild::get_shape_meshes);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_dragged_box", "shape", "turn", "at", "size", "side", "cells"), &UnpBuild::get_dragged_box);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("can_stretch", "shape", "turn", "size"), &UnpBuild::can_stretch);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_most_stretch"), &UnpBuild::get_most_stretch);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("is_joint", "shape"), &UnpBuild::is_joint);
@@ -151,6 +153,8 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_volume_at", "cell"), &UnpBuild::get_volume_at);
 	ClassDB::bind_method(D_METHOD("get_volume_along", "from", "way"), &UnpBuild::get_volume_along);
 	ClassDB::bind_method(D_METHOD("bake", "fills"), &UnpBuild::bake, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("get_drive", "settings"), &UnpBuild::get_drive);
+	ClassDB::bind_method(D_METHOD("get_shaft_fit", "on", "on_turn", "side", "point", "shape", "size", "turn", "keep_turn"), &UnpBuild::get_shaft_fit);
 	ClassDB::bind_method(D_METHOD("to_bytes"), &UnpBuild::to_bytes);
 	ClassDB::bind_method(D_METHOD("take_bytes", "bytes"), &UnpBuild::take_bytes);
 }
@@ -195,6 +199,13 @@ Array UnpBuild::get_shape_meshes(int shape, int turn) {
 	unp::building::Mesh glass;
 	const unp::building::Mesh solid = Build::part_mesh(part, &glass);
 	return Array::make(solid.indices.empty() ? Array() : to_arrays(solid), glass.indices.empty() ? Array() : to_arrays(glass));
+}
+
+Array UnpBuild::get_dragged_box(int shape, int turn, const Vector3i &at, const Vector3i &size, int side, int cells) {
+	ERR_FAIL_COND_V(!is_shape(shape) || !is_turn(turn) || side < 0 || side >= unp::building::kSides, Array());
+	unp::building::Cell to = to_cell(at), box = to_cell(size);
+	unp::building::drag_side(shape, turn, to, box, side, cells);
+	return Array::make(from_cell(to), from_cell(box));
 }
 
 bool UnpBuild::can_stretch(int shape, int turn, const Vector3i &size) { return unp::building::can_stretch(shape, turn, to_cell(size)); }
@@ -390,6 +401,11 @@ bool UnpBuild::place(const Vector3i &cell, int shape, int turn, int64_t body, in
 		part.head = head > 0 && std::uint32_t(head) != part.body ? std::uint32_t(head) : m_build.new_body();
 	}
 	std::fill(part.paint.begin(), part.paint.begin() + part.form().paints, std::uint32_t(color) & 0xFFFFFF);
+	for (int i = 0; i < part.form().paints; ++i) { // a machine's iron, a tire's rubber
+		if (part.form().own_colors[std::size_t(i)] != unp::building::Shape::kPlacedColor) {
+			part.paint[std::size_t(i)] = part.form().own_colors[std::size_t(i)];
+		}
+	}
 	for (int i = 0; i < part.form().decor; ++i) { // what the game draws on it: in colours of its own
 		part.paint[std::size_t(part.form().decor_from + i)] = part.form().decor_colors[std::size_t(i)];
 	}
@@ -789,6 +805,36 @@ int UnpBuild::get_volume_at(const Vector3i &cell) const { return volumes().at(to
 
 int UnpBuild::get_volume_along(const Vector3 &from, const Vector3 &way) const {
 	return volumes().along({ float(from.x), float(from.y), float(from.z) }, { float(way.x), float(way.y), float(way.z) });
+}
+
+Dictionary UnpBuild::get_drive(const Dictionary &settings) const {
+	unp::building::DrivePlan plan = unp::building::plan_drive(m_build, m_build.bodies());
+	apply_settings(plan, settings);
+	return drive_info(plan);
+}
+
+// Where a part goes for its shaft to meet one of the part at `on` ({at, turn}), {} if none could:
+// unp::building::fit_shaft(). `point` in metres, `size` as the part is made (0: its own).
+Dictionary UnpBuild::get_shaft_fit(const Vector3i &on, int on_turn, const Vector3i &side, const Vector3 &point, int shape, const Vector3i &size, int turn, bool keep_turn) const {
+	Dictionary out;
+	Spot spot;
+	ERR_FAIL_COND_V(!is_shape(shape) || !is_turn(turn), out);
+	if (!spot_of(on, on_turn, spot)) {
+		return out;
+	}
+	int pointed = 0;
+	for (int axis = 0; axis < 3; ++axis) {
+		if (side[axis] != 0) {
+			pointed = axis * 2 + (side[axis] > 0 ? 1 : 0);
+		}
+	}
+	unp::building::ShaftFit fit;
+	const unp::building::Point at = unp::building::Point{ float(point.x), float(point.y), float(point.z) } * (1.0f / unp::building::kCell);
+	if (unp::building::fit_shaft(m_build, spot, pointed, at, shape, to_cell(size), turn, keep_turn, fit)) {
+		out["at"] = from_cell(fit.at);
+		out["turn"] = fit.turn;
+	}
+	return out;
 }
 
 Ref<UnpBakedVehicle> UnpBuild::bake(const Dictionary &fills) const {

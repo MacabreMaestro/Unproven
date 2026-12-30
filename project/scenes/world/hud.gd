@@ -3,7 +3,8 @@ extends Control
 ## In-game HUD, built from the UI template (palette + theme variations), all mouse-transparent:
 ## crosshair, what is looked at and what "use" does with it (one DetailTip under the crosshair), the
 ## keys (KeyHints, bottom left), toasts. The weather is for looking at, or in GameSettings. Settings
-## "interface": "tips" says what the tip shows, "hud_crosshair" and "hud_chat" hide those.
+## "interface": "tips" says what the tip shows, "hud_crosshair" and "hud_chat" hide those. In the seat of
+## a vehicle, its speed and gear (DriveGauge) and the keys to drive it.
 
 var _hint := KeyHints.new("show_controls_hint")
 var _toast: Label
@@ -13,6 +14,8 @@ var _use_text := ""                # what "use" does with what is looked at (Rea
 var _use_detail := ""
 var _name_text := ""               # the name and state of the part of a vehicle looked at (Vehicles)
 var _crosshair: Control
+var _gauge := DriveGauge.new()
+var _seated := false               # in a seat of a vehicle: other keys
 ## Text chat, bottom left above the keys; the names over other players.
 var chat := Chat.new()
 var name_tags := NameTags.new()
@@ -27,6 +30,7 @@ func _ready() -> void:
 	_refresh_hint()
 	_build_toast()
 	add_child(_tip)
+	add_child(_gauge)
 	add_child(chat)
 	_place_chat()
 	_hint.resized.connect(_place_chat)
@@ -77,6 +81,19 @@ func _refresh_tip() -> void:
 		_tip.show_lines(hint, "", _use_detail)
 	else:
 		_tip.show_lines(_name_text, hint, _use_detail)
+
+
+## The character sat down in a seat of a vehicle, or got up.
+func show_seated(on: bool) -> void:
+	_seated = on
+	if not on:
+		_gauge.visible = false
+	_refresh_hint()
+
+
+## What the vehicle they sit in does.
+func show_drive(machines: VehicleDrive, drives: bool) -> void:
+	_gauge.show_drive(machines, drives)
 
 
 ## Above the keys, where they show.
@@ -136,6 +153,18 @@ func _refresh_hint() -> void:
 	var key := InputActions.text
 	var move: Array = [&"move_forward", &"move_left", &"move_back", &"move_right"].map(
 		func(a: StringName) -> String: return InputActions.text(a))
+	if _seated:
+		_hint.set_hints([
+			[" ".join(move), "Drive, steer, brake and reverse"],
+			[key.call(&"handbrake"), "Handbrake (hold)"],
+			[key.call(&"leave_seat"), "Leave the seat"],
+			["%s / %s" % [InputActions.text(&"zoom", true), key.call(&"camera_view")], "Zoom, camera view"],
+			[key.call(&"use"), "Use (switches, knobs, buttons)"],
+			["%s / %s / %s" % [key.call(&"world_map"), key.call(&"photo_mode"), key.call(&"game_settings")], "Map, photo mode, game settings"],
+			["%s / %s" % [key.call(&"chat_open"), key.call(&"voice_talk")], "Chat, talk (hold)"],
+			["%s / Esc" % key.call(&"quick_save"), "Save, pause"],
+		])
+		return
 	_hint.set_hints([
 		[" ".join(move), "Move"],
 		["%s / %s / %s" % [key.call(&"jump"), key.call(&"sprint"), key.call(&"crouch")], "Jump, sprint, crouch"],

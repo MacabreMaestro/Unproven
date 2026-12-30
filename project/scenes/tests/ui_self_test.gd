@@ -443,6 +443,7 @@ func _test_vehicles() -> void:
 	_check(editor.design.is_new() and editor.ui._new.disabled, "Vehicle editor: 'New vehicle' isn't greyed out at first")
 	await _test_editor_tools(editor)
 	await _test_shared_and_stretched(editor)
+	await _test_drive_parts(editor)
 	await _test_processor_tools(editor)
 	_test_tiles()
 	_test_commands()
@@ -517,7 +518,7 @@ func _test_part_catalog() -> void:
 			["decoration", []]]:
 		_check(PartCatalog.search(query[0]) == Array(query[1], TYPE_STRING_NAME, &"", null), "Parts: '%s' finds %s" % [query[0], PartCatalog.search(query[0])])
 	_check(PartCatalog.search_families("ramp") == Array([&"wedge"], TYPE_STRING_NAME, &"", null), "Parts: 'ramp' finds the families %s" % [PartCatalog.search_families("ramp")])
-	_check(PartCatalog.search("", "Controls").size() == 11 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
+	_check(PartCatalog.search("", "Controls").size() == 12 and PartCatalog.search("pipe", "Blocks").is_empty(), "Parts: a tab shows parts of another one")
 
 
 func _test_vehicle_files() -> void:
@@ -1701,6 +1702,47 @@ static func _slope_hit(build: UnpBuild, cell: Vector3i) -> Dictionary:
 				if not hit.is_empty() and hit.part == cell and absf(normal.x) < 0.99 and absf(normal.y) < 0.99 and absf(normal.z) < 0.99:
 					return hit
 	return {}
+
+
+## A truck in the editor: what its drivetrain adds up to, the panel of each of its machines, their
+## settings and ports, and what is said when something is missing.
+func _test_drive_parts(editor: VehicleEditor) -> void:
+	var design := editor.design
+	design.reset()
+	design.edit(func(b: UnpBuild) -> void: TestTruck.build_in(b))
+	var says := func() -> String: return " | ".join(DriveText.lines(design.build.get_drive(design.settings)))
+	var whole: String = says.call()
+	_check(whole.contains("6 cylinders") and whole.contains("2 driven, 2 steered") and whole.contains("3 forward gears") and not whole.contains("•"), "Drivetrain: the test truck is “%s”" % whole)
+	for at: Vector3i in [TestTruck.ENGINE, TestTruck.GEARBOX, TestTruck.BACK, TestTruck.SEAT, Vector3i(7, 0, 0), Vector3i(3, 2, 17)]:
+		var id := PartCatalog.id_of(int(design.build.get_part(at).shape))
+		editor.ui.part_panel.show_part(design, design.build.get_part(at).at)
+		await get_tree().process_frame
+		_check(editor.ui.part_panel.visible and editor.ui.part_panel._drive_note != null and editor.ui.part_panel._drive_note.text.contains("6 cylinders"), "Drivetrain: the panel of the %s doesn't say what it is part of" % id)
+		_check(LogicPorts.has_ports(id) == LogicPorts.MACHINES.has(id), "Drivetrain: the ports of the %s" % id)
+		if LogicPorts.MACHINES.has(id):
+			for port in LogicPorts.of(id, func(_setting: StringName, otherwise: Variant) -> Variant: return otherwise):
+				_check(not str(port.name).is_empty() and not str(port.get("tip", "x")).is_empty(), "Drivetrain: a port of the %s has no name or explanation" % id)
+	# Settings change what it does, and are said at once.
+	var fast := float(design.build.get_drive(design.settings).top_speed)
+	design.set_setting(TestTruck.GEARBOX, &"high", 0.5)
+	_check(is_equal_approx(float(design.build.get_drive(design.settings).top_speed), fast * 2.0), "Drivetrain: a gearbox of half the ratio isn't twice as fast")
+	design.set_setting(Vector3i(7, 0, 0), &"steering", 1.0)
+	design.set_setting(Vector3i(-1, 0, 0), &"steering", 1.0)
+	_check(int(design.build.get_drive(design.settings).steered) == 0, "Drivetrain: wheels whose steering is off still steer")
+	# Saved and read again it is the same.
+	var again := UnpBuild.new()
+	_check(again.take_bytes(design.build.to_bytes()) and again.get_drive(design.settings).hash() == design.build.get_drive(design.settings).hash(), "Drivetrain: read again it is another one")
+	# Without something, that is said.
+	for lost: Array in [[TestTruck.SEAT, &"no_seat"], [Vector3i(3, 2, 15), &"no_wheels"]]:
+		design.edit(func(b: UnpBuild) -> void: b.remove(lost[0]))
+		_check(says.call().contains(DriveText.PROBLEMS[lost[1]]), "Drivetrain: without its part at %s it is “%s”" % [lost[0], says.call()])
+		editor.undo()
+	# Wheels and axles keep their middle as they are stretched.
+	var wheel := design.build.get_part(Vector3i(7, 0, 0))
+	var box := UnpBuild.get_dragged_box(int(wheel.shape), int(wheel.turn), wheel.at, wheel.size, 3, 1)
+	_check(Vector3(box[0]) + Vector3(box[1]) * 0.5 == Vector3(wheel.at) + Vector3(wheel.size) * 0.5 and box[1] != wheel.size, "Drivetrain: a stretched wheel went from %s %s to %s" % [wheel.at, wheel.size, box])
+	editor.ui.part_panel.close()
+	design.reset()
 
 
 func _test_shared_and_stretched(editor: VehicleEditor) -> void:

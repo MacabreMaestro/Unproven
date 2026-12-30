@@ -108,5 +108,5 @@ Measured: 37,480 parts (100 m of ship) bake in 0.5 s on a worker thread into 1,1
 
 ## Limits
 * 64 vehicles in a world, 60 kB of packed parts for one, 300 kB for all: somebody who joins gets them all at once.
-* No engines, wheels or seats yet. Closed hulls aren't watertight and air in them doesn't count: what floats is the material, and every part weighs 280 kg/m³.
+* Closed hulls aren't watertight and air in them doesn't count: what floats is the material, and every part weighs 280 kg/m³.
 * Shared worlds: see [multiplayer.md](../multiplayer.md).

@@ -33,7 +33,7 @@ const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"servo_hea
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK,
 	&"panel": Vector3i.BACK, &"panel_triangle": Vector3i.BACK, &"panel_mitre": Vector3i.BACK, &"glass": Vector3i.BACK,
 	&"panel_thin": Vector3i.BACK, &"panel_thin_triangle": Vector3i.BACK, &"panel_thin_mitre": Vector3i.BACK,
-	&"glass_triangle": Vector3i.BACK, &"handle": Vector3i.BACK, &"handle_wide": Vector3i.BACK, &"ladder": Vector3i.BACK}
+	&"glass_triangle": Vector3i.BACK, &"shaft": Vector3i.BACK, &"shaft_corner": Vector3i.BACK, &"shaft_tee": Vector3i.BACK, &"hub": Vector3i.RIGHT, &"wheel": Vector3i.RIGHT, &"handle": Vector3i.BACK, &"handle_wide": Vector3i.BACK, &"ladder": Vector3i.BACK}
 ## The key of each tool (and of the mirror's menu).
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
 	Tool.BODIES: &"editor_bodies", Tool.SELECT: &"editor_select", Tool.MOVE: &"editor_move_tool", Tool.STRETCH: &"editor_stretch",
@@ -401,6 +401,10 @@ func target_for(aim: Dictionary) -> Dictionary:
 			at[axis] = roundi(aim.point[axis] / VehicleDesign.GRID - size[axis] * 0.5)
 	var on: Dictionary = {} if aim.get("floor", false) else _part_at(aim)
 	var body := int(on.get("head", 0)) if aim.moving else int(on.get("body", 0))
+	if not on.is_empty() and not aim.moving:   # against a shaft or a wheel's hub: in line with it
+		var joined := design.build.get_shaft_fit(on.at, int(on.turn), side, aim.point, shape, _stretch, turn, _turned_by_hand)
+		if not joined.is_empty():
+			return {"at": joined.at, "shape": shape, "turn": joined.turn, "body": body, "size": VehicleDesign.turned_box(_stretch, joined.turn) if _stretch != Vector3i.ZERO else Vector3i.ZERO}
 	# On a slope: in the room the part leaves in its own cells, if this one fits there (turned as it
 	# is, or unless it was turned by hand the first way that fits), the two sharing those cells.
 	var front: Vector3i = aim.get("front", aim.free)
@@ -612,7 +616,7 @@ func _press_stretch(point: Vector2) -> void:
 	if one.is_empty() or (not _stretching.is_empty() and VehicleDesign.spot_of(one) == VehicleDesign.spot_of(_stretching)):
 		return
 	if not bool(UnpBuild.get_shape_info(int(one.shape)).stretchy):
-		ui.say("%s can't be stretched: only blocks, wedges, corners, pyramids and straight pipes can." % PartCatalog.title_of(PartCatalog.id_of(int(one.shape))))
+		ui.say("%s can't be stretched: only blocks, wedges, corners, pyramids, panels, glass, straight pipes and shafts, gearboxes, axles and wheels can." % PartCatalog.title_of(PartCatalog.id_of(int(one.shape))))
 		return
 	_choose_stretched(one)
 
@@ -667,12 +671,9 @@ func _stretch_side(aim: Dictionary) -> int:
 		var plane := float(low[axis] + (size[axis] if side % 2 == 1 else 0))
 		if absf((aim.point as Vector3)[axis] / VehicleDesign.GRID - plane) > 0.01:
 			return -1   # a flat face, but not on a side of its box (inside a light, say)
-		var longer := size
-		longer[axis] += 1
-		var shorter := size
-		shorter[axis] -= 1
-		if UnpBuild.can_stretch(int(_stretching.shape), int(_stretching.turn), longer) or UnpBuild.can_stretch(int(_stretching.shape), int(_stretching.turn), shorter):
-			return side
+		for cells: int in [2, -2]:   # some grow two cells at a time (an axle)
+			if UnpBuild.get_dragged_box(int(_stretching.shape), int(_stretching.turn), low, size, side, cells)[1] != size:
+				return side
 		return -1
 	return -1
 
@@ -707,22 +708,15 @@ static func _side_lines(one: Dictionary, side: int) -> PackedVector3Array:
 	return out
 
 
-## Dragging a side: the box it would have, whole cells along that side's axis.
+## Dragging a side: the box it would have, whole cells along that side's axis (UnpBuild.get_dragged_box():
+## wheels and axles grow at the other sides too).
 func _drag_stretch(point: Vector2) -> void:
 	var side: int = _press.stretch
 	var axis := side / 2
 	var cells := roundi((_along(point, _side_middle(_stretching, side), axis) - float(_press.start)) / VehicleDesign.GRID)
-	var at: Vector3i = _stretching.at
-	var size: Vector3i = _stretching.size
-	var most := UnpBuild.get_most_stretch()
-	if side % 2 == 1:
-		size[axis] = clampi(size[axis] + cells, 1, most)
-	else:
-		var length := clampi(size[axis] - cells, 1, most)
-		at[axis] += size[axis] - length
-		size[axis] = length
-	_press.to_at = at
-	_press.to_size = size
+	var box := UnpBuild.get_dragged_box(int(_stretching.shape), int(_stretching.turn), _stretching.at, _stretching.size, side, cells if side % 2 == 1 else -cells)
+	_press.to_at = box[0]
+	_press.to_size = box[1]
 
 
 ## Why the chosen part can't have that box ("" if it can), with its mirror images.
@@ -1256,6 +1250,9 @@ func _report_lines() -> PackedStringArray:
 			space += float(one.space)
 		lines.append("Closed spaces: %d (%.2f m³)" % [spaces.size(), space])
 	lines.append("Controls: %d   Logic links: %d" % [Vehicle.controls_of(build).size(), design.links.size()])
+	var drive := design.build.get_drive(design.settings)
+	if DriveText.has_drive(drive):
+		lines.append_array(DriveText.lines(drive))
 	return lines
 
 

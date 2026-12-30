@@ -56,6 +56,10 @@ const CLOTH := Color(0.52, 0.56, 0.64)   # their underwear
 ## Ladders and ledges (world.tscn's Climb): how the body climbs, when it does.
 @export var climb: Climb
 
+## Seats of vehicles (world.tscn's Seating). In one, the character is this node in the seat's frame,
+## tilted as it is, and yaw and pitch are from the way it faces.
+@export var seating: Seating
+
 ## Wind where they are (m/s, along the map's x and z), set by the weather each tick.
 var wind := Vector2.ZERO
 var yaw := 0.0     # radians, around the way up where they are
@@ -130,6 +134,8 @@ func spawn(feet: Vector3, look_yaw := 0.0, look_pitch := 0.0) -> void:
 		_handle = physics_world.create_character(feet)
 	else:
 		physics_world.set_character_position(_handle, feet)
+	if is_seated():
+		seating.taken_away()
 	yaw = look_yaw
 	pitch = look_pitch
 	_prev_feet = feet
@@ -145,6 +151,18 @@ func yaw_toward(look: Vector3, at: Vector3) -> float:
 
 func feet_position() -> Vector3:
 	return _curr_feet
+
+
+func is_seated() -> bool:
+	return seating != null and seating.is_seated()
+
+
+## Where they look (yaw, pitch) about the way up where they are, in a seat too.
+func level_look() -> Vector2:
+	if not is_seated():
+		return Vector2(yaw, pitch)
+	var way := Basis(physics_world.get_upright(_curr_feet)).inverse() * (seating.frame().basis * (Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Vector3.FORWARD))
+	return Vector2(atan2(-way.x, -way.z), asin(clampf(way.y, -1.0, 1.0)))
 
 
 func is_on_ground() -> bool:
@@ -260,11 +278,12 @@ func _physics_process(delta: float) -> void:
 		InputActions.let_go(HELD)
 	elif Input.is_action_pressed(&"move_back"):
 		InputActions.let_go([&"move_forward"])
+	controlled = controlled and not is_seated()   # the keys drive (Seating)
 	var input := Vector2.ZERO
 	if controlled:
 		input = Vector2(Input.get_axis(&"move_left", &"move_right"), Input.get_action_strength(&"move_back") - float(InputActions.held(&"move_forward"))).limit_length()
 	# Walk wins over Sprint, so that both bound to the same Shift (an older saved binding) still walk.
-	var pace := 0 if controlled and Input.is_action_pressed(&"walk") else 2 if InputActions.held(&"sprint") else 1
+	var pace := 0 if controlled and Input.is_action_pressed(&"walk") else 2 if controlled and InputActions.held(&"sprint") else 1
 	var speed := PACES[pace]
 	move_state = (pace << 5) | (SLIDING if is_sliding() else 0)
 	if input.length() > 0.1:
@@ -315,8 +334,8 @@ func _process(delta: float) -> void:
 		set_third_person(not third_person)
 	var held_zoom := _is_controlled() and InputActions.held(&"zoom")
 	_zoom.update_to(camera, 1.0 if held_zoom else float(_zoom_steps) / ZOOM_STEPS, delta)
-	# What they stand on turns them with it.
-	yaw = wrapf(yaw + physics_world.get_character_ground_turn(_handle) * delta, -PI, PI)
+	if not is_seated():   # what they stand on turns them with it
+		yaw = wrapf(yaw + physics_world.get_character_ground_turn(_handle) * delta, -PI, PI)
 	_show_body()
 	var crouched := is_crouched()
 	_eye = move_toward(_eye, CROUCHED_EYE if crouched else EYE_HEIGHT, delta * 4.0)
@@ -339,6 +358,8 @@ func _process(delta: float) -> void:
 	motion = global_basis.inverse() * over_ground
 	if climb != null:
 		climb.pose(_rig)
+	if seating != null:
+		seating.pose(_rig)
 	_rig.animate(delta, motion, is_on_ground(), crouched, is_swimming(), yaw, pitch, move_state)
 
 
@@ -414,6 +435,14 @@ func set_collider_view(on: bool) -> void:
 
 
 func _place_camera(feet: Vector3) -> void:
+	if is_seated():
+		global_transform = seating.frame()
+		camera.rotation = Vector3(pitch, yaw, 0.0)
+		if third_person:   # behind the vehicle, level
+			camera.global_transform = seating.camera_behind(yaw, pitch)
+		else:
+			camera.position = _first_person_eye()
+		return
 	global_transform = Transform3D(physics_world.get_upright(feet), feet)
 	camera.rotation = Vector3(pitch, yaw, 0.0)
 	if not third_person:

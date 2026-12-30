@@ -37,7 +37,13 @@ const CARRIAGES: Array[StringName] = [&"carriage", &"carriage_heavy"]   # JOINTS
 ## Parts with ports, processors too.
 const PARTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half",
 	&"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right", &"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right",
-	&"carriage", &"carriage_heavy", &"dial", &"knob", &"switch", &"button", &"slider", &"light", &"indicator", &"bulb", &"processor", &"processor_1x2", &"processor_2x2"]
+	&"carriage", &"carriage_heavy", &"dial", &"knob", &"switch", &"button", &"slider", &"light", &"indicator", &"bulb", &"processor", &"processor_1x2", &"processor_2x2",
+	&"engine_small", &"engine_small_v60", &"engine_small_v90", &"engine_small_flat", &"engine_small_radial_3", &"engine_small_radial_5", &"engine_small_radial_7", &"engine_small_radial_9",
+	&"gearbox_small", &"differential", &"leaf_axle", &"wheel", &"driver_seat"]
+## Parts of a drivetrain with ports: what their outputs are called after ("Engine RPM").
+const MACHINES := {&"engine_small": "Engine", &"engine_small_v60": "Engine", &"engine_small_v90": "Engine", &"engine_small_flat": "Engine",
+	&"engine_small_radial_3": "Engine", &"engine_small_radial_5": "Engine", &"engine_small_radial_7": "Engine", &"engine_small_radial_9": "Engine",
+	&"gearbox_small": "Gearbox", &"differential": "Differential", &"leaf_axle": "Axle", &"wheel": "Wheel", &"driver_seat": "Seat"}
 
 
 static func has_ports(id: StringName) -> bool:
@@ -86,6 +92,25 @@ static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 					"Moves %s when this changes: 0 to its lowest, 1 to its highest. Players can still move it." % name))
 			for i in slider_count(setting):
 				out.append(_port("out", slider_suffix("out", i), slider_name(setting, i), Kind.NUMBER, "Its value, between its lowest and highest."))
+		&"differential", &"leaf_axle":
+			out.append(_port("in", "", "Lock", Kind.SWITCH, "Locked above 0.5: both sides turn as one. Linked, it takes the place of the option."))
+		&"gearbox_small":
+			out.append(_port("out", "", "Gear", Kind.NUMBER, "The gear it is in: 1 the lowest, -1 reverse."))
+		&"wheel":
+			out.append(_port("in", "", "Steering", Kind.NUMBER, "The angle to steer to, in degrees: right above 0, left below. Linked, the driver's seat no longer steers it."))
+			out.append(_port("in", "/in/Brake", "Brake", Kind.NUMBER, "How hard it brakes, 0 to 100. Linked, the driver's seat no longer brakes it."))
+			out.append(_port("out", "", "Speed", Kind.NUMBER, "How fast it rolls, in km/h: below 0 backward."))
+		&"driver_seat":
+			out.append(_port("out", "", "Steering", Kind.NUMBER, "Where the driver steers: -100 all the way left, 100 all the way right."))
+			out.append(_port("out", "/out/Throttle", "Throttle", Kind.NUMBER, "The driver's throttle, 0 to 100."))
+			out.append(_port("out", "/out/Brake", "Brake", Kind.NUMBER, "The driver's brake, 0 to 100."))
+			out.append(_port("out", "/out/Reverse", "Reverse", Kind.SWITCH, "1 while the driver has the vehicle in reverse, else 0."))
+			out.append(_port("out", "/out/Handbrake", "Handbrake", Kind.SWITCH, "1 while the handbrake is on, else 0."))
+			out.append(_port("out", "/out/Speed", "Speed", Kind.NUMBER, "How fast the vehicle goes, in km/h: below 0 backward."))
+	if id.begins_with("engine_"):
+		out.append(_port("in", "", "Throttle", Kind.NUMBER, "0 to 100. Linked, the engine runs by this alone (above 0.5) and the driver's seat no longer moves it. Any part of an engine can take it."))
+		out.append(_port("out", "", "RPM", Kind.NUMBER, "Turns a minute of its shaft, 0 while it is off."))
+		out.append(_port("out", "/out/Load", "Load", Kind.NUMBER, "How hard it works, 0 to 100."))
 	return out
 
 
@@ -126,6 +151,9 @@ static func source_name(id: StringName, suffix: String, setting: Callable) -> St
 		return "Carriage position"
 	if id in JOINTS:
 		return "Servo angle" if id.begins_with("servo") else "Hinge angle"
+	if MACHINES.has(id):
+		var port := find(id, setting, "out", suffix)
+		return "%s %s" % [MACHINES[id], port.name] if not port.is_empty() else "Nothing"
 	return "Nothing"
 
 
@@ -153,6 +181,8 @@ static func describe(id: StringName, suffix: String, setting: Callable) -> Strin
 				span = "blocks"
 			elif id in JOINTS:
 				span = "degrees"
+			elif MACHINES.has(id):
+				span = {"Steering": "-100 to 100", "Throttle": "0 to 100", "Brake": "0 to 100", "Load": "0 to 100", "Speed": "km/h", "RPM": "turns a minute", "Gear": ""}.get(port.name, "0 or 1")
 	return "(%s, %s%s)" % [title, port.name, ", " + span if not span.is_empty() else ""]
 
 

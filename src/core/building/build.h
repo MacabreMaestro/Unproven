@@ -72,7 +72,10 @@ struct Part {
 	const Turned &turned() const { return turned_of(shape, turn, size); }
 	bool stretched() const { return size != Cell{} && size != form().turned[turn].size; }
 	float volume() const; // cells
-	float mass() const { return volume() * kCell * kCell * kCell * material_density(material); } // kg
+	// kg: a machine weighs what it does (Shape::weight), whatever its material says.
+	float mass() const {
+		return form().weight > 0 ? form().weight * volume() / std::max(form().volume, 1e-6f) : volume() * kCell * kCell * kCell * material_density(material);
+	}
 };
 
 // One part changed: what was at its spot (at, turn) and what is now.
@@ -202,6 +205,8 @@ public:
 	static constexpr int kChunk = 16;          // cells: what is drawn anew after a change
 	// What collisions leave out of every surface, inside and out: a tenth of a cell.
 	static constexpr float kGive = 0.1f;
+	static constexpr float kWheelCore = 0.7f;  // a wheel's shape to the physics, of its size (its tire goes up into its core)
+	static constexpr float kAxleClear = 0.75f; // cells from an axle's bottom up to its shape: its beam moves there
 
 	// kNotOnGlass: a frame (Shape::frame) goes only into glass.
 	enum class Refusal { kNone, kTaken, kTooFar, kTooMany, kNoSuchPart, kNotOnGlass };
@@ -322,18 +327,21 @@ public:
 	// the glass in the walls of hidden spaces there, which isn't seen through.
 	// `glass_lines`: the outlines of each glass part's faces there (edges_of()), metres, as pairs of points.
 	Mesh chunk_mesh(const Cell &chunk, Mesh *glass = nullptr, std::vector<Point> *glass_lines = nullptr) const;
-	Mesh body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr, Mesh *glass = nullptr, Mesh *dark = nullptr) const;
+	Mesh body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr, Mesh *glass = nullptr, Mesh *dark = nullptr, int apart = 0) const;
 	// Collision shapes of one body: few, and kGive smaller all round, so that doors clear their frames.
 	// `filling` (may be null): a filled space of this body is solid, without what stands in it.
 	std::vector<Solid> body_solids(const std::vector<BodyPlan> &plan, int body, const Filling *filling = nullptr) const;
 	static Mesh part_mesh(int shape, int turn);
 	// With its paint, both halves of a joint, its low corner at 0; its glass in it, or in `glass`.
 	static Mesh part_mesh(const Part &part, Mesh *glass = nullptr);
+	// What of a part the game draws apart from the hull (Piece::apart), alone: metres, from where it begins.
+	static Mesh apart_mesh(const Part &part, int apart);
 
 	std::vector<std::uint8_t> to_bytes() const;
 	bool take_bytes(const std::uint8_t *data, std::size_t size); // false, with nothing changed, if it can't be read
 	// Changes made elsewhere, for shared building.
 	static std::vector<std::uint8_t> step_to_bytes(const Step &step);
+	static constexpr int kAllApart = -1; // body_mesh(): what is drawn apart (Piece::apart) too
 	bool take_step(const std::uint8_t *data, std::size_t size, Step &done);
 
 private:

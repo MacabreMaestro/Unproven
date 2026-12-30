@@ -96,7 +96,7 @@ func _init() -> void:
 	_build_hint(_pages[5], "Each body has its own color. Click one to see it on the left, set it primary or secondary, or merge it into another.")
 	_build_select(_pages[6])
 	_build_move(_pages[7])
-	_build_hint(_pages[8], "Click a part to work on it: the rest of the vehicle turns see-through. Drag one of its flat sides to stretch it out or in, a block at a time; it stops at other parts.\n\nBlocks, wedges, corners and pyramids stretch every way, straight pipes along their length. Joints, controls, lights, processors and pipe bends keep their size.\n\nClick empty space or press Esc to let the part go.")
+	_build_hint(_pages[8], "Click a part to work on it: the rest of the vehicle turns see-through. Drag one of its flat sides to stretch it out or in, a block at a time; it stops at other parts.\n\nBlocks, wedges, corners and pyramids stretch every way, straight pipes and shafts along their length, gearboxes from two to four blocks long. A wheel grows all round, an axle at both ends. Joints, engines, controls, lights, processors and pipe bends keep their size.\n\nClick empty space or press Esc to let the part go.")
 	_build_volumes(_pages[9])
 	_build_materials(_pages[10])
 	_build_mirror(_pages[MIRROR])

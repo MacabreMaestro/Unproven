@@ -44,6 +44,7 @@ PhysicsWorld::~PhysicsWorld() {
 		}
 	}
 	m_hinges.clear();
+	m_drives.clear();
 	JPH::BodyIDVector ids;
 	m_system->GetBodies(ids);
 	JPH::BodyInterface &bi = m_system->GetBodyInterface();
@@ -292,6 +293,19 @@ void PhysicsWorld::set_hinge_drive(int hinge, bool spin, float value, float spee
 		m_system->GetBodyInterface().ActivateBody(of.moving);
 		m_system->GetBodyInterface().ActivateBody(of.base);
 	}
+}
+
+int PhysicsWorld::create_drive(vehicles::DriveSpec spec, const std::vector<WheelSetup> &wheels, const std::vector<JPH::BodyID> &bodies) {
+	if (bodies.empty() || !std::all_of(bodies.begin(), bodies.end(), [this](const JPH::BodyID &id) { return is_valid(id); })) {
+		return -1;
+	}
+	const float gravity = std::max(gravity_at(m_system->GetBodyInterface().GetCenterOfMassPosition(bodies[0])).Length(), 0.1f);
+	auto slot = std::find(m_drives.begin(), m_drives.end(), nullptr); // that of one that is gone, if there is one
+	if (slot == m_drives.end()) {
+		slot = m_drives.insert(slot, nullptr);
+	}
+	*slot = std::make_unique<Drive>(*m_system, std::move(spec), wheels, bodies, gravity);
+	return int(slot - m_drives.begin());
 }
 
 float PhysicsWorld::hinge_angle(int hinge) const {
@@ -690,6 +704,11 @@ void PhysicsWorld::remove_body(const JPH::BodyID &id) {
 			hinge.joint = nullptr;
 		}
 	}
+	for (std::unique_ptr<Drive> &drive : m_drives) {
+		if (drive && drive->has(id) && !drive->remove_body(id)) {
+			drive.reset();
+		}
+	}
 	m_hulls.erase(id.GetIndexAndSequenceNumber());
 	const bool held = is_dynamic(id); // what lies on it or leans against it must notice
 	JPH::AABox around = bi.GetTransformedShape(id).GetWorldSpaceBounds();
@@ -734,7 +753,17 @@ void PhysicsWorld::step(float dt) {
 	const auto start = std::chrono::steady_clock::now();
 	prepare_bodies(dt);
 	drive_hinges(dt);
+	for (const std::unique_ptr<Drive> &drive : m_drives) {
+		if (drive) {
+			drive->begin(dt);
+		}
+	}
 	m_system->Update(dt, m_settings.collision_steps, m_temp.get(), m_jobs.get());
+	for (const std::unique_ptr<Drive> &drive : m_drives) {
+		if (drive) {
+			drive->finish(dt);
+		}
+	}
 	if (m_ground) {
 		raise_buried();
 		m_ground->advance(dt);

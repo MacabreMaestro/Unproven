@@ -11,6 +11,7 @@
 #include <godot_cpp/variant/vector3i.hpp>
 
 #include "core/building/build.h"
+#include "core/building/drive_plan.h"
 
 #include <vector>
 
@@ -45,6 +46,14 @@ public:
 	// {kind: &"main", &"servo" or &"hinge", parent, hinge, axis, low, high, large, primary, key, mass,
 	//  solids (0: nothing solid, no collision shape), ghost, parts}
 	Dictionary get_body(int body) const;
+	// What its machines make together (drive_info.h), with the settings of its parts; {} if it has none.
+	Dictionary get_drive(const Dictionary &settings) const;
+	const unp::building::DrivePlan &drive() const { return m_drive; }
+	// What the game draws apart from the hull, since it moves on it (Piece::apart): [{at, turn, shape, body,
+	// low (metres: where its meshes begin), mesh (what turns or goes up and down with the wheels), springs
+	// (an axle's, at its -x end and its +x end), middle and axis (what it turns about: of an axle along it,
+	// toward its +x end)}], one for each wheel, axle and driver's seat.
+	Array get_apart() const;
 	Array get_mesh(int body) const;          // for ArrayMesh
 	Array get_glass_mesh(int body) const;    // the same for its glass ([] if it has none)
 	Array get_dark_glass_mesh(int body) const; // its glass that isn't seen through: in the walls of hidden spaces
@@ -62,6 +71,14 @@ private:
 	AABB m_bounds;
 	std::vector<unp::building::Cell> m_hidden;
 	int m_filled = 0;
+	unp::building::DrivePlan m_drive;
+	struct Apart {
+		unp::building::Spot spot;
+		int shape = 0, body = 0;
+		unp::building::Mesh mesh, springs[2];
+		unp::building::Point middle, axis; // metres
+	};
+	std::vector<Apart> m_apart;
 };
 
 } // namespace unp::gdext

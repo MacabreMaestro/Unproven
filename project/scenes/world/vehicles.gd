@@ -9,6 +9,8 @@ extends Node3D
 
 ## Somebody asked to take a vehicle back to the editor it came from (R).
 signal return_asked(vehicle: Vehicle)
+## The player wants to sit down in a seat (Seating).
+signal sit_asked(vehicle: Vehicle, seat: int)
 
 const DENSITY := 280.0           # kg/m^3 of a part
 const MOST := 64                 # in one world
@@ -18,7 +20,7 @@ const MOST_IN_ALL := 300000      # of all together: what someone who joins has t
 const MOVES_EVERY := 1.0 / 15.0  # seconds
 const PLACES_EVERY := 2.0        # seconds: also of those that stand still
 const MOST_MOVES := 20           # vehicles in one message
-const MOVE_BYTES := 45           # for each
+const MOVE_BYTES := 49           # for each
 const IN_THE_WAY := 0.4          # metres around the place of a new one in which a player is moved away
 const LOOKS := 12.0              # metres from which one can clear one or take it back
 const TURNS_FROM := 3.0          # metres from which one can turn a knob
@@ -26,6 +28,7 @@ const HOLD_AFTER := 0.3          # seconds: a knob held this long keeps turning
 const KNOB_TOLD_EVERY := 0.1     # seconds, while one is turned
 const CLEARS := 1.2              # metres around it without trees
 const MOST_CLEARINGS := 1000
+const MOST_SEATS := 256          # on one
 const MOST_EXTRAS := 4096        # parts with settings or links on one
 const PART_TIP_FROM := 6.0       # metres from which the tip of a part shows
 const PART_TIP_EVERY := 0.1      # seconds
@@ -68,6 +71,15 @@ func all() -> Array:
 
 func get_vehicle(id: int) -> Vehicle:
 	return _all.get(id)
+
+
+## [vehicle id, seat] of the seat a player is in, [] if they are in none (Seating.resume()).
+func seat_of(who: int) -> Array:
+	for vehicle: Vehicle in _all.values():
+		for seat: int in vehicle.seated:
+			if vehicle.seated[seat] == who:
+				return [vehicle.id, seat]
+	return []
 
 
 ## The vehicle a body in the physics is one of, and which of its bodies: [vehicle, index], or [] if none.
@@ -121,7 +133,7 @@ func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, asi
 	if near.x < half.x + IN_THE_WAY and near.y < half.y + 1.0 and near.z < half.z + IN_THE_WAY:
 		var stand: Dictionary = aside.call()
 		var to := physics_world.put_on_ground(stand.feet, 0.05)
-		player.spawn(to, player.yaw_toward(stand.look, to), player.pitch)
+		player.spawn(to, player.yaw_toward(stand.look, to), player.level_look().y)
 	# The one made last from the same vehicle makes way for the new one.
 	for other: Vehicle in _all.values():
 		if other.is_made() and other.title == title and other.owner_key == Net.own_key() and _overlaps(other, middle, half):
@@ -196,8 +208,11 @@ func remove(id: int, tell := true) -> void:
 # ------------------------------------------------------------------ using them
 
 ## What "use" does at a point of one of its bodies, "" = nothing. A switch there is flipped, a
-## button pressed for as long as "use" is held; knobs are turned instead.
+## button pressed for as long as "use" is held; knobs are turned instead. A free seat is sat in.
 func _does(at: Vector3, vehicle: Vehicle, body: int) -> String:
+	var seat := vehicle.seat_at(body, at, player.look_direction())
+	if seat >= 0:
+		return "Sit in the driver's seat" if vehicle.occupant(seat) == Vehicle.FREE and not player.is_seated() else ""
 	if not vehicle.switch_at(body, at).is_empty():
 		return "Flip the switch"
 	if not vehicle.button_at(body, at).is_empty():
@@ -206,6 +221,10 @@ func _does(at: Vector3, vehicle: Vehicle, body: int) -> String:
 
 
 func _use(at: Vector3, vehicle: Vehicle, body: int) -> void:
+	var seat := vehicle.seat_at(body, at, player.look_direction())
+	if seat >= 0:
+		sit_asked.emit(vehicle, seat)
+		return
 	var switch := vehicle.switch_at(body, at)
 	var button := vehicle.button_at(body, at)
 	if not switch.is_empty():
@@ -474,6 +493,7 @@ func serialize() -> Array:
 		out.parts = Marshalls.raw_to_base64(out.parts)
 		out.place = Array(out.place)
 		out.used = Array(out.used)
+		out.erase("seated")   # who is in it now, not whoever plays later (Seating.describe())
 		return out)
 
 
@@ -494,7 +514,7 @@ func deserialize(saved: Variant) -> void:
 func _describe(vehicle: Vehicle) -> Dictionary:
 	return {"id": vehicle.id, "name": vehicle.title, "owner": vehicle.owner_key, "parts": vehicle.parts,
 		"place": vehicle.get_place(), "used": vehicle.used, "settings": vehicle.settings, "links": vehicle.links, "knobs": vehicle.knobs,
-		"locked": vehicle.locked, "editor": vehicle.editor}
+		"locked": vehicle.locked, "editor": vehicle.editor, "seated": vehicle.seated}
 
 
 # ------------------------------------------------------------------ told by others
@@ -525,6 +545,11 @@ func take(said: Dictionary) -> bool:
 			if key is String and _is_key(key) and (knobs[key] is float or knobs[key] is int) and is_finite(knobs[key]):
 				vehicle.knobs[key] = float(knobs[key])
 	vehicle.holder = Net.host_member if Net.is_online() else Net.member
+	var seated: Variant = said.get("seated")
+	if seated is Dictionary:
+		for seat: Variant in seated:
+			if seat is int and seat >= 0 and seat < MOST_SEATS and seated[seat] is int:
+				vehicle.set_occupant(seat, seated[seat])
 	_all[id] = vehicle
 	add_child(vehicle)
 	var fills := VehicleDesign.fills_of(vehicle.settings)
@@ -607,6 +632,26 @@ func player_left(who: int) -> void:
 	for vehicle: Vehicle in _all.values():
 		if is_instance_valid(vehicle):
 			vehicle.let_go_for(who)
+			vehicle.leave_seats(who)
+
+
+## `who` sat down in a seat or got up from it (Vehicle.FREE), as `from` says. The host decides who was
+## first and tells whoever was late. Whether the others should hear of it.
+func take_seat(id: int, seat: int, who: int, from: int) -> bool:
+	var vehicle: Vehicle = _all.get(id)
+	if vehicle == null or seat >= MOST_SEATS or (vehicle.is_made() and seat >= vehicle.seat_count()):
+		return false
+	var now := vehicle.occupant(seat)
+	if from != Net.host_member:   # for oneself only
+		if who == Vehicle.FREE and now != from:
+			return false
+		if who != Vehicle.FREE and who != from:
+			return false
+	if Net.role == Net.Role.HOST and who != Vehicle.FREE and now != Vehicle.FREE and now != who:
+		shared.tell_vehicle_seat(id, seat, now, from)
+		return false
+	vehicle.set_occupant(seat, who)
+	return true
 
 
 func take_knob(id: int, key: String, value: float, from: int) -> bool:
@@ -649,6 +694,10 @@ func _name_holders() -> void:
 	for vehicle: Vehicle in _all.values():
 		if not vehicle.is_made():
 			continue
+		if vehicle.driver() != Vehicle.FREE and shared.players().has(vehicle.driver()):   # whoever drives it
+			vehicle.holder = vehicle.driver()
+			said.append_array([vehicle.id, vehicle.holder])
+			continue
 		var at := vehicle.frame() * vehicle.bounds().get_center()
 		var now := shared.distance_to(vehicle.holder, at)
 		for who in shared.players():
@@ -664,7 +713,8 @@ func _name_holders() -> void:
 func take_holders(said: PackedInt32Array) -> void:
 	for i in range(0, said.size() - 1, 2):
 		if _all.has(said[i]):
-			(_all[said[i]] as Vehicle).holder = said[i + 1]
+			var vehicle: Vehicle = _all[said[i]]
+			vehicle.holder = vehicle.driver() if vehicle.driver() != Vehicle.FREE else said[i + 1]
 
 
 ## Where those held here are: all now and then, else only those on the move.
@@ -695,6 +745,11 @@ func _tell_moves() -> void:
 		for part in physics_world.get_body_motion(vehicle.bodies[0]):
 			for axis in 3:
 				buffer.put_half(part[axis])
+		var does := vehicle.machines   # and what its driver does
+		buffer.put_8(roundi(does.steering * 127.0) if does != null else 0)
+		buffer.put_u8(roundi(does.throttle * 255.0) if does != null else 0)
+		buffer.put_u8(roundi(does.brake * 255.0) if does != null else 0)
+		buffer.put_u8((1 if does.handbrake else 0) | (2 if does.reverse else 0) if does != null else 0)
 	if told > 0:
 		shared.tell_vehicle_moves(buffer.data_array)
 
@@ -717,10 +772,20 @@ func take_moves(from: int, data: PackedByteArray) -> bool:
 		for k in 2:
 			for axis in 3:
 				motion[k][axis] = buffer.get_half()
+		var steering := maxf(buffer.get_8() / 127.0, -1.0)
+		var throttle := buffer.get_u8() / 255.0
+		var brake := buffer.get_u8() / 255.0
+		var flags := buffer.get_u8()
 		if vehicle == null or vehicle.holder != from or not is_place(place) or not motion[0].is_finite() or not motion[1].is_finite():
 			continue
 		fits = true
 		if vehicle.is_made():
+			if vehicle.machines != null and vehicle.driver() == from:
+				vehicle.machines.steering = steering
+				vehicle.machines.throttle = throttle
+				vehicle.machines.brake = brake
+				vehicle.machines.handbrake = flags & 1 != 0
+				vehicle.machines.reverse = flags & 2 != 0
 			_follow_word(vehicle, place, motion, moving)
 		else:
 			vehicle.place = place

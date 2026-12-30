@@ -8,6 +8,7 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 
 #include "core/common/waves.h"
+#include "core/physics/drive.h"
 #include "core/physics/frame.h"
 #include "core/physics/ground_collision.h"
 #include "core/physics/layers.h"
@@ -97,6 +98,10 @@ public:
 	// (low <= 0 <= high) from where it is now. The same as a hinge from there on, in metres for
 	// radians and N for N m: set_hinge_drive() (never with spin), hinge_angle(). -1 if it can't be made.
 	int create_slider(const JPH::BodyID &base, const JPH::BodyID &moving, JPH::RVec3Arg point, JPH::Vec3Arg axis, float low, float high);
+	// Wheels and what turns them, for bodies that stand as they were built. -1 if it can't be made. Goes
+	// with the bodies its wheels are on.
+	int create_drive(vehicles::DriveSpec spec, const std::vector<WheelSetup> &wheels, const std::vector<JPH::BodyID> &bodies);
+	Drive *drive(int index) { return index >= 0 && index < int(m_drives.size()) ? m_drives[std::size_t(index)].get() : nullptr; }
 	// Whether no body is in a box.
 	bool is_free(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec3Arg half_extents) const;
 	// The world's ground and, optionally, a sea around height 0 that things float and swim in.
@@ -240,6 +245,7 @@ private:
 	static constexpr float kHingeFar = 0.0175f;  // radians (1 degree): and starts again once this far off
 	static constexpr float kHingeNoise = 0.0002f; // radians: a change of where a servo should be that wakes nothing
 	void drive_hinges(float dt);
+	std::vector<std::unique_ptr<Drive>> m_drives; // null: gone
 	std::vector<Hinge> m_hinges;
 	// Points all around a hull, from its centre of mass: where its depth in the ground is taken.
 	std::unordered_map<JPH::uint32, std::vector<JPH::Vec3>> m_hulls;

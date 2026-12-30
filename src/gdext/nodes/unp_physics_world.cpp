@@ -7,6 +7,7 @@
 #include "gdext/convert.h"
 #include "core/common/waves.h"
 #include "core/worldgen/net.h"
+#include "gdext/resources/drive_info.h"
 #include "gdext/resources/unp_baked_vehicle.h"
 #include "gdext/resources/unp_weather.h"
 #include "gdext/resources/unp_world_surface.h"
@@ -40,6 +41,15 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("spawn_block", "position", "half_extents", "rotation", "density", "friction", "restitution"),
 			&UnpPhysicsWorld::spawn_block);
 	ClassDB::bind_method(D_METHOD("spawn_vehicle", "vehicle", "frame"), &UnpPhysicsWorld::spawn_vehicle);
+	ClassDB::bind_method(D_METHOD("create_drive", "vehicle", "bodies", "settings"), &UnpPhysicsWorld::create_drive);
+	ClassDB::bind_method(D_METHOD("set_drive_controls", "drive", "steering", "brake", "handbrake", "forward"), &UnpPhysicsWorld::set_drive_controls);
+	ClassDB::bind_method(D_METHOD("set_drive_engine", "drive", "engine", "throttle", "running"), &UnpPhysicsWorld::set_drive_engine);
+	ClassDB::bind_method(D_METHOD("set_drive_lock", "drive", "differential", "locked"), &UnpPhysicsWorld::set_drive_lock);
+	ClassDB::bind_method(D_METHOD("set_drive_wheel", "drive", "wheel", "steering", "brake"), &UnpPhysicsWorld::set_drive_wheel);
+	ClassDB::bind_method(D_METHOD("get_drive_wheels", "drive"), &UnpPhysicsWorld::get_drive_wheels);
+	ClassDB::bind_method(D_METHOD("get_drive_engines", "drive"), &UnpPhysicsWorld::get_drive_engines);
+	ClassDB::bind_method(D_METHOD("get_drive_gear", "drive", "gearbox"), &UnpPhysicsWorld::get_drive_gear);
+	BIND_CONSTANT(kWheelNumbers);
 	ClassDB::bind_method(D_METHOD("set_hinge_drive", "hinge", "spin", "value", "speed", "torque"), &UnpPhysicsWorld::set_hinge_drive);
 	ClassDB::bind_method(D_METHOD("get_hinge_angle", "hinge"), &UnpPhysicsWorld::get_hinge_angle);
 	ClassDB::bind_method(D_METHOD("is_box_free", "frame", "half_extents"), &UnpPhysicsWorld::is_box_free);
@@ -302,6 +312,151 @@ Dictionary UnpPhysicsWorld::spawn_vehicle(const Ref<UnpBakedVehicle> &vehicle, c
 	return out;
 }
 
+struct UnpPhysicsWorld::DriveOf {
+	unp::building::DrivePlan plan;
+	int drive = -1;
+	std::vector<float> own_steering, own_brake; // NAN: as the rest
+	// What it was told last: it is woken by anything new.
+	double steering = 0, brake = 0;
+	bool handbrake = false, forward = true, changed = true;
+};
+
+int UnpPhysicsWorld::create_drive(const Ref<UnpBakedVehicle> &vehicle, const PackedInt64Array &bodies, const Dictionary &settings) {
+	ERR_FAIL_COND_V(vehicle.is_null() || !m_world || std::size_t(bodies.size()) != vehicle->bodies().size(), -1);
+	if (vehicle->drive().empty()) {
+		return -1;
+	}
+	auto made = std::make_unique<DriveOf>();
+	made->plan = vehicle->drive();
+	apply_settings(made->plan, settings);
+	std::vector<JPH::BodyID> all;
+	for (int64_t i = 0; i < bodies.size(); ++i) {
+		if (is_body_valid(bodies[i])) {
+			all.push_back(to_body_id(bodies[i]));
+		}
+	}
+	const unp::vehicles::DriveSpec spec = unp::building::make_spec(made->plan);
+	std::vector<unp::physics::WheelSetup> wheels;
+	for (std::size_t i = 0; i < made->plan.wheels.size(); ++i) {
+		const unp::building::DrivePlan::Wheel &from = made->plan.wheels[i];
+		unp::physics::WheelSetup wheel;
+		int body = from.body; // what has nothing solid goes with what it is on, in the same frame
+		while (body > 0 && bodies[body] < 0) {
+			body = vehicle->bodies()[std::size_t(body)].plan.parent;
+		}
+		wheel.body = to_body_id(bodies[body]);
+		wheel.middle = JPH::Vec3(from.middle.x, from.middle.y, from.middle.z);
+		wheel.forward = JPH::Vec3(from.forward.x, from.forward.y, from.forward.z);
+		wheel.radius = spec.wheels[i].radius;
+		wheel.width = from.width * 0.9f;
+		wheel.stiffness = from.stiffness;
+		if (from.axle >= 0) {
+			wheel.travel = unp::building::DrivePlan::kSpringTravel;
+			const std::vector<int> &across = made->plan.axles[std::size_t(from.axle)].wheels[1 - from.side];
+			wheel.partner = across.empty() ? -1 : across[0];
+		}
+		wheels.push_back(wheel);
+	}
+	made->own_steering.assign(wheels.size(), NAN);
+	made->own_brake.assign(wheels.size(), NAN);
+	made->drive = m_world->create_drive(spec, wheels, all);
+	if (made->drive < 0) {
+		return -1;
+	}
+	auto slot = std::find(m_drives.begin(), m_drives.end(), nullptr);
+	if (slot == m_drives.end()) {
+		slot = m_drives.insert(slot, nullptr);
+	}
+	*slot = std::move(made);
+	return int(slot - m_drives.begin());
+}
+
+#define UNP_DRIVE(index, otherwise)                                                                                                    \
+	DriveOf *of = (index) >= 0 && std::size_t(index) < m_drives.size() ? m_drives[std::size_t(index)].get() : nullptr;                \
+	unp::physics::Drive *drive = of != nullptr && m_world ? m_world->drive(of->drive) : nullptr;                                      \
+	if (drive == nullptr) {                                                                                                            \
+		return otherwise;                                                                                                              \
+	}
+
+void UnpPhysicsWorld::set_drive_controls(int index, double steering, double brake, bool handbrake, bool forward) {
+	UNP_DRIVE(index, )
+	if (!of->changed && steering == of->steering && brake == of->brake && handbrake == of->handbrake && forward == of->forward) {
+		return;
+	}
+	of->steering = steering;
+	of->brake = brake;
+	of->handbrake = handbrake;
+	of->forward = forward;
+	of->changed = false;
+	drive->wake();
+	const std::vector<float> angles = unp::building::steering(of->plan, float(steering));
+	for (int i = 0; i < drive->wheel_count(); ++i) {
+		const std::size_t w = std::size_t(i);
+		drive->set_steering(i, std::isfinite(of->own_steering[w]) ? of->own_steering[w] : angles[w]);
+		const float own = of->own_brake[w], strength = of->plan.wheels[w].brakes;
+		drive->set_brake(i, (handbrake ? 1.0f : std::isfinite(own) ? own : float(brake)) * strength, handbrake);
+	}
+	drive->train().set_forward(forward);
+}
+
+void UnpPhysicsWorld::set_drive_engine(int index, int engine, double throttle, bool running) {
+	UNP_DRIVE(index, )
+	if (engine >= 0 && std::size_t(engine) < of->plan.engines.size()) {
+		drive->train().set_engine(engine, float(throttle), running);
+		if (running && throttle > 0.0) {
+			drive->wake();
+		}
+	}
+}
+
+void UnpPhysicsWorld::set_drive_lock(int index, int differential, bool locked) {
+	UNP_DRIVE(index, )
+	if (differential >= 0 && std::size_t(differential) < of->plan.differentials.size() && drive->train().spec().differentials[std::size_t(differential)].locked != locked) {
+		drive->train().set_locked(differential, locked);
+	}
+}
+
+void UnpPhysicsWorld::set_drive_wheel(int index, int wheel, double steering, double brake) {
+	UNP_DRIVE(index, )
+	(void)drive;
+	const auto put = [of](float &to, float value) {
+		of->changed = of->changed || !(to == value || (std::isnan(to) && std::isnan(value)));
+		to = value;
+	};
+	if (wheel >= 0 && std::size_t(wheel) < of->own_steering.size()) {
+		put(of->own_steering[std::size_t(wheel)], float(steering));
+		put(of->own_brake[std::size_t(wheel)], float(brake));
+	}
+}
+
+PackedFloat32Array UnpPhysicsWorld::get_drive_wheels(int index) const {
+	PackedFloat32Array out;
+	UNP_DRIVE(index, out)
+	for (int i = 0; i < drive->wheel_count(); ++i) {
+		const unp::physics::Drive::WheelState now = drive->state(i);
+		for (const float number : { now.drop, now.steering, now.angle, now.speed, now.slip, now.load, now.on_ground ? 1.0f : 0.0f }) {
+			out.push_back(number);
+		}
+	}
+	return out;
+}
+
+PackedFloat32Array UnpPhysicsWorld::get_drive_engines(int index) const {
+	PackedFloat32Array out;
+	UNP_DRIVE(index, out)
+	for (std::size_t i = 0; i < of->plan.engines.size(); ++i) {
+		out.push_back(drive->train().engine_rpm(int(i)));
+		out.push_back(drive->train().engine_load(int(i)));
+	}
+	return out;
+}
+
+int UnpPhysicsWorld::get_drive_gear(int index, int gearbox) const {
+	UNP_DRIVE(index, 0)
+	return gearbox >= 0 && std::size_t(gearbox) < of->plan.gearboxes.size() ? drive->train().gear(gearbox) : 0;
+}
+#undef UNP_DRIVE
+
 void UnpPhysicsWorld::set_hinge_drive(int hinge, bool spin, double value, double speed, double torque) {
 	if (m_world) {
 		m_world->set_hinge_drive(hinge, spin, float(value), float(speed), float(torque));
@@ -330,6 +485,11 @@ bool UnpPhysicsWorld::is_box_free(const Transform3D &frame, const Vector3 &half_
 void UnpPhysicsWorld::remove_body(int64_t body_id) {
 	if (m_world && body_id >= 0) {
 		m_world->remove_body(to_body_id(body_id));
+		for (std::unique_ptr<DriveOf> &one : m_drives) {
+			if (one && m_world->drive(one->drive) == nullptr) {
+				one.reset();
+			}
+		}
 	}
 }
 

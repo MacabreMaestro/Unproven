@@ -35,6 +35,8 @@ public:
 	static Array get_shape_meshes(int shape, int turn); // [the same but its glass, its glass] ([] where it has none)
 	// Whether a part can be stretched to that box (Vector3i.ZERO: as it is).
 	static bool can_stretch(int shape, int turn, const Vector3i &size);
+	// [at, size]: the box a part has once a side of its own is dragged out by `cells` (building::drag_side()).
+	static Array get_dragged_box(int shape, int turn, const Vector3i &at, const Vector3i &size, int side, int cells);
 	static int get_most_stretch() { return unp::building::kMostStretch; }
 	static bool is_joint(int shape);
 	// {joint: &"servo", &"hinge" or &"", boxed, solid, stretchy, low, high (radians a hinge turns)}
@@ -145,6 +147,10 @@ public:
 	// long as nothing changes the build meanwhile. `fills`: Vector3i (a cell in a space) -> 1 (solid)
 	// or 2 (solid and hidden); other spaces stay rooms.
 	Ref<UnpBakedVehicle> bake(const Dictionary &fills = Dictionary()) const;
+
+	// What its machines make together, with the settings of its parts (drive_info.h). Found anew each time.
+	Dictionary get_drive(const Dictionary &settings) const;
+	Dictionary get_shaft_fit(const Vector3i &on, int on_turn, const Vector3i &side, const Vector3 &point, int shape, const Vector3i &size, int turn, bool keep_turn) const;
 
 	PackedByteArray to_bytes() const;
 	bool take_bytes(const PackedByteArray &bytes);

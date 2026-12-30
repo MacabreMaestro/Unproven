@@ -113,8 +113,8 @@ func enter() -> void:
 	active = true
 	camera.global_transform = player.camera.global_transform
 	_followed = player.global_position
-	_yaw = player.yaw
-	_pitch = player.pitch
+	_yaw = player.level_look().x
+	_pitch = player.level_look().y
 	player.active = false
 	hud.visible = false
 	camera.make_current()
@@ -263,8 +263,8 @@ func bring_character() -> void:
 ## they look, with the field of view the game uses.
 func reset_view() -> void:
 	camera.global_transform = player.camera.global_transform
-	_yaw = player.yaw
-	_pitch = player.pitch
+	_yaw = player.level_look().x
+	_pitch = player.level_look().y
 	_followed = player.global_position
 	(_controls.fov as HSlider).value = float(Settings.get_value("gameplay", "fov"))
 	_turn()

@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <set>
+#include <tuple>
 
 using namespace unp::building;
 
@@ -118,7 +119,9 @@ TEST_CASE("building: faces between parts are left out, and what is flat is one r
 	const std::vector<BodyPlan> plan = big.bodies(); // the turning halves of joints are bodies of their own
 	double bodies = 0;
 	for (std::size_t i = 0; i < plan.size(); ++i) {
-		bodies += volume(big.body_mesh(plan, int(i)));
+		for (const int apart : { 0, 1, 2, 3 }) { // the hull, and what the game draws apart from it
+			bodies += volume(big.body_mesh(plan, int(i), nullptr, nullptr, nullptr, apart));
+		}
 	}
 	CHECK(sum == doctest::Approx(bodies).epsilon(0.001));
 }
@@ -179,7 +182,9 @@ TEST_CASE("building: collisions are a tenth of a cell smaller all round, and few
 		const std::vector<Solid> rest = one.body_solids(one.bodies(), 0);
 		INFO(shape.name);
 		const auto wedges = std::count_if(shape.turned[0].pieces.begin(), shape.turned[0].pieces.end(), [](const Piece &p) { return p.ramp; });
-		CHECK(rest.size() == (shape.solid || shape.box_collision ? 1 : shape.stair >= 0 ? std::size_t(wedges) : shape.turned[0].pieces.size())); // stairs: their wedges
+		const auto still = std::count_if(shape.turned[0].pieces.begin(), shape.turned[0].pieces.end(), [](const Piece &p) { return p.apart == 0; });
+		const bool one_box = shape.solid || shape.box_collision || (shape.drive != Drive::kNone && shape.drive != Drive::kSeat); // a machine
+		CHECK(rest.size() == (one_box ? 1 : std::size_t(shape.stair >= 0 ? wedges : still))); // stairs: their wedges
 	}
 	// Large and solid: still one box, and quickly.
 	Build cube;
@@ -1029,6 +1034,46 @@ TEST_CASE("building: materials weigh what they should, are kept and keep their b
 	CHECK(other.fingerprint() == build.fingerprint());
 	build.undo();
 	CHECK(build.part({ { 1, 0, 0 }, 0 })->material == 0);
+}
+
+TEST_CASE("building: machines weigh what they are, more when they are stretched") {
+	const auto mass_of = [](const char *name, const Cell &size) {
+		Build build;
+		Part part = make(name);
+		part.size = size;
+		REQUIRE(can_stretch(find_shape(name), 0, size));
+		REQUIRE(build.place({ 0, 0, 0 }, part));
+		float mass = 0;
+		Point centre;
+		build.mass_of(mass, centre);
+		CHECK(build.bodies()[0].mass == doctest::Approx(mass));
+		return mass;
+	};
+	for (const auto &[name, own, wide] : { std::tuple{ "gearbox_small", Cell{ 1, 1, 2 }, Cell{ 1, 1, 4 } }, { "leaf_axle", Cell{ 7, 2, 5 }, Cell{ 9, 2, 5 } }, { "wheel", Cell{ 1, 5, 5 }, Cell{ 1, 7, 7 } }, { "shaft", Cell{ 1, 1, 1 }, Cell{ 1, 1, 8 } } }) {
+		CAPTURE(name);
+		const Shape &shape = shapes()[std::size_t(find_shape(name))];
+		const float mass = mass_of(name, own);
+		if (shape.weight > 0) {
+			CHECK(mass == doctest::Approx(shape.weight));
+		}
+		CHECK(mass_of(name, wide) > mass * 1.02f);
+		CHECK(mass_of(name, wide) < mass * 9.0f);
+	}
+	// What they are made in: a gearbox of 2, 3 or 4 cells, an axle that grows at both ends, a round wheel.
+	CHECK_FALSE(can_stretch(find_shape("gearbox_small"), 0, { 1, 1, 5 }));
+	CHECK_FALSE(can_stretch(find_shape("gearbox_small"), 0, { 2, 1, 2 }));
+	CHECK_FALSE(can_stretch(find_shape("leaf_axle"), 0, { 8, 2, 5 }));
+	CHECK_FALSE(can_stretch(find_shape("wheel"), 0, { 1, 5, 7 }));
+	CHECK_FALSE(can_stretch(find_shape("engine_small"), 0, { 1, 3, 2 }));
+	for (const char *name : { "leaf_axle", "wheel" }) {
+		CAPTURE(name);
+		const Cell own = shapes()[std::size_t(find_shape(name))].turned[0].size;
+		for (int side = 0; side < 6; ++side) {
+			Cell at{ 0, 0, 0 }, size = own;
+			drag_side(find_shape(name), 0, at, size, side, 2);
+			CHECK(can_stretch(find_shape(name), 0, size));
+		}
+	}
 }
 
 TEST_CASE("building: controls have colours of their own that no face has, kept as they are mirrored") {

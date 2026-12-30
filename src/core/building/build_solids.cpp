@@ -162,6 +162,49 @@ void join_boxes(std::vector<std::pair<Point, Point>> &boxes) {
 	}
 }
 
+// A machine is one shape to the physics: its box; of an axle, what is above its beam (which goes up
+// and down); of a wheel, a round core well inside its tire, so that things don't go through it and
+// it lies on its side or its back as it should. What it rolls on is found apart (physics/drive.h).
+Solid machine_solid(const Cell &at, const Part &part) {
+	const Turned &turned = part.turned();
+	const Cell size = turned.size;
+	const Point low{ float(at.x), float(at.y), float(at.z) };
+	Solid out;
+	Point from{ Build::kGive, Build::kGive, Build::kGive }, to{ float(size.x) - Build::kGive, float(size.y) - Build::kGive, float(size.z) - Build::kGive };
+	float space = 1.0f; // cells
+	if (part.form().drive == Drive::kWheel) {
+		const Point axle = turned.shafts[1].way, middle = (turned.shafts[0].at + turned.shafts[1].at) * 0.5f;
+		const int along = std::fabs(axle.x) > 0.5f ? 0 : std::fabs(axle.y) > 0.5f ? 1 : 2, a = (along + 1) % 3, b = (along + 2) % 3;
+		constexpr int kSides = 12;
+		const float radius = 0.5f * float(size[a]) * Build::kWheelCore, half = 0.5f * float(size[along]) - Build::kGive;
+		out.box = false;
+		for (int i = 0; i < kSides; ++i) {
+			const float angle = 6.2831853f * (float(i) + 0.5f) / float(kSides);
+			for (const float side : { -half, half }) {
+				Point p = middle + low;
+				p[along] += side;
+				p[a] += radius * std::cos(angle);
+				p[b] += radius * std::sin(angle);
+				out.points.push_back(p * kCell);
+			}
+		}
+		space = 3.0f * radius * radius * 2.0f * half; // of twelve sides
+	} else {
+		if (part.form().drive == Drive::kAxle) {
+			const Point up = turn_point(part.turn, Point{ 0, 1, 0 });
+			for (int axis = 0; axis < 3; ++axis) {
+				from[axis] = up[axis] > 0.5f ? Build::kAxleClear : from[axis];
+				to[axis] = up[axis] < -0.5f ? float(size[axis]) - Build::kAxleClear : to[axis];
+			}
+		}
+		out.middle = (from + to) * (0.5f * kCell) + low * kCell;
+		out.half = (to - from) * (0.5f * kCell);
+		space = (to.x - from.x) * (to.y - from.y) * (to.z - from.z);
+	}
+	out.density = part.mass() / (space * kCell * kCell * kCell);
+	return out;
+}
+
 } // namespace
 
 std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int body, const Filling *filling) const {
@@ -193,6 +236,12 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 		if (filled_over(spot, part) || part.form().frame || part.form().ladder >= 0) {
 			continue;
 		}
+		if (part.form().drive != Drive::kNone && part.form().drive != Drive::kSeat) {
+			if (mine) {
+				out.push_back(machine_solid(at, part));
+			}
+			continue;
+		}
 		if (part.form().solid || part.form().box_collision) { // what is a box to the physics
 			// A heavy duty hinge's head is boxes of its own (Turned::head_low, head_high); with a base
 			// box, what is in neither is no one's.
@@ -221,7 +270,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 		// Stairs are their ramp (Piece::ramp) to the physics, not what is seen of them.
 		const bool ramped = part.form().stair >= 0;
 		for (const Piece &piece : part.turned().pieces) {
-			if (piece.ramp == ramped && (piece.moving && part.is_joint() ? own.has(part.head) : mine)) {
+			if (piece.ramp == ramped && piece.apart == 0 && (piece.moving && part.is_joint() ? own.has(part.head) : mine)) {
 				pieces.push_back({ at, &part, &piece });
 			}
 		}

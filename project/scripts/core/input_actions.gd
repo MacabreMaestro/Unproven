@@ -149,7 +149,9 @@ const GROUPS := {
 		&"chat_open": ["Type in chat", "key:Enter"],
 		&"voice_talk": ["Talk to players nearby (hold)", "key:T"],
 	}},
-	"vehicle_controls": {"title": "Vehicle controls", "note": "Turn knobs and move sliders you look at. Seats will use the movement keys, Q / E, Ctrl and Shift.", "actions": {
+	"vehicle_controls": {"title": "Vehicle controls", "note": "In a driver's seat, the movement keys drive: Forward is the throttle, Back brakes and then reverses, Left and Right steer. Knobs and sliders turn while you look at them.", "actions": {
+		&"handbrake": ["Handbrake (hold)", "key:Space"],
+		&"leave_seat": ["Leave the seat", "key:F"],
 		&"vehicle_increase": ["Increase (hold to keep turning)", "mouse:1"],
 		&"vehicle_decrease": ["Decrease (hold to keep turning)", "mouse:2"],
 	}},

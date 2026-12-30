@@ -1,4 +1,4 @@
-// What moves on vehicles: motors, gears, hydraulics, pistons, rails, controls, and metal that is
+// What moves on vehicles: engines, wheels, motors, gears, hydraulics, pistons, rails, controls, and metal that is
 // struck or dragged.
 //
 // The loops are the sound at full speed; slower is lower (pitch_scale), as a real motor's is. Every
@@ -74,6 +74,161 @@ void add_teeth(Samples &out, Random &random, float teeth, int round, float hertz
 Samples running(Samples &out, float loudness) {
 	set_loudness(out, loudness, 0.5f);
 	return std::move(out);
+}
+
+// ------------------------------------------------------------------ engines and wheels
+
+// The strokes of an engine: `fires` a second, by six cylinders that are not quite alike. Each is a push
+// into the exhaust that rings in it at `hertz`, and a knock of metal.
+void add_strokes(Samples &out, Random &random, float fires, float hertz, float decay, float push, float knock) {
+	constexpr int kCylinders = 6;
+	const int count = std::max(1, int(std::round(fires * kLoop / float(kCylinders)))) * kCylinders;
+	std::vector<Samples> own;
+	for (int i = 0; i < kCylinders; ++i) {
+		Samples stroke(count_of(decay * 8.0f));
+		const float at = hertz * random.between(0.96f, 1.04f), loud = random.between(0.8f, 1.0f);
+		add_tone(stroke, 0.0f, at * 1.5f, at, decay * 0.4f, decay * 0.12f, decay, push * loud);
+		add_tone(stroke, 0.0f, at * 2.7f, at * 2.2f, decay * 0.3f, decay * 0.06f, decay * 0.5f, push * loud * 0.6f);
+		add_burst(stroke, random, 0.0f, at * 6.0f, at * 3.0f, 0.7f, decay * 0.05f, decay * 0.45f, push * loud * 0.8f);
+		add_burst(stroke, random, decay * 0.15f, 2100.0f, 1600.0f, 1.6f, 0.0004f, 0.0022f, knock * random.between(0.5f, 1.0f));
+		own.push_back(std::move(stroke));
+	}
+	const std::size_t length = out.size();
+	for (int i = 0; i < count; ++i) {
+		const std::size_t at = std::size_t(double(i) / count * double(length));
+		const Samples &stroke = own[std::size_t(i % kCylinders)];
+		const float level = random.between(0.88f, 1.0f);
+		for (std::size_t k = 0; k < stroke.size(); ++k) {
+			out[(at + k) % length] += stroke[k] * level;
+		}
+	}
+}
+
+// Takes away the lows of a loop without a seam: the filter has run through it once before.
+void clear_lows_round(Samples &out, float hertz) {
+	Filter filter;
+	filter.set(hertz, 0.7f);
+	for (const float s : out) {
+		filter.run(s);
+	}
+	for (float &s : out) {
+		s = filter.high(s);
+	}
+}
+
+// An engine whose strokes can be told apart: 20 a second.
+Samples engine_low(Random &random, int) {
+	Samples out(count_of(kLoop));
+	add_strokes(out, random, 20.0f, 105.0f, 0.016f, 0.9f, 0.55f);
+	add_hiss(out, random, 420.0f, 0.5f, 0.10f, 7.0f, 0.4f);
+	clear_lows_round(out, 30.0f);
+	return running(out, 0.15f);
+}
+
+// One whose strokes run together into a tone: 90 a second.
+Samples engine_high(Random &random, int) {
+	Samples out(count_of(kLoop));
+	add_strokes(out, random, 90.0f, 175.0f, 0.0062f, 0.8f, 0.30f);
+	add_hum(out, random, 45.0f, 10, 0.9f, 0.16f, 15.0f, 0.2f);
+	add_hiss(out, random, 700.0f, 0.5f, 0.12f, 9.0f, 0.35f);
+	clear_lows_round(out, 35.0f);
+	return running(out, 0.15f);
+}
+
+// The air it draws in and blows out when it works hard, as many beats a second as engine_high.
+Samples engine_roar(Random &random, int) {
+	Samples out(count_of(kLoop));
+	add_hiss(out, random, 520.0f, 0.6f, 0.75f, 12.0f, 0.35f);
+	add_hiss(out, random, 1500.0f, 0.5f, 0.30f, 15.0f, 0.4f);
+	for (std::size_t i = 0; i < out.size(); ++i) {
+		const float beat = float(std::sin(std::fmod(double(i) / double(kRate) * 90.0, 1.0) * 6.283185307179586));
+		out[i] *= 0.55f + 0.45f * beat;
+	}
+	add_hum(out, random, 90.0f, 7, 0.8f, 0.14f);
+	return running(out, 0.13f);
+}
+
+// The starter turns it over, and it catches.
+Samples engine_start(Random &random, int) {
+	Samples out(count_of(1.3f));
+	for (int i = 0; i < 5; ++i) { // each compression slows the starter
+		const float at = 0.03f + 0.105f * float(i);
+		add_tone(out, at, 330.0f, 250.0f, 0.05f, 0.012f, 0.045f, 0.32f);
+		add_tone(out, at, 665.0f, 500.0f, 0.05f, 0.012f, 0.035f, 0.16f);
+		add_burst(out, random, at, 1500.0f, 900.0f, 1.2f, 0.010f, 0.040f, 0.45f);
+	}
+	add_burst(out, random, 0.0f, 2600.0f, 1500.0f, 2.0f, 0.0006f, 0.006f, 0.8f); // it engages
+	float at = 0.50f;
+	for (int i = 0; i < 9; ++i) { // the first strokes, quicker and quicker
+		const float loud = mix(1.0f, 0.35f, float(i) / 8.0f);
+		add_tone(out, at, 160.0f, 95.0f, 0.02f, 0.003f, 0.028f, 0.8f * loud);
+		add_burst(out, random, at, 620.0f, 300.0f, 0.7f, 0.003f, 0.022f, 0.9f * loud);
+		at += mix(0.085f, 0.040f, float(i) / 8.0f);
+	}
+	clear_lows(out, 35.0f);
+	set_loudness(out, 0.15f, 0.2f);
+	fade_out(out, 0.25f);
+	return out;
+}
+
+// Its last strokes, further and further apart, and it shakes on its mounts.
+Samples engine_stop(Random &random, int) {
+	Samples out(count_of(1.1f));
+	float at = 0.01f, wait = 0.060f;
+	for (int i = 0; i < 7; ++i) {
+		const float loud = mix(0.8f, 0.3f, float(i) / 6.0f);
+		add_tone(out, at, 120.0f, 75.0f, 0.02f, 0.004f, 0.030f, loud);
+		add_burst(out, random, at, 420.0f, 260.0f, 0.8f, 0.004f, 0.020f, loud * 0.7f);
+		at += wait;
+		wait *= 1.22f;
+	}
+	add_ring(out, random, at, 210.0f, 4, 0.05f, 0.30f, 0.6f);
+	clear_lows(out, 35.0f);
+	set_loudness(out, 0.11f, 0.2f);
+	fade_out(out, 0.25f);
+	return out;
+}
+
+// Gears and shafts between the engine and the wheels.
+Samples driveline(Random &random, int) {
+	Samples out(count_of(kLoop));
+	add_hum(out, random, 310.0f, 4, 1.4f, 0.30f, 23.0f, 0.35f);
+	add_hum(out, random, 412.0f, 3, 1.5f, 0.16f, 17.0f, 0.4f);
+	add_hiss(out, random, 900.0f, 0.7f, 0.12f, 12.0f, 0.5f);
+	return running(out, 0.09f);
+}
+
+// Big tires over open ground: air, tread, and the grit under them.
+Samples wheels_roll(Random &random, int) {
+	Samples out(count_of(kLoop) + count_of(0.4f));
+	Pink pink;
+	Filter low, high;
+	low.set(210.0f, 0.6f);
+	high.set(900.0f, 0.6f);
+	Wander bumps(random, 9.0f);
+	for (float &s : out) {
+		const float in = pink.next(random);
+		s = low.band(in) * mix(1.0f, 1.9f, bumps.next()) + high.band(in) * 0.45f;
+	}
+	add_grains(out, random, 0.0f, kLoop + 0.4f, [](float) { return 150.0f; }, 2300.0f, 0.9f, 0.16f);
+	close_loop(out, 0.4f);
+	return running(out, 0.12f);
+}
+
+// Tires that slide over it: they tear at the ground and throw it up.
+Samples wheels_slip(Random &random, int) {
+	Samples out(count_of(kLoop) + count_of(0.4f));
+	Filter low, high;
+	low.set(480.0f, 0.8f);
+	high.set(1900.0f, 0.6f);
+	Wander tear(random, 24.0f);
+	for (float &s : out) {
+		const float in = random.white();
+		s = (low.band(in) * 0.9f + high.band(in) * 0.35f) * mix(0.45f, 1.0f, tear.next());
+	}
+	add_grains(out, random, 0.0f, kLoop + 0.4f, [](float) { return 420.0f; }, 1700.0f, 1.1f, 0.5f);
+	close_loop(out, 0.4f);
+	return running(out, 0.13f);
 }
 
 // ------------------------------------------------------------------ motors
@@ -300,6 +455,9 @@ void list_machines(std::vector<Sound> &out) {
 		{ "switch", 3, false, flip }, { "button_down", 3, false, button_down }, { "button_up", 3, false, button_up },
 		{ "knob", 4, false, detent }, { "slider", 4, false, notch },
 		{ "hit_small", 5, false, hit_small }, { "hit_big", 4, false, hit_big }, { "scrape", 1, true, scrape },
+		{ "engine_low", 1, true, engine_low }, { "engine_high", 1, true, engine_high }, { "engine_roar", 1, true, engine_roar },
+		{ "engine_start", 2, false, engine_start }, { "engine_stop", 2, false, engine_stop },
+		{ "driveline", 1, true, driveline }, { "wheels_roll", 1, true, wheels_roll }, { "wheels_slip", 1, true, wheels_slip },
 		{ "placed", 1, false, placed }, { "cleared", 1, false, cleared },
 	};
 	out.insert(out.end(), std::begin(own), std::end(own));

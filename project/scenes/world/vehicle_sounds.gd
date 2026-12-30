@@ -1,7 +1,8 @@
 class_name VehicleSounds
 extends Node
 ## What vehicles sound like: every joint that moves whirrs from where it is, heavy duty ones with the
-## hiss of their pistons and the turning of their gears; controls click; hulls clang when they hit
+## hiss of their pistons and the turning of their gears; engines, gears and wheels as they turn
+## (DriveSounds); controls click; hulls clang when they hit
 ## something, grate when they are dragged over the ground and splash into water. All of it follows
 ## from how things really move, so it is the same for everyone, whoever made them move.
 
@@ -39,6 +40,7 @@ class Machine:
 	var knock_in := 0.0
 	var in_water := false
 	var scrape: SoundLoop
+	var drive: DriveSounds       # null without machines
 	var low := Vector3.ZERO      # where it touches the ground, in the scene
 	var drag := 0.0
 
@@ -62,6 +64,8 @@ func update(delta: float) -> void:
 			machine.near = middle.distance_to(sounds.ear) < NEAR + machine.vehicle.bounds().size.length()
 		if machine.near:
 			_joints(machine, delta)
+			if machine.drive != null:
+				machine.drive.update(delta)
 			_drag(machine, delta)
 		else:
 			_hush(machine)
@@ -127,6 +131,8 @@ func _take(vehicle: Vehicle) -> Machine:
 		joint.started = INF
 		out.joints.append(joint)
 	vehicle.control_moved.connect(_on_control.bind(vehicle))
+	if vehicle.machines != null:
+		out.drive = DriveSounds.new(sounds, vehicle)
 	return out
 
 
@@ -140,6 +146,8 @@ func _hush(machine: Machine) -> void:
 	for joint in machine.joints:
 		_drop(joint)
 		joint.running = false
+	if machine.drive != null:
+		machine.drive.hush()
 	if machine.scrape != null:
 		machine.scrape.queue_free()
 		machine.scrape = null
@@ -302,7 +310,7 @@ func _drag(machine: Machine, delta: float) -> void:
 	var speed := machine.speed if machine.speed != Vector3.INF else Vector3.ZERO
 	var pace := speed.length()
 	var touches := false
-	if pace > DRAGS and not machine.in_water:
+	if pace > DRAGS and not machine.in_water and (machine.drive == null or not machine.drive.rolls):
 		for corner in 4:   # of its underside, whichever side that is now
 			var up := frame.basis.inverse() * physics.get_upright(frame.origin).y
 			var side := Vector3.ZERO

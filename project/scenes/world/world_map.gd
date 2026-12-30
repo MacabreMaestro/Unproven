@@ -194,7 +194,7 @@ func _make_markers() -> void:
 ## Keeps the markers in step with the world: players coming and going, vehicle editors, waypoints.
 func _update_markers() -> void:
 	_me_marker.color = Net.color_of(Net.member)
-	_me_marker.heading = _heading(_my_place(), player.yaw)
+	_me_marker.heading = _heading(_my_place(), player.level_look().x)
 	# Other players.
 	var present := {}
 	for who: int in Net.others():
@@ -408,7 +408,8 @@ func teleport(x: float, z: float) -> void:
 	var below := surface - physics_world.to_world(feet)[1]
 	if below > 1.0:   # deep enough to swim: at the surface, as a swimmer floats
 		feet += up * (below - 1.0)
-	player.spawn(feet, player.yaw, player.pitch)
+	var look := player.level_look()
+	player.spawn(feet, look.x, look.y)
 	close()
 
 

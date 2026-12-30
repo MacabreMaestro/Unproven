@@ -180,7 +180,7 @@ func title() -> String:
 func _note_place(who: int) -> void:
 	var other: OtherPlayer = _others.get(who)
 	if other and other.is_known() and _keys.has(who):
-		places[_keys[who]] = {"position": Array(other.place), "yaw": other.yaw, "pitch": other.pitch}
+		places[_keys[who]] = {"position": Array(other.place), "yaw": other.yaw, "pitch": other.pitch, "seat": vehicles.seat_of(who)}
 
 
 ## Where everyone is, to save with the world.
@@ -188,7 +188,7 @@ func all_places() -> Dictionary:
 	for who: int in _others:
 		_note_place(who)
 	if Net.is_online() and is_ready and not Net.is_server(Net.member):
-		places[Net.own_key()] = {"position": Array(physics_world.to_world(player.feet_position())), "yaw": player.yaw, "pitch": player.pitch}
+		places[Net.own_key()] = {"position": Array(physics_world.to_world(player.feet_position())), "yaw": player.yaw, "pitch": player.pitch, "seat": player.seating.describe()}
 	return places
 
 
@@ -335,14 +335,14 @@ func state_for(who: int) -> Dictionary:
 func _first_place(who: int) -> Dictionary:
 	var stations: EditorStations = world.editor_stations
 	if stations.count() == 0:
-		return {"position": Array(physics_world.to_world(_free_place_near_me())), "yaw": player.yaw, "pitch": 0.0}
+		return {"position": Array(physics_world.to_world(_free_place_near_me())), "yaw": player.level_look().x, "pitch": 0.0}
 	var at: Dictionary = world.place_at_editor(0, (who % 5 - 2) * 1.2)
 	return {"position": Array(physics_world.to_world(at.feet)), "yaw": at.yaw, "pitch": at.pitch}
 
 
 ## On the ground a few steps behind the host.
 func _free_place_near_me() -> Vector3:
-	var away := Basis(Vector3.UP, player.yaw) * Vector3(0.0, 0.0, 2.5)
+	var away := Basis(Vector3.UP, player.level_look().x) * Vector3(0.0, 0.0, 2.5)
 	return physics_world.put_on_ground(physics_world.move_over_ground(player.feet_position(), away), 0.05)
 
 
@@ -385,9 +385,11 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 				return vehicles.take_used(data.decode_s32(0), data.decode_u16(4), data.decode_s8(6))
 			if data.size() == 5:    # locked or unlocked
 				return vehicles.take_locked(data.decode_s32(0), data[4] != 0, _keys.get(from, ""))
-			if data.size() == 14:   # a knob
-				var key := "%d,%d,%d" % [data.decode_s16(4), data.decode_s16(6), data.decode_s16(8)]
+			if data.size() == 15:   # a knob, or a slider of a panel
+				var key := LogicKeys.key_of(Vector3i(data.decode_s16(4), data.decode_s16(6), data.decode_s16(8))) + LogicPorts.slider_suffix("out", data[14])
 				return vehicles.take_knob(data.decode_s32(0), key, data.decode_float(10), from)
+			if data.size() == 9:    # someone sat down in a seat, or got up
+				return vehicles.take_seat(data.decode_s32(0), data[4], data.decode_s32(5), from)
 		Kind.VEHICLE_MOVES: return vehicles.take_moves(from, data)
 		Kind.VEHICLE_HOLDERS:
 			if from == Net.host_member and Net.role == Net.Role.GUEST and data.size() % 8 == 0:
@@ -470,11 +472,13 @@ func _reader(data: PackedByteArray) -> StreamPeerBuffer:
 ## The player's place and how they move, 34 bytes; climbing (Climb), 18 more; carried by a vehicle (on
 ## it, climbing it, or jumping about on it), 17 more: which of its bodies and where on it, so that the
 ## others show them where they are on it as they see it, without lagging behind it however fast it goes.
+## In a seat (Seating), that place is the seat's.
 const PLAYER_BYTES := 34
 const CLIMB_BYTES := 18
 const RIDE_BYTES := 17
 const CLIMBING := 32       # flags: the climbing part follows
 const RIDING := 64         # and the vehicle part
+const SITTING := 128       # in a seat of it
 const RIDE_AFTER := 1.5    # s off a vehicle (in the air) that they are still taken to be on it
 
 
@@ -482,16 +486,18 @@ func _write_player() -> PackedByteArray:
 	# Where the body is drawn (between physics steps), so it matches the time it is said at.
 	var place := physics_world.to_world(player.global_position)
 	var climb := player.climb.describe(Engine.get_physics_interpolation_fraction()) if player.climb != null else {"mode": Climb.NONE}
-	var ride := _riding(climb)
+	var seated := player.is_seated()
+	var ride := _riding(climb) if not seated else player.seating.riding()
+	var look := player.level_look() if not seated else Vector2(player.yaw, player.pitch)   # in a seat, from the way it faces
 	var buffer := StreamPeerBuffer.new()
 	buffer.put_double(place[0])
 	buffer.put_double(place[2])
 	buffer.put_float(place[1])
-	buffer.put_half(player.yaw)
-	buffer.put_half(player.pitch)
+	buffer.put_half(look.x)
+	buffer.put_half(look.y)
 	buffer.put_u8((1 if player.is_crouched() else 0) | (2 if player.is_on_ground() else 0) | (4 if player.is_swimming() else 0)
 		| (8 if hud.chat.is_typing_nearby() else 0) | (16 if player.is_preparing_jump() else 0)
-		| (CLIMBING if int(climb.mode) != Climb.NONE else 0) | (RIDING if not ride.is_empty() else 0))
+		| (CLIMBING if int(climb.mode) != Climb.NONE else 0) | (RIDING if not ride.is_empty() else 0) | (SITTING if seated else 0))
 	buffer.put_u8(player.move_state)   # how the legs go: Player.move_state
 	for axis in 3:   # and exactly how fast they step (Player.motion)
 		buffer.put_half(player.motion[axis])
@@ -512,7 +518,7 @@ func _write_player() -> PackedByteArray:
 		buffer.put_half(turn.z)
 	if not ride.is_empty():
 		var vehicle: Vehicle = ride[0]
-		var local := vehicle.drawn_frame(ride[1]).affine_inverse() * player.global_position
+		var local: Vector3 = ride[2] if seated else vehicle.drawn_frame(ride[1]).affine_inverse() * player.global_position
 		buffer.put_32(vehicle.id)
 		buffer.put_u8(ride[1])
 		for axis in 3:
@@ -567,7 +573,7 @@ func _receive_player(from: int, data: PackedByteArray) -> bool:
 	var motion := Vector3(buffer.get_half(), buffer.get_half(), buffer.get_half())
 	var state := {"place": place, "yaw": yaw, "pitch": clampf(pitch, -1.6, 1.6),
 		"crouched": flags & 1 != 0, "ground": flags & 2 != 0, "swimming": flags & 4 != 0, "typing": flags & 8 != 0,
-		"preparing": flags & 16 != 0, "move": move, "motion": motion.limit_length(20.0)}
+		"preparing": flags & 16 != 0, "sitting": flags & SITTING != 0, "move": move, "motion": motion.limit_length(20.0)}
 	if flags & CLIMBING:
 		var kind := buffer.get_u8()
 		var climb := {"mode": clampi(kind & 7, Climb.NONE, Climb.MANTLE), "mirror": kind & 8 != 0, "top": buffer.get_u8(),
@@ -644,13 +650,14 @@ func tell_vehicle_used(id: int, body: int, state: int) -> void:
 
 
 func tell_vehicle_knob(id: int, key: String, value: float) -> void:
-	var cell := key.split(",")
+	var cell := LogicKeys.cell(key)
 	var data := PackedByteArray()
-	data.resize(14)
+	data.resize(15)
 	data.encode_s32(0, id)
 	for i in 3:
-		data.encode_s16(4 + i * 2, int(cell[i]))
+		data.encode_s16(4 + i * 2, cell[i])
 	data.encode_float(10, value)
+	data[14] = maxi(LogicPorts.slider_of(LogicKeys.suffix(key)), 0)
 	_tell(Kind.VEHICLE_USED, data)
 
 
@@ -660,6 +667,19 @@ func tell_vehicle_locked(id: int, on: bool) -> void:
 	data.encode_s32(0, id)
 	data[4] = 1 if on else 0
 	_tell(Kind.VEHICLE_USED, data)
+
+
+## `who` is in a seat now (Vehicle.FREE: nobody). `to`: only that player (the host), 0 everyone.
+func tell_vehicle_seat(id: int, seat: int, who: int, to := 0) -> void:
+	var data := PackedByteArray()
+	data.resize(9)
+	data.encode_s32(0, id)
+	data[4] = seat
+	data.encode_s32(5, who)
+	if to == 0:
+		_tell(Kind.VEHICLE_USED, data)
+	else:
+		Net.send_to(to, Kind.VEHICLE_USED, data)
 
 
 func tell_vehicle_holders(said: PackedInt32Array) -> void:

@@ -67,6 +67,25 @@ public:
 	// A vehicle, its cell 0 at `frame`. {bodies: PackedInt64Array, hinges: PackedInt32Array}, one for each
 	// of its bodies, -1 for what it has none (what is only seen, and the main body's hinge).
 	Dictionary spawn_vehicle(const Ref<UnpBakedVehicle> &vehicle, const Transform3D &frame);
+	// The wheels and the drivetrain of a vehicle just spawned (UnpBakedVehicle::get_drive() says which are
+	// which, in the same order), with the settings of its parts. `bodies`: as spawn_vehicle() gave them.
+	// -1 if it has none. It goes with its bodies.
+	int create_drive(const Ref<UnpBakedVehicle> &vehicle, const PackedInt64Array &bodies, const Dictionary &settings);
+	// `steering`: radians to the left, for the wheels furthest from what it turns about. `brake`: 0 to 1, which
+	// doesn't lock the wheels; `handbrake` does.
+	void set_drive_controls(int drive, double steering, double brake, bool handbrake, bool forward);
+	void set_drive_engine(int drive, int engine, double throttle, bool running);
+	void set_drive_lock(int drive, int differential, bool locked);
+	// One wheel otherwise than the rest, until set again: its angle (radians to the left) and its brake (0
+	// to 1); NAN: as the rest.
+	void set_drive_wheel(int drive, int wheel, double steering, double brake);
+	// Per wheel: metres down from where it was built, radians it is steered, radians it has turned, radians
+	// per second, m/s its tire slides, N on it, 1 on the ground.
+	static constexpr int kWheelNumbers = 7;
+	PackedFloat32Array get_drive_wheels(int drive) const;
+	// Per engine: rpm, load (0 to 1).
+	PackedFloat32Array get_drive_engines(int drive) const;
+	int get_drive_gear(int drive, int gearbox) const; // -1 reverse, 0 between two
 	// Turns what is on a hinge to an angle (radians), strongly but not at any cost.
 	void set_hinge_drive(int hinge, bool spin, double value, double speed, double torque);
 	double get_hinge_angle(int hinge) const;
@@ -204,6 +223,8 @@ private:
 	std::unique_ptr<unp::physics::PhysicsWorld> m_world;
 	// Declared after m_world so they are destroyed first (they reference it).
 	std::vector<std::unique_ptr<unp::physics::CharacterController>> m_characters;
+	struct DriveOf; // a vehicle's plan, and its drive in the physics
+	std::vector<std::unique_ptr<DriveOf>> m_drives;
 	std::shared_ptr<const unp::GroundSource> m_ground;
 	bool same_origin() const;
 	void follow_characters();

@@ -66,6 +66,7 @@ From space the planet is a globe with the map on it once, whatever the world's s
 | `scenes/vehicle_editor/vehicle_editor.gd` | `VehicleEditor`: tools and files; covers the world (which isn't drawn meanwhile, and holds still). `EditorStage` draws (the vehicle only when something changes, the tools' overlay every frame), `EditorCamera` moves, `VehicleEditorUi` has the buttons, `EditorToolPanel` the tool menus, `EditorDrag` what a drag places, `BuildSelection` the select box and clipboard, `EditorLogicView` the links, `EditorPartPanel` part options and bodies. Purely local until `spawn()` |
 | `shared_build.gd` | Building one vehicle together, between the editors of the players who do |
 | `vehicles.gd`, `vehicle.gd` | The vehicles in this world: making, using, removing, saving, keeping them the same for everyone |
+| `vehicle_drive.gd`, `seating.gd` | What drives a vehicle, and who sits in it ([vehicles/drivetrain.md](vehicles/drivetrain.md)) |
 | `weather.gd` | The world's weather around player and camera, what the player has set by hand (it forms around them only), wind and waves (C++ forces on all bodies), lightning strikes |
 | `world_map.gd` | The map (M): globe or flat (MapView, dragged with the left button), an arrow per player in their colour (`Net.color_of`), pins for vehicle editors, a badge per vehicle and per body apart from it, coordinates, the right-click menu for waypoints, left-click menus on a waypoint (remove it or all) and on a vehicle (back to its editor, clear, lock) |
 | `waypoints.gd` | `Waypoints`: numbered teardrops placed on the map (up to 20), drawn over the world where they are, held at the screen's edge or on the horizon, with the distance; #1 or the one looked at is clear. Each player's own, saved with the player |
@@ -103,11 +104,12 @@ There are no sound files: `src/core/audio/` computes every sound from tones and 
 * **Making one:** `synth.h` has the building blocks (struck tones, noise bursts, bubbles, grains, filters, wandering values, closing a loop without a seam). Each sound is a function in `sounds_*.cpp` with a line in its table: name, number of variants, whether it loops. `UnpSounds` hands them to Godot.
 * **Placing one:** `SoundBook` (`scripts/audio/sound_book.gd`) has one line for each: volume (bus), dB, how far it carries, and how much quieter it is behind one's back. A sound without a line fails the UI self test.
 * **Hearing them:** `WorldSounds` is the ear. `play_at()` plays a short sound at a place; a `SoundLoop` is told every update where it is and how strong. It feels for walls and a roof around the ear, and "Outside" sounds are dulled by them; under water nearly everything is. Its parts are `NatureSounds`, `BodySounds` and `VehicleSounds`.
+* **Engines:** `DriveSounds` plays each at the pitch of its strokes (rpm and cylinders), blending a loop of single strokes into one where they run together, with a roar as it works harder.
 * **Volumes:** Music (nothing yet), Environment (with Outside inside it), Vehicles, SFX ("Effects" in Settings), UI ("Interface") and Voice.
 * **Interface:** the `Sounds` autoload finds every button, slider, tab and list by itself; a new menu needs nothing. The vehicle editor is silent (`Sounds.hushed`).
-* **Multiplayer:** nothing about sound is sent. Steps, strikes, waves and joints are the same everywhere, so each computer makes their sounds itself.
+* **Multiplayer:** nothing about sound is sent. Steps, strikes, waves, joints and engines are the same everywhere, so each computer makes their sounds itself.
 
-## What exists today (v0.5.0)
+## What exists today (v0.6.0)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

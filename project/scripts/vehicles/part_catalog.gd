@@ -9,7 +9,7 @@ extends RefCounted
 
 const ALL := "All"
 ## Tabs of the inventory, in this order.
-const SECTIONS: Array[String] = [ALL, "Blocks", "Decoration", "Mechanical", "Controls", "Fluid"]
+const SECTIONS: Array[String] = [ALL, "Blocks", "Decoration", "Mechanical", "Drivetrain", "Controls", "Fluid"]
 
 ## id -> [name, section, description]
 const PARTS := {
@@ -85,6 +85,23 @@ const PARTS := {
 	&"carriage": ["Carriage", "Mechanical", "A track and a block that slides along it and the tracks in line with it; build on the block. Pushes about 360 blocks."],
 	&"carriage_heavy": ["Heavy Duty Carriage", "Mechanical", "Three wide: a heavy duty track and a block that slides along it and the tracks in line. Pushes about 1,800 blocks."],
 	&"hinge_bent_half": ["One-Way Bent Hinge 1x1", "Mechanical", "A hinge folded at a right angle that opens flat and no further, closed flush on its back."],
+	&"engine_small": ["Small Engine, Inline", "Drivetrain", "One cylinder over a crankshaft, 0.75 L, about 17 hp. Put them end to end for one larger engine."],
+	&"engine_small_v60": ["Small Engine, V 60°", "Drivetrain", "Two cylinders in a narrow V over one crankshaft. Put them end to end for a V4, V6 or V8."],
+	&"engine_small_v90": ["Small Engine, V 90°", "Drivetrain", "Two cylinders in a wide, low V over one crankshaft. Put them end to end for a V4, V6 or V8."],
+	&"engine_small_flat": ["Small Engine, Flat", "Drivetrain", "Two cylinders lying opposite each other. One cube high, to fit under a floor."],
+	&"engine_small_radial_3": ["Small Engine, Radial 3", "Drivetrain", "Three cylinders in a star around the crankshaft."],
+	&"engine_small_radial_5": ["Small Engine, Radial 5", "Drivetrain", "Five cylinders in a star around the crankshaft."],
+	&"engine_small_radial_7": ["Small Engine, Radial 7", "Drivetrain", "Seven cylinders in a star around the crankshaft."],
+	&"engine_small_radial_9": ["Small Engine, Radial 9", "Drivetrain", "Nine cylinders in a star around the crankshaft."],
+	&"gearbox_small": ["Small Gearbox", "Drivetrain", "Shifts by itself and reverses. Between an engine and its wheels; two cubes long for 3 gears, three for 5, four for 8."],
+	&"shaft": ["Shaft", "Drivetrain", "Carries an engine's power along a line. Stretch it as long as it is needed."],
+	&"shaft_corner": ["Shaft Corner", "Drivetrain", "Bevel gears that lead a shaft round by 90 degrees."],
+	&"shaft_tee": ["Shaft Tee", "Drivetrain", "Bevel gears that branch a second shaft off a straight one."],
+	&"differential": ["Differential", "Drivetrain", "Splits a shaft's power between two sides, so that the wheels can turn at different speeds. For wheels on hubs."],
+	&"leaf_axle": ["Leaf Spring Axle", "Drivetrain", "A differential in a beam with a hub at each end, on leaf springs. Stretch it wider; a wheel goes on each hub."],
+	&"hub": ["Wheel Hub", "Drivetrain", "Holds one wheel without springs. It can steer, and a shaft into its back drives it."],
+	&"wheel": ["Wheel", "Drivetrain", "A tire on a rim, for a hub or an axle. Stretch it from 0.6 to 3 m across and up to 1 m wide."],
+	&"driver_seat": ["Driver's Seat", "Controls", "Sit in it to drive: throttle, brakes and steering reach the engine and wheels by themselves. Forward is where it faces."],
 	&"dial": ["Dial", "Controls", "A round control with a pointer: turned by the player or by logic, it gives a value."],
 	&"knob": ["Knob", "Controls", "A small knob turned with the vehicle controls. Gives a value between its lowest and highest."],
 	&"switch": ["Switch", "Controls", "Flipped with Use; a rocker, toggle or lever (tune tool). Gives 0 or 1, or with three positions 0, 1 or 2."],
@@ -140,6 +157,9 @@ const FAMILIES := {
 	&"servo_heavy": [&"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right", &"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right"],
 	&"track": [&"track", &"track_heavy"],
 	&"carriage": [&"carriage", &"carriage_heavy"],
+	&"engine_small": [&"engine_small", &"engine_small_v60", &"engine_small_v90", &"engine_small_flat", &"engine_small_radial_3", &"engine_small_radial_5",
+		&"engine_small_radial_7", &"engine_small_radial_9"],
+	&"shaft": [&"shaft", &"shaft_corner", &"shaft_tee"],
 	&"pipe_small": [&"pipe_small", &"pipe_small_bend", &"pipe_small_end", &"pipe_small_tee", &"pipe_small_corner", &"pipe_small_cross",
 		&"pipe_small_tee_corner", &"pipe_small_five", &"pipe_small_six"],
 	&"pipe_large": [&"pipe_large", &"pipe_large_bend", &"pipe_large_end", &"pipe_large_tee", &"pipe_large_corner", &"pipe_large_cross",

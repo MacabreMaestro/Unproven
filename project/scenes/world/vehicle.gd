@@ -12,6 +12,7 @@ extends Node3D
 ## values of knobs, switches and sliders come with the vehicle and are the same for everyone.
 ## Processors run their programs (UnpProgram, compiled once here) every frame, each after those it
 ## takes from. Logic parts show what they do with a ControlLook each: pointers, backlights, lights.
+## Engines, wheels, seats and what is between them are its `machines` (VehicleDrive).
 ##
 ## The physics moves it (UnpPhysicsWorld); this draws it where it is between two steps, like the
 ## character, so that nobody sees the two shake against each other. Vehicles makes and keeps them.
@@ -26,6 +27,7 @@ const MOST_SLIDE := 2.0          # metres per second a carriage slides at speed 
 const SEEN_UP_TO := 6000.0       # metres
 const GLASS_CLEAR_UP_TO := 80.0  # metres: further away windows are opaque (cheaper, and so it looks from there)
 const MOST_UNPACKED := 16000000  # bytes
+const FREE := -1                 # nobody in a seat (`seated`)
 const LINK_DEPTH := 16           # links followed from one input, against loops
 const COLORS: Array[Color] = [Color(0.36, 0.6, 0.86), Color(0.95, 0.75, 0.25)]   # F3: main, the others
 
@@ -43,6 +45,8 @@ var holder := 0                     # the player whose computer says where it is
 var locked := true                  # only who made it (or the host) may clear it or take it back to an editor
 var editor := -1                    # the vehicle editor it was spawned from (EditorStations), -1: not known
 var bodies := PackedInt64Array()    # ids in the physics, -1 for one with nothing solid; empty until it is made
+var seated := {}                    # which seat (VehicleDrive.info.seats) -> the player in it (Net member)
+var machines: VehicleDrive          # its drivetrain and seats, null if it has none
 
 var _hinges := PackedInt32Array()
 var _infos: Array[Dictionary] = []
@@ -162,11 +166,28 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, 
 	used.resize(bodies.size())
 	for i in mini(wanted.size(), used.size()):
 		used[i] = clampi(wanted[i], -1, 1)
+	var drive := baked.get_drive(settings)
+	if not drive.is_empty():
+		_kinds = VehicleDrive.kinds_of(drive)
 	_make_controls(controls)
 	_make_processors()
+	if not drive.is_empty():
+		machines = VehicleDrive.new(self, physics, baked, drive, _add_moving)
+		machines.give(_outputs)
 	_drive(true)
 	_draw_at(1.0)
 	return true
+
+
+## Something drawn on a body that moves on it (VehicleDrive), from the arrays of its mesh.
+func _add_moving(arrays: Array, body: int) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = _mesh(arrays)
+	node.material_override = MaterialLibrary.get_material(&"vehicle")
+	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	node.visibility_range_end = SEEN_UP_TO
+	_nodes[body].add_child(node)
+	return node
 
 
 ## A body's windows, which go with it: see-through near, opaque from GLASS_CLEAR_UP_TO on.
@@ -217,6 +238,70 @@ func body_frame(body: int) -> Transform3D:
 ## Where one of its bodies is drawn this frame (between physics steps), in the scene.
 func drawn_frame(body: int) -> Transform3D:
 	return _nodes[body].global_transform
+
+
+## The same, worked out now: for what is placed before the vehicles are drawn (the player in a seat).
+func frame_between(body: int) -> Transform3D:
+	var of := solid_of(body)
+	return _before[of].interpolate_with(_now[of], Engine.get_physics_interpolation_fraction())
+
+
+# ------------------------------------------------------------------ seats
+
+func seat_count() -> int:
+	return (machines.info.seats as Array).size() if machines != null else 0
+
+
+## The player in a seat, FREE if nobody is.
+func occupant(seat: int) -> int:
+	return int(seated.get(seat, FREE))
+
+
+## Who drives it: whoever is in the first of its seats that is taken, FREE if nobody is in any.
+func driver() -> int:
+	var first := -1
+	for seat: int in seated:
+		if first < 0 or seat < first:
+			first = seat
+	return occupant(first)
+
+
+## `who` sits down in a seat, or gets up from it (FREE). Nobody is in two seats.
+func set_occupant(seat: int, who: int) -> void:
+	var drove := driver()
+	if who == FREE:
+		seated.erase(seat)
+	else:
+		leave_seats(who)
+		seated[seat] = who
+	if driver() != drove:
+		if machines != null:
+			machines.let_go()
+		if driver() != FREE:
+			holder = driver()   # their computer says where it is
+	_changed = true
+
+
+func leave_seats(who: int) -> void:
+	for seat: int in seated.keys():
+		if seated[seat] == who:
+			set_occupant(seat, FREE)
+
+
+## The seat of the part at a point on one of its bodies (as part_at()), -1 if none is there.
+func seat_at(body: int, at: Vector3, way: Vector3) -> int:
+	if seat_count() == 0:
+		return -1
+	var key := part_at(body, at, way)
+	return machines.seat_index(LogicKeys.cell(key)) if _kinds.get(key, &"") == &"driver_seat" else -1
+
+
+## Whoever sits in a seat, in the frame of its body: at the floor under their hips, y up the
+## seat's back, -z the way it faces. `body`: which one that is.
+func seat_place(seat: int) -> Dictionary:
+	var of: Dictionary = machines.info.seats[seat]
+	var up: Vector3 = of.up
+	return {"body": solid_of(of.body), "frame": Transform3D(Basis(up.cross(-(of.forward as Vector3)), up, -(of.forward as Vector3)), (of.hips as Vector3) - up * CharacterRig.SEAT_HEIGHT)}
 
 
 ## The body whose frame a body goes with: itself, or for one with nothing solid what carries it.
@@ -364,6 +449,8 @@ func value_of(key: String, depth := 0) -> float:
 		return float(_outputs[key])
 	if knobs.has(key):
 		return float(knobs[key])
+	if machines != null and machines.has_output(key):
+		return machines.value_of(key)
 	var body := _keys.find(key)
 	if body > 0:
 		return angle_of(body)
@@ -507,6 +594,10 @@ func tip_of(key: String) -> String:
 				var words := ["Pressed", "Up"] if is_push_button(key) else ["On", "Off"]
 				return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), words[0] if value > 0.5 else words[1]]
 			return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), _number(value)]
+	if machines != null and _kinds.has(key):
+		var machine := machines.tip_of(key, _kinds[key])
+		if not machine.is_empty():
+			return machine
 	for processor in _processors:
 		if processor.key == key:
 			var at := LogicKeys.cell(key)
@@ -873,6 +964,8 @@ func follow() -> void:
 		_before[i] = _now[i]
 		if bodies[i] >= 0:
 			_now[i] = _physics.get_body_transform(bodies[i])
+	if machines != null and is_made():
+		machines.step()
 
 
 ## The scene's origin moved.
@@ -888,6 +981,8 @@ func _process(delta: float) -> void:
 		return
 	var changed := _changed
 	_changed = false
+	if machines != null and machines.give(_outputs):
+		changed = true
 	if not _processors.is_empty() and _run_processors(delta):
 		changed = true
 	# What follows other joints, dials and the rest, only when something they follow changed: a
@@ -921,6 +1016,8 @@ func _draw_at(share: float) -> void:
 			at = _nodes[_infos[i].parent].global_transform
 		if _nodes[i].global_transform != at:
 			_nodes[i].global_transform = at
+	if machines != null:
+		machines.draw(share)
 	for piston: Array in _pistons:
 		(piston[0] as PistonLook).place(_nodes[piston[1]].global_transform, _nodes[piston[2]].global_transform)
 
