@@ -47,14 +47,24 @@ public:
 	// The pistons of a joint, only drawn (Rod in parts.h): {base, head, axis (cells of the part turned
 	// so), radius, cylinder, rod (cells), paint (which of the part's colours)} each; none for other parts.
 	static Array get_shape_rods(int shape, int turn);
+	static int get_turns() { return unp::building::kTurns; }
+	// The ways a part can be turned without mirroring it, those of `turn` (0..23, or 24..47 if it is mirrored).
+	static PackedInt32Array get_turns_like(int turn);
 	static int turn_around(int turn, int axis, bool back);
 	static Basis get_turn_basis(int turn); // what a turn does to a part (about its own corner)
-	// `turn` if it turns the direction `from` toward `to`, else the first one that does.
+	// `turn` if it turns the direction `from` toward `to`, else the first one that does (mirrored as `turn` is).
 	static int turn_toward(const Vector3i &from, const Vector3i &to, int turn);
 	// The mirror image of a part: what part, its turn, and [paint -> paint].
-	static int get_mirrored_shape(int shape, int turn, int axis); // the other hand, or itself
+	static int get_mirrored_shape(int shape, int turn, int axis); // itself, but for a window's frames
 	static int get_mirrored_turn(int shape, int turn, int axis);
 	static int get_mirrored_paint(int shape, int turn, int axis, int paint);
+	// The cell the settings and links of a part go by (get_part()'s `key`), from its low corner. `size`: ZERO its own.
+	static Vector3i get_shape_key(int shape, int turn, const Vector3i &size);
+	// The first turn a part looks and works the same in (a block: 0). One that is its own mirror image
+	// needs no mirrored turn.
+	static int get_same_turn(int shape, int turn);
+	// What a part there no longer is under that name is now: [name, turn (then turned as it was)], [] if none.
+	static Array get_retired(const String &name);
 	static double get_grid() { return double(unp::building::kCell); }
 	static int get_reach() { return unp::building::Build::kReach; }
 
@@ -62,9 +72,27 @@ public:
 	std::int64_t get_fingerprint() const { return std::int64_t(m_build.fingerprint()); }
 	// "" or why a part can't go there.
 	String why_not(const Vector3i &cell, int shape, int turn, const Vector3i &size) const;
-	// What is there: {at, shape, turn, size (its box), stretched, flags, material, body, head, paint: colours}; {}
+	// What is there: {at, key (the cell its settings and links go by), shape, turn, size (its box), stretched, flags, material, body, head, paint: colours}; {}
 	// if nothing. With turn -1 and no part beginning there, a part that has the cell.
 	Dictionary get_part(const Vector3i &cell, int turn) const;
+	// The part whose settings and links go by this cell (get_part()'s `key`), {} if none does. Where two
+	// parts begin in one cell only one of them fills it: that one.
+	Dictionary get_keyed(const Vector3i &key) const;
+	// Mirrors for the methods below: `on` has bit 1, 2, 4 for x, y, z; `at` where each stands, in half cells.
+	// The part and its images ({at, shape, turn, size}, whatever else it has kept; its `paint` as in a mirror), itself first.
+	static Array get_images(const Dictionary &part, int on, const Vector3i &at);
+	// What can be placed of groups of parts, each a part and its images (building::plan_placing()): one
+	// list for each, of "" (it goes in), "there" (the same part is there), "alone" (it would, but
+	// one of its images can't), "own" (its own images or those of a part before are in its way) or why it can't.
+	Array get_placing(const Array &groups) const;
+	// The parts given ([{at, turn}]) and what is where their images would be; `inside`: only what is all in it.
+	TypedArray<Dictionary> get_reached(const Array &parts, int on, const Vector3i &at, bool inside) const;
+	// The bodies of a new part ({at, shape, turn, size?, body}) and its images, put on the part `on` ({at, turn, moving}; {}: on
+	// none) against its side that looks `side` (building::mirrored_bodies()).
+	PackedInt64Array get_mirrored_bodies(const Dictionary &part, const Dictionary &on, const Vector3i &side, int mirrors, const Vector3i &at) const;
+	// A face and those painted with it on the other sides, as get_plane_faces() gives them. `way`: which
+	// way it looks (zero: any).
+	Array get_mirrored_faces(const Vector3i &at, int paint, int turn, const Vector3 &way, int on, const Vector3i &mirrors) const;
 	Vector3i get_low() const;
 	Vector3i get_high() const; // the last cells
 	// Every part with a cell in the box, as get_part() gives it.

@@ -19,7 +19,7 @@ const MOST := 4096                 # parts copied at once
 
 var low := Vector3i.ZERO
 var high := Vector3i.ZERO          # == low: nothing chosen
-## [{at, shape, turn, size, paint, flags, body, head}] (UnpBuild.get_part()): `at` from the clipboard's
+## [{at, key, shape, turn, size, paint, flags, body, head}] (UnpBuild.get_part()): `at` and `key` from the clipboard's
 ## low corner, the bodies as they were. Parts may begin in one cell (turned differently).
 var clipboard: Array[Dictionary] = []
 var clip_size := Vector3i.ZERO
@@ -137,18 +137,19 @@ func copy(design: VehicleDesign, cut := false) -> bool:
 	links_out = {}
 	var inside := {}
 	for part in parts:
-		inside[part.at] = true
+		inside[LogicKeys.key_of(part.key)] = true
 	for part in parts:
 		var one: Dictionary = part.duplicate()
 		one.at = part.at - from
+		one.key = part.key - from
 		clipboard.append(one)
-		var key := VehicleDesign.key_of(part.at)
+		var key := VehicleDesign.key_of(part.key)
 		if design.settings.has(key):
-			clip_settings[VehicleDesign.key_of(part.at - from)] = (design.settings[key] as Dictionary).duplicate()
+			clip_settings[VehicleDesign.key_of(one.key)] = (design.settings[key] as Dictionary).duplicate()
 	for input: String in design.links:
 		var output: String = design.links[input]
-		var takes := inside.has(LogicKeys.cell(input))
-		var gives := inside.has(LogicKeys.cell(output))
+		var takes := inside.has(LogicKeys.part(input))
+		var gives := inside.has(LogicKeys.part(output))
 		if takes and gives:
 			clip_links[LogicKeys.moved(input, -from)] = LogicKeys.moved(output, -from)
 		elif takes and cut:
@@ -171,10 +172,10 @@ func turn_clipboard(axis: int, back: bool) -> void:
 			part.size = Vector3i((turn * Vector3(VehicleDesign.box_of(part))).round().abs()))
 
 
-## The turn (0..23) that is `turn` and then `by` (whole quarter turns).
+## The turn that is `turn` and then `by` (whole quarter turns).
 static func turned(turn: int, by: Basis) -> int:
 	var wanted := by * UnpBuild.get_turn_basis(turn)
-	for i in 24:
+	for i in UnpBuild.get_turns():
 		if UnpBuild.get_turn_basis(i).is_equal_approx(wanted):
 			return i
 	return turn
@@ -210,26 +211,27 @@ static func _mirrored_paints(part: Dictionary, axis: int) -> PackedInt32Array:
 func _transform(cells: Callable, change: Callable) -> void:
 	var moved: Array[Dictionary] = []
 	var lows: Array[Vector3] = []  # where each part's box goes
-	var new_at := {}               # old at -> new at, for settings and links (of parts that have them: alone in their cell)
 	var from := Vector3.ONE * 1e9
 	for part in clipboard:
 		var box: Array = cells.call(Vector3(part.at), Vector3(part.at + VehicleDesign.box_of(part)))
 		lows.append(box[0])
-		new_at[part.at] = box[0]
 		from = from.min(box[0])
+	var new_keys := {}             # "x,y,z" as it was -> as it is now
 	var settings := {}
-	var moved_key := func(key: String) -> Variant:   # null: not a part of the clipboard
-		var to: Variant = new_at.get(LogicKeys.cell(key))
-		return null if to == null else LogicKeys.key_of(Vector3i(to - from)) + LogicKeys.suffix(key)
 	for i in clipboard.size():
 		var part := clipboard[i]
 		var one: Dictionary = part.duplicate()
 		change.call(one)
 		one.at = Vector3i(lows[i] - from)
+		one.key = one.at + UnpBuild.get_shape_key(one.shape, one.turn, one.size)
 		moved.append(one)
-		var key := VehicleDesign.key_of(part.at)
+		var key := VehicleDesign.key_of(part.key)
+		new_keys[key] = VehicleDesign.key_of(one.key)
 		if clip_settings.has(key):
-			settings[VehicleDesign.key_of(one.at)] = clip_settings[key]
+			settings[new_keys[key]] = clip_settings[key]
+	var moved_key := func(key: String) -> Variant:   # null: not a part of the clipboard
+		var to: Variant = new_keys.get(LogicKeys.part(key))
+		return null if to == null else to + LogicKeys.suffix(key)
 	var links := {}
 	for key: String in clip_links:
 		var input: Variant = moved_key.call(key)
@@ -257,8 +259,8 @@ func _transform(cells: Callable, change: Callable) -> void:
 	clip_size = size
 
 
-## The clipboard's parts where they would go with its low corner at `at` (with the bodies they
-## had: VehicleEditor gives them new ones).
+## The clipboard's parts where they would go with its low corner at `at` (`key` as in the clipboard, with the
+## bodies they had: VehicleEditor gives them new ones).
 func pasted_at(at: Vector3i) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for part in clipboard:

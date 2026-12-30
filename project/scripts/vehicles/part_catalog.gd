@@ -75,11 +75,9 @@ const PARTS := {
 	&"hinge_heavy": ["Heavy Duty Hinge 1x3", "Mechanical", "A piston folds its end cube up to 90 degrees over its flat top, which stays sealed. About 900 blocks 5 cubes out."],
 	&"hinge_heavy_large": ["Heavy Duty Hinge 3x4", "Mechanical", "Three wide, two high: two pistons fold its end up to 90 degrees over its flat top. About 4,400 blocks 5 cubes out."],
 	&"servo_heavy": ["Heavy Duty Servo 3x3", "Mechanical", "Four hydraulic cylinders turn its round head up to 90 degrees either way. About 2,200 blocks 5 cubes out."],
-	&"servo_heavy_turned_left": ["Heavy Duty Servo 3x3, Turned Left", "Mechanical", "A heavy duty servo built turned 90 degrees left: it turns up to 180 degrees right. About 2,200 blocks 5 cubes out."],
-	&"servo_heavy_turned_right": ["Heavy Duty Servo 3x3, Turned Right", "Mechanical", "A heavy duty servo built turned 90 degrees right: it turns up to 180 degrees left. About 2,200 blocks 5 cubes out."],
+	&"servo_heavy_turned": ["Heavy Duty Servo 3x3, Turned", "Mechanical", "A heavy duty servo built turned left: it turns up to 180 degrees right. Mirror it for the other way."],
 	&"servo_heavy_large": ["Heavy Duty Servo 5x5", "Mechanical", "Four hydraulic cylinders turn the round head of a 5x5 base up to 90 degrees either way. About 7,300 blocks 5 cubes out."],
-	&"servo_heavy_large_turned_left": ["Heavy Duty Servo 5x5, Turned Left", "Mechanical", "The large heavy duty servo built turned left: it turns up to 180 degrees right. About 7,300 blocks 5 cubes out."],
-	&"servo_heavy_large_turned_right": ["Heavy Duty Servo 5x5, Turned Right", "Mechanical", "The large heavy duty servo built turned right: it turns up to 180 degrees left. About 7,300 blocks 5 cubes out."],
+	&"servo_heavy_large_turned": ["Heavy Duty Servo 5x5, Turned", "Mechanical", "The large heavy duty servo built turned left: it turns up to 180 degrees right. Mirror it for the other way."],
 	&"track": ["Track", "Mechanical", "A rail that carriages slide along, as long as it is stretched. Put it in line with a carriage."],
 	&"track_heavy": ["Heavy Duty Track", "Mechanical", "Three wide: two hydraulic cylinders side by side, as long as stretched, that heavy duty carriages slide along."],
 	&"carriage": ["Carriage", "Mechanical", "A track and a block that slides along it and the tracks in line with it; build on the block. Pushes about 360 blocks."],
@@ -135,10 +133,6 @@ const PARTS := {
 	&"pipe_large_six": ["Large Pipe 6-Way", "Fluid", "A thick pipe junction: all six ways."],
 }
 
-## The other hand of a part that isn't its own mirror image: made by mirroring, not listed.
-const HANDS := {&"corner_2x1": &"corner_1x2", &"corner_4x2": &"corner_2x4", &"corner_8x4": &"corner_4x8",
-	&"inner_corner_2x1": &"inner_corner_1x2", &"inner_corner_4x2": &"inner_corner_2x4", &"inner_corner_8x4": &"inner_corner_4x8"}
-
 ## Parts that are sizes of one another, the one shown in the inventory first.
 const FAMILIES := {
 	&"wedge": [&"wedge", &"wedge_1x2", &"wedge_1x4", &"wedge_1x8"],
@@ -156,7 +150,7 @@ const FAMILIES := {
 	&"processor": [&"processor", &"processor_1x2", &"processor_2x2"],
 	&"hinge": [&"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half"],
 	&"hinge_heavy": [&"hinge_heavy", &"hinge_heavy_large"],
-	&"servo_heavy": [&"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right", &"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right"],
+	&"servo_heavy": [&"servo_heavy", &"servo_heavy_turned", &"servo_heavy_large", &"servo_heavy_large_turned"],
 	&"track": [&"track", &"track_heavy"],
 	&"carriage": [&"carriage", &"carriage_heavy"],
 	&"engine_small": [&"engine_small", &"engine_small_v60", &"engine_small_v90", &"engine_small_flat", &"engine_small_radial_3", &"engine_small_radial_5",
@@ -189,12 +183,15 @@ static func number_of(id: StringName) -> int:
 	return _numbers.get(id, -1)
 
 
-## The id the inventory knows a part by: the other hand of a part (HANDS) is the part, and every
-## frame (frame_*, one for each edge of each glass in C++) is the frame.
+## The id the inventory knows a part by: every frame (frame_*, one for each edge of each glass in C++)
+## is the frame, and a part there no longer is (UnpBuild.get_retired()) what it is now.
 static func catalog_id(id: StringName) -> StringName:
 	if String(id).begins_with("frame_"):
 		return &"frame"
-	return HANDS.get(id, id)
+	if not PARTS.has(id):
+		var now := UnpBuild.get_retired(id)
+		return StringName(now[0]) if not now.is_empty() else id
+	return id
 
 
 ## N m a servo or hinge turns with at strength 100 (Shape::torque in C++), 0 for other parts.

@@ -236,6 +236,21 @@ const Part *Build::part(const Cell &at) const {
 	return best;
 }
 
+const Part *Build::keyed(const Cell &key, Spot &at) const {
+	const Part *best = nullptr;
+	int best_worth = 0;
+	each_in(key, [&](const Spot &spot) {
+		const Part &part = m_parts.at(spot);
+		const int worth = key_of(spot, part) == key ? 2 : spot.at == key ? 1 : 0;
+		if (worth > best_worth || (worth > 0 && worth == best_worth && spot.turn < at.turn)) {
+			best = &part;
+			best_worth = worth;
+			at = spot;
+		}
+	});
+	return best;
+}
+
 bool Build::find(const Cell &cell, Spot &at) const {
 	const auto found = m_cells.find(cell);
 	if (found == m_cells.end()) {
@@ -963,7 +978,7 @@ std::vector<BodyPlan> Build::bodies() const {
 			joints.push_back({ at.at, &part });
 		}
 	}
-	std::sort(joints.begin(), joints.end(), [](const auto &p, const auto &q) { return std::tie(p.first.x, p.first.y, p.first.z) < std::tie(q.first.x, q.first.y, q.first.z); });
+	std::sort(joints.begin(), joints.end(), [](const auto &p, const auto &q) { return std::tie(p.first.x, p.first.y, p.first.z, p.second->turn) < std::tie(q.first.x, q.first.y, q.first.z, q.second->turn); });
 	std::vector<BodyPlan> all(1);
 	std::unordered_map<std::uint32_t, int> index{ { 0u, 0 } };
 	for (const std::uint32_t id : ids) {
@@ -1010,11 +1025,17 @@ std::vector<BodyPlan> Build::bodies() const {
 				body.primary = (part.flags & Part::kPrimary) != 0;
 				body.joint = cell;
 				body.joint_turn = part.turn;
+				body.key = key_of(Spot{ cell, part.turn }, part);
 				body.kind = part.form().joint;
 				body.axis = part.turned().joint_axis;
 				body.hinge = (to_point(cell) + part.turned().joint_point) * kCell;
 				body.low = part.form().low;
 				body.high = part.form().high;
+				if (part.flags & Part::kReversed) { // the same way round, counted the other way
+					body.axis = body.axis * -1.0f;
+					body.low = -part.form().high;
+					body.high = -part.form().low;
+				}
 				body.large = part.turned().size.x * part.turned().size.y * part.turned().size.z > 1;
 				body.torque = part.form().torque;
 				body.shape = part.shape;

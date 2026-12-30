@@ -18,9 +18,10 @@ func _ready() -> void:
 	get_tree().quit(0 if _failures.is_empty() else 1)
 
 
-func _check(condition: bool, message: String) -> void:
+func _check(condition: bool, message: String) -> bool:
 	if not condition:
 		_failures.append(message)
+	return condition
 
 
 func _focused_name() -> String:
@@ -443,6 +444,7 @@ func _test_vehicles() -> void:
 	_check(editor.design.is_new() and editor.ui._new.disabled, "Vehicle editor: 'New vehicle' isn't greyed out at first")
 	await _test_editor_tools(editor)
 	await _test_shared_and_stretched(editor)
+	_test_mirror(editor)
 	await _test_drive_parts(editor)
 	await _test_processor_tools(editor)
 	_test_tiles()
@@ -481,8 +483,8 @@ func _test_part_catalog() -> void:
 	_check(PartVisuals.still_mesh(&"bulb", 1, 1).get_surface_count() == 1, "Parts: the caged bulb has no cage")
 	for id: StringName in LogicKeys.LAMPS:
 		_check(LogicPorts.of(id, func(_name: StringName, otherwise: Variant) -> Variant: return otherwise).size() == 2, "Parts: '%s' doesn't take a colour and On" % id)
-	for id: StringName in [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half", &"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right",
-			&"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right"]:
+	for id: StringName in [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half", &"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned",
+			&"servo_heavy_large", &"servo_heavy_large_turned"]:
 		_check(PartCatalog.torque_of(id) > 0.0, "Parts: '%s' has no strength" % id)
 	_check(PartCatalog.torque_of(&"servo_3x3") >= 2.0 * PartCatalog.torque_of(&"servo"), "Parts: the large servo is not twice as strong as the small one")
 	_check(PartCatalog.torque_of(&"hinge_heavy") < PartCatalog.torque_of(&"hinge_3x3") and PartCatalog.torque_of(&"hinge_heavy") > PartCatalog.torque_of(&"hinge"), "Parts: the small heavy duty hinge is not between the small and large hinges")
@@ -507,9 +509,9 @@ func _test_part_catalog() -> void:
 			frames += 1
 			_check(PartCatalog.catalog_id(StringName(name)) == &"frame" and UnpBuild.get_shape_info(PartCatalog.number_of(StringName(name))).frame, "Parts: '%s' isn't a frame" % name)
 	_check(frames > 20, "Parts: %d frames" % frames)
-	_check(UnpBuild.get_shapes().size() == PartCatalog.PARTS.size() + PartCatalog.HANDS.size() + frames, "Parts: %d shapes, %d in the inventory" % [UnpBuild.get_shapes().size(), PartCatalog.PARTS.size()])
-	for hand: StringName in PartCatalog.HANDS:
-		_check(PartCatalog.number_of(hand) >= 0 and PartCatalog.title_of(hand) == PartCatalog.title_of(PartCatalog.HANDS[hand]), "Parts: '%s' isn't the other hand of '%s'" % [hand, PartCatalog.HANDS[hand]])
+	_check(UnpBuild.get_shapes().size() == PartCatalog.PARTS.size() + frames, "Parts: %d shapes, %d in the inventory" % [UnpBuild.get_shapes().size(), PartCatalog.PARTS.size()])
+	for was: StringName in [&"corner_4x2", &"servo_heavy_turned_left", &"servo_heavy_large_turned_right"]:   # no longer parts of their own
+		_check(PartCatalog.number_of(was) < 0 and PartCatalog.PARTS.has(PartCatalog.catalog_id(was)), "Parts: '%s' has become '%s'" % [was, PartCatalog.catalog_id(was)])
 	for family: StringName in PartCatalog.FAMILIES:
 		for id: StringName in PartCatalog.FAMILIES[family]:
 			_check(PartCatalog.PARTS.has(id) and PartCatalog.family_of(id) == family, "Parts: '%s' isn't of the family '%s'" % [id, family])
@@ -1636,7 +1638,7 @@ func _test_editor_tools(editor: VehicleEditor) -> void:
 	_check(build.get_count() == 3 and not build.get_part(Vector3i(-1, 0, 0)).is_empty() and build.get_low().x == -1 and build.get_high().x == 1, "Vehicle editor: the mirror image is missing: %s to %s" % [build.get_low(), build.get_high()])
 	editor.ui.tools.scope = "face"
 	editor.ui.tools.set_color(0x123456)
-	editor.paint_at({"part": Vector3i(1, 0, 0), "paint": 0})
+	editor.paint_at({"part": Vector3i(1, 0, 0), "paint": 1, "normal": Vector3.RIGHT})
 	_check(Array(build.get_part(Vector3i(-1, 0, 0)).paint).has(0x123456) and not Array(build.get_part(Vector3i.ZERO).paint).has(0x123456), "Vehicle editor: painting the mirror image failed")
 	editor.ui.tools.set_color(0x654321)
 	editor.place_on({"part": Vector3i(1, 0, 0), "free": Vector3i(1, 1, 0), "side": Vector3i.UP, "moving": false, "paint": 0, "point": Vector3(0.3, 0.2, 0.1)})
@@ -1803,6 +1805,127 @@ func _test_all_wheel_parts(editor: VehicleEditor) -> void:
 		var basis := UnpBuild.get_turn_basis(editor._turn_for(side))
 		_check((basis * Vector3.RIGHT).is_equal_approx(Vector3(side)) and basis.y.is_equal_approx(Vector3.UP), "Suspension arm: put on the side %s it is turned %s" % [side, basis])
 	editor.choose_part(&"block")
+	design.reset()
+
+
+## Building on both sides at once: every part that moves or takes links is placed with its image, linked on
+## both sides, painted, tuned and deleted; and what is there already on one side only.
+func _test_mirror(editor: VehicleEditor) -> void:
+	var design := editor.design
+	var build := design.build
+	var all_parts := func() -> Array: return build.get_parts_in(build.get_low(), build.get_high()) if build.get_count() > 0 else []
+	var tools := editor.ui.tools
+	tools.mirror_at = Vector3i.ONE
+	tools.set_mirror([true, false, false])
+	var plain := func(_setting: StringName, otherwise: Variant) -> Variant: return otherwise
+	for id: StringName in PartCatalog.PARTS:
+		if not (LogicPorts.has_ports(id) or VehicleDesign.PART_SETTINGS.has(id) or UnpBuild.is_joint(PartCatalog.number_of(id))):
+			continue
+		design.reset()
+		design.edit(func(b: UnpBuild) -> void:
+			for x in range(-14, 15):
+				if x != 0:
+					b.place(Vector3i(x, 0, 0), 0, 0, 0, 0, 0xFFFFFF)
+			b.place(Vector3i(0, 0, -9), PartCatalog.number_of(&"processor_2x2"), 0, 0, 0, 0xFFFFFF)
+			b.place(Vector3i(0, 1, 0), PartCatalog.number_of(&"knob"), 0, 0, 0, 0xFFFFFF))
+		var before := build.get_count()
+		editor.choose_part(id)
+		editor.place_on({"part": Vector3i(8, 0, 0), "turn": 0, "free": Vector3i(8, 1, 0), "front": Vector3i(8, 1, 0), "side": Vector3i.UP, "moving": false, "paint": 0, "point": Vector3(1.7, 0.2, 0.1), "normal": Vector3.UP})
+		var made: Array = all_parts.call().filter(func(p: Dictionary) -> bool: return PartCatalog.id_of(p.shape) == id and p.at.y > 0 and p.at.x != 0)
+		if not _check(build.get_count() == before + 2 and made.size() == 2, "Mirror: placing the %s made %d parts" % [id, build.get_count() - before]):
+			continue
+		var right: Dictionary = made[0] if made[0].at.x > 0 else made[1]
+		var left: Dictionary = made[1] if made[0].at.x > 0 else made[0]
+		_check(left.at == Vector3i(1 - right.at.x - right.size.x, right.at.y, right.at.z) and left.key != right.key, "Mirror: the %s at %s has its image at %s" % [id, right.at, left.at])
+		_check(design.id_at(right.key) == id and design.id_at(left.key) == id, "Mirror: the %s is known as %s and %s" % [id, design.id_at(right.key), design.id_at(left.key)])
+		# Only the one tuned changes.
+		var entries: Array = VehicleDesign.PART_SETTINGS.get(id, [])
+		if not entries.is_empty():
+			var entry: Array = entries[0]
+			var to: Variant = not entry[2] if entry.size() == 3 else entry[3] if entry[2] != entry[3] else entry[4]
+			editor.change_setting(right.key, entry[0], to)
+			_check(design.get_setting(right.key, entry[0]) == to and design.get_setting(left.key, entry[0]) == entry[2], "Mirror: tuning one %s changed the other" % id)
+		# Both sides are linked, and stay so on their way into the world.
+		if LogicPorts.has_ports(id) and not LogicKeys.is_processor(id):
+			var linked := 0
+			design.settings = {}
+			for one: Dictionary in [right, left]:
+				for port: Dictionary in LogicPorts.of(id, plain):
+					if port.way == "in" and design.apply_extra(["link", LogicKeys.key_of(one.key) + port.key, "0,1,0"]):
+						linked += 1
+			var inputs := LogicPorts.of(id, plain).filter(func(port: Dictionary) -> bool: return port.way == "in").size()
+			_check(linked == inputs * 2 and (design.extras().links as Dictionary).size() == linked, "Mirror: of the %d inputs of two %s %d could be linked, %d are left" % [inputs * 2, id, linked, design.links.size()])
+			if UnpBuild.is_joint(right.shape):
+				var keys: Array = range(1, 3).map(func(i: int) -> Vector3i: return build.bake().get_body(i).joint_key)
+				_check(keys.has(right.key) and keys.has(left.key), "Mirror: in the world two %s go by %s" % [id, keys])
+		if UnpBuild.is_joint(right.shape):   # each turns as the other does in a mirror
+			var bodies: Array = build.get_bodies().filter(func(body: Dictionary) -> bool: return body.kind != &"main")
+			var a: Vector3 = bodies[0].axis
+			var b: Vector3 = bodies[1].axis
+			var image := Vector3(-b.x, b.y, b.z) if bodies[0].kind == &"carriage" else Vector3(b.x, -b.y, -b.z)
+			_check(bodies.size() == 2 and a.is_equal_approx(image) and int(right.body) == 0 and int(left.body) == 0, "Mirror: two %s turn round %s and %s" % [id, a, b])
+			# What is put on one goes on both, each on its own.
+			editor.choose_part(&"block")
+			var top: Vector3i = right.at + Vector3i(right.size.x / 2, right.size.y, right.size.z / 2)
+			editor.place_on({"part": right.at, "turn": right.turn, "free": top, "front": top, "side": Vector3i.UP, "moving": true, "paint": 0, "point": (Vector3(top) + Vector3(0.5, 0, 0.5)) * VehicleDesign.GRID, "normal": Vector3.UP})
+			_check(int(build.get_part(top).get("body", -1)) == int(right.head) and int(build.get_part(Vector3i(-top.x, top.y, top.z)).get("body", -1)) == int(left.head), "Mirror: blocks on two %s aren't each on its own" % id)
+			editor.undo()
+		var now := build.get_part(left.at, left.turn)
+		editor.delete_parts(editor.parts_between(now, now))
+		_check(build.get_count() == before, "Mirror: deleting the image of the %s left %d parts" % [id, build.get_count() - before])
+	# A block on one side, a large servo on the other: painted, deleted and in each other's way.
+	design.reset()
+	var servo := PartCatalog.number_of(&"servo_3x3")
+	design.edit(func(b: UnpBuild) -> void:
+		b.place(Vector3i(6, 0, 1), 0, 0, 0, 0, 0xFFFFFF)
+		b.place(Vector3i(-7, 0, 0), servo, 0, 0, 0, 0xFFFFFF))
+	tools.scope = "face"
+	tools.set_color(0x112233)
+	editor.paint_at({"part": Vector3i(6, 0, 1), "turn": 0, "paint": 3, "normal": Vector3.UP, "moving": false})
+	_check(Array(build.get_part(Vector3i(6, 0, 1)).paint).count(0x112233) == 1 and Array(build.get_part(Vector3i(-7, 0, 0)).paint).count(0x112233) == 1, "Mirror: the top of a block and of a servo weren't painted at once: %s, %s" % [build.get_part(Vector3i(6, 0, 1)).paint, build.get_part(Vector3i(-7, 0, 0)).paint])
+	var small := build.get_part(Vector3i(6, 0, 1))
+	_check(editor.parts_between(small, small, true).size() == 1, "Mirror: the material tool takes a larger part on the other side")
+	editor.choose_part(&"servo_3x3")
+	var count := build.get_count()
+	var aim := {"part": Vector3i.ZERO, "turn": 0, "free": Vector3i(3, 0, 0), "front": Vector3i(3, 0, 0), "side": Vector3i.RIGHT, "moving": false, "paint": 0, "point": Vector3(0.6, 0.1, 0.1), "normal": Vector3.RIGHT}
+	design.edit(func(b: UnpBuild) -> void: b.place(Vector3i(-3, 1, 1), 0, 0, 0, 0, 0xFFFFFF))
+	editor.place_on(aim)
+	_check(build.get_count() == count + 1, "Mirror: a servo went in with its other side blocked")
+	editor.undo()
+	editor.place_on(aim)
+	_check(build.get_count() == count + 2, "Mirror: a servo with room on both sides didn't go in: %d parts of %d" % [build.get_count(), count + 2])
+	editor.undo()
+	editor.delete_parts(editor.parts_between(small, small))
+	_check(build.get_count() == count - 2, "Mirror: deleting a block left the servo on the other side")
+	# Pasted, each copy has its options and links.
+	tools.set_mirror([false, false, false])
+	design.reset()
+	design.edit(func(b: UnpBuild) -> void:
+		b.place(Vector3i(6, 0, 0), PartCatalog.number_of(&"processor"), 0, 0, 0, 0xFFFFFF)
+		b.place(Vector3i(7, 0, 0), PartCatalog.number_of(&"knob"), 0, 0, 0, 0xFFFFFF)
+		b.place(Vector3i(8, 0, 0), PartCatalog.number_of(&"servo"), 0, 0, 0, 0xFFFFFF))
+	design.set_setting(Vector3i(6, 0, 0), &"code", "output(\"Turn\", input(1))")
+	design.set_setting(Vector3i(7, 0, 0), &"max", 45.0)
+	design.apply_extra(["link", "6,0,0/in/1", "7,0,0"])
+	design.apply_extra(["link", "8,0,0", "6,0,0/out/Turn"])
+	editor.selection.low = Vector3i(6, 0, 0)
+	editor.selection.high = Vector3i(9, 1, 1)
+	_check(editor.selection.copy(design), "Mirror: nothing was copied")
+	tools.set_mirror([true, false, false])
+	editor._paste_into(Vector3i(6, 3, 0))
+	_check(design.links.size() == 6 and design.extras().links.size() == 6, "Mirror: a paste and its image have %d links in all, not 6: %s" % [design.links.size(), design.links])
+	_check(design.get_setting(Vector3i(-7, 3, 0), &"max") == 45.0 and design.links.get("-8,3,0", "") == "-6,3,0/out/Turn", "Mirror: the image of a paste has other options or links: %s" % design.links)
+	# A mistake in a processor's code doesn't cost it its links.
+	design.set_setting(Vector3i(6, 0, 0), &"code", "output(\"Turn\", input(1)")
+	_check(design.extras().links.size() == 6, "Logic: a mistake in a processor's code took its links")
+	tools.set_mirror([false, false, false])
+	# Older vehicles kept the seat's links by the corner of its box; and parts there no longer are.
+	design.reset()
+	design.edit(func(b: UnpBuild) -> void: TestTruck.build_in(b))
+	var corner := LogicKeys.key_of(TestTruck.SEAT) + "/out/Speed"
+	var seat: Vector3i = build.get_part(TestTruck.SEAT).key
+	var own := VehicleDesign.own_keys(build, {}, {"1,1,1": corner})
+	_check(seat != TestTruck.SEAT and own[1]["1,1,1"] == LogicKeys.output(seat, "Speed"), "Logic: a link kept by the corner of the seat became %s" % own[1])
 	design.reset()
 
 

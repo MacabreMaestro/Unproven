@@ -523,6 +523,11 @@ func deserialize(saved: Variant) -> void:
 			said.parts = Marshalls.base64_to_raw(one.parts)
 			said.place = PackedFloat64Array(one.place)
 			said.used = PackedInt32Array(one.used)
+			var build := UnpBuild.new()   # (saved by a version that kept settings and links by other cells)
+			if build.take_bytes(Vehicle.unpack(said.parts)):
+				var own := VehicleDesign.own_keys(build, _clean_settings(one.get("settings")), _clean_links(one.get("links")))
+				said.settings = own[0]
+				said.links = own[1]
 			take(said)
 
 
@@ -623,10 +628,10 @@ static func _clean_settings(said: Variant) -> Dictionary:
 				var value: Variant = said[key][name]
 				var text: bool = (String(name) in ["name", "name_2", "name_3"] and value is String and value.length() <= LogicKeys.MOST_NAME) or \
 					(name == "code" and value is String and value.length() <= LogicKeys.MOST_CODE)
-				if (name is String or name is StringName) and String(name) == "inputs":
-					var inputs: Variant = LogicKeys.clean_inputs(value)   # a processor's own
-					if inputs != null:
-						one[&"inputs"] = inputs
+				if (name is String or name is StringName) and String(name) in ["inputs", "layout"]:   # a processor's own
+					var kept: Variant = LogicKeys.clean_inputs(value) if String(name) == "inputs" else LogicKeys.clean_layout(value)
+					if kept != null:
+						one[StringName(name)] = kept
 				elif (name is String or name is StringName) and name.length() < 24 and (text or value is bool or ((value is float or value is int) and is_finite(value))):
 					one[StringName(name)] = value
 			out[key] = one

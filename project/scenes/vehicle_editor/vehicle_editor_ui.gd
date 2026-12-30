@@ -147,7 +147,7 @@ func show_tool(tool: int, mirror_menu: bool, part: StringName, shift: Vector3i) 
 func show_settings() -> void:
 	var bar: Array = Settings.get_value("editor", "hotbar")
 	for i in _slots.size():
-		var id := StringName(str(bar[i])) if i < bar.size() else &""
+		var id := PartCatalog.catalog_id(StringName(str(bar[i]))) if i < bar.size() else &""   # (kept by a version that had other parts)
 		_slots[i].set_part(id if PartCatalog.PARTS.has(id) else &"")
 	for show_setting in _shown_settings:
 		show_setting.call()

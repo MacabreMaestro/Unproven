@@ -121,7 +121,7 @@ static func controls_of(build: UnpBuild) -> Array[Dictionary]:
 	for part: Dictionary in build.get_parts_in(low, high):
 		var at: Vector3i = part.at
 		if kinds.has(part.shape):
-			out.append({"key": key_of(at), "kind": kinds[part.shape], "at": at, "turn": int(part.turn), "body_id": int(part.body), "paint": part.paint})
+			out.append({"key": key_of(part.key), "kind": kinds[part.shape], "at": at, "turn": int(part.turn), "body_id": int(part.body), "paint": part.paint})
 	return out
 
 
@@ -140,7 +140,7 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, 
 	_hinges = made.hinges
 	for i in bodies.size():
 		_infos.append(baked.get_body(i))
-		_keys.append("" if i == 0 else ("loose:%d" % int(_infos[i].id)) if _infos[i].kind == &"loose" else key_of(_infos[i].joint))
+		_keys.append("" if i == 0 else ("loose:%d" % int(_infos[i].id)) if _infos[i].kind == &"loose" else key_of(_infos[i].joint_key))
 		var node := MeshInstance3D.new()
 		node.mesh = _mesh(baked.get_mesh(i))
 		node.material_override = MaterialLibrary.get_material(&"vehicle")
@@ -670,7 +670,7 @@ func part_at(body: int, at: Vector3, way: Vector3) -> String:
 	var here := _now[body].affine_inverse() * (at + way.normalized() * 0.02)   # just inside what was hit
 	var part := _cells.get_part(Vector3i((here / UnpBuild.get_grid()).floor()))
 	if not part.is_empty():
-		return key_of(part.at)
+		return key_of(part.key)
 	# What stands on a control above its cell (a switch's rocker, a button's cap, a knob): that control.
 	var best := ""
 	var nearest := UnpBuild.get_grid() * 0.9
@@ -685,7 +685,7 @@ func part_at(body: int, at: Vector3, way: Vector3) -> String:
 ## What the part at a point is made of (its number in PartCatalog.MATERIALS), as part_at().
 func material_at(body: int, at: Vector3, way: Vector3) -> int:
 	var key := part_at(body, at, way)
-	return int(_cells.get_part(LogicKeys.cell(key)).get("material", 0)) if not key.is_empty() else 0
+	return int(_cells.get_keyed(LogicKeys.cell(key)).get("material", 0)) if not key.is_empty() else 0
 
 
 # ------------------------------------------------------------------ knobs, dials, sliders, lights

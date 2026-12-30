@@ -300,7 +300,7 @@ func _build_wildly(seed_of: int) -> void:
 					var at := Vector3i(chance.randi_range(0, 7), chance.randi_range(1, 4), chance.randi_range(0, 7))
 					var there := build.get_part(at)
 					if there.is_empty():
-						build.place(at, chance.randi_range(0, UnpBuild.get_shapes().size() - 1), chance.randi_range(0, 23), 0, 0, chance.randi() & 0xFFFFFF)
+						build.place(at, chance.randi_range(0, UnpBuild.get_shapes().size() - 1), chance.randi_range(0, UnpBuild.get_turns() - 1), 0, 0, chance.randi() & 0xFFFFFF)
 					elif k % 2 == 0:
 						build.remove(there.at)
 					else:

@@ -13,9 +13,10 @@
 // marked "setting", with what they are without one), and then make_spec() and steering() use both.
 namespace unp::building {
 
+// `at` of each part is the cell its settings and links go by (Build::key_of()).
 struct DrivePlan {
 	struct Engine {
-		std::vector<Cell> sections; // the cell of each, along its shaft
+		std::vector<Cell> sections; // `at` of each, along its shaft
 		std::uint32_t body = 0;
 		int cylinders = 0;
 		float litres = 0, weight = 0;

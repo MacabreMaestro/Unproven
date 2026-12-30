@@ -41,20 +41,12 @@ Solid only(const Build &build) {
 }
 } // namespace
 
-TEST_CASE("building: every part is closed and as big as it says in all 24 turns") {
+TEST_CASE("building: every part is closed and as big as it says in all its turns") {
 	for (const Shape &shape : shapes()) {
 		std::set<int> sizes;
 		for (int turn = 0; turn < kTurns; ++turn) {
 			INFO(shape.name << " turn " << turn);
 			CHECK(volume(Build::part_mesh(find_shape(shape.name), turn)) == doctest::Approx(double(shape.volume)).epsilon(0.001));
-			for (int axis = 0; axis < 3; ++axis) {
-				const Shape::Mirror &mirror = shape.mirrors[std::size_t(turn)][std::size_t(axis)];
-				REQUIRE(mirror.turn >= 0);
-				const Shape &image = mirror.shape < 0 ? shape : shapes()[std::size_t(mirror.shape)];
-				const Shape::Mirror &back = image.mirrors[std::size_t(mirror.turn)][std::size_t(axis)];
-				CHECK(back.turn >= 0); // and back
-				CHECK((back.shape < 0 ? image.name : shapes()[std::size_t(back.shape)].name) == shape.name);
-			}
 		}
 		CHECK(shape.paints <= kPaints);
 	}
@@ -838,7 +830,7 @@ TEST_CASE("building: heavy duty hinges") {
 
 TEST_CASE("building: heavy duty servos") {
 	for (const char *size : { "", "_large" }) {
-		const std::string middle = std::string("servo_heavy") + size, left = middle + "_turned_left", right = middle + "_turned_right";
+		const std::string middle = std::string("servo_heavy") + size, turned = middle + "_turned";
 		CAPTURE(middle);
 		const Shape &centred = shapes()[std::size_t(find_shape(middle))];
 		CHECK(centred.low == doctest::Approx(-1.5707963f));
@@ -846,20 +838,10 @@ TEST_CASE("building: heavy duty servos") {
 		CHECK(centred.torque > kLargeTorque);
 		CHECK(centred.turned[0].rods.empty()); // its cylinders are its own pieces
 		CHECK(centred.paints <= kPaints);
-		// Built turned one way, it turns 180 degrees the other, and its mirror image is the other one.
-		const Shape &l = shapes()[std::size_t(find_shape(left))];
-		const Shape &r = shapes()[std::size_t(find_shape(right))];
-		CHECK(l.high - l.low == doctest::Approx(3.1415926f));
-		CHECK(r.high - r.low == doctest::Approx(3.1415926f));
-		CHECK(l.low == doctest::Approx(-r.high));
-		for (int turn = 0; turn < kTurns; turn += 3) {
-			for (int axis = 0; axis < 3; axis += 2) {
-				CAPTURE(turn);
-				CAPTURE(axis);
-				CHECK(l.mirrors[std::size_t(turn)][std::size_t(axis)].shape == find_shape(right));
-				CHECK(centred.mirrors[std::size_t(turn)][std::size_t(axis)].shape < 0);
-			}
-		}
+		// Built turned one way, it turns 180 degrees the other.
+		const Shape &l = shapes()[std::size_t(find_shape(turned))];
+		CHECK(l.low == doctest::Approx(-3.1415926f));
+		CHECK(l.high == doctest::Approx(0.0f));
 	}
 	// The 5x5: one block high, its head round and flush with the top, nothing over it.
 	Build build;

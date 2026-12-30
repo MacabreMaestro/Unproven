@@ -75,6 +75,7 @@ private:
 	struct Apart {
 		unp::building::Spot spot;
 		int shape = 0, body = 0;
+		unp::building::Cell key; // Build::key_of()
 		unp::building::Mesh mesh, springs[2];
 		unp::building::Point middle, axis; // metres
 	};

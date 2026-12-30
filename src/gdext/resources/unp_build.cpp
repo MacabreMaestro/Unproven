@@ -1,5 +1,6 @@
 #include "gdext/resources/unp_build.h"
 
+#include "core/building/mirror.h"
 #include "gdext/resources/drive_info.h"
 #include "gdext/resources/unp_baked_vehicle.h"
 
@@ -98,12 +99,23 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("turn_toward", "from", "to", "turn"), &UnpBuild::turn_toward);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_mirrored_turn", "shape", "turn", "axis"), &UnpBuild::get_mirrored_turn);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_mirrored_paint", "shape", "turn", "axis", "paint"), &UnpBuild::get_mirrored_paint);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_turns"), &UnpBuild::get_turns);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_turns_like", "turn"), &UnpBuild::get_turns_like);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_key", "shape", "turn", "size"), &UnpBuild::get_shape_key);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_same_turn", "shape", "turn"), &UnpBuild::get_same_turn);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_retired", "name"), &UnpBuild::get_retired);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_images", "part", "on", "at"), &UnpBuild::get_images);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_grid"), &UnpBuild::get_grid);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_reach"), &UnpBuild::get_reach);
 	ClassDB::bind_method(D_METHOD("get_count"), &UnpBuild::get_count);
 	ClassDB::bind_method(D_METHOD("get_fingerprint"), &UnpBuild::get_fingerprint);
 	ClassDB::bind_method(D_METHOD("why_not", "cell", "shape", "turn", "size"), &UnpBuild::why_not, DEFVAL(Vector3i()));
 	ClassDB::bind_method(D_METHOD("get_part", "cell", "turn"), &UnpBuild::get_part, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("get_keyed", "key"), &UnpBuild::get_keyed);
+	ClassDB::bind_method(D_METHOD("get_placing", "groups"), &UnpBuild::get_placing);
+	ClassDB::bind_method(D_METHOD("get_reached", "parts", "on", "at", "inside"), &UnpBuild::get_reached);
+	ClassDB::bind_method(D_METHOD("get_mirrored_bodies", "part", "on", "side", "mirrors", "at"), &UnpBuild::get_mirrored_bodies);
+	ClassDB::bind_method(D_METHOD("get_mirrored_faces", "at", "paint", "turn", "way", "on", "mirrors"), &UnpBuild::get_mirrored_faces);
 	ClassDB::bind_method(D_METHOD("get_low"), &UnpBuild::get_low);
 	ClassDB::bind_method(D_METHOD("get_high"), &UnpBuild::get_high);
 	ClassDB::bind_method(D_METHOD("get_parts_in", "low", "high"), &UnpBuild::get_parts_in);
@@ -273,14 +285,39 @@ int UnpBuild::turn_around(int turn, int axis, bool back) {
 
 int UnpBuild::turn_toward(const Vector3i &from, const Vector3i &to, int turn) {
 	ERR_FAIL_COND_V(!is_turn(turn), 0);
-	for (int i = 0; i <= unp::building::kTurns; ++i) { // the given one first
-		const int tried = i == 0 ? turn : i - 1;
+	const int first = unp::building::is_mirrored(turn) ? unp::building::kRotations : 0;
+	for (int i = 0; i <= unp::building::kRotations; ++i) { // the given one first
+		const int tried = i == 0 ? turn : first + i - 1;
 		const Point there = unp::building::turn_point(tried, { float(from.x), float(from.y), float(from.z) });
 		if (std::lround(there.x) == to.x && std::lround(there.y) == to.y && std::lround(there.z) == to.z) {
 			return tried;
 		}
 	}
 	return turn;
+}
+
+PackedInt32Array UnpBuild::get_turns_like(int turn) {
+	PackedInt32Array out;
+	const int first = unp::building::is_mirrored(turn) ? unp::building::kRotations : 0;
+	for (int i = 0; i < unp::building::kRotations; ++i) {
+		out.push_back(first + i);
+	}
+	return out;
+}
+
+Vector3i UnpBuild::get_shape_key(int shape, int turn, const Vector3i &size) {
+	ERR_FAIL_COND_V(!is_shape(shape) || !is_turn(turn), Vector3i());
+	return from_cell(unp::building::turned_of(shape, turn, to_cell(size)).key);
+}
+
+int UnpBuild::get_same_turn(int shape, int turn) {
+	ERR_FAIL_COND_V(!is_shape(shape) || !is_turn(turn), 0);
+	return unp::building::shapes()[std::size_t(shape)].same[std::size_t(turn)];
+}
+
+Array UnpBuild::get_retired(const String &name) {
+	const unp::building::Retired *was = unp::building::find_retired(name.utf8().get_data());
+	return was == nullptr ? Array() : Array::make(String(unp::building::shapes()[std::size_t(was->shape)].name.c_str()), was->turn);
 }
 
 int UnpBuild::get_mirrored_turn(int shape, int turn, int axis) {
@@ -347,6 +384,133 @@ Dictionary UnpBuild::get_part(const Vector3i &cell, int turn) const {
 	return part_info(at);
 }
 
+Dictionary UnpBuild::get_keyed(const Vector3i &key) const {
+	Spot at;
+	const unp::building::Part *part = m_build.keyed(to_cell(key), at);
+	return part == nullptr ? Dictionary() : part_info(at);
+}
+
+namespace {
+
+unp::building::Mirrors mirrors_of(int on, const Vector3i &at) {
+	unp::building::Mirrors out;
+	for (int axis = 0; axis < 3; ++axis) {
+		out.on[std::size_t(axis)] = (on >> axis & 1) != 0;
+	}
+	out.at = to_cell(at);
+	return out;
+}
+
+// {at, shape, turn, size?}; false if there can be no such part.
+bool standing_of(const Dictionary &part, unp::building::Standing &out) {
+	out.at = to_cell(Vector3i(part["at"]));
+	out.shape = int(part["shape"]);
+	out.turn = int(part["turn"]);
+	out.size = to_cell(Vector3i(part.get("size", Vector3i())));
+	return is_shape(out.shape) && is_turn(out.turn) && unp::building::can_stretch(out.shape, out.turn, out.size);
+}
+
+} // namespace
+
+Array UnpBuild::get_images(const Dictionary &part, int on, const Vector3i &at) {
+	Array out;
+	unp::building::Standing standing;
+	out.push_back(part);
+	ERR_FAIL_COND_V(!standing_of(part, standing), out);
+	const unp::building::Mirrors mirrors = mirrors_of(on, at);
+	std::vector<unp::building::Standing> all{ standing }; // as building::images() goes, with their colours
+	for (int axis = 0; axis < 3; ++axis) {
+		if (!mirrors.on[std::size_t(axis)]) {
+			continue;
+		}
+		for (std::size_t i = 0, count = all.size(); i < count; ++i) {
+			const unp::building::Standing from = all[i], image = unp::building::mirrored(from, mirrors, axis);
+			all.push_back(image);
+			Dictionary one = Dictionary(out[int64_t(i)]).duplicate();
+			one["at"] = from_cell(image.at);
+			one["shape"] = image.shape;
+			one["turn"] = image.turn;
+			if (one.has("paint")) {
+				const PackedInt32Array was = one["paint"];
+				PackedInt32Array now = was;
+				for (int64_t c = 0; c < was.size(); ++c) {
+					const int to = get_mirrored_paint(from.shape, from.turn, axis, int(c));
+					if (to >= 0 && to < was.size()) {
+						now.set(to, was[c]);
+					}
+				}
+				one["paint"] = now;
+			}
+			out.push_back(one);
+		}
+	}
+	return out;
+}
+
+Array UnpBuild::get_placing(const Array &groups) const {
+	std::vector<std::vector<unp::building::Standing>> all;
+	Array out;
+	for (int64_t i = 0; i < groups.size(); ++i) {
+		const Array group = groups[i];
+		std::vector<unp::building::Standing> &list = all.emplace_back();
+		for (int64_t k = 0; k < group.size(); ++k) {
+			unp::building::Standing one;
+			ERR_FAIL_COND_V(!standing_of(group[k], one), out);
+			list.push_back(one);
+		}
+	}
+	for (const std::vector<unp::building::Placing> &group : unp::building::plan_placing(m_build, all)) {
+		PackedStringArray said;
+		for (const unp::building::Placing &one : group) {
+			said.push_back(one.fit == unp::building::Fit::kFits ? String() : one.fit == unp::building::Fit::kThere ? String("there") :
+							one.fit == unp::building::Fit::kAlone ? String("alone") :
+							one.by_new ? String("own") : refusal_text(one.why));
+		}
+		out.push_back(said);
+	}
+	return out;
+}
+
+TypedArray<Dictionary> UnpBuild::get_reached(const Array &parts, int on, const Vector3i &at, bool inside) const {
+	std::vector<Spot> from;
+	for (int64_t i = 0; i < parts.size(); ++i) {
+		const Dictionary part = parts[i];
+		from.push_back({ to_cell(Vector3i(part["at"])), int(part["turn"]) });
+	}
+	TypedArray<Dictionary> out;
+	for (const Spot &spot : unp::building::reached(m_build, from, mirrors_of(on, at), inside ? unp::building::Reach::kInside : unp::building::Reach::kAll)) {
+		out.push_back(part_info(spot));
+	}
+	return out;
+}
+
+PackedInt64Array UnpBuild::get_mirrored_bodies(const Dictionary &part, const Dictionary &on, const Vector3i &side, int mirrors, const Vector3i &at) const {
+	PackedInt64Array out;
+	unp::building::Standing standing;
+	ERR_FAIL_COND_V(!standing_of(part, standing), out);
+	int which = -1;
+	for (int i = 0; i < unp::building::kSides; ++i) {
+		which = unp::building::side_step(i) == to_cell(side) ? i : which;
+	}
+	const Spot spot = on.is_empty() ? Spot{ {}, -1 } : Spot{ to_cell(Vector3i(on["at"])), int(on["turn"]) };
+	for (const std::uint32_t body : unp::building::mirrored_bodies(m_build, standing, std::uint32_t(int64_t(part.get("body", 0))), spot, bool(on.get("moving", false)), which, mirrors_of(mirrors, at))) {
+		out.push_back(int64_t(body));
+	}
+	return out;
+}
+
+Array UnpBuild::get_mirrored_faces(const Vector3i &at, int paint, int turn, const Vector3 &way, int on, const Vector3i &mirrors) const {
+	Array out;
+	Spot spot;
+	if (!spot_of(at, turn, spot)) {
+		return out;
+	}
+	for (const auto &[part, which] : unp::building::mirrored_faces(m_build, spot, paint, { float(way.x), float(way.y), float(way.z) }, mirrors_of(on, mirrors))) {
+		out.push_back(Array::make(from_cell(part.at), which, part.turn));
+	}
+	return out;
+}
+
 Dictionary UnpBuild::part_info(const Spot &at) const {
 	Dictionary out;
 	const unp::building::Part &part = *m_build.part(at);
@@ -355,6 +519,7 @@ Dictionary UnpBuild::part_info(const Spot &at) const {
 		paint.push_back(int32_t(part.paint[std::size_t(i)]));
 	}
 	out["at"] = from_cell(at.at);
+	out["key"] = from_cell(Build::key_of(at, part));
 	out["shape"] = part.shape;
 	out["turn"] = part.turn;
 	out["size"] = from_cell(part.turned().size);
@@ -744,6 +909,7 @@ TypedArray<Dictionary> UnpBuild::get_bodies() const {
 		one["large"] = body.large;
 		one["shape"] = body.shape;
 		one["joint_turn"] = body.joint_turn;
+		one["joint_key"] = from_cell(body.key);
 		PackedInt32Array paint;
 		for (const std::uint32_t color : body.paint) {
 			paint.push_back(int32_t(color));

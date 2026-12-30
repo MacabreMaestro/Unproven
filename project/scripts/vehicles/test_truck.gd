@@ -35,7 +35,7 @@ static func build_in(build: UnpBuild) -> void:
 const ALL_GEARBOX := Vector3i(3, 3, 12)
 const ALL_TRANSFER := Vector3i(3, 2, 15)
 const ALL_ARM := Vector3i(4, 1, 1)
-const ALL_LINKS := {"3,3,12": "2,5,-1/out/Gear"}
+const ALL_LINKS := {"3,3,12": "3,5,3/out/Gear"}
 
 
 static func build_all_in(build: UnpBuild) -> void:

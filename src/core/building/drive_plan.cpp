@@ -74,7 +74,7 @@ bool fit_shaft(const Build &build, const Spot &on, int side, const Point &point,
 	if (!keep_turn) {
 		turns.push_back(under->turn);
 		for (const bool upright : { true, false }) {
-			for (int t = 0; t < kTurns; ++t) {
+			for (int t = 0; t < kRotations; ++t) {
 				if ((turn_point(t, { 0, 1, 0 }).y > 0.9f) == upright) {
 					turns.push_back(t);
 				}
@@ -203,9 +203,9 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 	for (const Machine &one : machines) { // the seat first: which way is forward
 		if (one.part->form().drive == Drive::kSeat) {
 			DrivePlan::Seat seat;
-			seat.at = one.spot.at;
+			seat.at = Build::key_of(one.spot, *one.part);
 			seat.body = one.body;
-			seat.hips = (Point{ float(seat.at.x), float(seat.at.y), float(seat.at.z) } + one.part->turned().joint_point) * kCell;
+			seat.hips = (Point{ float(one.spot.at.x), float(one.spot.at.y), float(one.spot.at.z) } + one.part->turned().joint_point) * kCell;
 			seat.forward = turn_point(one.spot.turn, { 0, 0, -1 });
 			seat.up = turn_point(one.spot.turn, { 0, 1, 0 });
 			plan.seats.push_back(seat);
@@ -230,7 +230,7 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 			plan.engines.back().body = std::uint32_t(one.body);
 		}
 		DrivePlan::Engine &engine = plan.engines[std::size_t(entry->second)];
-		engine.sections.push_back(one.spot.at);
+		engine.sections.push_back(Build::key_of(one.spot, *one.part));
 		engine.cylinders += one.part->form().cylinders;
 		engine.litres += one.part->form().litres * float(one.part->form().cylinders);
 		engine.weight += one.part->mass();
@@ -251,7 +251,7 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 		const Drive drive = one.part->form().drive;
 		if (drive == Drive::kGearbox) {
 			DrivePlan::Gearbox box;
-			box.at = one.spot.at;
+			box.at = Build::key_of(one.spot, *one.part);
 			box.in = node(one.ends[0]);
 			box.out = node(one.ends[1]);
 			const Cell size = one.part->turned().size;
@@ -261,7 +261,7 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 			plan.gearboxes.push_back(box);
 		} else if (drive == Drive::kTransfer) {
 			DrivePlan::Transfer transfer;
-			transfer.at = one.spot.at;
+			transfer.at = Build::key_of(one.spot, *one.part);
 			transfer.in = node(one.ends[0]);
 			transfer.front = node(one.ends[1]);
 			transfer.rear = node(one.ends[2]);
@@ -269,19 +269,19 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 		} else if (drive == Drive::kArm) {
 			arm_of[m] = int(plan.arms.size());
 			DrivePlan::Arm arm;
-			arm.at = one.spot.at;
+			arm.at = Build::key_of(one.spot, *one.part);
 			arm.body = one.body;
 			const Point low{ float(one.spot.at.x), float(one.spot.at.y), float(one.spot.at.z) };
 			arm.from = (low + one.part->turned().shafts[0].at) * kCell;
 			arm.to = (low + one.part->turned().shafts[1].at) * kCell;
 			plan.arms.push_back(arm);
 			if (turn_point(one.spot.turn, { 0, 1, 0 }).y < 0.5f) {
-				plan.problems.push_back({ DrivePlan::Trouble::kTiltedAxle, one.spot.at });
+				plan.problems.push_back({ DrivePlan::Trouble::kTiltedAxle, Build::key_of(one.spot, *one.part) });
 				arm_of[m] = -2;
 			}
 		} else if (drive == Drive::kDifferential || drive == Drive::kAxle) {
 			DrivePlan::Differential diff;
-			diff.at = one.spot.at;
+			diff.at = Build::key_of(one.spot, *one.part);
 			diff.in = node(one.ends[0]);
 			diff.left = node(one.ends[2]);
 			diff.right = node(one.ends[3]);
@@ -290,11 +290,11 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 			if (diff.axle) {
 				axle_of[m] = int(plan.axles.size());
 				DrivePlan::Axle axle;
-				axle.at = one.spot.at;
+				axle.at = Build::key_of(one.spot, *one.part);
 				axle.body = one.body;
 				plan.axles.push_back(axle);
 				if (turn_point(one.spot.turn, { 0, 1, 0 }).y < 0.5f) {
-					plan.problems.push_back({ DrivePlan::Trouble::kTiltedAxle, one.spot.at });
+					plan.problems.push_back({ DrivePlan::Trouble::kTiltedAxle, Build::key_of(one.spot, *one.part) });
 					axle_of[m] = -2;
 				}
 			}
@@ -399,11 +399,11 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 		const std::vector<Shaft> &shafts = one.part->turned().shafts;
 		const int axis = main_axis(shafts[0].way);
 		if (axis == 1) {
-			plan.problems.push_back({ DrivePlan::Trouble::kFlatWheel, one.spot.at });
+			plan.problems.push_back({ DrivePlan::Trouble::kFlatWheel, Build::key_of(one.spot, *one.part) });
 			continue;
 		}
 		DrivePlan::Wheel wheel;
-		wheel.at = one.spot.at;
+		wheel.at = Build::key_of(one.spot, *one.part);
 		wheel.body = one.body;
 		wheel.middle = middle_of(one);
 		const Cell size = one.part->turned().size;
@@ -780,10 +780,11 @@ WheelRoom wheel_room(const Build &build, const DrivePlan &plan, int index) {
 		const Part *part = build.part(spot);
 		const Drive drive = part != nullptr ? part->form().drive : Drive::kNone;
 		// What is held by the same hub: other wheels beside it, the axle, the arm, the hub itself.
-		if (part == nullptr || spot.at == wheel.at || drive == Drive::kHub || (wheel.axle >= 0 && spot.at == plan.axles[std::size_t(wheel.axle)].at) || (wheel.arm >= 0 && spot.at == plan.arms[std::size_t(wheel.arm)].at)) {
+		const Cell key = part != nullptr ? Build::key_of(spot, *part) : spot.at;
+		if (part == nullptr || key == wheel.at || drive == Drive::kHub || (wheel.axle >= 0 && key == plan.axles[std::size_t(wheel.axle)].at) || (wheel.arm >= 0 && key == plan.arms[std::size_t(wheel.arm)].at)) {
 			continue;
 		}
-		const auto other = std::find_if(plan.wheels.begin(), plan.wheels.end(), [&](const DrivePlan::Wheel &one) { return one.at == spot.at; });
+		const auto other = std::find_if(plan.wheels.begin(), plan.wheels.end(), [&](const DrivePlan::Wheel &one) { return one.at == key; });
 		if (drive == Drive::kWheel && other != plan.wheels.end() && std::fabs(other->along - wheel.along) < kLine && std::fabs(other->middle.y - wheel.middle.y) < kLine) {
 			continue;
 		}

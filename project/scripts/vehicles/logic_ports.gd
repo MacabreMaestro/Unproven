@@ -31,12 +31,12 @@ const ELECTRIC_COLOR := Color(1.0, 0.84, 0.25)     # and for electricity
 const FLUID_COLOR := Color(0.25, 0.55, 1.0)        # and for fluids
 const MOST_SLIDERS := 3
 const JOINTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half",
-	&"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right", &"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right",
+	&"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned", &"servo_heavy_large", &"servo_heavy_large_turned",
 	&"carriage", &"carriage_heavy"]
 const CARRIAGES: Array[StringName] = [&"carriage", &"carriage_heavy"]   # JOINTS that slide, in cells
 ## Parts with ports, processors too.
 const PARTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half",
-	&"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned_left", &"servo_heavy_turned_right", &"servo_heavy_large", &"servo_heavy_large_turned_left", &"servo_heavy_large_turned_right",
+	&"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned", &"servo_heavy_large", &"servo_heavy_large_turned",
 	&"carriage", &"carriage_heavy", &"dial", &"knob", &"switch", &"button", &"slider", &"light", &"indicator", &"bulb", &"processor", &"processor_1x2", &"processor_2x2",
 	&"engine_small", &"engine_small_v60", &"engine_small_v90", &"engine_small_flat", &"engine_small_radial_3", &"engine_small_radial_5", &"engine_small_radial_7", &"engine_small_radial_9",
 	&"gearbox_small", &"transfer_case", &"differential", &"leaf_axle", &"wheel", &"driver_seat"]

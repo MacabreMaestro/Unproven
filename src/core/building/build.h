@@ -52,6 +52,8 @@ struct SpotHash {
 
 struct Part {
 	static constexpr std::uint8_t kPrimary = 1; // of a servo or hinge: the body on it collides with everything
+	static constexpr std::uint8_t kReversed = 2; // it counts its angles the other way than its turn says (Retired::reversed)
+	static constexpr std::uint8_t kFlags = kPrimary | kReversed;
 	std::uint16_t shape = 0;
 	std::uint8_t turn = 0;
 	std::uint8_t flags = 0; // only for servos and hinges
@@ -183,6 +185,7 @@ struct BodyPlan {
 	bool primary = true;   // collides with everything; else only with the ground
 	Cell joint;            // the servo or hinge it turns on (not for the main one or a loose one)
 	int joint_turn = 0;
+	Cell key;              // its settings and links go by this (Build::key_of())
 	int parent = 0;        // the body that one is on
 	Joint kind = Joint::kNone;
 	Point hinge, axis;     // metres, and what it turns around
@@ -232,6 +235,11 @@ public:
 	// The part that begins in this cell; if several do, the one of the lowest turn.
 	const Part *part(const Cell &at) const;
 	const std::unordered_map<Spot, Part, SpotHash> &parts() const { return m_parts; }
+	// The part whose settings and links go by this cell (key_of()); one that only begins there, or none,
+	// if there is no such.
+	const Part *keyed(const Cell &key, Spot &at) const;
+	// The cell a part's settings and links go by (Turned::key).
+	static Cell key_of(const Spot &at, const Part &part) { return at.at + part.turned().key; }
 	// The part that has this cell, if any: one of them, if it is shared.
 	bool find(const Cell &cell, Spot &at) const;
 	// All parts in this cell, by their Spot.

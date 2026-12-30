@@ -50,6 +50,14 @@ Matrix product(const Matrix &second, const Matrix &first) {
 	return out;
 }
 
+Matrix across(int axis) { // a mirror
+	Matrix m;
+	for (int i = 0; i < 3; ++i) {
+		m.axes[i][i] = i == axis ? -1 : 1;
+	}
+	return m;
+}
+
 const std::vector<Matrix> &turns() {
 	static const std::vector<Matrix> all = [] {
 		Matrix none;
@@ -68,10 +76,15 @@ const std::vector<Matrix> &turns() {
 				}
 			}
 		}
+		for (int t = 0; t < kRotations; ++t) { // the same of its mirror image
+			out.push_back(product(out[std::size_t(t)], across(0)));
+		}
 		return out;
 	}();
 	return all;
 }
+
+int turn_of(const Matrix &m) { return int(std::find(turns().begin(), turns().end(), m) - turns().begin()); }
 
 Point image(const Matrix &m, const Point &p) {
 	Point out;
@@ -210,6 +223,35 @@ Hull make_hull(const std::vector<Point> &corners, const std::vector<Piece::Plane
 	return out;
 }
 
+// The first cell of a box that is all inside one of the hulls: nothing else can be there.
+Cell own_cell(const std::vector<Hull> &hulls, const Cell &size) {
+	for (int z = 0; z < size.z; ++z) {
+		for (int y = 0; y < size.y; ++y) {
+			for (int x = 0; x < size.x; ++x) {
+				for (const Hull &hull : hulls) {
+					const bool inside = std::all_of(hull.normals.begin(), hull.normals.end(), [&](const Point &n) {
+						float low = 1e9f, high = -1e9f, cell_low = 1e9f, cell_high = -1e9f;
+						for (const Point &p : hull.points) {
+							low = std::min(low, n.dot(p));
+							high = std::max(high, n.dot(p));
+						}
+						for (int i = 0; i < 8; ++i) {
+							const float at = n.dot({ float(x + (i & 1)), float(y + (i >> 1 & 1)), float(z + (i >> 2 & 1)) });
+							cell_low = std::min(cell_low, at);
+							cell_high = std::max(cell_high, at);
+						}
+						return cell_low > low - kClose && cell_high < high + kClose;
+					});
+					if (inside) {
+						return { x, y, z };
+					}
+				}
+			}
+		}
+	}
+	return {};
+}
+
 struct Body { // one convex piece as drawn up below
 	std::vector<Point> points;
 	bool moving = false;
@@ -234,7 +276,6 @@ struct Options {
 	int rod_group = -1;      // the group whose colour they are drawn in (Rod::paint)
 	int track = 0, rides = 0; // Shape::track, rides
 	Point track_at;          // Turned::track_at
-	int hand = 0;            // Turned::hand
 	Point head_low, head_high, base_low, base_high; // Turned::head_low, head_high, base_low, base_high
 	bool boxed = false;
 	bool box_collision = false;
@@ -245,6 +286,7 @@ struct Options {
 	// A group added since files of format 3: their colour for it is that of `copied_group`.
 	int added_group = -1, copied_group = -1;
 	std::vector<std::uint32_t> decor; // Shape::decor_colors, one for each colour the game draws on it
+	bool faced = false;      // Shape::faced; what has `decor` is
 	int ladder = -1;        // Shape::ladder
 	float grip_span = 0;    // Shape::grip_span
 	Drive drive = Drive::kNone; // Shape::drive, cylinders, litres, weight; Turned::shafts
@@ -280,6 +322,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	shape.cylinders = options.cylinders;
 	shape.litres = options.litres;
 	shape.weight = options.weight;
+	shape.faced = options.faced || !options.decor.empty();
 	shape.own_colors.fill(Shape::kPlacedColor);
 	Turned base;
 	base.size = size;
@@ -291,7 +334,6 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	base.rods = options.rods;
 	base.track_at = options.track_at;
 	base.shafts = options.shafts;
-	base.hand = options.hand;
 	base.head_low = options.head_low;
 	base.head_high = options.head_high;
 	base.base_low = options.base_low;
@@ -456,6 +498,9 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		out.size = { std::abs(far.x), std::abs(far.y), std::abs(far.z) };
 		out.joint_point = move(base.joint_point);
 		out.joint_axis = image(m, base.joint_axis);
+		if (is_mirrored(t) && (options.joint == Joint::kServo || options.joint == Joint::kHinge)) {
+			out.joint_axis = out.joint_axis * -1.0f; // what turns one way turns the other in a mirror
+		}
 		out.track_at = move(base.track_at);
 		for (Shaft &shaft : out.shafts) {
 			shaft.at = move(shaft.at);
@@ -481,6 +526,9 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			for (Point &p : face.points) {
 				p = move(p);
 			}
+			if (is_mirrored(t)) { // counterclockwise again
+				std::reverse(face.points.begin(), face.points.end());
+			}
 			face.normal = image(m, face.normal);
 			face.side = side_of(face.normal, face.normal.dot(face.points[0]), out.size);
 		}
@@ -488,6 +536,9 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			for (Piece::Plane &plane : piece.planes) {
 				for (Point &p : plane.points) {
 					p = move(p);
+				}
+				if (is_mirrored(t)) {
+					std::reverse(plane.points.begin(), plane.points.end());
 				}
 				plane.normal = image(m, plane.normal);
 				plane.offset = plane.normal.dot(plane.points[0]);
@@ -534,6 +585,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 				out.hulls.push_back(make_hull(corners, piece.planes));
 			}
 		}
+		out.key = own_cell(out.hulls, out.size);
 	}
 
 	return shape;
@@ -1352,9 +1404,9 @@ Shape heavy_hinge(const std::string &name, float width, float height, float base
 // like the 3x3 servo's but with room round the head, where two pairs of hydraulic cylinders lie, one
 // pair on each side of it, their rods meeting at the pinion under the head (as rotary actuators turn).
 // The cylinders are the part's own, in one colour of their own. Both sizes: a round head flush with
-// the top in a base one high. `hand` -1 or 1: built turned all the way one
-// way, so that it turns 180 degrees the other way and no further: a servo that must start turned.
-Shape heavy_servo(const std::string &name, int size, int hand, float torque) {
+// the top in a base one high. `turned`: built turned all the way left, so that it turns 180 degrees
+// right and no further: a servo that must start turned. Mirrored it is the one built turned right.
+Shape heavy_servo(const std::string &name, int size, bool turned, float torque) {
 	const bool large = size > 3;
 	const float n = float(size), c = n * 0.5f, wall = 0.375f, floor = 0.25f, top = 1.0f;
 	const float radius = large ? 0.25f : 0.125f, rod = radius * 0.5f;     // the cylinders and their rods
@@ -1402,9 +1454,8 @@ Shape heavy_servo(const std::string &name, int size, int hand, float torque) {
 	options.point = { c, floor, c };
 	options.axis = { 0, 1, 0 };
 	// Built turned: the head goes 180 degrees the other way.
-	options.hand = hand;
-	options.low = hand > 0 ? -2.0f * kQuarter : hand < 0 ? 0.0f : -kQuarter;
-	options.high = hand > 0 ? 0.0f : hand < 0 ? 2.0f * kQuarter : kQuarter;
+	options.low = turned ? -2.0f * kQuarter : -kQuarter;
+	options.high = turned ? 0.0f : kQuarter;
 	options.torque = torque;
 	options.boxed = options.box_collision = true;
 	return make(name, { size, 1, size }, bodies, -1, options);
@@ -1540,6 +1591,7 @@ Shape dial() {
 	}
 	Options options;
 	options.boxed = options.box_collision = true;
+	options.faced = true; // its pointer
 	return make("dial", { 1, 1, 1 }, bodies, -1, options);
 }
 
@@ -2022,68 +2074,98 @@ Shape driver_seat() {
 	return make("driver_seat", { 3, 5, 6 }, bodies, -1, options);
 }
 
-// Whether `other` is `from` mirrored across an axis of its box, and which paint becomes which.
-bool mirror_fits(const Turned &from, int axis, const Turned &other, Shape::Mirror &mirror) {
-	if (other.size != from.size || other.faces.size() != from.faces.size()) {
+bool near(const Point &a, const Point &b) { return (a - b).length() < kClose; }
+
+// Whether two parts as they stand look and work the same: their faces, what they turn or slide on and
+// where shafts and pistons meet them. `paint`: which of the second's paints each of the first's is.
+bool alike(const Shape &form, const Turned &a, const Turned &b, std::array<int, kPaints> &paint, bool to_look_at = false) {
+	if (a.size != b.size || a.faces.size() != b.faces.size()) {
 		return false;
+	}
+	paint.fill(-1);
+	for (const Face &face : a.faces) {
+		int &as = paint[std::size_t(face.paint)];
+		const auto found = std::find_if(b.faces.begin(), b.faces.end(), [&](const Face &theirs) {
+			return (as < 0 || theirs.paint == as) && theirs.moving == face.moving && theirs.glass == face.glass && theirs.apart == face.apart && near(theirs.normal, face.normal) &&
+					same_outline(theirs.points, face.points);
+		});
+		if (found == b.faces.end()) {
+			return false;
+		}
+		as = found->paint;
 	}
 	for (int i = 0; i < kPaints; ++i) { // what no face has (Shape::decor) stays as it is
-		mirror.paint[std::size_t(i)] = i;
+		paint[std::size_t(i)] = paint[std::size_t(i)] < 0 ? i : paint[std::size_t(i)];
 	}
-	for (const Face &face : from.faces) {
-		std::vector<Point> wanted = face.points;
-		for (Point &p : wanted) {
-			p[axis] = float(from.size[axis]) - p[axis];
-		}
-		const auto found = std::find_if(other.faces.begin(), other.faces.end(), [&](const Face &theirs) {
-			return same_outline(theirs.points, wanted) && theirs.moving == face.moving;
-		});
-		if (found == other.faces.end()) {
-			return false;
-		}
-		mirror.paint[std::size_t(face.paint)] = found->paint;
+	if (to_look_at) {
+		return true;
 	}
-	// A servo built turned one way is the mirror image of the one built turned the other, not of
-	// itself; and its pistons are where the image's are.
-	if (other.hand != -from.hand || other.rods.size() != from.rods.size()) {
+	const bool turns = a.joint_axis.length() > 0.5f, slides = form.track > 0; // else the points mean nothing
+	if (!near(a.joint_axis, b.joint_axis) || (turns && !near(a.joint_point, b.joint_point)) || (slides && !near(a.track_at, b.track_at)) || a.rods.size() != b.rods.size() ||
+			a.shafts.size() != b.shafts.size()) {
 		return false;
 	}
-	const auto flipped = [&](Point p) {
-		p[axis] = float(from.size[axis]) - p[axis];
-		return p;
-	};
-	const auto near = [](const Point &a, const Point &b) { return (a - b).length() < 1e-3f; };
-	for (const Rod &rod : from.rods) {
-		const Point a = flipped(rod.base), b = flipped(rod.head);
-		const bool found = std::any_of(other.rods.begin(), other.rods.end(), [&](const Rod &theirs) { return near(theirs.base, a) && near(theirs.head, b); });
-		if (!found) {
-			return false;
-		}
-	}
-	return true;
+	return std::all_of(a.rods.begin(), a.rods.end(), [&](const Rod &rod) {
+		return std::any_of(b.rods.begin(), b.rods.end(), [&](const Rod &theirs) { return near(theirs.base, rod.base) && near(theirs.head, rod.head); });
+	}) && std::all_of(a.shafts.begin(), a.shafts.end(), [&](const Shaft &shaft) {
+		return std::any_of(b.shafts.begin(), b.shafts.end(), [&](const Shaft &theirs) { return near(theirs.at, shaft.at) && near(theirs.way, shaft.way) && theirs.hub == shaft.hub; });
+	});
 }
 
-// The mirror images of one part, found among the turns of `to` (itself, or its other hand).
-// `paired`: of a part that is its own mirror image, turn t's image is k and k's is t, so that what
-// goes on it (frames, find_frame_mirrors()) comes back where it was mirrored twice.
-void find_mirrors(Shape &shape, int self, const Shape &to, int to_index, bool paired = false) {
+// The mirror images of a part, in its own terms. As it is made it may look and work the same mirrored
+// some way (a wedge left to right); then its image in any turn is itself, turned. If it does no way,
+// its image is itself mirrored (is_mirrored()). Also the turns it looks the same in (Shape::same).
+void find_mirrors(Shape &shape) {
+	struct Way { // a way it is alike turned or mirrored: a turn of it as it is made
+		int turn = 0;
+		std::array<int, kPaints> paint{};
+	};
+	std::vector<Way> all, mirrored;
+	const int left_right = kRotations; // turn 0 mirrored across x
+	for (int t = 0; t < kTurns; ++t) {
+		Way way;
+		way.turn = t;
+		if ((!shape.faced || t == 0 || t == left_right) && alike(shape, shape.turned[std::size_t(t)], shape.turned[0], way.paint)) {
+			all.push_back(way);
+			if (is_mirrored(t) && turn_after(t, t) == 0) { // a mirror undoes itself; turned and mirrored at once isn't one
+				mirrored.push_back(way);
+			}
+		}
+	}
+	// Left to right before front to back before top to bottom, so that parts stay the way up they are.
+	const auto worth = [](const Way &way) {
+		for (const auto &[axis, first] : { std::pair{ 0, 0 }, std::pair{ 2, 1 }, std::pair{ 1, 2 } }) {
+			if (way.turn == turn_of(across(axis))) {
+				return first;
+			}
+		}
+		return 3 + way.turn;
+	};
+	std::sort(mirrored.begin(), mirrored.end(), [&](const Way &a, const Way &b) { return worth(a) < worth(b); });
 	for (int t = 0; t < kTurns; ++t) {
 		for (int axis = 0; axis < 3; ++axis) {
-			for (int k = 0; k < kTurns && shape.mirrors[t][axis].turn < 0; ++k) {
-				Shape::Mirror mirror, back;
-				if (paired && to_index == self && shape.mirrors[k][axis].turn >= 0) {
-					continue; // k is another's image
-				}
-				if (mirror_fits(shape.turned[t], axis, to.turned[k], mirror)) {
-					mirror.shape = to_index == self ? -1 : to_index;
-					mirror.turn = k;
-					shape.mirrors[t][axis] = mirror;
-					if (paired && to_index == self && mirror_fits(shape.turned[k], axis, shape.turned[t], back)) {
-						back.shape = -1;
-						back.turn = t;
-						shape.mirrors[k][axis] = back;
-					}
-				}
+			Shape::Mirror &out = shape.mirrors[std::size_t(t)][std::size_t(axis)];
+			out.shape = -1;
+			out.turn = mirrored_turn(t, axis);
+			for (int i = 0; i < kPaints; ++i) {
+				out.paint[std::size_t(i)] = i;
+			}
+			if (!is_mirrored(out.turn) || mirrored.empty()) {
+				continue;
+			}
+			// The one that leaves its turn as it is, if there is one; so an image's image is the part again.
+			const int stays = turn_after(turn_back(t), out.turn);
+			const auto same = std::find_if(mirrored.begin(), mirrored.end(), [&](const Way &way) { return way.turn == stays; });
+			const Way &way = same != mirrored.end() ? *same : mirrored.front();
+			out.turn = turn_after(out.turn, way.turn);
+			out.paint = way.paint;
+		}
+		shape.same[std::size_t(t)] = kTurns;
+		for (const Way &way : all) {
+			const int as = turn_after(t, way.turn);
+			if (as < shape.same[std::size_t(t)]) {
+				shape.same[std::size_t(t)] = as;
+				shape.same_paint[std::size_t(t)] = way.paint;
 			}
 		}
 	}
@@ -2099,14 +2181,11 @@ void find_frame_mirrors(std::vector<Shape> &all, int self) {
 		const int on = turn_after(t, shape.frame_turn); // the glass's turn
 		for (int axis = 0; axis < 3; ++axis) {
 			const Shape::Mirror &image = glass.mirrors[std::size_t(on)][std::size_t(axis)];
-			if (image.turn < 0) {
-				continue;
-			}
-			const Shape &other = all[std::size_t(image.shape < 0 ? shape.frame_of : image.shape)];
-			for (const int frame : other.frames) {
+			const Turned &wanted = shape.turned[std::size_t(mirrored_turn(t, axis))];
+			for (const int frame : glass.frames) {
 				const int turn = turn_after(image.turn, turn_back(all[std::size_t(frame)].frame_turn));
 				Shape::Mirror mirror;
-				if (mirror_fits(shape.turned[t], axis, all[std::size_t(frame)].turned[std::size_t(turn)], mirror)) {
+				if (alike(shape, wanted, all[std::size_t(frame)].turned[std::size_t(turn)], mirror.paint)) {
 					mirror.shape = frame == self ? -1 : frame;
 					mirror.turn = turn;
 					shape.mirrors[std::size_t(t)][std::size_t(axis)] = mirror;
@@ -2123,8 +2202,7 @@ std::vector<Shape> make_all() {
 	for (const int length : { 1, 2, 4, 8 }) {
 		out.push_back(wedge(length == 1 ? "wedge" : "wedge_1x" + std::to_string(length), length));
 	}
-	// The long ones are of two hands, mirror images of each other: 2x1 is the other hand of 1x2.
-	const std::vector<std::pair<int, int>> corners = { { 1, 1 }, { 2, 2 }, { 4, 4 }, { 8, 8 }, { 1, 2 }, { 2, 4 }, { 4, 8 }, { 2, 1 }, { 4, 2 }, { 8, 4 } };
+	const std::vector<std::pair<int, int>> corners = { { 1, 1 }, { 2, 2 }, { 4, 4 }, { 8, 8 }, { 1, 2 }, { 2, 4 }, { 4, 8 } };
 	for (const auto &[a, b] : corners) {
 		const std::string size = a == 1 && b == 1 ? "" : "_" + std::to_string(a) + "x" + std::to_string(b);
 		out.push_back(corner("corner" + size, a, b));
@@ -2183,13 +2261,17 @@ std::vector<Shape> make_all() {
 	//      is glass (Body::glass, Body::sheet: windows) is drawn apart and see-through. Faces, the
 	//      outline of its sides, turns, mirror images, stretching, physics hulls (F3), closed
 	//      spaces and bodies all come from the pieces and these options, with nothing more to do.
+	//      A mirror image is never a part of its own: every part can be mirrored (is_mirrored()), and
+	//      find_mirrors() sees which look the same so. What looks one way only for what the game
+	//      draws on it says so (Options::faced; what has `decor` does).
 	//   2. PartCatalog.PARTS (name, tab, description), FAMILIES if it is one size or kind of
-	//      another part (one icon, Left / Right), HANDS if it is another's mirror image;
+	//      another part (one icon, Left / Right);
 	//      VehicleEditor.POINTING if it should stand on the face it is put on. The UI self test
 	//      fails for a shape that has none of these.
 	//   3. a doctest of what is new about it (tests/test_volumes.cpp for how it closes a space,
 	//      tests/test_glass.cpp for glass). tests/test_building.cpp already checks every part is
-	//      closed, as big as it says and a mirror image of itself or another in all 24 turns.
+	//      closed, as big as it says and mirrored right in all its turns, and that what has
+	//      settings or links has a cell of its own to keep them by (Turned::key).
 	out.push_back(hinge(false, true));
 	out.push_back(hinge(true, true));
 	out.push_back(processor("processor", 1, 1));
@@ -2231,9 +2313,10 @@ std::vector<Shape> make_all() {
 	}
 	out.push_back(heavy_hinge("hinge_heavy", 1, 1, 2, 1, { 0.5f }, kHeavyTorque));
 	out.push_back(heavy_hinge("hinge_heavy_large", 3, 2, 3, 1, { 0.75f, 2.25f }, kLargeHeavyTorque));
-	for (const auto &[suffix, hand] : { std::pair{ "", 0 }, std::pair{ "_turned_left", 1 }, std::pair{ "_turned_right", -1 } }) {
-		out.push_back(heavy_servo(std::string("servo_heavy") + suffix, 3, hand, kHeavyServoTorque));
-		out.push_back(heavy_servo(std::string("servo_heavy_large") + suffix, 5, hand, kLargeHeavyServoTorque));
+	for (const bool turned : { false, true }) {
+		const std::string suffix = turned ? "_turned" : "";
+		out.push_back(heavy_servo("servo_heavy" + suffix, 3, turned, kHeavyServoTorque));
+		out.push_back(heavy_servo("servo_heavy_large" + suffix, 5, turned, kLargeHeavyServoTorque));
 	}
 	out.push_back(track(1));
 	out.push_back(track(2));
@@ -2297,22 +2380,12 @@ std::vector<Shape> make_all() {
 			shape.seals_box = false;
 		}
 	}
-	for (std::size_t i = 0; i < out.size(); ++i) {
-		if (!out[i].frame) {
-			find_mirrors(out[i], int(i), out[i], int(i), out[i].glass);
-		}
-	}
-	for (std::size_t i = 0; i < out.size(); ++i) { // what isn't its own mirror image is another part
-		for (std::size_t k = 0; k < out.size(); ++k) {
-			if (!out[i].frame && k != i && std::fabs(out[k].volume - out[i].volume) < 1e-4f && out[k].paints == out[i].paints) { // (as cut, alike to a float)
-				find_mirrors(out[i], int(i), out[k], int(k));
-			}
-		}
+	for (Shape &shape : out) {
+		find_mirrors(shape);
 	}
 	for (std::size_t i = 0; i < out.size(); ++i) { // frames after their glass
 		if (out[i].frame) {
 			find_frame_mirrors(out, int(i));
-			find_mirrors(out[i], int(i), out[i], int(i)); // (any left: as other parts)
 		}
 	}
 	return out;
@@ -2368,6 +2441,7 @@ Turned stretched(const Turned &base, const Cell &size, bool boxed) {
 			out.hulls.push_back(make_hull(corners, piece.planes));
 		}
 	}
+	out.key = own_cell(out.hulls, out.size);
 	return out;
 }
 
@@ -2548,6 +2622,46 @@ const std::vector<Shape> &shapes() {
 	return all;
 }
 
+const Retired *find_retired(const std::string &name) {
+	static const std::vector<Retired> all = [] {
+		std::vector<Retired> out;
+		const auto add = [&](const Shape &was, const std::string &now, bool reversed) {
+			Retired one;
+			one.name = was.name;
+			one.shape = find_shape(now);
+			one.reversed = reversed;
+			for (int t = kRotations; t < kTurns; ++t) { // the other hand of it
+				if (alike(was, was.turned[0], shapes()[std::size_t(one.shape)].turned[std::size_t(t)], one.paint, true)) {
+					one.turn = t;
+					out.push_back(one);
+					return;
+				}
+			}
+		};
+		// Corners longer one way than the other, of the other hand.
+		for (const auto &[a, b] : { std::pair{ 2, 1 }, std::pair{ 4, 2 }, std::pair{ 8, 4 } }) {
+			const std::string was = "_" + std::to_string(a) + "x" + std::to_string(b), now = "_" + std::to_string(b) + "x" + std::to_string(a);
+			add(corner("corner" + was, a, b), "corner" + now, false);
+			add(inner_corner("inner_corner" + was, a, b), "inner_corner" + now, false);
+		}
+		// Heavy duty servos built turned left and right: one now, mirrored. Angles counted the same way
+		// for both, so those built turned right still do.
+		for (const auto &[kind, size] : { std::pair{ "servo_heavy", 3 }, std::pair{ "servo_heavy_large", 5 } }) {
+			Retired left;
+			left.name = std::string(kind) + "_turned_left";
+			left.shape = find_shape(std::string(kind) + "_turned");
+			for (int i = 0; i < kPaints; ++i) {
+				left.paint[std::size_t(i)] = i;
+			}
+			out.push_back(left);
+			add(heavy_servo(std::string(kind) + "_turned_right", size, true, 0), std::string(kind) + "_turned", true);
+		}
+		return out;
+	}();
+	const auto found = std::find_if(all.begin(), all.end(), [&](const Retired &one) { return one.name == name; });
+	return found == all.end() ? nullptr : &*found;
+}
+
 int find_shape(const std::string &name) {
 	const std::vector<Shape> &all = shapes();
 	for (std::size_t i = 0; i < all.size(); ++i) {
@@ -2602,6 +2716,8 @@ int turn_after(int second, int first) {
 	const Matrix next = product(turns()[std::size_t(second)], turns()[std::size_t(first)]);
 	return int(std::find(turns().begin(), turns().end(), next) - turns().begin());
 }
+
+int mirrored_turn(int turn, int axis) { return turn_of(product(across(axis), turns()[std::size_t(turn)])); }
 
 int turn_back(int turn) {
 	for (int other = 0; other < kTurns; ++other) {

@@ -47,11 +47,9 @@ const PART_SETTINGS := {
 	&"hinge_heavy": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
 	&"hinge_heavy_large": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
 	&"servo_heavy": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
-	&"servo_heavy_turned_left": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
-	&"servo_heavy_turned_right": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
+	&"servo_heavy_turned": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
 	&"servo_heavy_large": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
-	&"servo_heavy_large_turned_left": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
-	&"servo_heavy_large_turned_right": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
+	&"servo_heavy_large_turned": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
 	&"carriage": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
 	&"carriage_heavy": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
 	&"knob": [[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01],
@@ -238,6 +236,8 @@ static func spot_of(part: Dictionary) -> Vector4i:
 
 # ------------------------------------------------------------------ settings and links
 
+## What a part's settings and links are kept by: the cell that is its own (UnpBuild.get_part()'s `key`; for
+## nearly all parts the one their box begins in). `at`, below, is always this cell.
 static func key_of(cell: Vector3i) -> String:
 	return "%d,%d,%d" % [cell.x, cell.y, cell.z]
 
@@ -246,10 +246,44 @@ static func cell_of(key: String) -> Vector3i:
 	return LogicKeys.cell(key)
 
 
-## The id of the part that begins at a cell, &"" if none does.
+## The id of the part whose settings and links go by a cell, &"" if none do.
 func id_at(cell: Vector3i) -> StringName:
-	var part := build.get_part(cell)
-	return PartCatalog.id_of(part.shape) if not part.is_empty() and part.at == cell else &""
+	var part := build.get_keyed(cell)
+	return PartCatalog.id_of(part.shape) if not part.is_empty() else &""
+
+
+## An end of a link (LogicKeys) or "x,y,z" as it is written now. Until 0.7.3 a part went by the cell its
+## box begins in, where another part can begin too: then the one that has settings or links is meant.
+static func own_key(its_build: UnpBuild, key: String) -> String:
+	var at := LogicKeys.cell(key)
+	var part := its_build.get_keyed(at)
+	if part.is_empty():
+		return key
+	if not _has_extras(PartCatalog.id_of(part.shape)):
+		for other: Dictionary in its_build.get_parts_in(at, at):
+			if other.at == at and _has_extras(PartCatalog.id_of(other.shape)):
+				part = other
+				break
+	return key_of(part.key) + LogicKeys.suffix(key) if part.key != at and _has_extras(PartCatalog.id_of(part.shape)) else key
+
+
+static func _has_extras(id: StringName) -> bool:
+	return PART_SETTINGS.has(id) or id in LogicKeys.NAMED or LogicPorts.has_ports(id)
+
+
+## Settings and links of a build (own_key()): [settings, links].
+static func own_keys(its_build: UnpBuild, its_settings: Dictionary, its_links: Dictionary) -> Array:
+	var out_settings := {}
+	var out_links := {}
+	for key: String in its_settings:
+		if its_settings[key].has(VOLUME):   # the mark of a space: of the cell itself
+			out_settings.get_or_add(key, {})[VOLUME] = its_settings[key][VOLUME]
+		for setting: Variant in its_settings[key]:
+			if setting != VOLUME:
+				out_settings.get_or_add(own_key(its_build, key), {})[setting] = its_settings[key][setting]
+	for key: String in its_links:
+		out_links[own_key(its_build, key)] = own_key(its_build, its_links[key])
+	return [out_settings, out_links]
 
 
 func get_setting(cell: Vector3i, setting: StringName) -> Variant:
@@ -301,6 +335,8 @@ func apply_extra(op: Array, quiet := false) -> bool:
 	if op.size() < 3 or not op[0] is String or not op[1] is String or not _is_key(op[1]):
 		return false
 	var key: String = op[1]
+	if op[0] != "set" or op[2] != String(VOLUME):
+		key = own_key(build, key)
 	var id := id_at(cell_of(key))
 	if op[0] == "set" and op.size() == 4 and op[2] == String(VOLUME):   # any cell: 0 takes the mark away
 		if not (op[3] is int or op[3] is float) or int(op[3]) < 0 or int(op[3]) >= VOLUME_KINDS.size():
@@ -328,7 +364,8 @@ func apply_extra(op: Array, quiet := false) -> bool:
 		if op[2] == "inputs":
 			_fit_inputs(cell_of(key))
 	elif op[0] == "link" and op.size() == 3 and op[2] is String:
-		var from: String = op[2]
+		var from := own_key(build, op[2]) if _is_key(op[2]) else String(op[2])
+		op = ["link", key, from]
 		if not _takes(key):
 			return false
 		if from.is_empty():
@@ -524,6 +561,11 @@ func outputs_of(at: Vector3i, any_room := false) -> PackedStringArray:
 	return _outputs_seen[seen]
 
 
+## Whether a processor's code has a mistake: then it names no outputs, but keeps its links until it is put right.
+func has_mistake(at: Vector3i) -> bool:
+	return not UnpProgram.new().compile(str(get_setting(at, &"code")), PackedStringArray(), LogicKeys.MOST_INPUTS)
+
+
 ## `value` for a setting of a part with this id, within its range; null if there is no such setting.
 static func _fitted(id: StringName, setting: StringName, value: Variant) -> Variant:
 	if (setting == &"name" and id in LogicKeys.NAMED) or (id == &"slider" and setting in SLIDER_NAMES):
@@ -570,7 +612,7 @@ func prune_extras() -> void:
 	var gone := links.keys().filter(func(key: String) -> bool:
 		var from: String = links[key]
 		var output := LogicKeys.output_name(from)
-		return not _gives(from) or LogicKeys.part(from) == LogicKeys.part(key) or (not output.is_empty() and not output in outputs_of(cell_of(from), true)))   # (one too many for its size is kept: it may grow again)
+		return not _gives(from) or LogicKeys.part(from) == LogicKeys.part(key) or (not output.is_empty() and not output in outputs_of(cell_of(from), true) and not has_mistake(cell_of(from))))   # (one too many for its size is kept: it may grow again)
 	gone.sort_custom(func(a: String, b: String) -> bool: return LogicKeys.slot(a) > LogicKeys.slot(b))   # the last first: the others move up
 	for key: String in gone:
 		_unlink(key)
@@ -633,10 +675,15 @@ func take_vehicle(title: String, of_file: String, moved: Vector3i, parts: Packed
 	name = title
 	file = of_file
 	shift = moved
-	settings = its_settings
-	links = its_links
-	if take_parts(parts):
-		return true
+	settings = {}
+	links = {}
+	var read := UnpBuild.new()   # (whoever hears of the new parts finds their settings and links with them)
+	if read.take_bytes(parts):
+		var own := own_keys(read, its_settings, its_links)
+		settings = own[0]
+		links = own[1]
+		if take_parts(parts):
+			return true
 	name = before[0]
 	file = before[1]
 	shift = before[2]

@@ -27,7 +27,7 @@ const CLASH_MOST := 6000           # parts: more, and they aren't looked for
 ## hinges, whose pistons are under them as built and would otherwise not be seen.
 const PLACED_FLIPPED: Array[StringName] = [&"hinge_heavy", &"hinge_heavy_large"]
 ## Which way these parts point: they turn to stand on what they are put on.
-const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"servo_heavy": Vector3i.UP, &"servo_heavy_turned_left": Vector3i.UP, &"servo_heavy_turned_right": Vector3i.UP, &"servo_heavy_large": Vector3i.UP, &"servo_heavy_large_turned_left": Vector3i.UP, &"servo_heavy_large_turned_right": Vector3i.UP, &"carriage": Vector3i.UP, &"carriage_heavy": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_bent": Vector3i.UP,
+const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"servo_heavy": Vector3i.UP, &"servo_heavy_turned": Vector3i.UP, &"servo_heavy_large": Vector3i.UP, &"servo_heavy_large_turned": Vector3i.UP, &"carriage": Vector3i.UP, &"carriage_heavy": Vector3i.UP, &"hinge": Vector3i.UP, &"hinge_bent": Vector3i.UP,
 	&"hinge_3x3": Vector3i.UP, &"hinge_half": Vector3i.UP, &"hinge_bent_half": Vector3i.UP, &"dial": Vector3i.UP, &"processor": Vector3i.UP, &"processor_1x2": Vector3i.UP,
 	&"processor_2x2": Vector3i.UP, &"knob": Vector3i.UP, &"switch": Vector3i.UP, &"button": Vector3i.UP, &"slider": Vector3i.UP, &"light": Vector3i.UP, &"indicator": Vector3i.UP, &"bulb": Vector3i.UP, &"pipe_small": Vector3i.BACK,
 	&"pipe_small_bend": Vector3i.BACK, &"pipe_large": Vector3i.BACK, &"pipe_large_bend": Vector3i.BACK,
@@ -380,7 +380,7 @@ func redo() -> void:
 
 # ------------------------------------------------------------------ placing
 
-## Where the chosen part would go for what is under the mouse: {at, shape, turn, body}, `body` the
+## Where the chosen part would go for what is under the mouse: {at, shape, turn, body, on, side}, `body` the
 ## one it is put on (the turning half of a joint, if that is what is under the mouse).
 func target_for(aim: Dictionary) -> Dictionary:
 	var shape := PartCatalog.number_of(part)
@@ -403,19 +403,20 @@ func target_for(aim: Dictionary) -> Dictionary:
 			at[axis] = roundi(aim.point[axis] / VehicleDesign.GRID - size[axis] * 0.5)
 	var on: Dictionary = {} if aim.get("floor", false) else _part_at(aim)
 	var body := int(on.get("head", 0)) if aim.moving else int(on.get("body", 0))
+	var standing := {"at": on.at, "turn": on.turn, "moving": aim.moving} if not on.is_empty() else {}   # what its images' bodies are found by
 	if not on.is_empty() and not aim.moving:   # against a shaft or a wheel's hub: in line with it
 		var joined := design.build.get_shaft_fit(on.at, int(on.turn), side, aim.point, shape, _stretch, turn, _turned_by_hand)
 		if not joined.is_empty():
-			return {"at": joined.at, "shape": shape, "turn": joined.turn, "body": body, "size": VehicleDesign.turned_box(_stretch, joined.turn) if _stretch != Vector3i.ZERO else Vector3i.ZERO}
+			return {"at": joined.at, "shape": shape, "turn": joined.turn, "body": body, "on": standing, "side": side, "size": VehicleDesign.turned_box(_stretch, joined.turn) if _stretch != Vector3i.ZERO else Vector3i.ZERO}
 	# On a slope: in the room the part leaves in its own cells, if this one fits there (turned as it
 	# is, or unless it was turned by hand the first way that fits), the two sharing those cells.
 	var front: Vector3i = aim.get("front", aim.free)
 	if not on.is_empty() and front != aim.free and size == Vector3i.ONE and stretched == Vector3i.ZERO:
-		var turns: Array = [turn] if _turned_by_hand else [turn] + range(24)
+		var turns: Array = [turn] if _turned_by_hand else [turn] + Array(UnpBuild.get_turns_like(turn))
 		for tried: int in turns:
 			if design.build.why_not(front, shape, tried).is_empty():
-				return {"at": front, "shape": shape, "turn": tried, "body": body}
-	return {"at": at, "shape": shape, "turn": turn, "body": body, "size": stretched}
+				return {"at": front, "shape": shape, "turn": tried, "body": body, "on": standing}
+	return {"at": at, "shape": shape, "turn": turn, "body": body, "on": standing, "side": side, "size": stretched}
 
 
 ## The part a ray found (or {}): with its turn, as more than one can begin in a cell.
@@ -433,7 +434,7 @@ func _turn_for(side: Vector3i) -> int:
 	if _turned_by_hand or pointing == null:
 		return _turn
 	if PartCatalog.catalog_id(part) == &"wishbone":   # its spring stays above it
-		for turn: int in [_turn] + range(24):
+		for turn: int in [_turn] + Array(UnpBuild.get_turns_like(_turn)):
 			var basis := UnpBuild.get_turn_basis(turn)
 			if (basis * Vector3(pointing)).round() == Vector3(side) and basis.y.y > 0.9:
 				return turn
@@ -452,61 +453,52 @@ static func pointing_of(id: StringName) -> Variant:
 	return null
 
 
+## The mirrors that are on, as UnpBuild takes them (get_images() and what follows): 1 x, 2 y, 4 z.
+func _mirrors() -> int:
+	var on: Array = ui.tools.mirror
+	return int(on[0]) | int(on[1]) << 1 | int(on[2]) << 2
+
+
 ## The same part on the other sides of the mirrors, itself first. Parts are {at, shape, turn, …}.
-## `all`: also images that fall where one already is, so that the n-th is always the same mirror.
-func mirrored(one: Dictionary, all := false) -> Array[Dictionary]:
-	var out: Array[Dictionary] = [one]
-	var tools := ui.tools
-	for axis in 3:
-		if not tools.mirror[axis]:
-			continue
-		for other: Dictionary in out.duplicate():
-			var image: Dictionary = other.duplicate()
-			image.at[axis] = tools.mirror_at[axis] - other.at[axis] - VehicleDesign.box_of(other)[axis]
-			image.shape = UnpBuild.get_mirrored_shape(other.shape, other.turn, axis)
-			image.turn = UnpBuild.get_mirrored_turn(other.shape, other.turn, axis)
-			if image.has("paint_at"):
-				image.paint_at = UnpBuild.get_mirrored_paint(other.shape, other.turn, axis, other.paint_at)
-			if int(image.get("body", 0)) != 0:
-				image.body = _mirrored_body(int(other.body), axis)
-			if all or not out.any(func(known: Dictionary) -> bool: return VehicleDesign.spot_of(known) == VehicleDesign.spot_of(image)):
-				out.append(image)
+## The n-th is always across the same mirrors; some may be in one place.
+func mirrored(one: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	out.assign(UnpBuild.get_images(one, _mirrors(), ui.tools.mirror_at))
 	return out
 
 
-## The body on the other side of a mirror: the turning half of the joint that is the mirror image
-## of this body's joint, if there is one; else the same body.
-func _mirrored_body(body: int, axis: int) -> int:
-	for plan: Dictionary in design.build.get_bodies():
-		if int(plan.id) != body or plan.kind == &"loose" or plan.kind == &"main":
-			continue
-		var joint := design.build.get_part(plan.joint)
-		if joint.is_empty():
-			break
-		var at: Vector3i = joint.at
-		at[axis] = ui.tools.mirror_at[axis] - joint.at[axis] - VehicleDesign.box_of(joint)[axis]
-		var other := design.build.get_part(at)
-		if not other.is_empty() and other.at == at and UnpBuild.is_joint(other.shape):
-			return int(other.head)
-		break
-	return body
-
-
-## The parts (with their mirror images) that can go where they are, and whether any can't.
-func _placeable(parts: Array[Dictionary]) -> Array:
+## Which of some parts can go where they are, each with its mirror images or not at all: {parts: those that
+## go in, refused: those that don't (and their images), left_out: how many of `parts` that are, why: what is
+## in the way of the first}. An image that is there already stops nothing.
+func _placeable(parts: Array[Dictionary]) -> Dictionary:
 	var out: Array[Dictionary] = []
 	var refused: Array[Dictionary] = []
-	var taken := {}
-	for one in parts:
-		for image in mirrored(one):
-			if taken.has(VehicleDesign.spot_of(image)):
-				continue
-			taken[VehicleDesign.spot_of(image)] = true
-			if design.build.why_not(image.at, image.shape, image.turn, image.get("size", Vector3i.ZERO)).is_empty():
-				out.append(image)
-			else:
-				refused.append(image)
-	return [out, refused]
+	var why := ""
+	var left_out := 0
+	var first: Dictionary = _press.get("target", parts[0])
+	var bodies := design.build.get_mirrored_bodies(first, first.get("on", {}), first.get("side", Vector3i.ZERO), _mirrors(), ui.tools.mirror_at)
+	var groups := parts.map(mirrored)
+	var fits := design.build.get_placing(groups)
+	for i in groups.size():
+		var fit: PackedStringArray = fits[i]
+		var group: Array[Dictionary] = groups[i]
+		if fit[0] == "there" and parts.size() == 1:
+			fit[0] = _why_not(parts[0])
+		if Array(fit).all(func(said: String) -> bool: return said.is_empty() or said == "there"):
+			for k in group.size():
+				if fit[k].is_empty():
+					group[k].body = bodies[k]
+					out.append(group[k])
+			continue
+		if parts.size() > 1 and not Array(fit).any(func(said: String) -> bool: return not said in ["", "there", "alone", "own"]):
+			continue   # a drag that goes on past the mirror: its other side is made already
+		left_out += 1
+		for k in group.size():
+			if fit[k] != "there":
+				refused.append(group[k])
+			if why.is_empty() and not fit[k] in ["", "there", "alone"]:
+				why = "It would run into its own mirror image." if fit[k] == "own" else fit[k] if k == 0 else "On the other side of the mirror: %s" % fit[k]
+	return {"parts": out, "refused": refused, "left_out": left_out, "why": why if not why.is_empty() else "There is no room for this part here."}
 
 
 ## Places parts that fit (_placeable()) in one step, in the paint and material chosen.
@@ -519,10 +511,12 @@ func _place_parts(parts: Array[Dictionary]) -> void:
 				build.set_material(one.at, material, one.turn))
 	if not _program.is_empty() and _may_change_extras():   # chosen from the Processors tab
 		for one in parts:
-			if LogicKeys.is_processor(design.id_at(one.at)):
-				design.set_setting(one.at, &"name", str(_program.name).substr(0, VehicleDesign.most_name(design.id_at(one.at))))
-				design.set_setting(one.at, &"code", _program.code)
-				design.set_setting(one.at, &"inputs", _program.inputs)
+			var id := PartCatalog.id_of(one.shape)
+			if LogicKeys.is_processor(id):
+				var key: Vector3i = one.at + UnpBuild.get_shape_key(one.shape, one.turn, Vector3i.ZERO)
+				design.set_setting(key, &"name", str(_program.name).substr(0, VehicleDesign.most_name(id)))
+				design.set_setting(key, &"code", _program.code)
+				design.set_setting(key, &"inputs", _program.inputs)
 
 
 ## One part where a click on `aim` puts it, with its mirror images.
@@ -530,11 +524,10 @@ func place_on(aim: Dictionary) -> void:
 	if aim.is_empty():
 		return
 	var found := _placeable([target_for(aim)])
-	if found[0].is_empty():
-		var problem := _why_not(found[1][0]) if not found[1].is_empty() else ""
-		ui.say(problem if not problem.is_empty() else "There is no room for this part here.")
+	if found.parts.is_empty():
+		ui.say(found.why)
 	else:
-		_place_parts(found[0])
+		_place_parts(found.parts)
 
 
 ## What is under the mouse, or for an empty vehicle the floor of the area: there it can begin.
@@ -557,19 +550,12 @@ func _find_aim(point: Vector2) -> Dictionary:
 		"side": Vector3i.UP, "paint": 0, "moving": false, "point": at, "normal": Vector3.UP, "distance": ray[0].distance_to(at), "floor": true}
 
 
-## The parts in the box two of them span (or just the one), with their mirror images.
-func parts_between(from: Dictionary, to: Dictionary) -> Array[Dictionary]:
-	var out := {}
+## The parts in the box two of them span (or just the one), and what is where their mirror images would be,
+## whatever it is (UnpBuild.get_reached()); `inside`: only what is all inside there.
+func parts_between(from: Dictionary, to: Dictionary, inside := false) -> Array[Dictionary]:
 	var box := _box_of(from, to)
 	var parts: Array = [from] if VehicleDesign.spot_of(from) == VehicleDesign.spot_of(to) else design.build.get_parts_in(box[0], box[1] - Vector3i.ONE)
-	for part: Dictionary in parts:
-		for image in mirrored(part):
-			var there: Dictionary = design.build.get_part(image.at, image.turn)
-			if not there.is_empty():
-				out[VehicleDesign.spot_of(there)] = there
-	var list: Array[Dictionary] = []
-	list.assign(out.values())
-	return list
+	return design.build.get_reached(parts, _mirrors(), ui.tools.mirror_at, inside)
 
 
 ## The cells two parts span: [low, high (the first one outside)].
@@ -742,15 +728,23 @@ func _stretch_pairs(at: Vector3i, size: Vector3i) -> Array:
 	var now := _stretching.duplicate()
 	now.at = at
 	now.size = size
-	var was := mirrored(_stretching, true)
-	var will := mirrored(now, true)
+	var was := mirrored(_stretching)
+	var will := mirrored(now)
 	var out: Array = [[was[0], will[0]]]
 	for i in range(1, was.size()):
-		var there := design.build.get_part(was[i].at, int(was[i].turn))
-		if not there.is_empty() and there.shape == was[i].shape and there.size == was[i].size \
-				and not out.any(func(pair: Array) -> bool: return VehicleDesign.spot_of(pair[0]) == VehicleDesign.spot_of(there)):
+		var there := _same_as(was[i])
+		if not there.is_empty() and not out.any(func(pair: Array) -> bool: return VehicleDesign.spot_of(pair[0]) == VehicleDesign.spot_of(there)):
 			out.append([there, will[i]])
 	return out
+
+
+## The part that is there and looks and works as `one` would, however it is turned: {} if there is none.
+func _same_as(one: Dictionary) -> Dictionary:
+	for there: Dictionary in design.build.get_parts_in(one.at, one.at):
+		if there.at == one.at and there.shape == one.shape and there.size == VehicleDesign.box_of(one) \
+				and UnpBuild.get_same_turn(there.shape, there.turn) == UnpBuild.get_same_turn(one.shape, one.turn):
+			return there
+	return {}
 
 
 ## Gives the chosen part (and its mirror images) that box, if it can have it.
@@ -784,10 +778,21 @@ func _stretch_to(at: Vector3i, size: Vector3i) -> void:
 
 func paint_at(aim: Dictionary) -> void:
 	if not aim.is_empty() and not aim.get("floor", false):
-		design.edit(_paint.bind(_part_at(aim), aim.paint))
+		design.edit(_paint.bind(_part_at(aim), aim.paint, _paint_way(aim)))
 
 
-func _paint(build: UnpBuild, one: Dictionary, paint: int) -> void:
+## Which way the face looks that is painted (a colour can be of several): zero for a control's own colours,
+## which no face has.
+static func _paint_way(aim: Dictionary) -> Vector3:
+	return Vector3.ZERO if aim.get("decor", false) else aim.get("normal", Vector3.ZERO)
+
+
+## A face and those on the other sides of the mirrors that are painted with it: [[at, paint, turn], …].
+func _mirrored_faces(at: Vector3i, paint: int, turn: int, way: Vector3) -> Array:
+	return design.build.get_mirrored_faces(at, paint, turn, way, _mirrors(), ui.tools.mirror_at)
+
+
+func _paint(build: UnpBuild, one: Dictionary, paint: int, way: Vector3) -> void:
 	var color := ui.tools.color
 	var scope := ui.tools.scope
 	if scope == "plane" and build.get_plane_faces(one.at, paint, one.turn).is_empty():
@@ -801,20 +806,11 @@ func _paint(build: UnpBuild, one: Dictionary, paint: int) -> void:
 			build.replace_color(one.paint[paint], color)
 		"plane":
 			for face: Array in build.get_plane_faces(one.at, paint, one.turn):
-				var there := build.get_part(face[0], face[2])
-				for image in mirrored({"at": there.at, "shape": there.shape, "turn": there.turn, "size": there.size, "paint_at": face[1]}):
-					_paint_face(build, image)
+				for image: Array in _mirrored_faces(face[0], face[1], face[2], way):
+					build.set_paint(image[0], image[1], color, image[2])
 		_:
-			one["paint_at"] = paint
-			for image in mirrored(one):
-				_paint_face(build, image)
-
-
-## One face of a part, if that part is there as it should be (the mirror image of another).
-func _paint_face(build: UnpBuild, image: Dictionary) -> void:
-	var there := build.get_part(image.at, image.turn)
-	if not there.is_empty() and there.shape == image.shape and image.paint_at >= 0 and image.paint_at < (there.paint as PackedInt32Array).size():
-		build.set_paint(image.at, image.paint_at, ui.tools.color, image.turn)
+			for image: Array in _mirrored_faces(one.at, paint, one.turn, way):
+				build.set_paint(image[0], image[1], color, image[2])
 
 
 ## The colour of the face under the mouse becomes the paint: of the paint tool, of what is placed,
@@ -866,8 +862,7 @@ func turn_part(axis: int, back: bool) -> void:
 	_turned_by_hand = true
 
 
-## U, I and O: the part (or what is pasted) mirrored along x, y or z. A part that isn't its own mirror
-## image becomes its other hand.
+## U, I and O: the part (or what is pasted) mirrored along x, y or z.
 func flip_part(axis: int) -> void:
 	if tool == Tool.SELECT and _pasting:
 		selection.mirror_clipboard(axis)
@@ -876,11 +871,8 @@ func flip_part(axis: int) -> void:
 	if not _aim.is_empty():
 		_turn = _turn_for(_aim.side)
 	var shape := PartCatalog.number_of(part)
-	var other := PartCatalog.id_of(UnpBuild.get_mirrored_shape(shape, _turn, axis))
 	var box := VehicleDesign.turned_box(_stretch, _turn)   # a mirror image takes up the same box
 	_turn = UnpBuild.get_mirrored_turn(shape, _turn, axis)
-	if not other.is_empty():
-		part = other
 	if _stretch != Vector3i.ZERO:
 		_stretch = VehicleDesign.own_box_of({"shape": PartCatalog.number_of(part), "turn": _turn, "size": box})
 	_turned_by_hand = true
@@ -1132,28 +1124,22 @@ static func _clear_for_processor(build: UnpBuild, cell: Vector3i, span: Vector3i
 					build.remove(there.at, there.turn)
 
 
-## From the tune panel: a part's option, also for its mirror images.
+## From the tune panel: an option of a part. (Only of that one, whatever mirrors are on.)
 func change_setting(cell: Vector3i, setting: StringName, value: Variant) -> void:
-	if not _may_change_extras():
-		ui.part_panel.show_part(design, cell)
-		return
-	if setting == &"name" or setting in VehicleDesign.SLIDER_NAMES:   # names are each part's own
+	if _may_change_extras():
 		design.set_setting(cell, setting, value)
-		return
-	var id := design.id_at(cell)
-	var one := design.build.get_part(cell)
-	for image in mirrored({"at": cell, "shape": one.shape, "turn": one.turn}):
-		if design.id_at(image.at) == id or PartCatalog.family_of(design.id_at(image.at)) == PartCatalog.family_of(id):
-			design.set_setting(image.at, setting, value)
+	else:
+		ui.part_panel.show_part(design, cell)
 
 
 func set_primary(body: Dictionary, on: bool) -> void:
 	if not _may_change():
 		return
 	var joint: Vector3i = body.joint
-	var flags := int(design.build.get_part(joint).get("flags", 0))
+	var turn := int(body.joint_turn)
+	var flags := int(design.build.get_part(joint, turn).get("flags", 0))
 	design.edit(func(build: UnpBuild) -> void:
-		build.set_flags(joint, (flags | PRIMARY) if on else (flags & ~PRIMARY)))
+		build.set_flags(joint, (flags | PRIMARY) if on else (flags & ~PRIMARY), turn))
 	ui.say("Body is primary: it collides with everything." if on else "Body is secondary: it collides with nothing.")
 
 
@@ -1174,8 +1160,8 @@ func _merge_into(target: Dictionary) -> bool:
 		# Primary or secondary as the body chosen first is (a loose one counts as primary).
 		for body: Dictionary in build.get_bodies():
 			if int(body.id) == int(target.id) and StringName(body.kind) in [&"servo", &"hinge", &"carriage"]:
-				var flags := int(build.get_part(body.joint).get("flags", 0))
-				build.set_flags(body.joint, (flags | PRIMARY) if bool(from.primary) else (flags & ~PRIMARY)))
+				var flags := int(build.get_part(body.joint, int(body.joint_turn)).get("flags", 0))
+				build.set_flags(body.joint, (flags | PRIMARY) if bool(from.primary) else (flags & ~PRIMARY), int(body.joint_turn)))
 	ui.say("Merged into the main body." if into_main else "Merged.")
 	ui.part_panel.close()
 	return true
@@ -1350,12 +1336,10 @@ func _set_selection_material() -> void:
 func _unlink_outside() -> int:
 	var inside := {}
 	for one in selection.parts_in(design):
-		inside[one.at] = true
+		inside[LogicKeys.key_of(one.key)] = true
 	var crossing: Array[String] = []
 	for input: String in design.links:
-		var takes: Variant = design.build.get_part(LogicKeys.cell(input)).get("at")
-		var gives: Variant = design.build.get_part(LogicKeys.cell(design.links[input])).get("at")
-		if inside.has(takes) != inside.has(gives):
+		if inside.has(LogicKeys.part(input)) != inside.has(LogicKeys.part(design.links[input])):
 			crossing.append(input)
 	for input in crossing:
 		design.apply_extra(["link", input, ""])
@@ -1385,16 +1369,20 @@ func _paste_at(aim: Dictionary) -> Vector3i:
 
 
 ## What pasting with the clipboard's low corner at `at` does: {copies: the parts of each copy (the
-## pasted one and its mirror images) that go in, gone: the parts of the vehicle in their way (deleted:
+## pasted one and its mirror images) that go in, keys: for each copy, what the parts of the clipboard go by
+## there ("x,y,z" -> "x,y,z", VehicleDesign.key_of()), gone: the parts of the vehicle in their way (deleted:
 ## what is pasted comes first), refused: parts that can't go there even so (outside the area)}.
 func _paste_plan(at: Vector3i) -> Dictionary:
 	var copies: Array = []
+	var keys: Array[Dictionary] = []
 	for one in selection.pasted_at(at):
-		var images := mirrored(one, true)
+		var images := mirrored(one)
 		while copies.size() < images.size():
 			copies.append([])
+			keys.append({})
 		for k in images.size():
 			copies[k].append(images[k])
+			keys[k][VehicleDesign.key_of(one.key)] = VehicleDesign.key_of(images[k].at + UnpBuild.get_shape_key(images[k].shape, images[k].turn, images[k].size))
 	var gone := {}
 	var refused: Array[Dictionary] = []
 	var taken := {}
@@ -1419,7 +1407,7 @@ func _paste_plan(at: Vector3i) -> Dictionary:
 		kept.append(fits)
 	var parts: Array[Dictionary] = []
 	parts.assign(gone.values())
-	return {"copies": kept, "gone": parts, "refused": refused}
+	return {"copies": kept, "keys": keys, "gone": parts, "refused": refused}
 
 
 ## Where a new paste is first shown: on what is under the mouse, else on top of the vehicle.
@@ -1506,14 +1494,22 @@ func _paste_into(at: Vector3i) -> void:
 				if int(one.flags) != 0:
 					build.set_flags(one.at, int(one.flags), one.turn)
 				build.set_material(one.at, int(one.get("material", 0)), one.turn))
-	for key: String in selection.clip_settings:   # options and links come along
-		var cell := VehicleDesign.cell_of(key) + at
-		for setting: StringName in selection.clip_settings[key]:
-			if not design.id_at(cell).is_empty():
-				design.set_setting(cell, setting, selection.clip_settings[key][setting])
 	var links := {}
-	for key: String in selection.clip_links:
-		links[LogicKeys.moved(key, at)] = LogicKeys.moved(selection.clip_links[key], at)
+	var set_there := {}
+	for its_keys: Dictionary in plan.keys:   # options and links come along, to every copy (on a mirror, a part is in two: as in the first)
+		for key: String in selection.clip_settings:
+			var there: String = its_keys.get(key, "")
+			var id := design.id_at(VehicleDesign.cell_of(there)) if not there.is_empty() else &""
+			if id.is_empty() or set_there.has(there):
+				continue
+			set_there[there] = true
+			for setting: StringName in selection.clip_settings[key]:
+				design.set_setting(VehicleDesign.cell_of(there), setting, selection.clip_settings[key][setting])
+		for key: String in selection.clip_links:
+			var from: String = selection.clip_links[key]
+			var input: String = its_keys.get(LogicKeys.part(key), "") + LogicKeys.suffix(key)
+			if not links.has(input):
+				links[input] = its_keys.get(LogicKeys.part(from), "") + LogicKeys.suffix(from)
 	for key: String in selection.links_in:   # what was cut takes and gives as before, once
 		links[LogicKeys.moved(key, at)] = selection.links_in[key]
 	for key: String in selection.links_out:
@@ -2002,7 +1998,7 @@ func _on_press(event: InputEvent) -> void:
 					_press = {"logic": true}
 		Tool.TUNE:
 			if not _aim.is_empty() and not _aim.get("floor", false):
-				var at: Vector3i = _part_at(_aim).at
+				var at: Vector3i = _part_at(_aim).key
 				_set_tuned(at)
 				if event is InputEventMouseButton and (event as InputEventMouseButton).double_click and LogicKeys.is_processor(design.id_at(at)):
 					open_processor(at)
@@ -2076,20 +2072,19 @@ func _release() -> void:
 	var point := _mouse()
 	if _press.has("target"):
 		var found := _placeable(_dragged(point))
-		if found[0].is_empty() and not found[1].is_empty():
-			var first: Dictionary = found[1][0]
-			var problem := _why_not(first)
-			ui.say(problem if not problem.is_empty() else "There is no room for this part here.")
-		elif not found[0].is_empty():
-			_place_parts(found[0])
-			if not found[1].is_empty():
-				ui.say("%d %s had no room and %s left out." % [found[1].size(), "part" if found[1].size() == 1 else "parts", "was" if found[1].size() == 1 else "were"])
+		var left_out: int = found.left_out
+		if not found.parts.is_empty():
+			_place_parts(found.parts)
+			if left_out > 0:
+				ui.say("%d %s had no room and %s left out." % [left_out, "part" if left_out == 1 else "parts", "was" if left_out == 1 else "were"])
+		elif left_out > 0:
+			ui.say(found.why)
 	elif _press.has("select"):
 		var box := _box_of(_press.from, _press.to)
 		selection.low = box[0]
 		selection.high = box[1]
 	elif _press.has("from") and _press.get("material", false):
-		set_materials(parts_between(_press.from, _press.to), ui.tools.made_of)
+		set_materials(parts_between(_press.from, _press.to, true), ui.tools.made_of)
 	elif _press.has("from"):
 		delete_parts(parts_between(_press.from, _press.to))
 	elif _press.has("logic"):
@@ -2365,8 +2360,8 @@ func _show_aim(point: Vector2) -> void:
 				parts = [target_for(_aim)]
 			if not parts.is_empty():
 				var found := _placeable(parts)
-				marked = found[0]
-				refused = found[1]
+				marked = found.parts
+				refused = found.refused
 				if _press.has("target") and parts.size() > 1:
 					var span := _span(parts)
 					ui.show_size(design, span[1] - span[0], marked.size())
@@ -2388,13 +2383,13 @@ func _show_aim(point: Vector2) -> void:
 			fill = 0.45
 			edges = true
 			if _press.has("from"):
-				marked = parts_between(_press.from, _press.to)
+				marked = parts_between(_press.from, _press.to, true)
 				if VehicleDesign.spot_of(_press.to) != VehicleDesign.spot_of(_press.from):
 					box = _box_of(_press.from, _press.to)
 					ui.show_size(design, box[1] - box[0], marked.size())
 			elif not _aim.is_empty() and not _aim.get("floor", false):
 				var one := _part_at(_aim)
-				marked = parts_between(one, one)
+				marked = parts_between(one, one, true)
 		Tool.BODIES:   # the whole body under the mouse; the chosen one stands out, the others darker
 			fill = 0.0
 			color = Color.WHITE
@@ -2412,7 +2407,7 @@ func _show_aim(point: Vector2) -> void:
 		Tool.TUNE:
 			fill = 0.0
 			if _tuned != null:
-				marked = [design.build.get_part(_tuned)]
+				marked = [design.build.get_keyed(_tuned)]
 				color = Color.WHITE
 			elif not _aim.is_empty() and not _aim.get("floor", false):
 				marked = [_part_at(_aim)]
@@ -2596,7 +2591,7 @@ func _paint_outline() -> PackedVector3Array:
 	if _aim.get("decor", false) and scope == "plane":
 		scope = ""   # a control's own colour: just that (_paint())
 	var color: int = paints[_aim.paint] if _aim.paint >= 0 and _aim.paint < paints.size() else 0
-	var key := "%s|%s|%d|%d|%d|%s|%s" % [scope, VehicleDesign.spot_of(one), _aim.paint, color, design.build.get_fingerprint(), ui.tools.mirror, ui.tools.mirror_at]
+	var key := "%s|%s|%d|%s|%d|%d|%s|%s" % [scope, VehicleDesign.spot_of(one), _aim.paint, _paint_way(_aim), color, design.build.get_fingerprint(), ui.tools.mirror, ui.tools.mirror_at]
 	if key == _paint_key:
 		return _paint_lines
 	_paint_key = key
@@ -2608,13 +2603,9 @@ func _paint_outline() -> PackedVector3Array:
 			faces = design.build.get_paint_faces("same", color, MOST_OUTLINED)
 		"plane":
 			for face: Array in design.build.get_plane_faces(one.at, _aim.paint, one.turn):
-				var there := design.build.get_part(face[0], face[2])
-				for image in mirrored({"at": there.at, "shape": there.shape, "turn": there.turn, "size": there.size, "paint_at": face[1]}):
-					faces.append([image.at, image.paint_at, image.turn])
+				faces.append_array(_mirrored_faces(face[0], face[1], face[2], _paint_way(_aim)))
 		_:
-			one["paint_at"] = _aim.paint
-			for image in mirrored(one):
-				faces.append([image.at, image.paint_at, image.turn])
+			faces = _mirrored_faces(one.at, _aim.paint, one.turn, _paint_way(_aim))
 	_paint_lines = design.build.get_face_lines(faces)
 	return _paint_lines
 

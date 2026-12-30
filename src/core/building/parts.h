@@ -53,7 +53,13 @@ inline Cell side_step(int side) {
 	return out;
 }
 
-constexpr int kTurns = 24;   // ways to put a box on a grid
+// The ways a part can stand on the grid: 24 turns, and the same 24 of its mirror image (across its own
+// x). A part that is its own mirror image never needs the latter (Shape::mirrors); one that isn't, such as
+// a servo, which turns the other way round in a mirror, or a corner longer one way than the other,
+// is itself mirrored: there are no second parts for the other hand.
+constexpr int kRotations = 24;
+constexpr int kTurns = 2 * kRotations;
+constexpr bool is_mirrored(int turn) { return turn >= kRotations; }
 constexpr int kPaints = 12;  // faces of one part that can have a colour of their own, at most
 
 // A flat side of a part.
@@ -174,9 +180,13 @@ struct Turned {
 	int run_axis = -1;                            // parts in a row along it can be one piece
 	int fixed_axes = 0;                           // bits of the axes it isn't stretched along (a panel's thickness)
 	int uniform_axes = 0;                         // of glass: bits of the axes it is the same cell after cell along (a flat pane's face)
-	Point joint_point, joint_axis;                // of a servo or hinge: what its moving half turns around (a carriage: slides along)
+	// Of a servo or hinge: what its moving half turns around, the right-hand way (so that a mirrored one
+	// turns as its mirror image does); a carriage slides along it.
+	Point joint_point, joint_axis;
 	Point track_at;                               // of a carriage: the middle of its own cell of track
-	int hand = 0;                                 // built turned to one end (-1, 1); a mirror image has the other hand
+	// The cell its settings and links go by, from its low corner: the first that is all its own
+	// (own_cell()), where no other part can be; its low corner if it has none such.
+	Cell key;
 	std::vector<Rod> rods;                        // its pistons (Rod)
 	std::vector<Shaft> shafts;                    // of a part of a drivetrain (Shape::drive)
 	// Of a joint that collides as boxes (Shape::box_collision): the cells of its box that are its
@@ -259,17 +269,34 @@ struct Shape {
 	int old_paints = 0;
 	int copies = 0;
 	std::array<Turned, kTurns> turned;
+	// It looks one way though its pieces don't say so, for what the game draws on it (a dial's pointer, a
+	// lamp's bulb): alike only left to right, across its own x, whatever its pieces are.
+	bool faced = false;
 	// The turn that is this part's mirror image across an axis, and which paint becomes which.
 	struct Mirror {
-		int shape = -1; // the part it becomes (most are their own mirror image)
+		int shape = -1; // the part it becomes: itself, but for a window's frames, which are of an edge of their glass
 		int turn = -1;
 		std::array<int, kPaints> paint{};
 	};
 	std::array<std::array<Mirror, 3>, kTurns> mirrors;
+	// The first turn it looks and works the same in as in each: a block's are all 0.
+	std::array<int, kTurns> same{};
+	// Which of its colours in each turn is where each is in that turn (`same`).
+	std::array<std::array<int, kPaints>, kTurns> same_paint{};
 };
 
 const std::vector<Shape> &shapes();
 int find_shape(const std::string &name); // -1: no such part
+
+// Parts there no longer are, and what they are now: another part, turned. Old files and hotbars have them.
+struct Retired {
+	std::string name;
+	int shape = -1;
+	int turn = 0;                    // turned t, it is the new one turned turn_after(t, this)
+	std::array<int, kPaints> paint{}; // which of the new one's paints each of its was
+	bool reversed = false;           // a servo whose angles counted the other way (Part::kReversed)
+};
+const Retired *find_retired(const std::string &name); // null: none
 
 constexpr int kMostStretch = 16; // cells a stretched part's box reaches along any axis at most
 
@@ -292,6 +319,7 @@ Point turn_point(int turn, const Point &p);
 // The turn that is `first` followed by a quarter turn around an axis.
 int quarter_turn(int first, int axis, bool back);
 int turn_after(int second, int first); // `first` and then `second`
+int mirrored_turn(int turn, int axis); // `turn` and then mirrored across an axis
 int turn_back(int turn);               // the turn that undoes it
 
 } // namespace unp::building

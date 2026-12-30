@@ -101,6 +101,7 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, const unp::buildin
 		Apart one;
 		one.spot = spot;
 		one.shape = part.shape;
+		one.key = unp::building::Build::key_of(spot, part);
 		for (std::size_t i = 0; i < plan.size(); ++i) {
 			one.body = plan[i].has(part.body) ? int(i) : one.body;
 		}
@@ -149,7 +150,7 @@ Array UnpBakedVehicle::get_apart() const {
 	Array out;
 	for (const Apart &one : m_apart) {
 		Dictionary of;
-		of["at"] = Vector3i(one.spot.at.x, one.spot.at.y, one.spot.at.z);
+		of["at"] = Vector3i(one.key.x, one.key.y, one.key.z);
 		of["turn"] = one.spot.turn;
 		of["shape"] = one.shape;
 		of["body"] = one.body;
@@ -185,6 +186,7 @@ Dictionary UnpBakedVehicle::get_body(int index) const {
 	out["paint"] = paint;
 	out["primary"] = body.plan.main || body.plan.loose || body.plan.primary;
 	out["joint"] = Vector3i(body.plan.joint.x, body.plan.joint.y, body.plan.joint.z);
+	out["joint_key"] = Vector3i(body.plan.key.x, body.plan.key.y, body.plan.key.z);
 	out["key"] = unp::building::body_key(body.plan.id);
 	out["mass"] = body.mass;
 	out["solids"] = body.solids;

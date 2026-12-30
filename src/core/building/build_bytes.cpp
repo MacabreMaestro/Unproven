@@ -13,10 +13,9 @@ namespace unp::building {
 namespace {
 
 constexpr std::uint8_t kMagic[4] = { 'U', 'N', 'P', 'B' };
-constexpr std::uint8_t kFormat = 6;   // 1: before servos and hinges (legacy()); 2: bodies by the cell of their joint;
+constexpr std::uint8_t kFormat = 7;   // 1: before servos and hinges (legacy()); 2: bodies by the cell of their joint;
                                       // 3: bodies by number; 4: parts of many colours say how many; 5: stretched parts;
-                                      // 6: materials
-
+                                      // 6: materials; 7: mirrored parts (is_mirrored())
 
 struct Writer {
 	std::vector<std::uint8_t> bytes;
@@ -158,6 +157,7 @@ struct Legacy {
 	Cell size{ 1, 1, 1 }; // as it was
 	int split = -1;       // -2: into blocks; 0..2: into pieces one long along this axis of it
 	bool joint = false;   // all colours as its first one
+	const Retired *was = nullptr; // it is another part now, turned
 };
 
 Legacy legacy(const std::string &name) {
@@ -329,6 +329,10 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 		}
 		const std::string name(reinterpret_cast<const char *>(data + in.at), length);
 		names.push_back(old ? legacy(name) : Legacy{ find_shape(name) });
+		if (names.back().shape < 0) {
+			names.back().was = find_retired(name);
+			names.back().shape = names.back().was != nullptr ? names.back().was->shape : -1;
+		}
 		in.at += length;
 		if (names.back().shape < 0) {
 			return false; // from a newer version
@@ -370,10 +374,16 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 		const Legacy &kind = names[shape];
 		Part part;
 		part.shape = std::uint16_t(kind.shape);
-		part.turn = std::uint8_t(turn);
+		part.turn = std::uint8_t(kind.was != nullptr ? turn_after(int(turn), kind.was->turn) : int(turn));
 		part.size = size;
 		part.body = format >= 3 ? bodies[body] : body > 0 ? legacy_body(joints[body - 1]) : 0u;
 		read_paint(in, part, color);
+		if (kind.was != nullptr) {
+			const std::array<std::uint32_t, kPaints> paint = part.paint;
+			for (int i = 0; i < part.form().paints; ++i) {
+				part.paint[std::size_t(kind.was->paint[std::size_t(i)])] = paint[std::size_t(i)];
+			}
+		}
 		if (format >= 6) {
 			const std::uint32_t material = in.number();
 			in.good &= material < std::uint32_t(kMaterials);
@@ -388,7 +398,10 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 				part.head = legacy_body(at); // what was on it named it by its cell
 			}
 			if (!old) {
-				part.flags = std::uint8_t(in.number() & Part::kPrimary);
+				part.flags = std::uint8_t(in.number() & Part::kFlags);
+			}
+			if (kind.was != nullptr && kind.was->reversed) {
+				part.flags |= Part::kReversed;
 			}
 		}
 		if (!in.good) {
@@ -484,7 +497,7 @@ bool Build::take_step(const std::uint8_t *data, std::size_t size, Step &done) {
 			if (change.after.is_joint()) {
 				change.after.head = in.number();
 				in.good &= change.after.head != 0;
-				change.after.flags = std::uint8_t(in.number() & Part::kPrimary);
+				change.after.flags = std::uint8_t(in.number() & Part::kFlags);
 			}
 		}
 		if (!in.good) {
