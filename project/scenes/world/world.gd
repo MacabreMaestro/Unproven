@@ -938,14 +938,17 @@ func _check_truck(failures: PackedStringArray) -> void:
 	build.end(1)
 	var place := await _open_ground()
 	var beside := player.feet_position()
-	var problem: String = await vehicles.spawn("Truck", build.to_bytes(), func() -> Transform3D: return place,
+	var sunk := place.translated(physics_world.get_upright(place.origin).y * -0.7)   # 0.4 m in the ground: it is lifted out
+	var problem: String = await vehicles.spawn("Truck", build.to_bytes(), func() -> Transform3D: return sunk,
 		func() -> Dictionary: return {"feet": beside, "look": Vector3.FORWARD})
 	if not problem.is_empty():
 		failures.append("the truck wasn't made: %s" % problem)
 		await _go_back(start)
 		return
-	await _physics_frames(120)
 	var truck: Vehicle = vehicles.all().back()
+	if physics_world.get_height_above_ground(truck.frame().origin) < -0.1:
+		failures.append("the truck was made %.2f m in the ground" % -physics_world.get_height_above_ground(truck.frame().origin))
+	await _physics_frames(120)
 	var machines := truck.machines
 	if machines == null or truck.seat_count() != 1 or int(machines.info.driven) != 2 or int(machines.info.steered) != 2 or not (machines.info.problems as Array).is_empty():
 		failures.append("the truck isn't what it should be: %s" % [machines.info if machines != null else {}])

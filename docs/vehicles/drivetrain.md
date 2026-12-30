@@ -23,7 +23,7 @@ The front wheels steer unless a wheel's settings say otherwise. Stiffness of spr
 
 **Differentials** that aren't locked rub a little inside: the wheel that holds gets up to a half more than one that spins. With one wheel in the air the other still gets next to nothing; lock it. An automatic goes into reverse once the vehicle has stopped, even while a wheel spins. **Brakes** are stronger than the engine: with both on, it stands.
 
-**Springs** belong to the axle or the suspension arm: travel, ride height, stiffness, damping and anti-roll. 50 is what is worked out from the weight on them.
+**Springs** belong to the axle or the suspension arm: travel, ride height, stiffness, damping and anti-roll. 50 is what is worked out from the weight on them. Anti-roll holds a fifth as much up to a walk (2 m/s) and all of it from 7 m/s: held stiff, the axles would lift wheels off uneven ground and leave the vehicle stuck.
 
 **Tires and ground.** Grip and rolling resistance come from what the terrain is made of under each wheel (`WorldSurface::mix()`: rock, soil, sand, snow, mud, ice), how wet it is, the kind of tire, its pressure and size, and the load (`traction()`). Low pressure helps on loose ground and rolls harder on firm ground.
 

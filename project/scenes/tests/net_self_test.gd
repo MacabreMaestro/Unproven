@@ -34,6 +34,10 @@ func _ready() -> void:
 		for file in DirAccess.get_files_at(FOLDER) if DirAccess.dir_exists_absolute(FOLDER) else PackedStringArray():
 			DirAccess.remove_absolute(FOLDER.path_join(file))
 		DirAccess.make_dir_recursive_absolute(FOLDER)
+		for who in ["a", "b", "m"]:   # left by a test that was broken off
+			SaveSystem.root = "user://test_net_saves_" + who
+			for slot in SaveSystem.list_slots():
+				SaveSystem.delete_slot(slot.slot)
 		own_port = randi_range(20000, 45000)
 	Net.transport = LocalTransport.new(own_port, {"m": "Maker", "a": "Ada", "b": "Ben"}[_who])
 	Net.put_out.connect(func(why: String) -> void: _say("out_" + _who, why))   # Maker tells, if nobody comes
@@ -46,6 +50,9 @@ func _ready() -> void:
 	DirAccess.remove_absolute(SaveSystem.root)
 	_forget_builds()
 	if _who == "m":
+		for who in ["a", "b"]:
+			if not _failures.is_empty() and FileAccess.file_exists(FOLDER.path_join("out_" + who)):
+				_failures.append("%s was put out: %s" % [who, await _hear("out_" + who)])
 		print("NET SELF TEST %s" % ("PASS" if _failures.is_empty() else "FAIL\n  - " + "\n  - ".join(_failures)))
 	get_tree().quit(0 if _failures.is_empty() else 1)
 
@@ -186,7 +193,7 @@ func _vehicles() -> Dictionary:
 # Driving: Maker's truck, with Ada at the wheel.
 
 func _drive_as_maker(ada: int) -> void:
-	var truck: Vehicle = _world.vehicles.get_vehicle(await _make_van("Maker's truck", -5.0, TestTruck.build_in))
+	var truck: Vehicle = _world.vehicles.get_vehicle(await _make_van("Maker's truck", _free_lane(), TestTruck.build_in))
 	if truck == null:
 		return
 	await get_tree().create_timer(1.0).timeout
@@ -199,7 +206,8 @@ func _drive_as_maker(ada: int) -> void:
 	var from := truck.frame().origin
 	_say("m_drive")
 	await _until(func() -> bool: return truck.machines.throttle > 0.9 and truck.machines.rpm(0) > 700.0, "the engine doesn't turn for Maker as Ada drives")
-	await _until(func() -> bool: return truck.frame().origin.distance_to(from) > 3.0, "the truck doesn't go for Maker as Ada drives")
+	if not await _until(func() -> bool: return truck.frame().origin.distance_to(from) > 3.0, "the truck doesn't go for Maker as Ada drives"):
+		_check(false, "it went %.2f m, %d rpm, wheels %s, in world %d" % [truck.frame().origin.distance_to(from), truck.machines.rpm(0), range(4).map(func(i: int) -> Dictionary: return truck.machines.wheel_state(i)), _world.config.seed])
 	await _until(func() -> bool: return truck.machines.picked == 2, "Maker doesn't get the gear Ada picks")
 	var other: OtherPlayer = _world.shared.get_other(ada)
 	var seat: Dictionary = truck.seat_place(0)
@@ -216,6 +224,19 @@ func _drive_as_maker(ada: int) -> void:
 	_check(_world.seating.is_driving(), "Maker lost the seat to Ada")
 	_world.seating.leave()
 	_world.vehicles.remove(truck.id)
+
+
+## How far to the right a truck has no tree in front of it for 25 m. Maker's van was pushed the other way.
+func _free_lane() -> float:
+	var area: Transform3D = _world.editor_stations.area_of(0)
+	for right: float in range(-5, -40, -3):
+		var free := true
+		for ahead: float in range(0, 30, 4):
+			var at: PackedFloat64Array = _world.physics_world.to_world(area * Vector3(right, 0.0, -ahead))
+			free = free and _world.surface.get_trees(at[0], at[2], 4.0).is_empty()
+		if free:
+			return right
+	return -5.0
 
 
 func _drive_as_ada() -> void:
@@ -431,6 +452,9 @@ func _test_together(port: int) -> void:
 	_say("walk")
 	var there: Variant = await _hear("a_walked")
 	print("host sent %.1f kB/s to two players while one walked" % (_sent_bytes() / 1.024 / (Time.get_ticks_msec() - started)))
+	if there == null:
+		_take_failures()
+		return
 	await get_tree().create_timer(0.5).timeout
 	var ada: OtherPlayer = _world.shared.get_other(there.member)
 	var place: Array = there.place

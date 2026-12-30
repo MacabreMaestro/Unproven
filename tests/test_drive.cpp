@@ -237,6 +237,21 @@ TEST_CASE("drive: springs stand as high, settle as fast and lean as little as th
 	CHECK(loose > stiff * 1.25f);
 }
 
+TEST_CASE("drive: on twisted ground every wheel keeps some weight, and it gets away") {
+	// Two wheels across from each other 4 cm higher than the other two, whatever way it goes.
+	const auto twisted = [](double x, double z) { return 10.0 + 0.03 * x * z; };
+	Truck truck(twisted);
+	truck.run(3.0, 0, 1.0f, 0, true);
+	float least = 1e9f;
+	for (int i = 0; i < 4; ++i) {
+		least = std::min(least, truck.drive().state(i).load);
+	}
+	truck.run(3.0, 1.0f, 0);
+	MESSAGE("twisted ground: least load ", least / (5000.0f * 9.81f / 4.0f), " of a wheel's share, after 3 s ", truck.forward(), " m/s");
+	CHECK(least > 0.1f * 5000.0f * 9.81f / 4.0f);
+	CHECK(truck.forward() > 3.0f);
+}
+
 TEST_CASE("drive: it steers where its wheels point, and stays on them") {
 	Truck truck(flat);
 	truck.run(5.0, 0.6f, 0);

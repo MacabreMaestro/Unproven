@@ -29,6 +29,8 @@ constexpr float kSlipAngle = 0.12f; // sideways slip (of the speed) at which a t
 constexpr float kDrag = 0.8f;       // of its cross-section: a truck's, not a brick's
 constexpr float kAir = 1.225f;      // kg/m^3
 constexpr float kRollCenter = 0.6f; // an axle's springs against leaning: this much of their stiffness more
+constexpr float kLoose = 0.2f;      // of that, up to a walk: held stiff, the axles would lift wheels off uneven ground
+constexpr float kWalk = 2.0f, kBends = 7.0f; // m/s: from here it holds more, and from here all it can
 
 // The weight on each wheel of a body at rest: the flattest spread that holds it up without turning it.
 std::vector<float> weights(const std::vector<JPH::Vec3> &at, JPH::Vec3Arg up, JPH::Vec3Arg middle, float weight) {
@@ -409,9 +411,14 @@ void Drive::begin(float dt) {
 	// Jolt adds what a bar gives to the speed that the spring beside it works against, and that spring
 	// turns a speed into dt (damping + dt stiffness) of push: divided by that, the bar pushes as it should.
 	for (Part &part : m_parts) {
-		for (std::size_t i = 0; part.constraint && i < part.bars.size(); ++i) {
+		if (!part.constraint || part.bars.empty()) {
+			continue;
+		}
+		const float speed = m_system.GetBodyInterface().GetLinearVelocity(part.body).Length();
+		const float holds = kLoose + (1.0f - kLoose) * std::clamp((speed - kWalk) / (kBends - kWalk), 0.0f, 1.0f);
+		for (std::size_t i = 0; i < part.bars.size(); ++i) {
 			const Part::Bar &bar = part.bars[i];
-			part.constraint->GetAntiRollBars()[i].mStiffness = bar.stiffness / (dt * (bar.damping + dt * bar.spring));
+			part.constraint->GetAntiRollBars()[i].mStiffness = holds * bar.stiffness / (dt * (bar.damping + dt * bar.spring));
 		}
 	}
 	for (const JPH::BodyID &id : m_bodies) {

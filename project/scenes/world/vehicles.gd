@@ -26,6 +26,8 @@ const LOOKS := 12.0              # metres from which one can clear one or take i
 const TURNS_FROM := 3.0          # metres from which one can turn a knob
 const HOLD_AFTER := 0.3          # seconds: a knob held this long keeps turning
 const KNOB_TOLD_EVERY := 0.1     # seconds, while one is turned
+const GROUND_LOOKS := 8          # each way under a new one: where the ground is looked at
+const MOST_UP := 1.0             # metres: further into the ground, it was meant to be
 const CLEARS := 1.2              # metres around it without trees
 const MOST_CLEARINGS := 1000
 const MOST_SEATS := 256          # on one
@@ -126,6 +128,7 @@ func spawn(title: String, build_bytes: PackedByteArray, frame_now: Callable, asi
 		return "This vehicle can't be read."
 	var frame: Transform3D = frame_now.call()   # only now: the scene's origin may have moved
 	var bounds := baked.get_bounds()
+	frame.origin += _out_of_ground(frame, bounds)
 	var middle := frame * Transform3D(Basis(), bounds.get_center())
 	var half := bounds.size * 0.5
 	# Only someone it would be made on top of is moved: to the screen of the vehicle editor.
@@ -181,6 +184,18 @@ func _make(vehicle: Vehicle, baked: UnpBakedVehicle, frame: Transform3D, control
 	if _collider_view:
 		vehicle.set_collider_view(true)
 	return true
+
+
+## How far a new one has to go up, so that it doesn't begin in ground that is higher than the vehicle
+## editor stands: held in there, it couldn't move until it had worked its way out.
+func _out_of_ground(frame: Transform3D, bounds: AABB) -> Vector3:
+	var up := physics_world.get_upright(frame * bounds.get_center()).y
+	var most := 0.0
+	for i in GROUND_LOOKS + 1:
+		for k in GROUND_LOOKS + 1:
+			var under := frame * (bounds.position + bounds.size * Vector3(float(i) / GROUND_LOOKS, 0.0, float(k) / GROUND_LOOKS))
+			most = maxf(most, -physics_world.get_height_above_ground(under))
+	return up * minf(most, MOST_UP)
 
 
 ## Trees and bushes that would stand in it are gone for good.
