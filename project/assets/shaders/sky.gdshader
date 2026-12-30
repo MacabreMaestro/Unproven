@@ -11,6 +11,7 @@ uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0);
 // The moon moves every frame (LightingRig._update_stars): a global, so the sky's light isn't
 // worked out again each time.
 global uniform vec3 world_moon_direction;
+global uniform float world_sun_seen;   // 0..1: 0 behind a cloud or in fog (LightingRig.sun_seen)
 uniform sampler2D moon_surface : source_color, filter_linear_mipmap, repeat_disable;   // MoonSurface
 uniform vec3 glow = vec3(0.0);
 uniform vec3 disc_color = vec3(6.0);
@@ -135,7 +136,7 @@ vec3 outdoor_sky(vec3 dir_in, bool cubemap) {
 	if (!cubemap) {
 		float clear = world_haze.z;
 		float sun = dot(dir, sun_now);
-		color += disc_color * smoothstep(0.99988, 0.99995, sun) * clear;
+		color += disc_color * smoothstep(0.99988, 0.99995, sun) * world_sun_seen;
 		float seen = max(stars, 1.0 - air);   // in daylight only from space
 		if (seen > 0.01) {
 			color += night_sky(dir, color, seen * clear);

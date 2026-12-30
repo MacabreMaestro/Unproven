@@ -79,6 +79,11 @@ static func _add_waves(material: ShaderMaterial) -> void:
 	_show_heading(material)
 
 
+## Everything the sun glitters on (sun_glitter_at in cloud_cover.gdshaderinc).
+static func waters() -> Array[ShaderMaterial]:
+	return [water(), get_material(&"water_far"), get_material(&"inland_water"), get_material(&"inland_water_turned")]
+
+
 ## The picture of the wind around (CloudLayer), for the whitecaps seen from afar.
 static func set_sea_air(air: Texture2D) -> void:
 	for material: ShaderMaterial in [water(), get_material(&"water_far") as ShaderMaterial]:

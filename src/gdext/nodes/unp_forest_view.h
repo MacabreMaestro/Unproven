@@ -9,6 +9,8 @@
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/multi_mesh.hpp>
 #include <godot_cpp/classes/node3d.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/packed_vector4_array.hpp>
 
 #include "core/worldgen/forest.h"
 #include "gdext/resources/unp_world_surface.h"
@@ -17,6 +19,7 @@
 #include <deque>
 #include <memory>
 #include <unordered_map>
+#include <vector>
 
 namespace unp::gdext {
 using namespace godot;
@@ -33,6 +36,10 @@ public:
 	void set_surface(const Ref<UnpWorldSurface> &surface);
 	// The surface has more clearings. (If it has fewer, set_surface() brings the trees back.)
 	void refresh_clearings();
+	// Where rain that comes down on these places (in the scene) meets leaves or branches of the trees
+	// close by: for each the way up there (x, y, z) and w = how far below the place it is, -1: none.
+	// `bare`: 0..1, how far the trees that shed their leaves have done so.
+	PackedVector4Array find_tops(const PackedVector3Array &places, float bare) const;
 	// The model of a kind and variant (kind * 2 + variant).
 	void set_model(int model, const Ref<Mesh> &mesh);
 	// A flat square 1 x 1 around its middle, with the material that shows the pictures.
@@ -63,6 +70,14 @@ private:
 		std::chrono::steady_clock::time_point since; // its trees come up one after another
 		double grown = 0.0; // share of them that stand, 0..1
 	};
+	// What a model shows from above: heights and slopes over a square of kTops x kTops, as the model
+	// is made (1 high). Rain lands on it.
+	static constexpr int kTops = 48;
+	struct Tops {
+		float half = 0.0f; // of the square's side; 0: none
+		std::vector<Vector4> cells; // w = height, below 0: nothing there
+	};
+	Tops m_tops[unp::worldgen::kTreeModels];
 	void clear();
 	void upload(unp::worldgen::ForestCell &&data);
 	void place(const Cell &cell) const;

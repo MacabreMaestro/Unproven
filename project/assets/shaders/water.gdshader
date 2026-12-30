@@ -16,6 +16,7 @@ render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_di
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/rain_ripples.gdshaderinc"
 #include "res://assets/shaders/sea.gdshaderinc"
+#include "res://assets/shaders/cloud_cover.gdshaderinc"
 
 uniform sampler2D sea_air : filter_linear, repeat_disable;   // the wind around (sea_roughness_at)
 
@@ -165,8 +166,11 @@ void fragment() {
 		float glint = pow(max(dot(mirrored_sun, world_sun_direction), 0.0), sharp) * mix(1.0, 0.4, storm) * pow(sharp / 900.0, 0.25);
 		// Rough water breaks it into sparkles, not whole facets; far off they blend to a sheen.
 		float sparkle = smoothstep(0.62, 0.82, wrapped_noise(flat_at + world_state.x * SEA_DRIFT * vec2(3.0, -2.0), 8192.0));
-		glint *= mix(1.0, mix(sparkle * 1.3, 0.5, blur), smoothstep(0.05, 0.3, storm));
-		EMISSION += vec3(1.0, 0.94, 0.82) * glint * world_state.w * (1.0 - foam) * (1.0 - far_share) * 5.0 / max(cover, 0.05);
+		glint *= mix(1.0, mix(sparkle * 1.3, 0.5, blur), smoothstep(0.05, 0.3, storm)) * (1.0 - foam) * (1.0 - far_share) * 5.0 / max(cover, 0.05);
+		glint += far_share > 0.0 ? sea_far_glint(up, eye, rough) * far_share : 0.0;
+		if (glint > 0.002) {
+			EMISSION += vec3(1.0, 0.94, 0.82) * glint * sun_glitter_at(flat_at);
+		}
 		ALPHA = mix(cover, 1.0, far_share);
 		SPECULAR = 0.0;
 		// Never a broken value: one pixel of it lit up the sea as a glowing spot with a black

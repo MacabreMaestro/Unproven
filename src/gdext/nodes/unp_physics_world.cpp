@@ -90,6 +90,7 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_character_swimming", "handle"), &UnpPhysicsWorld::is_character_swimming);
 	ClassDB::bind_method(D_METHOD("add_static_box", "position", "half_extents"), &UnpPhysicsWorld::add_static_box);
 	ClassDB::bind_method(D_METHOD("add_static_hull", "position", "points"), &UnpPhysicsWorld::add_static_hull);
+	ClassDB::bind_method(D_METHOD("cast_rays", "from", "way"), &UnpPhysicsWorld::cast_rays);
 	ClassDB::bind_method(D_METHOD("raycast", "from", "to", "ignore_body_id"), &UnpPhysicsWorld::raycast, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("apply_wind", "wind_velocity", "drag_scale"), &UnpPhysicsWorld::apply_wind, DEFVAL(1.0f));
 	ClassDB::bind_method(D_METHOD("apply_weather", "weather", "moment", "drag_scale"), &UnpPhysicsWorld::apply_weather);
@@ -822,6 +823,39 @@ PackedVector2Array UnpPhysicsWorld::get_ground_tiles() const {
 		for (const auto &[x, z] : m_world->ground()->tile_corners()) {
 			out.push_back(Vector2(float(x - m_scene.x), float(z - m_scene.z)));
 		}
+	}
+	return out;
+}
+
+PackedFloat32Array UnpPhysicsWorld::cast_rays(const PackedVector3Array &from, const Vector3 &way) const {
+	PackedFloat32Array out;
+	if (!m_world) {
+		return out;
+	}
+	out.resize(from.size() * 8);
+	float *row = out.ptrw();
+	const float length = float(way.length());
+	const JPH::BodyLockInterface &locks = m_world->system().GetBodyLockInterface();
+	for (int64_t i = 0; i < from.size(); ++i, row += 8) {
+		std::fill(row, row + 8, 0.0f);
+		row[0] = -1.0f;
+		const unp::physics::Move in = UNP_IN(from[i]);
+		const unp::physics::RayHit hit = m_world->cast_ray(in.position, in.turn * to_jolt_vec3(way), length);
+		if (!hit.hit) {
+			continue;
+		}
+		const unp::physics::Move back = UNP_OUT(hit.position);
+		const Vector3 up = to_godot(back.turn * hit.normal);
+		Vector3 moves;
+		{
+			JPH::BodyLockRead lock(locks, hit.body);
+			if (lock.Succeeded() && !lock.GetBody().IsStatic()) {
+				moves = to_godot(back.turn * lock.GetBody().GetPointVelocity(hit.position));
+				row[7] = 1.0f;
+			}
+		}
+		const float values[7] = { hit.distance / std::max(length, 1e-6f), float(up.x), float(up.y), float(up.z), float(moves.x), float(moves.y), float(moves.z) };
+		std::copy(values, values + 7, row);
 	}
 	return out;
 }

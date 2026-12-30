@@ -6,6 +6,7 @@ render_mode shadows_disabled, ambient_light_disabled, specular_disabled;
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/sea.gdshaderinc"
+#include "res://assets/shaders/cloud_cover.gdshaderinc"
 
 uniform sampler2D sea_air : filter_linear, repeat_disable;   // the wind around (sea_roughness_at)
 
@@ -31,7 +32,12 @@ void fragment() {
 	SPECULAR = 0.0;
 	vec3 up = up_at(world_pos);
 	vec3 eye = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
-	EMISSION = sea_far(up, eye, flat_place, length(fwidth(world_pos)), sea_roughness_at(sea_air, flat_place), sea_cap_patches(flat_place), sea_wind_way(sea_air, flat_place));
+	float rough = sea_roughness_at(sea_air, flat_place);
+	EMISSION = sea_far(up, eye, flat_place, length(fwidth(world_pos)), rough, sea_cap_patches(flat_place), sea_wind_way(sea_air, flat_place));
+	float glint = sea_far_glint(up, eye, rough);
+	if (glint > 0.002) {
+		EMISSION += vec3(1.0, 0.94, 0.82) * glint * sun_glitter_at(flat_place);
+	}
 	if (!(EMISSION.r + EMISSION.g + EMISSION.b < 60.0)) {   // never a broken value (water.gdshader)
 		EMISSION = sea_light(up, flat_place);
 	}

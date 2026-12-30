@@ -24,9 +24,9 @@ uniform vec2 group_at = vec2(0.0);       // the broad pattern again, about three
 uniform float group_turns = 0.000005;
 uniform vec2 small_turns = vec2(0.00002, 0.000013);
 
-// The patterns go along with the weather as a whole (`drift`, m/s). Where the wind is another one,
+// The patterns go along with the weather as a whole (`weather_drift`, m/s). Where the wind is another one,
 // because a player has set it, `blown` 0..1 makes them go with that.
-uniform vec2 drift = vec2(0.0);
+uniform vec2 weather_drift = vec2(0.0);
 uniform float blown = 0.0;
 uniform float blow_time = 0.0;           // seconds, starts over after 240
 const float BLOW_SECONDS = 120.0;
@@ -59,11 +59,11 @@ float cloud_pattern(vec2 flat_at, float blur) {
 	}
 	// Carried along by the wind for a while, then again from the start, twice at once and half a
 	// turn apart: what starts over is never seen doing so.
-	vec2 way = (air_near(flat_at).ba - drift) * blown * BLOW_SECONDS;
-	float turn = fract(blow_time / BLOW_SECONDS);
-	float other = fract(turn + 0.5);
-	float share = abs(2.0 * turn - 1.0);   // of the other
-	float a = pattern_at(flat_at - way * (turn - 0.5), blur) - 0.5;
+	vec2 way = (air_near(flat_at).ba - weather_drift) * blown * BLOW_SECONDS;
+	float phase = fract(blow_time / BLOW_SECONDS);
+	float other = fract(phase + 0.5);
+	float share = abs(2.0 * phase - 1.0);   // of the other
+	float a = pattern_at(flat_at - way * (phase - 0.5), blur) - 0.5;
 	float b = pattern_at(flat_at - way * (other - 0.5), blur) - 0.5;
 	return 0.5 + mix(a, b, share) / sqrt(share * share + (1.0 - share) * (1.0 - share));
 }
@@ -98,4 +98,26 @@ vec2 cloud_body_depth(vec2 flat_at, float share, float blur) {
 
 float cloud_body(vec2 flat_at, float share, float blur) {
 	return cloud_body_depth(flat_at, share, blur).x;
+}
+
+// How much of a cloud is between the sun and a place `altitude` up, 0..1. `sun`: toward it, with +y
+// up where the camera is.
+float cloud_before_sun(vec2 flat_at, float altitude, vec3 sun) {
+	if (altitude > CLOUD_TOP) {
+		return 0.0;
+	}
+	vec2 at = flat_at + sun.xz * max(CLOUD_BOTTOM + 500.0 - altitude, 0.0) / max(sun.y, 0.12);
+	vec4 weather = weather_near(at, 0.0);
+	float body = cloud_body(at, weather.r, 1.5);
+	return max(body, 0.9 * smoothstep(0.1, 0.4, weather.b)) * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_TOP, altitude));
+}
+
+// How bright the sun (or moon) glitters on water there, 0..1: not where a cloud is before it,
+// whatever it is like at the camera. For the sea and other waters (CloudLayer sets both).
+uniform vec3 glitter_sun = vec3(0.0, 1.0, 0.0);   // toward the sun, +y up where the camera is
+uniform float glitter = 0.0;             // how bright without clouds
+uniform float glitter_clouds = 0.0;      // 0: no clouds drawn like that (from high up)
+float sun_glitter_at(vec2 flat_at) {
+	float open = 1.0 - cloud_before_sun(flat_at - world_view.xz, 0.0, glitter_sun) * glitter_clouds;
+	return glitter * open * open;
 }

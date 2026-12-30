@@ -15,6 +15,7 @@ render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_di
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/rain_ripples.gdshaderinc"
+#include "res://assets/shaders/cloud_cover.gdshaderinc"
 
 uniform vec2 turn = vec2(1.0);          // -1 in a copy of the map that is turned half way round
 uniform float far_from = 600.0;         // metres
@@ -247,7 +248,10 @@ void fragment() {
 		float sharp = mix(5000.0, 700.0, max(ruffled, 1.0 - lake));
 		float sun_glint = pow(max(dot(mirrored_sun, world_sun_direction), 0.0), sharp) * pow(sharp / 700.0, 0.25)
 				* mix(1.0, 0.45, ruffled) * (1.0 - foam) * (1.0 - far_share) * (1.0 - 0.6 * oasis) * mix(0.35, 1.0, lake);
-		light += vec3(1.0, 0.94, 0.82) * sun_glint * world_state.w * 4.0;
+		if (sun_glint > 0.002) {
+			sun_glint *= sun_glitter_at(world_view.xz + world_pos.xz - world_view.xyz.xz);
+		}
+		light += vec3(1.0, 0.94, 0.82) * sun_glint * 4.0;
 		cover = max(cover, min(sun_glint * 4.0, 1.0));
 		EMISSION = light / max(cover, 0.01);
 		// Down at the level of the sea the sea takes over.

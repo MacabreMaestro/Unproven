@@ -19,6 +19,7 @@ extends Node3D
 
 enum Preset { MENU, OUTDOOR }
 
+const FOG_DIMS := 0.85           # and thick fog, which scatters it into light from everywhere
 const CLOUD_DIMS := 0.7          # share of the sun's light a cloud in front of it takes away
 const SHADOW_STEP := 0.0015      # radians (0.09°) the sun or moon moves before its light turns with it
 const SHADOW_DISTANCES: Array[float] = [1.0, 60.0, 160.0, 280.0]   # m, per Settings.SHADOW_LEVELS
@@ -64,6 +65,8 @@ var storm_level := 0.0
 ## 0..1: how much a cloud is in front of the sun, seen from the camera (CloudLayer sets it): the
 ## sunlight dims, shadows fade and the sun's rays go.
 var sun_covered := 0.0
+## How much of the way to the sun (or moon) is hidden by fog the camera is in, 0..1 (CloudLayer).
+var sun_fogged := 0.0
 
 ## 0 = midnight, 0.5 = noon. Set with set_sun().
 var time_of_day := 0.5
@@ -99,6 +102,7 @@ var _stared := 0.0
 var _lines := 0.0
 var _sky_horizon := Vector3.ZERO   # as it was then
 var _sky_sun := Vector3.ZERO
+var _sky_seen := 1.0
 var _lightning_light: DirectionalLight3D
 var _flash_tween: Tween
 var _rng := RandomNumberGenerator.new()
@@ -373,7 +377,7 @@ func _apply_outdoor() -> void:
 	var zenith := (a.zenith as Color).lerp(b.zenith, t).lerp(slate.darkened(0.35), s)
 	horizon_color = _linear(horizon)
 	zenith_color = _linear(zenith)
-	sun_glow = _linear((a.glow as Color).lerp(b.glow, t)) * (1.0 - s)
+	sun_glow = _linear((a.glow as Color).lerp(b.glow, t)) * (1.0 - s) * (1.0 - 0.7 * sun_covered) * (1.0 - sun_fogged)
 	cloud_color = _linear((a.cloud as Color).lerp(b.cloud, t).lerp(slate.lightened(0.12 * (1.0 - daylight)), s)) * 0.62
 	_base["stars"] = smoothstep(0.02, -0.2, height) * (1.0 - s)
 	_ambient = lerpf(float(a.ambient), float(b.ambient), t)
@@ -383,11 +387,16 @@ func _apply_outdoor() -> void:
 	_ambient *= lerpf(1.0, 0.7 + 0.5 * moonlight, smoothstep(-0.05, -0.2, height))
 
 	_ambient *= lerpf(1.0, SPACE_AMBIENT, _space)
-	sun.light_energy = _light_energy * lerpf(1.0, 0.2, s) * (1.0 - CLOUD_DIMS * sun_covered)
+	sun.light_energy = _light_energy * lerpf(1.0, 0.2, s) * (1.0 - CLOUD_DIMS * sun_covered) * (1.0 - FOG_DIMS * sun_fogged)
+	# Behind a cloud or in fog the light comes from a whole patch of sky: nothing mirrors a sun that
+	# isn't seen, and shadows are faint.
+	var seen := sun_seen()
+	sun.light_specular = seen * seen
+	sun.shadow_opacity = lerpf(0.5, 1.0, seen)
 	sun.visible = sun.light_energy > 0.001
 	sun.light_color = (_base.sun_color as Color).lerp(Color(0.62, 0.68, 0.76), s)
 	environment.ambient_light_color = zenith.lerp(horizon, 0.4)
-	environment.ambient_light_energy = _ambient * lerpf(1.0, lerpf(1.0, 1.7, daylight), s)   # the grey sky is all the light there is
+	environment.ambient_light_energy = _ambient * lerpf(1.0, lerpf(1.0, 1.7, daylight), s) * lerpf(1.0, 1.25, sun_fogged * daylight)   # the grey sky or the fog is all the light there is
 	environment.fog_light_color = horizon
 	environment.volumetric_fog_albedo = horizon.lerp(Color.WHITE, 0.4)
 	# Thin air high up, none in space. A little haze in the low morning and evening sun everywhere,
@@ -410,11 +419,16 @@ static func _key_share(key: int, height: float) -> float:
 	return smoothstep(float(_SKY_KEYS[key].at), float(_SKY_KEYS[key + 1].at), height)
 
 
+## How much of the sun (or moon) itself is seen from the camera, 0..1: not through clouds, fog or a storm.
+func sun_seen() -> float:
+	return (1.0 - sun_covered) * (1.0 - sun_fogged) * (1.0 - storm_level)
+
+
 ## How strongly the sun's rays may show between the clouds: by day, in the air.
 func sun_rays() -> float:
 	if preset != Preset.OUTDOOR or not _base.has("toward_sun") or light_direction() != _base.toward_sun:
 		return 0.0
-	return (1.0 - smoothstep(8000.0, 30000.0, _altitude)) * (1.0 - sun_covered)
+	return (1.0 - smoothstep(8000.0, 30000.0, _altitude)) * (1.0 - sun_covered) * (1.0 - sun_fogged)
 
 
 ## How strongly the sun shines in beams through gaps near the camera (clouds_on_screen.gdshader):
@@ -435,6 +449,7 @@ func _update_sky() -> void:
 	_sky_age = 0.001
 	_sky_horizon = horizon_color
 	_sky_sun = _base.toward_sun
+	_sky_seen = sun_seen()
 	_outdoor_sky.set_shader_parameter(&"horizon_color", horizon_color)
 	_outdoor_sky.set_shader_parameter(&"zenith_color", zenith_color)
 	_outdoor_sky.set_shader_parameter(&"glow", sun_glow)
@@ -451,7 +466,7 @@ func _process(delta: float) -> void:
 	_sky_age += delta
 	# The light that comes from the sky takes Godot several frames to work out, and every change
 	# makes it start over. So changes wait until there is something to see.
-	var changed := _sky_horizon.distance_to(horizon_color) > 0.02 or _sky_sun.distance_to(_base.toward_sun) > 0.03
+	var changed := _sky_horizon.distance_to(horizon_color) > 0.02 or _sky_sun.distance_to(_base.toward_sun) > 0.03 or absf(_sky_seen - sun_seen()) > 0.15
 	if _sky_age > 5.0 or (changed and _sky_age > 0.4):
 		_update_sky()
 
@@ -489,6 +504,7 @@ func _update_stars(delta: float) -> void:
 	rs.global_shader_parameter_set(&"world_horizon_color", horizon_color)
 	rs.global_shader_parameter_set(&"world_zenith_color", zenith_color)
 	rs.global_shader_parameter_set(&"world_sun_glow", sun_glow)
+	rs.global_shader_parameter_set(&"world_sun_seen", sun_seen())
 	rs.global_shader_parameter_set(&"world_day_horizon", day_horizon_color)
 	rs.global_shader_parameter_set(&"world_day_zenith", day_zenith_color)
 	rs.global_shader_parameter_set(&"world_star_turn", _star_turn)

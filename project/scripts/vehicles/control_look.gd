@@ -28,6 +28,8 @@ const NAME_ACROSS := 0.82          # of a processor's top across (less its edges
 const NAME_EDGES := 0.28           # cells of the top that aren't flat (parts.cpp)
 const EASING := 25.0               # how fast what moves follows: 1 - e^(-EASING t) of the way after t seconds
 const FLARE_SEEN_UP_TO := 3000.0   # metres: a lit lamp's far glow (lamp_flare.gdshader)
+const BEAM_SEEN_UP_TO := 200.0     # and its light in fog or rain (lamp_beam.gdshader)
+const BEAM_SHADER := preload("res://assets/shaders/lamp_beam.gdshader")
 const FLARE_SHADER := preload("res://assets/shaders/lamp_flare.gdshader")
 
 static var _materials := {}        # name -> Material
@@ -40,6 +42,7 @@ var _moving_base: Mesh             # the meshes as made, white where they take t
 var _still_base: Mesh
 var _face: MeshInstance3D          # a dial's, which lights up
 var _lamp: Light3D
+var _beam: MeshInstance3D          # its light in the air, in fog and rain
 var _flare: MeshInstance3D         # a light's or a bulb's glow seen from far off
 var _style := 0                    # how it looks (VehicleDesign.PART_SETTINGS)
 var _name: Label3D
@@ -132,6 +135,7 @@ func _dress(setting: Callable) -> void:
 		_lamp.visible = false
 		add_child(_lamp)
 		_flare = _make_flare(_lamp.position, _lamp.light_energy / LIGHT_ENERGY)
+		_beam = _make_beam(_lamp.position, reach, (_lamp as SpotLight3D).spot_angle if spot else 0.0)
 	for i in _moving.size():
 		_shares.append(0.0)
 		_goals.append(0.0)
@@ -203,6 +207,7 @@ func _make_flare(at: Vector3, strength: float) -> MeshInstance3D:
 	quad.size = Vector2.ONE
 	var material := ShaderMaterial.new()
 	material.shader = FLARE_SHADER
+	material.render_priority = 101   # after the fog (CloudLayer), which covers the sky behind it: it dims itself
 	quad.material = material
 	var node := MeshInstance3D.new()
 	node.mesh = quad
@@ -213,6 +218,27 @@ func _make_flare(at: Vector3, strength: float) -> MeshInstance3D:
 	node.custom_aabb = AABB(Vector3.ONE * -2.0, Vector3.ONE * 4.0)   # (drawn bigger than the quad, far off)
 	node.visible = false
 	node.set_meta(&"strength", clampf(strength, 0.05, 1.0))
+	add_child(node)
+	return node
+
+
+## `angle`: degrees between the middle and the edge of what it lights; 0: it shines all round.
+func _make_beam(at: Vector3, reach: float, angle: float) -> MeshInstance3D:
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE * reach * 2.0
+	var material := ShaderMaterial.new()
+	material.shader = BEAM_SHADER
+	material.render_priority = 101   # after the fog, as the flare
+	material.set_shader_parameter(&"reach", reach)
+	material.set_shader_parameter(&"spread_cos", cos(deg_to_rad(angle)) if angle > 0.0 else -2.0)
+	box.material = material
+	var node := MeshInstance3D.new()
+	node.mesh = box
+	node.position = at
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	node.visibility_range_end = BEAM_SEEN_UP_TO
+	node.visible = false
 	add_child(node)
 	return node
 
@@ -322,6 +348,11 @@ func show_lit(color: Color) -> void:
 		if lit:
 			var linear := color.srgb_to_linear()
 			_set_parameter(_flare, &"flare_color", Vector3(linear.r, linear.g, linear.b) * float(_flare.get_meta(&"strength")) * 1.5)
+	if _beam != null:
+		_beam.visible = lit
+		if lit:
+			var linear := color.srgb_to_linear()
+			_set_parameter(_beam, &"flare_color", Vector3(linear.r, linear.g, linear.b) * _lamp.light_energy)
 
 
 ## A processor's pins: one for each of `count` inputs, shared out round its sides from the front.

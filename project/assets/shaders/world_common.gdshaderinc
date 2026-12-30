@@ -406,8 +406,8 @@ vec3 sea_foam(vec3 up) {
 }
 
 // Open water too far off for its waves, as it is seen: the even colour, the sky mirrored in it at
-// a flat angle (grey in a storm), the sun's glitter and the flecks of white. `eye`: from the surface
-// to the camera. `patches` (sea_cap_patches, 0 for none): the flecks gather where they are high.
+// a flat angle (grey in a storm) and the flecks of white; the sun's glitter comes on top (sea_far_glint).
+// `eye`: from the surface to the camera. `patches` (sea_cap_patches, 0 for none): the flecks gather where they are high.
 vec3 sea_far(vec3 up, vec3 eye, vec2 flat_at, float pixel, float rough, float patches, vec2 way) {
 	float facing = clamp(dot(up, eye), 0.0, 1.0);
 	float mirror = (0.03 + 0.55 * pow(1.0 - facing, 5.0)) * (1.0 - in_space());
@@ -415,6 +415,11 @@ vec3 sea_far(vec3 up, vec3 eye, vec2 flat_at, float pixel, float rough, float pa
 	sky = mix(sky, world_horizon_color * vec3(0.72, 0.74, 0.76), smoothstep(0.2, 0.9, rough) * 0.6);
 	vec3 water = mix(sea_light(up, flat_at), sky, mirror);
 	float specks = sea_specks(flat_at, pixel, rough, way) * clamp(1.0 + 1.8 * patches, 0.15, 1.8);
+	return mix(water, sea_foam(up), min(specks, 1.0));
+}
+
+// How much of the sun's glitter is seen there on such water.
+float sea_far_glint(vec3 up, vec3 eye, float rough) {
 	// The sun (or moon) in it: the waves' slopes, too small to see from here, each turn it toward
 	// the eye somewhere near where a mirror would, so it lies as a path of glitter, narrow on calm
 	// water and wide on rough.
@@ -422,7 +427,6 @@ vec3 sea_far(vec3 up, vec3 eye, vec2 flat_at, float pixel, float rough, float pa
 	float spread = mix(0.02, 0.12, sqrt(clamp(rough, 0.0, 1.0)));
 	float off = 1.0 - max(dot(mirrored_sun, world_sun_direction), 0.0);   // about half the angle squared
 	float glint = exp(-2.0 * off / (spread * spread)) * mix(3.0, 1.1, sqrt(clamp(rough, 0.0, 1.0)));
-	water += vec3(1.0, 0.94, 0.82) * glint * world_state.w * (1.0 - in_space());
-	return mix(water, sea_foam(up), min(specks, 1.0));
+	return glint * (1.0 - in_space());
 }
 

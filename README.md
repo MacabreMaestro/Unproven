@@ -47,7 +47,7 @@ In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to la
 | **Enter** | chat: Local (players within 50 m, also shown over their heads), Global and System tabs; **Tab** changes tab, **Esc** closes |
 | **T** (hold) | talk to players within 50 m (voice chat; Settings → Audio) |
 | **N** | game settings: environment (weather, time of day), server options (Global chat, names over players) and facts about this world |
-| **P** | photo mode (pauses the world): **Space** resume / pause, **WASD** fly, **Q** / **E** down / up, **Shift**, **Ctrl** or both to go faster, **H** panel, hold **RMB** to look while the panel is open, **X** follow the character or fly free, **T** teleport to current location, **mouse wheel** zoom (field of view), **F12** picture |
+| **P** | photo mode (pauses the world): **Space** resume / pause, **WASD** fly, **Q** / **E** down / up, **Shift**, **Ctrl** or both to go faster, **H** panel, hold **RMB** to look while the panel is open, **X** follow the character or fly free, **T** teleport to current location, **mouse wheel** zoom (field of view), **F12** picture. Pictures are saved in `user://pictures` and copied to the clipboard (on Linux this needs `wl-copy` or `xclip`) |
 | **F5** | quick save |
 | **Esc** | pause (also goes back everywhere); a key of your own can be added |
 | **Tab / Shift+Tab**, **Enter** | move through / activate any UI; the mouse works everywhere too |

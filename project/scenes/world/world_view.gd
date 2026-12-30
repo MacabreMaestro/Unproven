@@ -526,13 +526,13 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	rs.global_shader_parameter_set(&"world_water_color", water)
 
 	# The air of fine weather, all round the planet. Rain and fog are only where they are: they are
-	# drawn with the clouds (clouds_on_screen.gdshader).
+	# drawn with the clouds (clouds_on_screen.gdshader). In fog the sky, its stars and the moon go too.
 	var density := CLEAR_AIR
 	var height := AIR_HEIGHT
 	if underwater:
 		density = WATER_HAZE * (1.5 if _water_kind == &"river" else 1.0)
 		horizon = water
-	rs.global_shader_parameter_set(&"world_haze", Vector4(density, height, 1.0, 1.0 if underwater else 0.0))
+	rs.global_shader_parameter_set(&"world_haze", Vector4(density, height, 1.0 if underwater else 1.0 - lighting.sun_fogged, 1.0 if underwater else 0.0))
 	# The same for objects without a shader of their own.
 	var environment := lighting.environment
 	environment.fog_density = density if underwater else density * exp(-maxf(altitude, 0.0) / height)

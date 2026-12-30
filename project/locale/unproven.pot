@@ -3,69 +3,73 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
-#: res://autoload/game.gd:291
+#: res://autoload/game.gd:290
 msgid "world %d"
 msgstr ""
 
-#: res://autoload/game.gd:292
+#: res://autoload/game.gd:291
 msgid "Prepare world"
 msgstr ""
 
-#: res://autoload/game.gd:295
+#: res://autoload/game.gd:294
 #: res://scripts/game/world_loading.gd:15
 msgid "Loading models and materials"
 msgstr ""
 
-#: res://autoload/game.gd:295
+#: res://autoload/game.gd:294
 msgid "Setting up"
 msgstr ""
 
-#: res://autoload/game.gd:297
+#: res://autoload/game.gd:296
 msgid "PackedScene"
 msgstr ""
 
-#: res://autoload/game.gd:311
+#: res://autoload/game.gd:310
 msgid "%s could not be loaded."
 msgstr ""
 
-#: res://autoload/game.gd:384
-#: res://scenes/world/world.gd:529
+#: res://autoload/game.gd:383
+#: res://scenes/world/world.gd:530
 msgid "Leaving…"
 msgstr ""
 
-#: res://autoload/game.gd:389
+#: res://autoload/game.gd:388
 msgid "The world is ready"
 msgstr ""
 
-#: res://autoload/game.gd:389
+#: res://autoload/game.gd:388
 msgid "Loading the world: %d%%"
 msgstr ""
 
-#: res://autoload/game.gd:523
+#: res://autoload/game.gd:522
 msgid "PhotoMode"
 msgstr ""
 
-#: res://autoload/game.gd:536
+#: res://autoload/game.gd:535
 msgid "The screenshot could not be taken"
 msgstr ""
 
-#: res://autoload/game.gd:548
+#: res://autoload/game.gd:540
 msgid "Save screenshot"
 msgstr ""
 
-#: res://autoload/game.gd:553
-msgid "Screenshot saved"
-msgstr ""
-
-#: res://autoload/game.gd:553
+#: res://autoload/game.gd:546
 msgid "The screenshot could not be saved (%s)"
 msgstr ""
 
-#: res://autoload/game.gd:597
+#: res://autoload/game.gd:548
+msgid "Screenshot saved and copied to the clipboard"
+msgstr ""
+
+#: res://autoload/game.gd:548
+msgid "Screenshot saved"
+msgstr ""
+
+#: res://autoload/game.gd:592
 msgid "GameOverlay"
 msgstr ""
 
-#: res://autoload/game.gd:602
+#: res://autoload/game.gd:597
 msgid "Fade"
 msgstr ""
 
@@ -1279,7 +1283,7 @@ msgstr ""
 #: res://scenes/menus/multiplayer_page.gd:397
 #: res://scenes/menus/new_world_page.gd:588
 #: res://scenes/server/server_setup.gd:172
-#: res://scenes/world/photo_mode.gd:30
+#: res://scenes/world/photo_mode.gd:29
 msgid "None"
 msgstr ""
 
@@ -1893,7 +1897,7 @@ msgid "The world goes on from how it was then. How it is now is kept in this lis
 msgstr ""
 
 #: res://scenes/menus/multiplayer_page.gd:602
-#: res://scenes/world/world.gd:483
+#: res://scenes/world/world.gd:484
 msgid "%d h %02d min"
 msgstr ""
 
@@ -1979,7 +1983,7 @@ msgid "That copy could not be read."
 msgstr ""
 
 #: res://scenes/menus/new_world_page.gd:107
-#: res://scenes/world/world.gd:474
+#: res://scenes/world/world.gd:475
 msgid "Kind of world"
 msgstr ""
 
@@ -2574,7 +2578,7 @@ msgstr ""
 #: res://scenes/menus/settings_menu.gd:160
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:566
 #: res://scenes/world/waypoints.gd:98
-#: res://scenes/world/world.gd:482
+#: res://scenes/world/world.gd:483
 msgid "%d m"
 msgstr ""
 
@@ -2729,7 +2733,7 @@ msgid "Moving the mouse up turns the view down."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:231
-#: res://scenes/world/photo_mode.gd:488
+#: res://scenes/world/photo_mode.gd:487
 msgid "Field of view"
 msgstr ""
 
@@ -3544,8 +3548,8 @@ msgstr ""
 
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:29
 #: res://scenes/vehicle_editor/processor_page.gd:175
-#: res://scenes/world/world.gd:868
-#: res://scenes/world/world.gd:875
+#: res://scenes/world/world.gd:869
+#: res://scenes/world/world.gd:876
 msgid "Logic"
 msgstr ""
 
@@ -5547,7 +5551,7 @@ msgstr ""
 msgid "Climb Up"
 msgstr ""
 
-#: res://scenes/world/cloud_layer.gd:358
+#: res://scenes/world/cloud_layer.gd:393
 msgid "Draw the weather"
 msgstr ""
 
@@ -5632,7 +5636,7 @@ msgid "Holds the time of day at the set value. Everything else continues."
 msgstr ""
 
 #: res://scenes/world/game_settings.gd:252
-#: res://scenes/world/photo_mode.gd:479
+#: res://scenes/world/photo_mode.gd:478
 msgid "Time of day"
 msgstr ""
 
@@ -5804,7 +5808,7 @@ msgid "Menu"
 msgstr ""
 
 #: res://scenes/world/pause_menu.gd:127
-#: res://scenes/world/photo_mode.gd:161
+#: res://scenes/world/photo_mode.gd:162
 msgid "Paused"
 msgstr ""
 
@@ -5864,123 +5868,131 @@ msgstr ""
 msgid ", and the others go back to their menu"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:161
+#: res://scenes/world/photo_mode.gd:162
 msgid "Unpaused"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:259
+#: res://scenes/world/photo_mode.gd:260
 msgid "Character teleported"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:271
+#: res://scenes/world/photo_mode.gd:272
 msgid "View reset"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:290
+#: res://scenes/world/photo_mode.gd:291
 msgid "Rendering picture…"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:294
+#: res://scenes/world/photo_mode.gd:295
 msgid "The picture could not be taken"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:303
+#: res://scenes/world/photo_mode.gd:297
 msgid "Saving picture…"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:304
+#: res://scenes/world/photo_mode.gd:30
+msgid "Vivid"
+msgstr ""
+
+#: res://scenes/world/photo_mode.gd:300
 msgid "Save picture"
 msgstr ""
 
 #: res://scenes/world/photo_mode.gd:31
-msgid "Vivid"
-msgstr ""
-
-#: res://scenes/world/photo_mode.gd:32
 msgid "Warm"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:33
+#: res://scenes/world/photo_mode.gd:32
 #: res://scripts/game/world_config.gd:92
 msgid "Cold"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:34
+#: res://scenes/world/photo_mode.gd:33
 msgid "Film"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:341
-msgid "Picture saved"
-msgstr ""
-
-#: res://scenes/world/photo_mode.gd:341
+#: res://scenes/world/photo_mode.gd:337
 msgid "The picture could not be saved (%s)"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:35
+#: res://scenes/world/photo_mode.gd:339
+msgid "Picture saved and copied to the clipboard"
+msgstr ""
+
+#: res://scenes/world/photo_mode.gd:339
+msgid "Picture saved"
+msgstr ""
+
+#: res://scenes/world/photo_mode.gd:34
 msgid "Black and White"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:472
+#: res://scenes/world/photo_mode.gd:471
 msgid "Photo Mode"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:477
+#: res://scenes/world/photo_mode.gd:476
 msgid "Use world time"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:484
+#: res://scenes/world/photo_mode.gd:483
 msgid "Filter"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:485
+#: res://scenes/world/photo_mode.gd:484
 #: res://scripts/vehicles/vehicle_design.gd:64
 #: res://scripts/vehicles/vehicle_design.gd:67
 msgid "Brightness"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:491
+#: res://scenes/world/photo_mode.gd:490
 msgid "Hide character"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:492
+#: res://scenes/world/photo_mode.gd:491
 msgid "Follow character"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:493
+#: res://scenes/world/photo_mode.gd:492
 msgid "Teleport to Current Location"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:494
+#: res://scenes/world/photo_mode.gd:493
 msgid "Reset View"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:495
+#: res://scenes/world/photo_mode.gd:494
 msgid "Take Picture"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:496
+#: res://scenes/world/photo_mode.gd:495
 msgid "Open Pictures Folder"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:535
+#: res://scenes/world/photo_mode.gd:534
 msgid "%s %s %s %s: Fly  ·  %s / %s: Down / Up  ·  %s, %s or both: Fly faster  ·  %s: Fly slower\n"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:536
+#: res://scenes/world/photo_mode.gd:535
 msgid "%s (hold): Look around  ·  %s: Pause or resume world  ·  %s: Toggle panel  ·  %s: Take picture\n"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:537
+#: res://scenes/world/photo_mode.gd:536
 msgid "%s: Follow character or fly free  ·  %s: Teleport to current location  ·  %s: Reset view  ·  %s: Exit photo mode"
 msgstr ""
 
-#: res://scenes/world/photo_mode.gd:77
+#: res://scenes/world/photo_mode.gd:78
 msgid "PhotoCamera"
 msgstr ""
 
 #: res://scenes/world/player.gd:120
 msgid "Rig"
+msgstr ""
+
+#: res://scenes/world/rain_splashes.gd:34
+msgid "RainSplashes"
 msgstr ""
 
 #: res://scenes/world/seating.gd:173
@@ -6274,309 +6286,329 @@ msgstr ""
 msgid "Clear"
 msgstr ""
 
-#: res://scenes/world/weather_effects.gd:165
+#: res://scenes/world/weather_effects.gd:174
 msgid "RainCollider"
 msgstr ""
 
-#: res://scenes/world/weather_effects.gd:186
+#: res://scenes/world/weather_effects.gd:195
 msgid "Spray"
 msgstr ""
 
-#: res://scenes/world/world.gd:1010
-#: res://scenes/world/world.gd:1088
-msgid "Truck"
+#: res://scenes/world/world.gd:1011
+msgid "rain on a roof: %s"
 msgstr ""
 
 #: res://scenes/world/world.gd:1013
-msgid "the truck wasn't made: %s"
+msgid "under the roof the ground is %.2f m down, not 5"
 msgstr ""
 
-#: res://scenes/world/world.gd:1018
-msgid "the truck was made %.2f m in the ground"
+#: res://scenes/world/world.gd:1015
+msgid "rain lands on nothing, high in the air"
 msgstr ""
 
-#: res://scenes/world/world.gd:1022
-msgid "the truck isn't what it should be: %s"
+#: res://scenes/world/world.gd:1032
+msgid "rain meets a tree %.1f m high %.1f m above its foot"
 msgstr ""
 
-#: res://scenes/world/world.gd:1031
-msgid "the truck's seat can't be used"
-msgstr ""
-
-#: res://scenes/world/world.gd:1036
-msgid "using the truck's seat didn't sit down in it"
+#: res://scenes/world/world.gd:1035
+msgid "rain meets only %d of %d trees"
 msgstr ""
 
 #: res://scenes/world/world.gd:1048
-msgid "driving the truck: %.1f m/s, %d rpm, steering right turned it by %.2f"
+#: res://scenes/world/world.gd:1126
+msgid "Truck"
 msgstr ""
 
-#: res://scenes/world/world.gd:1054
-msgid "the truck didn't stop (%.1f m/s)"
+#: res://scenes/world/world.gd:1051
+msgid "the truck wasn't made: %s"
+msgstr ""
+
+#: res://scenes/world/world.gd:1056
+msgid "the truck was made %.2f m in the ground"
 msgstr ""
 
 #: res://scenes/world/world.gd:1060
-msgid "getting out of the truck didn't leave it parked"
-msgstr ""
-
-#: res://scenes/world/world.gd:1062
-msgid "the parked truck is still awake"
+msgid "the truck isn't what it should be: %s"
 msgstr ""
 
 #: res://scenes/world/world.gd:1069
-msgid "whoever was driving when the world was saved isn't in the seat"
+msgid "the truck's seat can't be used"
 msgstr ""
 
 #: res://scenes/world/world.gd:1074
-msgid "the player still sits in a vehicle that is gone"
+msgid "using the truck's seat didn't sit down in it"
 msgstr ""
 
-#: res://scenes/world/world.gd:1091
-msgid "the all-wheel truck wasn't made: %s"
+#: res://scenes/world/world.gd:1086
+msgid "driving the truck: %.1f m/s, %d rpm, steering right turned it by %.2f"
 msgstr ""
 
-#: res://scenes/world/world.gd:1110
-msgid "%d: gear %d, %.1f m"
+#: res://scenes/world/world.gd:1092
+msgid "the truck didn't stop (%.1f m/s)"
+msgstr ""
+
+#: res://scenes/world/world.gd:1098
+msgid "getting out of the truck didn't leave it parked"
+msgstr ""
+
+#: res://scenes/world/world.gd:1100
+msgid "the parked truck is still awake"
+msgstr ""
+
+#: res://scenes/world/world.gd:1107
+msgid "whoever was driving when the world was saved isn't in the seat"
 msgstr ""
 
 #: res://scenes/world/world.gd:1112
-msgid "the truck shifted by hand: %s"
+msgid "the player still sits in a vehicle that is gone"
 msgstr ""
 
-#: res://scenes/world/world.gd:1127
-#: res://scenes/world/world.gd:1188
-msgid "Van"
+#: res://scenes/world/world.gd:1129
+msgid "the all-wheel truck wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1130
-msgid "the van wasn't made: %s"
-msgstr ""
-
-#: res://scenes/world/world.gd:1142
-msgid "the van isn't at rest on the ground (%.2f m, %s)"
-msgstr ""
-
-#: res://scenes/world/world.gd:1144
-msgid "the van has the bodies %s"
+#: res://scenes/world/world.gd:1148
+msgid "%d: gear %d, %.1f m"
 msgstr ""
 
 #: res://scenes/world/world.gd:1150
-msgid "standing in the van: they are at %s of it"
+msgid "the truck shifted by hand: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1155
-msgid "the door can't be used from inside"
-msgstr ""
-
-#: res://scenes/world/world.gd:1160
-msgid "the door only opened by %.0f degrees"
+#: res://scenes/world/world.gd:1165
+#: res://scenes/world/world.gd:1226
+msgid "Van"
 msgstr ""
 
 #: res://scenes/world/world.gd:1168
+msgid "the van wasn't made: %s"
+msgstr ""
+
+#: res://scenes/world/world.gd:1180
+msgid "the van isn't at rest on the ground (%.2f m, %s)"
+msgstr ""
+
+#: res://scenes/world/world.gd:1182
+msgid "the van has the bodies %s"
+msgstr ""
+
+#: res://scenes/world/world.gd:1188
+msgid "standing in the van: they are at %s of it"
+msgstr ""
+
+#: res://scenes/world/world.gd:1193
+msgid "the door can't be used from inside"
+msgstr ""
+
+#: res://scenes/world/world.gd:1198
+msgid "the door only opened by %.0f degrees"
+msgstr ""
+
+#: res://scenes/world/world.gd:1206
 msgid "the saved van didn't come back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1173
+#: res://scenes/world/world.gd:1211
 msgid "the saved van came back at %s with %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1177
+#: res://scenes/world/world.gd:1215
 msgid "the van isn't on the map"
 msgstr ""
 
-#: res://scenes/world/world.gd:1181
+#: res://scenes/world/world.gd:1219
 msgid "the van isn't in the vehicle editor's area"
 msgstr ""
 
-#: res://scenes/world/world.gd:1187
+#: res://scenes/world/world.gd:1225
 msgid "the van didn't go back into the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:1189
+#: res://scenes/world/world.gd:1227
 msgid "the van in the editor is called “%s”, unsaved %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1192
+#: res://scenes/world/world.gd:1230
 msgid "the player isn't in front of the vehicle editor (%.1f m away)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1197
+#: res://scenes/world/world.gd:1235
 msgid "the van wasn't removed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1209
+#: res://scenes/world/world.gd:1247
 msgid "the sounds weren't computed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1221
+#: res://scenes/world/world.gd:1259
 msgid "the sea is as loud behind one's back (%s dB)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1223
+#: res://scenes/world/world.gd:1261
 msgid "a step wasn't played"
 msgstr ""
 
-#: res://scenes/world/world.gd:1225
+#: res://scenes/world/world.gd:1263
 msgid "a step was heard from half a kilometre away"
 msgstr ""
 
-#: res://scenes/world/world.gd:1230
+#: res://scenes/world/world.gd:1268
 msgid "the vehicle editor isn't silent (%s playing)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1235
+#: res://scenes/world/world.gd:1273
 msgid "the world stayed silent after the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:1244
+#: res://scenes/world/world.gd:1282
 msgid "start point %s is not on land"
 msgstr ""
 
-#: res://scenes/world/world.gd:1250
+#: res://scenes/world/world.gd:1288
 msgid "player isn't standing on the ground (feet %s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1252
+#: res://scenes/world/world.gd:1290
 msgid "player feet %.2f m off the terrain"
 msgstr ""
 
-#: res://scenes/world/world.gd:1270
+#: res://scenes/world/world.gd:1309
 msgid "the storm brought no wind or rain (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1272
+#: res://scenes/world/world.gd:1311
 msgid "the wind pushes a standing character"
 msgstr ""
 
-#: res://scenes/world/world.gd:1277
+#: res://scenes/world/world.gd:1316
 msgid "the game settings panel didn't open"
 msgstr ""
 
-#: res://scenes/world/world.gd:1281
+#: res://scenes/world/world.gd:1320
 msgid "resetting the environment left something set by hand"
 msgstr ""
 
-#: res://scenes/world/world.gd:1285
+#: res://scenes/world/world.gd:1324
 msgid "closing the game settings didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1289
+#: res://scenes/world/world.gd:1328
 msgid "the map didn't open"
 msgstr ""
 
-#: res://scenes/world/world.gd:1292
+#: res://scenes/world/world.gd:1331
 msgid "closing the map didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1298
+#: res://scenes/world/world.gd:1337
 msgid "save failed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1305
+#: res://scenes/world/world.gd:1344
 msgid "reloaded map differs from the saved one"
 msgstr ""
 
-#: res://scenes/world/world.gd:1307
+#: res://scenes/world/world.gd:1346
 msgid "reloaded config differs"
 msgstr ""
 
-#: res://scenes/world/world.gd:1311
+#: res://scenes/world/world.gd:1350
 msgid "reload restored vehicle editors at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1313
+#: res://scenes/world/world.gd:1352
 msgid "reload changed the weather settings"
 msgstr ""
 
-#: res://scenes/world/world.gd:1317
+#: res://scenes/world/world.gd:1356
 msgid "Test"
 msgstr ""
 
-#: res://scenes/world/world.gd:1320
+#: res://scenes/world/world.gd:1359
 msgid "autosaves: kept %d of 3, or the newest isn't first"
 msgstr ""
 
-#: res://scenes/world/world.gd:1322
+#: res://scenes/world/world.gd:1361
 msgid "an autosave replaced the real save"
 msgstr ""
 
-#: res://scenes/world/world.gd:1324
+#: res://scenes/world/world.gd:1363
 msgid "expected exactly one test save, found %d"
 msgstr ""
 
-#: res://scenes/world/world.gd:1337
+#: res://scenes/world/world.gd:1376
 msgid "a buried box didn't come back up"
 msgstr ""
 
-#: res://scenes/world/world.gd:1350
+#: res://scenes/world/world.gd:1389
 msgid "moving far away: player at %s, expected %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1352
+#: res://scenes/world/world.gd:1391
 msgid "moving the origin moved a box"
 msgstr ""
 
-#: res://scenes/world/world.gd:1359
+#: res://scenes/world/world.gd:1398
 msgid "once around the world the box is at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1368
+#: res://scenes/world/world.gd:1407
 msgid "photo mode didn't pause the world"
 msgstr ""
 
-#: res://scenes/world/world.gd:1375
+#: res://scenes/world/world.gd:1414
 msgid "photo mode: the camera didn't fly, the HUD stayed, or the time didn't change"
 msgstr ""
 
-#: res://scenes/world/world.gd:1377
+#: res://scenes/world/world.gd:1416
 msgid "the character isn't in the picture"
 msgstr ""
 
-#: res://scenes/world/world.gd:1381
+#: res://scenes/world/world.gd:1420
 msgid "the head shows in first person"
 msgstr ""
 
-#: res://scenes/world/world.gd:1387
+#: res://scenes/world/world.gd:1426
 msgid "after photo mode the body is gone in third person"
 msgstr ""
 
-#: res://scenes/world/world.gd:1391
+#: res://scenes/world/world.gd:1430
 msgid "leaving photo mode didn't restore everything"
 msgstr ""
 
-#: res://scenes/world/world.gd:1396
+#: res://scenes/world/world.gd:1435
 msgid "photo mode forgot its panel (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1402
+#: res://scenes/world/world.gd:1441
 msgid "photo mode didn't bring the character to the camera"
 msgstr ""
 
-#: res://scenes/world/world.gd:1409
+#: res://scenes/world/world.gd:1448
 msgid "pausing didn't pause the tree / show the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1413
+#: res://scenes/world/world.gd:1452
 msgid "settings overlay didn't open over the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1418
+#: res://scenes/world/world.gd:1457
 msgid "closing the settings overlay didn't return to the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1422
+#: res://scenes/world/world.gd:1461
 msgid "the multiplayer page didn't open over the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1437
+#: res://scenes/world/world.gd:1476
 msgid "Esc in the save question didn't just go back to the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1441
+#: res://scenes/world/world.gd:1480
 msgid "resume didn't unpause"
 msgstr ""
 
-#: res://scenes/world/world.gd:1451
+#: res://scenes/world/world.gd:1490
 msgid "FAIL\n  - "
 msgstr ""
 
@@ -6592,90 +6624,90 @@ msgstr ""
 msgid "This world isn't shared. "
 msgstr ""
 
-#: res://scenes/world/world.gd:307
+#: res://scenes/world/world.gd:308
 msgid "Vehicles go back to a vehicle editor only from within %d m of its building area"
 msgstr ""
 
-#: res://scenes/world/world.gd:318
+#: res://scenes/world/world.gd:319
 msgid "This vehicle is locked: only who made it, or the host, can take it back"
 msgstr ""
 
-#: res://scenes/world/world.gd:473
+#: res://scenes/world/world.gd:474
 msgid "Your nation"
 msgstr ""
 
-#: res://scenes/world/world.gd:475
+#: res://scenes/world/world.gd:476
 msgid "Date"
 msgstr ""
 
-#: res://scenes/world/world.gd:475
+#: res://scenes/world/world.gd:476
 msgid "Day %d, month %d, year %d"
 msgstr ""
 
-#: res://scenes/world/world.gd:477
+#: res://scenes/world/world.gd:478
 #: res://scripts/vehicles/logic_words.gd:61
 msgid "Time"
 msgstr ""
 
-#: res://scenes/world/world.gd:478
+#: res://scenes/world/world.gd:479
 msgid "Season here"
 msgstr ""
 
-#: res://scenes/world/world.gd:479
+#: res://scenes/world/world.gd:480
 msgid "Moon"
 msgstr ""
 
-#: res://scenes/world/world.gd:480
+#: res://scenes/world/world.gd:481
 msgid "Latitude"
 msgstr ""
 
-#: res://scenes/world/world.gd:480
 #: res://scenes/world/world.gd:481
+#: res://scenes/world/world.gd:482
 msgid "%.3f° %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:481
+#: res://scenes/world/world.gd:482
 msgid "Longitude"
 msgstr ""
 
-#: res://scenes/world/world.gd:482
+#: res://scenes/world/world.gd:483
 msgid "Altitude"
 msgstr ""
 
-#: res://scenes/world/world.gd:483
+#: res://scenes/world/world.gd:484
 msgid "Time played"
 msgstr ""
 
-#: res://scenes/world/world.gd:515
+#: res://scenes/world/world.gd:516
 msgid "Window closed"
 msgstr ""
 
-#: res://scenes/world/world.gd:543
+#: res://scenes/world/world.gd:544
 msgid "Quick save complete"
 msgstr ""
 
-#: res://scenes/world/world.gd:580
+#: res://scenes/world/world.gd:581
 msgid "Game saved"
 msgstr ""
 
-#: res://scenes/world/world.gd:583
+#: res://scenes/world/world.gd:584
 msgid "%s hosts and saves this world. You have a local copy."
 msgstr ""
 
-#: res://scenes/world/world.gd:605
+#: res://scenes/world/world.gd:606
 msgid "Save failed (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:621
+#: res://scenes/world/world.gd:622
 msgid "Autosaved"
 msgstr ""
 
-#: res://scenes/world/world.gd:621
+#: res://scenes/world/world.gd:622
 msgid "Autosave failed (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:647
-#: res://scenes/world/world.gd:659
+#: res://scenes/world/world.gd:648
+#: res://scenes/world/world.gd:660
 msgid "vehicle editors"
 msgstr ""
 
@@ -6683,133 +6715,133 @@ msgstr ""
 msgid "Waypoints"
 msgstr ""
 
-#: res://scenes/world/world.gd:712
+#: res://scenes/world/world.gd:713
 msgid "teleport to (%.0f, %.0f), ground %.1f m: feet %.2f m off the ground, %.2f m after a jump"
 msgstr ""
 
-#: res://scenes/world/world.gd:715
+#: res://scenes/world/world.gd:716
 msgid "the character's ground had to be repaired %d times while teleporting"
 msgstr ""
 
-#: res://scenes/world/world.gd:730
+#: res://scenes/world/world.gd:731
 msgid "in a lake at %.1f m: swimming %s, water at %.1f m"
 msgstr ""
 
-#: res://scenes/world/world.gd:753
+#: res://scenes/world/world.gd:754
 msgid "a river %.0f m wide didn't carry the character along"
 msgstr ""
 
-#: res://scenes/world/world.gd:773
+#: res://scenes/world/world.gd:774
 msgid "no tree within 60 km of the start"
 msgstr ""
 
-#: res://scenes/world/world.gd:784
+#: res://scenes/world/world.gd:785
 msgid "walking into a tree (radius %.2f m) ended %.2f m from it, %.2f m aside"
 msgstr ""
 
-#: res://scenes/world/world.gd:786
+#: res://scenes/world/world.gd:787
 msgid "%d trees are solid around one character"
 msgstr ""
 
-#: res://scenes/world/world.gd:794
+#: res://scenes/world/world.gd:795
 msgid "a tree threw out the character put down in its place"
 msgstr ""
 
-#: res://scenes/world/world.gd:808
+#: res://scenes/world/world.gd:809
 msgid "a new world has %d vehicle editors"
 msgstr ""
 
-#: res://scenes/world/world.gd:814
+#: res://scenes/world/world.gd:815
 msgid "the vehicle editor is %.1f m away, %.2f m over the ground"
 msgstr ""
 
-#: res://scenes/world/world.gd:816
+#: res://scenes/world/world.gd:817
 msgid "a new world starts in the building area of the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:821
+#: res://scenes/world/world.gd:822
 msgid "vehicles don't go back to the vehicle editor from within 50 m of its area, or from further"
 msgstr ""
 
-#: res://scenes/world/world.gd:825
+#: res://scenes/world/world.gd:826
 msgid "the vehicle editor can be used from 4 m away"
 msgstr ""
 
-#: res://scenes/world/world.gd:829
+#: res://scenes/world/world.gd:830
 msgid "the vehicle editor can't be used from in front of its screen"
 msgstr ""
 
-#: res://scenes/world/world.gd:833
+#: res://scenes/world/world.gd:834
 msgid "using the vehicle editor didn't open the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:836
+#: res://scenes/world/world.gd:837
 msgid "closing the vehicle editor didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:859
+#: res://scenes/world/world.gd:860
 #: res://scripts/vehicles/logic_ports.gd:83
 msgid "Press"
 msgstr ""
 
-#: res://scenes/world/world.gd:860
+#: res://scenes/world/world.gd:861
 msgid "output(\"Product\", input(\"A\") * input(\"B\"))\noutput(\"Colour\", 255255255)\noutput(\"Lit\", input(\"Press\"))\n"
 msgstr ""
 
-#: res://scenes/world/world.gd:863
-#: res://scenes/world/world.gd:863
+#: res://scenes/world/world.gd:864
+#: res://scenes/world/world.gd:864
 msgid "Product"
 msgstr ""
 
-#: res://scenes/world/world.gd:864
+#: res://scenes/world/world.gd:865
 msgid "Colour"
 msgstr ""
 
-#: res://scenes/world/world.gd:864
+#: res://scenes/world/world.gd:865
 msgid "Lit"
 msgstr ""
 
-#: res://scenes/world/world.gd:866
+#: res://scenes/world/world.gd:867
 msgid "logic: %s couldn't be linked to %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:871
+#: res://scenes/world/world.gd:872
 msgid "logic: the vehicle wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:881
+#: res://scenes/world/world.gd:882
 msgid "logic: 6 times 7 gave the dial %s and turned the servo to %.1f degrees"
 msgstr ""
 
-#: res://scenes/world/world.gd:888
+#: res://scenes/world/world.gd:889
 msgid "logic: holding the button lit the light: %s, letting go put it out: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:896
+#: res://scenes/world/world.gd:897
 msgid "logic: a button held by two players (down after one let go: %s) stayed down after the other left"
 msgstr ""
 
-#: res://scenes/world/world.gd:901
+#: res://scenes/world/world.gd:902
 msgid "logic: a vehicle standing still is still awake"
 msgstr ""
 
-#: res://scenes/world/world.gd:959
+#: res://scenes/world/world.gd:960
 msgid ", false, false], [2, &"
 msgstr ""
 
-#: res://scenes/world/world.gd:959
+#: res://scenes/world/world.gd:960
 msgid ", true, false], [9, &"
 msgstr ""
 
-#: res://scenes/world/world.gd:987
+#: res://scenes/world/world.gd:988
 msgid "a wall %d blocks high, %s: the feet went up %.2f m%s"
 msgstr ""
 
-#: res://scenes/world/world.gd:987
+#: res://scenes/world/world.gd:988
 msgid ", climbing"
 msgstr ""
 
-#: res://scenes/world/world.gd:989
+#: res://scenes/world/world.gd:990
 msgid "jogging against a wall, held back %.2f, the legs go at %.1f m/s"
 msgstr ""
 
@@ -7747,6 +7779,26 @@ msgstr ""
 msgid "key:Enter"
 msgstr ""
 
+#: res://scripts/core/pictures.gd:34
+msgid "Windows"
+msgstr ""
+
+#: res://scripts/core/pictures.gd:37
+msgid "macOS"
+msgstr ""
+
+#: res://scripts/core/pictures.gd:40
+msgid "Linux"
+msgstr ""
+
+#: res://scripts/core/pictures.gd:8
+msgid "wl-copy --type image/png < \"$0\""
+msgstr ""
+
+#: res://scripts/core/pictures.gd:8
+msgid "xclip -selection clipboard -t image/png -i \"$0\""
+msgstr ""
+
 #: res://scripts/game/autosave_policy.gd:12
 msgid "Timed"
 msgstr ""
@@ -8560,23 +8612,23 @@ msgstr ""
 msgid "%s was the last to host this world, so it goes on from their computer. Join it when they or others are playing: your copy is then brought up to date."
 msgstr ""
 
-#: res://scripts/render/lighting_rig.gd:198
+#: res://scripts/render/lighting_rig.gd:202
 msgid "WorldEnvironment"
 msgstr ""
 
-#: res://scripts/render/lighting_rig.gd:203
+#: res://scripts/render/lighting_rig.gd:207
 msgid "Sun"
 msgstr ""
 
-#: res://scripts/render/lighting_rig.gd:221
+#: res://scripts/render/lighting_rig.gd:225
 msgid "Fill"
 msgstr ""
 
-#: res://scripts/render/lighting_rig.gd:597
+#: res://scripts/render/lighting_rig.gd:613
 msgid "Lightning"
 msgstr ""
 
-#: res://scripts/render/lighting_rig.gd:636
+#: res://scripts/render/lighting_rig.gd:652
 msgid "LightningTimer"
 msgstr ""
 

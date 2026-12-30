@@ -13,8 +13,7 @@ extends Node3D
 ## draws the same particles further along the view (streak.gdshader), so a magnified view is just
 ## as full and as calm as the normal one.
 ##
-## Drops that land on the ground or a roof splash there for a moment (SPLASH_TIME, the same
-## particles), and the water shaders draw rings where they fall on water and dull what it mirrors
+## Drops that land splash there for a moment (RainSplashes), and the water shaders draw rings where they fall on water and dull what it mirrors
 ## (the global `world_rain`).
 ##
 ## Under water, in whatever kind, the same boxes hold dark specks that drift with the current and
@@ -29,7 +28,7 @@ extends Node3D
 
 const RAIN_SPEED := 9.0             # m/s, falling
 const RAIN_COLOR := Color(0.7, 0.76, 0.84, 0.34)
-const SPLASH_TIME := 0.14          # seconds a landed drop splashes
+const SPLASH_COLOR := Color(0.8, 0.86, 0.92, 0.6)
 const RAIN_SHINE := 2.6             # times as bright as the sky: drops gather its light. As bright as the clouds they couldn't be seen
 const SAND_COLOR := Color(0.8, 0.68, 0.5, 0.75)
 const SNOW_COLOR := Color(0.95, 0.97, 1.0, 0.75)
@@ -77,6 +76,7 @@ var _ground_kind := Color()      # what the ground near the camera is (UnpWorldS
 var _ground_checked_at := Vector3.INF
 var _spray: GPUParticles3D
 var _leaves: FallingLeaves
+var _splashes: RainSplashes
 var _effects := true   # Settings graphics.effects
 var _wetness := 0.0
 var _frozen := false              # photo mode or the vehicle editor
@@ -102,10 +102,19 @@ func _ready() -> void:
 	_build_spray()
 	_leaves = FallingLeaves.new()
 	add_child(_leaves)
+	_splashes = RainSplashes.new()
+	_splashes.physics_world = physics_world
+	add_child(_splashes)
 	_read_quality()
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "graphics":
 			_read_quality())
+
+
+## What rain lands on besides solid things: the trees' leaves and the stones on the ground.
+func set_ground_cover(forests: Forests, scatter: UnpTerrainView) -> void:
+	_splashes.forests = forests
+	_splashes.scatter = scatter
 
 
 ## Every particle system here, for ShaderWarmup.
@@ -233,7 +242,9 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	rain *= 1.0 - smoothstep(CLOUD_BASE, CLOUD_BASE + maxf((CLOUD_TOP - CLOUD_BASE) * 0.8 * look.rain, 1.0), view.altitude)
 	var wet_light := (sky * lerpf(1.0, RAIN_SHINE, smoothstep(0.1, 0.6, look.rain))).max(Vector3.ONE * 0.09)   # at night a glint
 	RenderingServer.global_shader_parameter_set(&"world_rain", rain / maxf(_quality_scale, 0.01))   # whatever the quality
-	(_layers["rain"][1] as ShaderMaterial).set_shader_parameter(&"splash_time", SPLASH_TIME if _effects and not _lowest else 0.0)
+	var splash_light := wet_light * 0.85   # as bright as the drops themselves
+	_splashes.update(camera, upright, fall, rain if _effects and not _lowest and zoom < 2.0 else 0.0,
+			Color(SPLASH_COLOR.r * splash_light.x, SPLASH_COLOR.g * splash_light.y, SPLASH_COLOR.b * splash_light.z, SPLASH_COLOR.a), _frozen, delta)
 	for layer: String in ["rain", "rain_fine"]:
 		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"floor_", view.water_top - view.altitude)   # none into the water
 		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"floor_fade", 0.15)
@@ -338,6 +349,7 @@ func _drive(layer: String, camera: Camera3D, upright: Basis, velocity: Vector3, 
 	particles.amount_ratio = amount
 	if particles.emitting != on:
 		particles.emitting = on
+		particles.visible = on   # those in the air live on for a while
 		if on:
 			particles.restart()
 	if not on:
@@ -346,6 +358,7 @@ func _drive(layer: String, camera: Camera3D, upright: Basis, velocity: Vector3, 
 	particles.global_position = camera.global_position
 	var process: ShaderMaterial = parts[1]
 	process.set_shader_parameter(&"centre", centre)
+	process.set_shader_parameter(&"shown", amount * particles.amount)
 	process.set_shader_parameter(&"box_basis", upright)
 	process.set_shader_parameter(&"velocity", velocity)
 	process.set_shader_parameter(&"swirl", swirl)
@@ -358,7 +371,6 @@ func _drive(layer: String, camera: Camera3D, upright: Basis, velocity: Vector3, 
 	draw.set_shader_parameter(&"zoom", maxf(zoom, 1.0))
 	draw.set_shader_parameter(&"zoom_eye", _zoom_view[0])
 	draw.set_shader_parameter(&"zoom_forward", _zoom_view[1])
-	draw.set_shader_parameter(&"box_basis", upright)   # which way is up, for splashes
 	if rise > 0.0:
 		draw.set_shader_parameter(&"box_centre", centre)
 		draw.set_shader_parameter(&"box_basis", upright)
@@ -443,3 +455,4 @@ func shift(move: Transform3D) -> void:
 	for layer: String in _layers:
 		(_layers[layer][0] as GPUParticles3D).restart()
 	_spray.restart()
+	_splashes.clear()

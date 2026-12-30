@@ -155,6 +155,9 @@ public:
 
 	// --- Queries ---
 	// { hit: bool, body_id: int, position: Vector3, normal: Vector3, distance: float }
+	// Many rays at once, all going the same way (rain): for each eight numbers, how far along `way` it
+	// hits (0..1, -1: nothing), the way up there and how what it hits moves (m/s), 1 if that isn't fixed.
+	PackedFloat32Array cast_rays(const PackedVector3Array &from, const Vector3 &way) const;
 	Dictionary raycast(const Vector3 &from, const Vector3 &to, int64_t ignore_body_id) const;
 
 	// --- Forces ---

@@ -38,6 +38,7 @@ void write(const TreeItem &tree, double x, double z, float *out) {
 void UnpForestView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_surface", "surface"), &UnpForestView::set_surface);
 	ClassDB::bind_method(D_METHOD("refresh_clearings"), &UnpForestView::refresh_clearings);
+	ClassDB::bind_method(D_METHOD("find_tops", "places", "bare"), &UnpForestView::find_tops);
 	ClassDB::bind_method(D_METHOD("set_model", "model", "mesh"), &UnpForestView::set_model);
 	ClassDB::bind_method(D_METHOD("set_far_mesh", "mesh"), &UnpForestView::set_far_mesh);
 	ClassDB::bind_method(D_METHOD("update_view", "camera", "origin_x", "origin_z", "above_ground", "reach", "near_reach", "bushes", "budget_ms"), &UnpForestView::update_view);
@@ -116,6 +117,117 @@ void UnpForestView::set_model(int model, const Ref<Mesh> &mesh) {
 	m_near[model]->set_transform_format(MultiMesh::TRANSFORM_3D);
 	m_near[model]->set_use_custom_data(true);
 	m_near[model]->set_mesh(mesh);
+
+	// What it shows from above.
+	Tops &tops = m_tops[model];
+	tops = Tops{};
+	const AABB box = mesh->get_aabb();
+	tops.half = std::max({ -box.position.x, -box.position.z, box.get_end().x, box.get_end().z, 0.01f });
+	tops.cells.assign(std::size_t(kTops) * kTops, Vector4(0.0f, 1.0f, 0.0f, -1.0f));
+	const float per = kTops / (tops.half * 2.0f);
+	for (int surface = 0; surface < mesh->get_surface_count(); ++surface) {
+		const Array arrays = mesh->surface_get_arrays(surface);
+		const PackedVector3Array corners = arrays[Mesh::ARRAY_VERTEX];
+		const PackedInt32Array order = arrays[Mesh::ARRAY_INDEX];
+		const int64_t count = order.is_empty() ? corners.size() : order.size();
+		for (int64_t t = 0; t + 2 < count; t += 3) {
+			const Vector3 a = corners[order.is_empty() ? t : order[t]];
+			const Vector3 b = corners[order.is_empty() ? t + 1 : order[t + 1]];
+			const Vector3 c = corners[order.is_empty() ? t + 2 : order[t + 2]];
+			Vector3 way = (b - a).cross(c - a);
+			if (std::fabs(way.y) < 1e-9f) {
+				continue; // upright: nothing of it is seen from above
+			}
+			way = way.normalized() * (way.y < 0.0f ? -1.0f : 1.0f);
+			const auto put = [&](int i, int j, float height) {
+				if (i >= 0 && j >= 0 && i < kTops && j < kTops) {
+					Vector4 &cell = tops.cells[std::size_t(j) * kTops + i];
+					if (height > cell.w) {
+						cell = Vector4(way.x, way.y, way.z, height);
+					}
+				}
+			};
+			const auto cell_of = [&](float v) { return int(std::floor((v + tops.half) * per)); };
+			const float area = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+			for (int j = cell_of(std::min({ a.z, b.z, c.z })); j <= cell_of(std::max({ a.z, b.z, c.z })); ++j) {
+				for (int i = cell_of(std::min({ a.x, b.x, c.x })); i <= cell_of(std::max({ a.x, b.x, c.x })); ++i) {
+					const float x = (float(i) + 0.5f) / per - tops.half;
+					const float z = (float(j) + 0.5f) / per - tops.half;
+					const float u = ((x - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / area;
+					const float v = ((b.x - a.x) * (z - a.z) - (x - a.x) * (b.z - a.z)) / area;
+					if (u >= 0.0f && v >= 0.0f && u + v <= 1.0f) {
+						put(i, j, a.y + u * (b.y - a.y) + v * (c.y - a.y));
+					}
+				}
+			}
+		}
+	}
+}
+
+PackedVector4Array UnpForestView::find_tops(const PackedVector3Array &places, float bare) const {
+	PackedVector4Array out;
+	out.resize(places.size());
+	out.fill(Vector4(0.0f, 1.0f, 0.0f, -1.0f));
+	if (places.is_empty() || !is_visible_in_tree()) {
+		return out;
+	}
+	constexpr double kSide = ForestCell::kSide;
+	const unp::Chart chart{ double(m_origin_x), double(m_origin_z) };
+	std::vector<unp::Place> flat;
+	double low_x = 1e18, low_z = 1e18, high_x = -1e18, high_z = -1e18;
+	for (int64_t i = 0; i < places.size(); ++i) {
+		const Vector3 &p = places[i];
+		flat.push_back(chart.place({ double(p.x), double(p.y), double(p.z) }));
+		low_x = std::min(low_x, flat.back().x);
+		low_z = std::min(low_z, flat.back().z);
+		high_x = std::max(high_x, flat.back().x);
+		high_z = std::max(high_z, flat.back().z);
+	}
+	constexpr double kWidest = 14.0; // metres: no crown reaches further from its trunk
+	for (int cz = int(std::floor((low_z - kWidest) / kSide)); cz <= int(std::floor((high_z + kWidest) / kSide)); ++cz) {
+		for (int cx = int(std::floor((low_x - kWidest) / kSide)); cx <= int(std::floor((high_x + kWidest) / kSide)); ++cx) {
+			const auto found = m_cells.find({ cx, cz });
+			if (found == m_cells.end()) {
+				continue;
+			}
+			for (const TreeItem &tree : found->second.data.items) {
+				const double tx = cx * kSide + tree.x;
+				const double tz = cz * kSide + tree.z;
+				const Tops &tops = m_tops[tree.model()];
+				const float across = tree.height * tree.width;
+				const float reach = tops.half * 1.4143f * across;
+				if (tops.half <= 0.0f || tx + reach < low_x || tx - reach > high_x || tz + reach < low_z || tz - reach > high_z) {
+					continue;
+				}
+				using unp::worldgen::TreeKind;
+				if (bare > 0.5f && (tree.kind == TreeKind::Oak || tree.kind == TreeKind::Birch || tree.kind == TreeKind::Maple || tree.kind == TreeKind::Bush)) {
+					continue;
+				}
+				const float c = std::cos(tree.yaw);
+				const float s = std::sin(tree.yaw);
+				for (std::size_t n = 0; n < flat.size(); ++n) {
+					const float dx = float(flat[n].x - tx);
+					const float dz = float(flat[n].z - tz);
+					// Back into the model (write() above turns it the other way).
+					const float x = (c * dx - s * dz) / across;
+					const float z = (s * dx + c * dz) / across;
+					const int i = int(std::floor((x / tops.half + 1.0f) * 0.5f * kTops));
+					const int j = int(std::floor((z / tops.half + 1.0f) * 0.5f * kTops));
+					if (i < 0 || j < 0 || i >= kTops || j >= kTops) {
+						continue;
+					}
+					const Vector4 &cell = tops.cells[std::size_t(j) * kTops + i];
+					const float below = float(flat[n].altitude) - (tree.y + cell.w * tree.height);
+					Vector4 &best = out.ptrw()[int64_t(n)];
+					if (cell.w >= 0.0f && below >= 0.0f && (best.w < 0.0f || below < best.w)) {
+						const Vector3 way = Vector3((c * cell.x + s * cell.z) / tree.width, cell.y, (-s * cell.x + c * cell.z) / tree.width).normalized();
+						best = Vector4(way.x, way.y, way.z, below);
+					}
+				}
+			}
+		}
+	}
+	return out;
 }
 
 void UnpForestView::refresh_clearings() {

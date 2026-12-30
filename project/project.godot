@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Unproven"
 config/description="Build against the coming storm. A physics-based building game by Proving Grounds."
-config/version="0.7.6"
+config/version="0.7.7"
 run/main_scene="res://scenes/main/boot.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 
@@ -91,6 +91,14 @@ world_zenith_color={
 world_sun_direction={
 "type": "vec3",
 "value": Vector3(0, 1, 0)
+}
+world_murk={
+"type": "float",
+"value": 0.0
+}
+world_sun_seen={
+"type": "float",
+"value": 1.0
 }
 world_sun_glow={
 "type": "vec3",

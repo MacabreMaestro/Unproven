@@ -37,6 +37,7 @@ const RAIN_FROM := 1500.0        # altitude of the clouds' undersides
 const CLOUD_BOTTOM := 1500.0     # the clouds' layer, as in cloud_cover.gdshaderinc
 const CLOUD_TOP := 3300.0
 const SHADE := 0.75              # share of the daylight a cloud keeps off the ground
+const FOG_THICK := 0.025         # 1/m: what the thickest fog takes of the light (clouds_on_screen.gdshader)
 const COVER_RATE := 0.8          # 1/s: how quickly the sunlight follows a cloud's edge going over
 ## Per graphics quality: how much smaller than the screen, steps along the view.
 const _QUALITY: Array[Array] = [[6, 14], [5, 20], [4, 28], [3, 36]]
@@ -81,7 +82,9 @@ var _blown := 0.0            # how much clouds go by the wind players have set (
 # The same pictures the shaders read, to work out here whether a cloud is in front of the sun.
 var _cover_image: Image          # the cloud pattern, a little blurred (as the shadow's is)
 var _weather_images: Array[Image] = [null, null]
+var _air_images: Array[Image] = [null, null]
 var _covered := 0.0
+var _fogged := 0.0
 
 
 ## The shapes of the clouds of a world. Takes a while; made on a worker.
@@ -237,6 +240,23 @@ func _sun_covered(sun: Vector3, altitude: float, back: Vector2, slower: Vector2,
 	return maxf(body, 0.9 * smoothstep(0.1, 0.4, weather.b)) * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_TOP, altitude))
 
 
+## How much of the sun is hidden by fog the camera is in, 0..1: through_fog() of
+## clouds_on_screen.gdshader from the camera toward it, in one step.
+func _fog_before_sun(sun: Vector3, altitude: float, back: Vector2, blend: float, place: PackedFloat64Array) -> float:
+	if _air_images[0] == null or _air_images[1] == null or not (_foggy[0] or _foggy[1]):
+		return 0.0
+	var here := Vector2(place[0], place[2])
+	var air := _sample(_air_images[0], (here - _centres[0]) / _extents[0] + Vector2(0.5, 0.5), false).lerp(
+			_sample(_air_images[1], (here - _centres[1]) / _extents[1] + Vector2(0.5, 0.5), false), blend)
+	if air.r < 0.005 or altitude > air.g + 22.0:
+		return 0.0
+	var lumps := _sample(_cover_image, _moved(Vector2.ONE * _broad, back) * 5.0, true).r
+	var thick := air.r * smoothstep(0.62 - 0.9 * air.r, 0.78 - 0.5 * air.r, lumps)
+	var lid := air.g + (lumps - 0.5) * 44.0
+	var way := minf(maxf(lid - 22.0 - altitude, 0.0) / maxf(sun.y, 0.05), 1500.0)
+	return (1.0 - exp(-thick * way * FOG_THICK)) * lerpf(0.35, 0.99, smoothstep(0.05, 0.45, air.r))
+
+
 # A picture at `uv` (0..1 across it), blended between its pixels; repeating or held at the edges.
 static func _sample(image: Image, uv: Vector2, repeat: bool) -> Color:
 	var size := image.get_size()
@@ -260,6 +280,8 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	var solid := strength > 0.0 and not underwater
 	# For what is drawn after the clouds and may be behind them (smoke_puff.gdshader).
 	RenderingServer.global_shader_parameter_set(&"world_cloud_strength", strength if solid else 0.0)
+	# What shows the light of lamps in the air (lamp_beam.gdshader).
+	RenderingServer.global_shader_parameter_set(&"world_murk", maxf(_fogged, 0.5 * smoothstep(0.2, 1.0, weather.look.rain)) if solid else 0.0)
 	if underwater:
 		_seen_before = false
 		return
@@ -282,7 +304,9 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	# The wind for everything else that goes by it (the whitecaps far out at sea): the older picture.
 	RenderingServer.global_shader_parameter_set(&"world_air_place", Vector4(
 		(place[0] - _centres[0].x) / _extents[0] + 0.5, (place[2] - _centres[0].y) / _extents[0] + 0.5, _extents[0], 1.0))
-	for material: ShaderMaterial in [_material, _screen_material]:
+	var waters := MaterialLibrary.waters()
+	var drawn: Array[ShaderMaterial] = [_material, _screen_material]
+	for material in drawn + waters:
 		material.set_shader_parameter(&"weather_at", (Vector2(place[0], place[2]) - _centres[0]) / _extents[0] + Vector2(0.5, 0.5))
 		material.set_shader_parameter(&"weather_extent", _extents[0])
 		material.set_shader_parameter(&"next_at", (Vector2(place[0], place[2]) - _centres[1]) / _extents[1] + Vector2(0.5, 0.5))
@@ -294,12 +318,15 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 		material.set_shader_parameter(&"small_at", Vector2(
 			fposmod((back.x * _small.x - back.y * _small.y) / _side, 1.0), fposmod((back.x * _small.y + back.y * _small.x) / _side, 1.0)))
 		material.set_shader_parameter(&"eye", altitude)
-		material.set_shader_parameter(&"drift", _drift)
+		material.set_shader_parameter(&"weather_drift", _drift)
 		material.set_shader_parameter(&"blown", _blown)
 		material.set_shader_parameter(&"blow_time", fposmod(weather.clock, BLOW_REPEAT))
 	var covered := _sun_covered(to_local * sun, altitude, back, slower, blend, place) if solid and sun.dot(upright.y) > -0.05 else 0.0
 	_covered = move_toward(_covered, covered, COVER_RATE * delta)
 	lighting.sun_covered = _covered * strength
+	var fogged := _fog_before_sun(to_local * sun, altitude, back, blend, place) if solid else 0.0
+	_fogged = move_toward(_fogged, fogged, COVER_RATE * delta)
+	lighting.sun_fogged = _fogged * strength
 	_material.set_shader_parameter(&"view_to_local", to_local * camera.global_basis.orthonormalized())
 	_material.set_shader_parameter(&"view_slope", Vector2(slope * screen.x / maxf(screen.y, 1.0), slope))
 	_material.set_shader_parameter(&"pixel_angle", slope * 2.0 / size.y)
@@ -320,6 +347,14 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	# How strong the sun would be with no cloud in front of it: the shadows elsewhere are of that.
 	var unclouded := minf(lighting.shadow_strength() / maxf(1.0 - LightingRig.CLOUD_DIMS * lighting.sun_covered, 0.1), 1.0)
 	_screen_material.set_shader_parameter(&"shade", SHADE * unclouded * strength)
+	_screen_material.set_shader_parameter(&"in_fog", lighting.sun_fogged)
+	_screen_material.set_shader_parameter(&"fog_sun", lighting.light_color() / (1.0 - LightingRig.FOG_DIMS * lighting.sun_fogged))
+	# The sun's glitter goes by the clouds over the water, not over the camera.
+	var is_sun := lighting.direct_light() == lighting.shadow_strength()
+	for material in waters:
+		material.set_shader_parameter(&"glitter_sun", to_local * sun)
+		material.set_shader_parameter(&"glitter", (unclouded if is_sun else unclouded * unclouded) * (1.0 - lighting.storm_level) * pow(1.0 - lighting.sun_fogged, 3.0))
+		material.set_shader_parameter(&"glitter_clouds", strength)
 	_screen_material.set_shader_parameter(&"shade_here", maxf(lighting.storm_level, lighting.sun_covered))
 	var far_sun := camera.global_position + sun * camera.far * 0.5
 	var in_front := not camera.is_position_behind(far_sun)
@@ -398,6 +433,7 @@ func _take_pictures() -> void:
 	older.set_image(near)
 	_weather_textures = [_weather_textures[1], older]
 	_weather_images = [_weather_images[1], near]
+	_air_images = [_air_images[1], _result.air]
 	var older_air: ImageTexture = _air_textures[0]
 	older_air.set_image(_result.air)
 	_air_textures = [_air_textures[1], older_air]
@@ -405,7 +441,8 @@ func _take_pictures() -> void:
 	_centres = [_centres[1], _result.centre]
 	_extents = [_extents[1], _result.extent]
 	_times = [_times[1], _result.time]
-	for material: ShaderMaterial in [_material, _screen_material]:
+	var drawn: Array[ShaderMaterial] = [_material, _screen_material]
+	for material in drawn + MaterialLibrary.waters():
 		material.set_shader_parameter(&"weather_map", _weather_textures[0])
 		material.set_shader_parameter(&"weather_next", _weather_textures[1])
 		material.set_shader_parameter(&"air_map", _air_textures[0])
@@ -421,6 +458,7 @@ func _take_pictures() -> void:
 		_weather_textures[0].set_image(near)
 		_weather_images[0] = near
 		_air_textures[0].set_image(air)
+		_air_images[0] = air
 		_foggy[0] = _foggy[1]
 		_centres[0] = _centres[1]
 		_extents[0] = _extents[1]

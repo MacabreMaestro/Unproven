@@ -110,6 +110,11 @@ func clear_area(area: PackedFloat64Array) -> void:
 	_forest.refresh_clearings()
 
 
+## Where rain coming down on these places in the scene meets the leaves of trees (UnpForestView.find_tops).
+func find_tops(places: PackedVector3Array) -> PackedVector4Array:
+	return _forest.find_tops(places, maxf(_season.z, 0.0))
+
+
 static func _is_same(a: PackedFloat64Array, b: PackedFloat64Array) -> bool:
 	for i in a.size():
 		if absf(a[i] - b[i]) > 0.05:

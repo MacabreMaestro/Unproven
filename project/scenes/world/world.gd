@@ -240,6 +240,7 @@ func _build_world(pictures: Dictionary) -> void:
 		await get_tree().process_frame
 	view.setup(surface, world_map, pictures)
 	CharacterRig.scatter = view.get_terrain()   # feet step on the stones lying about
+	weather_effects.set_ground_cover(forests, view.get_terrain())
 	if drawn:
 		await get_tree().process_frame
 	icebergs.setup(surface, world_map)
@@ -998,6 +999,43 @@ func _check_walls(failures: PackedStringArray) -> void:
 
 ## A truck: one sits down in it by looking at its seat, drives, steers, stops and gets out; it stands
 ## still and asleep; saved with its driver in it, they sit in it again.
+## Raindrops end on what is really there: a roof, a thing that moves (with how fast it does), the
+## leaves of a tree; and where there is nothing within reach, on nothing.
+func _check_rain(failures: PackedStringArray) -> void:
+	var up := player.global_basis.y
+	var feet := player.feet_position()
+	var roof := physics_world.add_static_box(feet + up * 6.0, Vector3(2.0, 0.25, 2.0))
+	await _physics_frames(2)
+	var hits := physics_world.cast_rays(PackedVector3Array([feet + up * 16.0, feet + up * 5.0, feet + up * 400.0]), -up * 20.0)
+	if absf(hits[0] * 20.0 - 9.75) > 0.1 or hits[2] < 0.99 or hits[7] != 0.0:
+		failures.append("rain on a roof: %s" % [hits.slice(0, 8)])
+	if hits[8] < 0.0 or absf(hits[8] * 20.0 - 5.0) > 1.0:
+		failures.append("under the roof the ground is %.2f m down, not 5" % (hits[8] * 20.0))
+	if hits[16] >= 0.0:
+		failures.append("rain lands on nothing, high in the air")
+	physics_world.remove_body(roof)
+	if DisplayServer.get_name() == "headless":   # no trees are drawn there
+		return
+	var here := physics_world.to_world(feet)
+	var trees: PackedFloat64Array = surface.get_trees(here[0], here[2], 190.0)
+	var above := PackedVector3Array()
+	var heights := PackedFloat32Array()
+	for i in range(0, trees.size(), 5):
+		above.append(physics_world.from_world(trees[i], trees[i + 1] + 60.0, trees[i + 2]))
+		heights.append(trees[i + 4])
+	var tops := forests.find_tops(above)
+	var met := 0
+	for i in tops.size():
+		if tops[i].w >= 0.0:
+			met += 1
+			if tops[i].w > 60.0 or tops[i].w < 60.0 - heights[i] * 1.6 - 20.0:
+				failures.append("rain meets a tree %.1f m high %.1f m above its foot" % [heights[i], 60.0 - tops[i].w])
+				break
+	if tops.size() > 5 and met < tops.size() * 0.5:
+		failures.append("rain meets only %d of %d trees" % [met, tops.size()])
+	print("[world] rain: roof, ground and air told apart, %d of %d trees met" % [met, tops.size()])
+
+
 func _check_truck(failures: PackedStringArray) -> void:
 	var start: PackedFloat64Array = physics_world.to_world(player.feet_position())
 	var build := UnpBuild.new()
@@ -1255,6 +1293,7 @@ func _run_smoke_test() -> void:
 	_check_editor_station(failures)
 
 	await _check_walls(failures)
+	await _check_rain(failures)
 	await _check_vehicles(failures)
 	await _check_logic(failures)
 	await _check_truck(failures)

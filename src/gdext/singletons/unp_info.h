@@ -1,5 +1,7 @@
 #pragma once
+#include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/object.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 namespace unp::gdext {
@@ -16,6 +18,9 @@ public:
 	String get_jolt_version() const;
 	String get_build_type() const; // "debug" | "dev" | "release" (matches CMake presets)
 	bool is_double_precision() const;
+	// Windows only: puts a picture (RGB8) and its PNG file on the clipboard. `window`: the native handle of
+	// the game's. False if it can't be done. See Pictures (project/scripts/core/pictures.gd).
+	bool copy_picture(const Ref<Image> &image, const PackedByteArray &png, int64_t window) const;
 
 protected:
 	static void _bind_methods();

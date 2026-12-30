@@ -290,17 +290,21 @@ WeatherSample Weather::at(const std::vector<Storm> &storms, double x, double z, 
 		out.wind_x = (along * std::cos(m_heading) + blow(0)) * lull + push_x;
 		out.wind_z = (along * std::sin(m_heading) + blow(1)) * lull + push_z;
 
-		// Fog lies in patches: over damp land in the morning, at sea at any time, less at noon.
-		// Wind blows it away.
+		// Fog lies in patches. On land it forms in the still, cooling air of the evening and the night,
+		// is thickest and most common around sunrise and is gone by late morning, except over the
+		// dampest land. At sea it drifts about at all hours over a good part of the water, most over
+		// cold seas. Wind blows it away, at sea only a strong one.
 		const float hour = float(moment.time_of_day) * 24.0f;
 		const float morning = smoothstep(2.5f, 5.5f, hour) * (1.0f - smoothstep(8.0f, 10.5f, hour));
-		const float noon = smoothstep(8.0f, 11.0f, hour) * (1.0f - smoothstep(15.0f, 19.0f, hour));
+		const float evening = smoothstep(17.0f, 19.5f, hour) * (1.0f - smoothstep(21.5f, 24.0f, hour));
+		const float day = smoothstep(6.0f, 11.0f, hour) * (1.0f - smoothstep(15.0f, 19.0f, hour));
+		const float likely = std::max({ morning, 0.75f * evening, 0.45f * (1.0f - day), 0.5f * smoothstep(0.7f, 1.0f, damp) });
 		const float land_n = changing_noise(11, u, v, net_cells(m_side / 34000.0), clock, 1600.0) + 0.5f * changing_noise(12, u, v, net_cells(m_side / 11000.0), clock, 900.0);
 		const float sea_n = changing_noise(13, u, v, net_cells(m_side / 60000.0), clock, 2400.0) + 0.5f * changing_noise(14, u, v, net_cells(m_side / 16000.0), clock, 1100.0);
-		const float land_fog = smoothstep(0.1f, 0.7f, land_n + 1.2f * (damp - 0.5f)) * std::max(morning, 0.5f * smoothstep(0.7f, 1.0f, damp));
-		const float sea_fog = smoothstep(0.3f, 0.8f, sea_n + 0.25f * here.cold) * (1.0f - 0.6f * noon);
+		const float land_fog = smoothstep(0.0f, 0.6f, land_n + 1.2f * (damp - 0.5f) - 0.06f - 0.45f * (1.0f - likely)) * smoothstep(0.0f, 0.4f, likely);
+		const float sea_fog = smoothstep(0.05f, 0.6f, sea_n + 0.25f * here.cold + 0.06f * std::max(morning, evening) - 0.03f * day);
 		const float speed = std::sqrt(out.wind_x * out.wind_x + out.wind_z * out.wind_z);
-		out.fog = 0.5f * mix(land_fog, sea_fog, here.sea) * (1.0f - smoothstep(6.0f, 14.0f, speed)) * (1.0f - out.rain);
+		out.fog = 0.85f * mix(land_fog, sea_fog, here.sea) * (1.0f - smoothstep(mix(5.0f, 9.0f, here.sea), mix(12.0f, 18.0f, here.sea), speed)) * (1.0f - out.rain);
 		out.fog_top = here.ground + 35.0f + 97.0f * out.fog;
 	}
 	if (!moment.local.empty()) {

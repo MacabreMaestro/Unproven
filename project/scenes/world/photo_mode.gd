@@ -22,7 +22,6 @@ const SLOW := 0.15                # the slow control: on its own, and over the o
 const LOWEST := -500.0
 const HIGHEST := 35.0e6           # far enough to see the whole planet
 const CALM_SPEED_UP_TO := 2000.0  # above this altitude it flies faster the higher it is
-const PICTURES := "user://pictures"
 const RENDER_FRAMES := 24        # frames a larger picture is drawn for: light and shadows settle
 const ZOOM_STEP := 1.1            # the field of view, narrower or wider for each step of the wheel
 ## Filters: name -> shader parameters (photo_filter.gdshader). Anything left out is neutral.
@@ -67,6 +66,8 @@ var _controls := {}    # name -> the panel's control
 var _followed := Vector3.ZERO   # where the character was last frame
 var _saving := -1               # WorkerThreadPool task writing a picture, or -1
 var _save_error := OK           # written by that task
+var _picture: Image              # the one being saved, and where
+var _picture_path := ""
 var _taking := false
 var _looking := false           # "photo_look" is held: the mouse is hidden and turns the camera
 var _mouse_before := Vector2.ZERO   # where it was, to put it back
@@ -293,15 +294,10 @@ func take_picture() -> void:
 	if image == null:
 		_say("The picture could not be taken")
 		return
-	DirAccess.make_dir_recursive_absolute(PICTURES)
-	var stamp := Time.get_datetime_string_from_system(false, true).replace(":", "-")
-	var path := PICTURES.path_join("%s.png" % stamp)
-	var n := 2
-	while FileAccess.file_exists(path):
-		path = PICTURES.path_join("%s (%d).png" % [stamp, n])
-		n += 1
 	_say("Saving picture…")
-	_saving = WorkerThreadPool.add_task(_write.bind(image, path), false, "Save picture")
+	_picture = image
+	_picture_path = Pictures.next_path()
+	_saving = WorkerThreadPool.add_task(_write.bind(image, _picture_path), false, "Save picture")
 
 
 ## Draws the view again at another size, in a viewport of its own.
@@ -331,14 +327,17 @@ func _render(size: Vector2i) -> Image:
 
 
 func _write(image: Image, path: String) -> void:
-	image.convert(Image.FORMAT_RGB8)
-	_save_error = image.save_png(path)
+	_save_error = Pictures.save(image, path)
 
 
 func _finish_saving() -> void:
 	WorkerThreadPool.wait_for_task_completion(_saving)
 	_saving = -1
-	_say("Picture saved" if _save_error == OK else "The picture could not be saved (%s)" % error_string(_save_error))
+	if _save_error != OK:
+		_say("The picture could not be saved (%s)" % error_string(_save_error))
+	else:
+		_say("Picture saved and copied to the clipboard" if Pictures.copy(_picture, _picture_path) else "Picture saved")
+	_picture = null
 
 
 func is_saving() -> bool:
@@ -494,8 +493,8 @@ func _build_panel() -> void:
 	_add_button(column, "Reset View", reset_view)
 	_add_button(column, "Take Picture", func() -> void: take_picture())
 	_add_button(column, "Open Pictures Folder", func() -> void:
-		DirAccess.make_dir_recursive_absolute(PICTURES)
-		OS.shell_open(ProjectSettings.globalize_path(PICTURES)))
+		DirAccess.make_dir_recursive_absolute(Pictures.FOLDER)
+		OS.shell_open(ProjectSettings.globalize_path(Pictures.FOLDER)))
 
 	var message := Label.new()
 	message.theme_type_variation = &"Body"

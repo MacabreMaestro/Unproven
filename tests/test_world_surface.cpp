@@ -471,6 +471,7 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 	int dry = 0;
 	int foggy_mornings = 0;
 	int foggy_noons = 0;
+	int fog_sea[4] = {}, fog_land[4] = {}, fog_thick = 0; // at 6:30, noon, 20:00 and 1:00
 	float windiest = 0.0f;
 	double rain_desert = 0.0, rain_sea = 0.0, wind_land = 0.0, wind_sea = 0.0;
 	int deserts = 0, seas = 0, lands = 0;
@@ -491,6 +492,13 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 		dry += a.rain < 0.01f && a.cloud < 0.5f ? 1 : 0;
 		foggy_mornings += a.fog > 0.15f ? 1 : 0;
 		foggy_noons += weather.sample(x, z, { now.clock, 0.5, {} }).fog > 0.15f ? 1 : 0;
+		const bool at_sea = map.shape()[std::size_t((z / side + 0.5) * 512) * 512 + std::size_t((x / side + 0.5) * 512)] < 0.0f;
+		for (int t = 0; t < 4; ++t) {
+			constexpr double kTimes[] = { 0.27, 0.5, 0.833, 0.042 };
+			const float fog = weather.sample(x, z, { now.clock, kTimes[t], {} }).fog;
+			(at_sea ? fog_sea : fog_land)[t] += fog > 0.15f ? 1 : 0;
+			fog_thick += fog > 0.5f ? 1 : 0;
+		}
 		windiest = std::max(windiest, speed);
 		calm += speed < 0.85f ? 1 : 0;   // about 3 km/h
 		breezy += speed > 6.0f ? 1 : 0;
@@ -561,6 +569,20 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 	CHECK(foggy_mornings > 120);
 	CHECK(foggy_mornings < 900);
 	CHECK(foggy_noons < foggy_mornings);
+	const auto percent = [](int count, int of) { return 100.0 * count / std::max(of, 1); };
+	MESSAGE("fog at sea in the morning, at noon, in the evening, at night: " << percent(fog_sea[0], seas) << ", " << percent(fog_sea[1], seas) << ", " << percent(fog_sea[2], seas) << ", "
+			<< percent(fog_sea[3], seas) << "%; on land " << percent(fog_land[0], lands) << ", " << percent(fog_land[1], lands) << ", " << percent(fog_land[2], lands) << ", "
+			<< percent(fog_land[3], lands) << "%; thick in " << fog_thick / 120.0 << "%");
+	for (int t = 0; t < 4; ++t) { // a good part of the sea at any hour, never most of it
+		CHECK(percent(fog_sea[t], seas) > 20.0);
+		CHECK(percent(fog_sea[t], seas) < 50.0);
+	}
+	CHECK(fog_land[0] > fog_land[2]); // the most in the morning, then the evening, then the night, hardly any by day
+	CHECK(fog_land[2] > fog_land[3]);
+	CHECK(fog_land[3] > fog_land[1]);
+	CHECK(percent(fog_land[0], lands) > 12.0);
+	CHECK(percent(fog_land[0], lands) < 35.0);
+	CHECK(percent(fog_land[1], lands) < 8.0);
 	CHECK(rain_desert / deserts < 0.5 * rain_sea / seas);
 	CHECK(wind_sea / seas > wind_land / lands);
 	// Across the edge of the map, where the world comes round turned half way, it is the same.

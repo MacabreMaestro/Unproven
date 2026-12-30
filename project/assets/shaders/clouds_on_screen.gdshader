@@ -23,6 +23,8 @@ uniform float shade_here = 0.0;      // share of that already missing from the l
 
 uniform float foggy = 0.0;           // 1: there is fog somewhere around
 uniform float raining = 0.0;         // at the camera
+uniform float in_fog = 0.0;          // 0..1: how much of the sun fog hides at the camera
+uniform vec3 fog_sun = vec3(1.0);    // the sun's light on top of the fog
 
 // From high up the clouds are flat: the same patterns in the same places, filled in from the weather
 // of the whole world (UnpWeather.whole_picture), which repeats with the land. Higher up they grow
@@ -85,18 +87,11 @@ void vertex() {
 float cloud_shadow(vec3 ray, float away) {
 	vec3 local = to_local * ray * away;
 	float altitude = eye + local.y + dot(local.xz, local.xz) / (2.0 * PLANET_RADIUS);
-	if (altitude > CLOUD_TOP) {
-		return 0.0;
-	}
-	vec3 sun = to_local * world_sun_direction;
-	vec2 at = local.xz + sun.xz * max(CLOUD_BOTTOM + 500.0 - altitude, 0.0) / max(sun.y, 0.12);
-	vec4 weather = weather_near(at, 0.0);
-	float body = cloud_body(at, weather.r, 1.5);
-	return max(body, 0.9 * smoothstep(0.1, 0.4, weather.b)) * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_TOP, altitude));
+	return cloud_before_sun(local.xz, altitude, to_local * world_sun_direction);
 }
 
 // How much of the view gets through the rain near the camera: in a downpour the haze begins a few
-// hundred metres away (half the view is gone at about 300 m). Further away the rain is drawn as
+// hundred metres away (half the view is gone at about 230 m). Further away the rain is drawn as
 // curtains, by clouds.gdshader. Inside the clouds it thins out the higher one is, as the rain does.
 float through_rain(vec3 local, float behind, float start) {
 	float far = min(behind, 3000.0);
@@ -107,12 +102,13 @@ float through_rain(vec3 local, float behind, float start) {
 		float altitude = eye + local.y * t;
 		depth += rain * sqrt(rain) * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_BOTTOM + max((CLOUD_TOP - CLOUD_BOTTOM) * 0.8 * rain, 1.0), altitude));
 	}
-	return exp(-depth * 0.25 * far / 430.0);
+	return exp(-depth * 0.25 * far / 330.0);
 }
 
 // The same for the fog. It fills the low places up to an altitude that follows the land (air_map),
-// in patches; hills and mountains stand out of it. Its top rolls slowly. Thin fog is thin: as clear
-// as its share says, never a wall however far one looks through it.
+// in patches; hills and mountains stand out of it. Its top rolls slowly. Mist is thin: never a wall
+// however far one looks through it. Thick fog hides all there is, the sun too (CloudLayer._fog_before_sun
+// works the same out for the camera).
 vec2 through_fog(vec3 local, float behind, float start) {
 	float curve = (1.0 - local.y * local.y) / (2.0 * (PLANET_RADIUS + eye));
 	float end = min(behind, 40000.0);
@@ -156,7 +152,7 @@ vec2 through_fog(vec3 local, float behind, float start) {
 		last = s;
 	}
 	float seen_through = exp(-depth * (to - from) * 0.025);
-	return vec2(1.0 - (1.0 - seen_through) * (0.35 + 0.6 * most), clamp(swells, -1.0, 1.0));
+	return vec2(1.0 - (1.0 - seen_through) * mix(0.35, 0.99, smoothstep(0.05, 0.45, most)), clamp(swells, -1.0, 1.0));
 }
 
 void fragment() {
@@ -269,7 +265,9 @@ void fragment() {
 		vec2 fog = through_fog(local, behind, grain);
 		float clear = mix(1.0, fog.x, strength);
 		float toward = max(dot(ray, world_sun_direction), 0.0);
-		vec3 lit = (sky_color * 0.85 + sun_color * (0.12 + 0.35 * pow(toward, 6.0))) * (1.0 + 0.35 * fog.y);
+		vec3 lit = (sky_color * 0.85 + fog_sun * (0.12 + 0.35 * pow(toward, 6.0) * (1.0 - 0.8 * in_fog))) * (1.0 + 0.35 * fog.y);
+		// Lit from all of the sky at once: paler than the part of it toward a low sun.
+		lit = mix(lit, vec3(dot(lit, vec3(0.3, 0.59, 0.11))), 0.5);
 		color = mix(lit * light_at(up_at(world_view.xyz)), color, clear);
 		stay *= clear;
 	}

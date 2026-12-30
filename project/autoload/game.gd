@@ -18,7 +18,6 @@ const _WORLD_LOADING := "res://scripts/game/world_loading.gd"
 const _LOADING_SCREEN := "res://scenes/loading/loading_screen.gd"
 const _NATION_PAGE := "res://scenes/loading/nation_page.gd"
 
-const PICTURES := "user://pictures"   # shared with photo mode
 const SCENE_MAIN_MENU := "res://scenes/menus/main_menu.tscn"
 const SCENE_SETTINGS := "res://scenes/menus/settings_menu.tscn"
 const SCENE_ABOUT := "res://scenes/menus/about_page.tscn"
@@ -535,22 +534,18 @@ func _take_screenshot() -> void:
 		_screenshot_task = -1
 		_show_notice("The screenshot could not be taken")
 		return
-	DirAccess.make_dir_recursive_absolute(PICTURES)
-	var stamp := Time.get_datetime_string_from_system(false, true).replace(":", "-")
-	var path := PICTURES.path_join("%s.png" % stamp)
-	var n := 2
-	while FileAccess.file_exists(path):
-		path = PICTURES.path_join("%s (%d).png" % [stamp, n])
-		n += 1
+	var path := Pictures.next_path()
 	var result := [OK]
 	_screenshot_task = WorkerThreadPool.add_task(func() -> void:   # compressing takes a moment
-		image.convert(Image.FORMAT_RGB8)
-		result[0] = image.save_png(path), false, "Save screenshot")
+		result[0] = Pictures.save(image, path), false, "Save screenshot")
 	while not WorkerThreadPool.is_task_completed(_screenshot_task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(_screenshot_task)
 	_screenshot_task = -1
-	_show_notice("Screenshot saved" if result[0] == OK else "The screenshot could not be saved (%s)" % error_string(result[0]))
+	if result[0] != OK:
+		_show_notice("The screenshot could not be saved (%s)" % error_string(result[0]))
+	else:
+		_show_notice("Screenshot saved and copied to the clipboard" if Pictures.copy(image, path) else "Screenshot saved")
 
 
 ## A short line at the bottom of the screen, over everything.
