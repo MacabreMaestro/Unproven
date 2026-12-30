@@ -19,6 +19,9 @@ extends Node
 ## At the top (or holding something too short to climb) they pull themselves up over it, where there
 ## is room to stand; the same as from a ledge grabbed in the air: jumping or falling toward a wall
 ## (forward held) whose top is LEDGE_LOW to LEDGE_HIGH above the feet.
+##
+## Jump, going toward a wall: they climb it at once if its top is LEAP_TO to LEDGE_HIGH above their feet
+## (climb_up()); what is lower they jump over (low_ahead(), Player), just high enough.
 
 enum { NONE, NARROW, WIDE, STAGGERED, MANTLE }   # how they hold on (CharacterRig.climb)
 
@@ -31,7 +34,12 @@ const SETTLE := 0.3       # s from where they were to their place on the ladder
 const ABOVE := 2.05       # cubes from one grip of a ladder to the next, at most (one cube between)
 const ASIDE := 2.1        # cubes a grip may be to the side of the one below it, and of the first
 const LEDGE_LOW := 0.75   # m above the feet: a ledge grabbed from the air
-const LEDGE_HIGH := 1.75
+const LEDGE_HIGH := 1.85  # nine blocks
+const LEAP_FROM := 0.25   # above a block: stepped up onto at any pace
+const LEAP_TO := 0.85     # four blocks are jumped over, more climbed
+const LEAP_TIME := 0.45   # s ahead, the way they go, that a jump looks for something to clear
+const LOOK_STEP := 0.1    # m: how closely a wall is felt for its top
+const SQUARE_TO := 0.25   # a wall is climbed if they go toward it at least this much (the cosine)
 const TOP_LOW := 0.6      # and one pulled up onto from a ladder
 const TOP_HIGH := 2.2
 const LEDGE_FROM := 0.55  # m: a wall further ahead than this (from the feet) has no ledge to grab
@@ -57,7 +65,7 @@ var _from_up := Vector3.UP
 var _mantle := {}                # start, up, ahead (the frame's), rise, edge, way (m), time (s)
 var _t := 0.0                    # pulling up: 0..1 of the way
 var _t_was := 0.0
-var _let_go_at := -INF
+var _free_for := INF             # s since they let go
 var _aimed := {}                 # the ladder grip "use" would take: {vehicle, grip, at}
 var _aim_key := ""               # and what holding it would do, looked at every LOOKED_EVERY
 var _aim_does := ""
@@ -274,7 +282,7 @@ func let_go(push := Vector3.ZERO) -> void:
 	mode = NONE
 	_vehicle = null
 	_mantle = {}
-	_let_go_at = Time.get_ticks_msec() / 1000.0
+	_free_for = 0.0
 	if player.character_handle() >= 0:
 		physics_world.let_go_character(player.character_handle(), push)
 
@@ -317,6 +325,7 @@ func _physics_process(delta: float) -> void:
 			physics_world.let_go_character(handle)
 	var controlled := player.active and Game.state == Game.State.IN_GAME
 	if mode == NONE:
+		_free_for += delta
 		if controlled:
 			_look_for_ledge()
 		return
@@ -367,16 +376,79 @@ func _blocked_below(frame: Transform3D, up: Vector3) -> bool:
 func _look_for_ledge() -> void:
 	var handle := player.character_handle()
 	if player.is_on_ground() or player.is_swimming() or physics_world.is_character_held(handle) \
-			or not InputActions.held(&"move_forward") or Time.get_ticks_msec() / 1000.0 - _let_go_at < REGRAB:
+			or player.heading == Vector3.ZERO or _free_for < REGRAB:
 		return
 	var up := player.global_basis.y
 	var rising := player.velocity().dot(up)
 	if rising > 1.5 or rising < -7.0:
 		return
-	var ahead := player.global_basis * (Basis(Vector3.UP, player.yaw) * Vector3.FORWARD)
-	var ledge := _ledge(player.feet_position(), up, ahead, LEDGE_LOW, LEDGE_HIGH, true)
+	var ledge := _wall_ledge(LEDGE_LOW)
 	if not ledge.is_empty():
 		_start_mantle(ledge)
+
+
+## Jump was pressed on the ground: up the wall they go toward, if it is one to climb.
+func climb_up() -> bool:
+	var ledge := _wall_ledge(LEAP_TO)
+	if ledge.is_empty() or not physics_world.character_fits(player.character_handle(), ledge.start + (ledge.up as Vector3) * 0.03, ledge.up, false):
+		return false   # (crouched under something: no room to rise)
+	_start_mantle(ledge)
+	return true
+
+
+## How high something low is that they would jump over, going the way they go; 0 for nothing.
+func low_ahead() -> float:
+	if player.heading == Vector3.ZERO:
+		return 0.0
+	var speed := (player.velocity() - physics_world.get_character_ground_velocity(player.character_handle())).dot(player.heading)
+	var wall := _wall_top(player.feet_position(), player.global_basis.y, player.heading, LEAP_FROM, LEAP_TO, maxf(LEDGE_FROM, speed * LEAP_TIME))
+	return float(wall.get("rise", 0.0))
+
+
+## The ledge of the wall they go toward, `low` to LEDGE_HIGH above their feet, near enough to reach.
+func _wall_ledge(low: float) -> Dictionary:
+	if player.heading == Vector3.ZERO:
+		return {}
+	var feet := player.feet_position()
+	var up := player.global_basis.y
+	var wall := _wall_top(feet, up, player.heading, low, LEDGE_HIGH, LEDGE_FROM)
+	return _stand_on(feet, up, wall.ahead, wall.rise, wall.edge, low, LEDGE_HIGH) if not wall.is_empty() else {}
+
+
+## The top of a wall ahead of `feet` (the scene), felt from below `low` to `high` (m along `up`), at most
+## `most` ahead: {rise, edge (m to its edge), ahead (straight at the wall, however they go toward
+## it)}; {} for none. The lowest place with nothing over it: a window's sill as well as a wall's top, and
+## walls that lean. Felt in the middle of the body and to both sides, so that a post will do too.
+func _wall_top(feet: Vector3, up: Vector3, ahead: Vector3, low: float, high: float, most: float) -> Dictionary:
+	ahead = (ahead - up * ahead.dot(up)).normalized()
+	if not ahead.is_finite() or ahead.length() < 0.5:
+		return {}
+	var side := ahead.cross(up)
+	for aside: float in [0.0, 0.7 * Player.RADIUS, -0.7 * Player.RADIUS]:
+		var from := feet + side * aside
+		var at := INF          # how far ahead the wall is, where it was felt last
+		var facing := ahead
+		var h := low - LOOK_STEP
+		while h < high + LOOK_STEP:
+			var hit := physics_world.raycast(from + up * h, from + up * h + ahead * ((most if at == INF else at) + 0.2), -1)
+			var away := ((hit.position as Vector3) - from).dot(ahead) if hit.get("hit", false) else INF
+			if away <= (most if at == INF else at + 0.2):
+				var into := -(hit.normal as Vector3)
+				into = (into - up * into.dot(up)).normalized()
+				if into.is_finite() and into.length() > 0.5:   # (not the flat of something)
+					facing = into
+				at = away
+			elif at < INF:
+				# Free here, over the wall: where its top is.
+				var over := from + ahead * (at + 0.05)
+				var top := physics_world.raycast(over + up * h, over + up * (h - LOOK_STEP - 0.05), -1)
+				if top.get("hit", false) and (top.normal as Vector3).dot(up) > 0.75 and facing.dot(ahead) > SQUARE_TO:
+					var rise := ((top.position as Vector3) - feet).dot(up)
+					if rise >= low and rise <= high:
+						return {"rise": rise, "edge": maxf((from + ahead * at - feet).dot(facing), 0.05), "ahead": facing}
+				at = INF
+			h += LOOK_STEP
+	return {}
 
 
 ## What is at the top of a ladder, from where they are on it: a ledge to pull up onto ({} if none).
@@ -385,15 +457,12 @@ func _top_ledge(vehicle: Vehicle, run: Dictionary) -> Dictionary:
 	var up: Vector3 = (frame.basis * (run.up as Vector3)).normalized()
 	var toward: Vector3 = -(frame.basis * (run.out as Vector3)).normalized()
 	var feet := player.feet_position() if mode == NONE else frame * feet_on(run, _u)
-	return _ledge(feet, up, toward, TOP_LOW, TOP_HIGH, false, STANDOFF + GRIP_OUT)
+	return _ledge(feet, up, toward, TOP_LOW, TOP_HIGH, STANDOFF + GRIP_OUT)
 
 
 ## A ledge ahead of `feet` (the scene) whose top is `low` to `high` along `up`, with room to stand on
-## it: {start, up, ahead (the scene's), rise, edge (m to its edge), way (m to where they stand on
-## it), body (physics id, -1 the world), to}; {} if there is none. `wall`: only with a wall under it,
-## near enough to reach (a ledge grabbed in the air); `edge`: where the edge is if there is no wall.
-func _ledge(feet: Vector3, up: Vector3, ahead: Vector3, low: float, high: float, wall: bool, edge := 0.25) -> Dictionary:
-	var handle := player.character_handle()
+## it (_stand_on()), wall under it or not; {} if there is none. `edge`: where its edge is if there is no wall.
+func _ledge(feet: Vector3, up: Vector3, ahead: Vector3, low: float, high: float, edge: float) -> Dictionary:
 	ahead = (ahead - up * ahead.dot(up)).normalized()
 	if not ahead.is_finite() or ahead.length() < 0.5:
 		return {}
@@ -409,25 +478,30 @@ func _ledge(feet: Vector3, up: Vector3, ahead: Vector3, low: float, high: float,
 		var to_edge := edge
 		if face.get("hit", false) and (face.normal as Vector3).dot(ahead) < -0.5:
 			to_edge = ((face.position as Vector3) - feet).dot(ahead)
-		elif wall:
+		var found := _stand_on(feet, up, ahead, rise, to_edge, low, high)
+		if not found.is_empty():
+			return found
+	return {}
+
+
+## Where they would stand on a ledge `rise` above `feet` whose edge is `edge` ahead: a body's width past it
+## or, on the top of a thin wall, on that, with room above: {start, up, ahead (the scene's), rise, edge, way
+## (m to where they stand on it), body (physics id, -1 the world)}; {} if there is no room.
+func _stand_on(feet: Vector3, up: Vector3, ahead: Vector3, rise: float, edge: float, low: float, high: float) -> Dictionary:
+	for past: float in [Player.RADIUS + 0.12, Player.RADIUS + 0.3, 0.1, 0.04]:
+		var way := edge + past
+		var column := feet + ahead * way
+		var floor := physics_world.raycast(column + up * (rise + 0.3), column + up * (rise - 0.2), -1)
+		if not floor.get("hit", false) or (floor.normal as Vector3).dot(up) < 0.75:
 			continue
-		if wall and to_edge > LEDGE_FROM:
+		var stand: Vector3 = floor.position + up * 0.02
+		var stand_rise := (stand - feet).dot(up)
+		if stand_rise < low - 0.1 or stand_rise > high + 0.2:
 			continue
-		# Where they stand on it: a body's width past its edge, on what is there, with room above.
-		for past: float in [Player.RADIUS + 0.12, Player.RADIUS + 0.3]:
-			var way := maxf(to_edge + past, reach)
-			var column := feet + ahead * way
-			var floor := physics_world.raycast(column + up * (rise + 0.6), column + up * (rise - 0.2), -1)
-			if not floor.get("hit", false) or (floor.normal as Vector3).dot(up) < 0.75:
-				continue
-			var stand: Vector3 = floor.position + up * 0.02
-			var stand_rise := (stand - feet).dot(up)
-			if stand_rise < low - 0.1 or stand_rise > high + 0.2:
-				continue
-			if not physics_world.character_fits(handle, stand, up, true):
-				continue
-			return {"start": feet, "up": up, "ahead": ahead, "rise": stand_rise, "edge": clampf(to_edge, 0.05, way), "way": way,
-				"body": int(floor.get("body_id", -1))}
+		if not physics_world.character_fits(player.character_handle(), stand, up, true):
+			continue
+		return {"start": feet, "up": up, "ahead": ahead, "rise": stand_rise, "edge": clampf(edge, 0.05, way), "way": way,
+			"body": int(floor.get("body_id", -1))}
 	return {}
 
 

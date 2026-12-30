@@ -41,7 +41,7 @@ Everyone is connected to the host only. Steam carries it, encrypted, through Val
 ## What is sent
 | What | How often | Size |
 |---|---|---|
-| Where a player is and looks, how it moves (its motion over the ground, keys, crouched, on the ground, swimming, bending to jump) and when it was said | 20 times a second while it changes, else once a second | 34 bytes |
+| Where a player is and looks, how it moves (its motion over the ground, keys, crouched, on the ground, swimming, bending to jump, held back by something) and when it was said | 20 times a second while it changes, else once a second | 35 bytes |
 | Weather someone set around them | when it changes or they have gone 3 km, and every 10 s | 80 bytes for each patch |
 | The clock | every 5 s | about 30 bytes |
 | Lightning (made near each player, once for players close together) | per strike | 28 bytes |

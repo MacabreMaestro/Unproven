@@ -35,7 +35,7 @@ void vertex() {
 		vec3 away = -INV_VIEW_MATRIX[2].xyz;   // the way the sun shines, in the world
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * away * shadow_bias;
 	} else if (first_person > 0.5) {
-		float fold = COLOR.g;
+		float fold = min(COLOR.g * 3.0, 1.0);   // all of the jaw, to a few centimetres down the neck
 		VERTEX = mix(VERTEX, neck_point, fold);
 		NORMAL = normalize(mix(NORMAL, neck_up, fold));
 	}

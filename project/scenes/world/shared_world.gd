@@ -473,11 +473,11 @@ func _reader(data: PackedByteArray) -> StreamPeerBuffer:
 
 # ------------------------------------------------------------------ players
 
-## The player's place and how they move, 34 bytes; climbing (Climb), 18 more; carried by a vehicle (on
+## The player's place and how they move, 35 bytes; climbing (Climb), 18 more; carried by a vehicle (on
 ## it, climbing it, or jumping about on it), 17 more: which of its bodies and where on it, so that the
 ## others show them where they are on it as they see it, without lagging behind it however fast it goes.
 ## In a seat (Seating), that place is the seat's.
-const PLAYER_BYTES := 34
+const PLAYER_BYTES := 35
 const CLIMB_BYTES := 18
 const RIDE_BYTES := 17
 const CLIMBING := 32       # flags: the climbing part follows
@@ -505,6 +505,7 @@ func _write_player() -> PackedByteArray:
 	buffer.put_u8(player.move_state)   # how the legs go: Player.move_state
 	for axis in 3:   # and exactly how fast they step (Player.motion)
 		buffer.put_half(player.motion[axis])
+	buffer.put_u8(roundi(player.rig().held_back * 127.0) | (128 if player.rig().cramped else 0))
 	if int(climb.mode) != Climb.NONE:
 		buffer.put_u8(int(climb.mode) | (8 if climb.mirror else 0))
 		buffer.put_u8(clampi(int(climb.top), 0, 255))
@@ -575,7 +576,8 @@ func _receive_player(from: int, data: PackedByteArray) -> bool:
 		return false
 	var move := buffer.get_u8()
 	var motion := Vector3(buffer.get_half(), buffer.get_half(), buffer.get_half())
-	var state := {"place": place, "yaw": yaw, "pitch": clampf(pitch, -1.6, 1.6),
+	var effort := buffer.get_u8()
+	var state := {"place": place, "yaw": yaw, "held_back": (effort & 127) / 127.0, "cramped": effort & 128 != 0, "pitch": clampf(pitch, -1.6, 1.6),
 		"crouched": flags & 1 != 0, "ground": flags & 2 != 0, "swimming": flags & 4 != 0, "typing": flags & 8 != 0,
 		"preparing": flags & 16 != 0, "sitting": flags & SITTING != 0, "move": move, "motion": motion.limit_length(20.0)}
 	if flags & CLIMBING:

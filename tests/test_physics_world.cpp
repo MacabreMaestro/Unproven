@@ -495,6 +495,86 @@ TEST_CASE("character: goes through a doorway two blocks (0.4 m) wide, not throug
 	}
 }
 
+namespace {
+// Walks (+x) into a wall this high from 1.5 m away for `seconds`; where the feet are then.
+JPH::RVec3 into_wall(float high, float thick, float speed, bool sprint, float leap, float start, float &held_back, float seconds = 2.0f) {
+	unp::physics::PhysicsWorld world;
+	world.create_static_box(JPH::RVec3(0, -1, 0), JPH::Vec3(20, 1, 20));
+	world.create_static_box(JPH::RVec3(0.5 * thick, 0.5 * high, 0), JPH::Vec3(0.5f * thick, 0.5f * high, 5.0f));
+	unp::physics::CharacterController one(world, JPH::RVec3(-start, 0.02, 0));
+	const JPH::Vec3 way(speed, 0, 0);
+	for (int i = 0; i < int(seconds * 60.0f); ++i) {
+		unp::physics::CharacterInput input{ way };
+		input.sprint = sprint;
+		if (leap > 0.0f && i == 10) {
+			one.leap(leap, JPH::Vec3(std::max(speed, 2.5f), 0, 0));
+			input.jump = true;
+		}
+		one.set_input(input);
+		one.update(1.0f / 60.0f);
+		world.step(1.0f / 60.0f);
+	}
+	held_back = one.held_back();
+	return one.get_feet_position();
+}
+} // namespace
+
+TEST_CASE("character: steps up a block at any pace, two only sprinting, and jumps over up to four") {
+	float held = 0.0f;
+	for (const float speed : { 1.6f, 4.5f, 7.5f }) {
+		CHECK(double(into_wall(0.2f, 30.0f, speed, false, 0.0f, 1.0f, held).GetY()) == doctest::Approx(0.2).epsilon(0.2));
+		CHECK(held < 0.05f);
+		const JPH::RVec3 two = into_wall(0.4f, 30.0f, speed, false, 0.0f, 1.0f, held);
+		CHECK(double(two.GetY()) < 0.1);
+		CHECK(double(two.GetX()) < 0.0);
+		CHECK(held > 0.9f); // walking on the spot
+	}
+	CHECK(double(into_wall(0.4f, 30.0f, 7.5f, true, 0.0f, 1.0f, held).GetY()) == doctest::Approx(0.4).epsilon(0.1));
+	CHECK(double(into_wall(0.6f, 30.0f, 7.5f, true, 0.0f, 1.0f, held).GetY()) < 0.1);
+	// Right up against it or on the way, onto it and over a thin one.
+	for (const float high : { 0.4f, 0.6f, 0.8f }) {
+		for (const float start : { 0.2f, 0.6f }) {
+			CHECK(double(into_wall(high, 30.0f, 1.6f, false, high + 0.12f, start, held).GetY()) == doctest::Approx(double(high)).epsilon(0.05));
+			const JPH::RVec3 past = into_wall(high, 0.2f, 4.5f, false, high + 0.12f, start, held);
+			CHECK(double(past.GetX()) > 1.0);
+			CHECK(double(past.GetY()) < 0.1);
+		}
+	}
+}
+
+TEST_CASE("character: swims through a hole a crouched person fits through, and stops in it") {
+	for (const float high : { 0.8f, 0.3f }) {
+		unp::physics::PhysicsWorld sea;
+		make_ground(sea, true); // 4 m deep at x = 40
+		// A tunnel along z, 3 m long, its floor at -3 m.
+		sea.create_static_box(JPH::RVec3(40, -3.5, 0), JPH::Vec3(5, 0.5f, 1.5f));
+		sea.create_static_box(JPH::RVec3(40, -3.0 + high + 1.0, 0), JPH::Vec3(5, 1.0f, 1.5f));
+		unp::physics::CharacterController one(sea, JPH::RVec3(40, -3.0 + 0.4 - 1.15, -4));
+		auto swim = [&](int frames, float speed, JPH::Vec3 up) {
+			for (int i = 0; i < frames; ++i) {
+				const float dip = double(one.get_feet_position().GetY()) > -3.0 + 0.4 - 1.15 ? -0.3f : 0.0f;
+				one.set_input({ JPH::Vec3(0, dip * speed, speed) });
+				one.set_body_up(up);
+				one.update(1.0f / 60.0f);
+				sea.step(1.0f / 60.0f);
+			}
+		};
+		const JPH::Vec3 lying = JPH::Vec3(0, 0.45f, 1).Normalized(); // as the breaststroke at its steepest
+		swim(110, 4.5f, lying);
+		if (high < 0.5f) {
+			CHECK(double(one.get_feet_position().GetZ()) < -1.0);
+			continue;
+		}
+		const double inside = double(one.get_feet_position().GetZ());
+		CHECK(std::fabs(inside) < 1.4);
+		CHECK(one.is_cramped()); // so the body stays lying
+		swim(120, 0.0f, lying);
+		CHECK(std::fabs(double(one.get_feet_position().GetZ()) - inside) < 0.6);
+		swim(240, 4.5f, lying);
+		CHECK(double(one.get_feet_position().GetZ()) > 2.0);
+	}
+}
+
 TEST_CASE("hull: one walks about in it while it drives and turns, and steps off with its speed") {
 	using namespace unp::physics;
 	PhysicsWorld world;

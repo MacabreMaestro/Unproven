@@ -30,8 +30,10 @@ struct CharacterSettings {
 	float most_steering = 14.0f;
 	float glide_speed = 18.0f;     // m/s, the most a falling person can make along the ground
 	float jump_pause = 0.1f;       // s on the ground between jumps while the key is held
-	float step_height = 0.45f;     // stairs / small ledges climbed automatically
+	float step_height = 0.3f;      // stairs / small ledges (a block) climbed automatically,
+	float sprint_step_height = 0.45f; // and sprinting (two blocks)
 	float crouched_height = 0.88f;  // total while crouching
+	float swimming_height = 0.8f;   // the length of the capsule swimming: head and chest, so a low hole will do
 };
 
 // What the player asks for this tick.
@@ -41,6 +43,7 @@ struct CharacterInput {
 	bool rise = false;   // in the water: swim up
 	bool crouch = false; // lower and slower; stands up again only where there is room
 	bool dive = false;   // in the water: swim down (otherwise it floats at the surface)
+	bool sprint = false; // steps up higher (sprint_step_height)
 };
 
 class CharacterController {
@@ -54,6 +57,9 @@ public:
 	// Swimming, the body lies along the way it swims: `up` is the way its head points, in the
 	// character's frame (as `horizontal`); the capsule turns with it about kSwimPivot.
 	void set_body_up(JPH::Vec3Arg up) { m_body_up = up.NormalizedOr(JPH::Vec3::sAxisY()); }
+	// The next jump goes this high (metres), over something low ahead, and keeps going `along` (as
+	// `horizontal`) at least that fast however long it is up against it.
+	void leap(float height, JPH::Vec3Arg along) { m_leap_height = height; m_leap_along = along; }
 	void update(float dt);
 	// Held where the game puts them (on a ladder, climbing over a ledge): the feet at `feet` in the
 	// frame of `body` (metres; an invalid body: the physics' own frame), the capsule along `up` there
@@ -87,15 +93,22 @@ public:
 	// Slipping down a slope too steep to hold on to.
 	bool is_sliding() const { return m_sliding; }
 	bool is_crouched() const { return m_crouched; }
+	// 0..1: how much of the way their legs would take them along the ground something ahead takes from
+	// them (a wall: all, a vehicle they push: most).
+	float held_back() const { return m_held_back; }
+	// Swimming where there is no room to be upright in the water (a tunnel, under a hull).
+	bool is_cramped() const { return m_cramped; }
 	float height() const { return m_crouched ? m_settings.crouched_height : m_settings.height; }
 	// How often a ground tile under the character had to be made again (should stay 0).
 	int ground_repairs() const { return m_repairs; }
 	const CharacterSettings &settings() const { return m_settings; }
 
 private:
-	JPH::RefConst<JPH::Shape> make_shape(float height, JPH::Vec3Arg up = JPH::Vec3::sAxisY(), float pivot = -1.0f) const;
+	JPH::RefConst<JPH::Shape> make_shape(float height, JPH::Vec3Arg up = JPH::Vec3::sAxisY(), float pivot = -1.0f, float centre = -1.0f) const;
 	void place_held(); // where it is held (hold())
 	void lie(); // the capsule lies as the body does (swimming), or stands
+	JPH::RVec3 chest(JPH::QuatArg level) const; // the middle of the swimming capsule
+	float feel(JPH::RVec3Arg from, JPH::Vec3Arg way) const; // 0..1 of `way` to the first solid thing
 	void carry(JPH::Vec3 &velocity, JPH::Vec3Arg up, float dt); // near a vehicle and off the ground: along with it
 	void crouch(bool wanted);
 	JPH::Vec3 fly(JPH::Vec3Arg velocity, JPH::Vec3Arg wanted, JPH::Vec3Arg up, float gravity, double altitude, float dt) const;
@@ -109,6 +122,13 @@ private:
 	JPH::Vec3 m_body_up = JPH::Vec3::sAxisY();
 	JPH::Vec3 m_shape_up = JPH::Vec3::sAxisY(); // the way the capsule points now (upright unless swimming)
 	float m_lowest = 0.0f; // m above the feet: the capsule's lowest point (0 upright)
+	bool m_floating = false; // the capsule is the swimming one
+	bool m_cramped = false;
+	float m_held_back = 0.0f;
+	float m_leap_height = 0.0f;
+	JPH::Vec3 m_leap_along = JPH::Vec3::sZero();
+	JPH::Vec3 m_leap = JPH::Vec3::sZero(); // while it lasts: the velocity it keeps at least, the physics' frame
+	float m_leap_for = 0.0f; // s left of it
 	CharacterInput m_input;
 	bool m_swimming = false;
 	bool m_rising = false; // out of the ground, where something pushed them under it

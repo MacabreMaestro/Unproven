@@ -42,6 +42,8 @@ const MOUSE_DEGREES_PER_PIXEL := 0.1
 const SPEED_UP := 6.0             # m/s^2: a walk in a quarter of a second, a run in three quarters
 const SLOW_DOWN := 9.0
 const VEER := 7.0                 # rad/s the way they go turns toward the way the keys ask
+const LEAP_CLEARS := 0.12         # m over the top of something low they jump over (Climb.low_ahead())
+const LEAST_LEAP := 2.5           # m/s they go over it at least, from standing right against it
 const JUMP_CROUCH := 0.12         # s the knees bend before a jump leaves the ground
 const HELD: Array[StringName] = [&"move_forward", &"sprint", &"crouch", &"zoom"]
 ## move_state: the way the keys move them, in 16ths of a turn from the look (bits 0-3); keys held
@@ -96,6 +98,8 @@ var _jump_wait := -1.0            # s since the knees began to bend for a jump; 
 ## How they move over what they stand on, in their own frame (m/s): what their legs step to, here
 ## and on other machines (SharedWorld sends it).
 var motion := Vector3.ZERO
+## The way the keys go, forward or partly forward, in the scene (what Climb climbs); zero for none.
+var heading := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -283,12 +287,14 @@ func _physics_process(delta: float) -> void:
 	if controlled:
 		input = Vector2(Input.get_axis(&"move_left", &"move_right"), Input.get_action_strength(&"move_back") - float(InputActions.held(&"move_forward"))).limit_length()
 	# Walk wins over Sprint, so that both bound to the same Shift (an older saved binding) still walk.
-	var pace := 0 if controlled and Input.is_action_pressed(&"walk") else 2 if controlled and InputActions.held(&"sprint") else 1
+	# Nobody swims backward: back (or partly back), they paddle, as slowly as with Walk.
+	var pace := 0 if controlled and (Input.is_action_pressed(&"walk") or (is_swimming() and input.y > 0.1)) else 2 if controlled and InputActions.held(&"sprint") else 1
 	var speed := PACES[pace]
 	move_state = (pace << 5) | (SLIDING if is_sliding() else 0)
 	if input.length() > 0.1:
 		move_state |= MOVING | (roundi(fposmod(atan2(-input.x, -input.y), TAU) / TAU * 16.0) % 16)
 	var way := Basis(Vector3.UP, yaw) * Vector3(input.x, 0.0, input.y)
+	heading = global_basis * way.normalized() if input.y < -0.1 else Vector3.ZERO
 	if is_swimming():
 		# Swimming goes the way they look, up or down too: straight down to dive, up to surface.
 		# Within SWIM_LEVEL of level it stays level, so looking about at the surface doesn't sink them.
@@ -310,7 +316,10 @@ func _physics_process(delta: float) -> void:
 		if _jump_wait >= JUMP_CROUCH:
 			jump = true
 			_jump_wait = -1.0
-	elif jump_key and is_on_ground():
+			var over := climb.low_ahead() if climb != null else 0.0
+			if over > 0.0:
+				physics_world.leap_character(_handle, over + LEAP_CLEARS, way.normalized() * maxf(_going.length(), LEAST_LEAP))
+	elif jump_key and is_on_ground() and (climb == null or not climb.climb_up()):
 		_jump_wait = 0.0
 	var wanted := way * speed
 	if is_on_ground() and not is_swimming() and not is_sliding():
@@ -323,7 +332,7 @@ func _physics_process(delta: float) -> void:
 		if is_swimming():
 			_going = wanted
 	# Along the ground where they stand: the physics turns it to the way up there itself.
-	physics_world.set_character_input(_handle, _going if is_on_ground() and not is_sliding() else wanted, jump, jump_key, crouch, crouch and pitch < DIVE_PITCH)
+	physics_world.set_character_input(_handle, _going if is_on_ground() and not is_sliding() else wanted, jump, jump_key, crouch, crouch and pitch < DIVE_PITCH, pace == 2)
 	physics_world.set_character_body_up(_handle, _rig.body_up())
 
 
@@ -356,6 +365,8 @@ func _process(delta: float) -> void:
 	var over_ground := velocity() - physics_world.get_character_ground_velocity(_handle)
 	_rig.jump_crouch = clampf(_jump_wait / JUMP_CROUCH, 0.0, 1.0) if _jump_wait >= 0.0 else 0.0
 	motion = global_basis.inverse() * over_ground
+	_rig.held_back = physics_world.get_character_held_back(_handle)
+	_rig.cramped = physics_world.is_character_cramped(_handle)
 	if climb != null:
 		climb.pose(_rig)
 	if seating != null:

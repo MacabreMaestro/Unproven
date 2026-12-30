@@ -102,8 +102,11 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("apply_impulse", "body_id", "impulse"), &UnpPhysicsWorld::apply_impulse);
 	ClassDB::bind_method(D_METHOD("create_character", "feet_position", "radius", "height"), &UnpPhysicsWorld::create_character,
 			DEFVAL(0.175f), DEFVAL(1.68f));
-	ClassDB::bind_method(D_METHOD("set_character_input", "handle", "horizontal_velocity", "jump", "rise", "crouch", "dive"),
-			&UnpPhysicsWorld::set_character_input, DEFVAL(false), DEFVAL(false), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("set_character_input", "handle", "horizontal_velocity", "jump", "rise", "crouch", "dive", "sprint"),
+			&UnpPhysicsWorld::set_character_input, DEFVAL(false), DEFVAL(false), DEFVAL(false), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("leap_character", "handle", "height", "along"), &UnpPhysicsWorld::leap_character);
+	ClassDB::bind_method(D_METHOD("get_character_held_back", "handle"), &UnpPhysicsWorld::get_character_held_back);
+	ClassDB::bind_method(D_METHOD("is_character_cramped", "handle"), &UnpPhysicsWorld::is_character_cramped);
 	ClassDB::bind_method(D_METHOD("set_character_body_up", "handle", "up"), &UnpPhysicsWorld::set_character_body_up);
 	ClassDB::bind_method(D_METHOD("is_character_sliding", "handle"), &UnpPhysicsWorld::is_character_sliding);
 	ClassDB::bind_method(D_METHOD("is_character_crouched", "handle"), &UnpPhysicsWorld::is_character_crouched);
@@ -932,10 +935,32 @@ int64_t UnpPhysicsWorld::create_character(const Vector3 &feet_position, float ra
 }
 
 // `horizontal_velocity`: along the ground where the character is (x east, z south there).
-void UnpPhysicsWorld::set_character_input(int64_t handle, const Vector3 &horizontal_velocity, bool jump, bool rise, bool crouch, bool dive) {
+void UnpPhysicsWorld::set_character_input(int64_t handle, const Vector3 &horizontal_velocity, bool jump, bool rise, bool crouch, bool dive, bool sprint) {
 	unp::physics::CharacterController *c = character(handle);
 	ERR_FAIL_NULL_MSG(c, "set_character_input: invalid character handle.");
-	c->set_input({ to_jolt_vec3(horizontal_velocity), jump, rise, crouch, dive });
+	c->set_input({ to_jolt_vec3(horizontal_velocity), jump, rise, crouch, dive, sprint });
+}
+
+// The next jump goes `height` metres up and keeps going `along` (as the velocity in
+// set_character_input) at least that fast: over something low ahead.
+void UnpPhysicsWorld::leap_character(int64_t handle, float height, const Vector3 &along) {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_MSG(c, "leap_character: invalid character handle.");
+	c->leap(height, to_jolt_vec3(along));
+}
+
+// 0..1: how much of the way they walk something ahead takes from them (a wall: all).
+float UnpPhysicsWorld::get_character_held_back(int64_t handle) const {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_V_MSG(c, 0.0f, "get_character_held_back: invalid character handle.");
+	return c->held_back();
+}
+
+// Swimming where there is no room to be upright.
+bool UnpPhysicsWorld::is_character_cramped(int64_t handle) const {
+	unp::physics::CharacterController *c = character(handle);
+	ERR_FAIL_NULL_V_MSG(c, false, "is_character_cramped: invalid character handle.");
+	return c->is_cramped();
 }
 
 // Swimming, the way the body's head points (in the character's frame, as the velocity): the

@@ -5,8 +5,10 @@
 #include "core/physics/physics_world.h"
 
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 
@@ -27,6 +29,11 @@ constexpr float kUphill = 0.5f;           // share of the speed lost walking up 
 constexpr float kDownhill = 0.25f;        // and walking down one (keeping their footing)
 constexpr double kAirHeight = 8000.0;     // metres over which the air gets 2.7 times thinner
 constexpr float kSwimPivot = 1.15f;       // m above the feet: a swimmer's body turns about here (CharacterRig.SWIM_PIVOT)
+constexpr float kChest = 1.25f;            // m up the body from the feet: the middle of a swimmer's capsule
+constexpr float kSwimFrom = 0.65f;         // of their height under water: they swim, and until it is
+constexpr float kSwimUntil = 0.58f;        // less than this (so at the edge it doesn't change with every wave)
+constexpr float kRoomUpright = 1.6f;       // m between floor and ceiling: less, a swimmer stays lying
+constexpr float kLetsThrough = 0.15f;      // of the way lost to bumps in the ground isn't being held back
 } // namespace
 
 CharacterController::CharacterController(PhysicsWorld &world, JPH::RVec3Arg feet_position,
@@ -50,34 +57,47 @@ CharacterController::~CharacterController() = default;
 
 // A capsule this tall, shifted up so the character's position is at its feet; turned about
 // `pivot` metres above the feet (kSwimPivot unless given: a swimmer lying in the water) so that it
-// points `up`.
-JPH::RefConst<JPH::Shape> CharacterController::make_shape(float height, JPH::Vec3Arg up, float pivot_at) const {
+// points `up`. `centre`: its middle, up the body from the feet, if not half its height.
+JPH::RefConst<JPH::Shape> CharacterController::make_shape(float height, JPH::Vec3Arg up, float pivot_at, float centre_at) const {
 	const float half_cylinder = std::max(0.05f, 0.5f * height - m_settings.radius);
 	const JPH::Quat turn = JPH::Quat::sFromTo(JPH::Vec3::sAxisY(), up);
 	const JPH::Vec3 pivot(0.0f, pivot_at < 0.0f ? kSwimPivot : pivot_at, 0.0f);
-	const JPH::Vec3 centre = pivot + turn * (JPH::Vec3(0.0f, half_cylinder + m_settings.radius, 0.0f) - pivot);
+	const JPH::Vec3 centre = pivot + turn * (JPH::Vec3(0.0f, centre_at < 0.0f ? half_cylinder + m_settings.radius : centre_at, 0.0f) - pivot);
 	JPH::RotatedTranslatedShapeSettings shape(centre, turn, new JPH::CapsuleShape(half_cylinder, m_settings.radius));
 	return shape.Create().Get();
 }
 
-// Swimming, the capsule lies along the body (set_body_up), so a swimmer goes as close to the
-// bottom as the body looks; out of the water it stands again. Turned anew only when the body
+// Swimming, the capsule is a short one round the head and chest that lies along the body
+// (set_body_up): a swimmer goes as close to the bottom as the body looks, and through a hole a
+// crouched person fits through (the legs feel for the bottom: update()); out of the water it stands again. Turned anew only when the body
 // has turned a little (2 degrees), and always: whatever it then overlaps pushes it out.
 void CharacterController::lie() {
 	const JPH::Vec3 up = m_swimming ? m_body_up : JPH::Vec3::sAxisY();
-	if (up.Dot(m_shape_up) > 0.9994f) {
+	if (m_floating == m_swimming && up.Dot(m_shape_up) > 0.9994f) {
 		return;
 	}
-	const bool upright = up.GetY() > 0.9999f;
-	JPH::RefConst<JPH::Shape> shape = upright ? (m_crouched ? m_crouching : m_standing) : make_shape(m_settings.height, up);
+	m_floating = m_swimming;
+	const bool upright = !m_swimming;
+	JPH::RefConst<JPH::Shape> shape = upright ? (m_crouched ? m_crouching : m_standing) : make_shape(m_settings.swimming_height, up, kSwimPivot, kChest);
 	JPH::PhysicsSystem &system = m_world.system();
 	m_character->SetShape(shape.GetPtr(), 1.0e6f, system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
 			system.GetDefaultLayerFilter(Layers::MOVING), {}, {}, m_world.temp_allocator());
 	m_shape_up = upright ? JPH::Vec3::sAxisY() : up;
-	const float half_cylinder = std::max(0.05f, 0.5f * m_settings.height - m_settings.radius);
-	const JPH::Vec3 pivot(0.0f, kSwimPivot, 0.0f);
-	const float centre = (pivot + JPH::Quat::sFromTo(JPH::Vec3::sAxisY(), m_shape_up) * (JPH::Vec3(0.0f, half_cylinder + m_settings.radius, 0.0f) - pivot)).GetY();
+	const float half_cylinder = std::max(0.05f, 0.5f * m_settings.swimming_height - m_settings.radius);
+	const float centre = kSwimPivot + (kChest - kSwimPivot) * m_shape_up.GetY();
 	m_lowest = upright ? 0.0f : std::max(0.0f, centre - half_cylinder * std::abs(m_shape_up.GetY()) - m_settings.radius);
+}
+
+JPH::RVec3 CharacterController::chest(JPH::QuatArg level) const {
+	return m_character->GetPosition() + level * (JPH::Vec3(0.0f, kSwimPivot, 0.0f) + m_shape_up * (kChest - kSwimPivot));
+}
+
+float CharacterController::feel(JPH::RVec3Arg from, JPH::Vec3Arg way) const {
+	const JPH::RRayCast ray(from, way);
+	JPH::RayCastResult hit;
+	const JPH::PhysicsSystem &system = m_world.system();
+	const bool found = system.GetNarrowPhaseQuery().CastRay(ray, hit, system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING), system.GetDefaultLayerFilter(Layers::MOVING));
+	return found ? hit.mFraction : 1.0f;
 }
 
 void CharacterController::set_input(const CharacterInput &input) {
@@ -178,7 +198,7 @@ void CharacterController::update(float dt) {
 	const bool wet = m_world.water_at(place, water);
 	// From the water's surface; lying in shallow water, no lower than the ground (so they stand up).
 	const float feet = wet ? float(std::max(place.altitude, floor) - water.level) : 0.0f;
-	m_swimming = wet && feet < -0.65f * m_settings.height;
+	m_swimming = wet && feet < -(m_swimming ? kSwimUntil : kSwimFrom) * m_settings.height;
 	// A river carries swimmers along, and tugs at the legs of those who wade.
 	const JPH::Vec3 drift = level * water.flow * std::clamp(-feet / (0.65f * m_settings.height), 0.0f, 1.0f);
 	crouch(m_input.crouch && !m_swimming);
@@ -199,7 +219,10 @@ void CharacterController::update(float dt) {
 	const bool moving_away = (current - m_character->GetGroundVelocity()).Dot(up) > 0.1f;
 
 	JPH::Vec3 velocity;
+	JPH::Vec3 legs = JPH::Vec3::sZero(); // where they would take them along the ground
+	m_leap_for = std::max(m_leap_for - dt, 0.0f);
 	if (m_swimming) {
+		m_leap_for = 0.0f;
 		// Floats up until the head is out; rise swims up faster, dive swims down. Swimming the way
 		// they look goes up or down with it (game code gives the way a slope up or down): down as
 		// deep as they like, up at least as fast as they float, but never out past the surface.
@@ -213,6 +236,16 @@ void CharacterController::update(float dt) {
 		} else if (swum > 0.05f) {
 			target = std::min(std::max(swum, target), std::max(surface, target));
 		}
+		// Upright, the legs stand on what is under them, if there is room.
+		const JPH::RVec3 middle = chest(level);
+		const JPH::Vec3 body = level * m_shape_up;
+		const float under = kChest * (1.0f - feel(middle, body * -kChest));
+		if (under > 0.0f) {
+			target = std::max(target, std::min(6.0f * under, 1.5f) * std::max(m_shape_up.GetY(), 0.0f));
+		}
+		constexpr float kFar = 2.0f;
+		const float room = kFar * (feel(middle, up * kFar) + feel(middle, up * -kFar));
+		m_cramped = room < kRoomUpright + (m_cramped ? 0.15f : 0.0f);
 		const JPH::Vec3 along = desired - up * desired.Dot(up);
 		velocity = current + (0.55f * along + drift + up * target - current) * std::min(1.0f, 4.0f * dt);
 	} else if (grounded && !moving_away) {
@@ -241,11 +274,21 @@ void CharacterController::update(float dt) {
 			}
 		}
 		velocity = m_character->GetGroundVelocity() + walk + 0.35f * drift + downhill * (kSlipSpeed * share);
+		legs = walk - normal * walk.Dot(normal);
+		legs -= up * legs.Dot(up);
+		m_leap_for = 0.0f;
 		if (cosine < grip) {
 			m_sliding = share > kSlideFrom;
 		}
 		if (m_input.jump && (!m_jump_held || m_landed_for >= m_settings.jump_pause)) {
-			velocity += up * m_settings.jump_speed;
+			float speed = m_settings.jump_speed;
+			if (m_leap_height > 0.0f) {
+				speed = std::max(speed, std::sqrt(2.0f * gravity.Length() * m_leap_height));
+				m_leap = m_character->GetGroundVelocity() + level * m_leap_along;
+				m_leap_for = 2.0f * speed / gravity.Length();
+			}
+			velocity += up * speed;
+			legs = JPH::Vec3::sZero();
 		}
 	} else if (steep && !moving_away) {
 		// Too steep to stand on: they slide down it, held to it, at most as fast as kSlideSpeed.
@@ -264,11 +307,17 @@ void CharacterController::update(float dt) {
 		m_sliding = true;
 	} else {
 		velocity = fly(current, desired, up, gravity.Length(), place.altitude, dt);
+		const float pace = m_leap.Length();
+		if (m_leap_for > 0.0f && pace > 0.01f) { // up against what it jumps over: on, as soon as it is over it
+			velocity += m_leap / pace * std::max(pace - velocity.Dot(m_leap) / pace, 0.0f);
+		}
 	}
 	m_landed_for = grounded && !moving_away ? m_landed_for + dt : 0.0f;
 	const bool slid = steep && !moving_away && !m_swimming;
 	m_jump_held = m_input.jump;
 	m_input.jump = false;
+	m_leap_height = 0.0f;
+	m_cramped = m_cramped && m_swimming;
 	if (grounded && !moving_away && !m_swimming) {
 		const JPH::Vec3 normal = m_character->GetGroundNormal();
 		velocity += normal * gravity.Dot(normal) * dt; // pressed on, not creeping downhill
@@ -282,7 +331,8 @@ void CharacterController::update(float dt) {
 
 	JPH::CharacterVirtual::ExtendedUpdateSettings update_settings;
 	update_settings.mStickToFloorStepDown = m_swimming ? JPH::Vec3::sZero() : up * -0.5f;
-	update_settings.mWalkStairsStepUp = up * m_settings.step_height;
+	const float step = m_input.sprint ? m_settings.sprint_step_height : m_settings.step_height;
+	update_settings.mWalkStairsStepUp = up * step;
 	JPH::PhysicsSystem &system = m_world.system();
 	m_character->ExtendedUpdate(dt, gravity, update_settings,
 			system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
@@ -303,10 +353,17 @@ void CharacterController::update(float dt) {
 	if (!m_swimming && !m_input.jump && !pushing && asked.Length() > 0.3f && went.Length() < 0.3f * asked.Length() * dt &&
 			m_character->GetGroundState() != JPH::CharacterBase::EGroundState::InAir) {
 		const JPH::Vec3 ahead = asked.Normalized();
-		m_character->WalkStairs(dt, up * m_settings.step_height, ahead * m_settings.radius, ahead * (2.0f * m_settings.radius),
-				up * -m_settings.step_height, system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
+		m_character->WalkStairs(dt, up * step, ahead * m_settings.radius, ahead * (2.0f * m_settings.radius),
+				up * -step, system.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
 				system.GetDefaultLayerFilter(Layers::MOVING), {}, {}, m_world.temp_allocator());
 	}
+	const float pace = legs.Length();
+	float lost = 0.0f; // of the way the legs would have taken them
+	if (pace > 0.3f) {
+		const JPH::Vec3 by = JPH::Vec3(m_character->GetPosition() - at) / dt - m_character->GetGroundVelocity();
+		lost = std::clamp((1.0f - by.Dot(legs) / (pace * pace) - kLetsThrough) / (1.0f - kLetsThrough), 0.0f, 1.0f);
+	}
+	m_held_back += (lost - m_held_back) * std::min(1.0f, 10.0f * dt);
 	// Held back (wedged in a fold of the ground, against a wall): they go on as fast as they really
 	// moved, so no speed builds up that would throw them later.
 	const JPH::Vec3 moved = JPH::Vec3(m_character->GetPosition() - at) / dt;

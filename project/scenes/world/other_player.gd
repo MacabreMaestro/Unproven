@@ -194,6 +194,8 @@ func _process(delta: float) -> void:
 	_squat = move_toward(_squat, Player.CROUCHED_HEIGHT / Player.HEIGHT if b.crouched else 1.0, delta * 3.0)
 	_rig.jump_crouch = move_toward(_rig.jump_crouch, 1.0 if b.get("preparing", false) else 0.0, delta / Player.JUMP_CROUCH)
 	var motion: Vector3 = (a.get("motion", Vector3.ZERO) as Vector3).lerp(b.get("motion", Vector3.ZERO), t)
+	_rig.held_back = lerpf(a.get("held_back", 0.0), b.get("held_back", 0.0), t)
+	_rig.cramped = b.get("cramped", false)
 	_pose_climb(a, b, t, carrier)
 	_rig.seated = not seat.is_empty()
 	if _rig.seated:

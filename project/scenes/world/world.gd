@@ -814,6 +814,11 @@ func _check_editor_station(failures: PackedStringArray) -> void:
 		failures.append("the vehicle editor is %.1f m away, %.2f m over the ground" % [far, physics_world.get_height_above_ground(bench)])
 	if editor_stations.area_holding(player.feet_position(), 0.0) >= 0:
 		failures.append("a new world starts in the building area of the vehicle editor")
+	var area := editor_stations.area_of(0)
+	var half := editor_stations.size_of(0).x * VehicleDesign.GRID * 0.5
+	if editor_stations.area_holding(area * Vector3(half + 48.0, 5.0, -5.0)) != 0 or editor_stations.area_holding(area * Vector3(0.0, 5.0, 48.0)) != 0 \
+			or editor_stations.area_holding(area * Vector3(half + 52.0, 5.0, -5.0)) >= 0:
+		failures.append("vehicles don't go back to the vehicle editor from within 50 m of its area, or from further")
 	var start := player.feet_position()
 	player.spawn(physics_world.put_on_ground(bench + (start - bench).normalized() * 4.0, 0.05))
 	if reach.find(player.eye_position(), bench - player.eye_position()) >= 0:
@@ -942,6 +947,53 @@ func _go_back(to: PackedFloat64Array) -> void:
 	await _physics_frames(10)
 	while not is_loaded():
 		await get_tree().process_frame
+
+
+## Walls: two blocks are stepped over sprinting only (jogging, the legs go on on the spot), Jump goes
+## over up to four and climbs up to nine.
+func _check_walls(failures: PackedStringArray) -> void:
+	var start: PackedFloat64Array = physics_world.to_world(player.feet_position())
+	var floor_at := player.feet_position() + player.global_basis.y * 12.0
+	var made: Array[int] = [physics_world.add_static_box(floor_at - player.global_basis.y * 0.5, Vector3(20.0, 0.5, 12.0))]
+	var n := 0
+	for one: Array in [[2, &"", false, false], [2, &"sprint", false, false], [4, &"", true, false], [9, &"", true, true]]:   # blocks high, held, jump, climbs
+		var high := float(one[0]) * 0.2
+		var at := floor_at + Vector3(n * 8.0 - 12.0, 0.0, 0.0)
+		n += 1
+		made.append(physics_world.add_static_box(at + Vector3(0.0, high * 0.5, -2.0), Vector3(2.0, high * 0.5, 1.0)))
+		player.spawn(at + Vector3(0.0, 0.05, -0.6 if one[2] else 1.0))
+		player.yaw = 0.0
+		player.pitch = 0.0
+		await _physics_frames(20)
+		var keys: Array[StringName] = [&"move_forward"]
+		if one[1] != &"":
+			keys.append(one[1])
+		if one[2]:
+			keys.append(&"jump")
+		for key in keys:
+			Input.action_press(key)
+		var climbed := false
+		var highest := 0.0
+		for i in 110:
+			await get_tree().physics_frame
+			climbed = climbed or climb.mode == Climb.MANTLE
+			highest = maxf(highest, (player.feet_position() - at).y)
+			if i == 25:
+				Input.action_release(&"jump")
+			if highest > high - 0.05 and player.is_on_ground():
+				break
+		var on_it := highest > high - 0.05
+		if on_it == (n == 1) or climbed != one[3]:
+			failures.append("a wall %d blocks high, %s: the feet went up %.2f m%s" % [one[0], keys, highest, ", climbing" if climbed else ""])
+		if n == 1 and (player.rig().held_back < 0.8 or player.rig()._speed < 3.0):
+			failures.append("jogging against a wall, held back %.2f, the legs go at %.1f m/s" % [player.rig().held_back, player.rig()._speed])
+		for key in keys:
+			Input.action_release(key)
+		InputActions.let_go(Player.HELD)
+		await _physics_frames(5)
+	for body in made:
+		physics_world.remove_body(body)
+	await _go_back(start)
 
 
 ## A truck: one sits down in it by looking at its seat, drives, steers, stops and gets out; it stands
@@ -1202,6 +1254,7 @@ func _run_smoke_test() -> void:
 	# 2. The vehicle editor stands in front of them, can only be used from close by, and opens the editor.
 	_check_editor_station(failures)
 
+	await _check_walls(failures)
 	await _check_vehicles(failures)
 	await _check_logic(failures)
 	await _check_truck(failures)

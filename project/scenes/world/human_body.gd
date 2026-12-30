@@ -318,12 +318,13 @@ func pose(j: PackedVector3Array, curl: float, hands: Array[Basis] = []) -> void:
 	_fold_head()
 
 
-# Where first person folds the head to: just above the neck's root, as posed.
+# Where first person folds the head to: into the neck's root, as posed, so that nothing stands up
+# before the eyes looking down.
 func _fold_head() -> void:
 	if not _first_person:
 		return
 	var neck: Transform3D = _global[NECK_B]
-	_look.set_shader_parameter(&"neck_point", neck.origin + neck.basis.y * 0.02)
+	_look.set_shader_parameter(&"neck_point", neck.origin - neck.basis.y * 0.03)
 	_look.set_shader_parameter(&"neck_up", neck.basis.y)
 
 
