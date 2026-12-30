@@ -459,7 +459,7 @@ func _process(delta: float) -> void:
 ## Once, after the first vehicle is spawned: what R and Backspace do, when the player looks at one.
 func _show_tip() -> void:
 	_tip_in = 0.25
-	if not player.active or Game.state != Game.State.IN_GAME or aimed_at() == null:
+	if not player.active or player.is_seated() or Game.state != Game.State.IN_GAME or aimed_at() == null:
 		return
 	_tip_in = INF
 	Settings.set_value("interface", "vehicle_tip_shown", true)

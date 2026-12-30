@@ -194,6 +194,8 @@ func _drive_as_maker(ada: int) -> void:
 	await _until(func() -> bool: return truck.driver() == ada, "Maker doesn't see Ada sit down in the truck")
 	_check(truck.holder == ada, "the driver doesn't hold the truck")
 	_check(not _world.seating.sit(truck, 0), "Maker could sit down on Ada's lap")
+	var seat_key := LogicKeys.key_of(truck.machines.info.seats[0].at)
+	_check(truck.tip_of(seat_key) == "Driver's Seat: Ada", "The tip of the seat Ada is in: %s" % truck.tip_of(seat_key))
 	var from := truck.frame().origin
 	_say("m_drive")
 	await _until(func() -> bool: return truck.machines.throttle > 0.9 and truck.machines.rpm(0) > 700.0, "the engine doesn't turn for Maker as Ada drives")
@@ -206,7 +208,9 @@ func _drive_as_maker(ada: int) -> void:
 	_same_vehicles(await _hear("a_drove"), "Ada, having driven")
 	# Both at once: Maker is in it, and Ada sits down before she has heard of it.
 	await _until(func() -> bool: return truck.driver() == Vehicle.FREE, "Maker doesn't see Ada get out")
+	_check(truck.tip_of(seat_key) == "Driver's Seat: Free", "The tip of the free seat: %s" % truck.tip_of(seat_key))
 	_check(_world.seating.sit(truck, 0), "Maker can't sit down in the free seat")
+	_check(truck.tip_of(seat_key).is_empty(), "The tip of one's own seat: %s" % truck.tip_of(seat_key))
 	_say("m_sat")
 	_check(await _hear("a_put_out") == true, "Ada kept a seat that Maker was in first")
 	_check(_world.seating.is_driving(), "Maker lost the seat to Ada")

@@ -339,7 +339,9 @@ func tip_of(key: String, kind: StringName) -> String:
 			return "%s: %d km/h" % [name, roundi(value_of(key))]
 		&"driver_seat":
 			var who := _vehicle.occupant(seat_index(at))
-			return "%s: %s" % [PartCatalog.title_of(kind), "Free" if who == Vehicle.FREE else Net.member_name(who) if Net.is_online() else "Taken"]
+			if who == Net.member:
+				return ""   # one's own seat, in view from behind
+			return "%s: %s" % [PartCatalog.title_of(kind), "Free" if who == Vehicle.FREE else Net.member_name(who)]
 		&"differential", &"leaf_axle":
 			for i in _locks.size():
 				if info.differentials[i].at == at:
