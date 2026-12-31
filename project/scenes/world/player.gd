@@ -21,7 +21,6 @@ const HEIGHT := 1.68              # the collision capsule (CharacterSettings::he
 const CROUCHED_HEIGHT := 0.88     # the same as CharacterSettings::crouched_height
 const CROUCHED_EYE := 0.72
 const CROUCHED_SPEED := 0.7       # share of the speed left while crouching
-const DIVE_PITCH := -0.25         # radians: crouching and looking further down than this swims down
 const SWIM_LEVEL := 0.2           # radians either way of level the look can be and still swim level
 const RADIUS := 0.175            # the same as CharacterSettings::radius: through 0.4 m doorways
 const WALK_SPEED := 1.6          # holding the walk key
@@ -332,7 +331,7 @@ func _physics_process(delta: float) -> void:
 		if is_swimming():
 			_going = wanted
 	# Along the ground where they stand: the physics turns it to the way up there itself.
-	physics_world.set_character_input(_handle, _going if is_on_ground() and not is_sliding() else wanted, jump, jump_key, crouch, crouch and pitch < DIVE_PITCH, pace == 2)
+	physics_world.set_character_input(_handle, _going if is_on_ground() and not is_sliding() else wanted, jump, jump_key, crouch, crouch, pace == 2)   # (in the water, crouch swims down as jump swims up)
 	physics_world.set_character_body_up(_handle, _rig.body_up())
 
 

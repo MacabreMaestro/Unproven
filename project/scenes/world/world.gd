@@ -240,6 +240,7 @@ func _build_world(pictures: Dictionary) -> void:
 		await get_tree().process_frame
 	view.setup(surface, world_map, pictures)
 	CharacterRig.scatter = view.get_terrain()   # feet step on the stones lying about
+	CharacterRig.vehicles = vehicles            # and on vehicles
 	weather_effects.set_ground_cover(forests, view.get_terrain())
 	if drawn:
 		await get_tree().process_frame
@@ -719,7 +720,7 @@ func _check_teleports(failures: PackedStringArray) -> void:
 	await _physics_frames(30)
 
 
-## Lakes carry a swimmer at their own level, rivers carry one along.
+## Lakes carry a swimmer at their own level and let them climb out, rivers carry one along.
 func _check_waters(failures: PackedStringArray) -> void:
 	for lake: Dictionary in surface.get_lakes():
 		if lake.kind != "clear" or float(lake.depth) < 5.0:
@@ -729,6 +730,8 @@ func _check_waters(failures: PackedStringArray) -> void:
 		var level := physics_world.get_water_level(player.feet_position())
 		if not player.is_swimming() or absf(level - float(lake.level)) > 0.1:
 			failures.append("in a lake at %.1f m: swimming %s, water at %.1f m" % [lake.level, player.is_swimming(), level])
+		else:
+			await _check_climbing_out(failures, level)
 		break
 	var rivers := surface.get_rivers()
 	var widest := -1
@@ -752,6 +755,47 @@ func _check_waters(failures: PackedStringArray) -> void:
 		var lake: bool = physics_world.get_water(player.feet_position()).get("kind", &"") == &"lake"
 		if deep and not lake and Vector2(after[0] - before[0], after[2] - before[2]).length() < 0.15:
 			failures.append("a river %.0f m wide didn't carry the character along" % (rivers[widest + 3] * 2.0))
+
+
+## Swimming: Crouch goes down and Jump up again; at the surface Jump climbs onto a deck within reach, and
+## not onto one that is too high.
+func _check_climbing_out(failures: PackedStringArray, level: float) -> void:
+	var from := player.feet_position()
+	var before := physics_world.get_altitude(from)
+	Input.action_press(&"crouch")
+	await _physics_frames(40)
+	Input.action_release(&"crouch")
+	InputActions.let_go(Player.HELD)
+	var down := before - physics_world.get_altitude(player.feet_position())
+	await _physics_frames(200)
+	if down < 0.8 or absf(physics_world.get_altitude(player.feet_position()) - before) > 0.15:
+		failures.append("swimming down went %.1f m" % down)
+	for high: float in [1.1, 0.5]:
+		player.spawn(from)
+		player.yaw = 0.0
+		player.pitch = 0.0
+		var up := player.global_basis.y
+		var ahead := player.global_basis * (Basis(Vector3.UP, player.yaw) * Vector3.FORWARD)
+		var top := level + high - physics_world.get_altitude(from)
+		var deck := physics_world.add_static_box(from + ahead * 2.6 + up * (top - 0.5), Vector3(1.8, 0.5, 1.8))
+		await _physics_frames(30)
+		Input.action_press(&"move_forward")
+		Input.action_press(&"jump")
+		var climbed := false
+		for i in 150:
+			await _physics_frames(1)
+			climbed = climbed or climb.mode == Climb.MANTLE
+			if climbed and not climb.is_climbing():
+				break
+		Input.action_release(&"move_forward")
+		Input.action_release(&"jump")
+		InputActions.let_go(Player.HELD)
+		await _physics_frames(10)
+		var stands := player.is_on_ground() and physics_world.get_altitude(player.feet_position()) > level + high - 0.1
+		if climbed != (high < 1.0) or stands != climbed:
+			failures.append("out of the water onto a deck %.1f m over it: climbed %s, stands on it %s" % [high, climbed, stands])
+		physics_world.remove_body(deck)
+		await _physics_frames(5)
 
 
 ## Trees stop the character, only those near it are solid, and one never appears where something stands.

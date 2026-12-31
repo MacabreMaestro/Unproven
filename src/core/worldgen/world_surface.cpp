@@ -766,10 +766,10 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	// is the roughest (about half a metre more), desert the smoothest apart from its dunes. The
 	// large ones fade out at the waterline, so beaches stay whole.
 	const float inland = smoothstep(0.0f, 200.0f, from_coast);
-	const float calm = 1.0f - 0.55f * l.desert;
+	const float calm = 1.0f - 0.4f * l.desert;
 	// swells are the lie of the land; `uneven`, what the shores of lakes and rivers wear off, is
 	// only the rest.
-	const float swell = inland * calm * 4.2f * net_fbm(m_ground_seed, u, v, m_cells.swell, 2);
+	const float swell = inland * calm * 6.5f * net_fbm(m_ground_seed, u, v, m_cells.swell, 2);
 	uneven = inland * calm * 1.4f * net_fbm(m_ground_seed + 11u, u, v, m_cells.dip, 2);
 	float bumps = 0.5f * net_noise(m_ground_seed + 21u, u, v, m_cells.bump) + 0.28f * net_noise(m_ground_seed + 22u, u, v, m_cells.pebble);
 	if (l.arctic > 0.0f) {

@@ -36,7 +36,7 @@ In VS Code: pick the **Dev** configure preset, `Ctrl+Shift+B` to build, F5 to la
 | Keys (defaults) | |
 |---|---|
 | **WASD** / **Space** / **Shift** | move / jump, swim up / sprint |
-| **Ctrl** | crouch (lower, a little slower); in water, hold it and look down to dive (you float at the surface otherwise) |
+| **Ctrl** | crouch (lower, a little slower); in water, swim down (looking down and swimming forward does too) |
 | **Tab** | first or third person (the third-person camera follows smoothly and doesn't bob) |
 | **Mouse** | look (sensitivity, invert Y and FOV in Settings → Gameplay) |
 | **RMB** / **Z** | zoom (hold) |

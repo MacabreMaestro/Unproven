@@ -129,6 +129,9 @@ static var held := false
 ## The small things lying on the ground (stones have no colliders): WorldView's terrain, set by the world.
 static var scatter: UnpTerrainView
 
+## The vehicles they may stand on, set by the world.
+static var vehicles: Vehicles
+
 ## 0..1: how far into bending the knees for a jump (Player, the moment before it jumps).
 var jump_crouch := 0.0
 ## How much of the way they walk something ahead takes from them (0..1); and no room to be upright in the
@@ -185,7 +188,8 @@ class Foot:
 var body: HumanBody
 var _physics: UnpPhysicsWorld
 var _feet: Array[Foot] = [Foot.new(), Foot.new()]
-var _frames := {}                # anchor -> its transform this frame
+var _frames := {}                # anchor -> where it is drawn this frame
+var _solids := {}                # and where the physics has it, which is a step further on
 var _yaw := 0.0                  # the hips', about the way up
 var _yaw_speed := 0.0
 var _backward := false           # walking backwards (the keys go back)
@@ -328,6 +332,7 @@ func animate(delta: float, motion: Vector3, on_ground: bool, crouched: bool, swi
 		_height = up_now
 		_started = true
 	_frames.clear()
+	_solids.clear()
 	_climb = move_toward(_climb, 1.0 if climb != 0 or seated else 0.0, CLIMB_RATE * delta)
 	if climb != 0 or seated:
 		_climb_frame = climb_basis.orthonormalized() if not seated else Basis()
@@ -350,6 +355,7 @@ func animate(delta: float, motion: Vector3, on_ground: bool, crouched: bool, swi
 				_feet[i].loose = held[ANKLE_L + 3 * i]
 				_feet[i].shown = _feet[i].loose
 			_air_time = 1.0   # let go of in the air, the legs hang from where they are
+			_swim = 1.0 if swimming else 0.0   # out of the water: it stands on what it climbed
 			_last_place = Vector3.INF
 			if seated:
 				body.pose(held, 0.95, [turn * _hands[0], turn * _hands[1]])   # round the steering wheel
@@ -466,11 +472,14 @@ func _measure(delta: float, motion: Vector3) -> void:
 ## The anchor is the body hit, or -1 for the ground and what lies on it (stones, by their models).
 func _probe(from: Vector3, depth: float) -> Dictionary:
 	var down := -global_basis.y
-	var hit := _physics.raycast(from, from + down * depth, -1)
+	# Looked for where the physics has what it stands on, and moved to where that is drawn.
+	var start := _solid(_anchor) * (_frame(_anchor).affine_inverse() * from)
+	var hit := _physics.raycast(start, start + down * depth, -1)
 	var found := {"hit": false, "anchor": -1}
 	if hit.get("hit", false):
-		var ground := absf(_physics.get_height_above_ground(hit.position)) < 0.05
-		found = {"hit": true, "position": hit.position, "normal": hit.normal, "anchor": -1 if ground else int(hit.body_id)}
+		var anchor := -1 if absf(_physics.get_height_above_ground(hit.position)) < 0.05 else int(hit.body_id)
+		var move := _frame(anchor) * _solid(anchor).affine_inverse()
+		found = {"hit": true, "position": move * (hit.position as Vector3), "normal": move.basis * (hit.normal as Vector3), "anchor": anchor}
 	if is_instance_valid(scatter) and (not found.hit or found.anchor == -1):
 		var stone := scatter.cast_down_on_scatter(from, depth)
 		if stone.get("hit", false) and (not found.hit or (stone.position as Vector3).dot(-down) > (found.position as Vector3).dot(-down)):
@@ -478,13 +487,24 @@ func _probe(from: Vector3, depth: float) -> Dictionary:
 	return found
 
 
-## Where an anchor is this frame (the scene's own frame for -1, or a body that is gone).
+## Where an anchor is drawn this frame (the scene's own frame for -1, or a body that is gone): between
+## two physics steps, like the body, or the feet would shake on whatever moves.
 func _frame(anchor: int) -> Transform3D:
 	if anchor < 0:
 		return Transform3D.IDENTITY
 	if not _frames.has(anchor):
-		_frames[anchor] = _physics.get_body_transform(anchor) if _physics.is_body_valid(anchor) else Transform3D.IDENTITY
+		var of := vehicles.vehicle_of_body(anchor) if is_instance_valid(vehicles) else []
+		_frames[anchor] = (of[0] as Vehicle).frame_between(of[1]) if not of.is_empty() else _solid(anchor)
 	return _frames[anchor]
+
+
+## Where the physics has it.
+func _solid(anchor: int) -> Transform3D:
+	if anchor < 0:
+		return Transform3D.IDENTITY
+	if not _solids.has(anchor):
+		_solids[anchor] = _physics.get_body_transform(anchor) if _physics.is_body_valid(anchor) else Transform3D.IDENTITY
+	return _solids[anchor]
 
 
 func _scene_of(anchor: int, at: Vector3) -> Vector3:

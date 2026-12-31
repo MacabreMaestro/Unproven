@@ -22,6 +22,9 @@ extends Node
 ##
 ## Jump, going toward a wall: they climb it at once if its top is LEAP_TO to LEDGE_HIGH above their feet
 ## (climb_up()); what is lower they jump over (low_ahead(), Player), just high enough.
+##
+## Swimming at the surface, Jump pulls them out of the water the same way: onto a deck, a ledge or a
+## bank ahead (the way they swim, or look) that is no more than SWIM_REACH over the water.
 
 enum { NONE, NARROW, WIDE, STAGGERED, MANTLE }   # how they hold on (CharacterRig.climb)
 
@@ -40,6 +43,10 @@ const LEAP_TO := 0.85     # four blocks are jumped over, more climbed
 const LEAP_TIME := 0.45   # s ahead, the way they go, that a jump looks for something to clear
 const LOOK_STEP := 0.1    # m: how closely a wall is felt for its top
 const SQUARE_TO := 0.25   # a wall is climbed if they go toward it at least this much (the cosine)
+const SWIM_REACH := 0.7   # m over the water: as far up as arms reach out of it, with a kick
+const SWIM_UNDER := 0.3   # and how far under it a ledge may be
+const SWIM_FROM := 0.95   # m ahead of the feet: lying in the water, the head is well ahead of them
+const HEAD_OUT := 1.5     # m the feet are under water at most with the head out (they float at 1.31)
 const TOP_LOW := 0.6      # and one pulled up onto from a ladder
 const TOP_HIGH := 2.2
 const LEDGE_FROM := 0.55  # m: a wall further ahead than this (from the feet) has no ledge to grab
@@ -375,7 +382,10 @@ func _blocked_below(frame: Transform3D, up: Vector3) -> bool:
 ## In the air, going toward a wall with a ledge in reach: they grab it and pull up.
 func _look_for_ledge() -> void:
 	var handle := player.character_handle()
-	if player.is_on_ground() or player.is_swimming() or physics_world.is_character_held(handle) \
+	if player.is_swimming():
+		_look_out_of_water()
+		return
+	if player.is_on_ground() or physics_world.is_character_held(handle) \
 			or player.heading == Vector3.ZERO or _free_for < REGRAB:
 		return
 	var up := player.global_basis.y
@@ -383,6 +393,27 @@ func _look_for_ledge() -> void:
 	if rising > 1.5 or rising < -7.0:
 		return
 	var ledge := _wall_ledge(LEDGE_LOW)
+	if not ledge.is_empty():
+		_start_mantle(ledge)
+
+
+## Swimming with Jump held: out of the water, if there is something ahead to pull up on. Below the
+## surface Jump only swims up (Player).
+func _look_out_of_water() -> void:
+	if not Input.is_action_pressed(&"jump") or _free_for < REGRAB:
+		return
+	var feet := player.feet_position()
+	var up := player.global_basis.y
+	var deep := physics_world.get_water_level(feet) - physics_world.get_altitude(feet)
+	if deep > HEAD_OUT:
+		return
+	var ahead := player.heading
+	if ahead == Vector3.ZERO:
+		ahead = player.global_basis * (Basis(Vector3.UP, player.yaw) * Vector3.FORWARD)
+	var wall := _wall_top(feet, up, ahead, deep - SWIM_UNDER, deep + SWIM_REACH, SWIM_FROM)
+	if wall.is_empty() or physics_world.raycast(feet + up * deep, feet + up * (float(wall.rise) + 0.3), -1).get("hit", false):
+		return   # (or something is overhead: under a deck)
+	var ledge := _stand_on(feet, up, wall.ahead, wall.rise, wall.edge, deep - SWIM_UNDER, deep + SWIM_REACH)
 	if not ledge.is_empty():
 		_start_mantle(ledge)
 

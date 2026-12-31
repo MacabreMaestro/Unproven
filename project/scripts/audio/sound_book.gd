@@ -35,8 +35,8 @@ const HOW := {
 	"twig": [&"SFX", -13.0, 2.5, 60.0, -3.0],
 	# The air (scenes/world/nature_sounds.gd). With one's back to the wind it is about 40 % quieter (-7.4 dB).
 	"wind_low": [&"Outside", -6.0, 10.0, 0.0, -8.0],
-	"wind_high": [&"Outside", -13.0, 10.0, 0.0, -9.0],
-	"wind_rush": [&"Outside", -6.0, 10.0, 0.0, -7.5],
+	"wind_high": [&"Outside", -13.0, 10.0, 0.0, -7.0],
+	"wind_rush": [&"Outside", -6.0, 10.0, 0.0, -5.5],
 	"leaves": [&"Outside", -8.0, 9.0, 110.0, -6.0],
 	"drift": [&"Outside", -14.0, 8.0, 60.0, -3.0],
 	"rain_ground": [&"Outside", -11.0, 8.0, 0.0, -2.0],

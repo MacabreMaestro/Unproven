@@ -33,6 +33,7 @@ constexpr float kChest = 1.25f;            // m up the body from the feet: the m
 constexpr float kSwimFrom = 0.65f;         // of their height under water: they swim, and until it is
 constexpr float kSwimUntil = 0.58f;        // less than this (so at the edge it doesn't change with every wave)
 constexpr float kRoomUpright = 1.6f;       // m between floor and ceiling: less, a swimmer stays lying
+constexpr float kSwimFast = 3.0f;          // m/s, swimming up (Jump) or down (Crouch)
 constexpr float kLetsThrough = 0.15f;      // of the way lost to bumps in the ground isn't being held back
 } // namespace
 
@@ -227,10 +228,10 @@ void CharacterController::update(float dt) {
 		// they look goes up or down with it (game code gives the way a slope up or down): down as
 		// deep as they like, up at least as fast as they float, but never out past the surface.
 		const float surface = (-0.78f * m_settings.height - feet) * 2.0f;
-		float target = std::clamp(surface, -1.0f, m_input.rise ? 3.0f : 1.2f);
+		float target = std::clamp(surface, -1.0f, m_input.rise ? kSwimFast : 1.2f);
 		const float swum = 0.55f * desired.Dot(up);
 		if (m_input.dive && !m_input.rise) {
-			target = -1.6f;
+			target = -kSwimFast;
 		} else if (swum < -0.05f && !m_input.rise) {
 			target = swum;
 		} else if (swum > 0.05f) {
