@@ -127,7 +127,7 @@ Ground shape_ground(const GroundInput &in) {
 	// Beach: one even slope through the waterline (1 in 20), levelling off a few metres up; then
 	// the sea floor.
 	const float beach = 6.0f * ease(land / 240.0f) + sea_floor(sea);
-	const float inland = 40.0f * land / (land + 10000.0f) * (1.0f + 0.6f * in.relief.rolling);
+	const float inland = 46.0f * land / (land + 10000.0f) * (1.0f + 0.85f * in.relief.rolling);
 	const float hilly = smoothstep(kHillsFrom, 0.42f, in.rugged) * (1.0f - 0.75f * in.desert);
 	// Hills: up to about 190 m, well below the mountains they lead up to.
 	const float plains = beach + inland + hilly * in.relief.hills * 190.0f * smoothstep(0.0f, 1500.0f, land);

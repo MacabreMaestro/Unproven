@@ -753,7 +753,8 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	out.crest = ground.crest;
 	out.desert = l.desert;
 	out.arctic = l.arctic;
-	out.rainforest = std::clamp(l.rainforest, 0.0f, 1.0f);
+	// Rainforest climbs hills but no mountains: ordinary woods, then bare rock, take over there.
+	out.rainforest = std::clamp(l.rainforest, 0.0f, 1.0f) * (1.0f - smoothstep(0.02f, 0.14f, ground.massif)) * (1.0f - smoothstep(320.0f, 520.0f, ground.height));
 	out.rugged = l.rugged;
 	out.volcanic = black;
 	out.ice = std::max(shelf, shelf_face);
@@ -766,8 +767,10 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	// large ones fade out at the waterline, so beaches stay whole.
 	const float inland = smoothstep(0.0f, 200.0f, from_coast);
 	const float calm = 1.0f - 0.55f * l.desert;
-	uneven = inland * calm *
-			(2.2f * net_fbm(m_ground_seed, u, v, m_cells.swell, 2) + 0.9f * net_fbm(m_ground_seed + 11u, u, v, m_cells.dip, 2));
+	// swells are the lie of the land; `uneven`, what the shores of lakes and rivers wear off, is
+	// only the rest.
+	const float swell = inland * calm * 4.2f * net_fbm(m_ground_seed, u, v, m_cells.swell, 2);
+	uneven = inland * calm * 1.4f * net_fbm(m_ground_seed + 11u, u, v, m_cells.dip, 2);
 	float bumps = 0.5f * net_noise(m_ground_seed + 21u, u, v, m_cells.bump) + 0.28f * net_noise(m_ground_seed + 22u, u, v, m_cells.pebble);
 	if (l.arctic > 0.0f) {
 		bumps += l.arctic * (0.6f * net_noise(m_ground_seed + 23u, u, v, m_cells.lump) + 0.34f * net_noise(m_ground_seed + 24u, u, v, m_cells.knob));
@@ -786,7 +789,7 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 				(3.2f * net_noise(m_rock_seed + 2u, u, v, m_cells.boulder) + 1.3f * net_noise(m_rock_seed + 3u, u, v, m_cells.stone)) *
 				(in.coast > 0.0f ? smoothstep(4.0f, 40.0f, in.coast) : inland);
 	}
-	out.height += uneven * (1.0f - 0.8f * shelf);   // the shelf's top is smooth ice
+	out.height += (swell + uneven) * (1.0f - 0.8f * shelf);   // the shelf's top is smooth ice
 	if (shelf > 0.5f) {
 		out.height -= crevasse(u, v, shelf);
 	}

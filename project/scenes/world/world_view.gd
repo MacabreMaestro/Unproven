@@ -194,8 +194,10 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap, pictures: Dictionary) -> 
 	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_SHRUB, ScatterMeshes.shrub(), ScatterMeshes.shrub(true))
 	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_SEAGRASS, ScatterMeshes.seagrass(), ScatterMeshes.seagrass(true))
 	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_WEED, ScatterMeshes.weed(), ScatterMeshes.weed(true))
+	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_SMALL_FERN, ScatterMeshes.small_fern(), ScatterMeshes.small_fern(true))
 	for kind: int in [UnpTerrainView.SCATTER_SEAGRASS, UnpTerrainView.SCATTER_WEED]:
 		_terrain.set_scatter_reach(kind, MaterialLibrary.WEED_REACH)
+	_terrain.set_scatter_reach(UnpTerrainView.SCATTER_SMALL_FERN, MaterialLibrary.FERN_REACH)
 	for kind: int in _STONES:
 		_terrain.set_scatter_mesh(kind, ScatterMeshes.stone(_STONES[kind]), ScatterMeshes.stone(_STONES[kind], true))
 	if not pictures.is_empty():
@@ -401,6 +403,8 @@ func _process(delta: float) -> void:
 	(MaterialLibrary.get_material(&"water_far") as ShaderMaterial).set_shader_parameter(&"lod_range", sea_range)
 	for material in MaterialLibrary.plants() + [MaterialLibrary.get_material(&"pebble")]:
 		(material as ShaderMaterial).set_shader_parameter(&"fade_distance", object_distance())
+	var ferns := MaterialLibrary.get_material(&"small_fern") as ShaderMaterial
+	ferns.set_shader_parameter(&"fade_distance", minf(object_distance(), MaterialLibrary.FERN_REACH))
 
 	var missing := _terrain.get_missing_count() if tiles else 0
 	if _loading and missing == 0 and _terrain.get_missing_scatter_count() == 0:

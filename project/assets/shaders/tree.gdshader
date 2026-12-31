@@ -25,6 +25,7 @@ varying vec3 facing;
 varying float shown;
 varying flat float tallness;
 varying flat float blowing;
+varying vec3 grown;               // metres in the tree's own frame
 
 void vertex() {
 	vec2 flat_at = MODEL_MATRIX[3].xz;
@@ -33,11 +34,14 @@ void vertex() {
 	kind = tree_kind(traits.y);
 	vec3 point = (MODEL_MATRIX * vec4(VERTEX, 0.0)).xyz;
 	float tall = length(MODEL_MATRIX[1].xyz);
-	point = plant_bend(point, flat_at, base, UV2.y, tall, traits.z);
+	if (kind != DEAD) {   // which is stiff
+		point = plant_bend(point, flat_at, base, UV2.y, tall, traits.z);
+	}
+	grown = VERTEX * tall;
 	// Branches swing on their own, more the further out. Neighbouring places swing nearly alike, so
 	// a lump of leaves goes with its branch as a whole instead of crumpling.
 	float time = world_state.x;
-	float strength = 1.0 - exp(-length(wind) * 0.08);
+	float strength = kind == DEAD ? 0.0 : 1.0 - exp(-length(wind) * 0.08);
 	float own = traits.z * 40.0 + dot(VERTEX, vec3(2.3, 1.1, 1.7));
 	point += vec3(sin(time * 1.3 + own), 0.5 * sin(time * 1.7 + own * 1.3), cos(time * 1.1 + own)) * (UV2.x * 0.009 * tall * strength);
 	if (leafy && !IN_SHADOW_PASS) {   // and the leaves quiver (not their shadows: too fine to show but as flicker)
@@ -70,7 +74,8 @@ void fragment() {
 	if (leafy) {
 		// Falling leaves: up close one by one, further off whole clusters, one after the other.
 		float left = leaves_left(kind, traits.z);
-		float close_by = world_quality > 0.5 ? 1.0 - smoothstep(LEAVES_FROM, LEAVES_TO, length(VERTEX)) : 0.0;
+		// (Broad leaves are the faces of the model themselves.)
+		float close_by = world_quality > 0.5 && kind != BROAD_LEAVED ? 1.0 - smoothstep(LEAVES_FROM, LEAVES_TO, length(VERTEX)) : 0.0;
 		float cluster = fract(COLOR.g * 13.7 + traits.z);
 		// Pixel by pixel from one to the other, so nothing jumps as one comes closer.
 		bool by_leaf = close_by > 0.0 && !IN_SHADOW_PASS && screen_pattern(FRAGCOORD.yx + 3.0) < close_by;
@@ -95,6 +100,7 @@ void fragment() {
 			tone = mix(1.0, (0.45 + 1.1 * leaf.x) * (1.0 + 0.12 * blowing * sin(stir * 1.1 + leaf.x * 30.0)), close_by);
 		}
 		vec3 color = leaf_color(kind, traits.z) * tone * (0.72 + 0.4 * COLOR.b) * (0.35 + 0.65 * COLOR.r);
+		color *= mix(vec3(1.0), vec3(1.35, 1.0, 0.55), traits.w);   // in the deep shade of rainforest the sky's blue would turn them teal
 		color = mix(color, vec3(0.72, 0.77, 0.83), snow * smoothstep(0.0, 0.5, facing.y + 0.25 * COLOR.b));
 		ALBEDO = color;
 		BACKLIGHT = color * 0.6;
@@ -103,7 +109,7 @@ void fragment() {
 		SPECULAR = 0.15;
 		NORMAL = normalize((VIEW_MATRIX * vec4(facing, 0.0)).xyz);   // both sides are lit alike
 	} else {
-		vec3 color = BARK[kind];
+		vec3 color = bark_color(kind, traits.w);
 		float around = UV.x * 6.0;
 		if (kind == 6) {   // a cactus: its ribs are part of the model
 			color *= mix(0.8, 1.3, COLOR.b) * (0.85 + 0.3 * fract(traits.z * 9.1));
@@ -121,13 +127,28 @@ void fragment() {
 			}
 		}
 		color *= 0.5 + 0.5 * COLOR.r;
+		// Moss: patches of all sizes, most at the foot and on the side away from the sun, fewer and
+		// smaller the higher up; on what lies on the ground, mostly on top.
+		float mossy = mossiness(kind, traits);
+		if (mossy > 0.0) {
+			vec2 on = vec2(grown.x - grown.z, grown.y + 0.4 * grown.x) + traits.z * 37.0;
+			float patches = 0.55 * texture(noise, on * 0.13).r + 0.3 * texture(noise, on.yx * 0.45).r + 0.15 * texture(noise, on * 1.9).r;
+			float fine = texture(noise, on * 3.1).r;
+			mossy *= kind == DEAD ? 1.0 : 1.0 - smoothstep(0.0, mix(5.0, 17.0, traits.w), grown.y);
+			float favoured = 0.05 * facing.z * (world_sun.z > 0.0 ? -1.0 : 1.0) + 0.09 * facing.y;
+			float moss = smoothstep(0.0, 0.05, patches + favoured + 0.04 * (fine - 0.5) - mix(0.72, 0.4, mossy));
+			color = mix(color, moss_color(traits.w, fine) * (0.75 + 0.4 * COLOR.b), moss);
+		}
 		color = mix(color, vec3(0.72, 0.77, 0.83), snow * smoothstep(0.45, 0.75, facing.y));
 		ALBEDO = color;
 		// Under its crown and among others a trunk gets little of the sky's light, least low down:
-		// without this the blue of the sky washes bark out to a pale grey.
-		AO = mix(0.55, 0.9, smoothstep(0.0, 0.6, UV2.y)) * (kind == 6 ? 1.0 : 0.85);   // a cactus stands in the open
+		// without this the blue of the sky washes bark out to a pale grey. Most of what does get there
+		// comes off leaves and ground, so it has no colour of its own.
+		float open = mix(0.55, 0.9, smoothstep(0.0, 0.6, UV2.y)) * (kind == 6 ? 1.0 : 0.85);   // a cactus stands in the open
+		AO = open * 0.35;
+		EMISSION = color * vec3(1.06, 1.0, 0.9) * dot(sky_through_leaves(), vec3(0.3, 0.5, 0.2)) * open * 1.6;
 		AO_LIGHT_AFFECT = 0.0;
-		ROUGHNESS = 0.95;
+		ROUGHNESS = mix(0.95, 0.75, traits.w);   // wet
 		SPECULAR = 0.15;
 		NORMAL = normalize((VIEW_MATRIX * vec4(facing, 0.0)).xyz);
 	}

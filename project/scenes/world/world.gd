@@ -1444,6 +1444,9 @@ func _run_smoke_test() -> void:
 	await _physics_frames(3)
 	if player.feet_position().distance_to(photo_mode.camera.global_position) > 6.0:
 		failures.append("photo mode didn't bring the character to the camera")
+	photo_mode.fly(Vector3(5, -9000, 0))
+	if absf(physics_world.get_height_above_ground(photo_mode.camera.global_position) - PhotoMode.OVER_GROUND) > 0.05:
+		failures.append("photo mode: the camera flew into the ground")
 	photo_mode.leave()
 
 	# 7. Pause → Settings overlay → back to the pause menu → resume.

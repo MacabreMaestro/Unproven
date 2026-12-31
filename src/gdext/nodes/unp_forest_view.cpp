@@ -19,18 +19,22 @@ using unp::worldgen::ScatterKey;
 using unp::worldgen::TreeItem;
 
 namespace {
-constexpr int kFloats = 16; // per tree: 3 x 4 transform, then arctic, model, chance, desert
+constexpr int kFloats = 16; // per tree: 3 x 4 transform, then arctic, model, chance, damp
 // Beyond this fewer of them are drawn, down to kFewest: there each is a few pixels high.
 constexpr double kAllWithin = 1400.0;
 constexpr double kFewest = 0.45;
+constexpr float kUndergrowth = 0.5f; // the thick undergrowth of rainforest is drawn this share as far as bushes: trees hide it
 constexpr double kComeUp = 1.0; // seconds until all trees of a new cell stand there
 constexpr double kSteps = 12.0; // in so many steps
 
 void write(const TreeItem &tree, double x, double z, float *out) {
 	const float across = tree.height * tree.width;
-	const float c = std::cos(tree.yaw) * across;
-	const float s = std::sin(tree.yaw) * across;
-	const float row[kFloats] = { c, 0.0f, s, float(x), 0.0f, tree.height, 0.0f, tree.y, -s, 0.0f, c, float(z), tree.arctic, float(tree.model()), tree.chance, tree.desert };
+	const float cos = std::cos(tree.yaw), sin = std::sin(tree.yaw);
+	const float level = std::cos(tree.tilt), rise = std::sin(tree.tilt); // of its own x
+	const float row[kFloats] = { cos * across * level, -cos * tree.height * rise, sin * across, float(x),
+		across * rise, tree.height * level, 0.0f, tree.y,
+		-sin * across * level, sin * tree.height * rise, cos * across, float(z),
+		tree.arctic, float(tree.model()), tree.chance, tree.damp };
 	std::copy(row, row + kFloats, out);
 }
 } // namespace
@@ -432,7 +436,7 @@ void UnpForestView::update_view(const Vector3 &camera, int64_t origin_x, int64_t
 		}
 		int shown = cell.data.trees;
 		if (away < bushes) {
-			shown = int(cell.data.items.size());
+			shown = away < bushes * kUndergrowth ? int(cell.data.items.size()) : cell.data.sparse;
 		} else if (away > kAllWithin) {
 			shown = int(std::ceil(shown * std::max(kFewest, kAllWithin / away)));
 		}

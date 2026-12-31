@@ -51,7 +51,9 @@ TEST_CASE("trees follow from the place: each in its climate, none in the sea, on
 			CHECK(t.y >= 3.5f);
 			CHECK(std::fabs(surface->height(x, z) - t.y) < 0.02f);   // on the ground one sees
 			CHECK(is_bush(t.kind) == (int(n) >= cell.trees));
-			CHECK((trunk_radius(t) > 0.0f) == !is_bush(t.kind));
+			CHECK((trunk_radius(t) > 0.0f) == (!is_bush(t.kind) || (t.kind == TreeKind::Dead && t.variant != kFallenBranch)));
+			CHECK(t.under == (int(n) >= cell.sparse));
+			CHECK((t.kind != TreeKind::Dead || trunk_radius(t) < 0.2f)); // small enough to drive round or over
 			if (t.kind == TreeKind::Cactus) {
 				CHECK(p.desert > 0.0f);
 			}
@@ -79,7 +81,7 @@ TEST_CASE("rainforest is thick with its own tall trees, palms and ferns") {
 	const auto surface = forest_surface();
 	const double half = surface->size() * 0.5;
 	Rng rng(21);
-	int cells = 0, thick = 0, rainforest_trees = 0, palms = 0, ferns = 0, others = 0;
+	int cells = 0, thick = 0, rainforest_trees = 0, palms = 0, ferns = 0, others = 0, broad = 0, dead = 0, crowded = 0;
 	for (int i = 0; i < 6000 && cells < 60; ++i) {
 		const ScatterKey key{ int(std::floor(rng.range(float(-half), float(half)) / ForestCell::kSide)), int(std::floor(rng.range(float(-half), float(half)) / ForestCell::kSide)) };
 		const SurfacePoint middle = surface->sample((key.x + 0.5) * ForestCell::kSide, (key.z + 0.5) * ForestCell::kSide);
@@ -93,9 +95,20 @@ TEST_CASE("rainforest is thick with its own tall trees, palms and ferns") {
 			rainforest_trees += t.kind == TreeKind::Rainforest;
 			palms += t.kind == TreeKind::Palm;
 			ferns += t.kind == TreeKind::Fern;
+			broad += t.kind == TreeKind::Jungle;
+			dead += t.kind == TreeKind::Dead;
 			others += !is_bush(t.kind) && t.kind != TreeKind::Rainforest && t.kind != TreeKind::Palm;
 		}
+		for (std::size_t n = 0; n < cell.items.size(); n += 37) { // none on top of another
+			const TreeItem &a = cell.items[n];
+			crowded += a.under && std::any_of(cell.items.begin(), cell.items.end(), [&](const TreeItem &b) { return &a != &b && std::hypot(a.x - b.x, a.z - b.z) < 0.5f; });
+		}
 	}
+	MESSAGE("broad-leaved ", broad, " dead ", dead, " crowded ", crowded);
+	CHECK(broad > cells * 400);
+	CHECK(ferns > cells * 1500);
+	CHECK(dead > cells * 40);
+	CHECK(crowded <= cells);
 	MESSAGE("rainforest cells ", cells, " thick ", thick, ": rainforest trees ", rainforest_trees, " palms ", palms, " ferns ", ferns, " others ", others);
 	REQUIRE(cells > 10);
 	CHECK(thick > cells * 2 / 3);

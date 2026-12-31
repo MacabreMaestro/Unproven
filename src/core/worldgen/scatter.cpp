@@ -21,6 +21,8 @@ struct Spread {
 };
 constexpr Spread kGrass{ 1240, 0.16f, 24.0, 0.06f };
 constexpr Spread kShrub{ 380, 0.12f, 30.0, 0.14f };
+constexpr Spread kUndergrowth{ 420, 0.4f, 22.0, 0.0f }; // shrubs of rainforest, on top of those
+constexpr Spread kSmallFern{ 1500, 0.45f, 18.0, -0.05f };
 constexpr Spread kStone{ 60, 0.17f, 12.0, 0.45f };
 constexpr Spread kSeagrass{ 900, 0.03f, 26.0, 0.02f };
 constexpr Spread kWeed{ 150, 0.05f, 17.0, 0.2f };
@@ -56,7 +58,7 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 	const auto noise = [&](std::uint32_t salt, float x, float z, double meters) {
 		return net_noise(seed + salt, (double(x0) + double(x)) / surface.size(), (double(z0) + double(z)) / surface.size(), net_cells(surface.size() / meters));
 	};
-	const auto spread = [&](int which, const Spread &how) {
+	const auto spread = [&](int which, const Spread &how, bool undergrowth = false) {
 		for (int i = 0; i < how.tries; ++i) {
 			ScatterItem item;
 			item.x = rng.uniform() * float(kSide);
@@ -79,6 +81,7 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 			item.arctic = a.arctic;
 			item.desert = a.desert;
 			item.rock = a.rock;
+			item.damp = a.rainforest;
 			item.slope_x = tx >= tz ? b - a.height : d - c;
 			item.slope_z = tx >= tz ? d - b : c - a.height;
 			const float slope = std::max(std::fabs(b - a.height), std::fabs(c - a.height));
@@ -88,6 +91,7 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 				case 0: // off the beach, not on steep ground, sparse in deserts and more so in the cold
 					density = std::max(green, (0.006f * a.desert + 0.0125f * a.arctic) * (1.0f - a.rock)) * smoothstep(3.0f, 5.0f, item.y) * (1.0f - smoothstep(0.5f, 0.9f, slope));
 					break;
+				case int(ScatterKind::SmallFern):
 				case 1: // shrubs: none in deserts, the most in rainforest
 					density = (green * (1.0f + 1.2f * a.rainforest) + 0.055f * a.arctic * (1.0f - a.rock)) * (1.0f - smoothstep(0.3f, 0.45f, a.desert)) * smoothstep(3.0f, 4.5f, item.y) * (1.0f - smoothstep(0.3f, 0.6f, slope));
 					break;
@@ -97,9 +101,10 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 					density = (0.6f + 0.7f * a.arctic + 1.5f * a.rock - 0.1f * a.desert) * (1.0f - smoothstep(0.6f, 0.9f, slope)) * (1.0f - a.volcanic);
 					break;
 			}
-			density *= which < 2 ? 1.0f - smoothstep(0.1f, 0.6f, a.wet) : 1.0f;
+			density *= which < 2 || which == int(ScatterKind::SmallFern) ? 1.0f - smoothstep(0.1f, 0.6f, a.wet) : 1.0f;
+			density *= undergrowth || which == int(ScatterKind::SmallFern) ? smoothstep(0.2f, 0.8f, a.rainforest) : 1.0f;
 			density *= 1.0f - a.frozen;
-			const bool under = which >= int(ScatterKind::Seagrass);
+			const bool under = grows_under_water(ScatterKind(which));
 			if (under) {
 				// Under water: meadows on sand where light gets down to, weeds rather among rocks.
 				const float deep = std::max(a.water, 0.0f) - item.y;
@@ -131,8 +136,12 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 					item.scale = 0.6f + 0.6f * item.scale;
 					item.stretch = std::min(1.2f + 3.6f * item.stretch, 0.7f * item.deep) / item.scale;
 					break;
+				case int(ScatterKind::SmallFern):
+					item.scale = 0.35f + 0.6f * item.scale * item.scale;
+					item.stretch = 0.8f + 0.5f * item.stretch;
+					break;
 				case 1:
-					item.scale = 0.45f + 0.85f * item.scale * item.scale;
+					item.scale = (undergrowth ? 0.3f : 0.45f) + 0.85f * item.scale * item.scale;
 					item.stretch = 0.8f + 0.4f * item.stretch;
 					break;
 				default:
@@ -156,6 +165,11 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 		spread(int(ScatterKind::Grass), kGrass);
 		spread(int(ScatterKind::Shrub), kShrub);
 		spread(int(ScatterKind::RoundStone), kStone);
+	}
+	if (dry && std::any_of(ground.begin(), ground.end(), [](const SurfacePoint &p) { return p.rainforest > 0.2f; })) {
+		rng = Rng((std::uint64_t(std::uint32_t(kx)) << 32 | std::uint32_t(kz)) ^ surface.scatter_seed() ^ 0x7D1C93Bull);
+		spread(int(ScatterKind::Shrub), kUndergrowth, true);
+		spread(int(ScatterKind::SmallFern), kSmallFern);
 	}
 	if (flooded) {
 		rng = Rng((std::uint64_t(std::uint32_t(kx)) << 32 | std::uint32_t(kz)) ^ surface.scatter_seed() ^ 0x5EA6A55ull);

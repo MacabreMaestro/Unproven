@@ -36,6 +36,7 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_volcanoes"), &UnpWorldSurface::get_volcanoes);
 	ClassDB::bind_method(D_METHOD("set_clearings", "areas"), &UnpWorldSurface::set_clearings);
 	ClassDB::bind_method(D_METHOD("get_trees", "x", "z", "radius"), &UnpWorldSurface::get_trees);
+	ClassDB::bind_method(D_METHOD("get_fallen_trunks", "x", "z", "radius"), &UnpWorldSurface::get_fallen_trunks);
 	ClassDB::bind_method(D_METHOD("get_crowns", "x", "z", "radius", "most"), &UnpWorldSurface::get_crowns);
 	ClassDB::bind_method(D_METHOD("get_forest_cover", "x", "z"), &UnpWorldSurface::get_forest_cover);
 	ClassDB::bind_method(D_METHOD("make_depths", "x", "z", "step", "resolution"), &UnpWorldSurface::make_depths);
@@ -225,7 +226,11 @@ void UnpWorldSurface::set_clearings(const PackedFloat64Array &areas) {
 	}
 }
 
-PackedFloat64Array UnpWorldSurface::get_trees(double x, double z, double radius) const {
+PackedFloat64Array UnpWorldSurface::get_trees(double x, double z, double radius) const { return trunks(x, z, radius, false); }
+
+PackedFloat64Array UnpWorldSurface::get_fallen_trunks(double x, double z, double radius) const { return trunks(x, z, radius, true); }
+
+PackedFloat64Array UnpWorldSurface::trunks(double x, double z, double radius, bool fallen) const {
 	PackedFloat64Array out;
 	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
 	constexpr double kBlock = unp::worldgen::kTreeBlock;
@@ -236,10 +241,15 @@ PackedFloat64Array UnpWorldSurface::get_trees(double x, double z, double radius)
 				const double tx = bx * kBlock + tree.x;
 				const double tz = bz * kBlock + tree.z;
 				const double r = unp::worldgen::trunk_radius(tree);
-				if (r > 0.0 && (tx - x) * (tx - x) + (tz - z) * (tz - z) < radius * radius &&
+				const bool lies = tree.kind == unp::worldgen::TreeKind::Dead && tree.variant == unp::worldgen::kFallenTrunk;
+				if (r > 0.0 && lies == fallen && (tx - x) * (tx - x) + (tz - z) * (tz - z) < radius * radius &&
 						std::none_of(m_clearings.begin(), m_clearings.end(), [&](const unp::worldgen::Clearing &area) { return area.holds(tx, tz); })) {
 					for (const double v : { tx, double(tree.y), tz, r, double(tree.height) }) {
 						out.push_back(v);
+					}
+					if (fallen) {
+						out.push_back(double(tree.yaw));
+						out.push_back(double(tree.tilt));
 					}
 				}
 			}
@@ -278,7 +288,7 @@ PackedFloat64Array UnpWorldSurface::get_crowns(double x, double z, double radius
 	for (int bz = int(std::floor((z - radius) / kBlock)); bz <= int(std::floor((z + radius) / kBlock)); ++bz) {
 		for (int bx = int(std::floor((x - radius) / kBlock)); bx <= int(std::floor((x + radius) / kBlock)); ++bx) {
 			for (const unp::worldgen::TreeItem &tree : tree_block(bx, bz)) {
-				if (tree.kind == TreeKind::Cactus || tree.kind == TreeKind::Palm || tree.kind == TreeKind::DryBush || tree.kind == TreeKind::Fern) {
+				if (tree.kind == TreeKind::Cactus || tree.kind == TreeKind::Palm || tree.kind == TreeKind::DryBush || tree.kind >= TreeKind::Fern) {
 					continue;
 				}
 				const double tx = bx * kBlock + tree.x;

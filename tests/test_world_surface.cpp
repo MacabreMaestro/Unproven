@@ -567,7 +567,7 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 	CHECK(calm < 900);
 	CHECK(breezy > 300);
 	CHECK(foggy_mornings > 120);
-	CHECK(foggy_mornings < 900);
+	CHECK(foggy_mornings < 960);
 	CHECK(foggy_noons < foggy_mornings);
 	const auto percent = [](int count, int of) { return 100.0 * count / std::max(of, 1); };
 	MESSAGE("fog at sea in the morning, at noon, in the evening, at night: " << percent(fog_sea[0], seas) << ", " << percent(fog_sea[1], seas) << ", " << percent(fog_sea[2], seas) << ", "

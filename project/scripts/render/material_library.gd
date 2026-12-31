@@ -2,7 +2,7 @@ class_name MaterialLibrary
 extends RefCounted
 ## Shared materials, created once and cached (same Material = fewer GPU state changes).
 ## Everything is procedural (noise textures), so the game needs no texture assets yet.
-## PLANTS are in pairs: each one and its shadow on the ground.
+## PLANTS are in pairs: each one and its shadow on the ground (small ferns have none: they stand in the shade).
 ##   MaterialLibrary.get_material(&"grass") / (&"shrub") / (&"pebble") small things on the ground, (&"player")
 ##   TREES / trees(): the models of trees and bushes, and the pictures of them far away
 ##   MaterialLibrary.terrain() / water() / get_material(&"water_far") / (&"inland_water"); get_material(&"rain") / (&"lightning")
@@ -15,7 +15,7 @@ const SCATTER_SHADER := preload("res://assets/shaders/scatter.gdshader")
 
 const PLANT_SHADOW_SHADER := preload("res://assets/shaders/plant_shadow.gdshader")
 const SPRAY_SHADER := preload("res://assets/shaders/spray.gdshader")
-const PLANTS: Array[StringName] = [&"grass", &"grass_shadow", &"shrub", &"shrub_shadow"]
+const PLANTS: Array[StringName] = [&"grass", &"grass_shadow", &"shrub", &"shrub_shadow", &"small_fern"]
 const _SWAY := {&"grass": 1.0, &"grass_shadow": 1.0, &"shrub": 0.55, &"shrub_shadow": 0.55}
 
 const TREE_SHADER := preload("res://assets/shaders/tree.gdshader")
@@ -24,6 +24,7 @@ const TREES: Array[StringName] = [&"tree_wood", &"tree_leaves", &"bush_wood", &"
 const PUSHED: Array[StringName] = [&"bush_wood", &"bush_leaves"]   # trees stand, bushes give way
 const WEEDS: Array[StringName] = [&"seagrass", &"weed"]   # under water
 
+const FERN_REACH := 85.0    # metres: trees hide them further away
 const WEED_REACH := 110.0   # metres: water hides them further away
 
 static var _cache := {}
@@ -248,12 +249,12 @@ static func _create(material_name: StringName) -> Material:
 			m.shader = WATER_FAR_SHADER
 			_add_waves(m)   # its whitecaps gather where the near sea's do
 			return m
-		&"grass", &"shrub", &"pebble":
+		&"grass", &"shrub", &"small_fern", &"pebble":
 			var m := ShaderMaterial.new()
 			m.shader = SCATTER_SHADER
 			m.set_shader_parameter(&"noise", noise_texture(0.012))
 			match material_name:
-				&"shrub":
+				&"shrub", &"small_fern":
 					m.set_shader_parameter(&"color_bottom", Color(0.26, 0.25, 0.14))
 					m.set_shader_parameter(&"color_top", Color(0.42, 0.43, 0.24))
 					m.set_shader_parameter(&"sway", _SWAY[&"shrub"])

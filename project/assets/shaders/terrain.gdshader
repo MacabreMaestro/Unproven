@@ -22,9 +22,9 @@ uniform vec3 seabed_color : source_color = vec3(0.36, 0.38, 0.32);
 uniform vec3 mud_color : source_color = vec3(0.4, 0.36, 0.28);
 uniform vec3 cold_mud_color : source_color = vec3(0.6, 0.68, 0.74);   // ice and ground rock
 uniform vec3 desert_color : source_color = vec3(0.76, 0.56, 0.34);
-uniform vec3 rainforest_color : source_color = vec3(0.1, 0.24, 0.07);           // lush, dark undergrowth
-uniform vec3 rainforest_soil_color : source_color = vec3(0.3, 0.2, 0.11);       // red-brown earth and rotting leaves
-uniform vec3 rainforest_floor_color : source_color = vec3(0.12, 0.15, 0.06);    // moss and ferns under the trees
+uniform vec3 rainforest_color : source_color = vec3(0.1, 0.17, 0.06);           // moss and seedlings
+uniform vec3 rainforest_soil_color : source_color = vec3(0.2, 0.125, 0.07);    // dark, wet loam and rotting leaves
+uniform vec3 rainforest_floor_color : source_color = vec3(0.17, 0.125, 0.07);    // loam under the trees
 uniform vec3 rainforest_canopy_color : source_color = vec3(0.06, 0.15, 0.05);   // rainforest from afar
 uniform vec3 snow_color : source_color = vec3(0.79, 0.83, 0.88);
 uniform vec3 ice_color : source_color = vec3(0.62, 0.71, 0.79);
@@ -306,13 +306,13 @@ void fragment() {
 	desert *= 1.0 - black;
 	vec3 color = grass_in_season(mix(grass_color, grass_dry_color, smoothstep(0.35, 0.7, broad)), broad) * (0.8 + 0.4 * fine);
 	color = mix(color, desert_color * (0.88 + 0.12 * broad + 0.12 * fine), desert);
-	// Rainforest: deep green, with patches of bare red-brown earth.
+	// Rainforest: dark loam, with patches of moss and seedlings.
 	float lush = rainforest * (1.0 - black);
-	vec3 rainforest_ground = mix(rainforest_color * (0.8 + 0.45 * fine), rainforest_soil_color * (0.85 + 0.3 * fine), 0.6 * smoothstep(0.6, 0.78, 0.55 * large + 0.45 * field));
+	vec3 rainforest_ground = mix(rainforest_color * (0.8 + 0.45 * fine), rainforest_soil_color * (0.85 + 0.3 * fine), 0.35 + 0.6 * smoothstep(0.42, 0.62, 0.55 * large + 0.45 * field));
 	color = mix(color, rainforest_ground, lush);
 	color = mix(color, mix(snow_color, ice_color, smoothstep(0.55, 0.8, large)) * (0.94 + 0.08 * fine), arctic);
 	// Ground is matte: soil, grass and sand hardly mirror anything. Patches differ a little.
-	float roughness = mix(0.97, 0.82, arctic) - 0.05 * fine;
+	float roughness = mix(mix(0.97, 0.88, lush), 0.82, arctic) - 0.05 * fine;
 
 	// Under trees; and instead of them, where they are too far away to be drawn.
 	float woods = smoothstep(0.1, 0.6, wooded) * (1.0 - desert);
@@ -490,7 +490,8 @@ void fragment() {
 	}
 	ALBEDO = color * mix(1.0, 0.6, wet);
 	SPECULAR = mix(0.5, 0.2, black);
-	EMISSION = magma;
+	// Under rainforest hardly anything but the green gloom reaches the ground: enough to see it is earth.
+	EMISSION = magma + color * dot(world_zenith_color + world_horizon_color, vec3(0.05, 0.08, 0.03)) * lush * woods * 2.0;
 	ROUGHNESS = mix(roughness, 0.5, wet * 0.8);
 	SPECULAR = mix(max(0.12, 0.5 * lake_ice), 0.3, wet);
 	FOG = world_haze_at(world_pos);

@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, skip_vertex_transform;
 // Grass tufts, shrubs and stones (src/core/worldgen/scatter.h).
-// INSTANCE_CUSTOM: snow, desert, chance, rock (each 0..1).
+// INSTANCE_CUSTOM: snow, desert, chance, damp: how much of a rainforest it stands in (each 0..1).
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/plant.gdshaderinc"
@@ -71,6 +71,7 @@ void fragment() {
 		color = mix(color, color_dry * (0.5 + 0.5 * height), traits.y * 0.6);
 		color = mix(color, vec3(dot(color, vec3(0.3, 0.6, 0.1))) * 1.15, traits.y * 0.4);   // bleached by the sun
 		color = mix(color, color_frost, traits.x * (0.25 + 0.4 * height));                   // frosted
+		color = mix(color, mix(vec3(0.04, 0.065, 0.008), vec3(0.095, 0.155, 0.014), height), 0.92 * traits.w);   // deep green in rainforest
 		color *= 0.88 + 0.24 * traits.z;
 		color *= mix(0.8, 1.0, height);   // less light reaches down between the leaves
 	}

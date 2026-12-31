@@ -539,7 +539,8 @@ void make_rugged(WorldMap &map, const SphereGrid &grid, const std::vector<float>
 				rank += (wild[i] - *(above - 1)) / std::max(*above - *(above - 1), 1e-9f) - 1.0f;
 			}
 			rank /= float(ranked.size());
-			const float grass = 0.03f + 0.37f * smoothstep(0.42f, 0.66f, rank) + 0.58f * smoothstep(0.8f, 0.98f, rank);
+			// Plains over a quarter of it, then more and more hills, mountains over the last fifth.
+			const float grass = 0.03f + 0.37f * smoothstep(0.26f, 0.56f, rank) + 0.58f * smoothstep(0.8f, 0.98f, rank);
 			const float arctic = 0.06f + 0.34f * smoothstep(0.2f, 0.45f, rank) + 0.6f * smoothstep(0.5f, 0.85f, rank);
 			const float desert = 0.02f + 0.24f * smoothstep(0.34f, 0.44f, rank) + 0.4f * smoothstep(0.92f, 1.0f, rank); // dunes cover about 3/4
 			const float a = map.arctic()[i];

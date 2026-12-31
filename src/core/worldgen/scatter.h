@@ -15,9 +15,10 @@
 namespace unp::worldgen {
 
 // Four shapes of stone: round, flat, tall and pointed. On the floor of seas and lakes: seagrass in
-// meadows, and tall weeds.
-enum class ScatterKind { Grass, Shrub, RoundStone, FlatStone, TallStone, PointedStone, Seagrass, Weed, Count };
+// meadows, and tall weeds. In rainforest: small ferns all over the ground.
+enum class ScatterKind { Grass, Shrub, RoundStone, FlatStone, TallStone, PointedStone, Seagrass, Weed, SmallFern, Count };
 inline bool is_stone(ScatterKind kind) { return kind >= ScatterKind::RoundStone && kind <= ScatterKind::PointedStone; }
+inline bool grows_under_water(ScatterKind kind) { return kind == ScatterKind::Seagrass || kind == ScatterKind::Weed; }
 constexpr int kScatterKinds = int(ScatterKind::Count);
 
 struct ScatterItem {
@@ -30,6 +31,7 @@ struct ScatterItem {
 	float rock;    // 0..1, how rocky the ground is
 	float slope_x, slope_z; // rise per metre of the ground there
 	float deep = 0.0f; // metres of water over it, for plants in it
+	float damp = 0.0f; // 0..1, how much of a rainforest it stands in
 };
 
 struct ScatterKey {

@@ -38,6 +38,7 @@ public:
 		SCATTER_POINTED_STONE,
 		SCATTER_SEAGRASS,
 		SCATTER_WEED,
+		SCATTER_SMALL_FERN,
 	};
 
 	~UnpTerrainView() override;

@@ -5,8 +5,8 @@ extends Node3D
 ## from afar, tells the shaders the season, and lets physics know about the few trees that matter.
 ##
 ## Physics: a tree is an upright box, made only while a character or a moving thing is within a few
-## metres of it or about to be, so trees never cost anything in empty woods and never look for each other. Bushes
-## have none: they bend aside like grass.
+## metres of it or about to be, so trees never cost anything in empty woods and never look for each other.
+## A fallen trunk is such a box too, along it. Bushes have none: they bend aside like grass.
 ##
 ## Multiplayer: every machine works out the same trees and makes the same boxes near whatever moves
 ## on it. Nothing is sent. How exactly leaves sway is each machine's own.
@@ -23,6 +23,8 @@ const SOLID_FROM := 6.0         # metres from where something moving is or is ab
 const SOLID_UNTIL := 9.0
 const AHEAD := 0.5              # seconds it looks ahead
 const BOX_TOP := 0.85           # height of the box, as a share of the tree
+const LOG_BOX := 0.85           # half the sides of a fallen trunk's box, as a share of its radius (length: of its half)
+const LOG_SUNK := 0.75          # its middle lies this many radii above the ground (TreeMeshes._dead)
 const MOST_MOVERS := 24
 const CHECK_TICKS := 8          # physics ticks between looks at what is near
 
@@ -44,7 +46,7 @@ var _reach := 3000.0
 var _near := 100.0
 var _solid := {}                # Vector2i (decimetres) -> body id, or -1: something is in its place
 var _boxes: MultiMeshInstance3D # the solid ones, shown in the collider view
-var _box_list := {}             # the same keys -> [world x, altitude, z, radius, height]
+var _box_list := {}             # the same keys -> [world x, altitude, z, radius, height], and yaw and tilt if it lies
 var _tick := 0
 var _cleared := PackedFloat64Array()   # UnpWorldSurface.set_clearings(): saved with the world
 
@@ -311,28 +313,56 @@ func _physics_process(_delta: float) -> void:
 
 func _look_at_trees(at: Vector3, radius: float, wanted: Dictionary) -> void:
 	var place := physics_world.to_world(at)
-	var found := _surface.get_trees(place[0], place[2], SOLID_UNTIL + radius)
-	for i in range(0, found.size(), 5):
+	_look_at_list(_surface.get_trees(place[0], place[2], SOLID_UNTIL + radius), 5, place, radius, wanted)
+	_look_at_list(_surface.get_fallen_trunks(place[0], place[2], SOLID_UNTIL + radius), 7, place, radius, wanted)
+
+
+func _look_at_list(found: PackedFloat64Array, each: int, place: PackedFloat64Array, radius: float, wanted: Dictionary) -> void:
+	for i in range(0, found.size(), each):
 		var key := Vector2i(roundi(found[i] * 10.0), roundi(found[i + 2] * 10.0))
 		if wanted.has(key):
 			continue
 		if not _solid.has(key):
 			if Vector2(found[i] - place[0], found[i + 2] - place[2]).length() > SOLID_FROM + radius:
 				continue
-			_make_solid(key, found.slice(i, i + 5))
+			_make_solid(key, found.slice(i, i + each))
 		wanted[key] = true
 
 
 ## Not where something already is: a tree never throws out what stands in its place (a character
 ## put down inside it). It is looked at again once nothing is near any more.
 func _make_solid(key: Vector2i, tree: PackedFloat64Array) -> void:
-	var half := Vector3(tree[3], tree[4] * BOX_TOP * 0.5, tree[3])
-	var centre := physics_world.from_world(tree[0], tree[1] + half.y - 0.2, tree[2])
+	var half := _box_half(tree)
+	var at := _box_at(tree)
 	_solid[key] = -1
-	if not physics_world.is_box_free(Transform3D(physics_world.get_upright(centre), centre), half * Vector3(1.5, 1.0, 1.5)):
+	if tree.size() > 5:
+		if not physics_world.is_box_free(at, half * Vector3(1.0, 1.5, 1.5)):
+			return
+		var corners := PackedVector3Array()
+		for i in 8:
+			corners.append(at.basis * (half * Vector3(1.0 if i & 1 else -1.0, 1.0 if i & 2 else -1.0, 1.0 if i & 4 else -1.0)))
+		_solid[key] = physics_world.add_static_hull(at.origin, corners)
+		_box_list[key] = tree
 		return
-	_solid[key] = physics_world.add_static_box(centre, half)
+	if not physics_world.is_box_free(at, half * Vector3(1.5, 1.0, 1.5)):
+		return
+	_solid[key] = physics_world.add_static_box(at.origin, half)
 	_box_list[key] = tree
+
+
+static func _box_half(tree: PackedFloat64Array) -> Vector3:
+	if tree.size() > 5:
+		return Vector3(tree[4] * 0.5, tree[3], tree[3]) * LOG_BOX
+	return Vector3(tree[3], tree[4] * BOX_TOP * 0.5, tree[3])
+
+
+func _box_at(tree: PackedFloat64Array) -> Transform3D:
+	var over := tree[3] * LOG_SUNK if tree.size() > 5 else tree[4] * BOX_TOP * 0.5 - 0.2
+	var centre := physics_world.from_world(tree[0], tree[1] + over, tree[2])
+	var basis := physics_world.get_upright(centre)
+	if tree.size() > 5:
+		basis = basis * Basis(Vector3.UP, tree[5]) * Basis(Vector3.BACK, tree[6])
+	return Transform3D(basis, centre)
 
 
 func solid_count() -> int:
@@ -345,7 +375,5 @@ func _show_boxes() -> void:
 	var i := 0
 	for key: Vector2i in _box_list:
 		var tree: PackedFloat64Array = _box_list[key]
-		var tall: float = tree[4] * BOX_TOP
-		var at := physics_world.from_world(tree[0], tree[1] + tall * 0.5 - 0.2, tree[2])
-		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(tree[3] * 2.0, tall, tree[3] * 2.0)), at))
+		mm.set_instance_transform(i, _box_at(tree).scaled_local(_box_half(tree) * 2.0))
 		i += 1

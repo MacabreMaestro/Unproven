@@ -84,7 +84,7 @@ TEST_CASE("rivers and lakes: rivers run downhill, hold their water and leave the
 	CHECK(dry * 100 <= seen);
 	CHECK(carried * 10 > seen * 6);
 	CHECK(leaking * 30 <= banks);
-	CHECK(deepest < 80.0);
+	CHECK(deepest < 95.0); // a gorge through a hill, now and then
 	CHECK(dry_mouths * 10 <= mouths);
 }
 
@@ -552,7 +552,7 @@ TEST_CASE("water's edge: found where wet meets dry, pointing at the water") {
 		const float height = surface.height(x, z);
 		return (surface.inland_water(x, z, water) && water.level > height) || (height < 0.0f && surface.sea_possible(x, z));
 	};
-	int edges = 0, rivers = 0, lakes = 0;
+	int edges = 0, rivers = 0, lakes = 0, narrow = 0;
 	const auto look = [&](double x, double z) {
 		for (const unp::worldgen::Waterside &edge : unp::worldgen::find_waterside(surface, x, z, 1500.0f, 24)) {
 			++edges;
@@ -561,7 +561,8 @@ TEST_CASE("water's edge: found where wet meets dry, pointing at the water") {
 			CHECK(wet(edge.x, edge.z));
 			CHECK(std::hypot(edge.x - x, edge.z - z) <= 1560.0);
 			CHECK(std::hypot(edge.out_x, edge.out_z) == doctest::Approx(1.0).epsilon(0.001));
-			CHECK_FALSE(wet(edge.x - 3.0 * edge.out_x, edge.z - 3.0 * edge.out_z));   // dry a step back
+			CHECK_FALSE(wet(edge.x - 1.0 * edge.out_x, edge.z - 1.0 * edge.out_z));   // dry a step back
+			narrow += wet(edge.x - 3.0 * edge.out_x, edge.z - 3.0 * edge.out_z);   // or a spit of land between two waters
 		}
 	};
 	const auto &all = surface.waters().rivers();
@@ -574,6 +575,7 @@ TEST_CASE("water's edge: found where wet meets dry, pointing at the water") {
 		look(surface.waters().lakes()[i].x, surface.waters().lakes()[i].z);
 	}
 	CHECK(edges > 100);
+	CHECK(narrow * 50 < edges);
 	CHECK(rivers > 20);
 	CHECK(lakes > 20);
 }

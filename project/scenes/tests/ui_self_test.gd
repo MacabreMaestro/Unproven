@@ -470,7 +470,8 @@ func _test_part_catalog() -> void:
 	for id: StringName in PartCatalog.PARTS:
 		_check(PartCatalog.number_of(id) >= 0, "Parts: '%s' has no shape" % id)
 		_check(PartCatalog.SECTIONS.has(PartCatalog.PARTS[id][1]), "Parts: '%s' is in no tab" % id)
-		_check(PartCatalog.description_of(id).length() < 125, "Parts: the description of '%s' is long" % id)
+		# (A lamp's explains its color number too.)
+		_check(PartCatalog.description_of(id).length() < (500 if id in LogicKeys.LAMPS else 125), "Parts: the description of '%s' is long" % id)
 		_check(PartCatalog.search(PartCatalog.title_of(id))[0] == id, "Parts: searching for '%s' finds something else first" % PartCatalog.title_of(id))
 	_check(is_equal_approx(PartCatalog.BLOCK_MASS, Vehicles.DENSITY * pow(VehicleDesign.GRID, 3)), "Parts: a block's mass in strengths is not what the world weighs it")
 	# Styles: a whole number in its range, and every one has something to show.

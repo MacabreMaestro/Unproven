@@ -17,15 +17,18 @@
 namespace unp::worldgen {
 
 // The order is that of the colours in tree_common.gdshaderinc and the models in TreeMeshes.
-enum class TreeKind : std::uint8_t { Spruce, Pine, Oak, Birch, Maple, Gnarly, Cactus, Bush, DryBush, Palm, Rainforest, Fern, Count };
+enum class TreeKind : std::uint8_t { Spruce, Pine, Oak, Birch, Maple, Gnarly, Cactus, Bush, DryBush, Palm, Rainforest, Fern, Jungle, Dead, Count };
 constexpr int kTreeKinds = int(TreeKind::Count);
 // How many models there are of each kind, and which is its first (tree_common.gdshaderinc has the
 // same list the other way round).
-constexpr int kTreeVariants[kTreeKinds] = { 3, 3, 4, 3, 4, 4, 8, 3, 2, 2, 4, 3 };
-constexpr int kFirstTreeModel[kTreeKinds] = { 0, 3, 6, 10, 13, 17, 21, 29, 32, 34, 36, 40 };
-constexpr int kTreeModels = 43;
+constexpr int kTreeVariants[kTreeKinds] = { 3, 3, 4, 3, 4, 4, 8, 3, 2, 2, 4, 3, 2, 3 };
+constexpr int kFirstTreeModel[kTreeKinds] = { 0, 3, 6, 10, 13, 17, 21, 29, 32, 34, 36, 40, 43, 45 };
+constexpr int kTreeModels = 48;
+// Dead wood (TreeKind::Dead): a trunk that lies there, one that still stands, a fallen branch.
+constexpr int kFallenTrunk = 0, kStandingTrunk = 1, kFallenBranch = 2;
 
-inline bool is_bush(TreeKind kind) { return kind == TreeKind::Bush || kind == TreeKind::DryBush || kind == TreeKind::Fern; }
+// Low things, only drawn close by: bushes, ferns and dead wood.
+inline bool is_bush(TreeKind kind) { return kind == TreeKind::Bush || kind == TreeKind::DryBush || kind >= TreeKind::Fern; }
 
 struct TreeItem {
 	float x, y, z;     // from the block's or cell's corner; y = height of the ground
@@ -33,13 +36,17 @@ struct TreeItem {
 	float height;      // metres
 	float width;       // compared to the model's, about 1
 	float arctic, desert; // 0..1
+	float damp;        // 0..1, how much of a rainforest it stands in: moss, dark bark, rot
+	float tilt;        // radians its own +x points up: what lies on a slope
 	float chance;      // 0..1, random: small differences in colour and season
 	TreeKind kind;
 	std::uint8_t variant;
+	bool under;        // part of the thick undergrowth of rainforest, drawn only near the camera
 	int model() const { return kFirstTreeModel[int(kind)] + variant; }
 };
 
-// Radius of its trunk near the ground, metres. 0 for bushes: they bend aside, nothing hits them.
+// Radius of its trunk near the ground, metres. 0 for bushes (and fallen branches): they bend aside,
+// nothing hits them. A fallen trunk lies along its own x, `height` metres long.
 float trunk_radius(const TreeItem &tree);
 
 // How much of the ground trees cover there, 0..1. `slope`: rise per metre (0 if not known).
@@ -64,9 +71,11 @@ struct Clearing {
 struct ForestCell {
 	static constexpr int kSide = 256; // metres
 	ScatterKey key;
-	// In random order, trees before bushes: drawing only the first part thins a cell out evenly.
+	// In random order, trees before bushes before the undergrowth: drawing only the first part thins
+	// a cell out evenly.
 	std::vector<TreeItem> items;
 	int trees = 0; // how many of them aren't bushes
+	int sparse = 0; // how many of them aren't undergrowth
 	float lowest = 0.0f;
 	float highest = 0.0f; // tops of trees
 	// Takes away what stands in it. False if nothing did.

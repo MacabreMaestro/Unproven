@@ -11,6 +11,8 @@ namespace unp::worldgen {
 namespace {
 constexpr int kTreesAcross = 5;   // places tried along a block's side: one tree per 6.4 x 6.4 m at most
 constexpr int kBushesAcross = 4;
+constexpr int kUndergrowthAcross = 10; // in rainforest, on top of those
+constexpr int kDeadAcross = 2;
 constexpr int kStep = 8;          // metres between the points a block looks at the ground
 constexpr int kPoints = kTreeBlock / kStep + 1;
 constexpr std::uint32_t kSeedOffset = 900u;   // apart from grass, shrubs and stones (scatter.cpp)
@@ -32,6 +34,8 @@ constexpr Model kModels[kTreeKinds] = {
 	{ 5.0f, 10.0f, 0.022f },  // palm
 	{ 15.0f, 30.0f, 0.017f }, // rainforest tree
 	{ 1.1f, 2.4f, 0.0f },     // fern (its fronds reach about 0.6 of it up)
+	{ 1.0f, 2.6f, 0.0f },     // broad-leaved bush of rainforest
+	{ 3.0f, 6.5f, 0.028f },   // dead wood (kDead)
 };
 // Cacti of all shapes (TreeMeshes): columns with 0 to 5 arms, organ pipes, prickly pears, barrels.
 constexpr Model kCacti[kTreeVariants[int(TreeKind::Cactus)]] = {
@@ -44,7 +48,15 @@ constexpr Model kCacti[kTreeVariants[int(TreeKind::Cactus)]] = {
 	{ 0.8f, 1.7f, 0.3f },
 	{ 0.45f, 1.0f, 0.42f },
 };
-const Model &model_of(TreeKind kind, int variant) { return kind == TreeKind::Cactus ? kCacti[variant] : kModels[int(kind)]; }
+// Dead wood: nothing a vehicle couldn't drive round or over.
+constexpr Model kDead[kTreeVariants[int(TreeKind::Dead)]] = {
+	{ 3.0f, 6.5f, 0.028f }, // lying, so many metres long
+	{ 2.5f, 6.0f, 0.03f },  // standing
+	{ 1.4f, 2.8f, 0.0f },   // a branch
+};
+const Model &model_of(TreeKind kind, int variant) {
+	return kind == TreeKind::Cactus ? kCacti[variant] : kind == TreeKind::Dead ? kDead[variant] : kModels[int(kind)];
+}
 
 float noise_at(const WorldSurface &surface, std::uint32_t salt, double x, double z, double metres) {
 	wrap_place(x, z, surface.size());
@@ -127,6 +139,7 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 	const bool turned = wrap_cell(kx, kz, blocks);
 	const std::int64_t x0 = (kx - blocks / 2) * kTreeBlock;
 	const std::int64_t z0 = (kz - blocks / 2) * kTreeBlock;
+	const std::size_t before = out.size();
 	SurfacePoint ground[kPoints * kPoints];
 	surface.lattice(x0, z0, kStep, kPoints, kPoints, ground);
 	float cover[kPoints * kPoints];
@@ -179,6 +192,7 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 		item.y = here.height;
 		item.arctic = here.arctic;
 		item.desert = here.desert;
+		item.damp = here.rainforest;
 		if (here.height < 3.5f || here.water > here.height || here.wet > 0.5f || here.frozen > 0.0f) {
 			return;
 		}
@@ -310,6 +324,69 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 			add(item);
 		}
 	}
+
+	// What follows draws from numbers of its own, so the trees and bushes above are as they were before
+	// it was there.
+	rng = Rng((std::uint64_t(std::uint32_t(kx)) << 32 | std::uint32_t(kz)) ^ surface.scatter_seed() ^ 0x3AC5D1B74E8F9627ull);
+	const auto slope_at = [&](int at) {
+		const int right = at + (at % kPoints < kPoints - 1 ? 1 : -1);
+		const int down = at + (at / kPoints < kPoints - 1 ? kPoints : -kPoints);
+		return std::max(std::fabs(ground[right].height - ground[at].height), std::fabs(ground[down].height - ground[at].height)) / kStep;
+	};
+	// Nothing else stands within `room` metres. (Places on the block, before add() turns them.)
+	const auto free = [&](const TreeItem &item, float room) {
+		const float x = turned ? float(kTreeBlock) - item.x : item.x;
+		const float z = turned ? float(kTreeBlock) - item.z : item.z;
+		return std::none_of(out.begin() + std::ptrdiff_t(before), out.end(), [&](const TreeItem &o) {
+			const float dx = o.x - offset_x - x, dz = o.z - offset_z - z;
+			return dx * dx + dz * dz < room * room;
+		});
+	};
+	// Dead wood: here and there in the woods, more of it in rainforest.
+	for (int j = 0; j < kDeadAcross; ++j) {
+		for (int i = 0; i < kDeadAcross; ++i) {
+			TreeItem item = place(kDeadAcross, i, j);
+			const float keep = rng.uniform();
+			const float size = rng.uniform();
+			const int at = near_point(item);
+			const SurfacePoint &p = ground[at];
+			const float woods = smoothstep(0.12f, 0.45f, cover[at]) * (1.0f - arid[at]);
+			if (keep >= woods * mix(0.13f, 0.5f, p.rainforest) || slope_at(at) > 0.32f || p.height < 4.5f || p.desert > 0.2f || !free(item, 1.6f)) {
+				continue;
+			}
+			item.kind = TreeKind::Dead;
+			look = look < 0.5f ? 0.1f : look < 0.72f ? 0.5f : 0.9f; // half of it trunks that lie there
+			sized(item, size);
+			if (item.variant != kStandingTrunk) { // lies on the slope there is
+				const double x = double(x0) + item.x, z = double(z0) + item.z;
+				const double ex = std::cos(item.yaw) * item.height * 0.4, ez = -std::sin(item.yaw) * item.height * 0.4;
+				item.tilt = std::atan2(surface.height(x + ex, z + ez) - surface.height(x - ex, z - ez), item.height * 0.8f);
+			}
+			add(item);
+		}
+	}
+	// Rainforest: a thick undergrowth of ferns and broad-leaved bushes, small ones and tall ones, close
+	// together but none on top of another.
+	for (int j = 0; j < kUndergrowthAcross; ++j) {
+		for (int i = 0; i < kUndergrowthAcross; ++i) {
+			TreeItem item = place(kUndergrowthAcross, i, j);
+			const float keep = rng.uniform();
+			const float size = rng.uniform();
+			const float sort = rng.uniform();
+			const int at = near_point(item);
+			const SurfacePoint &p = ground[at];
+			if (keep >= 0.86f * smoothstep(0.15f, 0.7f, p.rainforest) * (1.0f - p.wet) * (1.0f - p.rock) * (1.0f - p.cliff) || p.height < 4.5f || slope_at(at) > 0.75f || !free(item, 0.9f)) {
+				continue;
+			}
+			item.kind = sort < 0.62f ? TreeKind::Fern : TreeKind::Jungle;
+			item.under = true;
+			sized(item, size * size);
+			if (item.kind == TreeKind::Fern) { // from knee-high ones to some taller than a man
+				item.height *= mix(0.5f, 1.35f, size);
+			}
+			add(item);
+		}
+	}
 }
 
 bool Clearing::holds(double px, double pz) const {
@@ -327,6 +404,7 @@ bool ForestCell::clear(const Clearing &area) {
 	}
 	const auto stands_in = [&](const TreeItem &tree) { return area.holds(x0 + double(tree.x), z0 + double(tree.z)); };
 	const std::size_t before = items.size();
+	sparse -= int(std::count_if(items.begin(), items.begin() + sparse, stands_in));
 	trees -= int(std::count_if(items.begin(), items.begin() + trees, stands_in));
 	items.erase(std::remove_if(items.begin(), items.end(), stands_in), items.end());
 	return items.size() != before;
@@ -351,6 +429,8 @@ ForestCell build_forest(const WorldSurface &surface, const ScatterKey &key) {
 	}
 	const auto bushes = std::stable_partition(cell.items.begin(), cell.items.end(), [](const TreeItem &t) { return !is_bush(t.kind); });
 	cell.trees = int(bushes - cell.items.begin());
+	const auto under = std::stable_partition(bushes, cell.items.end(), [](const TreeItem &t) { return !t.under; });
+	cell.sparse = int(under - cell.items.begin());
 	for (std::size_t i = 0; i < cell.items.size(); ++i) {
 		const TreeItem &t = cell.items[i];
 		cell.lowest = i == 0 ? t.y : std::min(cell.lowest, t.y);

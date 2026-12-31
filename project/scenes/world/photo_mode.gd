@@ -1,7 +1,7 @@
 class_name PhotoMode
 extends Node
-## A camera for looking around and taking pictures: flies through everything, under water too. All
-## other interface is hidden. It moves along with the character (falling, later riding) while the
+## A camera for looking around and taking pictures: flies through everything but the ground, under
+## water too. All other interface is hidden. It moves along with the character (falling, later riding) while the
 ## keys change where it is relative to them; "photo_detach" lets go, and it flies on its own.
 ## Opening it pauses the world; "photo_freeze" lets it run on and stops it again.
 ##
@@ -19,7 +19,7 @@ const FAST := 6.0
 const FASTER := 80.0
 const FASTEST := 800.0
 const SLOW := 0.15                # the slow control: on its own, and over the others
-const LOWEST := -500.0
+const OVER_GROUND := 0.3          # metres: the closest it comes to the ground
 const HIGHEST := 35.0e6           # far enough to see the whole planet
 const CALM_SPEED_UP_TO := 2000.0  # above this altitude it flies faster the higher it is
 const RENDER_FRAMES := 24        # frames a larger picture is drawn for: light and shadows settle
@@ -240,12 +240,14 @@ func speed() -> float:
 
 
 ## Moves the camera: x, z over the ground, y up, whichever way up is there. It goes through
-## everything and all the way around the world.
+## everything but the ground, which it glides along, and all the way around the world.
 func fly(movement: Vector3) -> void:
 	var at := physics_world.move_over_ground(camera.global_position, movement)
 	var world := physics_world.to_world(at)
-	if world[1] < LOWEST or world[1] > HIGHEST:
-		at = physics_world.from_world(world[0], clampf(world[1], LOWEST, HIGHEST), world[2])
+	if world[1] > HIGHEST:
+		at = physics_world.from_world(world[0], HIGHEST, world[2])
+	if physics_world.get_height_above_ground(at) < OVER_GROUND:
+		at = physics_world.put_on_ground(at, OVER_GROUND)
 	camera.global_position = at
 
 

@@ -7,9 +7,9 @@ extends RefCounted
 ## around the branch, or for leaves on their face; UV2 = how far out on its branch, height; COLOR = light inside the crown, a
 ## number for each lump of leaves, a number for each face.
 
-enum Kind { SPRUCE, PINE, OAK, BIRCH, MAPLE, GNARLY, CACTUS, BUSH, DRY_BUSH, PALM, RAINFOREST, FERN }
+enum Kind { SPRUCE, PINE, OAK, BIRCH, MAPLE, GNARLY, CACTUS, BUSH, DRY_BUSH, PALM, RAINFOREST, FERN, JUNGLE, DEAD }
 
-const VARIANTS: Array[int] = [3, 3, 4, 3, 4, 4, 8, 3, 2, 2, 4, 3]   # as in forest.h
+const VARIANTS: Array[int] = [3, 3, 4, 3, 4, 4, 8, 3, 2, 2, 4, 3, 2, 3]   # as in forest.h
 
 var _wood := SurfaceTool.new()
 var _leaves := SurfaceTool.new()
@@ -27,7 +27,7 @@ static func create(kind: Kind, variant: int) -> ArrayMesh:
 
 
 static func is_bush(kind: Kind) -> bool:
-	return kind == Kind.BUSH or kind == Kind.DRY_BUSH or kind == Kind.FERN
+	return kind == Kind.BUSH or kind == Kind.DRY_BUSH or kind == Kind.FERN or kind == Kind.JUNGLE
 
 
 func _grow(kind: Kind, variant: int) -> ArrayMesh:
@@ -47,6 +47,8 @@ func _grow(kind: Kind, variant: int) -> ArrayMesh:
 		Kind.PALM: _palm(variant)
 		Kind.RAINFOREST: _rainforest(variant)
 		Kind.FERN: _fern(variant)
+		Kind.JUNGLE: _jungle(variant)
+		Kind.DEAD: _dead(variant)
 	var bush := is_bush(kind)
 	_wood.set_material(MaterialLibrary.get_material(&"bush_wood" if bush else &"tree_wood"))
 	var mesh := _wood.commit()
@@ -464,8 +466,8 @@ func _rainforest(variant: int) -> void:
 	var top := Vector3(0.0, fork + 0.1, 0.0) + lean
 	_branch(PackedVector3Array([Vector3.ZERO, Vector3(0.0, 0.08, 0.0), Vector3(0.0, fork * 0.55, 0.0) + lean * 0.5, top]),
 		PackedFloat32Array([0.026, 0.019, 0.015, 0.01]), 6)
-	# Buttress roots: thin fins that flare out from the foot, their edge curving in, a face on
-	# either side.
+	# Buttress roots: fins that flare out from the foot, their edge curving in. Thick at the ground and
+	# thinner along the edge, which is closed by a narrow face of its own, as their ends are.
 	var fins := 4 + variant % 2
 	for i in fins:
 		var angle := TAU * (i + _rng.randf_range(-0.2, 0.2)) / fins
@@ -474,11 +476,26 @@ func _rainforest(variant: int) -> void:
 		var tall := _rng.randf_range(0.06, 0.09)
 		var edge := PackedVector3Array([out * 0.016 + Vector3.UP * tall, out * (0.016 + reach * 0.3) + Vector3.UP * tall * 0.38,
 			out * (0.016 + reach * 0.65) + Vector3.UP * tall * 0.12, out * (0.016 + reach) + Vector3.DOWN * 0.01])
-		var low := out * 0.012 + Vector3.DOWN * 0.01
-		for way: float in [-1.0, 1.0]:
-			var side := out.cross(Vector3.UP) * 0.003 * way
-			for k in edge.size() - 1:
-				_face(_wood, low + side * 1.5, edge[k] + side, edge[k + 1] + side, -side * 10.0, 0.0, Vector3.ZERO, Vector3(0.0, 0.1, 0.05))
+		var aside := out.cross(Vector3.UP)
+		var foot := PackedVector3Array()   # under each point of the edge, on the ground
+		for point in edge:
+			foot.append(Vector3(point.x, -0.01, point.z))
+		var thick := PackedFloat32Array([0.0075, 0.0065, 0.005, 0.0025])   # half, at the ground
+		var ridge := PackedFloat32Array([0.0035, 0.003, 0.0026, 0.0025])   # and along the edge
+		var inside := out * (0.016 + reach * 0.35) + Vector3.UP * 0.005
+		for k in edge.size() - 1:
+			for way: float in [-1.0, 1.0]:
+				var a := foot[k] + aside * thick[k] * way
+				var b := foot[k + 1] + aside * thick[k + 1] * way
+				var c := edge[k] + aside * ridge[k] * way
+				var d := edge[k + 1] + aside * ridge[k + 1] * way
+				var within := inside - aside * way * 0.05
+				_face(_wood, a, c, b, within, 0.0, Vector3.ZERO, Vector3(0.0, 0.1, 0.05))
+				_face(_wood, b, c, d, within, 0.0, Vector3.ZERO, Vector3(0.05, 0.1, 0.15))
+			var side := aside * ridge[k]
+			var next := aside * ridge[k + 1]
+			_face(_wood, edge[k] - side, edge[k] + side, edge[k + 1] - next, inside + Vector3.DOWN * 0.1, 0.0, Vector3.ZERO, Vector3(0.0, 0.05, 0.0))
+			_face(_wood, edge[k] + side, edge[k + 1] + next, edge[k + 1] - next, inside + Vector3.DOWN * 0.1, 0.0, Vector3.ZERO, Vector3(0.05, 0.05, 0.0))
 	var ends: Array[Vector3] = []
 	var limbs := 5 + variant % 3
 	for i in limbs:
@@ -551,3 +568,78 @@ func _fern(variant: int) -> void:
 			for hand: float in [-1.0, 1.0]:
 				var tip := spine[k + 1] + (spine[k + 1] - spine[k]) * 0.4 + aside * hand * reach + Vector3.DOWN * reach * 0.3
 				_face(_leaves, spine[k], spine[k + 1], tip, spine[k] - Vector3.UP, number, Vector3(s, s, s + 0.15))
+
+
+## Broad leaves on stalks from one foot: one kind low and spreading, the other tall and upright.
+func _jungle(variant: int) -> void:
+	_crown = Vector3(0.0, 0.35, 0.0)
+	_crown_size = 0.55
+	_has_leaves = true
+	var count: int = [15, 11][variant]
+	for i in count:
+		var t := float(i) / (count - 1)   # the outer ones first
+		var angle := i * 2.4 + _rng.randf_range(-0.3, 0.3)
+		var out := Vector3(cos(angle), 0.0, sin(angle))
+		var rise := lerpf(0.5, 2.2, t) if variant == 0 else lerpf(1.3, 5.0, t)
+		var way := (out + Vector3.UP * rise).normalized()
+		var stalk := _rng.randf_range(0.2, 0.34) if variant == 0 else _rng.randf_range(0.22, 0.4) * lerpf(0.75, 1.15, t)
+		var length := _rng.randf_range(0.36, 0.48) if variant == 0 else _rng.randf_range(0.46, 0.6)
+		var wide := length * (0.3 if variant == 0 else 0.2)
+		var from := out * 0.02
+		var foot := from + way * stalk
+		_branch(PackedVector3Array([from, foot]), PackedFloat32Array([0.012, 0.006]), 3, 0.0, 0.5)
+		var aside := way.cross(Vector3.UP).normalized()
+		var number := _rng.randf()
+		# Folded along the middle, wide near the stalk, bending over to a point.
+		var spine := PackedVector3Array()
+		var reach := PackedFloat32Array([0.15, 0.95, 0.8, 0.0])
+		for k in 4:
+			var s := k / 3.0
+			spine.append(foot + way * length * s + (out * 0.25 + Vector3.DOWN * lerpf(0.55, 0.3, t)) * length * s * s)
+		for k in 3:
+			for hand: float in [-1.0, 1.0]:
+				var a := spine[k] + aside * hand * wide * reach[k] + Vector3.UP * wide * 0.3 * reach[k]
+				var b := spine[k + 1] + aside * hand * wide * reach[k + 1] + Vector3.UP * wide * 0.3 * reach[k + 1]
+				var bend := Vector3(0.4 + 0.2 * k, 0.6 + 0.2 * k, 0.4 + 0.2 * k)
+				_face(_leaves, spine[k], spine[k + 1], a, spine[k] - Vector3.UP, number, bend)
+				if k < 2:
+					_face(_leaves, a, spine[k + 1], b, spine[k] - Vector3.UP, number, bend)
+
+
+## Dead wood (forest.h: kFallenTrunk, kStandingTrunk, kFallenBranch), bare and broken off.
+func _dead(variant: int) -> void:
+	_crown = Vector3(0.0, 0.0, 0.0)
+	_crown_size = 0.4
+	match variant:
+		0:   # lying along x, one unit long, sunk a little into the ground
+			var thick := 0.028
+			var y := thick * 0.75
+			_branch(PackedVector3Array([Vector3(-0.508, y, 0.0), Vector3(-0.5, y, 0.0), Vector3(-0.2, y, 0.012), Vector3(0.15, y + 0.003, -0.004), Vector3(0.49, y - 0.004, 0.01), Vector3(0.5, y - 0.004, 0.01)]),
+				PackedFloat32Array([0.0001, thick * 1.12, thick, thick * 0.92, thick * 0.7, 0.0001]), 7)
+			for i in 4:   # stubs of its branches
+				var x := lerpf(-0.15, 0.42, i / 3.0) + _rng.randf_range(-0.05, 0.05)
+				var angle := _rng.randf_range(0.25, PI - 0.25)
+				var way := Vector3(_rng.randf_range(0.2, 0.7), sin(angle), cos(angle)).normalized()
+				var from := Vector3(x, y, 0.004)
+				var end := from + way * _rng.randf_range(0.06, 0.13)
+				_branch(PackedVector3Array([from, end, end + way * 0.002]), PackedFloat32Array([0.009, 0.0055, 0.0001]), 4)
+		1:   # still standing, its top broken off
+			var lean := Vector3(_rng.randf_range(-0.06, 0.06), 0.0, _rng.randf_range(-0.06, 0.06))
+			_branch(PackedVector3Array([Vector3.ZERO, Vector3(0.0, 0.08, 0.0), Vector3(0.0, 0.5, 0.0) + lean, Vector3(0.0, 0.86, 0.0) + lean * 1.4, Vector3(0.012, 1.0, 0.006) + lean * 1.5]),
+				PackedFloat32Array([0.042, 0.03, 0.024, 0.017, 0.0005]), 7)
+			for i in 5:
+				var y := lerpf(0.36, 0.84, i / 4.0)
+				var from := Vector3(0.0, y, 0.0) + lean * y * 1.5
+				var angle := i * 2.4 + _rng.randf_range(-0.4, 0.4)
+				var way := Vector3(cos(angle), _rng.randf_range(0.1, 0.8), sin(angle)).normalized()
+				var middle := from + way * _rng.randf_range(0.07, 0.13)
+				var end := middle + (way + _any(0.6)).normalized() * _rng.randf_range(0.04, 0.12)
+				_branch(PackedVector3Array([from, middle, end]), PackedFloat32Array([0.009, 0.006, 0.0015]), 4)
+		2:   # a fallen branch, forked, its twigs in the air
+			var line := PackedVector3Array([Vector3(-0.5, 0.012, 0.0), Vector3(-0.15, 0.03, 0.04), Vector3(0.2, 0.035, -0.02), Vector3(0.5, 0.05, 0.05)])
+			_branch(line, PackedFloat32Array([0.02, 0.016, 0.01, 0.002]), 5)
+			for i in 7:
+				var from := line[1 + i % 2].lerp(line[2 + i % 2], _rng.randf())
+				var way := Vector3(_rng.randf_range(0.3, 1.0), _rng.randf_range(0.05, 0.8), 1.0 if i % 2 == 0 else -1.0).normalized()
+				var end := from + way * _rng.randf_range(0.13, 0.3)
+				_branch(PackedVector3Array([from, end]), PackedFloat32Array([0.007, 0.0015]), 3)

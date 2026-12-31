@@ -86,6 +86,7 @@ void UnpTerrainView::_bind_methods() {
 	BIND_ENUM_CONSTANT(SCATTER_POINTED_STONE);
 	BIND_ENUM_CONSTANT(SCATTER_SEAGRASS);
 	BIND_ENUM_CONSTANT(SCATTER_WEED);
+	BIND_ENUM_CONSTANT(SCATTER_SMALL_FERN);
 }
 
 UnpTerrainView::~UnpTerrainView() { clear(); }
@@ -700,10 +701,10 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data, bool simple)
 			const float c = std::cos(item.yaw) * item.scale;
 			const float s = std::sin(item.yaw) * item.scale;
 			const float height = item.scale * item.stretch;
-			// Its feet follow the slope. The shader gets: snow, desert, chance, rock.
+			// Its feet follow the slope. The shader gets: snow, desert, chance, damp.
 			const float along_x = item.slope_x * c - item.slope_z * s;
 			const float along_z = item.slope_x * s + item.slope_z * c;
-			const float row[16] = { c, 0.0f, s, item.x, along_x, height, along_z, item.y, -s, 0.0f, c, item.z, item.arctic, item.desert, item.chance, item.rock };
+			const float row[16] = { c, 0.0f, s, item.x, along_x, height, along_z, item.y, -s, 0.0f, c, item.z, item.arctic, item.desert, item.chance, item.damp };
 			std::copy(row, row + 16, out);
 			out += 16;
 		}

@@ -18,6 +18,32 @@ static func shrub(simple := false) -> Mesh:
 	return _blades(5, 0.14, 0.4, 0.8, 1.0, &"shrub", 5) if simple else _blades(15, 0.16, 0.14, 0.75, 1.05, &"shrub", 5)
 
 
+## A small fern: fronds that arch out from one foot, each a row of narrow points on both sides.
+static func small_fern(simple := false) -> Mesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 17
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var fronds := 4 if simple else 7
+	var steps := 2 if simple else 3
+	for i in fronds:
+		var angle := TAU * (i + rng.randf() * 0.5) / fronds
+		var out := Vector3(cos(angle), 0.0, sin(angle))
+		var aside := out.cross(Vector3.UP)
+		var length := rng.randf_range(0.5, 0.72)
+		var rise := rng.randf_range(0.8, 1.5)
+		var spine := PackedVector3Array()
+		for k in steps + 1:
+			var s := float(k) / steps
+			spine.append(out * length * s + Vector3.UP * length * (rise * s - (rise * 0.8) * s * s))
+		for k in steps:
+			var wide := (0.34 if simple else 0.22) * (1.0 - 0.75 * float(k) / steps)
+			for hand: float in [-1.0, 1.0]:
+				_triangle(tool, spine[k], spine[k + 1], spine[k].lerp(spine[k + 1], 1.1) + aside * hand * wide + Vector3.DOWN * wide * 0.25)
+	tool.set_material(MaterialLibrary.get_material(&"small_fern"))
+	return tool.commit()
+
+
 static func _blades(count: int, spread: float, width: float, height: float, lean: float, material: StringName, random_seed: int) -> Mesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = random_seed

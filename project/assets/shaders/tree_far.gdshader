@@ -161,7 +161,9 @@ void fragment() {
 			discard;
 		}
 	}
-	vec3 color = mix(BARK[kind] * (0.5 + 0.7 * light.r), leaf_color(kind, traits.z) * light.r * 1.1, leaf);
+	vec3 bark = bark_color(kind, traits.w) * (0.5 + 0.7 * light.r);
+	bark = mix(bark, moss_color(traits.w, 0.5) * (0.5 + 0.7 * light.r), 0.55 * mossiness(kind, traits) * smoothstep(0.3, 0.9, kind == DEAD ? 1.0 : uv.y));
+	vec3 color = mix(bark, leaf_color(kind, traits.z) * light.r * 1.1, leaf);
 	color = mix(color, vec3(0.72, 0.77, 0.83), smoothstep(0.35, 0.75, traits.x) * smoothstep(0.1, 0.85, light.b) * 0.7);
 	ALBEDO = color;
 	BACKLIGHT = color * 0.45 * leaf;
