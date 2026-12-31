@@ -228,9 +228,13 @@ func _build_gameplay(page: VBoxContainer) -> void:
 		"How far the camera turns as you move the mouse.", 0.25, 2.5, 0.05,
 		func(v: float) -> String: return "%.2f×" % v)
 	_add_toggle(page, "Invert vertical look", "gameplay", "invert_y", "Moving the mouse up turns the view down.")
-	_add_slider(page, "Field of view", "gameplay", "fov",
-		"How wide the camera sees. Wider shows more but makes things look smaller.", 60.0, 100.0, 1.0,
-		func(v: float) -> String: return "%d°" % roundi(v))
+	var degrees := func(v: float) -> String: return "%d°" % roundi(v)
+	_add_slider(page, "First-person field of view", "gameplay", "fov",
+		"How wide the camera sees in first person, on foot and in a seat. Wider shows more but makes things look smaller.", 60.0, 100.0, 1.0, degrees)
+	_add_slider(page, "Third-person field of view", "gameplay", "fov_third",
+		"How wide the camera sees in third person on foot.", 60.0, 100.0, 1.0, degrees)
+	_add_slider(page, "Vehicle field of view", "gameplay", "fov_vehicle",
+		"How wide the camera sees in third person while seated in a vehicle.", 60.0, 100.0, 1.0, degrees)
 
 
 func _build_accessibility(page: VBoxContainer) -> void:

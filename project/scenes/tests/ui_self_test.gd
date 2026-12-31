@@ -257,7 +257,20 @@ func _test_benchmark_question(menu: Node) -> void:
 	await get_tree().process_frame
 
 
+## The field of view of versions that had only one goes to every view.
+func _test_old_field_of_view() -> void:
+	var old: Node = (load("res://autoload/settings.gd") as GDScript).new()
+	old._cfg.set_value("gameplay", "fov", 88.0)
+	old._forget_old()
+	_check(old.get_value("gameplay", "fov_third") == 88.0 and old.get_value("gameplay", "fov_vehicle") == 88.0, "Settings: an old field of view didn't go to every view")
+	old._cfg.set_value("gameplay", "fov_vehicle", 70.0)
+	old._forget_old()
+	_check(old.get_value("gameplay", "fov") == 88.0 and old.get_value("gameplay", "fov_vehicle") == 70.0, "Settings: a chosen field of view was written over")
+	old.free()
+
+
 func _test_settings_page(menu: Node) -> void:
+	_test_old_field_of_view()
 	var page: Control = load("res://scenes/menus/settings_menu.tscn").instantiate()
 	get_tree().root.add_child(page)
 	get_tree().current_scene = page

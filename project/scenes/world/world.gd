@@ -1085,6 +1085,27 @@ func _check_rain(failures: PackedStringArray) -> void:
 	print("[world] rain: roof, ground and air told apart, %d of %d trees met" % [met, tops.size()])
 
 
+## Each view must have the field of view set for it, on foot and in a seat.
+func _check_fields_of_view(failures: PackedStringArray) -> void:
+	var set_to := {"fov": 81.0, "fov_third": 72.0, "fov_vehicle": 93.0}
+	var were := {}
+	for key: String in set_to:
+		were[key] = Settings.get_value("gameplay", key)
+		Settings.set_value("gameplay", key, set_to[key], false)
+	await get_tree().process_frame
+	var seen := PackedFloat32Array([player.camera.fov])
+	player.set_third_person(true)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	seen.append(player.camera.fov)
+	player.set_third_person(false)
+	var behind := 93.0 if player.is_seated() else 72.0
+	if not is_equal_approx(seen[0], 81.0) or not is_equal_approx(seen[1], behind):
+		failures.append("the fields of view %s are %s, not 81 and %d" % ["in a seat" if player.is_seated() else "on foot", seen, behind])
+	for key: String in were:
+		Settings.set_value("gameplay", key, were[key], false)
+
+
 func _check_truck(failures: PackedStringArray) -> void:
 	var start: PackedFloat64Array = physics_world.to_world(player.feet_position())
 	var build := UnpBuild.new()
@@ -1133,6 +1154,7 @@ func _check_truck(failures: PackedStringArray) -> void:
 	var by := (turned.inverse() * truck.frame().basis).get_euler().y
 	if fast < 3.0 or revs < 500.0 or by > -0.05:
 		failures.append("driving the truck: %.1f m/s, %d rpm, steering right turned it by %.2f" % [fast, revs, by])
+	await _check_fields_of_view(failures)
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(collect_state()))
 	Input.action_press(&"handbrake")
 	await _physics_frames(200)
@@ -1143,6 +1165,7 @@ func _check_truck(failures: PackedStringArray) -> void:
 	await _physics_frames(5)
 	player.spawn(physics_world.put_on_ground(truck.frame() * Vector3(5.0, 0.0, 0.0), 0.05))   # off its deck: whoever stands on it keeps it awake
 	await _physics_frames(295)
+	await _check_fields_of_view(failures)
 	if player.is_seated() or truck.driver() != Vehicle.FREE or not machines.is_handbrake_on():
 		failures.append("getting out of the truck didn't leave it parked")
 	if physics_world.get_awake_bodies().has(truck.bodies[0]):

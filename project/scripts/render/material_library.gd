@@ -145,6 +145,21 @@ static func noise_texture(frequency: float, as_normal := false, stretch := Vecto
 	return texture
 
 
+## Random numbers without any order, 64 x 64 of them (tree_far.gdshader: quick_noise).
+static func chance_texture() -> Texture2D:
+	_noise_lock.lock()
+	if not _noise.has(&"chances"):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 19
+		var bytes := PackedByteArray()
+		for i in 64 * 64:
+			bytes.append(rng.randi() & 255)
+		_noise[&"chances"] = ImageTexture.create_from_image(Image.create_from_data(64, 64, false, Image.FORMAT_R8, bytes))
+	var texture: Texture2D = _noise[&"chances"]
+	_noise_lock.unlock()
+	return texture
+
+
 ## Leaves lying over each other, to repeat in every direction (tree.gdshader): red = how light each
 ## is, with its rib, green = whether there is one; blue and alpha the same for needles.
 static func leaf_texture() -> Texture2D:
@@ -285,6 +300,7 @@ static func _create(material_name: StringName) -> Material:
 		&"tree_far":
 			var m := ShaderMaterial.new()
 			m.shader = TREE_FAR_SHADER
+			m.set_shader_parameter(&"chances", chance_texture())
 			return m
 		&"editor_station":   # its colours are in the corners of its mesh (EditorStations.make_model)
 			var m := StandardMaterial3D.new()

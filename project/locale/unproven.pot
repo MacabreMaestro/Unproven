@@ -2400,8 +2400,8 @@ msgstr ""
 #: res://scenes/menus/settings_menu.gd:117
 #: res://scenes/menus/settings_menu.gd:176
 #: res://scenes/menus/settings_menu.gd:180
-#: res://scenes/menus/settings_menu.gd:250
-#: res://scenes/menus/settings_menu.gd:423
+#: res://scenes/menus/settings_menu.gd:254
+#: res://scenes/menus/settings_menu.gd:427
 msgid "Off"
 msgstr ""
 
@@ -2732,119 +2732,134 @@ msgstr ""
 msgid "Moving the mouse up turns the view down."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:231
-#: res://scenes/world/photo_mode.gd:489
-msgid "Field of view"
+#: res://scenes/menus/settings_menu.gd:232
+msgid "First-person field of view"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:232
-msgid "How wide the camera sees. Wider shows more but makes things look smaller."
+#: res://scenes/menus/settings_menu.gd:233
+msgid "How wide the camera sees in first person, on foot and in a seat. Wider shows more but makes things look smaller."
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:234
+msgid "Third-person field of view"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:235
+msgid "How wide the camera sees in third person on foot."
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:236
+msgid "Vehicle field of view"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:237
+msgid "How wide the camera sees in third person while seated in a vehicle."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:24
 msgid "Fastest. No glow, ambient occlusion, reflections, fog effects or bounce light. No footprints, sand and snow grain, light on the sea floor, underwater light rays or Milky Way. A third of the rain, no blowing dust or sea spray. Coarse clouds. For older or integrated GPUs."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:240
+#: res://scenes/menus/settings_menu.gd:244
 msgid "Color scheme"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:242
+#: res://scenes/menus/settings_menu.gd:246
 msgid "Colors used by every menu and HUD."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:245
-msgid "Interface scale"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:247
-msgid "Scales all menus and text."
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:248
-msgid "Color vision"
-msgstr ""
-
 #: res://scenes/menus/settings_menu.gd:249
-msgid "Which colors stand for right and left, clockwise and counter-clockwise, up and down, and for good and bad: on the vehicle editor's arrows, the axes of the mirror and the select box, and in the menus."
+msgid "Interface scale"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:25
 msgid "Ambient occlusion, glow, footprints, light rays underwater and on the sea floor (up to 80 m). Half the rain and dust. A balance for mid-range hardware."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:250
-msgid "Tooltips"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:250
-msgid "Names and Hints"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:250
-msgid "Names Only"
-msgstr ""
-
 #: res://scenes/menus/settings_menu.gd:251
-msgid "What is shown under the crosshair and the mouse."
+msgid "Scales all menus and text."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:252
-msgid "The name and state of what you look at (a switch, knob, light, processor, servo), the key that uses it and what it does, and small tips under the mouse in menus and the vehicle editor."
+msgid "Color vision"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:253
-msgid "Only the name and state of what you look at, such as \"Lights: on\". No keys, and no tips in menus."
+msgid "Which colors stand for right and left, clockwise and counter-clockwise, up and down, and for good and bad: on the vehicle editor's arrows, the axes of the mirror and the select box, and in the menus."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:254
-msgid "Nothing under the crosshair or the mouse."
+msgid "Tooltips"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:254
+msgid "Names and Hints"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:254
+msgid "Names Only"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:255
-msgid "Crosshair"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:255
-msgid "The cross in the middle of the screen while you walk around."
+msgid "What is shown under the crosshair and the mouse."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:256
-msgid "Chat Messages"
+msgid "The name and state of what you look at (a switch, knob, light, processor, servo), the key that uses it and what it does, and small tips under the mouse in menus and the vehicle editor."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:257
-msgid "New chat messages in the corner while the chat is closed. Off: they show only when you open the chat."
+msgid "Only the name and state of what you look at, such as \"Lights: on\". No keys, and no tips in menus."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:258
-msgid "Vehicle editor background"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:258
-#: res://scenes/world/vehicle.gd:938
-#: res://scripts/vehicles/part_catalog.gd:110
-msgid "Light"
-msgstr ""
-
-#: res://scenes/menus/settings_menu.gd:258
-#: res://scenes/world/vehicle.gd:588
-msgid "Dark"
+msgid "Nothing under the crosshair or the mouse."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:259
-msgid "What is behind the vehicle you are building: a plain color, or the editor and the land around it. Also in the editor itself, behind the gear."
+msgid "Crosshair"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:259
+msgid "The cross in the middle of the screen while you walk around."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:26
 msgid "Adds screen-space reflections, bounce light (SSIL), volumetric fog, finer clouds, finer footprints and more particles."
 msgstr ""
 
+#: res://scenes/menus/settings_menu.gd:260
+msgid "Chat Messages"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:261
+msgid "New chat messages in the corner while the chat is closed. Off: they show only when you open the chat."
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:262
+msgid "Vehicle editor background"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:262
+#: res://scenes/world/vehicle.gd:938
+#: res://scripts/vehicles/part_catalog.gd:110
+msgid "Light"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:262
+#: res://scenes/world/vehicle.gd:588
+msgid "Dark"
+msgstr ""
+
+#: res://scenes/menus/settings_menu.gd:263
+msgid "What is behind the vehicle you are building: a plain color, or the editor and the land around it. Also in the editor itself, behind the gear."
+msgstr ""
+
 #: res://scenes/menus/settings_menu.gd:27
 msgid "Everything on: Global illumination (SDFGI), the finest clouds, every particle, light on the sea floor up to 160 m and the best filtering. Recommended for modern GPUs."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:304
+#: res://scenes/menus/settings_menu.gd:308
 msgid "Settings applied."
 msgstr ""
 
@@ -2856,11 +2871,11 @@ msgstr ""
 msgid "Cool slate blues with amber highlights: The house style."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:315
+#: res://scenes/menus/settings_menu.gd:319
 msgid "Recommended defaults loaded. Select Apply to keep them."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:315
+#: res://scenes/menus/settings_menu.gd:319
 msgid "The recommended defaults are already in use."
 msgstr ""
 
@@ -2896,15 +2911,15 @@ msgstr ""
 msgid "The sharpest shadows, up to 280 m: plants up to 160 m, stones up to 280 m."
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:423
-#: res://scenes/menus/settings_menu.gd:426
+#: res://scenes/menus/settings_menu.gd:427
+#: res://scenes/menus/settings_menu.gd:430
 #: res://scenes/world/vehicle.gd:592
 #: res://scenes/world/vehicle.gd:594
 #: res://scenes/world/vehicle.gd:954
 msgid "On"
 msgstr ""
 
-#: res://scenes/menus/settings_menu.gd:484
+#: res://scenes/menus/settings_menu.gd:488
 msgid "\n\n%s: %s"
 msgstr ""
 
@@ -5392,7 +5407,7 @@ msgid "Search by name"
 msgstr ""
 
 #: res://scenes/world/character_rig.gd:255
-#: res://scenes/world/player.gd:112
+#: res://scenes/world/player.gd:111
 msgid "Body"
 msgstr ""
 
@@ -5947,6 +5962,10 @@ msgstr ""
 msgid "Brightness"
 msgstr ""
 
+#: res://scenes/world/photo_mode.gd:489
+msgid "Field of view"
+msgstr ""
+
 #: res://scenes/world/photo_mode.gd:492
 msgid "Hide character"
 msgstr ""
@@ -5987,11 +6006,11 @@ msgstr ""
 msgid "PhotoCamera"
 msgstr ""
 
-#: res://scenes/world/player.gd:119
+#: res://scenes/world/player.gd:118
 msgid "Rig"
 msgstr ""
 
-#: res://scenes/world/rain_splashes.gd:34
+#: res://scenes/world/rain_splashes.gd:35
 msgid "RainSplashes"
 msgstr ""
 
@@ -6334,305 +6353,317 @@ msgstr ""
 msgid "rain meets only %d of %d trees"
 msgstr ""
 
-#: res://scenes/world/world.gd:1097
-#: res://scenes/world/world.gd:1175
-msgid "Truck"
+#: res://scenes/world/world.gd:1104
+msgid "the fields of view %s are %s, not 81 and %d"
 msgstr ""
 
-#: res://scenes/world/world.gd:1100
-msgid "the truck wasn't made: %s"
+#: res://scenes/world/world.gd:1104
+msgid "in a seat"
 msgstr ""
 
-#: res://scenes/world/world.gd:1105
-msgid "the truck was made %.2f m in the ground"
-msgstr ""
-
-#: res://scenes/world/world.gd:1109
-msgid "the truck isn't what it should be: %s"
+#: res://scenes/world/world.gd:1104
+msgid "on foot"
 msgstr ""
 
 #: res://scenes/world/world.gd:1118
+#: res://scenes/world/world.gd:1198
+msgid "Truck"
+msgstr ""
+
+#: res://scenes/world/world.gd:1121
+msgid "the truck wasn't made: %s"
+msgstr ""
+
+#: res://scenes/world/world.gd:1126
+msgid "the truck was made %.2f m in the ground"
+msgstr ""
+
+#: res://scenes/world/world.gd:1130
+msgid "the truck isn't what it should be: %s"
+msgstr ""
+
+#: res://scenes/world/world.gd:1139
 msgid "the truck's seat can't be used"
 msgstr ""
 
-#: res://scenes/world/world.gd:1123
+#: res://scenes/world/world.gd:1144
 msgid "using the truck's seat didn't sit down in it"
 msgstr ""
 
-#: res://scenes/world/world.gd:1135
+#: res://scenes/world/world.gd:1156
 msgid "driving the truck: %.1f m/s, %d rpm, steering right turned it by %.2f"
 msgstr ""
 
-#: res://scenes/world/world.gd:1141
+#: res://scenes/world/world.gd:1163
 msgid "the truck didn't stop (%.1f m/s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1147
+#: res://scenes/world/world.gd:1170
 msgid "getting out of the truck didn't leave it parked"
 msgstr ""
 
-#: res://scenes/world/world.gd:1149
+#: res://scenes/world/world.gd:1172
 msgid "the parked truck is still awake"
 msgstr ""
 
-#: res://scenes/world/world.gd:1156
+#: res://scenes/world/world.gd:1179
 msgid "whoever was driving when the world was saved isn't in the seat"
 msgstr ""
 
-#: res://scenes/world/world.gd:1161
+#: res://scenes/world/world.gd:1184
 msgid "the player still sits in a vehicle that is gone"
 msgstr ""
 
-#: res://scenes/world/world.gd:1178
+#: res://scenes/world/world.gd:1201
 msgid "the all-wheel truck wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1197
+#: res://scenes/world/world.gd:1220
 msgid "%d: gear %d, %.1f m"
 msgstr ""
 
-#: res://scenes/world/world.gd:1199
+#: res://scenes/world/world.gd:1222
 msgid "the truck shifted by hand: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1214
-#: res://scenes/world/world.gd:1275
+#: res://scenes/world/world.gd:1237
+#: res://scenes/world/world.gd:1298
 msgid "Van"
 msgstr ""
 
-#: res://scenes/world/world.gd:1217
+#: res://scenes/world/world.gd:1240
 msgid "the van wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1229
+#: res://scenes/world/world.gd:1252
 msgid "the van isn't at rest on the ground (%.2f m, %s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1231
+#: res://scenes/world/world.gd:1254
 msgid "the van has the bodies %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1237
+#: res://scenes/world/world.gd:1260
 msgid "standing in the van: they are at %s of it"
 msgstr ""
 
-#: res://scenes/world/world.gd:1242
+#: res://scenes/world/world.gd:1265
 msgid "the door can't be used from inside"
 msgstr ""
 
-#: res://scenes/world/world.gd:1247
+#: res://scenes/world/world.gd:1270
 msgid "the door only opened by %.0f degrees"
 msgstr ""
 
-#: res://scenes/world/world.gd:1255
+#: res://scenes/world/world.gd:1278
 msgid "the saved van didn't come back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1260
+#: res://scenes/world/world.gd:1283
 msgid "the saved van came back at %s with %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1264
+#: res://scenes/world/world.gd:1287
 msgid "the van isn't on the map"
 msgstr ""
 
-#: res://scenes/world/world.gd:1268
+#: res://scenes/world/world.gd:1291
 msgid "the van isn't in the vehicle editor's area"
 msgstr ""
 
-#: res://scenes/world/world.gd:1274
+#: res://scenes/world/world.gd:1297
 msgid "the van didn't go back into the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:1276
+#: res://scenes/world/world.gd:1299
 msgid "the van in the editor is called “%s”, unsaved %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1279
+#: res://scenes/world/world.gd:1302
 msgid "the player isn't in front of the vehicle editor (%.1f m away)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1284
+#: res://scenes/world/world.gd:1307
 msgid "the van wasn't removed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1296
+#: res://scenes/world/world.gd:1319
 msgid "the sounds weren't computed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1308
+#: res://scenes/world/world.gd:1331
 msgid "the sea is as loud behind one's back (%s dB)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1310
+#: res://scenes/world/world.gd:1333
 msgid "a step wasn't played"
 msgstr ""
 
-#: res://scenes/world/world.gd:1312
+#: res://scenes/world/world.gd:1335
 msgid "a step was heard from half a kilometre away"
 msgstr ""
 
-#: res://scenes/world/world.gd:1317
+#: res://scenes/world/world.gd:1340
 msgid "the vehicle editor isn't silent (%s playing)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1322
+#: res://scenes/world/world.gd:1345
 msgid "the world stayed silent after the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:1331
+#: res://scenes/world/world.gd:1354
 msgid "start point %s is not on land"
 msgstr ""
 
-#: res://scenes/world/world.gd:1337
+#: res://scenes/world/world.gd:1360
 msgid "player isn't standing on the ground (feet %s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1339
+#: res://scenes/world/world.gd:1362
 msgid "player feet %.2f m off the terrain"
 msgstr ""
 
-#: res://scenes/world/world.gd:1358
+#: res://scenes/world/world.gd:1381
 msgid "the storm brought no wind or rain (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1360
+#: res://scenes/world/world.gd:1383
 msgid "the wind pushes a standing character"
 msgstr ""
 
-#: res://scenes/world/world.gd:1365
+#: res://scenes/world/world.gd:1388
 msgid "the game settings panel didn't open"
 msgstr ""
 
-#: res://scenes/world/world.gd:1369
+#: res://scenes/world/world.gd:1392
 msgid "resetting the environment left something set by hand"
 msgstr ""
 
-#: res://scenes/world/world.gd:1373
+#: res://scenes/world/world.gd:1396
 msgid "closing the game settings didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1377
+#: res://scenes/world/world.gd:1400
 msgid "the map didn't open"
 msgstr ""
 
-#: res://scenes/world/world.gd:1380
+#: res://scenes/world/world.gd:1403
 msgid "closing the map didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1386
+#: res://scenes/world/world.gd:1409
 msgid "save failed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1393
+#: res://scenes/world/world.gd:1416
 msgid "reloaded map differs from the saved one"
 msgstr ""
 
-#: res://scenes/world/world.gd:1395
+#: res://scenes/world/world.gd:1418
 msgid "reloaded config differs"
 msgstr ""
 
-#: res://scenes/world/world.gd:1399
+#: res://scenes/world/world.gd:1422
 msgid "reload restored vehicle editors at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1401
+#: res://scenes/world/world.gd:1424
 msgid "reload changed the weather settings"
 msgstr ""
 
-#: res://scenes/world/world.gd:1405
+#: res://scenes/world/world.gd:1428
 msgid "Test"
 msgstr ""
 
-#: res://scenes/world/world.gd:1408
+#: res://scenes/world/world.gd:1431
 msgid "autosaves: kept %d of 3, or the newest isn't first"
 msgstr ""
 
-#: res://scenes/world/world.gd:1410
+#: res://scenes/world/world.gd:1433
 msgid "an autosave replaced the real save"
 msgstr ""
 
-#: res://scenes/world/world.gd:1412
+#: res://scenes/world/world.gd:1435
 msgid "expected exactly one test save, found %d"
 msgstr ""
 
-#: res://scenes/world/world.gd:1425
+#: res://scenes/world/world.gd:1448
 msgid "a buried box didn't come back up"
 msgstr ""
 
-#: res://scenes/world/world.gd:1438
+#: res://scenes/world/world.gd:1461
 msgid "moving far away: player at %s, expected %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1440
+#: res://scenes/world/world.gd:1463
 msgid "moving the origin moved a box"
 msgstr ""
 
-#: res://scenes/world/world.gd:1447
+#: res://scenes/world/world.gd:1470
 msgid "once around the world the box is at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1456
+#: res://scenes/world/world.gd:1479
 msgid "photo mode didn't pause the world"
 msgstr ""
 
-#: res://scenes/world/world.gd:1463
+#: res://scenes/world/world.gd:1486
 msgid "photo mode: the camera didn't fly, the HUD stayed, or the time didn't change"
 msgstr ""
 
-#: res://scenes/world/world.gd:1465
+#: res://scenes/world/world.gd:1488
 msgid "the character isn't in the picture"
 msgstr ""
 
-#: res://scenes/world/world.gd:1469
+#: res://scenes/world/world.gd:1492
 msgid "the head shows in first person"
 msgstr ""
 
-#: res://scenes/world/world.gd:1475
+#: res://scenes/world/world.gd:1498
 msgid "after photo mode the body is gone in third person"
 msgstr ""
 
-#: res://scenes/world/world.gd:1479
+#: res://scenes/world/world.gd:1502
 msgid "leaving photo mode didn't restore everything"
 msgstr ""
 
-#: res://scenes/world/world.gd:1484
+#: res://scenes/world/world.gd:1507
 msgid "photo mode forgot its panel (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1490
+#: res://scenes/world/world.gd:1513
 msgid "photo mode didn't bring the character to the camera"
 msgstr ""
 
-#: res://scenes/world/world.gd:1493
+#: res://scenes/world/world.gd:1516
 msgid "photo mode: the camera flew into the ground"
 msgstr ""
 
-#: res://scenes/world/world.gd:1500
+#: res://scenes/world/world.gd:1523
 msgid "pausing didn't pause the tree / show the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1504
+#: res://scenes/world/world.gd:1527
 msgid "settings overlay didn't open over the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1509
+#: res://scenes/world/world.gd:1532
 msgid "closing the settings overlay didn't return to the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1513
+#: res://scenes/world/world.gd:1536
 msgid "the multiplayer page didn't open over the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1528
+#: res://scenes/world/world.gd:1551
 msgid "Esc in the save question didn't just go back to the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1532
+#: res://scenes/world/world.gd:1555
 msgid "resume didn't unpause"
 msgstr ""
 
-#: res://scenes/world/world.gd:1542
+#: res://scenes/world/world.gd:1565
 msgid "FAIL\n  - "
 msgstr ""
 

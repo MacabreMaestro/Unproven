@@ -15,6 +15,7 @@ const TURN := 4.0                # seconds after which the shader's clock starts
 const REACH := 14.0              # metres around the camera
 const AHEAD := 6.0               # metres the middle of that lies ahead of it
 const FROM_ABOVE := 30.0         # metres above the camera the drops are followed from
+const TALLEST := 60.0            # metres: no tree is taller
 const DOWN_TO := 30.0            # and below it
 const DROPLETS := 6
 
@@ -122,14 +123,14 @@ func _land(camera: Camera3D, upright: Basis, fall: Vector3, amount: float, delta
 		var share := hits[i * 8]
 		var at := from[i] + way * (share if share >= 0.0 else 1.0)
 		grounds.append(at)
-		above.append(at + upright.y * FROM_ABOVE)
+		above.append(at + upright.y * TALLEST)
 	var tops := forests.find_tops(above) if forests else PackedVector4Array()
 	for i in count:
 		var at := grounds[i]
 		var normal := Vector3(hits[i * 8 + 1], hits[i * 8 + 2], hits[i * 8 + 3])
 		var moves := Vector3(hits[i * 8 + 4], hits[i * 8 + 5], hits[i * 8 + 6])
 		var size := _rng.randf_range(0.45, 1.05)
-		if not tops.is_empty() and tops[i].w >= 0.0 and tops[i].w < FROM_ABOVE:
+		if not tops.is_empty() and tops[i].w >= 0.0 and tops[i].w < TALLEST:
 			at = above[i] - upright.y * tops[i].w
 			normal = Vector3(tops[i].x, tops[i].y, tops[i].z)
 			moves = Vector3.ZERO

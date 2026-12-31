@@ -81,7 +81,6 @@ var _prev_feet := Vector3.ZERO
 var _curr_feet := Vector3.ZERO
 var _sensitivity := 1.0
 var _invert_y := false
-var _fov := 75.0
 var _zoom := CameraZoom.new(75.0, ZOOM_FOV)
 var _zoom_steps := 0          # zoomed in with the wheel, ZOOM_STEPS = fully; stays until undone
 var _body: MeshInstance3D         # the collision capsule, drawn in the collider view
@@ -227,9 +226,16 @@ func shift(move: Transform3D) -> void:
 func _read_settings() -> void:
 	_sensitivity = float(Settings.get_value("gameplay", "mouse_sensitivity"))
 	_invert_y = bool(Settings.get_value("gameplay", "invert_y"))
-	_fov = float(Settings.get_value("gameplay", "fov"))
-	_zoom.normal_fov = _fov
-	_zoom.apply(camera)
+	_choose_fov()
+
+
+## Each view has a field of view of its own. Asked every frame, so no change of view can leave the
+## last one's behind.
+func _choose_fov() -> void:
+	var wanted := float(Settings.get_value("gameplay", "fov" if not third_person else "fov_vehicle" if is_seated() else "fov_third"))
+	if wanted != _zoom.normal_fov:
+		_zoom.normal_fov = wanted
+		_zoom.apply(camera)
 
 
 func update_mouse_mode() -> void:
@@ -238,10 +244,15 @@ func update_mouse_mode() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if Game.state == Game.State.IN_GAME else Input.MOUSE_MODE_VISIBLE
 
 
+## The field of view of the view they have now, without zoom (degrees, vertical).
+func normal_fov() -> float:
+	return _zoom.normal_fov
+
+
 ## How far a mouse movement turns a camera with this field of view: x = yaw, y = pitch, in
 ## radians. Slower when zoomed in, so aiming feels the same.
 func mouse_turn(motion: InputEventMouseMotion, fov: float) -> Vector2:
-	var turn := deg_to_rad(MOUSE_DEGREES_PER_PIXEL) * _sensitivity * minf(1.0, tan(deg_to_rad(fov) * 0.5) / tan(deg_to_rad(_fov) * 0.5))
+	var turn := deg_to_rad(MOUSE_DEGREES_PER_PIXEL) * _sensitivity * minf(1.0, tan(deg_to_rad(fov) * 0.5) / tan(deg_to_rad(_zoom.normal_fov) * 0.5))
 	return Vector2(-motion.screen_relative.x, -motion.screen_relative.y * (-1.0 if _invert_y else 1.0)) * turn
 
 
@@ -341,6 +352,7 @@ func _process(delta: float) -> void:
 	if _is_controlled() and Input.is_action_just_pressed(&"camera_view"):
 		set_third_person(not third_person)
 	var held_zoom := _is_controlled() and InputActions.held(&"zoom")
+	_choose_fov()
 	_zoom.update_to(camera, 1.0 if held_zoom else float(_zoom_steps) / ZOOM_STEPS, delta)
 	if not is_seated():   # what they stand on turns them with it
 		yaw = wrapf(yaw + physics_world.get_character_ground_turn(_handle) * delta, -PI, PI)

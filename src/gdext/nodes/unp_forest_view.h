@@ -3,12 +3,15 @@
 //  - far: every tree in reach is one flat picture, whatever its kind, so each loaded cell of
 //    256 x 256 m is a single draw call;
 //    It also throws the shadows of all trees near enough to have one;
-//  - near: trees and bushes close to the camera are real models, one draw call per model. They are
-//    collected again whenever the camera has moved a few metres.
+//  - near: trees and bushes close to the camera are real models, one draw call per model and slice:
+//    they lie in kSlices slices around the camera, like a cake's, so those out of the view aren't
+//    drawn. They are collected again whenever the camera has moved a few metres; turning it costs
+//    nothing.
 // The shaders fade from one to the other, so both know the same distances.
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/multi_mesh.hpp>
 #include <godot_cpp/classes/node3d.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/packed_vector4_array.hpp>
 
@@ -42,7 +45,12 @@ public:
 	PackedVector4Array find_tops(const PackedVector3Array &places, float bare) const;
 	// The model of a kind and variant (kind * 2 + variant).
 	void set_model(int model, const Ref<Mesh> &mesh);
-	// A flat square 1 x 1 around its middle, with the material that shows the pictures.
+	// How little of a flat picture of each model (six numbers a model, in heights of it) is enough to show
+	// it from every side: half its width at the foot, at a height between, and at the top; that height
+	// and the top's; and how far it reaches from its middle at all.
+	PackedFloat32Array get_outlines() const;
+	// A flat square 1 x 1 around its middle, in two halves one above the other, with the material that
+	// shows the pictures.
 	void set_far_mesh(const Ref<Mesh> &mesh) { m_far_mesh = mesh; }
 	// Call each frame. `camera` is a scene position, the origin the scene's (UnpPhysicsWorld).
 	// `reach`: how far trees are drawn at all; `near_reach`: up to here as models;
@@ -76,19 +84,27 @@ private:
 	struct Tops {
 		float half = 0.0f; // of the square's side; 0: none
 		std::vector<Vector4> cells; // w = height, below 0: nothing there
+		float outline[6] = {}; // see get_outlines()
 	};
 	Tops m_tops[unp::worldgen::kTreeModels];
 	void clear();
 	void upload(unp::worldgen::ForestCell &&data);
 	void place(const Cell &cell) const;
+	void free_near();
 	void gather(double x, double z, double reach);
 
 	std::unique_ptr<unp::worldgen::ForestStreamer> m_streamer;
 	Ref<UnpWorldSurface> m_surface;
 	std::unordered_map<unp::worldgen::ScatterKey, Cell, unp::worldgen::ScatterKeyHash> m_cells;
 	Ref<Mesh> m_far_mesh;
-	Ref<MultiMesh> m_near[unp::worldgen::kTreeModels];
-	RID m_near_instance[unp::worldgen::kTreeModels];
+	// Trees close by of one model in one slice; the last holds those whose crowns are over the camera.
+	static constexpr int kSlices = 9;
+	struct Near {
+		Ref<MultiMesh> multimesh; // made when there is the first such tree
+		RID instance;
+	};
+	Ref<Mesh> m_model[unp::worldgen::kTreeModels];
+	Near m_near[unp::worldgen::kTreeModels][kSlices];
 	float m_shadow_distance = 0.0f;
 	std::deque<Cell> m_old; // no longer drawn, freed one by one
 	bool m_stale = true; // the near trees must be collected again

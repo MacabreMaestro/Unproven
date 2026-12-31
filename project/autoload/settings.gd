@@ -35,7 +35,9 @@ const DEFAULTS := {
 	# The chat in the world (Chat, its /settings window). text_size: pixels.
 	"chat": {"always_show": false, "hide_system": false, "timestamps": false, "text_size": 16},
 	# Read directly by gameplay code (player, world); live changes arrive through `changed`.
-	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0,
+	# fov: in first person (seated or not); fov_third: in third person on foot; fov_vehicle: in third
+	# person in a vehicle's seat (degrees, vertical).
+	"gameplay": {"mouse_sensitivity": 1.0, "invert_y": false, "fov": 75.0, "fov_third": 75.0, "fov_vehicle": 75.0,
 		"autosave_minutes": 5, "autosave_keep": 10, "pause_on_focus_loss": true},
 	# Controls that switch on and off instead of being held (InputActions.CAN_TOGGLE).
 	"toggles": {"move_forward": false, "sprint": false, "crouch": false, "zoom": false, "fly_forward": false, "fly_fast": false, "fly_faster": false, "photo_look": false},
@@ -82,6 +84,11 @@ func load_settings() -> void:
 
 ## Settings of earlier versions that nothing reads any more are dropped (saved with the next change).
 func _forget_old() -> void:
+	# Before 0.3.13 one field of view was for every view: they all keep it.
+	if _cfg.has_section_key("gameplay", "fov"):
+		for key: String in ["fov_third", "fov_vehicle"]:
+			if not _cfg.has_section_key("gameplay", key):
+				_cfg.set_value("gameplay", key, _cfg.get_value("gameplay", "fov"))
 	var actions := _InputActions.action_ids()
 	for section in _cfg.get_sections():
 		for key in _cfg.get_section_keys(section):

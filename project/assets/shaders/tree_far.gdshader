@@ -22,6 +22,12 @@ uniform vec4 wave = vec4(1.0, 0.0, 0.0, 0.2);
 // cells of the forest, so each tree beyond this shrinks to nothing in the shadow pass; the ground
 // under the woods stands in for it (terrain.gdshader, tree_shadow_reach).
 uniform float shadow_reach = 160.0;
+// What each model fills of its picture, in tree heights (UnpForestView.get_outlines): half its width at
+// the foot, at a height between, at the top; and that height, the top's, how far it reaches at all.
+// The rest of the picture is empty and isn't drawn.
+uniform vec3 outline_wide[TREE_MODELS];
+uniform vec3 outline_high[TREE_MODELS];
+uniform sampler2D chances : filter_linear, repeat_enable;   // 64 x 64 random numbers (MaterialLibrary)
 
 const vec2 TILES = vec2(12.0, 16.0);
 const float ROWS_EACH = 4.0;     // rows of one look
@@ -57,6 +63,8 @@ void vertex() {
 	if (IN_SHADOW_PASS) {
 		shown = 1.0;
 		size = 1.0 - smoothstep(shadow_reach * 0.8, shadow_reach, away);
+		// The undergrowth of rainforest stands in the shade of the trees already.
+		size *= traits.w > 0.6 && (kind == 7 || kind == 8 || kind == 11 || kind == BROAD_LEAVED) ? 0.0 : 1.0;
 		to_eye = world_sun_direction;
 		above = min(dot(to_eye, up), 0.7);
 	}
@@ -75,22 +83,37 @@ void vertex() {
 	// from the side their picture shows the trunk the crown would hide.
 	bool high_crown = kind == 9 || kind == 10;
 	from_above = step(high_crown ? 0.36 + 0.1 * traits.z : 0.72 + 0.12 * traits.z, above);
+	// The square, trimmed to what the picture shows, and a bit for its blurred edge far away.
+	int number = clamp(int(model), 0, TREE_MODELS - 1);
+	float edge = 0.03 + (IN_SHADOW_PASS ? 0.03 : away * 0.003 / tall);
+	vec3 high = outline_high[number];
+	vec2 corner;
+	if (from_above > 0.5) {
+		corner = VERTEX.xy * min((high.z + edge) * 2.0 / TILE_SIZE, 1.0);
+	} else {
+		vec3 wide_at = outline_wide[number];
+		bool top = VERTEX.y > 0.25;
+		bool foot = VERTEX.y < -0.25;
+		corner.x = VERTEX.x * min(((top ? wide_at.z : foot ? wide_at.x : wide_at.y) + edge) * 2.0 / TILE_SIZE, 1.0);
+		corner.y = foot ? -0.5 : min(((top ? high.y + edge : high.x) + 0.05) / TILE_SIZE, 1.0) - 0.5;
+	}
+	UV = vec2(corner.x + 0.5, 0.5 - corner.y);
 	vec3 point;
 	if (from_above > 0.5) {
 		// Lying flat at its crown, turned as the tree is: the picture's top is its back (-z).
 		sideways = own_x;
-		point = (own_x * VERTEX.x * wide - own_z * VERTEX.y * wide) * TILE_SIZE + up * tall * (high_crown ? 0.8 : 0.6);
+		point = (own_x * corner.x * wide - own_z * corner.y * wide) * TILE_SIZE + up * tall * (high_crown ? 0.8 : 0.6);
 		side_share = 0.0;
 		mirrored = vec2(0.0);
 	} else {
 		// Leans back with the view, so it never looks thin.
 		float lean = asin(clamp(above, -1.0, 1.0)) * 0.65;
 		vec3 rise = up * cos(lean) - level * sin(lean);
-		point = sideways * VERTEX.x * TILE_SIZE * wide + rise * ((VERTEX.y + 0.5) * TILE_SIZE - 0.05) * tall;
+		point = sideways * corner.x * TILE_SIZE * wide + rise * ((corner.y + 0.5) * TILE_SIZE - 0.05) * tall;
 		// The same wave as everything else, but every part of it just shifts with the height.
 		float gust = 0.5 + 0.5 * sin(dot(flat_at - world_place.xz, wave.xy) * 6.2831853 / WAVE_LENGTH - wave.z);
 		point += vec3(wave.x, 0.0, wave.y) * (0.35 + gust) * wave.w * 0.075 * tall   // about as far as the models lean (plant_bend, sway 0.08)
-				 * (VERTEX.y + 0.5) * (VERTEX.y + 0.5)
+				* (corner.y + 0.5) * (corner.y + 0.5)
 				* (1.0 - smoothstep(150.0, 400.0, away));   // far away woods stand still
 	}
 	tile = vec2(mod(model, TILES.x), floor(model / TILES.x) + (from_above > 0.5 ? ROWS_EACH * 2.0 : 0.0));
@@ -101,6 +124,14 @@ void vertex() {
 }
 
 const float SIDE_ROW = ROWS_EACH * 3.0;
+
+// Smooth noise, one number for each whole step of `at`. This runs for every pixel of the shadow map,
+// often several trees deep, so the numbers are looked up and not worked out.
+float quick_noise(vec2 at) {
+	vec2 i = floor(at);
+	vec2 f = at - i;
+	return textureLod(chances, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0, 0.0).r;
+}
 
 // Where in the pictures: a little inside its tile, so the neighbours never bleed in.
 vec2 picture_at(vec2 uv, float row) {
@@ -156,7 +187,7 @@ void fragment() {
 	// its soft-shadow samples, and show as grain that crawls. Not on the lowest quality.
 	if (IN_SHADOW_PASS && leaf > 0.5 && world_quality > 0.5) {
 		vec2 at = uv * 34.0 + traits.z * 977.0;
-		float gaps = 0.7 * wrapped_noise(at, 4096.0) + 0.3 * wrapped_noise(at * 1.9, 4096.0);
+		float gaps = 0.7 * quick_noise(at) + 0.3 * quick_noise(at * 1.9);
 		if (gaps > 0.68) {
 			discard;
 		}

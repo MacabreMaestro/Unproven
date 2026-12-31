@@ -39,7 +39,8 @@ static func small_fern(simple := false) -> Mesh:
 		for k in steps:
 			var wide := (0.34 if simple else 0.22) * (1.0 - 0.75 * float(k) / steps)
 			for hand: float in [-1.0, 1.0]:
-				_triangle(tool, spine[k], spine[k + 1], spine[k].lerp(spine[k + 1], 1.1) + aside * hand * wide + Vector3.DOWN * wide * 0.25)
+				_triangle(tool, spine[k], spine[k + 1], spine[k].lerp(spine[k + 1], 1.1) + aside * hand * wide + Vector3.DOWN * wide * 0.25, Vector3.UP)
+	tool.index()   # corners that meet are bent by the wind once, not once for each triangle
 	tool.set_material(MaterialLibrary.get_material(&"small_fern"))
 	return tool.commit()
 
@@ -129,8 +130,10 @@ static func _ribbon(tool: SurfaceTool, root: Vector3, tip: Vector3, side: Vector
 			_triangle(tool, low - a, high + b, high - b)
 
 
-static func _triangle(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
-	tool.set_normal((b - a).cross(c - a).normalized())
+## `normal`: none: across its face. Plants on land are lit as the ground under them whatever it is
+## (scatter.gdshader), so theirs can all be the same, and index() can share the corners that meet.
+static func _triangle(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal := Vector3.ZERO) -> void:
+	tool.set_normal((b - a).cross(c - a).normalized() if normal == Vector3.ZERO else normal)
 	for p: Vector3 in [a, b, c]:
 		tool.set_uv(Vector2(0.0, clampf(p.y, 0.0, 1.0)))
 		tool.add_vertex(p)

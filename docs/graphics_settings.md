@@ -38,7 +38,13 @@ High up, shadows reach further by the camera's height, so something flying still
 
 ## Trees
 
-*Tree distance* is how far single trees are drawn; past it, woods are a darker green on the ground. Trees close to you are models, the rest flat pictures of those same models, one draw call per 256 x 256 m of forest. How far the models reach goes by the graphics quality: 35, 50, 65 or 80 m. The pictures, turned to the sun, also throw every tree's shadow, as far as the sun's shadows reach. A dense forest (250,000 trees in reach) costs about 2 ms of GPU time more than open land on Ultra, and 0.4 ms of CPU time.
+*Tree distance* is how far single trees are drawn; past it, woods are a darker green on the ground. Trees close to you are models, the rest flat pictures of those same models, one draw call per 256 x 256 m of forest. How far the models reach goes by the graphics quality: 35, 50, 65 or 80 m. The pictures, turned to the sun, also throw every tree's shadow, as far as the sun's shadows reach. A dense forest (250,000 trees in reach) costs about 2 ms of GPU time more than open land on Ultra, and 0.2 ms of CPU time.
+
+Measured inside the woods (0.3.13, Ultra quality, High shadows, 1920×1080, old and new taking turns three times): forest about 5.7 ms of GPU time for the whole frame (6.9 in 0.3.12), rainforest about 9.7 ms (12.7). In rainforest the tree shadows take about 2.3 ms of it and small plants about 1.7.
+
+## Field of view
+
+Three settings under Gameplay (degrees, vertical): first person (on foot and in a seat), third person on foot, and third person in a vehicle's seat. Settings saved before 0.3.13 had one for all; each view keeps it until changed.
 
 ## Measured (0.1.22, 1920×1080, editor build, one view on land)
 

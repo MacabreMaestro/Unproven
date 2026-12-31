@@ -47,15 +47,16 @@ void vertex() {
 		float t = age * lasts;
 		vec3 thrown = lie * vec3(cos(around), 0.0, sin(around)) * mix(0.25, 0.75, random(n + 3.1)) + lie[1] * mix(0.7, 1.5, random(n + 7.7));
 		at += (thrown * t) * sqrt(size) - up * 4.9 * t * t;
+		// Back on the ground: judged by its middle, so that all its corners go at once.
+		if (dot(at - centre, lie[1]) < -0.004) {
+			fades = 0.0;
+		}
 		// A dot that faces the camera, never smaller than about a pixel.
 		float dot_size = max(mix(0.003, 0.0065, random(n + 1.3)) * size, away * 0.0009);
 		at += (INV_VIEW_MATRIX[0].xyz * VERTEX.x + INV_VIEW_MATRIX[1].xyz * VERTEX.y * 1.4) * dot_size;
-		if (dot(at - centre, lie[1]) < -0.004) {
-			fades = 0.0;   // back on the ground
-		}
 	}
 	if (age >= 1.0 || fades <= 0.0) {
-		at = vec3(0.0);   // all corners in one place: nothing is drawn
+		at = centre;   // all corners in one place: nothing is drawn
 	}
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(at, 1.0);
 }

@@ -8,6 +8,7 @@
 #include <godot_cpp/variant/packed_float32_array.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 
@@ -37,6 +38,39 @@ void write(const TreeItem &tree, double x, double z, float *out) {
 		tree.arctic, float(tree.model()), tree.chance, tree.damp };
 	std::copy(row, row + kFloats, out);
 }
+
+// How wide a model is at each of these many heights from its foot to its top.
+constexpr int kRows = 32;
+using Widths = std::array<float, kRows>;
+
+// The smallest shape of two pieces, one on the other, that holds all of it: half its width at the
+// foot, at the height between, at the top, and that height (0..1).
+std::array<float, 4> fit_outline(const Widths &widths) {
+	const float widest = *std::max_element(widths.begin(), widths.end());
+	const auto at = [](int row) { return float(row) / float(kRows - 1); };
+	std::array<float, 4> best = { widest, widest, widest, 0.5f };
+	float least = widest;
+	for (int split = 2; split < kRows - 2; ++split) {
+		for (int step = 0; step <= 24; ++step) {
+			const float middle = std::max(widths[std::size_t(split)], widest * float(step) / 16.0f); // may stand out a little
+			float foot = 0.0f, top = 0.0f;
+			for (int row = 0; row < kRows; ++row) {
+				// Along the line from the split to the end: what the end must be to hold this row.
+				const float share = row < split ? at(split - row) / at(split) : row > split ? at(row - split) / (1.0f - at(split)) : 0.0f;
+				if (share > 0.0f) {
+					float &end = row < split ? foot : top;
+					end = std::max(end, middle + (widths[std::size_t(row)] - middle) / share);
+				}
+			}
+			const float area = at(split) * (foot + middle) * 0.5f + (1.0f - at(split)) * (middle + top) * 0.5f;
+			if (area < least) {
+				least = area;
+				best = { foot, middle, top, at(split) };
+			}
+		}
+	}
+	return best;
+}
 } // namespace
 
 void UnpForestView::_bind_methods() {
@@ -44,6 +78,7 @@ void UnpForestView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("refresh_clearings"), &UnpForestView::refresh_clearings);
 	ClassDB::bind_method(D_METHOD("find_tops", "places", "bare"), &UnpForestView::find_tops);
 	ClassDB::bind_method(D_METHOD("set_model", "model", "mesh"), &UnpForestView::set_model);
+	ClassDB::bind_method(D_METHOD("get_outlines"), &UnpForestView::get_outlines);
 	ClassDB::bind_method(D_METHOD("set_far_mesh", "mesh"), &UnpForestView::set_far_mesh);
 	ClassDB::bind_method(D_METHOD("update_view", "camera", "origin_x", "origin_z", "above_ground", "reach", "near_reach", "bushes", "budget_ms"), &UnpForestView::update_view);
 	ClassDB::bind_method(D_METHOD("get_missing_count", "distance"), &UnpForestView::get_missing_count);
@@ -65,12 +100,27 @@ void UnpForestView::_notification(int what) {
 				rs->instance_set_visible(entry.second.instance, visible);
 			}
 		}
-		for (const RID &instance : m_near_instance) {
-			if (instance.is_valid()) {
-				rs->instance_set_visible(instance, visible);
+		for (const auto &slices : m_near) {
+			for (const Near &near : slices) {
+				if (near.instance.is_valid()) {
+					rs->instance_set_visible(near.instance, visible);
+				}
 			}
 		}
 	}
+}
+
+void UnpForestView::free_near() {
+	RenderingServer *rs = RenderingServer::get_singleton();
+	for (auto &slices : m_near) {
+		for (Near &near : slices) {
+			if (rs && near.instance.is_valid()) {
+				rs->free_rid(near.instance);
+			}
+			near = Near{};
+		}
+	}
+	m_stale = true;
 }
 
 void UnpForestView::clear() {
@@ -80,12 +130,7 @@ void UnpForestView::clear() {
 			rs->free_rid(entry.second.instance);
 		}
 	}
-	for (RID &instance : m_near_instance) {
-		if (rs && instance.is_valid()) {
-			rs->free_rid(instance);
-		}
-		instance = RID();
-	}
+	free_near();
 	for (const Cell &cell : m_old) {
 		if (rs) {
 			rs->free_rid(cell.instance);
@@ -104,23 +149,13 @@ void UnpForestView::set_surface(const Ref<UnpWorldSurface> &surface) {
 	clear();
 	m_surface = surface;
 	m_streamer = std::make_unique<unp::worldgen::ForestStreamer>(surface->surface(), 2);
-	RenderingServer *rs = RenderingServer::get_singleton();
-	for (int i = 0; i < kTreeModels; ++i) {
-		if (m_near[i].is_valid()) {
-			m_near_instance[i] = rs->instance_create2(m_near[i]->get_rid(), get_world_3d()->get_scenario());
-			rs->instance_geometry_set_cast_shadows_setting(m_near_instance[i], RenderingServer::SHADOW_CASTING_SETTING_OFF);
-			rs->instance_geometry_set_flag(m_near_instance[i], RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
-			rs->instance_set_visible(m_near_instance[i], is_visible_in_tree());
-		}
-	}
 }
 
 void UnpForestView::set_model(int model, const Ref<Mesh> &mesh) {
 	ERR_FAIL_INDEX(model, kTreeModels);
-	m_near[model].instantiate();
-	m_near[model]->set_transform_format(MultiMesh::TRANSFORM_3D);
-	m_near[model]->set_use_custom_data(true);
-	m_near[model]->set_mesh(mesh);
+	ERR_FAIL_COND(mesh.is_null());
+	free_near();
+	m_model[model] = mesh;
 
 	// What it shows from above.
 	Tops &tops = m_tops[model];
@@ -129,6 +164,8 @@ void UnpForestView::set_model(int model, const Ref<Mesh> &mesh) {
 	tops.half = std::max({ -box.position.x, -box.position.z, box.get_end().x, box.get_end().z, 0.01f });
 	tops.cells.assign(std::size_t(kTops) * kTops, Vector4(0.0f, 1.0f, 0.0f, -1.0f));
 	const float per = kTops / (tops.half * 2.0f);
+	const float highest = std::max(float(box.get_end().y), 0.01f);
+	Widths widths{};
 	for (int surface = 0; surface < mesh->get_surface_count(); ++surface) {
 		const Array arrays = mesh->surface_get_arrays(surface);
 		const PackedVector3Array corners = arrays[Mesh::ARRAY_VERTEX];
@@ -138,6 +175,21 @@ void UnpForestView::set_model(int model, const Ref<Mesh> &mesh) {
 			const Vector3 a = corners[order.is_empty() ? t : order[t]];
 			const Vector3 b = corners[order.is_empty() ? t + 1 : order[t + 1]];
 			const Vector3 c = corners[order.is_empty() ? t + 2 : order[t + 2]];
+			// Its edges are the widest of it. A row counts for all heights nearer to it than to the next.
+			for (const auto &[from, to] : { std::pair(a, b), std::pair(b, c), std::pair(c, a) }) {
+				const float first = std::clamp(float(from.y) / highest, 0.0f, 1.0f) * (kRows - 1);
+				const float last = std::clamp(float(to.y) / highest, 0.0f, 1.0f) * (kRows - 1);
+				const int steps = int(std::ceil(std::fabs(last - first) * 2.0f)) + 1;
+				for (int step = 0; step <= steps; ++step) {
+					const float share = float(step) / float(steps);
+					const Vector3 on = from.lerp(to, share);
+					const float width = float(std::max(std::fabs(on.x), std::fabs(on.z)));
+					const float row = first + (last - first) * share;
+					for (const int near : { int(std::floor(row)), int(std::ceil(row)) }) {
+						widths[std::size_t(near)] = std::max(widths[std::size_t(near)], width);
+					}
+				}
+			}
 			Vector3 way = (b - a).cross(c - a);
 			if (std::fabs(way.y) < 1e-9f) {
 				continue; // upright: nothing of it is seen from above
@@ -166,6 +218,21 @@ void UnpForestView::set_model(int model, const Ref<Mesh> &mesh) {
 			}
 		}
 	}
+	const std::array<float, 4> fit = fit_outline(widths);
+	std::copy(fit.begin(), fit.end(), tops.outline);
+	tops.outline[3] *= highest;
+	tops.outline[4] = highest;
+	tops.outline[5] = tops.half;
+}
+
+PackedFloat32Array UnpForestView::get_outlines() const {
+	PackedFloat32Array out;
+	for (const Tops &tops : m_tops) {
+		for (const float value : tops.outline) {
+			out.push_back(value);
+		}
+	}
+	return out;
 }
 
 PackedVector4Array UnpForestView::find_tops(const PackedVector3Array &places, float bare) const {
@@ -307,10 +374,14 @@ void UnpForestView::place(const Cell &cell) const {
 }
 
 void UnpForestView::gather(double x, double z, double reach) {
-	std::vector<float> lists[kTreeModels];
+	struct List {
+		std::vector<float> trees;
+		float low_x = 1e9f, low_z = 1e9f, lowest = 1e9f;
+		float high_x = -1e9f, high_z = -1e9f, highest = -1e9f;
+	};
+	std::vector<List> lists(std::size_t(kTreeModels) * kSlices);
 	constexpr double kSide = ForestCell::kSide;
-	float lowest = 1e9f;
-	float highest = -1e9f;
+	constexpr double kTurn = 6.283185307179586;
 	for (int cz = int(std::floor((z - reach) / kSide)); cz <= int(std::floor((z + reach) / kSide)); ++cz) {
 		for (int cx = int(std::floor((x - reach) / kSide)); cx <= int(std::floor((x + reach) / kSide)); ++cx) {
 			const auto found = m_cells.find({ cx, cz });
@@ -323,43 +394,65 @@ void UnpForestView::gather(double x, double z, double reach) {
 				const TreeItem &tree = items[i];
 				const double tx = cx * kSide + tree.x;
 				const double tz = cz * kSide + tree.z;
-				if ((tx - x) * (tx - x) + (tz - z) * (tz - z) > reach * reach) {
+				const double away = std::hypot(tx - x, tz - z);
+				if (away > reach) {
 					continue;
 				}
-				std::vector<float> &list = lists[tree.model()];
-				list.resize(list.size() + kFloats);
-				write(tree, tx - double(m_origin_x), tz - double(m_origin_z), list.data() + list.size() - kFloats);
-				lowest = std::min(lowest, tree.y);
-				highest = std::max(highest, tree.y + tree.height);
+				// How far any of it can be from its foot, leaning in the wind and pushed aside too.
+				const float around = m_tops[tree.model()].half * 1.4143f * tree.height * tree.width + tree.height * 0.15f + 1.0f;
+				const int slice = away < around + kRegather * 0.5 ? kSlices - 1
+																   : std::min(kSlices - 2, int((std::atan2(tz - z, tx - x) / kTurn + 0.5) * (kSlices - 1)));
+				List &list = lists[std::size_t(tree.model()) * kSlices + slice];
+				list.trees.resize(list.trees.size() + kFloats);
+				const float at_x = float(tx - double(m_origin_x));
+				const float at_z = float(tz - double(m_origin_z));
+				write(tree, at_x, at_z, list.trees.data() + list.trees.size() - kFloats);
+				list.low_x = std::min(list.low_x, at_x - around);
+				list.high_x = std::max(list.high_x, at_x + around);
+				list.low_z = std::min(list.low_z, at_z - around);
+				list.high_z = std::max(list.high_z, at_z + around);
+				list.lowest = std::min(list.lowest, tree.y);
+				list.highest = std::max(list.highest, tree.y + tree.height);
 			}
 		}
 	}
 	RenderingServer *rs = RenderingServer::get_singleton();
-	const double ox = x - double(m_origin_x);
-	const double oz = z - double(m_origin_z);
-	const unp::Vec3d middle = unp::Chart{}.position({ ox, 0.0, oz });
-	const AABB box(Vector3(float(ox - reach) - 12.0f, float(middle.y) + lowest - 8.0f, float(oz - reach) - 12.0f),
-			Vector3(float(reach) * 2.0f + 24.0f, std::max(0.0f, highest - lowest) + 20.0f, float(reach) * 2.0f + 24.0f));
+	const unp::Vec3d middle = unp::Chart{}.position({ x - double(m_origin_x), 0.0, z - double(m_origin_z) });
 	m_near_count = 0;
 	for (int i = 0; i < kTreeModels; ++i) {
-		if (m_near[i].is_null()) {
-			continue;
+		for (int slice = 0; slice < kSlices && m_model[i].is_valid(); ++slice) {
+			const List &list = lists[std::size_t(i) * kSlices + slice];
+			Near &near = m_near[i][slice];
+			const int count = int(list.trees.size()) / kFloats;
+			m_near_count += count;
+			if (near.multimesh.is_null()) {
+				if (count == 0) {
+					continue;
+				}
+				near.multimesh.instantiate();
+				near.multimesh->set_transform_format(MultiMesh::TRANSFORM_3D);
+				near.multimesh->set_use_custom_data(true);
+				near.multimesh->set_mesh(m_model[i]);
+				near.instance = rs->instance_create2(near.multimesh->get_rid(), get_world_3d()->get_scenario());
+				rs->instance_geometry_set_cast_shadows_setting(near.instance, RenderingServer::SHADOW_CASTING_SETTING_OFF);
+				rs->instance_geometry_set_flag(near.instance, RenderingServer::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
+				rs->instance_set_visible(near.instance, is_visible_in_tree());
+			}
+			// The buffer only ever grows: making a new one each time would be slower.
+			if (near.multimesh->get_instance_count() < count) {
+				near.multimesh->set_instance_count(count + count / 2 + 4);
+			}
+			if (count > 0) {
+				PackedFloat32Array buffer;
+				buffer.resize(int64_t(near.multimesh->get_instance_count()) * kFloats);
+				buffer.fill(0.0f);
+				std::copy(list.trees.begin(), list.trees.end(), buffer.ptrw());
+				near.multimesh->set_buffer(buffer);
+				rs->instance_set_custom_aabb(near.instance, AABB(Vector3(list.low_x, float(middle.y) + list.lowest - 8.0f, list.low_z),
+						Vector3(list.high_x - list.low_x, list.highest - list.lowest + 20.0f, list.high_z - list.low_z)));
+			}
+			near.multimesh->set_visible_instance_count(count);
 		}
-		const int count = int(lists[i].size()) / kFloats;
-		m_near_count += count;
-		// The buffer only ever grows: making a new one each time would be slower.
-		if (m_near[i]->get_instance_count() < count) {
-			m_near[i]->set_instance_count(count + count / 2 + 16);
-		}
-		if (count > 0) {
-			PackedFloat32Array buffer;
-			buffer.resize(int64_t(m_near[i]->get_instance_count()) * kFloats);
-			buffer.fill(0.0f);
-			std::copy(lists[i].begin(), lists[i].end(), buffer.ptrw());
-			m_near[i]->set_buffer(buffer);
-			rs->instance_set_custom_aabb(m_near_instance[i], box);
-		}
-		m_near[i]->set_visible_instance_count(count);
 	}
 	m_gathered_x = x;
 	m_gathered_z = z;

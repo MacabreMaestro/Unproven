@@ -88,16 +88,43 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap) -> void:
 			_forest.set_model(models.size() - 1, models[-1])
 			if models.size() % 4 == 0:
 				await get_tree().process_frame   # so the loading screen keeps moving
-	var quad := QuadMesh.new()
-	quad.material = MaterialLibrary.get_material(&"tree_far")
-	_forest.set_far_mesh(quad)
+	var far: ShaderMaterial = MaterialLibrary.get_material(&"tree_far")
+	_forest.set_far_mesh(_far_mesh(far))
 	if _pictures == null:
 		_directions = await _take_pictures(models, true)
 		_pictures = await _take_pictures(models, false)
-	(quad.material as ShaderMaterial).set_shader_parameter(&"pictures", _pictures)
-	(quad.material as ShaderMaterial).set_shader_parameter(&"directions", _directions)
+	far.set_shader_parameter(&"pictures", _pictures)
+	far.set_shader_parameter(&"directions", _directions)
+	var outlines := _forest.get_outlines()
+	var wide := PackedVector3Array()
+	var high := PackedVector3Array()
+	for i in range(0, outlines.size(), 6):
+		wide.append(Vector3(outlines[i], outlines[i + 1], outlines[i + 2]))
+		high.append(Vector3(outlines[i + 3], outlines[i + 4], outlines[i + 5]))
+	far.set_shader_parameter(&"outline_wide", wide)
+	far.set_shader_parameter(&"outline_high", high)
 	if is_inside_tree():
 		_forest.set_surface(surface)
+
+
+## The square the pictures are drawn on: two pieces, one on the other, so that the shader can fit it
+## to a trunk below and a crown above, or to a spruce's point.
+static func _far_mesh(material: Material) -> ArrayMesh:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	var corners := PackedVector3Array()
+	var places := PackedVector2Array()
+	for y: float in [-0.5, 0.0, 0.5]:
+		for x: float in [-0.5, 0.5]:
+			corners.append(Vector3(x, y, 0.0))
+			places.append(Vector2(x + 0.5, 0.5 - y))
+	arrays[Mesh.ARRAY_VERTEX] = corners
+	arrays[Mesh.ARRAY_TEX_UV] = places
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, material)
+	return mesh
 
 
 ## Takes the trees and bushes out of a rectangle: x, z, half its sides, yaw (world metres).

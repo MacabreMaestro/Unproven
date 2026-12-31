@@ -269,7 +269,7 @@ func reset_view() -> void:
 	_yaw = player.level_look().x
 	_pitch = player.level_look().y
 	_followed = player.global_position
-	(_controls.fov as HSlider).value = float(Settings.get_value("gameplay", "fov"))
+	(_controls.fov as HSlider).value = player.normal_fov()
 	_turn()
 	_say("View reset")
 
@@ -421,7 +421,7 @@ func set_options(options: Dictionary) -> void:
 	(_controls.follow_time as CheckButton).set_pressed_no_signal(bool(options.get("follow_time", true)))
 	(_controls.filter as OptionButton).select(maxi(0, FILTERS.keys().find(options.get("filter", ""))))
 	(_controls.exposure as HSlider).value = float(options.get("exposure", 0.0))
-	(_controls.fov as HSlider).value = float(options.get("fov", Settings.get_value("gameplay", "fov")))
+	(_controls.fov as HSlider).value = float(options.get("fov", player.normal_fov()))
 	(_controls.hide as CheckButton).set_pressed_no_signal(bool(options.get("hide", false)))
 	(_controls.follow as CheckButton).set_pressed_no_signal(bool(options.get("follow", true)))
 	_panel.visible = bool(options.get("panel", true))

@@ -172,7 +172,7 @@ func _build_layers() -> void:
 	# Rain and dust stop on roofs and terrain: a height-field snapshot that follows the camera.
 	_collider = GPUParticlesCollisionHeightField3D.new()
 	_collider.name = "RainCollider"
-	_collider.size = Vector3(40, 40, 40)
+	_collider.size = Vector3(40, 90, 40)   # over the tallest trees, or it would rain under them
 	_collider.resolution = GPUParticlesCollisionHeightField3D.RESOLUTION_256
 	_collider.update_mode = GPUParticlesCollisionHeightField3D.UPDATE_MODE_ALWAYS
 	_collider.follow_camera_enabled = true
@@ -257,14 +257,15 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 		_ground_kind = view.ground_kind(place[0], place[2])
 	var speed := wind.length()
 	var loose := maxf(0.25, maxf(_ground_kind.g, _ground_kind.b))   # sand and snow blow most
-	var dust := smoothstep(6.0, 18.0, speed) * loose * _quality_scale
-	if not shown or _lowest or not _effects or view.altitude_above_ground > 40.0 or rain > 0.3:
+	var dry := 1.0 - smoothstep(0.03, 0.2, look.rain)   # rain lays the dust, and hides the wind's streaks
+	var dust := smoothstep(6.0, 18.0, speed) * loose * _quality_scale * dry
+	if not shown or _lowest or not _effects or view.altitude_above_ground > 40.0:
 		dust = 0.0
 	var color := DUST_COLOR.lerp(SAND_COLOR, _ground_kind.g).lerp(SNOW_COLOR, _ground_kind.b)
 	# A little slower than the wind; in a light wind it hugs the ground, in a gale it is blown up.
 	var blow := upright * Vector3(wind.x * 0.8, -0.25 - 0.35 * _ground_kind.b, wind.y * 0.8)
 	# The wind's streaks, in the air around the camera.
-	var streaks := smoothstep(WIND_FROM, 6.0, speed) * lerpf(0.5, 1.0, _quality_scale) * (1.0 - smoothstep(0.3, 0.7, look.rain))
+	var streaks := smoothstep(WIND_FROM, 6.0, speed) * lerpf(0.5, 1.0, _quality_scale) * dry
 	if not shown or _lowest or not _effects:
 		streaks = 0.0
 	var stretch := lerpf(0.25, 1.0, smoothstep(WIND_FROM, 20.0, speed))
