@@ -1102,8 +1102,8 @@ static func _place_end(end: Node3D, edge: Vector3, large: float) -> void:
 	end.scale = Vector3.ONE * large
 
 
-## FRONT or BACK, one unit large, to be put at the middle of an edge: an arrow flat on the ground that
-## points ahead (-z), and over it the word, turned to whoever looks.
+## The mark of a front or a back, one unit large, to be put at the middle of an edge, flat on the
+## ground: an arrow that points ahead (-z), or a bar.
 func _make_end(front: bool) -> Node3D:
 	var end := Node3D.new()
 	var color := FRONT if front else BACK
@@ -1122,17 +1122,6 @@ func _make_end(front: bool) -> Node3D:
 	mark.material_override = look
 	mark.position.z = -1.5 if front else 0.75
 	end.add_child(mark)
-	var word := Label3D.new()
-	word.text = "FRONT" if front else "BACK"
-	word.font_size = 96
-	word.outline_size = 28
-	word.pixel_size = 0.0105
-	word.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	word.modulate = color
-	word.outline_modulate = Color(0.03, 0.04, 0.06, 0.9)
-	word.double_sided = true
-	word.position = Vector3(0.0, 0.5, -3.0 if front else 1.7)
-	end.add_child(word)
 	return end
 
 

@@ -282,7 +282,7 @@ func id_at(cell: Vector3i) -> StringName:
 	return PartCatalog.id_of(part.shape) if not part.is_empty() else &""
 
 
-## An end of a link (LogicKeys) or "x,y,z" as it is written now. Until 0.7.3 a part went by the cell its
+## An end of a link (LogicKeys) or "x,y,z" as it is written now. Until 0.3.7 a part went by the cell its
 ## box begins in, where another part can begin too: then the one that has settings or links is meant.
 static func own_key(its_build: UnpBuild, key: String) -> String:
 	var at := LogicKeys.cell(key)

@@ -2173,7 +2173,7 @@ func _release() -> void:
 	elif _press.has("from"):
 		delete_parts(parts_between(_press.from, _press.to))
 	elif _press.has("logic"):
-		ui.logic_view.release(point)
+		ui.logic_view.release(point, Input.is_key_pressed(KEY_CTRL))
 	elif _press.has("stretch"):
 		_stretch_to(_press.to_at, _press.to_size)
 	_press = {}

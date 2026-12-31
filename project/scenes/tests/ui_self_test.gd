@@ -1885,13 +1885,36 @@ func _test_area_and_tuning(editor: VehicleEditor) -> void:
 		logic._from = ""
 		_drag_link(logic, "4,0,0", onto)
 		_check(design.links.get(onto, "") == "4,0,0" and design.links.values().count("3,0,0") == 0, "Logic: a new link onto %s left %s" % [onto, design.links])
-		design.apply_extra(["link", onto, ""])
+		_drag_link(logic, "4,0,0", onto)
+		_check(not design.links.has(onto), "Logic: the same link dragged again wasn't taken away")
+	# Ctrl held as a dragged link is let go of: it is held, on a ring or beside one.
+	_drag_link(logic, "4,0,0", "2,0,0", true)
+	_check(design.links.get("2,0,0", "") == "4,0,0" and logic.is_holding(), "Logic: let go with Ctrl the link isn't linked and held")
+	logic.cancel()
+	logic.step(Vector2.ZERO)
+	logic._from = "3,0,0"
+	logic.release(Vector2(-500, -500), true)
+	_check(logic.is_holding() and logic._from == "3,0,0", "Logic: a link let go beside everything with Ctrl isn't held")
+	logic.cancel()
+	# A plate opens before the mouse is on it, as one panel with its name.
+	logic._pinned = ""
+	logic._open.clear()
+	logic.step(Vector2(-500, -500))
+	var plate: Rect2 = logic._shown["3,0,0"].plate
+	var beside := Vector2(plate.get_center().x, plate.position.y - 30.0)
+	logic.step(beside)
+	var near: String = logic._focus
+	_check(not near.is_empty() and not logic._covers(near, beside), "Logic: no plate opens as the mouse comes near")
+	if not near.is_empty():
+		var opened: Dictionary = logic._shown[near]
+		_check((opened.panel as Rect2).encloses(opened.list) and is_equal_approx(opened.panel.position.y + opened.plate.size.y, opened.list.position.y), "Logic: a plate's name and list aren't one panel")
+	design.links = {}
 	editor.set_tool(VehicleEditor.Tool.PLACE)
 	design.reset()
 
 
 ## Drags a link in the logic view from an output's ring to an input's, their lists open.
-func _drag_link(logic: EditorLogicView, output: String, input: String) -> void:
+func _drag_link(logic: EditorLogicView, output: String, input: String, ctrl := false) -> void:
 	logic.step(Vector2.ZERO)
 	var ring_at := func(key: String, way: String) -> Vector2:
 		var plate := LogicKeys.part(key)
@@ -1906,7 +1929,7 @@ func _drag_link(logic: EditorLogicView, output: String, input: String) -> void:
 		return Vector2.ZERO
 	logic.press(ring_at.call(output, "outs"))
 	_check(logic._from == output, "Logic: the ring of %s wasn't taken" % output)
-	logic.release(ring_at.call(input, "ins"))
+	logic.release(ring_at.call(input, "ins"), ctrl)
 
 
 ## Building on both sides at once: every part that moves or takes links is placed with its image, linked on

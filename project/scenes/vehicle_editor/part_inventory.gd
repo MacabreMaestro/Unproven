@@ -84,7 +84,7 @@ func _init(icons: PartIcons) -> void:
 	right.custom_minimum_size = Vector2(330, 0)
 	right.add_theme_constant_override(&"separation", 10)
 	row.add_child(right)
-	_picture.custom_minimum_size = Vector2(330, 280)
+	_picture.custom_minimum_size = Vector2(330, 170)
 	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	right.add_child(_picture)

@@ -7,15 +7,18 @@ extends Control
 ## are curves in the colour of what they carry; a linked input is filled with it, and a link between
 ## kinds that don't go together has a small sign at its input.
 ##
-## Moving the mouse onto a plate (or dragging a link over it) unfolds the list of its inputs and
-## outputs, the same for every part; a processor's has as many inputs as are linked, one free at the
+## Moving the mouse near a plate (or dragging a link there) unfolds it: it grows into one panel, its name
+## at the top and the list of its inputs and outputs under it, the same for every part, and comes to the
+## front, where it stays while the mouse is on it; a processor's has as many inputs as are linked, one free at the
 ## end for the next link, and the outputs its code names. A click on the name keeps it open until a
 ## click somewhere else. Links go to the rings of the list while it is open; on a closed plate, to its
 ## first input (a processor's next free one).
 ##
-## Drag from an output to an input, or from an empty input to an output, to link them; drag a linked
+## Drag from an output to an input, or from an empty input to an output, to link them (or, if they
+## are linked, to take that link away); drag a linked
 ## input away to move or drop its link; Shift + drag an output to move all its links to another output
-## (or drop them). Ctrl + click a ring to hold its link (hold()), to link it to one ring after another. Everything is drawn flat on the screen, smaller further away;
+## (or drop them). Ctrl + click a ring to hold its link (hold()), to link it to one ring after another; Ctrl held when
+## a dragged link is let go of holds it too. Everything is drawn flat on the screen, smaller further away;
 ## the plate under the mouse comes to the front.
 
 const RING := 13.0                 # pixels up close: the outer radius of a ring ...
@@ -25,6 +28,8 @@ const HEIGHT := 34.0               # of a plate
 const ROW := 30.0                  # of a line in an open list
 const COLUMN := 150.0              # width of a column of an open list
 const PAD := 10.0
+const NEAR := 44.0                 # a plate opens when the mouse comes this near ...
+const NEARER := 12.0               # ... and gives way to another that is nearer by this
 const OPENING := 7.0               # how fast a list opens (whole ways a second)
 const OFF := Color(0.42, 0.45, 0.5)
 const SIGN := Color(1.0, 0.93, 0.8)   # of a link between kinds that don't go together
@@ -48,7 +53,6 @@ var _pressed := ""                 # the ring the button last went down on while
 var _mouse := Vector2.ZERO
 var _ticks := 0
 var _plate_style := StyleBoxFlat.new()
-var _list_style := StyleBoxFlat.new()
 var _tip_style := StyleBoxFlat.new()
 
 
@@ -58,9 +62,6 @@ func _init() -> void:
 	visible = false
 	_plate_style.bg_color = BACK
 	_plate_style.anti_aliasing = true
-	_list_style.bg_color = Color(0.06, 0.08, 0.11, 0.94)
-	_list_style.border_color = Color(1, 1, 1, 0.12)
-	_list_style.anti_aliasing = true
 	_tip_style.bg_color = Color(0.05, 0.06, 0.08, 0.92)
 	_tip_style.set_corner_radius_all(8)
 
@@ -105,11 +106,7 @@ func step(mouse: Vector2) -> void:
 	_order.sort_custom(func(a: String, b: String) -> bool: return float(_shown[a].scale) < float(_shown[b].scale))   # the far ones first
 	# The plate under the mouse comes to the front, and stays there while the mouse is on it.
 	if not _shown.has(_focus) or not _covers(_focus, mouse):
-		_focus = ""
-		for i in range(_order.size() - 1, -1, -1):
-			if _covers(_order[i], mouse):
-				_focus = _order[i]
-				break
+		_focus = _find_focus(mouse)
 	if not _pinned.is_empty() and design.id_at(LogicKeys.cell(_pinned)).is_empty():
 		_pinned = ""
 	for key in [_pinned, _focus]:
@@ -122,6 +119,30 @@ func step(mouse: Vector2) -> void:
 		_place_rings(_shown[key], float(_open[key]))
 	hovered = _ring_at(mouse)
 	queue_redraw()
+
+
+## The plate the mouse means: the topmost it is on, else the nearest of those it is near.
+func _find_focus(mouse: Vector2) -> String:
+	for i in range(_order.size() - 1, -1, -1):
+		if _covers(_order[i], mouse):
+			return _order[i]
+	var best := ""
+	var nearest := NEAR
+	for key in _order:
+		var box := _box_of(_shown[key])
+		var away := mouse.distance_to(mouse.clamp(box.position, box.end)) - (NEARER if key == _focus else 0.0)
+		if away < nearest:
+			nearest = away
+			best = key
+	return best
+
+
+## What a plate takes up now: its name's pill, growing into the whole panel as it opens.
+static func _box_of(shown: Dictionary) -> Rect2:
+	var open := smoothstep(0.0, 1.0, float(shown.open))
+	var plate: Rect2 = shown.plate
+	var panel: Rect2 = shown.panel
+	return Rect2(plate.position.lerp(panel.position, open), plate.size.lerp(panel.size, open))
 
 
 ## A plate's size and its rings (where they are: _place_rings()).
@@ -154,13 +175,14 @@ func _lay_out(part: Dictionary, centre: Vector2, s: float, font: Font, linked_ou
 			(ins if port.way == "in" else outs).append(_ring_of(port.way, part.key + port.key, port.name, port.kind, port.tip, linked_out))
 	var rows := maxi(maxi(ins.size(), outs.size()), 1)
 	var row := minf(ROW * s, maxf(16.0, (self.size.y * 0.68 - PAD * s) / rows))   # (closer together in a long list, to stay on the screen)
-	var list := Rect2(plate.position + Vector2(plate.size.x * 0.5 - COLUMN * s, plate.size.y + 4 * s), Vector2(COLUMN * 2 * s, rows * row + PAD * s))
-	var bottom := self.size.y - 120.0   # (above the hotbar)
-	if list.end.y > bottom:
-		list.position.y = maxf(8.0, bottom - list.size.y)
-		if list.intersects(plate):   # moved up over its plate: beside it instead, towards the middle of the screen (the panels are at the sides)
-			list.position.x = plate.end.x + 8.0 if plate.get_center().x < self.size.x * 0.5 else plate.position.x - 8.0 - list.size.x
-	return {"key": part.key, "id": id, "cell": part.cell, "title": title, "font_size": size, "scale": s, "plate": plate, "list": list, "row": row,
+	# Open, one panel: the name where it was, the list under it; moved up where there is no room below.
+	var across := maxf(COLUMN * 2 * s, plate.size.x)
+	var panel := Rect2(Vector2(centre.x - across * 0.5, plate.position.y), Vector2(across, plate.size.y + rows * row + PAD * s))
+	panel.position.y = maxf(8.0, minf(panel.position.y, self.size.y - 120.0 - panel.size.y))   # (above the hotbar)
+	if plate.end.y > self.size.y - 120.0:   # (its name is down there itself: the mouse must stay on it)
+		panel.position.y = maxf(8.0, plate.end.y - panel.size.y)
+	var list := Rect2(panel.position + Vector2(0.0, plate.size.y), panel.size - Vector2(0.0, plate.size.y))
+	return {"key": part.key, "id": id, "cell": part.cell, "title": title, "font_size": size, "scale": s, "plate": plate, "panel": panel, "list": list, "row": row,
 		"ins": ins, "outs": outs, "processor": LogicKeys.is_processor(id), "open": float(_open.get(part.key, 0.0)),
 		"in_at": plate.position + Vector2(RING * s + 3, plate.size.y * 0.5), "out_at": plate.end - Vector2(RING * s + 3, plate.size.y * 0.5)}
 
@@ -197,10 +219,7 @@ func _place_rings(shown: Dictionary, open: float) -> void:
 
 func _covers(key: String, point: Vector2) -> bool:
 	var shown: Dictionary = _shown[key]
-	var reach := (shown.plate as Rect2).grow(RING * float(shown.scale) * 0.5)
-	if float(shown.open) > 0.3:
-		reach = reach.merge((shown.list as Rect2).grow(6.0))
-	return reach.has_point(point)
+	return _box_of(shown).grow(RING * float(shown.scale) * 0.5).has_point(point)
 
 
 ## The ring under a point, the plates on top first: {kind, key, plate, name, tip, …} or {}.
@@ -282,11 +301,17 @@ func is_dragging() -> bool:
 
 
 ## The mouse came up: links what was dragged to the input under it, if any. A held link stays held;
-## let go on another ring than it went down on, it links there as a click would.
-func release(point: Vector2) -> void:
+## let go on another ring than it went down on, it links there as a click would. With `ctrl` a dragged
+## link is held from now on, wherever it is let go.
+func release(point: Vector2, ctrl := false) -> void:
 	var ring := _ring_at(point)
 	if _held:
 		if not ring.is_empty() and ring.key != _pressed:
+			_held_click(point)
+		return
+	if ctrl and is_dragging() and _carried.is_empty() and not design.locked:
+		_held = true
+		if not ring.is_empty():
 			_held_click(point)
 		return
 	if not _to.is_empty():   # from an input: to the output let go on
@@ -305,7 +330,7 @@ func release(point: Vector2) -> void:
 					design.apply_extra(["link", input, onto])
 	elif not _from.is_empty():
 		if not ring.is_empty() and ring.kind == "in" and not design.locked:
-			design.apply_extra(["link", ring.key, _from])
+			design.apply_extra(["link", ring.key, "" if design.links.get(ring.key, "") == _from else _from])   # the same link again takes it away
 	cancel()
 	queue_redraw()
 
@@ -427,16 +452,23 @@ func _draw_plate(shown: Dictionary, font: Font) -> void:
 	var lit: bool = shown.key == _focus or shown.key == _pinned
 	var ins: Array = shown.ins
 	var outs: Array = shown.outs
+	var box := _box_of(shown)
+	_plate_style.set_corner_radius_all(roundi(lerpf(plate.size.y * 0.5, 12 * s, smoothstep(0.0, 0.5, open))))
+	_plate_style.set_border_width_all(2 if lit else 1)
+	_plate_style.border_color = Color(1, 1, 1, 0.55 if lit else 0.16)
+	_plate_style.bg_color = Color(BACK, lerpf(BACK.a, 0.96, open))   # (more solid open: others may lie under it)
+	draw_style_box(_plate_style, box)
+	var title_width := plate.size.x - (RING * 2 + PAD) * 2 * s
+	draw_string(font, Vector2(box.get_center().x - title_width * 0.5, box.position.y + plate.size.y * 0.5 + shown.font_size * 0.36), shown.title,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, shown.font_size, Color(0.94, 0.95, 0.97))
 	if open > 0.01:
 		var list: Rect2 = shown.list
-		list.size.y *= open
-		_list_style.set_corner_radius_all(roundi(10 * s))
-		_list_style.set_border_width_all(1)
-		draw_style_box(_list_style, list)
 		if open > 0.6:
+			var line := list.position.y   # under the name
+			draw_line(Vector2(box.position.x + 12 * s, line), Vector2(box.end.x - 12 * s, line), Color(1, 1, 1, 0.14 * (open - 0.6) / 0.4), 1.0)
 			var size := mini(maxi(9, roundi(13 * s)), int(float(shown.row) * 0.62))
 			var color := Color(0.9, 0.92, 0.95, (open - 0.6) / 0.4)
-			var room := (COLUMN - RING * 2 - 12) * s   # each name within its half of the list
+			var room := list.size.x * 0.5 - (RING * 2 + 12) * s   # each name within its half of the list
 			for ring: Dictionary in ins:
 				draw_string(font, (ring.at as Vector2) + Vector2((RING + 6) * s, size * 0.35), _fitted(ring.name, font, size, room), HORIZONTAL_ALIGNMENT_LEFT,
 					-1, size, color if ring.linked else Color(color, color.a * 0.55))
@@ -451,12 +483,6 @@ func _draw_plate(shown: Dictionary, font: Font) -> void:
 				draw_string(font, Vector2(list.end.x - 12 * s - width, first_row), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(color, color.a * 0.55))
 			if ins.is_empty():
 				draw_string(font, Vector2(list.position.x + 12 * s, first_row), "No inputs", HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(color, color.a * 0.55))
-	_plate_style.set_corner_radius_all(roundi(plate.size.y * 0.5))
-	_plate_style.set_border_width_all(2 if lit else 1)
-	_plate_style.border_color = Color(1, 1, 1, 0.55 if lit else 0.16)
-	draw_style_box(_plate_style, plate)
-	draw_string(font, Vector2(plate.position.x + (RING * 2 + PAD) * s, plate.get_center().y + shown.font_size * 0.36), shown.title,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, shown.font_size, Color(0.94, 0.95, 0.97))
 	# The plate's own rings, which fade as its list opens and the list's take over.
 	var fade := 1.0 - open
 	_mark(shown.in_at, s, ins[ins.size() - 1 if shown.processor else 0] if not ins.is_empty() else {}, "in", ins.any(func(ring: Dictionary) -> bool: return ring.linked),

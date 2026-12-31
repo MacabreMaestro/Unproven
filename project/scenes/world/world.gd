@@ -847,22 +847,24 @@ func _check_logic(failures: PackedStringArray) -> void:
 	var chip := Vector3i(2, 1, 0)
 	var dial := Vector3i(3, 1, 0)
 	var button := Vector3i(4, 1, 0)
-	var light := Vector3i(5, 1, 0)
+	var light := Vector3i(5, 1, 0)    # painted, only switched on
+	var bulb := Vector3i(6, 1, 0)     # given a color, and switched off all the while
 	var servo := Vector3i(2, 1, 4)
 	design.edit(func(build: UnpBuild) -> void:
 		for x in 7:
 			for z in 7:
 				build.place(Vector3i(x, 0, z), PartCatalog.number_of(&"block"), 0, 0, 0, 0x7C828C)
-		for entry: Array in [[knob, &"knob"], [slider, &"slider"], [chip, &"processor"], [dial, &"dial"], [button, &"button"], [light, &"light"]]:
+		for entry: Array in [[knob, &"knob"], [slider, &"slider"], [chip, &"processor"], [dial, &"dial"], [button, &"button"], [light, &"light"], [bulb, &"bulb"]]:
 			build.place(entry[0], PartCatalog.number_of(entry[1]), 0, 0, 0, 0xFFFFFF)
+		build.set_paint(light, int(UnpBuild.get_shape_info(PartCatalog.number_of(&"light")).decor_from), 0xFF0000)
 		build.place(servo, PartCatalog.number_of(&"servo"), 0, 0, 0, 0xF0C23C)
 		build.place(servo + Vector3i.UP, PartCatalog.number_of(&"block"), 0, build.get_part(servo).head, 0, 0x2F5FA8))
 	design.set_setting(chip, &"inputs", [["A", ""], ["B", ""], ["Press", ""]])
-	design.set_setting(chip, &"code", "output(\"Product\", input(\"A\") * input(\"B\"))\noutput(\"Colour\", 255255255)\noutput(\"Lit\", input(\"Press\"))\n")
+	design.set_setting(chip, &"code", "output(\"Product\", input(\"A\") * input(\"B\"))\noutput(\"Colour\", input(\"Press\") * 255000)\noutput(\"Lit\", input(\"Press\"))\n")
 	var key := VehicleDesign.key_of
 	for link: Array in [[LogicKeys.input(chip, 1), key.call(knob)], [LogicKeys.input(chip, 2), key.call(slider)], [LogicKeys.input(chip, 3), key.call(button)],
 			[key.call(dial), LogicKeys.output(chip, "Product")], [key.call(servo), LogicKeys.output(chip, "Product")],
-			[key.call(light), LogicKeys.output(chip, "Colour")], [LogicKeys.named_input(light, "On"), LogicKeys.output(chip, "Lit")]]:
+			[key.call(bulb), LogicKeys.output(chip, "Colour")], [LogicKeys.named_input(light, "On"), LogicKeys.output(chip, "Lit")]]:
 		if not design.apply_extra(["link", link[0], link[1]]):
 			failures.append("logic: %s couldn't be linked to %s" % link)
 	var area := editor_stations.area_of(0)
@@ -883,6 +885,9 @@ func _check_logic(failures: PackedStringArray) -> void:
 	made.press_button(key.call(button), true)
 	await _physics_frames(5)
 	var lit := made._is_lit(key.call(light))
+	var shines := [made.tip_of(key.call(light)), made.tip_of(key.call(bulb))]
+	if shines != ["Light: Lit (255000000)", "Bulb: Lit (255000)"]:
+		failures.append("logic: a red light switched on and a bulb given green shine %s" % [shines])
 	made.press_button(key.call(button), false)
 	await _physics_frames(5)
 	if not lit or made._is_lit(key.call(light)):

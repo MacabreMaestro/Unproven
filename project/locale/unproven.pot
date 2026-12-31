@@ -2900,7 +2900,7 @@ msgstr ""
 #: res://scenes/menus/settings_menu.gd:426
 #: res://scenes/world/vehicle.gd:592
 #: res://scenes/world/vehicle.gd:594
-#: res://scenes/world/vehicle.gd:955
+#: res://scenes/world/vehicle.gd:954
 msgid "On"
 msgstr ""
 
@@ -3133,53 +3133,53 @@ msgstr ""
 msgid "Say something to those building with you"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:141
+#: res://scenes/vehicle_editor/editor_logic_view.gd:162
 msgid "Input %d, from %s: input(\"%s\") or input(%d) in its code."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:143
+#: res://scenes/vehicle_editor/editor_logic_view.gd:164
 msgid "Input %d, %s%s: input(\"%s\") or input(%d) in its code. Its inputs are set on its page."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:147
+#: res://scenes/vehicle_editor/editor_logic_view.gd:168
 msgid "New input"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:148
+#: res://scenes/vehicle_editor/editor_logic_view.gd:169
 msgid "Drag an output here to give the processor another input."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:151
+#: res://scenes/vehicle_editor/editor_logic_view.gd:172
 msgid "As its code sets it with output(\"%s\", …)."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:171
+#: res://scenes/vehicle_editor/editor_logic_view.gd:193
 msgid "%s %s: %s"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:180
+#: res://scenes/vehicle_editor/editor_logic_view.gd:202
 msgid "\nIt is given %s, which it doesn't expect: it takes %s."
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:449
+#: res://scenes/vehicle_editor/editor_logic_view.gd:481
 msgid "No outputs in its code"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:449
+#: res://scenes/vehicle_editor/editor_logic_view.gd:481
 #: res://scenes/world/vehicle.gd:607
 msgid "No outputs"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:453
+#: res://scenes/vehicle_editor/editor_logic_view.gd:485
 msgid "No inputs"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:555
+#: res://scenes/vehicle_editor/editor_logic_view.gd:581
 #: res://scenes/vehicle_editor/processor_page.gd:232
 msgid "Inputs"
 msgstr ""
 
-#: res://scenes/vehicle_editor/editor_logic_view.gd:555
+#: res://scenes/vehicle_editor/editor_logic_view.gd:581
 #: res://scenes/vehicle_editor/processor_page.gd:437
 msgid "Outputs"
 msgstr ""
@@ -3329,7 +3329,7 @@ msgid "50 suits most vehicles. Lower sinks in less on sand, snow and mud, but ro
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_part_panel.gd:326
-#: res://scripts/vehicles/logic_ports.gd:227
+#: res://scripts/vehicles/logic_ports.gd:229
 #: res://scripts/vehicles/vehicle_design.gd:327
 msgid "Slider %d"
 msgstr ""
@@ -3548,8 +3548,8 @@ msgstr ""
 
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:29
 #: res://scenes/vehicle_editor/processor_page.gd:175
-#: res://scenes/world/world.gd:869
-#: res://scenes/world/world.gd:876
+#: res://scenes/world/world.gd:871
+#: res://scenes/world/world.gd:878
 msgid "Logic"
 msgstr ""
 
@@ -5747,7 +5747,7 @@ msgid "Performance, graphs, collider view"
 msgstr ""
 
 #: res://scenes/world/hud.gd:80
-#: res://scripts/vehicles/logic_ports.gd:180
+#: res://scripts/vehicles/logic_ports.gd:182
 msgid "%s to %s"
 msgstr ""
 
@@ -6120,51 +6120,51 @@ msgid "Drive"
 msgstr ""
 
 #: res://scenes/world/vehicle_drive.gd:277
-#: res://scripts/vehicles/logic_ports.gd:110
-#: res://scripts/vehicles/logic_ports.gd:117
-#: res://scripts/vehicles/logic_ports.gd:191
+#: res://scripts/vehicles/logic_ports.gd:112
+#: res://scripts/vehicles/logic_ports.gd:119
+#: res://scripts/vehicles/logic_ports.gd:193
 msgid "Throttle"
 msgstr ""
 
 #: res://scenes/world/vehicle_drive.gd:277
-#: res://scripts/vehicles/logic_ports.gd:106
-#: res://scripts/vehicles/logic_ports.gd:111
-#: res://scripts/vehicles/logic_ports.gd:191
+#: res://scripts/vehicles/logic_ports.gd:108
+#: res://scripts/vehicles/logic_ports.gd:113
+#: res://scripts/vehicles/logic_ports.gd:193
 msgid "Brake"
 msgstr ""
 
 #: res://scenes/world/vehicle_drive.gd:277
 #: res://scenes/world/vehicle_drive.gd:354
-#: res://scripts/vehicles/logic_ports.gd:113
+#: res://scripts/vehicles/logic_ports.gd:115
 msgid "Reverse"
 msgstr ""
 
 #: res://scenes/world/vehicle_drive.gd:277
 #: res://scripts/ui/components/drive_gauge.gd:54
-#: res://scripts/vehicles/logic_ports.gd:114
+#: res://scripts/vehicles/logic_ports.gd:116
 msgid "Handbrake"
 msgstr ""
 
 #: res://scenes/world/vehicle_drive.gd:277
-#: res://scripts/vehicles/logic_ports.gd:107
-#: res://scripts/vehicles/logic_ports.gd:115
-#: res://scripts/vehicles/logic_ports.gd:191
+#: res://scripts/vehicles/logic_ports.gd:109
+#: res://scripts/vehicles/logic_ports.gd:117
+#: res://scripts/vehicles/logic_ports.gd:193
 #: res://scripts/vehicles/vehicle_design.gd:42
 msgid "Speed"
 msgstr ""
 
 #: res://scenes/world/vehicle_drive.gd:279
-#: res://scripts/vehicles/logic_ports.gd:98
-#: res://scripts/vehicles/logic_ports.gd:99
-#: res://scripts/vehicles/logic_ports.gd:112
-#: res://scripts/vehicles/logic_ports.gd:191
+#: res://scripts/vehicles/logic_ports.gd:100
+#: res://scripts/vehicles/logic_ports.gd:101
+#: res://scripts/vehicles/logic_ports.gd:114
+#: res://scripts/vehicles/logic_ports.gd:193
 msgid "Gear"
 msgstr ""
 
 #: res://scenes/world/vehicle_drive.gd:337
 #: res://scripts/ui/components/drive_gauge.gd:50
-#: res://scripts/vehicles/logic_ports.gd:102
-#: res://scripts/vehicles/logic_ports.gd:103
+#: res://scripts/vehicles/logic_ports.gd:104
+#: res://scripts/vehicles/logic_ports.gd:105
 msgid "Low Range"
 msgstr ""
 
@@ -6294,321 +6294,321 @@ msgstr ""
 msgid "Spray"
 msgstr ""
 
-#: res://scenes/world/world.gd:1011
+#: res://scenes/world/world.gd:1016
 msgid "rain on a roof: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1013
+#: res://scenes/world/world.gd:1018
 msgid "under the roof the ground is %.2f m down, not 5"
 msgstr ""
 
-#: res://scenes/world/world.gd:1015
+#: res://scenes/world/world.gd:1020
 msgid "rain lands on nothing, high in the air"
 msgstr ""
 
-#: res://scenes/world/world.gd:1032
+#: res://scenes/world/world.gd:1037
 msgid "rain meets a tree %.1f m high %.1f m above its foot"
 msgstr ""
 
-#: res://scenes/world/world.gd:1035
+#: res://scenes/world/world.gd:1040
 msgid "rain meets only %d of %d trees"
 msgstr ""
 
-#: res://scenes/world/world.gd:1048
-#: res://scenes/world/world.gd:1126
+#: res://scenes/world/world.gd:1053
+#: res://scenes/world/world.gd:1131
 msgid "Truck"
 msgstr ""
 
-#: res://scenes/world/world.gd:1051
+#: res://scenes/world/world.gd:1056
 msgid "the truck wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1056
+#: res://scenes/world/world.gd:1061
 msgid "the truck was made %.2f m in the ground"
 msgstr ""
 
-#: res://scenes/world/world.gd:1060
+#: res://scenes/world/world.gd:1065
 msgid "the truck isn't what it should be: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1069
+#: res://scenes/world/world.gd:1074
 msgid "the truck's seat can't be used"
 msgstr ""
 
-#: res://scenes/world/world.gd:1074
+#: res://scenes/world/world.gd:1079
 msgid "using the truck's seat didn't sit down in it"
 msgstr ""
 
-#: res://scenes/world/world.gd:1086
+#: res://scenes/world/world.gd:1091
 msgid "driving the truck: %.1f m/s, %d rpm, steering right turned it by %.2f"
 msgstr ""
 
-#: res://scenes/world/world.gd:1092
+#: res://scenes/world/world.gd:1097
 msgid "the truck didn't stop (%.1f m/s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1098
+#: res://scenes/world/world.gd:1103
 msgid "getting out of the truck didn't leave it parked"
 msgstr ""
 
-#: res://scenes/world/world.gd:1100
+#: res://scenes/world/world.gd:1105
 msgid "the parked truck is still awake"
 msgstr ""
 
-#: res://scenes/world/world.gd:1107
+#: res://scenes/world/world.gd:1112
 msgid "whoever was driving when the world was saved isn't in the seat"
 msgstr ""
 
-#: res://scenes/world/world.gd:1112
+#: res://scenes/world/world.gd:1117
 msgid "the player still sits in a vehicle that is gone"
 msgstr ""
 
-#: res://scenes/world/world.gd:1129
+#: res://scenes/world/world.gd:1134
 msgid "the all-wheel truck wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1148
+#: res://scenes/world/world.gd:1153
 msgid "%d: gear %d, %.1f m"
 msgstr ""
 
-#: res://scenes/world/world.gd:1150
+#: res://scenes/world/world.gd:1155
 msgid "the truck shifted by hand: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1165
-#: res://scenes/world/world.gd:1226
+#: res://scenes/world/world.gd:1170
+#: res://scenes/world/world.gd:1231
 msgid "Van"
 msgstr ""
 
-#: res://scenes/world/world.gd:1168
+#: res://scenes/world/world.gd:1173
 msgid "the van wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1180
+#: res://scenes/world/world.gd:1185
 msgid "the van isn't at rest on the ground (%.2f m, %s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1182
+#: res://scenes/world/world.gd:1187
 msgid "the van has the bodies %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1188
+#: res://scenes/world/world.gd:1193
 msgid "standing in the van: they are at %s of it"
 msgstr ""
 
-#: res://scenes/world/world.gd:1193
+#: res://scenes/world/world.gd:1198
 msgid "the door can't be used from inside"
 msgstr ""
 
-#: res://scenes/world/world.gd:1198
+#: res://scenes/world/world.gd:1203
 msgid "the door only opened by %.0f degrees"
 msgstr ""
 
-#: res://scenes/world/world.gd:1206
+#: res://scenes/world/world.gd:1211
 msgid "the saved van didn't come back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1211
+#: res://scenes/world/world.gd:1216
 msgid "the saved van came back at %s with %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1215
+#: res://scenes/world/world.gd:1220
 msgid "the van isn't on the map"
 msgstr ""
 
-#: res://scenes/world/world.gd:1219
+#: res://scenes/world/world.gd:1224
 msgid "the van isn't in the vehicle editor's area"
 msgstr ""
 
-#: res://scenes/world/world.gd:1225
+#: res://scenes/world/world.gd:1230
 msgid "the van didn't go back into the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:1227
+#: res://scenes/world/world.gd:1232
 msgid "the van in the editor is called “%s”, unsaved %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1230
+#: res://scenes/world/world.gd:1235
 msgid "the player isn't in front of the vehicle editor (%.1f m away)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1235
+#: res://scenes/world/world.gd:1240
 msgid "the van wasn't removed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1247
+#: res://scenes/world/world.gd:1252
 msgid "the sounds weren't computed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1259
+#: res://scenes/world/world.gd:1264
 msgid "the sea is as loud behind one's back (%s dB)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1261
+#: res://scenes/world/world.gd:1266
 msgid "a step wasn't played"
 msgstr ""
 
-#: res://scenes/world/world.gd:1263
+#: res://scenes/world/world.gd:1268
 msgid "a step was heard from half a kilometre away"
 msgstr ""
 
-#: res://scenes/world/world.gd:1268
+#: res://scenes/world/world.gd:1273
 msgid "the vehicle editor isn't silent (%s playing)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1273
+#: res://scenes/world/world.gd:1278
 msgid "the world stayed silent after the vehicle editor"
 msgstr ""
 
-#: res://scenes/world/world.gd:1282
+#: res://scenes/world/world.gd:1287
 msgid "start point %s is not on land"
 msgstr ""
 
-#: res://scenes/world/world.gd:1288
+#: res://scenes/world/world.gd:1293
 msgid "player isn't standing on the ground (feet %s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1290
+#: res://scenes/world/world.gd:1295
 msgid "player feet %.2f m off the terrain"
 msgstr ""
 
-#: res://scenes/world/world.gd:1309
+#: res://scenes/world/world.gd:1314
 msgid "the storm brought no wind or rain (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1311
+#: res://scenes/world/world.gd:1316
 msgid "the wind pushes a standing character"
 msgstr ""
 
-#: res://scenes/world/world.gd:1316
+#: res://scenes/world/world.gd:1321
 msgid "the game settings panel didn't open"
 msgstr ""
 
-#: res://scenes/world/world.gd:1320
+#: res://scenes/world/world.gd:1325
 msgid "resetting the environment left something set by hand"
 msgstr ""
 
-#: res://scenes/world/world.gd:1324
+#: res://scenes/world/world.gd:1329
 msgid "closing the game settings didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1328
+#: res://scenes/world/world.gd:1333
 msgid "the map didn't open"
 msgstr ""
 
-#: res://scenes/world/world.gd:1331
+#: res://scenes/world/world.gd:1336
 msgid "closing the map didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:1337
+#: res://scenes/world/world.gd:1342
 msgid "save failed"
 msgstr ""
 
-#: res://scenes/world/world.gd:1344
+#: res://scenes/world/world.gd:1349
 msgid "reloaded map differs from the saved one"
 msgstr ""
 
-#: res://scenes/world/world.gd:1346
+#: res://scenes/world/world.gd:1351
 msgid "reloaded config differs"
 msgstr ""
 
-#: res://scenes/world/world.gd:1350
+#: res://scenes/world/world.gd:1355
 msgid "reload restored vehicle editors at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1352
+#: res://scenes/world/world.gd:1357
 msgid "reload changed the weather settings"
 msgstr ""
 
-#: res://scenes/world/world.gd:1356
+#: res://scenes/world/world.gd:1361
 msgid "Test"
 msgstr ""
 
-#: res://scenes/world/world.gd:1359
+#: res://scenes/world/world.gd:1364
 msgid "autosaves: kept %d of 3, or the newest isn't first"
 msgstr ""
 
-#: res://scenes/world/world.gd:1361
+#: res://scenes/world/world.gd:1366
 msgid "an autosave replaced the real save"
 msgstr ""
 
-#: res://scenes/world/world.gd:1363
+#: res://scenes/world/world.gd:1368
 msgid "expected exactly one test save, found %d"
 msgstr ""
 
-#: res://scenes/world/world.gd:1376
+#: res://scenes/world/world.gd:1381
 msgid "a buried box didn't come back up"
 msgstr ""
 
-#: res://scenes/world/world.gd:1389
+#: res://scenes/world/world.gd:1394
 msgid "moving far away: player at %s, expected %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1391
+#: res://scenes/world/world.gd:1396
 msgid "moving the origin moved a box"
 msgstr ""
 
-#: res://scenes/world/world.gd:1398
+#: res://scenes/world/world.gd:1403
 msgid "once around the world the box is at %s, not %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:1407
+#: res://scenes/world/world.gd:1412
 msgid "photo mode didn't pause the world"
 msgstr ""
 
-#: res://scenes/world/world.gd:1414
+#: res://scenes/world/world.gd:1419
 msgid "photo mode: the camera didn't fly, the HUD stayed, or the time didn't change"
 msgstr ""
 
-#: res://scenes/world/world.gd:1416
+#: res://scenes/world/world.gd:1421
 msgid "the character isn't in the picture"
 msgstr ""
 
-#: res://scenes/world/world.gd:1420
+#: res://scenes/world/world.gd:1425
 msgid "the head shows in first person"
 msgstr ""
 
-#: res://scenes/world/world.gd:1426
+#: res://scenes/world/world.gd:1431
 msgid "after photo mode the body is gone in third person"
 msgstr ""
 
-#: res://scenes/world/world.gd:1430
+#: res://scenes/world/world.gd:1435
 msgid "leaving photo mode didn't restore everything"
 msgstr ""
 
-#: res://scenes/world/world.gd:1435
+#: res://scenes/world/world.gd:1440
 msgid "photo mode forgot its panel (%s)"
 msgstr ""
 
-#: res://scenes/world/world.gd:1441
+#: res://scenes/world/world.gd:1446
 msgid "photo mode didn't bring the character to the camera"
 msgstr ""
 
-#: res://scenes/world/world.gd:1448
+#: res://scenes/world/world.gd:1453
 msgid "pausing didn't pause the tree / show the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1452
+#: res://scenes/world/world.gd:1457
 msgid "settings overlay didn't open over the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1457
+#: res://scenes/world/world.gd:1462
 msgid "closing the settings overlay didn't return to the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1461
+#: res://scenes/world/world.gd:1466
 msgid "the multiplayer page didn't open over the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1476
+#: res://scenes/world/world.gd:1481
 msgid "Esc in the save question didn't just go back to the pause menu"
 msgstr ""
 
-#: res://scenes/world/world.gd:1480
+#: res://scenes/world/world.gd:1485
 msgid "resume didn't unpause"
 msgstr ""
 
-#: res://scenes/world/world.gd:1490
+#: res://scenes/world/world.gd:1495
 msgid "FAIL\n  - "
 msgstr ""
 
@@ -6779,69 +6779,81 @@ msgstr ""
 msgid "closing the vehicle editor didn't give the controls back"
 msgstr ""
 
-#: res://scenes/world/world.gd:860
+#: res://scenes/world/world.gd:862
 #: res://scripts/vehicles/logic_ports.gd:83
 msgid "Press"
 msgstr ""
 
-#: res://scenes/world/world.gd:861
-msgid "output(\"Product\", input(\"A\") * input(\"B\"))\noutput(\"Colour\", 255255255)\noutput(\"Lit\", input(\"Press\"))\n"
+#: res://scenes/world/world.gd:863
+msgid "output(\"Product\", input(\"A\") * input(\"B\"))\noutput(\"Colour\", input(\"Press\") * 255000)\noutput(\"Lit\", input(\"Press\"))\n"
 msgstr ""
 
-#: res://scenes/world/world.gd:864
-#: res://scenes/world/world.gd:864
+#: res://scenes/world/world.gd:866
+#: res://scenes/world/world.gd:866
 msgid "Product"
 msgstr ""
 
-#: res://scenes/world/world.gd:865
+#: res://scenes/world/world.gd:867
 msgid "Colour"
 msgstr ""
 
-#: res://scenes/world/world.gd:865
+#: res://scenes/world/world.gd:867
 msgid "Lit"
 msgstr ""
 
-#: res://scenes/world/world.gd:867
+#: res://scenes/world/world.gd:869
 msgid "logic: %s couldn't be linked to %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:872
+#: res://scenes/world/world.gd:874
 msgid "logic: the vehicle wasn't made: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:882
+#: res://scenes/world/world.gd:884
 msgid "logic: 6 times 7 gave the dial %s and turned the servo to %.1f degrees"
 msgstr ""
 
 #: res://scenes/world/world.gd:889
+msgid "Light: Lit (255000000)"
+msgstr ""
+
+#: res://scenes/world/world.gd:889
+msgid "Bulb: Lit (255000)"
+msgstr ""
+
+#: res://scenes/world/world.gd:890
+msgid "logic: a red light switched on and a bulb given green shine %s"
+msgstr ""
+
+#: res://scenes/world/world.gd:894
 msgid "logic: holding the button lit the light: %s, letting go put it out: %s"
 msgstr ""
 
-#: res://scenes/world/world.gd:897
+#: res://scenes/world/world.gd:902
 msgid "logic: a button held by two players (down after one let go: %s) stayed down after the other left"
 msgstr ""
 
-#: res://scenes/world/world.gd:902
+#: res://scenes/world/world.gd:907
 msgid "logic: a vehicle standing still is still awake"
 msgstr ""
 
-#: res://scenes/world/world.gd:960
+#: res://scenes/world/world.gd:965
 msgid ", false, false], [2, &"
 msgstr ""
 
-#: res://scenes/world/world.gd:960
+#: res://scenes/world/world.gd:965
 msgid ", true, false], [9, &"
 msgstr ""
 
-#: res://scenes/world/world.gd:988
+#: res://scenes/world/world.gd:993
 msgid "a wall %d blocks high, %s: the feet went up %.2f m%s"
 msgstr ""
 
-#: res://scenes/world/world.gd:988
+#: res://scenes/world/world.gd:993
 msgid ", climbing"
 msgstr ""
 
-#: res://scenes/world/world.gd:990
+#: res://scenes/world/world.gd:995
 msgid "jogging against a wall, held back %.2f, the legs go at %.1f m/s"
 msgstr ""
 
@@ -8624,11 +8636,11 @@ msgstr ""
 msgid "Fill"
 msgstr ""
 
-#: res://scripts/render/lighting_rig.gd:613
+#: res://scripts/render/lighting_rig.gd:608
 msgid "Lightning"
 msgstr ""
 
-#: res://scripts/render/lighting_rig.gd:652
+#: res://scripts/render/lighting_rig.gd:647
 msgid "LightningTimer"
 msgstr ""
 
@@ -10492,128 +10504,136 @@ msgstr ""
 msgid "\"%s\" is used before it is made."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:101
-msgid "Locked above 0.5: front and back turn as one. Linked, it takes the place of the option."
+#: res://scripts/vehicles/logic_ports.gd:100
+msgid "The gear to be in: 1 the lowest, 0 neutral, -1 reverse. It waits until the engine can take it. Linked, it no longer shifts by itself."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:102
-msgid "In its low range above 0.5, once it is slow enough. Linked, it takes the place of the option."
+#: res://scripts/vehicles/logic_ports.gd:101
+msgid "The gear it is in: 1 the lowest, -1 reverse."
 msgstr ""
 
 #: res://scripts/vehicles/logic_ports.gd:103
-msgid "1 while it is in its low range, else 0."
+msgid "Locked above 0.5: front and back turn as one. Linked, it takes the place of the option."
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:104
+msgid "In its low range above 0.5, once it is slow enough. Linked, it takes the place of the option."
 msgstr ""
 
 #: res://scripts/vehicles/logic_ports.gd:105
-#: res://scripts/vehicles/logic_ports.gd:109
-#: res://scripts/vehicles/logic_ports.gd:191
+msgid "1 while it is in its low range, else 0."
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:107
+#: res://scripts/vehicles/logic_ports.gd:111
+#: res://scripts/vehicles/logic_ports.gd:193
 #: res://scripts/vehicles/vehicle_design.gd:78
 msgid "Steering"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:105
+#: res://scripts/vehicles/logic_ports.gd:107
 msgid "The angle to steer to, in degrees: right above 0, left below. Linked, the driver's seat no longer steers it."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:106
+#: res://scripts/vehicles/logic_ports.gd:108
 msgid "How hard it brakes, 0 to 100. Linked, the driver's seat no longer brakes it."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:107
+#: res://scripts/vehicles/logic_ports.gd:109
 msgid "How fast it rolls, in km/h: below 0 backward."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:109
+#: res://scripts/vehicles/logic_ports.gd:111
 msgid "Where the driver steers: -100 all the way left, 100 all the way right."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:110
+#: res://scripts/vehicles/logic_ports.gd:112
 msgid "The driver's throttle, 0 to 100."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:111
+#: res://scripts/vehicles/logic_ports.gd:113
 msgid "The driver's brake, 0 to 100."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:112
+#: res://scripts/vehicles/logic_ports.gd:114
 msgid "The gear the driver picks with the Shift Up and Shift Down keys: 1 the lowest, 0 neutral, -1 reverse. Link it to a gearbox to shift by hand."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:113
+#: res://scripts/vehicles/logic_ports.gd:115
 msgid "1 while the driver has the vehicle in reverse, else 0."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:114
+#: res://scripts/vehicles/logic_ports.gd:116
 msgid "1 while the handbrake is on, else 0."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:115
+#: res://scripts/vehicles/logic_ports.gd:117
 msgid "How fast the vehicle goes, in km/h: below 0 backward."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:117
+#: res://scripts/vehicles/logic_ports.gd:119
 msgid "0 to 100. Linked, the engine runs by this alone (above 0.5) and the driver's seat no longer moves it. Any part of an engine can take it."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:118
+#: res://scripts/vehicles/logic_ports.gd:120
 msgid "Turns a minute of its shaft, 0 while it is off."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:119
+#: res://scripts/vehicles/logic_ports.gd:121
 msgid "How hard it works, 0 to 100."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:149
-#: res://scripts/vehicles/logic_ports.gd:152
-#: res://scripts/vehicles/logic_ports.gd:162
-#: res://scripts/vehicles/logic_ports.gd:163
-#: res://scripts/vehicles/logic_ports.gd:170
+#: res://scripts/vehicles/logic_ports.gd:151
+#: res://scripts/vehicles/logic_ports.gd:154
+#: res://scripts/vehicles/logic_ports.gd:164
+#: res://scripts/vehicles/logic_ports.gd:165
+#: res://scripts/vehicles/logic_ports.gd:172
 msgid "Nothing"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:157
+#: res://scripts/vehicles/logic_ports.gd:159
 msgid "Carriage position"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:159
+#: res://scripts/vehicles/logic_ports.gd:161
 #: res://scripts/vehicles/vehicle_design.gd:572
 msgid "Servo angle"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:159
+#: res://scripts/vehicles/logic_ports.gd:161
 #: res://scripts/vehicles/vehicle_design.gd:572
 msgid "Hinge angle"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:170
+#: res://scripts/vehicles/logic_ports.gd:172
 msgid "(%s, %s)"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:182
+#: res://scripts/vehicles/logic_ports.gd:184
 msgid "0 to 2"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:182
 #: res://scripts/vehicles/logic_ports.gd:184
-#: res://scripts/vehicles/logic_ports.gd:191
+#: res://scripts/vehicles/logic_ports.gd:186
+#: res://scripts/vehicles/logic_ports.gd:193
 msgid "0 or 1"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:191
+#: res://scripts/vehicles/logic_ports.gd:193
 msgid "-100 to 100"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:191
-#: res://scripts/vehicles/logic_ports.gd:191
-#: res://scripts/vehicles/logic_ports.gd:191
+#: res://scripts/vehicles/logic_ports.gd:193
+#: res://scripts/vehicles/logic_ports.gd:193
+#: res://scripts/vehicles/logic_ports.gd:193
 msgid "0 to 100"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:191
+#: res://scripts/vehicles/logic_ports.gd:193
 msgid "turns a minute"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:192
+#: res://scripts/vehicles/logic_ports.gd:194
 msgid "(%s, %s%s)"
 msgstr ""
 
@@ -10628,10 +10648,10 @@ msgid "Fraction"
 msgstr ""
 
 #: res://scripts/vehicles/logic_ports.gd:25
-#: res://scripts/vehicles/logic_ports.gd:86
 #: res://scripts/vehicles/logic_words.gd:64
 #: res://scripts/vehicles/logic_words.gd:65
 #: res://scripts/vehicles/logic_words.gd:66
+#: res://scripts/vehicles/logic_words.gd:67
 msgid "Color"
 msgstr ""
 
@@ -10753,7 +10773,7 @@ msgid "Turns it when this changes: 0 to its lowest, 1 to its highest. Players ca
 msgstr ""
 
 #: res://scripts/vehicles/logic_ports.gd:70
-#: res://scripts/vehicles/logic_ports.gd:94
+#: res://scripts/vehicles/logic_ports.gd:96
 msgid "Its value, between its lowest and highest."
 msgstr ""
 
@@ -10793,33 +10813,33 @@ msgstr ""
 msgid "1 while it is held down, by a player or this input, else 0."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:86
-msgid "Its color and brightness: RRRGGGBBB, each 0 to 255 (255255255 white, 255000000 red). Dark while not linked or 0."
+#: res://scripts/vehicles/logic_ports.gd:88
+msgid "On/Off"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:87
-msgid "Lit above 0.5, dark below. Not linked: on."
+#: res://scripts/vehicles/logic_ports.gd:88
+msgid "Turns it on (above 0.5) or off, in the color it is painted. While its Color is linked, that alone decides."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:92
+#: res://scripts/vehicles/logic_ports.gd:89
+msgid "Color (RGB)"
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:89
+msgid "Its color and brightness as one number: RRRGGGBBB, each 0 to 255 (255255255 white, 255000000 red, 0 off). Linked, it takes the place of On and of its paint."
+msgstr ""
+
+#: res://scripts/vehicles/logic_ports.gd:94
 msgid "Moves %s when this changes: 0 to its lowest, 1 to its highest. Players can still move it."
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:96
-#: res://scripts/vehicles/logic_ports.gd:101
+#: res://scripts/vehicles/logic_ports.gd:98
+#: res://scripts/vehicles/logic_ports.gd:103
 msgid "Lock"
 msgstr ""
 
-#: res://scripts/vehicles/logic_ports.gd:96
-msgid "Locked above 0.5: both sides turn as one. Linked, it takes the place of the option."
-msgstr ""
-
 #: res://scripts/vehicles/logic_ports.gd:98
-msgid "The gear to be in: 1 the lowest, 0 neutral, -1 reverse. It waits until the engine can take it. Linked, it no longer shifts by itself."
-msgstr ""
-
-#: res://scripts/vehicles/logic_ports.gd:99
-msgid "The gear it is in: 1 the lowest, -1 reverse."
+msgid "Locked above 0.5: both sides turn as one. Linked, it takes the place of the option."
 msgstr ""
 
 #: res://scripts/vehicles/logic_words.gd:18
@@ -11416,7 +11436,7 @@ msgid "Up to three sliders moved with the vehicle controls. Each gives a value b
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:110
-msgid "A lamp sunk into a block, lit in any color. Shines all round, or as a spotlight."
+msgid "A round lamp sunk into a block. It shines all round, or as a spotlight (tune tool). On/Off lights it in the color it is painted: tint its glass with the paint tool. Color (RGB) takes one number instead, RRRGGGBBB: red, green and blue, three digits each, from 000 to 255. 255000000 is red, 000255000 green, 000000255 blue, 255255000 yellow, 255255255 white and 0 dark. While something is linked to it, it takes the place of On/Off and of the paint."
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:111
@@ -11424,7 +11444,7 @@ msgid "Indicator"
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:111
-msgid "A small round, square or triangular lens that glows in any color but lights nothing. Dashboards and warnings."
+msgid "A small round, square or triangular lens that glows but lights nothing. Dashboards and warnings. On/Off lights it in the color it is painted: tint its lens with the paint tool. Color (RGB) takes one number instead, RRRGGGBBB: red, green and blue, three digits each, from 000 to 255. 255000000 is red, 000255000 green, 000000255 blue, 255255000 yellow, 255255255 white and 0 dark. While something is linked to it, it takes the place of On/Off and of the paint."
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:112
@@ -11432,7 +11452,7 @@ msgid "Bulb"
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:112
-msgid "An exposed bulb on a small socket, bare or in a cage, lit in any color. It lights what is around it."
+msgid "An exposed bulb on a small socket, bare or in a cage. It lights what is around it. On/Off lights it in the color it is painted: tint its glass with the paint tool. Color (RGB) takes one number instead, RRRGGGBBB: red, green and blue, three digits each, from 000 to 255. 255000000 is red, 000255000 green, 000000255 blue, 255255000 yellow, 255255255 white and 0 dark. While something is linked to it, it takes the place of On/Off and of the paint."
 msgstr ""
 
 #: res://scripts/vehicles/part_catalog.gd:113

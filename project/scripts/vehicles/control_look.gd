@@ -333,8 +333,13 @@ func show_backlight(color: Color) -> void:
 		_glow(_face, color)
 
 
-## A light, indicator or bulb lit in `color` (its Colour input), or dark (black). Its lens's own
-## colour (show_colors()) is only how it looks while off.
+## The colour a lamp's lens is painted: how it looks while off, and what it shines in when it is
+## only switched on.
+func tint() -> Color:
+	return _colors[0] if not _colors.is_empty() else Color.WHITE
+
+
+## A light, indicator or bulb lit in `color`, or dark (black).
 func show_lit(color: Color) -> void:
 	if not kind in LogicKeys.LAMPS or _moving.is_empty():
 		return

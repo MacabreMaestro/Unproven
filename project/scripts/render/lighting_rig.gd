@@ -30,11 +30,11 @@ const SPACE_TO := 200000.0
 const SPACE_DAY := 0.6             # the air seen from space is coloured as with the sun this high
 const PLANET_RADIUS := 40.0e6 / TAU
 const SPACE_AMBIENT := 0.12        # share of the sky's light left there: the night side is dark
-const MOON_LIGHT := 0.3            # share of the sun's energy the full moon gives
+const MOON_LIGHT := 0.42           # share of the sun's energy the full moon gives
 
 ## Outdoor colours by the sun's height (sine of its angle above the horizon): sky, light, ambient.
 const _SKY_KEYS: Array[Dictionary] = [
-	{"at": -0.22, "zenith": Color(0.07, 0.1, 0.2), "horizon": Color(0.11, 0.145, 0.24), "glow": Color(0, 0, 0), "cloud": Color(0.17, 0.21, 0.31), "ambient": 26.0},   # only a little lighter low down: no glow
+	{"at": -0.22, "zenith": Color(0.045, 0.065, 0.135), "horizon": Color(0.07, 0.095, 0.165), "glow": Color(0, 0, 0), "cloud": Color(0.11, 0.14, 0.21), "ambient": 21.0},   # only a little lighter low down: no glow. The sky gives far less than a full moon does, so the moon's light and shadows show
 	{"at": -0.08, "zenith": Color(0.1, 0.14, 0.31), "horizon": Color(0.4, 0.31, 0.39), "glow": Color(0.55, 0.2, 0.1), "cloud": Color(0.3, 0.24, 0.32), "ambient": 7.0},
 	{"at": 0.02, "zenith": Color(0.17, 0.25, 0.46), "horizon": Color(0.82, 0.5, 0.34), "glow": Color(0.98, 0.42, 0.13), "cloud": Color(0.72, 0.45, 0.4), "ambient": 3.6},
 	{"at": 0.14, "zenith": Color(0.2, 0.33, 0.58), "horizon": Color(0.84, 0.66, 0.5), "glow": Color(0.85, 0.46, 0.2), "cloud": Color(0.85, 0.7, 0.62), "ambient": 3.7},
@@ -307,7 +307,7 @@ func _point_sun(toward_sun: Vector3) -> void:
 		_base["sun_color"] = Color(left.x / strongest, left.y / strongest, left.z / strongest).linear_to_srgb()
 	else:
 		var lit := float(_base.get("moon_lit", 1.0))
-		_light_energy = sun_energy * MOON_LIGHT * lit * smoothstep(0.07, 0.2, -toward_sun.y) * smoothstep(-0.02, 0.15, toward_moon.y) * (1.0 - 2.0 * _space)
+		_light_energy = sun_energy * MOON_LIGHT * pow(lit, 0.7) * smoothstep(0.07, 0.2, -toward_sun.y) * smoothstep(-0.02, 0.15, toward_moon.y) * (1.0 - 2.0 * _space)
 		_base["sun_color"] = Color(0.66, 0.75, 1.0)
 	_base["toward_sun"] = toward_sun
 	_base["toward_light"] = toward_light
@@ -371,7 +371,7 @@ func _apply_outdoor() -> void:
 	var t := _key_share(key, height)
 	# Storm clouds: grey, and as bright as the daylight they let through.
 	var daylight := smoothstep(-0.2, 0.2, height)
-	var slate := Color(0.13, 0.145, 0.175).lerp(Color(0.55, 0.59, 0.63), daylight)
+	var slate := Color(0.08, 0.09, 0.115).lerp(Color(0.55, 0.59, 0.63), daylight)
 	var s := storm_level
 	var horizon := (a.horizon as Color).lerp(b.horizon, t).lerp(slate, s)
 	var zenith := (a.zenith as Color).lerp(b.zenith, t).lerp(slate.darkened(0.35), s)
@@ -381,11 +381,6 @@ func _apply_outdoor() -> void:
 	cloud_color = _linear((a.cloud as Color).lerp(b.cloud, t).lerp(slate.lightened(0.12 * (1.0 - daylight)), s)) * 0.62
 	_base["stars"] = smoothstep(0.02, -0.2, height) * (1.0 - s)
 	_ambient = lerpf(float(a.ambient), float(b.ambient), t)
-	# A moonless night is darker than a night with a full moon high up.
-	var moon: Vector3 = _base.get("toward_moon", Vector3.DOWN)
-	var moonlight := float(_base.get("moon_lit", 1.0)) * smoothstep(-0.05, 0.3, moon.y)
-	_ambient *= lerpf(1.0, 0.7 + 0.5 * moonlight, smoothstep(-0.05, -0.2, height))
-
 	_ambient *= lerpf(1.0, SPACE_AMBIENT, _space)
 	sun.light_energy = _light_energy * lerpf(1.0, 0.2, s) * (1.0 - CLOUD_DIMS * sun_covered) * (1.0 - FOG_DIMS * sun_fogged)
 	# Behind a cloud or in fog the light comes from a whole patch of sky: nothing mirrors a sun that

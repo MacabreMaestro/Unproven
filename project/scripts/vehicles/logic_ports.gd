@@ -83,8 +83,10 @@ static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 				out.append(_port("in", "", "Press", Kind.SWITCH, "Holds it down while above 0.5, as if a player held it. Players can still press it."))
 				out.append(_port("out", "", "Pressed", Kind.SWITCH, "1 while it is held down, by a player or this input, else 0."))
 		&"light", &"indicator", &"bulb":
-			out.append(_port("in", "", "Color", Kind.COLOUR, "Its color and brightness: RRRGGGBBB, each 0 to 255 (255255255 white, 255000000 red). Dark while not linked or 0."))
-			out.append(_port("in", "/in/On", "On", Kind.SWITCH, "Lit above 0.5, dark below. Not linked: on."))
+			# On stands first: where a link let go on its closed plate goes. (Color has the key without an
+			# end because it was there first: links in saved vehicles go by it.)
+			out.append(_port("in", "/in/On", "On/Off", Kind.SWITCH, "Turns it on (above 0.5) or off, in the color it is painted. While its Color is linked, that alone decides."))
+			out.append(_port("in", "", "Color (RGB)", Kind.COLOUR, "Its color and brightness as one number: RRRGGGBBB, each 0 to 255 (255255255 white, 255000000 red, 0 off). Linked, it takes the place of On and of its paint."))
 		&"slider":
 			for i in slider_count(setting):
 				var name := slider_name(setting, i)

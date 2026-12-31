@@ -585,7 +585,7 @@ func tip_of(key: String) -> String:
 				shown.append("%s %s" % [LogicPorts.slider_name(_setting_of(key), i), _number(float(knobs.get(values[i], 0.0)))])
 			return ", ".join(shown)
 		if control.key == key and control.kind in LogicKeys.LAMPS:
-			return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), ("Lit (%d)" % LogicPorts.number_of(_light_color(key))) if _is_lit(key) else "Dark"]
+			return "%s: %s" % [_name_of(key, PartCatalog.title_of(control.kind)), ("Lit (%d)" % LogicPorts.number_of(_light_color(control))) if _is_lit(key) else "Dark"]
 		if control.key == key and not LogicKeys.is_processor(control.kind):
 			var value := float(knobs.get(key, 0.0)) if control.kind != &"dial" else (value_of(links[key]) if links.has(key) else 0.0)
 			if control.kind == &"switch" and knob_range(key).y < 1.5:
@@ -943,17 +943,23 @@ func _turn_controls() -> void:
 					var span := knob_range(values[i])
 					look.show_share(0.5 if span.y <= span.x else (float(knobs.get(values[i], 0.0)) - span.x) / (span.y - span.x), i)
 			&"light", &"indicator", &"bulb":
-				look.show_lit(_light_color(key) if _is_lit(key) else Color.BLACK)
+				look.show_lit(_light_color(control))
 
 
-## A light's colour, black (dark) while its Colour input isn't linked.
-func _light_color(key: String) -> Color:
-	return LogicPorts.color_of(value_of(links[key])) if links.has(key) else Color.BLACK
+## What a lamp shines in, black while it is dark: what its Color input is given, whatever its On says;
+## while that isn't linked, the colour of its glass as long as On is given more than 0.5.
+func _light_color(control: Dictionary) -> Color:
+	if links.has(control.key):
+		return LogicPorts.color_of(value_of(links[control.key]))
+	var on := LogicKeys.named_input(LogicKeys.cell(control.key), "On")
+	return (control.look as ControlLook).tint() if links.has(on) and value_of(links[on]) > 0.5 else Color.BLACK
 
 
 func _is_lit(key: String) -> bool:
-	var on := LogicKeys.named_input(LogicKeys.cell(key), "On")
-	return _light_color(key).get_luminance() > 0.001 and (not links.has(on) or value_of(links[on]) > 0.5)
+	for control in _controls:
+		if control.key == key and control.kind in LogicKeys.LAMPS:
+			return _light_color(control).get_luminance() > 0.001
+	return false
 
 
 # ------------------------------------------------------------------ drawing

@@ -1615,11 +1615,12 @@ Shape processor(const std::string &name, int width, int length) {
 // A lamp sunk into the top of a block: its bulb is drawn by the game. The hollow can be painted
 // apart from the rest, as a reflector.
 Shape light(std::vector<std::uint32_t> decor) {
-	Body base{ box(0, 0, 0, 1, 0.7f, 1) };
+	constexpr float kFloor = 0.3f; // of the hollow
+	Body base{ box(0, 0, 0, 1, kFloor, 1) };
 	base.group = 0;
 	base.inside_group = 1;
 	std::vector<Body> bodies{ base };
-	for (Body piece : rim(1, 0.36f, 0.7f, 1, 0)) {
+	for (Body piece : rim(1, 0.45f, kFloor, 1, 0)) {
 		piece.inside_group = 1;
 		bodies.push_back(piece);
 	}
@@ -2249,7 +2250,7 @@ std::vector<Shape> make_all() {
 		with.decor = std::move(decor);
 		return with;
 	};
-	// A lamp's lens is its tint (ControlLook.tint()): near white, so a light shines in the colour it is given.
+	// A lamp's lens is its tint (ControlLook.tint()), and what it shines in when it is only switched on: near white.
 	constexpr std::uint32_t kBlack = 0x1F1F21, kChrome = 0xB8BABB, kRed = 0xD9332A, kIvory = 0xEBEBE6, kLens = 0xF4F4F0, kWarm = 0xF8F0DA;
 	out.push_back(make("knob", { 1, 1, 1 }, { { box(0, 0, 0, 1, 1, 1) } }, 0, controls({ kBlack })));
 	// New parts go last, so that the numbers of the others stay as they were. A new part:

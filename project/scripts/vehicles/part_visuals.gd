@@ -33,7 +33,7 @@ const SLIDER_TOP := 1.0
 const MARKS_OUT := 0.36        # cells from the middle to the outer end of the marks
 const SLIDER_TRAVEL := 0.28    # cells a slider's knob goes either way from the middle of its track
 const SLIDER_TRACK := 0.075    # cells: the width of a track
-const BULB_AT := Vector3(0.5, 0.82, 0.5)   # cells: the middle of a light's bulb
+const BULB_AT := Vector3(0.5, 0.62, 0.5)   # cells: the middle of a light's bulb
 const GLASS_AT := Vector3(0.5, 0.5, 0.5)   # and of a bulb's glass (on its socket, parts.cpp)
 const TOGGLE_TILT := 25.0      # degrees a toggle switch's lever tips either way
 const LEVER_TILT := 35.0       # and a lever switch's
@@ -291,13 +291,14 @@ static func _cached(name: StringName) -> ArrayMesh:
 				_lathe(tool, Vector3(0.5, SLIDER_TOP, 0.5), [Vector2(0.1, 0.0), Vector2(0.1, 0.05), Vector2(0.08, 0.07), Vector2(0.0, 0.07)], 4, WHITE, Basis().scaled(Vector3(1.0, 1.0, 0.85)))
 				_slot = 0
 				_box(tool, Vector3(0.44, SLIDER_TOP + 0.07, 0.487), Vector3(0.56, SLIDER_TOP + 0.075, 0.513), DARK)
-			&"light_moving":    # the bulb: a low dome in the middle of the hollow, that glows
+			&"light_moving":    # the bulb: round, twice as wide as the exposed one, on its collar in the hollow, that glows
 				_glowing = 1.0
 				_slot = 1
-				_lathe(tool, Vector3(0.5, 0.7, 0.5), [Vector2(0.0, 0.0), Vector2(0.22, 0.0), Vector2(0.215, 0.05), Vector2(0.18, 0.1), Vector2(0.11, 0.135), Vector2(0.0, 0.145)], 8, WHITE)
-			&"light_still":     # the ring it sits in
+				_lathe(tool, Vector3(0.5, 0.0, 0.5), [Vector2(0.0, 0.35), Vector2(0.24, 0.35), Vector2(0.33, 0.43), Vector2(0.385, 0.52), Vector2(0.4, 0.61),
+					Vector2(0.385, 0.7), Vector2(0.33, 0.81), Vector2(0.24, 0.9), Vector2(0.125, 0.955), Vector2(0.0, 0.97)], 12, WHITE)
+			&"light_still":     # the collar it sits in
 				_slot = 2
-				_lathe(tool, Vector3(0.5, 0.7, 0.5), [Vector2(0.3, 0.0), Vector2(0.3, 0.012), Vector2(0.275, 0.025), Vector2(0.22, 0.025), Vector2(0.22, 0.0)], 8, WHITE)
+				_lathe(tool, Vector3(0.5, 0.3, 0.5), [Vector2(0.32, 0.0), Vector2(0.32, 0.03), Vector2(0.27, 0.07), Vector2(0.2, 0.07), Vector2(0.2, 0.0)], 12, WHITE)
 			&"indicator_moving", &"indicator_moving_1", &"indicator_moving_2":   # a lens, domed, that glows: round, square or a triangle pointing ahead (-z)
 				_glowing = 1.0
 				_slot = 1

@@ -168,8 +168,11 @@ void fragment() {
 			cover += c.a * weight;
 		}
 	}
-	vec4 scene = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth_texture, SCREEN_UV).r, 1.0);
-	float behind = abs(scene.w) > 1e-12 ? length(scene.xyz / scene.w) / space_shrink() : 1e12;
+	// Where nothing is drawn (depth 0) there is sky, endlessly far. The far end of the view is no
+	// distance to go by: it is a plane, nearer in the middle of the screen than at its edges.
+	float depth = texture(depth_texture, SCREEN_UV).r;
+	vec4 scene = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);
+	float behind = depth > 0.0 && abs(scene.w) > 1e-12 ? length(scene.xyz / scene.w) / space_shrink() : 1e12;
 	vec4 view_ray = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, 0.5, 1.0);
 	vec3 ray = normalize((INV_VIEW_MATRIX * vec4(view_ray.xyz / view_ray.w, 0.0)).xyz);
 
