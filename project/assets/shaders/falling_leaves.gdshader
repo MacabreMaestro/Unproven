@@ -27,7 +27,7 @@ void start() {
 	int i = clamp(int(random(seed) * float(crown_count)), 0, MOST_CROWNS - 1);
 	vec4 crown = crowns[i];
 	vec4 traits = crown_traits[i];
-	int kind = clamp(int(traits.x + 0.5), 0, 9);
+	int kind = clamp(int(traits.x + 0.5), 0, 13);
 	float chance = traits.y;
 	bool snow = traits.w > 0.45 && world_season.w > 0.2;
 	float blowing = smoothstep(2.0, 12.0, length(wind));
@@ -35,10 +35,10 @@ void start() {
 	if (snow) {
 		share = 0.35 * world_season.w * (0.25 + 0.75 * blowing);
 	} else if (SHEDS[kind] > 0.5) {
-		// A few now and then; while it sheds in autumn, many, as long as it has any left.
-		share = (0.015 + 0.85 * smoothstep(0.0, 0.1, world_season.z)) * leaves_left(kind, chance);
+		// Some all the time; while it sheds in autumn, many, as long as it has any left.
+		share = (0.075 + 0.85 * smoothstep(0.0, 0.1, world_season.z)) * leaves_left(kind, chance);
 	} else {
-		share = 0.006;   // an old needle now and then
+		share = 0.03;   // old needles, and in rainforest a leaf
 	}
 	// Only as many come as the tree sheds now: the others never start.
 	ACTIVE = crown_count > 0 && random(seed + 1u) < share * (0.6 + 0.8 * blowing);

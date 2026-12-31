@@ -70,6 +70,38 @@ Samples leaves(Random &random, int) {
 	return loop_of(out, 1.6f, 0.10f, 300.0f);
 }
 
+// Something goes through a bush: leaves brush along it, twigs bend, crunch and break.
+Samples bush(Random &random, int) {
+	Samples out(count_of(5.5f));
+	Filter low, high;
+	low.set(5200.0f, 0.7f);
+	high.set(900.0f, 0.7f);
+	Wander push(random, 3.2f), shiver(random, 17.0f);
+	for (float &s : out) {
+		s = low.low(high.high(random.white())) * mix(0.25f, 1.0f, push.next()) * mix(0.4f, 1.0f, shiver.next()) * 0.7f;
+	}
+	add_grains(out, random, 0.0f, 5.5f, [](float) { return 260.0f; }, 2900.0f, 0.9f, 1.0f, 0.0008f, 0.005f);
+	add_grains(out, random, 0.0f, 5.5f, [](float) { return 26.0f; }, 1300.0f, 0.7f, 2.2f, 0.002f, 0.009f);
+	return loop_of(out, 1.0f, 0.12f, 220.0f);
+}
+
+// A thin branch snaps.
+Samples twig(Random &random, int) {
+	Samples out(count_of(0.34f));
+	const int cracks = 1 + int(random.next() % 3);
+	float at = 0.004f;
+	for (int i = 0; i < cracks; ++i) {
+		const float hertz = random.around(1700.0f, 0.45f);
+		add_burst(out, random, at, hertz, hertz * 0.6f, 1.6f, 0.0006f, 0.006f, i == 0 ? 1.0f : 0.55f);
+		add_tone(out, at, random.around(620.0f, 0.3f), 380.0f, 0.01f, 0.0008f, 0.009f, 0.35f);
+		at += random.between(0.012f, 0.05f);
+	}
+	add_grains(out, random, 0.01f, 0.2f, [](float t) { return 240.0f * (1.0f - t); }, 3400.0f, 0.8f, 0.30f);
+	set_loudness(out, 0.12f, 0.05f);
+	fade_out(out, 0.05f);
+	return out;
+}
+
 // Dry snow or sand driven along the ground.
 Samples drift(Random &random, int) {
 	Samples out(count_of(9.0f));
@@ -405,7 +437,7 @@ Samples ice(Random &random, int variant) {
 void list_nature(std::vector<Sound> &out) {
 	const Sound own[] = {
 		{ "wind_low", 2, true, wind_low }, { "wind_high", 1, true, wind_high }, { "wind_rush", 1, true, wind_rush },
-		{ "leaves", 1, true, leaves }, { "drift", 1, true, drift },
+		{ "leaves", 1, true, leaves }, { "drift", 1, true, drift }, { "bush", 1, true, bush }, { "twig", 5, false, twig },
 		{ "rain_ground", 1, true, rain_ground }, { "rain_heavy", 1, true, rain_heavy }, { "rain_water", 1, true, rain_water },
 		{ "rain_roof", 1, true, rain_roof }, { "rain_leaves", 1, true, rain_leaves },
 		{ "thunder_near", 3, false, thunder_near }, { "thunder_far", 4, false, thunder_far },

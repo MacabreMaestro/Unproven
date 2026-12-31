@@ -63,21 +63,27 @@ static func _blades(count: int, spread: float, width: float, height: float, lean
 	return tool.commit()
 
 
+## Long strings of seagrass: few, narrow, and in more pieces, so they trail in the swell.
+static func long_grass(simple := false) -> Mesh:
+	return _ribbons(33, 3 if simple else 5, 3 if simple else 8, 0.05 if simple else 0.026, 0.16)
+
+
 ## A tuft of long ribbons, each in a few straight pieces so a swell can run up them.
 static func seagrass(simple := false) -> Mesh:
+	return _ribbons(21, 4 if simple else 7, 2 if simple else 4, 0.075 if simple else 0.042, 0.3)
+
+
+static func _ribbons(random_seed: int, count: int, pieces: int, width: float, spread: float) -> Mesh:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 21
+	rng.seed = random_seed
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var count := 4 if simple else 7
-	var pieces := 2 if simple else 4
 	for i in count:
 		var angle := TAU * (i + rng.randf() * 0.6) / count
 		var out := Vector3(cos(angle), 0.0, sin(angle))
-		var root := out * rng.randf_range(0.04, 0.3)
+		var root := out * rng.randf_range(0.04, spread)
 		var side := out.cross(Vector3.UP).rotated(Vector3.UP, rng.randf_range(-1.0, 1.0))
 		var tall := rng.randf_range(0.6, 1.0)
-		var width := 0.075 if simple else 0.042
 		_ribbon(tool, root, root + out * rng.randf_range(0.05, 0.25) + Vector3.UP * tall, side * width, pieces)
 	tool.set_material(MaterialLibrary.get_material(&"seagrass"))
 	return tool.commit()

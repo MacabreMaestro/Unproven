@@ -9,7 +9,8 @@ render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_di
 //   - no texture: the waves' own facets catch the light, as low-poly as the ground;
 //   - whitecaps where the waves crest in a wind, and the sun's glint where it can be seen;
 //   - looking into the water (the depth behind it) is done only where it can be seen;
-//   - nothing is drawn where the ground is above the sea, nor from below unless the camera is in
+//   - near a shore waves roll in, run up the beach and drain back (surf.gdshaderinc);
+//   - nothing is drawn where the ground is above the sea and those waves, nor from below unless the camera is in
 //     the water.
 // From below the surface it is bright where you look up through it.
 
@@ -17,6 +18,7 @@ render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_di
 #include "res://assets/shaders/rain_ripples.gdshaderinc"
 #include "res://assets/shaders/sea.gdshaderinc"
 #include "res://assets/shaders/cloud_cover.gdshaderinc"
+#include "res://assets/shaders/surf.gdshaderinc"
 
 uniform sampler2D sea_air : filter_linear, repeat_disable;   // the wind around (sea_roughness_at)
 
@@ -31,6 +33,7 @@ varying vec2 flat_at;
 varying float crest;          // the waves' pattern here (sea_waves), where they are drawn
 varying float drawn;          // how much of the waves is drawn here: 1 close by, 0 where it is flat
 varying float floor_depth;
+varying float driest;         // where that is less, nothing is drawn: no wave gets there
 varying vec2 slope;           // of the surface along x and z (metres per metre), for the light on it
 
 void vertex() {
@@ -45,6 +48,9 @@ void vertex() {
 	// told apart anyway.
 	vec2 in_depths = abs(flat_at - depth_place.xy) / depth_place.z;
 	floor_depth = mix(sea_depth(flat_at), 64.0, smoothstep(0.4, 0.48, max(in_depths.x, in_depths.y)));
+	vec3 shore = shore_at(flat_at);
+	floor_depth = mix(floor_depth, -shore.x, shore.z);
+	driest = shore.z > 0.0 && shore.y > -SURF_INLAND ? mix(0.02, -surf_run_up() - 0.3, shore.z) : 0.02;
 	float height = 0.0;
 	crest = 0.0;
 	slope = vec2(0.0);
@@ -59,6 +65,12 @@ void vertex() {
 		height = up * sea_strength(floor_depth) * calm;
 		slope = pattern.yz * sea_strength(floor_depth) * calm;
 		crest = up * calm * smoothstep(1.5, 4.0, floor_depth);   // none in the shallows, where they only run up the beach
+		if (shore.z > 0.0 && shore.y < SURF_FROM) {
+			float surf = surf_height(flat_at, shore);
+			height += surf * calm;
+			vec2 beside = vec2(1.5, 0.0);
+			slope += (vec2(surf_height(flat_at + beside, shore_at(flat_at + beside)), surf_height(flat_at + beside.yx, shore_at(flat_at + beside.yx))) - surf) / 1.5 * calm;
+		}
 	}
 	world_pos = bend(flat_at, height);
 	VERTEX = (world_pos - corner) / cell;
@@ -68,7 +80,7 @@ void vertex() {
 void fragment() {
 	bool in_water = world_haze.w > 0.5;
 	// Under the ground (the depth map says land) or seen from below from outside the water.
-	if ((!FRONT_FACING && !in_water) || (floor_depth < 0.02 && sea_detail_distance(flat_at) < depth_place.z * 0.45)) {
+	if ((!FRONT_FACING && !in_water) || (floor_depth < driest && sea_detail_distance(flat_at) < depth_place.z * 0.45)) {
 		discard;
 	}
 	float away = length(VERTEX);
@@ -123,7 +135,14 @@ void fragment() {
 		color *= 1.0 + 0.5 * clamp(crest, -0.6, 1.0) + 1.1 * (dot(world_normal, lit) - dot(up, lit)) * (1.0 - far_share);
 		// Foam along the shore, and whitecaps where the waves crest in a wind: a few in a breeze,
 		// on every crest in a gale.
-		float foam = (1.0 - smoothstep(0.0, 0.5, depth + patches * 0.8)) * 0.6;
+		vec3 shore = shore_at(flat_at);
+		float foam = (1.0 - smoothstep(0.0, 0.5, depth + patches * 0.8)) * mix(0.6, 0.25, shore.z);
+		if (shore.z > 0.0) {
+			// Where waves break, and a light seam along the edge of the water as it runs up and drains.
+			float over = depth * max(dot((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, up), 0.05);   // metres of water there
+			float seam = (1.0 - smoothstep(0.0, 0.06, over)) * smoothstep(0.3, 0.6, wrapped_noise(flat_at, 6144.0) * 0.6 + wrapped_noise(flat_at, 1024.0) * 0.4);
+			foam = max(foam, max(surf_foam(flat_at, shore, pixel) * 0.9, seam * 0.7 * shore.z) * drawn);
+		}
 		// Whitecaps: on the highest crests, broken into streaks and flecks by fine patches (2 m)
 		// that drift with them, soft at the edges, never whole sheets. Few at 10 m/s, on most
 		// crests in a gale. Far off, where a pixel covers the streaks, they blend to their share.

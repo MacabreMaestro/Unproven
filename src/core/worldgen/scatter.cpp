@@ -25,6 +25,7 @@ constexpr Spread kUndergrowth{ 420, 0.4f, 22.0, 0.0f }; // shrubs of rainforest,
 constexpr Spread kSmallFern{ 1500, 0.45f, 18.0, -0.05f };
 constexpr Spread kStone{ 60, 0.17f, 12.0, 0.45f };
 constexpr Spread kSeagrass{ 900, 0.03f, 26.0, 0.02f };
+constexpr Spread kLongGrass{ 420, 0.06f, 21.0, 0.08f };
 constexpr Spread kWeed{ 150, 0.05f, 17.0, 0.2f };
 constexpr float kDeepestPlant = 40.0f; // metres of water that still let enough light through
 } // namespace
@@ -108,7 +109,7 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 			if (under) {
 				// Under water: meadows on sand where light gets down to, weeds rather among rocks.
 				const float deep = std::max(a.water, 0.0f) - item.y;
-				const bool grass = which == int(ScatterKind::Seagrass);
+				const bool grass = which != int(ScatterKind::Weed);
 				density = (1.0f - smoothstep(0.45f, 0.9f, slope)) * (1.0f - smoothstep(0.3f, 0.7f, a.arctic)) * (1.0f - a.frozen);
 				density *= grass ? smoothstep(1.0f, 2.2f, deep) * (1.0f - smoothstep(14.0f, 30.0f, deep)) * (1.0f - a.rock) : smoothstep(2.5f, 5.0f, deep) * (1.0f - smoothstep(20.0f, kDeepestPlant, deep)) * (0.45f + 0.55f * a.rock);
 				item.deep = deep;
@@ -131,6 +132,10 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 				case int(ScatterKind::Seagrass):
 					item.scale = (0.5f + 0.6f * item.scale) * (0.8f + 0.4f * patch);
 					item.stretch = 0.8f + 0.5f * item.stretch;
+					break;
+				case int(ScatterKind::LongGrass): // twice as long as the rest, where there is water enough
+					item.scale = 0.7f + 0.5f * item.scale;
+					item.stretch = std::min(1.7f + 1.0f * item.stretch, 0.75f * item.deep / item.scale);
 					break;
 				case int(ScatterKind::Weed): // as tall as the water lets it
 					item.scale = 0.6f + 0.6f * item.scale;
@@ -175,6 +180,7 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 		rng = Rng((std::uint64_t(std::uint32_t(kx)) << 32 | std::uint32_t(kz)) ^ surface.scatter_seed() ^ 0x5EA6A55ull);
 		spread(int(ScatterKind::Seagrass), kSeagrass);
 		spread(int(ScatterKind::Weed), kWeed);
+		spread(int(ScatterKind::LongGrass), kLongGrass);
 	}
 	return cell;
 }

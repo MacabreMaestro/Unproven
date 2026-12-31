@@ -9,7 +9,7 @@ extends GPUParticles3D
 const REACH := 45.0                 # metres around the camera
 const MOST_CROWNS := 48             # as falling_leaves.gdshader
 const LOOK_EVERY := 0.5             # seconds
-const AMOUNTS: Array[int] = [0, 220, 700]
+const AMOUNTS: Array[int] = [0, 440, 1400]
 const LIFETIME := 9.0               # seconds, longest; most reach the ground before
 const HIGHEST := 60.0               # m above the ground: from there none are seen
 

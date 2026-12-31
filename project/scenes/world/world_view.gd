@@ -75,6 +75,9 @@ const CLEAR_WATER := 2.5             # times the object distance up to which you
 const WAVES_REACH := 2500.0          # m out to which waves are drawn, at least
 const DEPTH_SIZE := 320              # pixels of the picture of the sea's depth: 5 km across, as far as waves are drawn
 const DEPTH_STEP := 16.0             # metres between them
+const SHORE_SIZE := 384              # the same for how far it is to the shore: 770 m across
+const SHORE_STEP := 2.0
+const SHORE_UP_TO := 600.0           # m of altitude from where waves running up a beach can be made out
 const _STONES := {
 	UnpTerrainView.SCATTER_ROUND_STONE: ScatterMeshes.Stone.ROUND, UnpTerrainView.SCATTER_FLAT_STONE: ScatterMeshes.Stone.FLAT,
 	UnpTerrainView.SCATTER_TALL_STONE: ScatterMeshes.Stone.TALL, UnpTerrainView.SCATTER_POINTED_STONE: ScatterMeshes.Stone.POINTED,
@@ -141,12 +144,9 @@ var other_movers := PackedVector4Array()
 var _push_marks: Array[Dictionary] = []   # see _push_plants()
 var _inside_ground := false       # the camera (photo mode) is under the ground's surface
 var _last_place := Vector3.ZERO   # of the camera, in the scene
-# The sea's depth around the camera, drawn on another thread.
-var _depth_texture: ImageTexture
-var _depth_at := Vector2(INF, INF)   # centre in world metres
-var _depth_job := -1                 # WorkerThreadPool task
-var _depth_image: Image              # written by that task
-var _depth_next := Vector2.ZERO
+# Of the sea around the camera, see _measure_sea().
+var _depths: MeasuredPicture
+var _shore: MeasuredPicture
 
 
 func _ready() -> void:
@@ -189,13 +189,16 @@ func setup(surface: UnpWorldSurface, map: UnpWorldMap, pictures: Dictionary) -> 
 	_surface = surface
 	_map = map
 	_material = MaterialLibrary.terrain()
+	_depths = MeasuredPicture.new(surface.make_depths, DEPTH_STEP, DEPTH_SIZE, [MaterialLibrary.water(), MaterialLibrary.spray()], &"depth_map", &"depth_place")
+	_shore = MeasuredPicture.new(surface.make_shore, SHORE_STEP, SHORE_SIZE, [MaterialLibrary.water(), MaterialLibrary.spray(), _material], &"shore_map", &"shore_place")
 	_terrain.material = _material
 	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_GRASS, ScatterMeshes.grass(), ScatterMeshes.grass(true))
 	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_SHRUB, ScatterMeshes.shrub(), ScatterMeshes.shrub(true))
 	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_SEAGRASS, ScatterMeshes.seagrass(), ScatterMeshes.seagrass(true))
 	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_WEED, ScatterMeshes.weed(), ScatterMeshes.weed(true))
+	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_LONG_GRASS, ScatterMeshes.long_grass(), ScatterMeshes.long_grass(true))
 	_terrain.set_scatter_mesh(UnpTerrainView.SCATTER_SMALL_FERN, ScatterMeshes.small_fern(), ScatterMeshes.small_fern(true))
-	for kind: int in [UnpTerrainView.SCATTER_SEAGRASS, UnpTerrainView.SCATTER_WEED]:
+	for kind: int in [UnpTerrainView.SCATTER_SEAGRASS, UnpTerrainView.SCATTER_LONG_GRASS, UnpTerrainView.SCATTER_WEED]:
 		_terrain.set_scatter_reach(kind, MaterialLibrary.WEED_REACH)
 	_terrain.set_scatter_reach(UnpTerrainView.SCATTER_SMALL_FERN, MaterialLibrary.FERN_REACH)
 	for kind: int in _STONES:
@@ -477,33 +480,21 @@ func _reach_shadows(above_ground: float) -> void:
 		lighting.set_shadow_reach_above(height)
 
 
-## Keeps a picture of how deep the sea is around the camera: waves grow with the depth.
+## Keeps pictures of the sea around the camera: how deep it is (waves grow with the depth), and closer
+## by how far it is to the shore (waves roll in along it).
 func _measure_sea(place: PackedFloat64Array) -> void:
-	if _depth_job >= 0 and WorkerThreadPool.is_task_completed(_depth_job):
-		WorkerThreadPool.wait_for_task_completion(_depth_job)
-		_depth_job = -1
-		_depth_at = _depth_next
-		if _depth_texture == null:
-			_depth_texture = ImageTexture.create_from_image(_depth_image)
-			for material: ShaderMaterial in [MaterialLibrary.water(), MaterialLibrary.spray()]:
-				material.set_shader_parameter(&"depth_map", _depth_texture)
-		else:
-			_depth_texture.update(_depth_image)
-	var at := Vector2(snappedf(place[0], DEPTH_STEP), snappedf(place[2], DEPTH_STEP))
-	if _depth_job < 0 and altitude < 5000.0 and (_depth_at.x == INF or at.distance_to(_depth_at) > DEPTH_SIZE * DEPTH_STEP * 0.12):
-		_depth_next = at
-		_depth_job = WorkerThreadPool.add_task(func() -> void: _depth_image = _surface.make_depths(at.x, at.y, DEPTH_STEP, DEPTH_SIZE),
-			false, "Measure the sea")
-	var centre := Vector3(_depth_at.x - physics_world.get_origin_x(), _depth_at.y - physics_world.get_origin_z(), DEPTH_SIZE * DEPTH_STEP)
-	for material: ShaderMaterial in [MaterialLibrary.water(), MaterialLibrary.spray()]:
-		material.set_shader_parameter(&"depth_place", centre if _depth_at.x != INF else Vector3(0.0, 0.0, 1.0))
+	var at := Vector2(place[0], place[2])
+	var origin := Vector2(physics_world.get_origin_x(), physics_world.get_origin_z())
+	_depths.follow(at, origin, altitude < 5000.0)
+	_shore.follow(at, origin, altitude < SHORE_UP_TO)
 
 
 func _exit_tree() -> void:
-	for job in [_depth_job, _globe_job]:
-		if job >= 0:
-			WorkerThreadPool.wait_for_task_completion(job)
-	_depth_job = -1
+	for picture: MeasuredPicture in [_depths, _shore]:
+		if picture:
+			picture.finish()
+	if _globe_job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_globe_job)
 	_globe_job = -1
 	RenderingServer.global_shader_parameter_set(&"world_globe", Vector4(1.0, 1.0, 0.0, 0.0))
 

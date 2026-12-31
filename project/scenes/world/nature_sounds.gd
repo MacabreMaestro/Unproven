@@ -22,6 +22,8 @@ const BREAKS_WITHIN := 260.0     # metres
 const WAVE_FROM := 11.0          # metres out from the edge where a coming wave is seen
 const WOODS_AGAIN := 1.5         # s between two looks for trees
 const WOODS_REACH := 70.0
+const FEWEST_TREES := 4          # within that: birds don't sing from a lone tree on a plain
+const BUSH := 7                  # TreeKind::Bush
 const GROUND_AGAIN := 0.25       # s between two looks at what is under the ear and the rain
 const AIR_ENDS := [14000.0, 45000.0]   # metres: nothing carries sound up there
 
@@ -52,7 +54,7 @@ var _edges: Array[Dictionary] = []      # {kind, x, z, level, out (Vector2), spe
 var _surf_edges: Array[Dictionary] = [{}, {}, {}]   # the nearest edge of the sea in each third around
 var _breakers := {}                     # "x,z" -> {edge, was, before, wait}
 var _lap_in := 1.0
-var _trees := PackedFloat64Array()      # UnpWorldSurface.get_crowns()
+var _trees := PackedFloat64Array()      # UnpWorldSurface.get_crowns(), without the bushes
 var _crowns: Array[int] = [-1, -1, -1]  # the nearest of the trees in each third around
 var _water := {}                        # UnpPhysicsWorld.get_water() at the ear
 var _bottom := 0.0                      # the ground's height there
@@ -150,7 +152,11 @@ func _look_around(surface: UnpWorldSurface, place: PackedFloat64Array, delta: fl
 	if sounds.view.altitude_above_ground > 250.0:
 		_trees = PackedFloat64Array()
 	else:
-		_trees = surface.get_crowns(place[0], place[2], WOODS_REACH, 40)
+		var found := surface.get_crowns(place[0], place[2], WOODS_REACH, 80)
+		_trees = PackedFloat64Array()
+		for i in range(0, found.size(), 7):
+			if int(found[i + 4]) != BUSH and _trees.size() < 40 * 7:
+				_trees.append_array(found.slice(i, i + 7))
 	_woods = smoothstep(0.0, 24.0, _trees.size() / 7.0)
 	_crowns = [-1, -1, -1]
 	for i in _trees.size() / 7:   # nearest first
@@ -425,6 +431,10 @@ func _animals(surface: UnpWorldSurface, place: PackedFloat64Array, upright: Basi
 	var sun := sin((weather.time_of_day - 0.25) * TAU)   # above 0 by day
 	var calm := (1.0 - smoothstep(0.05, 0.35, weather.look.rain)) * (1.0 - smoothstep(9.0, 17.0, weather.look.wind.length()))
 	var mild := 1.0 - smoothstep(0.35, 0.6, _ground.b)   # not on the ice
+	# The harder it blows the fewer birds are up and about, and the less of them carries.
+	var blows := weather.look.wind.length()
+	var singing := 1.0 - smoothstep(3.0, 12.0, blows)
+	var soaring := 1.0 - smoothstep(5.0, 15.0, blows)
 	var near := 1.0 - smoothstep(60.0, 200.0, above)
 	if sounds.under_water:
 		near = 0.0
@@ -432,12 +442,13 @@ func _animals(surface: UnpWorldSurface, place: PackedFloat64Array, upright: Basi
 	_bird_in -= delta
 	if _bird_in <= 0.0:
 		var dawn := 1.0 - smoothstep(0.0, 0.35, absf(weather.time_of_day - 0.27) * 4.0)
-		var lively := smoothstep(-0.05, 0.15, sun) * calm * mild * near * _woods * (1.0 - 0.7 * smoothstep(0.4, 0.7, _ground.g))
+		var lively := smoothstep(-0.05, 0.15, sun) * calm * singing * mild * near * _woods * (1.0 - 0.7 * smoothstep(0.4, 0.7, _ground.g))
+		var trees := _trees.size() / 7
 		_bird_in = randf_range(1.4, 5.0) * lerpf(1.5, 0.6, dawn) / maxf(lively, 0.15)
-		if lively > 0.1 and not _trees.is_empty():
-			sounds.play_at("bird", _crown(randi() % (_trees.size() / 7)), randf_range(-7.0, 0.0), randf_range(0.92, 1.08))
-		elif sun < -0.2 and calm * mild * near * _woods > 0.3 and randf() < 0.22 and not _trees.is_empty():
-			sounds.play_at("owl", _crown(randi() % (_trees.size() / 7)), randf_range(-6.0, 0.0), randf_range(0.94, 1.05))
+		if lively > 0.06 and trees >= FEWEST_TREES:
+			sounds.play_at("bird", _crown(randi() % trees), randf_range(-7.0, 0.0) - 10.0 * (1.0 - singing), randf_range(0.92, 1.08))
+		elif sun < -0.2 and calm * singing * mild * near * _woods > 0.2 and randf() < 0.22 and trees >= FEWEST_TREES:
+			sounds.play_at("owl", _crown(randi() % trees), randf_range(-6.0, 0.0) - 10.0 * (1.0 - singing), randf_range(0.94, 1.05))
 	# Crickets sit in the grass around one and fall silent when one comes too close.
 	var grassy := clampf(1.0 - _ground.r * 1.6 - _ground.b * 2.0 - 0.6 * _ground.g, 0.0, 1.0)
 	var dusk := (1.0 - smoothstep(-0.12, 0.05, sun)) * calm * mild * near * grassy * (1.0 - sounds.shut_in * 0.5)
@@ -460,11 +471,11 @@ func _animals(surface: UnpWorldSurface, place: PackedFloat64Array, upright: Basi
 			sounds.play_at("frog", _place_of(banks[randi() % banks.size()]), randf_range(-7.0, 0.0), randf_range(0.9, 1.1))
 	_gull_in -= delta
 	if _gull_in <= 0.0:
-		_gull_in = randf_range(7.0, 26.0)
+		_gull_in = randf_range(7.0, 26.0) / maxf(soaring, 0.25)
 		var shore := _edges.filter(func(edge: Dictionary) -> bool: return edge.kind == &"sea" and edge.away < 220.0)
-		if sun > 0.0 and calm * near > 0.3 and not shore.is_empty():
+		if sun > 0.0 and calm * soaring * near > 0.08 and not shore.is_empty():
 			var edge: Dictionary = shore[randi() % shore.size()]
-			sounds.play_at("gull", _place_of(edge) + upright.y * randf_range(12.0, 30.0), randf_range(-6.0, 0.0), randf_range(0.92, 1.08))
+			sounds.play_at("gull", _place_of(edge) + upright.y * randf_range(12.0, 30.0), randf_range(-6.0, 0.0) - 12.0 * (1.0 - soaring), randf_range(0.92, 1.08))
 
 
 # ------------------------------------------------------------------ volcanoes and ice

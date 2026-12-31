@@ -39,6 +39,7 @@ public:
 		SCATTER_SEAGRASS,
 		SCATTER_WEED,
 		SCATTER_SMALL_FERN,
+		SCATTER_LONG_GRASS,
 	};
 
 	~UnpTerrainView() override;

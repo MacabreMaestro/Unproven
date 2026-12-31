@@ -39,6 +39,8 @@ public:
 	// Trunks that lie on the ground there: x, height of the ground, z, radius, length, yaw, tilt (radians:
 	// how far its own +x points up) each.
 	PackedFloat64Array get_fallen_trunks(double x, double z, double radius) const;
+	// Bushes, ferns and undergrowth there: x, height of the ground, z, height each.
+	PackedFloat64Array get_bushes(double x, double z, double radius) const;
 	// The crowns of trees and bushes that have leaves (no cacti, palms or dry desert bushes) within
 	// `radius` metres, nearest first, at most `most`: seven numbers each: x, height of the ground, z,
 	// the tree's height (metres), its kind (TreeKind, as tree_common.gdshaderinc), its own number
@@ -78,6 +80,9 @@ public:
 	// Depth of the sea at resolution^2 points `step` metres apart around (x, z), for the waves: L8,
 	// 255 = 64 m or more, 0 = land. May run on any thread.
 	Ref<Image> make_depths(double x, double z, double step, int resolution) const;
+	// The same way: red = height of the ground above the sea, green = metres out from the shore (below
+	// 0 on land), as half floats (core/worldgen/shore.h).
+	Ref<Image> make_shore(double x, double z, double step, int resolution) const;
 
 	// Textures for the clouds above it (core/worldgen/clouds.h): L8, cover as one image, billows
 	// as the layers of a 3D texture.

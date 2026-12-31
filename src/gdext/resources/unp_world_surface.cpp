@@ -1,6 +1,7 @@
 #include "gdext/resources/unp_world_surface.h"
 
 #include "core/worldgen/waterside.h"
+#include "core/worldgen/shore.h"
 #include "core/worldgen/clouds.h"
 #include "core/worldgen/forest.h"
 #include "core/worldgen/net.h"
@@ -37,9 +38,11 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_clearings", "areas"), &UnpWorldSurface::set_clearings);
 	ClassDB::bind_method(D_METHOD("get_trees", "x", "z", "radius"), &UnpWorldSurface::get_trees);
 	ClassDB::bind_method(D_METHOD("get_fallen_trunks", "x", "z", "radius"), &UnpWorldSurface::get_fallen_trunks);
+	ClassDB::bind_method(D_METHOD("get_bushes", "x", "z", "radius"), &UnpWorldSurface::get_bushes);
 	ClassDB::bind_method(D_METHOD("get_crowns", "x", "z", "radius", "most"), &UnpWorldSurface::get_crowns);
 	ClassDB::bind_method(D_METHOD("get_forest_cover", "x", "z"), &UnpWorldSurface::get_forest_cover);
 	ClassDB::bind_method(D_METHOD("make_depths", "x", "z", "step", "resolution"), &UnpWorldSurface::make_depths);
+	ClassDB::bind_method(D_METHOD("make_shore", "x", "z", "step", "resolution"), &UnpWorldSurface::make_shore);
 	ClassDB::bind_method(D_METHOD("count_map_details"), &UnpWorldSurface::count_map_details);
 	ClassDB::bind_method(D_METHOD("make_map_details"), &UnpWorldSurface::make_map_details);
 	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("make_cloud_cover", "seed", "resolution"), &UnpWorldSurface::make_cloud_cover);
@@ -258,6 +261,28 @@ PackedFloat64Array UnpWorldSurface::trunks(double x, double z, double radius, bo
 	return out;
 }
 
+PackedFloat64Array UnpWorldSurface::get_bushes(double x, double z, double radius) const {
+	PackedFloat64Array out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	constexpr double kBlock = unp::worldgen::kTreeBlock;
+	radius = std::clamp(radius, 0.0, 200.0);
+	for (int bz = int(std::floor((z - radius) / kBlock)); bz <= int(std::floor((z + radius) / kBlock)); ++bz) {
+		for (int bx = int(std::floor((x - radius) / kBlock)); bx <= int(std::floor((x + radius) / kBlock)); ++bx) {
+			for (const unp::worldgen::TreeItem &bush : tree_block(bx, bz)) {
+				const double at_x = bx * kBlock + bush.x;
+				const double at_z = bz * kBlock + bush.z;
+				if (unp::worldgen::is_bush(bush.kind) && bush.kind != unp::worldgen::TreeKind::Dead && (at_x - x) * (at_x - x) + (at_z - z) * (at_z - z) < radius * radius &&
+						std::none_of(m_clearings.begin(), m_clearings.end(), [&](const unp::worldgen::Clearing &area) { return area.holds(at_x, at_z); })) {
+					for (const double v : { at_x, double(bush.y), at_z, double(bush.height) }) {
+						out.push_back(v);
+					}
+				}
+			}
+		}
+	}
+	return out;
+}
+
 // The trees of one block, built once and kept a while (the last few hundred asked for).
 const std::vector<unp::worldgen::TreeItem> &UnpWorldSurface::tree_block(int bx, int bz) const {
 	constexpr std::size_t kKept = 256;
@@ -342,6 +367,19 @@ Ref<Image> UnpWorldSurface::make_depths(double x, double z, double step, int res
 		}
 	}
 	return to_layer(out.data(), resolution);
+}
+
+Ref<Image> UnpWorldSurface::make_shore(double x, double z, double step, int resolution) const {
+	ERR_FAIL_COND_V_MSG(!m_surface, Ref<Image>(), "UnpWorldSurface: call create() first.");
+	ERR_FAIL_COND_V(resolution < 4 || resolution > 1024, Ref<Image>());
+	const std::vector<unp::worldgen::ShorePoint> points = unp::worldgen::measure_shore(*m_surface, x, z, step, resolution);
+	static_assert(sizeof(unp::worldgen::ShorePoint) == 2 * sizeof(float));
+	PackedByteArray bytes;
+	bytes.resize(int64_t(points.size() * sizeof(points[0])));
+	std::memcpy(bytes.ptrw(), points.data(), std::size_t(bytes.size()));
+	Ref<Image> out = Image::create_from_data(resolution, resolution, false, Image::FORMAT_RGF, bytes);
+	out->convert(Image::FORMAT_RGH);
+	return out;
 }
 
 int UnpWorldSurface::count_map_details() const {

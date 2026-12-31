@@ -1,8 +1,8 @@
 class_name WorldSounds
 extends Node3D
 ## Everything heard in the world. This is the ear: where it is, which way it faces, what shuts it in
-## (walls, water). What makes the sounds are its three parts: NatureSounds (weather, water, animals),
-## BodySounds (people) and VehicleSounds.
+## (walls, water). What makes the sounds are its four parts: NatureSounds (weather, water, animals),
+## BodySounds (people), BushSounds (what goes through bushes) and VehicleSounds.
 ##
 ## Every sound comes from a place in the world. The engine puts it to the left or right; how loud and
 ## how dull it is with distance, and that it is quieter behind one's back, is worked out here (aim()),
@@ -17,6 +17,7 @@ const MOST := 48                 # short sounds at once
 const ABSORBED := 0.045          # dB per metre lost above ABSORBED_FROM, by the air
 const ABSORBED_FROM := 3200.0    # Hz
 const DULLER_BEHIND := 0.45      # of the dB lost behind one's back, as much again up there
+const AGAIN := 0.045             # s: the same sound at the same place again so soon is one sound, not two
 const PANS := 1.5                # how far to the side things sound (times the engine's 0.5)
 const LOOKS := 24.0              # metres: walls further off than this don't shut anything in
 const LOOKS_A_FRAME := 2
@@ -47,6 +48,7 @@ var presence := 0.0
 
 var nature := NatureSounds.new()
 var bodies := BodySounds.new()
+var bushes := BushSounds.new()
 var machines := VehicleSounds.new()
 
 var _ways := PackedVector3Array()    # looked along for walls: x and z on the map, y up
@@ -72,7 +74,7 @@ func _ready() -> void:
 		add_child(node)
 		_players.append(node)
 	_free = _players.duplicate()
-	for part: Node in [nature, bodies, machines]:
+	for part: Node in [nature, bodies, bushes, machines]:
 		part.set(&"sounds", self)
 		add_child(part)
 
@@ -131,6 +133,11 @@ func play_at(name: String, at: Vector3, db := 0.0, pitch := 1.0) -> bool:
 	var how := SoundBook.of(name)
 	if presence < 0.05 or not reaches(how, at) or not is_finite(db):
 		return false
+	var now := Time.get_ticks_msec() * 0.001
+	for shot in _shots:
+		if shot.name == name and now - float(shot.since) < AGAIN and (shot.at as Vector3).distance_squared_to(at) < 0.25:
+			shot.db = maxf(shot.db, db)   # aimed anew every frame
+			return true
 	var sound := Sounds.stream(name)
 	if sound == null:
 		return false
@@ -149,7 +156,7 @@ func play_at(name: String, at: Vector3, db := 0.0, pitch := 1.0) -> bool:
 	node.pitch_scale = clampf(pitch, 0.1, 4.0)
 	aim(node, how, at, db)
 	node.play()
-	_shots.append({"node": node, "name": name, "how": how, "at": at, "db": db})
+	_shots.append({"node": node, "name": name, "how": how, "at": at, "db": db, "since": now})
 	return true
 
 
@@ -198,6 +205,7 @@ func _process(passed: float) -> void:
 	if not still:
 		nature.update(delta)
 		bodies.update(delta)
+		bushes.update(delta)
 		machines.update(delta)
 	else:
 		_quiet_loops(delta)

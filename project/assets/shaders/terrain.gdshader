@@ -9,6 +9,7 @@ render_mode cull_back;
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/net_picture.gdshaderinc"
+#include "res://assets/shaders/surf.gdshaderinc"
 
 uniform float lod_range = 268.8;   // UnpTerrainView.get_base_range()
 uniform vec3 grass_color : source_color = vec3(0.2, 0.31, 0.12);
@@ -324,7 +325,17 @@ void fragment() {
 	// Beaches, then the sea floor.
 	float sand = (1.0 - smoothstep(2.2, 4.2, facet_height + 2.5 * (large - 0.5))) * (1.0 - materials.a) * (1.0 - 0.8 * arctic) * (1.0 - smoothstep(0.3, 0.9, muddy));
 	vec3 shore = mix(sand_color, seabed_color, smoothstep(-2.0, -25.0, real_height)) * (0.92 + 0.14 * fine);
-	shore *= mix(0.72, 1.0, smoothstep(-0.2, 0.7, real_height));   // wet where the waves reach
+	// Dark where it is wet: all of it under water, and as far up as waves have just been. (From
+	// further away, about as far as they reach.)
+	float washed = 1.0 - smoothstep(-0.2, 0.7, real_height);
+	if (sand > 0.0 && real_height < 1.5) {
+		vec3 known = shore_at(flat_at);
+		if (known.z > 0.0) {
+			washed = mix(washed, surf_wet(flat_at, real_height, known), known.z);
+		}
+	}
+	shore *= mix(1.0, 0.62, washed);
+	roughness = mix(roughness, 0.4, sand * washed * washed * smoothstep(-0.05, 0.02, real_height));
 	color = mix(color, shore, sand);
 
 	// Beds and banks of rivers and lakes: mud, icy in the cold; sand takes over toward the sea.

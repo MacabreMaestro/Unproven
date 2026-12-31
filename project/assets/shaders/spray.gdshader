@@ -1,10 +1,11 @@
 shader_type particles;
 // Spray blown off the waves near the camera in a storm (WeatherEffects). Drops only appear on the
-// crests of high waves, so there is none on land or in shallow water, and they fade out before
+// crests of high waves, and off those that break along a shore, and they fade out before
 // they could fall back below where they came from (into the sea).
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/sea.gdshaderinc"
+#include "res://assets/shaders/surf.gdshaderinc"
 
 uniform vec2 wind = vec2(10.0, 0.0);   // m/s
 uniform float reach = 80.0;            // metres around the camera
@@ -26,7 +27,14 @@ void start() {
 	// Only where a crest breaks: off the tops of the highest waves, more of them the rougher it is.
 	float size = depth > 3.0 && up > mix(0.55, 0.32, world_state.y) ? 0.25 + 0.4 * random(seed + 3u) : 0.0;
 	TRANSFORM = mat4(1.0);
-	TRANSFORM[3].xyz = bend(at, up * sea_strength(depth) + 0.1);
+	float height = up * sea_strength(depth);
+	vec3 shore = shore_at(at);
+	if (shore.z > 0.5 && shore.y > 0.0 && shore.y < 40.0) {
+		height += surf_height(at, shore);
+		float past = fract(surf_phase(at, shore.y));
+		size = max(size, past < 0.12 || past > 0.95 ? 0.2 + 0.4 * random(seed + 4u) * world_state.y : 0.0);
+	}
+	TRANSFORM[3].xyz = bend(at, height + 0.1);
 	VELOCITY = vec3(wind.x * 0.55, 1.6 + 1.6 * random(seed + 2u), wind.y * 0.55);
 	CUSTOM = vec4(size, 0.0, TRANSFORM[3].y, 0.0);   // size, age 0..1, height it started at
 	COLOR.a = 0.0;

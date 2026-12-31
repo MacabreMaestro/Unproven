@@ -4,6 +4,7 @@
 
 #include "core/worldgen/forest.h"
 #include "core/worldgen/noise.h"
+#include "core/worldgen/shore.h"
 #include "core/worldgen/waterside.h"
 #include "core/worldgen/world_surface.h"
 
@@ -578,4 +579,46 @@ TEST_CASE("water's edge: found where wet meets dry, pointing at the water") {
 	CHECK(narrow * 50 < edges);
 	CHECK(rivers > 20);
 	CHECK(lakes > 20);
+}
+
+TEST_CASE("the shore: how far it is, on both sides") {
+	const WorldSurface &surface = water_surface();
+	const double half = surface.size() * 0.4;
+	unp::worldgen::Rng rng(12);
+	int beaches = 0, checked = 0, off = 0;
+	for (int i = 0; i < 20000 && beaches < 12; ++i) {
+		const double x = rng.range(float(-half), float(half)), z = rng.range(float(-half), float(half));
+		const float here = surface.height(x, z);
+		if (here < 0.2f || here > 3.0f) {
+			continue;
+		}
+		constexpr int kSide = 96;
+		constexpr double kStep = 2.0;
+		const std::vector<unp::worldgen::ShorePoint> points = unp::worldgen::measure_shore(surface, x, z, kStep, kSide);
+		REQUIRE(points.size() == std::size_t(kSide) * kSide);
+		int wet = 0;
+		for (const auto &p : points) {
+			CHECK((p.out < 0.0f) == (p.height >= 0.0f && p.out != 0.0f));
+			wet += p.height < 0.0f;
+		}
+		if (wet < 500 || wet > 8500) {
+			continue;
+		}
+		++beaches;
+		// Never further than the nearest point on the other side, and not much nearer.
+		for (std::size_t n = 0; n < points.size(); n += 211) {
+			double nearest = 1e9;
+			for (std::size_t m = 0; m < points.size(); ++m) {
+				if ((points[m].height < 0.0f) != (points[n].height < 0.0f)) {
+					nearest = std::min(nearest, kStep * std::hypot(double(m % kSide) - double(n % kSide), double(m / kSide) - double(n / kSide)));
+				}
+			}
+			const double found = std::fabs(points[n].out);
+			++checked;
+			off += found > nearest * 1.1 + 0.1 || found < nearest - 3.0;
+		}
+	}
+	MESSAGE("beaches " << beaches << ", points " << checked << ", off " << off);
+	CHECK(beaches > 3);
+	CHECK(off * 50 < checked);
 }
