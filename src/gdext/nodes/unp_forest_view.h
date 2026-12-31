@@ -8,6 +8,7 @@
 //    drawn. They are collected again whenever the camera has moved a few metres; turning it costs
 //    nothing.
 // The shaders fade from one to the other, so both know the same distances.
+#include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/multi_mesh.hpp>
 #include <godot_cpp/classes/node3d.hpp>
@@ -49,6 +50,11 @@ public:
 	// it from every side: half its width at the foot, at a height between, and at the top; that height
 	// and the top's; and how far it reaches from its middle at all.
 	PackedFloat32Array get_outlines() const;
+	// A picture drawn over nothing (RGBA8, its edges blended with black), with all its smaller copies:
+	// every pixel gets the full colour of what is drawn there, however little of it that is, and
+	// where nothing is, the colour of what is next to it. So no edge turns dark, however small the
+	// picture is shown.
+	static Ref<Image> finish_picture(const Ref<Image> &drawn);
 	// A flat square 1 x 1 around its middle, in two halves one above the other, with the material that
 	// shows the pictures.
 	void set_far_mesh(const Ref<Mesh> &mesh) { m_far_mesh = mesh; }

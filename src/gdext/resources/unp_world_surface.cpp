@@ -6,6 +6,7 @@
 #include "core/worldgen/forest.h"
 #include "core/worldgen/net.h"
 #include "core/worldgen/parallel.h"
+#include "core/worldgen/scatter.h"
 
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
@@ -37,6 +38,7 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_volcanoes"), &UnpWorldSurface::get_volcanoes);
 	ClassDB::bind_method(D_METHOD("set_clearings", "areas"), &UnpWorldSurface::set_clearings);
 	ClassDB::bind_method(D_METHOD("get_trees", "x", "z", "radius"), &UnpWorldSurface::get_trees);
+	ClassDB::bind_method(D_METHOD("get_big_rocks", "x", "z", "radius"), &UnpWorldSurface::get_big_rocks);
 	ClassDB::bind_method(D_METHOD("get_fallen_trunks", "x", "z", "radius"), &UnpWorldSurface::get_fallen_trunks);
 	ClassDB::bind_method(D_METHOD("get_bushes", "x", "z", "radius"), &UnpWorldSurface::get_bushes);
 	ClassDB::bind_method(D_METHOD("get_crowns", "x", "z", "radius", "most"), &UnpWorldSurface::get_crowns);
@@ -193,7 +195,7 @@ Vector4 UnpWorldSurface::get_wetness(double x, double z) const {
 Dictionary UnpWorldSurface::make_water(double x, double z, double side, double step, double narrowest) const {
 	Dictionary out;
 	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
-	const unp::worldgen::WaterMesh mesh = m_surface->waters().mesh(x, z, side, std::max(step, 1.0), float(narrowest));
+	const unp::worldgen::WaterMesh mesh = m_surface->waters().mesh(x, z, side, std::max(step, 1.0), float(narrowest), [this](double at_x, double at_z) { return m_surface->height(at_x, at_z); });
 	if (mesh.indices.empty()) {
 		return out;
 	}
@@ -233,6 +235,32 @@ PackedFloat64Array UnpWorldSurface::get_trees(double x, double z, double radius)
 
 PackedFloat64Array UnpWorldSurface::get_fallen_trunks(double x, double z, double radius) const { return trunks(x, z, radius, true); }
 
+PackedFloat64Array UnpWorldSurface::get_big_rocks(double x, double z, double radius) const {
+	PackedFloat64Array out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	constexpr double kSide = unp::worldgen::ScatterCell::kSide;
+	radius = std::clamp(radius, 0.0, 200.0);
+	for (int cz = int(std::floor((z - radius) / kSide)); cz <= int(std::floor((z + radius) / kSide)); ++cz) {
+		for (int cx = int(std::floor((x - radius) / kSide)); cx <= int(std::floor((x + radius) / kSide)); ++cx) {
+			for (const unp::worldgen::BigRock &rock : unp::worldgen::big_rocks(*m_surface, { cx, cz })) {
+				const unp::worldgen::ScatterItem &item = rock.item;
+				const double rx = cx * kSide + item.x;
+				const double rz = cz * kSide + item.z;
+				if ((rx - x) * (rx - x) + (rz - z) * (rz - z) >= radius * radius ||
+						std::any_of(m_clearings.begin(), m_clearings.end(), [&](const unp::worldgen::Clearing &area) { return area.holds(rx, rz); })) {
+					continue;
+				}
+				const float *size = unp::worldgen::kStoneSize[int(rock.kind) - int(unp::worldgen::ScatterKind::RoundStone)];
+				const double height = double(size[1] * item.scale * item.stretch);
+				for (const double v : { rx, double(item.y), rz, double(size[0] * item.scale), double(size[2] * item.scale), height, double(item.yaw), 0.35 * height }) {
+					out.push_back(v);
+				}
+			}
+		}
+	}
+	return out;
+}
+
 PackedFloat64Array UnpWorldSurface::trunks(double x, double z, double radius, bool fallen) const {
 	PackedFloat64Array out;
 	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
@@ -244,7 +272,7 @@ PackedFloat64Array UnpWorldSurface::trunks(double x, double z, double radius, bo
 				const double tx = bx * kBlock + tree.x;
 				const double tz = bz * kBlock + tree.z;
 				const double r = unp::worldgen::trunk_radius(tree);
-				const bool lies = tree.kind == unp::worldgen::TreeKind::Dead && tree.variant == unp::worldgen::kFallenTrunk;
+				const bool lies = unp::worldgen::is_log(tree.kind, tree.variant);
 				if (r > 0.0 && lies == fallen && (tx - x) * (tx - x) + (tz - z) * (tz - z) < radius * radius &&
 						std::none_of(m_clearings.begin(), m_clearings.end(), [&](const unp::worldgen::Clearing &area) { return area.holds(tx, tz); })) {
 					for (const double v : { tx, double(tree.y), tz, r, double(tree.height) }) {

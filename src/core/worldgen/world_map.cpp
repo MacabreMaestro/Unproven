@@ -191,7 +191,7 @@ void WorldMap::color_part(int x0, int y0, int x1, int y1, std::uint8_t *rgba) co
 				const float massif = smoothstep(0.36f, 0.6f, m_rugged[i]);
 				const float shore = (1.0f - smoothstep(0.002f, 0.0075f, coast)) * (1.0f - massif);
 				// Hills by height; in deserts, the dune fields.
-				const float dunes = desert * smoothstep(0.07f, 0.2f, m_rugged[i]);
+				const float dunes = desert > 0.0f ? desert * dune_field(m_settings.seed, side(), (double(x) + 0.5) / res - 0.5, (double(y) + 0.5) / res - 0.5, m_rugged[i]) : 0.0f;
 				const float hilly = std::max(smoothstep(60.0f, 260.0f, height), 0.7f * dunes);
 				const float rocky = smoothstep(600.0f, 1500.0f, height);
 				const float rainforest = m_rainforest[i];

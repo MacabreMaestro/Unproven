@@ -12,7 +12,7 @@ namespace {
 constexpr int kTreesAcross = 5;   // places tried along a block's side: one tree per 6.4 x 6.4 m at most
 constexpr int kBushesAcross = 4;
 constexpr int kUndergrowthAcross = 10; // in rainforest, on top of those
-constexpr int kDeadAcross = 2;
+constexpr int kDeadAcross = 3;
 constexpr int kStep = 8;          // metres between the points a block looks at the ground
 constexpr int kPoints = kTreeBlock / kStep + 1;
 constexpr std::uint32_t kSeedOffset = 900u;   // apart from grass, shrubs and stones (scatter.cpp)
@@ -48,11 +48,15 @@ constexpr Model kCacti[kTreeVariants[int(TreeKind::Cactus)]] = {
 	{ 0.8f, 1.7f, 0.3f },
 	{ 0.45f, 1.0f, 0.42f },
 };
-// Dead wood: nothing a vehicle couldn't drive round or over.
+// Dead wood: nothing a vehicle couldn't drive round.
 constexpr Model kDead[kTreeVariants[int(TreeKind::Dead)]] = {
 	{ 3.0f, 6.5f, 0.028f }, // lying, so many metres long
 	{ 2.5f, 6.0f, 0.03f },  // standing
 	{ 1.4f, 2.8f, 0.0f },   // a branch
+	{ 5.0f, 10.0f, 0.036f }, // an old log
+	{ 0.5f, 1.0f, 0.36f },  // a stump
+	{ 1.8f, 3.6f, 0.06f },  // a broken piece
+	{ 5.0f, 9.0f, 0.03f },  // uprooted
 };
 const Model &model_of(TreeKind kind, int variant) {
 	return kind == TreeKind::Cactus ? kCacti[variant] : kind == TreeKind::Dead ? kDead[variant] : kModels[int(kind)];
@@ -342,7 +346,21 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 			return dx * dx + dz * dz < room * room;
 		});
 	};
-	// Dead wood: here and there in the woods, more of it in rainforest.
+	// No trunk stands where a log would lie (as `free`, along all of it).
+	const auto fits = [&](const TreeItem &log) {
+		const float x = turned ? float(kTreeBlock) - log.x : log.x;
+		const float z = turned ? float(kTreeBlock) - log.z : log.z;
+		const float ax = std::cos(log.yaw), az = -std::sin(log.yaw);
+		const float thick = trunk_radius(log);
+		return std::none_of(out.begin() + std::ptrdiff_t(before), out.end(), [&](const TreeItem &o) {
+			const float dx = o.x - offset_x - x, dz = o.z - offset_z - z;
+			const float beyond = std::max(std::fabs(dx * ax + dz * az) - 0.5f * log.height, 0.0f);
+			const float aside = dx * az - dz * ax;
+			const float room = trunk_radius(o) + thick + 0.15f;
+			return trunk_radius(o) > 0.0f && beyond * beyond + aside * aside < room * room;
+		});
+	};
+	// Dead wood: a fair amount of it in the woods, all over the place in rainforest.
 	for (int j = 0; j < kDeadAcross; ++j) {
 		for (int i = 0; i < kDeadAcross; ++i) {
 			TreeItem item = place(kDeadAcross, i, j);
@@ -351,13 +369,26 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 			const int at = near_point(item);
 			const SurfacePoint &p = ground[at];
 			const float woods = smoothstep(0.12f, 0.45f, cover[at]) * (1.0f - arid[at]);
-			if (keep >= woods * mix(0.13f, 0.5f, p.rainforest) || slope_at(at) > 0.32f || p.height < 4.5f || p.desert > 0.2f || !free(item, 1.6f)) {
+			if (keep >= woods * mix(0.17f, 0.66f, p.rainforest) || slope_at(at) > 0.32f || p.height < 4.5f || p.desert > 0.2f || !free(item, 1.6f)) {
 				continue;
 			}
 			item.kind = TreeKind::Dead;
-			look = look < 0.5f ? 0.1f : look < 0.72f ? 0.5f : 0.9f; // half of it trunks that lie there
+			// Three in five of them trunks that lie there.
+			const int sort = look < 0.26f ? kFallenTrunk : look < 0.38f ? kOldLog : look < 0.52f ? kBrokenLog : look < 0.62f ? kUprooted
+					: look < 0.75f ? kStump : look < 0.86f ? kStandingTrunk : kFallenBranch;
+			look = (float(sort) + 0.5f) / float(kTreeVariants[int(TreeKind::Dead)]);
 			sized(item, size);
-			if (item.variant != kStandingTrunk) { // lies on the slope there is
+			if (is_log(item.kind, item.variant)) { // it lies between the trees, whichever way it fits
+				item.height *= 1.0f + 0.7f * p.rainforest; // from trees as tall as those there
+				int turns = 0;
+				for (; turns < 8 && !fits(item); ++turns) {
+					item.yaw += 0.3926991f;
+				}
+				if (turns == 8) {
+					continue;
+				}
+			}
+			if (sort != kStandingTrunk && sort != kStump) { // lies on the slope there is
 				const double x = double(x0) + item.x, z = double(z0) + item.z;
 				const double ex = std::cos(item.yaw) * item.height * 0.4, ez = -std::sin(item.yaw) * item.height * 0.4;
 				item.tilt = std::atan2(surface.height(x + ex, z + ez) - surface.height(x - ex, z - ez), item.height * 0.8f);

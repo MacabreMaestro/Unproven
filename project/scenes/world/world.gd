@@ -555,7 +555,7 @@ func _unhandled_input(event: InputEvent) -> void:
 # ------------------------------------------------------------------ save / load
 
 func collect_state() -> Dictionary:
-	return {
+	var state := {
 		"play_time": play_time,
 		"day": day,
 		"time_of_day": time_of_day,
@@ -576,6 +576,46 @@ func collect_state() -> Dictionary:
 		"players": shared.all_places(),
 		"nations": shared.all_nations(),
 	}
+	state["ground"] = _places_in(state).map(func(place: Array) -> float: return surface.get_height(place[0], place[2]))
+	return state
+
+
+## Every place [x, altitude, z, ...] in a saved state, always in the same order: those of players,
+## editors and vehicles.
+static func _places_in(state: Dictionary) -> Array:
+	var out := []
+	var players: Variant = state.get("players")
+	for one: Variant in [state.get("player")] + (players.values() if players is Dictionary else []):
+		out.append(one.get("position") if one is Dictionary else null)
+	var editors: Variant = state.get("editors", state.get("vehicle editors"))
+	out.append_array(editors if editors is Array else [])
+	var saved: Variant = state.get("vehicles")
+	for one: Variant in saved if saved is Array else []:
+		out.append(one.get("place") if one is Dictionary else null)
+	return out.filter(func(place: Variant) -> bool:
+		return place is Array and place.size() >= 3 and place.slice(0, 3).all(func(v: Variant) -> bool: return (v is float or v is int) and is_finite(v)))
+
+
+## A later version may make the ground of the same map higher or lower. What stood on it is put as
+## far above the new ground as it was above the old, so that nothing is buried or falls. The heights
+## of the ground are saved for that ("ground"); without them only what would be buried is lifted out.
+func _follow_ground(state: Dictionary) -> Dictionary:
+	state = state.duplicate(true)
+	var places := _places_in(state)
+	var ground: Variant = state.get("ground")
+	var known: bool = ground is Array and ground.size() == places.size()
+	var first_vehicle := _places_in({"player": state.get("player"), "players": state.get("players"), "editors": state.get("editors", state.get("vehicle editors"))}).size()
+	for i in places.size():
+		var place: Array = places[i]
+		var now := surface.get_height(place[0], place[2])
+		if known and (ground[i] is float or ground[i] is int) and ground[i] > 0.0 and now > 0.0:
+			if absf(now - ground[i]) > 0.05:   # else it is as it was
+				place[1] += now - ground[i]
+		elif i < first_vehicle:
+			place[1] = maxf(place[1], now)
+		elif place[1] < now - 1.5:   # (the middle of a vehicle may well be a little lower than the ground)
+			place[1] = now + 1.0
+	return state
 
 
 ## Saves into this world's slot (a throwaway world gets its own slot on its first save).
@@ -624,6 +664,7 @@ func autosave(reason: String) -> void:
 
 
 func restore(state: Dictionary) -> void:
+	state = _follow_ground(state)
 	play_time = float(state.get("play_time", 0.0))
 	var p: Dictionary = state.get("player", {})
 	nation = int(p.get("nation", 0))
@@ -655,6 +696,7 @@ func restore(state: Dictionary) -> void:
 
 ## The world as it was in `state`, with everyone staying where they are.
 func go_back_to(state: Dictionary) -> void:
+	state = _follow_ground(state)
 	play_time = float(state.get("play_time", play_time))
 	follow_clock(int(state.get("day", day)), clampf(float(state.get("time_of_day", time_of_day)), 0.0, 1.0),
 		state.get("time_held") == true, float(state.get("clock", clock)), true)

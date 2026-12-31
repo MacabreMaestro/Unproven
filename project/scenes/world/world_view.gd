@@ -60,12 +60,14 @@ const CARRIED_FROM := 60000.0        # above this the globe and the sky turn wit
 const TRUE_BELOW := 30000.0          # ... and below this again with the map under it
 const JUMP := 50000.0                # m in one frame: the camera was put somewhere else
 ## What one looks into under water.
-const WATER_COLORS := {&"sea": Vector3(0.03, 0.17, 0.21), &"lake": Vector3(0.03, 0.15, 0.16), &"river": Vector3(0.06, 0.17, 0.15)}
+const WATER_COLORS := {&"sea": Vector3(0.03, 0.17, 0.21), &"lake": Vector3(0.03, 0.15, 0.16), &"river": Vector3(0.06, 0.17, 0.15),
+	&"oasis": Vector3(0.17, 0.115, 0.05)}
 const EFFECTS_UP_TO := 2500.0        # m above the ground: from there no contact shadow or reflection can be seen
 const ABOVE_WEATHER := Vector2(4000.0, 12000.0)   # altitudes between which storms are left below
 const AIR_HEIGHT := 8000.0           # m, as in world_common.gdshaderinc
 const CLEAR_AIR := 1.0 / 150000.0    # share of the view lost per metre at sea level
-const WATER_HAZE := 3.0 / 70.0
+const WATER_HAZE := 3.0 / 70.0         # share of the view lost per metre
+const WATER_MURK := {&"sea": 1.0, &"lake": 1.0, &"river": 1.5, &"oasis": 22.0}   # times that: an arm's length or two in mud
 const MAX_PUSHERS := 16              # as in plant.gdshaderinc
 const PUSH_DISTANCE := 60.0
 const PUSH_RISE := 5.0               # how quickly plants give way (per second)
@@ -75,7 +77,7 @@ const CLEAR_WATER := 2.5             # times the object distance up to which you
 const WAVES_REACH := 2500.0          # m out to which waves are drawn, at least
 const DEPTH_SIZE := 320              # pixels of the picture of the sea's depth: 5 km across, as far as waves are drawn
 const DEPTH_STEP := 16.0             # metres between them
-const SHORE_SIZE := 384              # the same for how far it is to the shore: 770 m across
+const SHORE_SIZE := 448              # the same for how far it is to the shore: 900 m across
 const SHORE_STEP := 2.0
 const SHORE_UP_TO := 600.0           # m of altitude from where waves running up a beach can be made out
 const _STONES := {
@@ -317,8 +319,8 @@ func _show_waterline(camera: Camera3D, at: Vector3, up: Vector3, below_surface: 
 	var along := physics_world.get_water_level(at + ahead * 0.5)
 	if across > -1e5 and along > -1e5:
 		normal = (up - side * (across - level) * 2.0 - ahead * (along - level) * 2.0).normalized()
-	var density := WATER_HAZE * (1.5 if _water_kind == &"river" else 1.0)
-	var color: Vector3 = WATER_COLORS[_water_kind] * clampf((lighting.horizon_color.x + lighting.horizon_color.y + lighting.horizon_color.z) * 0.6, 0.02, 1.0)
+	var density: float = WATER_HAZE * WATER_MURK[_water_kind]
+	var color: Vector3 = WATER_COLORS[_water_kind] * clampf((lighting.horizon_color.x + lighting.horizon_color.y + lighting.horizon_color.z) * 0.6, 0.004, 1.0)
 	_waterline.show_for(camera, below_surface, normal, up, underwater, density, color)
 
 
@@ -355,7 +357,7 @@ func _process(delta: float) -> void:
 	under_by = maxf(0.0, below_surface)
 	var ground_height := altitude - ground_below
 	water_top = float(water_here.level) if water_here.has("level") else (0.0 if ground_height > -2.0 else -1e6)
-	_water_kind = water_here.get("kind", &"sea")
+	_water_kind = &"oasis" if water_here.get("muddy", false) else water_here.get("kind", &"sea")
 	# Under water once all of the camera's lens is (Waterline draws the part of the view below the
 	# surface until then), with a little either way so that it doesn't flicker in and out.
 	var up := physics_world.get_upright(at).y
@@ -503,6 +505,7 @@ func _exit_tree() -> void:
 func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> void:
 	var rs := RenderingServer
 	lighting.set_storm_level(weather.look.gloom() * (1.0 - smoothstep(ABOVE_WEATHER.x, ABOVE_WEATHER.y, altitude)))
+	lighting.set_depth(under_by)
 	lighting.set_screen_effects(above_ground < EFFECTS_UP_TO)
 	var damp := _map.get_rainforest(Vector2(place[0], place[2]) / 1000.0) * (1.0 - smoothstep(60.0, 400.0, above_ground))
 	_humidity = move_toward(_humidity, damp, get_process_delta_time() * 0.2)   # it changes over a few seconds
@@ -513,7 +516,7 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	rs.global_shader_parameter_set(&"world_place",
 		Vector4(place[0] - physics_world.get_origin_x(), above_ground, place[2] - physics_world.get_origin_z(), 1.0 if _inside_ground else 0.0))
 	rs.global_shader_parameter_set(&"world_sun_direction", lighting.light_direction())
-	var brightness := clampf((horizon.x + horizon.y + horizon.z) * 0.6, 0.02, 1.0)
+	var brightness := clampf((horizon.x + horizon.y + horizon.z) * 0.6, 0.004, 1.0)
 	var water: Vector3 = WATER_COLORS[_water_kind] * brightness * exp(-under_by * 0.035)   # darker the deeper (world_common: water_light)
 	var north := _map.direction_at(Vector2(place[0], place[2]) / 1000.0).y
 	rs.global_shader_parameter_set(&"world_under", under_by)
@@ -525,7 +528,7 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	var density := CLEAR_AIR
 	var height := AIR_HEIGHT
 	if underwater:
-		density = WATER_HAZE * (1.5 if _water_kind == &"river" else 1.0)
+		density = WATER_HAZE * WATER_MURK[_water_kind]
 		horizon = water
 	rs.global_shader_parameter_set(&"world_haze", Vector4(density, height, 1.0 if underwater else 1.0 - lighting.sun_fogged, 1.0 if underwater else 0.0))
 	# The same for objects without a shader of their own.

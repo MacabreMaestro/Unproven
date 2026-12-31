@@ -7,11 +7,13 @@
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
+#include "core/common/surf.h"
 #include "core/common/waves.h"
 #include "core/physics/drive.h"
 #include "core/physics/frame.h"
 #include "core/physics/ground_collision.h"
 #include "core/physics/layers.h"
+#include "core/physics/shore_map.h"
 
 #include <cstddef>
 #include <functional>
@@ -143,6 +145,10 @@ public:
 	void set_sea_state(double time, float storm, const unp::SeaHeading &heading = {});
 	// Altitude of the surface of the sea at a place.
 	double sea_level(const Place &place) const;
+	// How high above the still sea waves wash over the beach at a place; below 0 where there is none.
+	double surf_reach(const Place &place) const;
+	// Waits until the shores that something has come near are known (tests).
+	void finish_shores() const;
 	// The water a place is in or over. All that floats, swims or wades goes by this alone, whatever
 	// kind of water it is: they differ in their surface (waves) and in how they flow.
 	struct Water {
@@ -150,6 +156,7 @@ public:
 		double level;        // altitude of its surface there
 		JPH::Vec3 flow;      // m/s, level: x and z as on the map, y 0
 		Kind kind = kSea;
+		bool muddy = false;  // an oasis: one can't see far in it
 	};
 	bool water_at(const Place &place, Water &out) const;
 	// How wet the rain has made the ground, 0 to 1: tires hold less on it.
@@ -214,6 +221,8 @@ private:
 	std::unique_ptr<JPH::JobSystemThreadPool> m_jobs;
 	std::unique_ptr<JPH::PhysicsSystem> m_system;
 	std::unique_ptr<GroundCollision> m_ground;
+	std::unique_ptr<ShoreMap> m_shores; // for the waves that roll in to them (surf.h)
+	Surf surf(const Place &place, double height, JPH::Vec3 &push) const;
 	Chart m_chart;
 	bool m_sea = false;
 	bool m_arctic_rivers = true;

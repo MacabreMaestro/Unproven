@@ -154,6 +154,7 @@ vec3 strata(float layer, float region, float fine, float desert, float side, flo
 	vec3 sandstone = mix(vec3(0.14, 0.075, 0.05), vec3(0.33, 0.19, 0.125), tone);
 	float reddish = smoothstep(0.6, 0.9, fract(bed.x * 7.3)) * (1.0 - blend);
 	vec3 color = mix(greystone, sandstone, clamp(reddish * 0.45 + desert + 0.5 * smoothstep(0.5, 0.7, region), 0.0, 1.0));
+	color = mix(color, color * vec3(1.45, 1.05, 0.8), desert);   // mesas glow red
 	color *= 1.0 - (0.5 - 0.25 * blend) * bed.y;   // the darker seam between one layer and the next
 	float stain = noise_at(vec2(side * 2.5, real_height * 0.35), vec2(side_x * 2.5, 0.0), vec2(side_y * 2.5, 0.0), 1.0 / 160.0);
 	color *= 1.0 - 0.26 * smoothstep(0.52, 0.72, stain) + 0.12 * smoothstep(0.45, 0.25, stain);
@@ -404,7 +405,7 @@ void fragment() {
 	// Sand and snow up close: a fine grain, and prints lit like dents with a pushed-up rim, the
 	// shadow of their sunward edge in them, and a touch of parallax so they look as deep as they are.
 	// Loose ground takes prints up to where it turns to rock (about 40 degrees); snow on rock too.
-	float loose = max(max(max(desert, arctic), 0.8 * mud) * (1.0 - rock) * (1.0 - lake_ice), snow) * smoothstep(0.6, 0.78, up);
+	float loose = max(max(max(desert, arctic), max(0.8 * mud, sand)) * (1.0 - rock) * (1.0 - lake_ice), snow) * smoothstep(0.6, 0.78, up);
 	// Grass takes faint ones: pressed-down, darker, hardly any dent.
 	float grassy = max(1.0 - desert - arctic, 0.0) * (1.0 - rock) * (1.0 - snow) * smoothstep(0.6, 0.78, up);
 	float marks = max(loose, grassy * 0.35);

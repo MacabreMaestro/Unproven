@@ -38,6 +38,7 @@ struct GroundInput {
 	float arctic = 0.0f;
 	float desert = 0.0f;
 	float rugged = 0.0f;
+	float range = 1.0f;       // 0..1, how much of the land around is mountains (mountain_ranges())
 	ReliefSample relief;
 };
 struct Ground {
@@ -47,6 +48,17 @@ struct Ground {
 	float cliff = 0.0f;  // 0 = the coast here is a beach, 1 = a sheer cliff
 };
 Ground shape_ground(const GroundInput &in);
+
+// 0..1 for every pixel from (x0, y0) up to (x1, y1): how much of the land around it, some 20 km
+// each way, is mountains. Mountains stand as high as their range is large: a lone patch stays low,
+// and the middle of a great range is the highest. Exactly the same whichever part is asked for.
+std::vector<float> mountain_ranges(const WorldMap &map, int x0, int y0, int x1, int y1);
+// How many pixels away a pixel's ruggedness still counts in mountain_ranges().
+int range_reach(const WorldMap &map);
+
+// 0..1: how much of a desert's ground is dunes here. Nearly everywhere in it; ground that is even
+// on the map (`rugged`) keeps some flats between them.
+float dune_field(std::uint64_t world_seed, double side_meters, double u, double v, float rugged);
 
 // The relief noise for every pixel. Costs far more than the rest, so painting keeps it around.
 struct ReliefNoise {

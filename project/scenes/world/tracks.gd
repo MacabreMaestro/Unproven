@@ -49,6 +49,8 @@ const SPRINTING := 6.0         # m/s: from here on a foot kicks up what it stand
 const TOE_OUT := 0.1           # radians each foot points outward
 const LONGEST := 180.0         # seconds a print lasts in still air
 const SHORTEST := 45.0         # and in a gale: long enough to see where one just walked
+const UNDER_WATER := 25.0      # seconds on the bed of the sea, a lake or a river
+const WASHED := 9.0            # and on a beach where waves run over them: gone with the second or so
 const SINKS_IN := 0.3          # seconds a print takes to press in
 
 @export var physics_world: UnpPhysicsWorld
@@ -63,7 +65,9 @@ class Layer extends RefCounted:
 	var fade := ColorRect.new()        # takes one step of depth off everything, when one is due
 	var clear := Node2D.new()          # empties strips that come into the map from the far side
 	var stamps := Node2D.new()         # draws new prints
+	var washes := Node2D.new()         # takes a little off those that water smooths over (_wash)
 	var strips: Array[Rect2] = []
+	var new_washes: Array = []
 	var new_stamps: Array = []         # what to draw next time (see Tracks._pending)
 
 var _pixels := -1
@@ -80,6 +84,7 @@ var _kept := {}                # square -> Array of notes: [stamp, real place, _
 var _kept_order: Array[Array] = []   # every note, oldest first from _kept_from on
 var _forgot_at := Vector2.INF  # real place around which _forget_far last looked
 var _kept_from := 0
+var _wet: Array[Array] = []    # notes of prints that water smooths over: [note, steps due]
 var _filled := 0.0             # how much depth the wind has taken off everything so far
 # The walk (see _footsteps)
 var _last_feet := Vector3.INF
@@ -121,6 +126,12 @@ func _ready() -> void:
 		layer.stamps.material = add
 		layer.stamps.draw.connect(_draw_stamps.bind(layer))
 		layer.viewport.add_child(layer.stamps)
+		layer.washes.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		layer.washes.material = subtract
+		layer.washes.draw.connect(func() -> void:
+			_draw_marks(layer.washes, layer, layer.new_washes)
+			layer.new_washes = [])
+		layer.viewport.add_child(layer.washes)
 		terrain.set_shader_parameter([&"track_map_far", &"track_map", &"track_map_near"][_layers.size()], layer.viewport.get_texture())
 		_layers.append(layer)
 	terrain.set_shader_parameter(&"track_size", MIDDLE_SIZE)
@@ -191,14 +202,16 @@ func _update(delta: float) -> void:
 	_footsteps(feet, flat, delta)
 	_keep_pending()
 	_sink(delta)
+	_wash(delta)
 	# A canvas item draws what it drew last time again: so both are drawn anew, empty if nothing
 	# is new, and a map is only drawn when there is something to draw.
 	for layer in _layers:
 		for stamp: Array in _pending:
 			if _is_on(layer, stamp[1]):
 				layer.new_stamps.append(stamp)
-		if not layer.new_stamps.is_empty() or not layer.strips.is_empty() or layer.fade.visible:
+		if not layer.new_washes.is_empty() or not layer.new_stamps.is_empty() or not layer.strips.is_empty() or layer.fade.visible:
 			layer.stamps.queue_redraw()
+			layer.washes.queue_redraw()
 			layer.clear.queue_redraw()
 			layer.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_pending.clear()
@@ -223,6 +236,48 @@ func press(picture: Texture2D, flat: Vector2, angle: float, size: Vector2, depth
 	_sinking.append([stamp, 0.0, sinking])
 
 
+## Water smooths prints over far sooner than the wind fills them in: those on the bed of the sea, a
+## lake or a river, and on a beach those the waves run over. The same print is taken off again, a step
+## of 1/255 at a time, the finest the maps hold.
+func _wash(delta: float) -> void:
+	var left: Array[Array] = []
+	for one in _wet:
+		var note: Array = one[0]
+		if _left_of(note) <= 0.0 or not _kept.has(note[3]):
+			continue
+		left.append(one)
+		one[1] += delta * 255.0 / float(one[2])
+		var steps := floorf(one[1])
+		if steps < 1.0:
+			continue
+		one[1] -= steps
+		var stamp: Array = note[0]
+		var off := minf(steps / 255.0, stamp[4])
+		stamp[4] -= off
+		var piece := stamp.duplicate()
+		piece[1] = note[1] - _unwrap
+		piece[4] = off
+		piece[5] = 0.0
+		for layer in _layers:
+			if _is_on(layer, piece[1]):
+				layer.new_washes.append(piece)
+	_wet = left
+
+
+## Seconds a print lasts at a place on the ground for the water there, 0: it is dry.
+func _washed_in(at: Vector3) -> float:
+	var altitude := physics_world.get_altitude(at)
+	var water := physics_world.get_water(at)
+	if water.is_empty():
+		return 0.0
+	if float(water.level) > altitude + 0.25:
+		return UNDER_WATER
+	# Where the waves of the sea run up to (surf.gdshaderinc: surf_run_up).
+	if water.get("kind", &"sea") == &"sea" and altitude < physics_world.get_surf_reach(at):
+		return WASHED
+	return UNDER_WATER if float(water.level) > altitude else 0.0
+
+
 ## Draws a little more of each print that is still pressing in (drawing adds up).
 func _sink(delta: float) -> void:
 	var still: Array = []
@@ -244,8 +299,8 @@ func _sink(delta: float) -> void:
 ## A foot of a body came down (CharacterRig.foot_down): `at` the middle of its sole in the scene,
 ## `heading` the way the body faces. `who`: 0 for the player, else the member (other players).
 func foot_down(left: bool, at: Vector3, heading: Vector3, speed: float, who: int) -> void:
-	if _centre == Vector2.INF or physics_world.get_water_level(at) > physics_world.get_altitude(at) + 0.25:
-		return   # not yet started, or wading: the water takes the print
+	if _centre == Vector2.INF:
+		return   # not yet started
 	var place := physics_world.to_world(at)
 	var real := Vector2(place[0], place[2])
 	var flat := real - _unwrap
@@ -261,6 +316,9 @@ func foot_down(left: bool, at: Vector3, heading: Vector3, speed: float, who: int
 	var angle := Vector2(heading.dot(upright.x), heading.dot(upright.z)).angle() + (-TOE_OUT if left else TOE_OUT)
 	var running := smoothstep(5.0, 7.5, speed)
 	put_foot(flat, angle, left, lerpf(0.85, 1.0, running), lerpf(1.0, 1.1, running))
+	var lasts := _washed_in(at)
+	if lasts > 0.0:
+		_wet.append([_kept_order.back(), 0.0, lasts])
 	if speed > SPRINTING:
 		_scuff(flat, angle, speed)
 
@@ -289,6 +347,7 @@ func _follow(flat: Vector2) -> void:
 		for layer in _layers:
 			layer.strips = [Rect2(0, 0, _pixels, _pixels)]
 			layer.new_stamps.clear()
+			layer.new_washes.clear()
 			var half := Vector2.ONE * (layer.size * 0.5 - EDGE)
 			_draw_kept(layer, Rect2(_centre - half, half * 2.0))
 		return
@@ -529,8 +588,13 @@ func _beside(heading: float, left: bool) -> Vector2:
 
 
 func _draw_stamps(layer: Layer) -> void:
+	_draw_marks(layer.stamps, layer, layer.new_stamps)
+	layer.new_stamps = []
+
+
+func _draw_marks(on: Node2D, layer: Layer, marks: Array) -> void:
 	var per_metre := _pixels / layer.size
-	for stamp: Array in layer.new_stamps:
+	for stamp: Array in marks:
 		var flat: Vector2 = stamp[1]
 		var depth: float = stamp[4]
 		var slope: Vector2 = stamp[6]
@@ -555,10 +619,9 @@ func _draw_stamps(layer: Layer) -> void:
 				if p.x < -reach or p.y < -reach or p.x > _pixels + reach or p.y > _pixels + reach:
 					continue
 				turn.origin = p
-				layer.stamps.draw_set_transform_matrix(turn)
-				layer.stamps.draw_texture_rect(stamp[0], Rect2(-pixels * 0.5, pixels), false, Color(depth, depth, stamp[5] * faint, 1.0))
-	layer.stamps.draw_set_transform_matrix(Transform2D.IDENTITY)
-	layer.new_stamps = []
+				on.draw_set_transform_matrix(turn)
+				on.draw_texture_rect(stamp[0], Rect2(-pixels * 0.5, pixels), false, Color(depth, depth, stamp[5] * faint, 1.0))
+	on.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 ## A bare foot, toe up: five toes, the big one inside, and one flat sole from the ball to the heel,

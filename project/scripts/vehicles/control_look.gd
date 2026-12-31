@@ -20,15 +20,18 @@ extends Node3D
 ## once all the same. Flat ones, and the first place shown, are put there at once.
 
 const KINDS: Array[StringName] = [&"knob", &"dial", &"switch", &"button", &"slider", &"light", &"indicator", &"bulb", &"processor", &"processor_1x2", &"processor_2x2"]
-const LIGHT_ENERGY := 3.0          # at brightness 100, white
-const LIGHT_FADES_FROM := 90.0     # metres: a light's light fades out beyond this
+const LIGHT_ENERGY := 6.0          # at brightness 100, white
+const SPOT_ENERGY := 14.0          # the same of a spotlight, all of it ahead
+const LIGHT_THINS := 0.6           # how quickly the light gets weaker on its way (1: as one over the distance)
+const LIGHT_FADES_FROM := 270.0    # metres: a light's light fades out beyond this
 const LABEL_SEEN_UP_TO := 25.0     # metres
 const LABEL_COLOR := Color(0.93, 0.94, 0.96)
 const NAME_ACROSS := 0.82          # of a processor's top across (less its edges) its name may take
 const NAME_EDGES := 0.28           # cells of the top that aren't flat (parts.cpp)
 const EASING := 25.0               # how fast what moves follows: 1 - e^(-EASING t) of the way after t seconds
 const FLARE_SEEN_UP_TO := 3000.0   # metres: a lit lamp's far glow (lamp_flare.gdshader)
-const BEAM_SEEN_UP_TO := 200.0     # and its light in fog or rain (lamp_beam.gdshader)
+const BEAM_SEEN_UP_TO := 400.0     # and its light in fog or rain (lamp_beam.gdshader)
+const BEAM_ENERGY := 3.0            # its strength next to the light on what the lamp shines at
 const BEAM_SHADER := preload("res://assets/shaders/lamp_beam.gdshader")
 const FLARE_SHADER := preload("res://assets/shaders/lamp_flare.gdshader")
 
@@ -119,22 +122,25 @@ func _dress(setting: Callable) -> void:
 		var spot: bool = kind == &"light" and setting.call(&"spot", false) == true
 		_lamp = SpotLight3D.new() if spot else OmniLight3D.new()
 		_lamp.position = PartVisuals.lamp_at(kind) * UnpBuild.get_grid()
-		var reach := clampf(float(setting.call(&"reach", 10.0)), 1.0, 40.0)
+		var reach := clampf(float(setting.call(&"reach", 30.0)), 1.0, 120.0)
 		if spot:
 			var lamp := _lamp as SpotLight3D
 			lamp.rotation = Vector3(PI * 0.5, 0.0, 0.0)   # from -z to up, out of the hollow
 			lamp.spot_range = reach
+			lamp.spot_attenuation = LIGHT_THINS
 			lamp.spot_angle = clampf(float(setting.call(&"angle", 40.0)), 5.0, 80.0) * 0.5
 		else:
 			(_lamp as OmniLight3D).omni_range = reach
-		_lamp.light_energy = LIGHT_ENERGY * clampf(float(setting.call(&"brightness", 50.0)), 0.0, 100.0) * 0.01
+			(_lamp as OmniLight3D).omni_attenuation = LIGHT_THINS
+		var share := clampf(float(setting.call(&"brightness", 50.0)), 0.0, 100.0) * 0.01
+		_lamp.light_energy = (SPOT_ENERGY if spot else LIGHT_ENERGY) * share
 		_lamp.shadow_enabled = false
 		_lamp.distance_fade_enabled = true
 		_lamp.distance_fade_begin = LIGHT_FADES_FROM
-		_lamp.distance_fade_length = 20.0
+		_lamp.distance_fade_length = 60.0
 		_lamp.visible = false
 		add_child(_lamp)
-		_flare = _make_flare(_lamp.position, _lamp.light_energy / LIGHT_ENERGY)
+		_flare = _make_flare(_lamp.position, share)
 		_beam = _make_beam(_lamp.position, reach, (_lamp as SpotLight3D).spot_angle if spot else 0.0)
 	for i in _moving.size():
 		_shares.append(0.0)
@@ -357,7 +363,7 @@ func show_lit(color: Color) -> void:
 		_beam.visible = lit
 		if lit:
 			var linear := color.srgb_to_linear()
-			_set_parameter(_beam, &"flare_color", Vector3(linear.r, linear.g, linear.b) * _lamp.light_energy)
+			_set_parameter(_beam, &"flare_color", Vector3(linear.r, linear.g, linear.b) * float(_flare.get_meta(&"strength")) * BEAM_ENERGY)
 
 
 ## A processor's pins: one for each of `count` inputs, shared out round its sides from the front.

@@ -53,7 +53,7 @@ TEST_CASE("trees follow from the place: each in its climate, none in the sea, on
 			CHECK(is_bush(t.kind) == (int(n) >= cell.trees));
 			CHECK((trunk_radius(t) > 0.0f) == (!is_bush(t.kind) || (t.kind == TreeKind::Dead && t.variant != kFallenBranch)));
 			CHECK(t.under == (int(n) >= cell.sparse));
-			CHECK((t.kind != TreeKind::Dead || trunk_radius(t) < 0.2f)); // small enough to drive round or over
+			CHECK((t.kind != TreeKind::Dead || trunk_radius(t) < 0.64f)); // small enough to drive round
 			if (t.kind == TreeKind::Cactus) {
 				CHECK(p.desert > 0.0f);
 			}
@@ -107,7 +107,7 @@ TEST_CASE("rainforest is thick with its own tall trees, palms and ferns") {
 	MESSAGE("broad-leaved ", broad, " dead ", dead, " crowded ", crowded);
 	CHECK(broad > cells * 400);
 	CHECK(ferns > cells * 1500);
-	CHECK(dead > cells * 40);
+	CHECK(dead > cells * 120);
 	CHECK(crowded <= cells);
 	MESSAGE("rainforest cells ", cells, " thick ", thick, ": rainforest trees ", rainforest_trees, " palms ", palms, " ferns ", ferns, " others ", others);
 	REQUIRE(cells > 10);
@@ -115,6 +115,84 @@ TEST_CASE("rainforest is thick with its own tall trees, palms and ferns") {
 	CHECK(rainforest_trees > 4 * others);
 	CHECK(palms > 0);
 	CHECK(ferns > 0);
+}
+
+TEST_CASE("woods have fallen trees, stumps and logs of every kind, rainforest the most") {
+	const auto surface = forest_surface();
+	const double half = surface->size() * 0.5;
+	Rng rng(33);
+	int cells[2] = {}, dead[2] = {}, kinds[7] = {}, logs = 0, through = 0;
+	for (int i = 0; i < 9000 && (cells[0] < 40 || cells[1] < 40); ++i) {
+		const ScatterKey key{ int(std::floor(rng.range(float(-half), float(half)) / ForestCell::kSide)), int(std::floor(rng.range(float(-half), float(half)) / ForestCell::kSide)) };
+		const double x = (key.x + 0.5) * ForestCell::kSide, z = (key.z + 0.5) * ForestCell::kSide;
+		const SurfacePoint p = surface->sample(x, z);
+		const int rain = p.rainforest > 0.9f ? 1 : 0;
+		if (p.height < 20.0f || p.rock > 0.1f || (!rain && (p.rainforest > 0.01f || forest_cover(*surface, x, z, p, 0.0f) < 0.4f)) || cells[rain] >= 40) {
+			continue;
+		}
+		++cells[rain];
+		const ForestCell cell = build_forest(*surface, key);
+		for (const TreeItem &t : cell.items) {
+			if (is_log(t.kind, t.variant)) {
+				++logs;
+				through += std::any_of(cell.items.begin(), cell.items.end(), [&](const TreeItem &o) {
+					const float dx = o.x - t.x, dz = o.z - t.z, c = std::cos(t.yaw), s = std::sin(t.yaw);
+					return trunk_radius(o) > 0.0f && !is_log(o.kind, o.variant) && std::fabs(dx * c - dz * s) < 0.5f * t.height && std::fabs(dx * s + dz * c) < trunk_radius(o) + trunk_radius(t);
+				}) ? 1 : 0;
+			}
+			if (t.kind == TreeKind::Dead) {
+				++dead[rain];
+				++kinds[t.variant];
+			}
+		}
+	}
+	REQUIRE(cells[0] > 5);
+	REQUIRE(cells[1] > 5);
+	const float hectares = ForestCell::kSide * ForestCell::kSide / 10000.0f;
+	MESSAGE("dead wood a hectare: woods " << dead[0] / hectares / cells[0] << ", rainforest " << dead[1] / hectares / cells[1]);
+	MESSAGE("logs " << logs << ", through a trunk " << through);
+	CHECK(through * 20 <= logs); // (only trees of the block next to theirs)
+	CHECK(dead[0] / hectares / cells[0] > 5.0f);
+	CHECK(dead[1] / hectares / cells[1] > 20.0f);
+	for (int n : kinds) {
+		CHECK(n > 0);
+	}
+}
+
+TEST_CASE("big rocks: rare, on the ground, the same in what is drawn, and once around the world") {
+	const auto surface = forest_surface();
+	const double half = surface->size() * 0.5;
+	const int across = int(surface->size() / ScatterCell::kSide);
+	Rng rng(12);
+	int looked = 0, found = 0;
+	float tallest = 0.0f;
+	for (int i = 0; i < 30000; ++i) {
+		const ScatterKey key{ int(std::floor(rng.range(float(-half), float(half)) / ScatterCell::kSide)), int(std::floor(rng.range(float(-half), float(half)) / ScatterCell::kSide)) };
+		if (surface->height((key.x + 0.5) * ScatterCell::kSide, (key.z + 0.5) * ScatterCell::kSide) < 5.0) {
+			continue;
+		}
+		++looked;
+		for (const BigRock &rock : big_rocks(*surface, key)) {
+			++found;
+			CHECK(rock.item.scale >= kBigRock);
+			const double x = double(key.x) * ScatterCell::kSide + rock.item.x, z = double(key.z) * ScatterCell::kSide + rock.item.z;
+			CHECK(rock.item.y < surface->height(x, z));
+			CHECK(rock.item.y > surface->height(x, z) - rock.item.scale * 0.6);
+			tallest = std::max(tallest, rock.item.scale * rock.item.stretch * kStoneSize[int(rock.kind) - int(ScatterKind::RoundStone)][1]);
+			if (found < 20) {
+				const ScatterCell cell = build_scatter(*surface, key);
+				REQUIRE(!cell.items[int(rock.kind)].empty());
+				CHECK(cell.items[int(rock.kind)][0].x == rock.item.x);
+				const std::vector<BigRock> there = big_rocks(*surface, { across - 1 - key.x, -1 - key.z });
+				REQUIRE(there.size() == 1);
+				CHECK(there[0].item.x == doctest::Approx(ScatterCell::kSide - rock.item.x));
+				CHECK(there[0].item.y == rock.item.y);
+			}
+		}
+	}
+	MESSAGE("one big rock on " << looked * 1024.0 / 10000.0 / std::max(found, 1) << " hectares, up to " << tallest << " m high");
+	CHECK(found > 50);
+	CHECK(found < looked / 12);
 }
 
 TEST_CASE("trees are the same for drawing and for physics, and once around the world") {

@@ -65,7 +65,7 @@ void vertex() {
 		height = up * sea_strength(floor_depth) * calm;
 		slope = pattern.yz * sea_strength(floor_depth) * calm;
 		crest = up * calm * smoothstep(1.5, 4.0, floor_depth);   // none in the shallows, where they only run up the beach
-		if (shore.z > 0.0 && shore.y < SURF_FROM) {
+		if (shore.z > 0.0 && shore.y < surf_from()) {
 			float surf = surf_height(flat_at, shore);
 			height += surf * calm;
 			vec2 beside = vec2(1.5, 0.0);
@@ -108,7 +108,7 @@ void fragment() {
 	ROUGHNESS = mix(0.08, 0.25, max(max(storm, far_share), blur));
 	float rough = mix(storm, sea_roughness_at(sea_air, flat_at), far_share);
 	vec2 wind_way = sea_wind_way(sea_air, flat_at);
-	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.01, 1.0);
+	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.006, 1.0);
 	if (below) {
 		// Straight up you look out; at a flat angle the surface mirrors the deep.
 		// (Snell's window: out to about 49 degrees from straight up; its edge sharp, so the surface

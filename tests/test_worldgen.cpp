@@ -398,3 +398,53 @@ TEST_CASE("world map: the same world whichever compiler built the game") {
 	}
 	CHECK(steepest == doctest::Approx(0.5632f).epsilon(0.01));
 }
+
+TEST_CASE("mountains: a lone patch stays low, a great range stands high, and painting one lifts its surroundings") {
+	WorldMapSettings settings;
+	settings.seed = 7;
+	settings.resolution = 512;
+	settings.size_km = 800.0f;
+	const auto highest = [&](int half) {
+		WorldMap map(settings);
+		const int res = map.resolution();
+		for (std::size_t i = 0; i < map.pixel_count(); ++i) {
+			map.shape()[i] = 1.0f;
+			map.rugged()[i] = 0.03f;
+		}
+		for (int y = 200 - half; y <= 200 + half; ++y) {
+			for (int x = 200 - half; x <= 200 + half; ++x) {
+				map.rugged()[std::size_t(y) * res + x] = 1.0f;
+			}
+		}
+		derive_elevation(map, ReliefNoise(map.settings()));
+		const std::vector<float> all = mountain_ranges(map, 0, 0, res, res);
+		const std::vector<float> part = mountain_ranges(map, 190, 180, 215, 220);
+		for (int y = 180; y < 220; ++y) {
+			for (int x = 190; x < 215; ++x) {
+				REQUIRE(part[std::size_t(y - 180) * 25 + (x - 190)] == all[std::size_t(y) * res + x]);
+			}
+		}
+		return *std::max_element(map.elevation().begin(), map.elevation().end()) * WorldMap::kMaxLandMeters;
+	};
+	const float lone = highest(2), some = highest(8), great = highest(40);
+	MESSAGE("highest: patch " << lone << " m, range " << some << " m, great range " << great << " m");
+	CHECK(lone < 1100.0f);
+	CHECK(some > lone * 1.3f);
+	CHECK(great > some * 1.2f);
+
+	// Generated worlds: how much of their mountains belong to large ranges.
+	for (std::uint64_t seed : { 1ull, 4ull, 9ull }) {
+		settings.seed = seed;
+		const WorldMap map = generate_world_map(settings);
+		const std::vector<float> all = mountain_ranges(map, 0, 0, map.resolution(), map.resolution());
+		std::vector<float> on;
+		for (std::size_t i = 0; i < all.size(); ++i) {
+			if (map.shape()[i] > 0.0f && map.rugged()[i] > 0.6f) {
+				on.push_back(all[i]);
+			}
+		}
+		std::sort(on.begin(), on.end());
+		MESSAGE("share around mountains: " << on[on.size() / 10] << " " << on[on.size() / 2] << " " << on[on.size() * 9 / 10] << ", highest "
+				<< *std::max_element(map.elevation().begin(), map.elevation().end()) * WorldMap::kMaxLandMeters << " m, pixel " << map.km_per_pixel() << " km");
+	}
+}

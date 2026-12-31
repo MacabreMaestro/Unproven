@@ -282,14 +282,6 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	RenderingServer.global_shader_parameter_set(&"world_cloud_strength", strength if solid else 0.0)
 	# What shows the light of lamps in the air (lamp_beam.gdshader).
 	RenderingServer.global_shader_parameter_set(&"world_murk", maxf(_fogged, 0.5 * smoothstep(0.2, 1.0, weather.look.rain)) if solid else 0.0)
-	if underwater:
-		_seen_before = false
-		return
-	var screen := get_viewport().get_visible_rect().size
-	var size := Vector2i(maxi(64, ceili(screen.x / _shrink)), maxi(36, ceili(screen.y / _shrink)))
-	var slope := tan(deg_to_rad(camera.fov) * 0.5)
-	var to_local := upright.inverse()
-	_draw_in_turn(solid, size, to_local * camera.global_basis.orthonormalized(), Vector2(slope * screen.x / maxf(screen.y, 1.0), slope), place)
 	var sun := lighting.light_direction()
 	if _drift == Vector2.ZERO:
 		_drift = weather.core.drift()
@@ -299,6 +291,18 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 	var back := Vector2(place[0], place[2]) - gone
 	var slower := Vector2(place[0], place[2]) - gone * 0.8   # a second layer that lags, so shapes change
 	var blend := clampf((weather.clock - _times[0]) / maxf(_times[1] - _times[0], 0.001), 0.0, 1.0)
+	# Clouds before the sun dim it under water too, where nothing of them is drawn.
+	var covered := _sun_covered(upright.inverse() * sun, altitude, back, slower, blend, place) if strength > 0.0 and sun.dot(upright.y) > -0.05 else 0.0
+	_covered = move_toward(_covered, covered, COVER_RATE * delta)
+	lighting.sun_covered = _covered * strength
+	if underwater:
+		_seen_before = false
+		return
+	var screen := get_viewport().get_visible_rect().size
+	var size := Vector2i(maxi(64, ceili(screen.x / _shrink)), maxi(36, ceili(screen.y / _shrink)))
+	var slope := tan(deg_to_rad(camera.fov) * 0.5)
+	var to_local := upright.inverse()
+	_draw_in_turn(solid, size, to_local * camera.global_basis.orthonormalized(), Vector2(slope * screen.x / maxf(screen.y, 1.0), slope), place)
 	# Where players have set the wind, clouds go with it instead of with the weather as a whole.
 	_blown = move_toward(_blown, 1.0 if weather.sets_wind() else 0.0, delta / 10.0)
 	# The wind for everything else that goes by it (the whitecaps far out at sea): the older picture.
@@ -321,9 +325,6 @@ func update(camera: Camera3D, place: PackedFloat64Array, upright: Basis, weather
 		material.set_shader_parameter(&"weather_drift", _drift)
 		material.set_shader_parameter(&"blown", _blown)
 		material.set_shader_parameter(&"blow_time", fposmod(weather.clock, BLOW_REPEAT))
-	var covered := _sun_covered(to_local * sun, altitude, back, slower, blend, place) if solid and sun.dot(upright.y) > -0.05 else 0.0
-	_covered = move_toward(_covered, covered, COVER_RATE * delta)
-	lighting.sun_covered = _covered * strength
 	var fogged := _fog_before_sun(to_local * sun, altitude, back, blend, place) if solid else 0.0
 	_fogged = move_toward(_fogged, fogged, COVER_RATE * delta)
 	lighting.sun_fogged = _fogged * strength

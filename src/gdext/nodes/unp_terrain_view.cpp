@@ -59,6 +59,7 @@ void UnpTerrainView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("update_view", "camera", "forward", "origin_x", "origin_z", "above_ground", "view_distance",
 								 "scatter_distance", "sea_distance", "zoom", "half_angle", "budget_ms"),
 			&UnpTerrainView::update_view);
+	ClassDB::bind_method(D_METHOD("refresh_clearings"), &UnpTerrainView::refresh_clearings);
 	ClassDB::bind_method(D_METHOD("set_scatter_mesh", "kind", "mesh", "far_mesh"), &UnpTerrainView::set_scatter_mesh);
 	ClassDB::bind_method(D_METHOD("set_scatter_shadow", "kind", "material", "distance"), &UnpTerrainView::set_scatter_shadow);
 	ClassDB::bind_method(D_METHOD("set_scatter_reach", "kind", "distance"), &UnpTerrainView::set_scatter_reach);
@@ -134,9 +135,53 @@ void UnpTerrainView::set_surface(const Ref<UnpWorldSurface> &surface, int cells)
 	const int threads = std::clamp(int(std::thread::hardware_concurrency()) / 2, 1, 6);
 	m_streamer = std::make_unique<unp::worldgen::TerrainStreamer>(surface->surface(), cells, threads);
 	m_scatter = std::make_unique<unp::worldgen::ScatterStreamer>(surface->surface(), 2);
+	m_surface = surface;
 	const std::vector<std::int32_t> indices = unp::worldgen::chunk_indices(m_streamer->cells());
 	m_indices.resize(int64_t(indices.size()));
 	std::copy(indices.begin(), indices.end(), m_indices.ptrw());
+}
+
+void UnpTerrainView::refresh_clearings() {
+	for (auto &entry : m_cells) {
+		Cell &cell = entry.second;
+		for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
+			if (cell.whole[kind].is_empty() || cell.multimesh[kind].is_null()) {
+				continue;
+			}
+			const PackedFloat32Array left = without_cleared(entry.first, cell.whole[kind]);
+			if (left != cell.buffer[kind]) {
+				cell.buffer[kind] = left;
+				cell.multimesh[kind]->set_buffer(left);
+			}
+		}
+	}
+}
+
+// The rows of stones, those of big rocks in a clearing shrunk to nothing.
+PackedFloat32Array UnpTerrainView::without_cleared(const unp::worldgen::ScatterKey &key, const PackedFloat32Array &rows) const {
+	PackedFloat32Array out = rows;
+	if (m_surface.is_null()) {
+		return out;
+	}
+	constexpr double kSide = unp::worldgen::ScatterCell::kSide;
+	for (int64_t i = 0; i + 16 <= rows.size(); i += 16) {
+		const float *row = rows.ptr() + i;
+		if (std::hypot(row[0], row[2]) < unp::worldgen::kBigRock * 0.99f) {
+			break; // big ones come first
+		}
+		const double x = key.x * kSide + double(row[3]);
+		const double z = key.z * kSide + double(row[11]);
+		for (const unp::worldgen::Clearing &area : m_surface->clearings()) {
+			if (area.holds(x, z)) {
+				float *to = out.ptrw() + i;
+				for (const int k : { 0, 1, 2, 4, 5, 6, 8, 9, 10 }) {
+					to[k] = 0.0f;
+				}
+				break;
+			}
+		}
+	}
+	return out;
 }
 
 void UnpTerrainView::set_material(const Ref<Material> &material) {
@@ -459,7 +504,12 @@ bool UnpTerrainView::has_stone_at(double x, double z, double margin) const {
 				const double ex = cx - double(stone.x);
 				const double ez = cz - double(stone.y);
 				if (ex * ex + ez * ez < r * r) {
-					return true;
+					const double sx = double(key.x + dx) * kSide + double(stone.x), sz = double(key.z + dz) * kSide + double(stone.y);
+					const bool taken = stone.z > unp::worldgen::kBigRock * 0.84f && m_surface.is_valid() &&
+							std::any_of(m_surface->clearings().begin(), m_surface->clearings().end(), [&](const unp::worldgen::Clearing &area) { return area.holds(sx, sz); });
+					if (!taken) {
+						return true;
+					}
 				}
 			}
 		}
@@ -498,6 +548,9 @@ Dictionary UnpTerrainView::cast_down_on_scatter(const Vector3 &from, double dept
 					place.basis.rows[1] = Vector3(row[4], row[5], row[6]);
 					place.basis.rows[2] = Vector3(row[8], row[9], row[10]);
 					place.origin = Vector3(row[3], row[7], row[11]);
+					if (row[5] == 0.0f) {
+						continue; // a rock that a clearing took
+					}
 					const float reach = m_solid_reach[kind] * std::max(place.basis.get_column(0).length(), place.basis.get_column(2).length());
 					if (Vector2(start.x - place.origin.x, start.z - place.origin.z).length() > reach) {
 						continue;
@@ -708,6 +761,10 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data, bool simple)
 			const float row[16] = { c, 0.0f, s, item.x, along_x, height, along_z, item.y, -s, 0.0f, c, item.z, item.arctic, item.desert, item.chance, item.damp };
 			std::copy(row, row + 16, out);
 			out += 16;
+		}
+		if (unp::worldgen::is_stone(unp::worldgen::ScatterKind(kind)) && items.front().scale >= unp::worldgen::kBigRock) {
+			cell.whole[kind] = buffer;
+			buffer = without_cleared(data.key, buffer);
 		}
 		cell.buffer[kind] = buffer;
 		cell.multimesh[kind] = make_multimesh(kind, buffer, cell.simple);

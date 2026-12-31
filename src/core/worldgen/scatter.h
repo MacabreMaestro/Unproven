@@ -50,6 +50,17 @@ struct ScatterCell {
 	std::vector<ScatterItem> items[kScatterKinds];
 };
 
+// Now and then a stone is a rock, taller than a man at times: solid (Forests), unlike the others. Rarest
+// in the open, more of them where it is rocky or cold. The same ones build_scatter() has, first in its lists.
+constexpr float kBigRock = 1.3f; // stones of this `scale` and more
+struct BigRock {
+	ScatterKind kind;
+	ScatterItem item;
+};
+std::vector<BigRock> big_rocks(const WorldSurface &surface, const ScatterKey &key);
+// Half their sides and their height, in units of `scale` (ScatterMeshes.stone).
+constexpr float kStoneSize[4][3] = { { 0.95f, 0.72f, 0.85f }, { 1.15f, 0.4f, 0.95f }, { 0.7f, 1.05f, 0.62f }, { 0.8f, 1.2f, 0.7f } };
+
 ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key);
 
 // Which cells a camera needs: all around within kAllAround, further away only in and just

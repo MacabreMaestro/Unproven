@@ -249,9 +249,10 @@ float sea_light_patches(vec2 at) {
 	return smoothstep(0.4, 0.75, a * 0.55 + b * 0.45 + (c - 0.5) * 0.5);
 }
 
-// The sun's direction under water: bent toward straight down by the surface.
+// Where the beams under water come from: exactly where the sun is seen through the surface (which
+// isn't drawn bent), so they meet in it. A low sun's come from a little above the horizon.
 vec3 sun_in_water() {
-	return normalize(vec3(world_sun_direction.x * 0.7, max(world_sun_direction.y, 0.2), world_sun_direction.z * 0.7));
+	return normalize(vec3(world_sun_direction.x, max(world_sun_direction.y, 0.2), world_sun_direction.z));
 }
 
 // Beams of sunlight in the water, fanning out from where the sun is. They all point at the sun,
@@ -395,13 +396,13 @@ float sea_specks(vec2 flat_at, float pixel, float rough, vec2 way) {
 
 // Open water from far away: one even colour.
 vec3 sea_light(vec3 up, vec2 flat_at) {
-	float daylight = clamp(dot(day_or_now(world_horizon_color, world_day_horizon), vec3(0.5)), 0.02, 1.0);
+	float daylight = clamp(dot(day_or_now(world_horizon_color, world_day_horizon), vec3(0.5)), 0.006, 1.0);
 	return sea_deep() * daylight * light_at(up);
 }
 
 // Foam on the sea, lit as the sea is.
 vec3 sea_foam(vec3 up) {
-	float daylight = clamp(dot(day_or_now(world_horizon_color, world_day_horizon), vec3(0.5)), 0.02, 1.0);
+	float daylight = clamp(dot(day_or_now(world_horizon_color, world_day_horizon), vec3(0.5)), 0.006, 1.0);
 	return vec3(0.8, 0.85, 0.87) * daylight * 1.1 * light_at(up);
 }
 

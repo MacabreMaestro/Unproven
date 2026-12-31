@@ -6,7 +6,8 @@ extends Node3D
 ##
 ## Physics: a tree is an upright box, made only while a character or a moving thing is within a few
 ## metres of it or about to be, so trees never cost anything in empty woods and never look for each other.
-## A fallen trunk is such a box too, along it. Bushes have none: they bend aside like grass.
+## A fallen trunk is such a box too, along it, and a big rock (UnpWorldSurface.get_big_rocks) a rough
+## hull of nine corners. Bushes have none: they bend aside like grass.
 ##
 ## Multiplayer: every machine works out the same trees and makes the same boxes near whatever moves
 ## on it. Nothing is sent. How exactly leaves sway is each machine's own.
@@ -24,6 +25,7 @@ const SOLID_UNTIL := 9.0
 const AHEAD := 0.5              # seconds it looks ahead
 const BOX_TOP := 0.85           # height of the box, as a share of the tree
 const LOG_BOX := 0.85           # half the sides of a fallen trunk's box, as a share of its radius (length: of its half)
+const ROCK_SHAPE := Vector2(0.86, 0.6)   # of a big rock's hull: how wide at the foot and near the top, as a share of its size
 const LOG_SUNK := 0.75          # its middle lies this many radii above the ground (TreeMeshes._dead)
 const MOST_MOVERS := 24
 const CHECK_TICKS := 8          # physics ticks between looks at what is near
@@ -46,7 +48,7 @@ var _reach := 3000.0
 var _near := 100.0
 var _solid := {}                # Vector2i (decimetres) -> body id, or -1: something is in its place
 var _boxes: MultiMeshInstance3D # the solid ones, shown in the collider view
-var _box_list := {}             # the same keys -> [world x, altitude, z, radius, height], and yaw and tilt if it lies
+var _box_list := {}             # the same keys -> [world x, altitude, z, radius, height], and yaw and tilt if it lies, or a rock's eight numbers
 var _tick := 0
 var _cleared := PackedFloat64Array()   # UnpWorldSurface.set_clearings(): saved with the world
 
@@ -137,6 +139,7 @@ func clear_area(area: PackedFloat64Array) -> void:
 	_cleared.append_array(area)
 	_surface.set_clearings(_cleared)
 	_forest.refresh_clearings()
+	view.get_terrain().refresh_clearings()
 
 
 ## Where rain coming down on these places in the scene meets the leaves of trees (UnpForestView.find_tops).
@@ -169,6 +172,7 @@ func deserialize(saved: Variant) -> void:
 		_forest.set_surface(_surface)   # some trees may be back
 	else:
 		_forest.refresh_clearings()
+	view.get_terrain().refresh_clearings()
 
 
 ## How many squares of woods around the camera are still missing.
@@ -258,7 +262,7 @@ func _season_at(position: Vector3) -> Vector4:
 ## picture (tree_far.gdshader): their colours, or the directions their faces look. So from afar a tree looks like what it turns into close up.
 func _take_pictures(models: Array[Mesh], directions: bool) -> Texture2D:
 	const COLUMNS := 12   # tree_far.gdshader: TILES
-	const ROWS_EACH := 4   # tree_far.gdshader: ROWS_EACH
+	const ROWS_EACH := 5   # tree_far.gdshader: ROWS_EACH
 	const LOOKS := 4       # from the front, bare, from above, from its right side
 	const ROWS := ROWS_EACH * LOOKS
 	var stage := SubViewport.new()
@@ -306,8 +310,8 @@ func _take_pictures(models: Array[Mesh], directions: bool) -> Texture2D:
 	await RenderingServer.frame_post_draw
 	var image := stage.get_texture().get_image()
 	stage.queue_free()
-	image.generate_mipmaps()
-	return ImageTexture.create_from_image(image)
+	image.convert(Image.FORMAT_RGBA8)
+	return ImageTexture.create_from_image(UnpForestView.finish_picture(image))
 
 
 # ------------------------------------------------------------------ physics
@@ -342,6 +346,7 @@ func _look_at_trees(at: Vector3, radius: float, wanted: Dictionary) -> void:
 	var place := physics_world.to_world(at)
 	_look_at_list(_surface.get_trees(place[0], place[2], SOLID_UNTIL + radius), 5, place, radius, wanted)
 	_look_at_list(_surface.get_fallen_trunks(place[0], place[2], SOLID_UNTIL + radius), 7, place, radius, wanted)
+	_look_at_list(_surface.get_big_rocks(place[0], place[2], SOLID_UNTIL + radius), 8, place, radius, wanted)
 
 
 func _look_at_list(found: PackedFloat64Array, each: int, place: PackedFloat64Array, radius: float, wanted: Dictionary) -> void:
@@ -362,6 +367,17 @@ func _make_solid(key: Vector2i, tree: PackedFloat64Array) -> void:
 	var half := _box_half(tree)
 	var at := _box_at(tree)
 	_solid[key] = -1
+	if tree.size() > 7:   # a rock: eight corners and a top
+		if not physics_world.is_box_free(at, half):
+			return
+		var points := PackedVector3Array([at.basis * Vector3(0.0, half.y * 0.97, 0.0)])
+		for i in 8:
+			var high := i & 2 != 0
+			var wide := ROCK_SHAPE.y if high else ROCK_SHAPE.x
+			points.append(at.basis * Vector3(half.x * wide * (1.0 if i & 1 else -1.0), half.y * (0.55 if high else -1.0), half.z * wide * (1.0 if i & 4 else -1.0)))
+		_solid[key] = physics_world.add_static_hull(at.origin, points)
+		_box_list[key] = tree
+		return
 	if tree.size() > 5:
 		if not physics_world.is_box_free(at, half * Vector3(1.0, 1.5, 1.5)):
 			return
@@ -378,12 +394,17 @@ func _make_solid(key: Vector2i, tree: PackedFloat64Array) -> void:
 
 
 static func _box_half(tree: PackedFloat64Array) -> Vector3:
+	if tree.size() > 7:
+		return Vector3(tree[3], (tree[5] + tree[7]) * 0.5, tree[4])
 	if tree.size() > 5:
 		return Vector3(tree[4] * 0.5, tree[3], tree[3]) * LOG_BOX
 	return Vector3(tree[3], tree[4] * BOX_TOP * 0.5, tree[3])
 
 
 func _box_at(tree: PackedFloat64Array) -> Transform3D:
+	if tree.size() > 7:
+		var middle := physics_world.from_world(tree[0], tree[1] + (tree[5] - tree[7]) * 0.5, tree[2])
+		return Transform3D(physics_world.get_upright(middle) * Basis(Vector3.UP, tree[6]), middle)
 	var over := tree[3] * LOG_SUNK if tree.size() > 5 else tree[4] * BOX_TOP * 0.5 - 0.2
 	var centre := physics_world.from_world(tree[0], tree[1] + over, tree[2])
 	var basis := physics_world.get_upright(centre)

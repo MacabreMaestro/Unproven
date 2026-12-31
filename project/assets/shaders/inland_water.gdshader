@@ -11,7 +11,7 @@ render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_di
 // The surface itself is level: the ripples are only light. Close by it looks into the water
 // behind it; further than `far_from` it is one plain colour.
 // CUSTOM0: metres down the river, across it, speed, metres outside the shore.
-// CUSTOM1: lake 1 / river 0, arctic, oasis, how steep it falls.
+// CUSTOM1: lake 1 / river 0, arctic, oasis (rivers: how much of it shows), how steep it falls.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/rain_ripples.gdshaderinc"
@@ -118,7 +118,11 @@ void fragment() {
 	float far_share = smoothstep(far_from, far_to, away);
 	vec3 up = up_at(world_pos);
 	float lake = kind.x;
-	float oasis = kind.z;
+	float oasis = kind.z * lake;
+	float shown = mix(kind.z, 1.0, lake);   // a river seeps out of the ground, and gives way to the lakes it meets
+	if (shown < 0.004) {
+		discard;
+	}
 	float speed = stream.z;
 	float ruffled = lake * chop * (1.0 - oasis);
 
@@ -170,7 +174,7 @@ void fragment() {
 	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	ALBEDO = vec3(0.0);
 	ROUGHNESS = mix(0.06, 0.4, max(ruffled, 1.0 - lake));
-	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.01, 1.0) * light_at(up);
+	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.006, 1.0) * light_at(up);
 	// The ripples of a river catch the light of the sky on the side turned to the sun.
 	float glint = (1.0 - lake) * dot(ripple, normalize(world_sun_direction.xz + vec2(1e-4, 0.0)));
 	if (below) {
@@ -257,7 +261,9 @@ void fragment() {
 		// Down at the level of the sea the sea takes over.
 		// Where a river comes down to the sea it fades out over its last metre of height: the sea's
 		// surface, with its waves, takes over, and the two never lie one in the other.
-		ALPHA = cover * mix(smoothstep(0.15, 1.0, river_level), 1.0, lake);
+		// By its banks it thins out, over the ground's large facets as well, so it has no hard edge.
+		float thick = smoothstep(0.0, 0.2, depth * max(facing, 0.15)) * smoothstep(1.5, 0.2, stream.w);
+		ALPHA = cover * mix(smoothstep(0.15, 1.0, river_level) * shown * mix(thick, 1.0, far_share), 1.0, lake);
 		SPECULAR = 0.0;   // its own glint instead: the engine's flashes on ripples in a wind
 	}
 	FOG = world_haze_at(world_pos);

@@ -19,6 +19,7 @@ struct InlandWater {
 	float flow_x = 0.0f, flow_z = 0.0f;  // m/s
 	bool river = false;                  // else a lake
 	bool arctic_river = false;           // these only run in summer
+	bool oasis = false;                  // a muddy puddle in the desert
 };
 
 // What the ground is made of, as shares of it.

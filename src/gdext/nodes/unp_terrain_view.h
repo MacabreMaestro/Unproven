@@ -47,6 +47,8 @@ public:
 
 	// `cells`: triangles along a tile's side, 16 to 64. More = detail reaches further.
 	void set_surface(const Ref<UnpWorldSurface> &surface, int cells);
+	// The surface has other clearings: big rocks in them go, those outside come back.
+	void refresh_clearings();
 	void set_material(const Ref<Material> &material);
 	Ref<Material> get_material() const { return m_material; }
 	// The sea, drawn where there is any, in tiles like the ground's. The near material has waves;
@@ -96,6 +98,7 @@ protected:
 	static void _bind_methods();
 
 private:
+	PackedFloat32Array without_cleared(const unp::worldgen::ScatterKey &key, const PackedFloat32Array &rows) const;
 	struct Tile {
 		Ref<ArrayMesh> mesh;
 		RID instance;
@@ -109,6 +112,7 @@ private:
 	struct Cell {
 		Ref<MultiMesh> multimesh[unp::worldgen::kScatterKinds];
 		PackedFloat32Array buffer[unp::worldgen::kScatterKinds]; // what is in them
+		PackedFloat32Array whole[unp::worldgen::kScatterKinds]; // the same with the rocks that clearings took; empty if there are no rocks
 		RID instance[unp::worldgen::kScatterKinds];
 		RID shadow[unp::worldgen::kScatterKinds]; // made when it is first close enough
 		bool casts[unp::worldgen::kScatterKinds] = {};
@@ -143,6 +147,7 @@ private:
 	std::unique_ptr<unp::worldgen::TerrainStreamer> m_streamer;
 	std::unordered_map<unp::worldgen::ChunkKey, Tile, unp::worldgen::ChunkKeyHash> m_tiles;
 	std::unique_ptr<unp::worldgen::ScatterStreamer> m_scatter;
+	Ref<UnpWorldSurface> m_surface;
 	std::unordered_map<unp::worldgen::ScatterKey, Cell, unp::worldgen::ScatterKeyHash> m_cells;
 	Ref<Mesh> m_scatter_mesh[unp::worldgen::kScatterKinds];
 	Ref<Mesh> m_scatter_far_mesh[unp::worldgen::kScatterKinds];

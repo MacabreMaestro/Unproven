@@ -888,3 +888,58 @@ TEST_CASE("character: put somewhere else, a held character lets go") {
 	body.update(1.0f / 60.0f);
 	CHECK(double(body.get_feet_position().GetX()) == doctest::Approx(5.0).epsilon(0.01));
 }
+
+TEST_CASE("waves roll in to a shore and push what is in them toward it, and nothing further out") {
+	unp::physics::PhysicsWorld world;
+	world.set_ground(std::make_shared<TestGround>(true), true); // the shore at x = 0, the sea at x > 0
+	double highest = 0.0, push_near = 0.0, push_far = 0.0, beach = 0.0;
+	unp::physics::PhysicsWorld::Water water;
+	for (const double x : { -3.0, 25.0, 300.0 }) { // makes the shore known
+		world.water_at({ x, 0.0, 0.0 }, water);
+		world.finish_shores();
+	}
+	int along = 0;
+	for (int i = 0; i < 300; ++i) {
+		world.set_sea_state(i * 0.1, 0.9f);
+		REQUIRE(world.water_at({ 25.0, 0.0, 0.0 }, water));
+		highest = std::max(highest, water.level);
+		push_near = std::max(push_near, double(-water.flow.GetX()));
+		along += water.flow.GetX() > 1e-3f || std::fabs(water.flow.GetZ()) > 0.1f;
+		REQUIRE(world.water_at({ 300.0, 0.0, 0.0 }, water));
+		push_far = std::max(push_far, double(water.flow.Length()));
+		REQUIRE(world.water_at({ -3.0, 0.0, 0.0 }, water));
+		beach = std::max(beach, water.level);
+	}
+	MESSAGE("crest " << highest << " m, push " << push_near << " m/s, up the beach " << beach << " m");
+	CHECK(highest > 1.2);
+	CHECK(push_near > 1.5);
+	CHECK(push_near <= 5.0);
+	CHECK(along == 0); // straight at the shore, never back out
+	CHECK(push_far == 0.0);
+	CHECK(beach > 0.5);
+	CHECK(world.surf_reach({ -3.0, 0.3, 0.0 }) > 1.0);
+	CHECK(world.surf_reach({ -300.0, 30.0, 0.0 }) < 0.0);
+
+	// Still air: a gentle nudge at most.
+	double calm = 0.0;
+	for (int i = 0; i < 300; ++i) {
+		world.set_sea_state(i * 0.1, 0.0f);
+		REQUIRE(world.water_at({ 12.0, 0.0, 0.0 }, water));
+		calm = std::max(calm, double(water.flow.Length()));
+	}
+	CHECK(calm < 0.5);
+
+	// A box that floats and a swimmer end up nearer the shore.
+	world.set_sea_state(0.0, 0.8f);
+	const JPH::BodyID box = world.create_dynamic_box(JPH::RVec3(35, 0, 0), JPH::Vec3(1.0f, 0.4f, 1.0f), JPH::Quat::sIdentity(), unp::physics::BodyMaterial{ 400.0f });
+	unp::physics::CharacterController swimmer(world, JPH::RVec3(35, -1.4, 6));
+	for (int i = 0; i < 60 * 25; ++i) {
+		world.set_sea_state(i / 60.0, 0.8f);
+		swimmer.update(1.0f / 60.0f);
+		world.step(1.0f / 60.0f);
+	}
+	const double box_at = double(world.system().GetBodyInterface().GetPosition(box).GetX());
+	MESSAGE("box at " << box_at << ", swimmer at " << double(swimmer.get_feet_position().GetX()));
+	CHECK(box_at < 25.0);
+	CHECK(double(swimmer.get_feet_position().GetX()) < 25.0);
+}

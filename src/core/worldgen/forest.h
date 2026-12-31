@@ -21,11 +21,16 @@ enum class TreeKind : std::uint8_t { Spruce, Pine, Oak, Birch, Maple, Gnarly, Ca
 constexpr int kTreeKinds = int(TreeKind::Count);
 // How many models there are of each kind, and which is its first (tree_common.gdshaderinc has the
 // same list the other way round).
-constexpr int kTreeVariants[kTreeKinds] = { 3, 3, 4, 3, 4, 4, 8, 3, 2, 2, 4, 3, 2, 3 };
+constexpr int kTreeVariants[kTreeKinds] = { 3, 3, 4, 3, 4, 4, 8, 3, 2, 2, 4, 3, 2, 7 };
 constexpr int kFirstTreeModel[kTreeKinds] = { 0, 3, 6, 10, 13, 17, 21, 29, 32, 34, 36, 40, 43, 45 };
-constexpr int kTreeModels = 48;
-// Dead wood (TreeKind::Dead): a trunk that lies there, one that still stands, a fallen branch.
-constexpr int kFallenTrunk = 0, kStandingTrunk = 1, kFallenBranch = 2;
+constexpr int kTreeModels = 52;
+// Dead wood (TreeKind::Dead): a trunk that lies there, one that still stands, a fallen branch, a thick
+// old log, a stump, a short broken piece, a tree that the wind tore out with its roots.
+constexpr int kFallenTrunk = 0, kStandingTrunk = 1, kFallenBranch = 2, kOldLog = 3, kStump = 4, kBrokenLog = 5, kUprooted = 6;
+// Whether that lies along its own x and is solid there.
+inline bool is_log(TreeKind kind, int variant) {
+	return kind == TreeKind::Dead && variant != kStandingTrunk && variant != kFallenBranch && variant != kStump;
+}
 
 // Low things, only drawn close by: bushes, ferns and dead wood.
 inline bool is_bush(TreeKind kind) { return kind == TreeKind::Bush || kind == TreeKind::DryBush || kind >= TreeKind::Fern; }
@@ -46,7 +51,7 @@ struct TreeItem {
 };
 
 // Radius of its trunk near the ground, metres. 0 for bushes (and fallen branches): they bend aside,
-// nothing hits them. A fallen trunk lies along its own x, `height` metres long.
+// nothing hits them. A log (is_log()) lies along its own x, `height` metres long.
 float trunk_radius(const TreeItem &tree);
 
 // How much of the ground trees cover there, 0..1. `slope`: rise per metre (0 if not known).

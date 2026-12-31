@@ -79,6 +79,7 @@ void UnpForestView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("find_tops", "places", "bare"), &UnpForestView::find_tops);
 	ClassDB::bind_method(D_METHOD("set_model", "model", "mesh"), &UnpForestView::set_model);
 	ClassDB::bind_method(D_METHOD("get_outlines"), &UnpForestView::get_outlines);
+	ClassDB::bind_static_method("UnpForestView", D_METHOD("finish_picture", "drawn"), &UnpForestView::finish_picture);
 	ClassDB::bind_method(D_METHOD("set_far_mesh", "mesh"), &UnpForestView::set_far_mesh);
 	ClassDB::bind_method(D_METHOD("update_view", "camera", "origin_x", "origin_z", "above_ground", "reach", "near_reach", "bushes", "budget_ms"), &UnpForestView::update_view);
 	ClassDB::bind_method(D_METHOD("get_missing_count", "distance"), &UnpForestView::get_missing_count);
@@ -223,6 +224,87 @@ void UnpForestView::set_model(int model, const Ref<Mesh> &mesh) {
 	tops.outline[3] *= highest;
 	tops.outline[4] = highest;
 	tops.outline[5] = tops.half;
+}
+
+Ref<Image> UnpForestView::finish_picture(const Ref<Image> &drawn) {
+	ERR_FAIL_COND_V(drawn.is_null() || drawn->get_format() != Image::FORMAT_RGBA8 || drawn->has_mipmaps(), drawn);
+	// Brightness as it is stored (sRGB) and as it adds up.
+	std::array<float, 256> bright;
+	for (int i = 0; i < 256; ++i) {
+		const float c = float(i) / 255.0f;
+		bright[i] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+	}
+	std::array<std::uint8_t, 4097> stored;
+	for (int i = 0; i <= 4096; ++i) {
+		const float c = float(i) / 4096.0f;
+		stored[i] = std::uint8_t(std::lround(255.0f * (c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f)));
+	}
+	const auto store = [&](float c) { return stored[std::size_t(std::clamp(c, 0.0f, 1.0f) * 4096.0f + 0.5f)]; };
+	struct Level {
+		int wide, high;
+		std::size_t first; // of its pixels
+	};
+	std::vector<Level> levels;
+	std::size_t pixels = 0;
+	for (int w = drawn->get_width(), h = drawn->get_height();; w = std::max(1, w / 2), h = std::max(1, h / 2)) {
+		levels.push_back({ w, h, pixels });
+		pixels += std::size_t(w) * h;
+		if (w == 1 && h == 1) {
+			break;
+		}
+	}
+	PackedByteArray data = drawn->get_data();
+	data.resize(int64_t(pixels * 4));
+	std::uint8_t *all = data.ptrw();
+	const std::size_t whole = std::size_t(levels[0].wide) * levels[0].high;
+	for (std::size_t i = 0; i < whole; ++i) {
+		std::uint8_t *p = all + i * 4;
+		if (p[3] > 0 && p[3] < 255) {
+			for (int c = 0; c < 3; ++c) {
+				p[c] = store(bright[p[c]] * 255.0f / float(p[3]));
+			}
+		}
+	}
+	for (std::size_t k = 1; k < levels.size(); ++k) {
+		const Level &to = levels[k];
+		const Level &from = levels[k - 1];
+		for (int y = 0; y < to.high; ++y) {
+			for (int x = 0; x < to.wide; ++x) {
+				float sum[4] = {};
+				for (int s = 0; s < 4; ++s) {
+					const int fx = std::min(x * 2 + (s & 1), from.wide - 1);
+					const int fy = std::min(y * 2 + (s >> 1), from.high - 1);
+					const std::uint8_t *p = all + (from.first + std::size_t(fy) * from.wide + fx) * 4;
+					const float a = float(p[3]);
+					for (int c = 0; c < 3; ++c) {
+						sum[c] += bright[p[c]] * a;
+					}
+					sum[3] += a;
+				}
+				std::uint8_t *p = all + (to.first + std::size_t(y) * to.wide + x) * 4;
+				for (int c = 0; c < 3; ++c) {
+					p[c] = sum[3] > 0.0f ? store(sum[c] / sum[3]) : 0;
+				}
+				p[3] = std::uint8_t(sum[3] * 0.25f + 0.5f);
+			}
+		}
+	}
+	for (std::size_t k = levels.size() - 1; k-- > 0;) {
+		const Level &to = levels[k];
+		const Level &from = levels[k + 1];
+		for (int y = 0; y < to.high; ++y) {
+			for (int x = 0; x < to.wide; ++x) {
+				std::uint8_t *p = all + (to.first + std::size_t(y) * to.wide + x) * 4;
+				if (p[3] == 0) {
+					const std::uint8_t *q = all + (from.first + std::size_t(std::min(y / 2, from.high - 1)) * from.wide + std::min(x / 2, from.wide - 1)) * 4;
+					p[0] = q[0];
+					p[1] = q[1];
+					p[2] = q[2];
+				}
+			}
+		}
+	}
+	return Image::create_from_data(levels[0].wide, levels[0].high, true, Image::FORMAT_RGBA8, data);
 }
 
 PackedFloat32Array UnpForestView::get_outlines() const {

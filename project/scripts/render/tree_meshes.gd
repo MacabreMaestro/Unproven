@@ -9,7 +9,7 @@ extends RefCounted
 
 enum Kind { SPRUCE, PINE, OAK, BIRCH, MAPLE, GNARLY, CACTUS, BUSH, DRY_BUSH, PALM, RAINFOREST, FERN, JUNGLE, DEAD }
 
-const VARIANTS: Array[int] = [3, 3, 4, 3, 4, 4, 8, 3, 2, 2, 4, 3, 2, 3]   # as in forest.h
+const VARIANTS: Array[int] = [3, 3, 4, 3, 4, 4, 8, 3, 2, 2, 4, 3, 2, 7]   # as in forest.h
 
 var _wood := SurfaceTool.new()
 var _leaves := SurfaceTool.new()
@@ -606,7 +606,7 @@ func _jungle(variant: int) -> void:
 					_face(_leaves, a, spine[k + 1], b, spine[k] - Vector3.UP, number, bend)
 
 
-## Dead wood (forest.h: kFallenTrunk, kStandingTrunk, kFallenBranch), bare and broken off.
+## Dead wood (forest.h: kFallenTrunk and the rest, in that order), bare and broken off.
 func _dead(variant: int) -> void:
 	_crown = Vector3(0.0, 0.0, 0.0)
 	_crown_size = 0.4
@@ -643,3 +643,48 @@ func _dead(variant: int) -> void:
 				var way := Vector3(_rng.randf_range(0.3, 1.0), _rng.randf_range(0.05, 0.8), 1.0 if i % 2 == 0 else -1.0).normalized()
 				var end := from + way * _rng.randf_range(0.13, 0.3)
 				_branch(PackedVector3Array([from, end]), PackedFloat32Array([0.007, 0.0015]), 3)
+		3:   # an old, thick log, hardly any branches left on it
+			_log(0.036, 9, 2)
+		4:   # a stump, broken off unevenly, its roots spreading
+			_branch(PackedVector3Array([Vector3(0.0, -0.1, 0.0), Vector3(0.0, 0.16, 0.0), Vector3(0.02, 0.55, 0.01), Vector3(0.03, 0.82, 0.0), Vector3(0.05, 0.84, 0.02)]),
+				PackedFloat32Array([0.6, 0.42, 0.36, 0.34, 0.0005]), 8)
+			for i in 5:   # splinters left standing round its edge
+				var angle := i * 1.26 + _rng.randf_range(-0.4, 0.4)
+				var foot := Vector3(cos(angle) * 0.25, 0.74, sin(angle) * 0.25)
+				_branch(PackedVector3Array([foot, foot + Vector3(cos(angle) * 0.03, _rng.randf_range(0.12, 0.3), sin(angle) * 0.03)]), PackedFloat32Array([0.09, 0.004]), 4)
+			for i in 5:
+				var angle := i * 1.26 + 0.5 + _rng.randf_range(-0.3, 0.3)
+				var way := Vector3(cos(angle), 0.0, sin(angle))
+				_branch(PackedVector3Array([way * 0.25 + Vector3.UP * 0.22, way * 0.62 + Vector3.UP * 0.04, way * _rng.randf_range(0.8, 1.1) - Vector3.UP * 0.1]),
+					PackedFloat32Array([0.15, 0.1, 0.03]), 4)
+		5:   # a short piece, broken at both ends
+			_log(0.06, 7, 1)
+			for end: float in [-1.0, 1.0]:
+				for i in 3:
+					var angle := i * 2.1 + end + _rng.randf_range(-0.3, 0.3)
+					var from := Vector3(end * 0.47, 0.045 + cos(angle) * 0.035, sin(angle) * 0.035)
+					_branch(PackedVector3Array([from, from + Vector3(end * _rng.randf_range(0.06, 0.13), 0.0, 0.0)]), PackedFloat32Array([0.022, 0.001]), 4)
+		6:   # torn out by the wind, its roots in the air
+			_log(0.03, 7, 6)
+			var foot := Vector3(-0.49, 0.03, 0.0)
+			for i in 9:
+				var angle := i * 0.7 + _rng.randf_range(-0.2, 0.2)
+				var way := Vector3(0.0, sin(angle), cos(angle))
+				if way.y < -0.35:
+					way.y = -0.35
+				var middle := foot + way * _rng.randf_range(0.05, 0.075) + Vector3(-0.012, 0.0, 0.0)
+				var end := middle + (way + Vector3(_rng.randf_range(-0.7, 0.1), _rng.randf_range(-0.3, 0.3), _rng.randf_range(-0.3, 0.3))).normalized() * _rng.randf_range(0.04, 0.085)
+				_branch(PackedVector3Array([foot, middle, end]), PackedFloat32Array([0.02, 0.012, 0.0015]), 4)
+
+
+## A trunk along x, one unit long, sunk a little into the ground, with stubs of branches.
+func _log(thick: float, sides: int, stubs: int) -> void:
+	var y := thick * 0.75
+	_branch(PackedVector3Array([Vector3(-0.505, y, 0.0), Vector3(-0.495, y, 0.0), Vector3(-0.2, y, 0.01), Vector3(0.15, y + 0.003, -0.006), Vector3(0.49, y - 0.003, 0.008), Vector3(0.5, y - 0.003, 0.008)]),
+		PackedFloat32Array([0.0001, thick * 1.1, thick, thick * 0.95, thick * 0.78, 0.0001]), sides)
+	for i in stubs:
+		var from := Vector3(_rng.randf_range(-0.2, 0.44), y, 0.0)
+		var angle := _rng.randf_range(0.25, PI - 0.25)
+		var way := Vector3(_rng.randf_range(0.2, 0.7), sin(angle), cos(angle)).normalized()
+		var end := from + way * (thick + _rng.randf_range(0.02, 0.09))
+		_branch(PackedVector3Array([from, end, end + way * 0.002]), PackedFloat32Array([thick * 0.3, thick * 0.18, 0.0001]), 4)

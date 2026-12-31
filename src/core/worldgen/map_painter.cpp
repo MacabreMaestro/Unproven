@@ -281,11 +281,30 @@ void MapPainter::refresh(WorldMap &map) {
 	}
 	const ReliefNoise &noise = noise_for(map);
 	const int blocks = (map.resolution() + SphereGrid::kBlock - 1) / SphereGrid::kBlock;
-	std::vector<int> work;
+	// Mountains make those around them higher too, so the blocks near a changed one follow.
+	// (While land or sea is drawn only what is under the brush: the end of the stroke does the rest.)
+	const bool lifts = !m_painting || m_brush == Brush::Mountains || m_brush == Brush::Hills || m_brush == Brush::Plains || m_brush == Brush::Smooth;
+	const int reach = lifts ? (range_reach(map) + SphereGrid::kBlock - 1) / SphereGrid::kBlock : 0;
+	std::vector<std::uint8_t> follow(m_stale.size(), 0);
 	for (int b = 0; b < int(m_stale.size()); ++b) {
-		if (m_stale[std::size_t(b)]) {
+		if (!m_stale[std::size_t(b)]) {
+			continue;
+		}
+		m_stale[std::size_t(b)] = 0;
+		for (int dy = -reach; dy <= reach; ++dy) {
+			for (int dx = -reach; dx <= reach; ++dx) {
+				std::int64_t x = std::int64_t(b % blocks + dx) * SphereGrid::kBlock + SphereGrid::kBlock / 2;
+				std::int64_t y = std::int64_t(b / blocks + dy) * SphereGrid::kBlock + SphereGrid::kBlock / 2;
+				wrap_cell(x, y, map.resolution());
+				follow[std::size_t(y / SphereGrid::kBlock) * blocks + std::size_t(x / SphereGrid::kBlock)] = 1;
+			}
+		}
+	}
+	std::vector<int> work;
+	for (int b = 0; b < int(follow.size()); ++b) {
+		if (follow[std::size_t(b)]) {
 			work.push_back(b);
-			m_stale[std::size_t(b)] = 0;
+			m_changed[std::size_t(b)] = 1;
 		}
 	}
 	parallel_rows(int(work.size()), [&](int begin, int end) {

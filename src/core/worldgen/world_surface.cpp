@@ -50,12 +50,17 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 	m_shelf_kind = waves(30000);
 	m_shelf_height = waves(60000);
 	m_shelf_wave = waves(700);
-	m_fjord_lines = waves(26000);
-	m_fjord_length = waves(40000);
 	m_crack_lines = waves(900);
 	m_crack_fine = waves(380);
 	m_crack_pieces = waves(1100);
 	m_crack_size = waves(5000);
+	m_world_seed = map.settings().seed;
+	m_mesa_seed = rng.next_u32();
+	m_mesa_groups = waves(16000);
+	m_mesa_wide = waves(1900);
+	m_mesa_small = waves(420);
+	m_mesa_height = waves(3000);
+	m_mesa_edge = waves(60);
 	m_cells = { waves(900), 0, waves(260), waves(46), waves(150), waves(520), waves(700), waves(140), waves(24), waves(7), waves(11), waves(4.5),
 		waves(30), waves(12), waves(420), waves(900), waves(260), waves(240), waves(75), waves(2600) };
 	// Pixels of large maps are kilometres wide: coasts wander between them at every scale down
@@ -70,9 +75,13 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 
 	m_layers.resize(map.pixel_count());
 	const std::vector<float> coast = coast_distance(map.shape(), m_resolution); // further out than the map's shape layer tells
-	for (std::size_t i = 0; i < m_layers.size(); ++i) {
-		m_layers[i] = { map.shape()[i], map.arctic()[i], map.desert()[i], map.rugged()[i], std::max(0.0f, -coast[i]) * float(m_size), map.rainforest()[i] };
-	}
+	parallel_rows(m_resolution, [&](int begin, int end) {
+		const std::vector<float> ranges = mountain_ranges(map, 0, begin, m_resolution, end);
+		const std::size_t first = std::size_t(begin) * m_resolution;
+		for (std::size_t i = first; i < std::size_t(end) * m_resolution; ++i) {
+			m_layers[i] = { map.shape()[i], map.arctic()[i], map.desert()[i], map.rugged()[i], std::max(0.0f, -coast[i]) * float(m_size), map.rainforest()[i], ranges[i - first] };
+		}
+	});
 	// Distances have sharp creases where two coasts are equally far: those are evened out, the
 	// more the further out.
 	for (int pass = 0; pass < 2; ++pass) {
@@ -116,10 +125,9 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 			if (off > 0.0f && off < kIsletsTo + 2.0f * float(pixel)) {
 				top = std::max(top, kIsletTop);
 			}
-			// Arctic coasts: ice shelves stand above the land, fjords bring the sea inland.
+			// Arctic coasts: ice shelves stand above the land.
 			if (map.arctic()[i] > 0.3f && off > -kShelfReach - 2.0f * float(pixel)) {
 				top = std::max(top, kShelfTop + 8.0f);
-				wet = off > -kFjordReach - 2.0f * float(pixel) ? 1.0f : wet;
 			}
 			// Where a pixel can't show the ridges, go by how high they could be.
 			if (pixel > 1000.0 && map.shape()[i] > -0.01f) {
@@ -128,9 +136,11 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 				in.coast = in.cliff_edge = WorldMap::kShapeRange * in.world_size;
 				in.desert = map.desert()[i];
 				in.rugged = map.rugged()[i];
+				in.range = m_layers[i].range;
 				in.relief = { 1.0f, 1.0f, 1.0f };
 				top = std::max(top, shape_ground(in).height + 80.0f);
 			}
+			top += map.desert()[i] > 0.3f && e > 0.0f ? kMesaTop : 0.0f;
 			level[i] = top;
 			sea[i] = wet;
 		}
@@ -211,7 +221,7 @@ WorldSurface::Layers WorldSurface::layers(double u, double v) const {
 	float wz[4];
 	spline_weights(std::clamp(float(px - fx), 0.0f, 1.0f), wx);
 	spline_weights(std::clamp(float(pz - fz), 0.0f, 1.0f), wz);
-	Layers out{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+	Layers out{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 	for (int j = 0; j < 4; ++j) {
 		for (int i = 0; i < 4; ++i) {
 			const Layers &l = m_layers[wrapped_index(int(fx) + i - 1, int(fz) + j - 1, m_resolution)];
@@ -222,6 +232,7 @@ WorldSurface::Layers WorldSurface::layers(double u, double v) const {
 			out.rugged += l.rugged * w;
 			out.out += l.out * w;
 			out.rainforest += l.rainforest * w;
+			out.range += l.range * w;
 		}
 	}
 	return out;
@@ -278,28 +289,42 @@ float WorldSurface::islets(double u, double v, float sea, float &weight) const {
 	return (shape - 0.38f) * 330.0f + 25.0f * smoothstep(0.35f, 0.6f, group);
 }
 
-// Fjords: long, narrow, steep-sided arms of the sea, common on arctic coasts (and the rugged
-// ground beside them). They follow the crest lines of a noise, so they wind and branch, and
-// reach a few to kFjordReach kilometres inland before they end.
-float WorldSurface::fjords(double u, double v, float coast, float arctic, float &wall) const {
-	wall = 0.0f;
-	constexpr float kFloor = -1800.0f;   // as far out as the sea there is about 60 m deep
-	const float cold = smoothstep(0.35f, 0.65f, arctic);
-	if (cold <= 0.0f || coast <= kFloor || coast > kFjordReach) {
-		return coast;
+// Desert rock: what is left standing of a layer of stone that once covered everything. Broad mesas
+// with flat tops and stepped, upright sides over a skirt of rubble, and slim buttes and pillars
+// around them.
+float WorldSurface::mesas(double u, double v, float &near, float &face, float &top) const {
+	near = 0.0f;
+	top = 0.0f;
+	face = 0.0f;
+	const float group = smoothstep(-0.02f, 0.2f, net_noise(m_mesa_seed, u, v, m_mesa_groups));
+	if (group <= 0.0f) {
+		return 0.0f;
 	}
-	const float reach = kFjordReach * (0.3f + 0.7f * smoothstep(-0.5f, 0.5f, net_noise(m_ice_seed + 11u, u, v, m_fjord_length)));
-	const float inland = 1.0f - smoothstep(0.6f * reach, reach, std::max(coast, 0.0f));
-	if (inland <= 0.0f) {
-		return coast;
-	}
-	const float line = 1.0f - std::fabs(net_noise(m_ice_seed + 10u, u, v, m_fjord_lines));
-	// Narrow (a few hundred metres), wider toward the mouth.
-	const float width = 0.012f + 0.02f * (1.0f - smoothstep(0.0f, reach, std::max(coast, 0.0f)));
-	const float in_it = smoothstep(1.0f - width, 1.0f - 0.35f * width, line) * inland * cold;
-	wall = std::min(1.0f, 4.0f * in_it * (1.0f - in_it) * 1.6f);
-	// Out at sea it carries on as a channel until the sea floor is as deep (so no step).
-	return std::min(coast, coast + (kFloor - coast) * in_it);   // the floor of a fjord is some 60 m down
+	const float edge = 7.0f * net_noise(m_mesa_seed + 4u, u, v, m_mesa_edge) + 2.5f * net_noise(m_mesa_seed + 5u, u, v, m_mesa_edge * 4);
+	const float level = 0.5f + net_noise(m_mesa_seed + 3u, u, v, m_mesa_height); // of the tops, about 0..1
+	float height = 0.0f;
+	// `in`: metres inside the foot of the face, roughly.
+	const auto stand = [&](float in, float tall, float skirt, float ledge) {
+		near = std::max(near, smoothstep(-2.2f * skirt, -0.6f * skirt, in));
+		if (in <= -skirt) {
+			return;
+		}
+		// Rubble at the foot, a face, a ledge, and the last step up to the flat top.
+		const float rubble = 1.0f + std::min(in, 0.0f) / skirt;
+		const float step = std::clamp(in / 9.0f, 0.0f, 1.0f);
+		const float last = std::clamp((in - 9.0f - ledge) / 6.0f, 0.0f, 1.0f);
+		const float stands = tall * (0.24f * rubble * rubble + 0.5f * step + 0.26f * last);
+		if (stands > height) {
+			height = stands;
+			top = tall;
+			face = in > -4.0f ? 1.0f - smoothstep(20.0f + ledge, 34.0f + ledge, in) : 0.0f;
+		}
+	};
+	const float wide = net_fbm(m_mesa_seed + 1u, u, v, m_mesa_wide, 2) - 0.27f - 0.4f * (1.0f - group);
+	stand(wide * 640.0f + edge, 45.0f + 85.0f * std::clamp(level, 0.0f, 1.0f), 46.0f, 16.0f);
+	const float slim = net_noise(m_mesa_seed + 2u, u, v, m_mesa_small) - 0.46f - 0.4f * (1.0f - group);
+	stand(slim * 170.0f + 0.6f * edge, 22.0f + 60.0f * std::clamp(1.1f - level, 0.0f, 1.0f), 24.0f, 5.0f);
+	return std::min(height, kMesaTop - 10.0f);
 }
 
 // Ice shelves: where arctic land meets the sea, a broad sheet of ice some 40 to 90 metres thick
@@ -331,7 +356,7 @@ float WorldSurface::ice_shelf(double u, double v, float coast, float arctic, flo
 	const float slope = smoothstep(0.0f, 900.0f, coast);
 	const float slope_h = ground + std::max(0.0f, height - ground) * slope;
 	const float shaped = slope_h + (cliff_h - slope_h) * cliff;
-	top = cold * thin * (cliff * wall + (1.0f - cliff) * slope);
+	top = cold * thin * (cliff * wall + (1.0f - cliff) * slope) * (1.0f - smoothstep(0.0f, 45.0f, ground - height)); // no ice, and so no cracks, on the mountains
 	face = cold * cliff * (smoothstep(-6.0f, -1.0f, c) * (1.0f - smoothstep(3.0f, 12.0f, c)) +
 			(coast < 0.0f ? 1.0f - smoothstep(0.0f, 40.0f, -coast) : 0.0f));
 	face = std::min(face, 1.0f);
@@ -675,6 +700,7 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	in.arctic = l.arctic;
 	in.desert = l.desert;
 	in.rugged = l.rugged;
+	in.range = l.range;
 	// Coasts wander a little between map pixels.
 	if (m_wander_octaves > 0 && std::fabs(in.coast) < 6.0f * m_wander) {
 		in.coast += (1.0f - smoothstep(3.0f * m_wander, 6.0f * m_wander, std::fabs(in.coast))) * m_wander *
@@ -684,8 +710,6 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	if (coastal > 0.0f) {
 		in.coast += coastal * 35.0f * net_fbm(m_coast_seed, u, v, m_cells.coast, 2);
 	}
-	float fjord_wall = 0.0f;
-	in.coast = fjords(u, v, in.coast, l.arctic, fjord_wall);
 	const float from_coast = std::fabs(in.coast);
 	in.cliff_edge = in.coast;
 	const bool cliffs = from_coast < 150.0f && in.rugged > 0.36f;
@@ -760,7 +784,7 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	out.ice = std::max(shelf, shelf_face);
 	out.cliff = std::max(ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), shelf_face);
 	// An ice cliff is ice, not rock: the shader shows steep arctic ground without rock as ice.
-	out.rock = std::max({ smoothstep(0.04f, 0.3f, ground.massif), ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), fjord_wall, volcanic, sea_rock });
+	out.rock = std::max({ smoothstep(0.04f, 0.3f, ground.massif), ground.cliff * (1.0f - smoothstep(120.0f, 320.0f, from_coast)), volcanic, sea_rock });
 
 	// Nothing is ever perfectly flat: broad swells, dips, and small bumps underfoot. Arctic ground
 	// is the roughest (about half a metre more), desert the smoothest apart from its dunes. The
@@ -777,8 +801,21 @@ SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) cons
 	}
 	uneven += bumps * calm * (0.3f + 0.7f * inland);
 	if (l.desert > 0.3f && in.coast > 200.0f) {
-		const float amount = smoothstep(0.3f, 0.75f, l.desert) * smoothstep(0.07f, 0.2f, l.rugged) *
-				smoothstep(200.0f, 900.0f, in.coast) * (1.0f - out.rock);
+		const float open = smoothstep(0.3f, 0.75f, l.desert) * smoothstep(200.0f, 900.0f, in.coast) * (1.0f - out.rock);
+		float near = 0.0f;
+		if (open > 0.0f && l.desert > 0.6f) {
+			float face = 0.0f, top = 0.0f;
+			const float whole = open * smoothstep(0.6f, 0.8f, l.desert);
+			const float rises = whole * mesas(u, v, near, face, top);
+			near *= whole;
+			if (rises > 0.0f) {
+				out.crest = out.height + top; // before it stands there: the layers lie level through it
+				out.height += rises;
+				out.rock = std::max(out.rock, whole * std::max(smoothstep(3.0f, 14.0f, rises) * 0.55f, face));
+				out.cliff = std::max(out.cliff, whole * face);
+			}
+		}
+		const float amount = open * dune_field(m_world_seed, m_size, u, v, l.rugged) * (1.0f - near);
 		if (amount > 0.0f) {
 			uneven += amount * dunes(u, v);
 		}

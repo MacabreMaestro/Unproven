@@ -61,11 +61,11 @@ const PART_SETTINGS := {
 	&"switch": [[&"style", "Style", 0.0, 0.0, 2.0, 1.0, ["Rocker", "Toggle", "Lever"]], [&"three", "Three positions", false],
 		[&"start", "Position at spawn", 0.0, 0.0, 2.0, 1.0]],
 	&"button": [[&"style", "Style", 0.0, 0.0, 2.0, 1.0, ["Round", "Square", "Mushroom"]], [&"toggle", "Toggle (stays on until pressed again)", false]],
-	&"light": [[&"brightness", "Brightness", 50.0, 0.0, 100.0, 1.0], [&"reach", "Reach (meters)", 10.0, 1.0, 40.0, 0.5],
+	&"light": [[&"brightness", "Brightness", 50.0, 0.0, 100.0, 1.0], [&"reach", "Reach (meters)", 30.0, 1.0, 120.0, 0.5],
 		[&"spot", "Spotlight", false], [&"angle", "Spotlight width (°)", 40.0, 5.0, 80.0, 1.0]],
 	&"indicator": [[&"style", "Style", 0.0, 0.0, 2.0, 1.0, ["Round", "Square", "Triangle"]]],
 	&"bulb": [[&"style", "Style", 0.0, 0.0, 1.0, 1.0, ["Bare", "Caged"]], [&"brightness", "Brightness", 50.0, 0.0, 100.0, 1.0],
-		[&"reach", "Reach (meters)", 10.0, 1.0, 40.0, 0.5]],
+		[&"reach", "Reach (meters)", 30.0, 1.0, 120.0, 0.5]],
 	# Each slider has its own name (&"name", &"name_2", &"name_3": SLIDER_NAMES), lowest, highest and start.
 	&"slider": [[&"count", "Sliders", 3.0, 1.0, 3.0, 1.0], [&"sensitivity", "Speed (held)", 50.0, 1.0, 100.0, 1.0],
 		[&"min", "Lowest", 0.0, -100000.0, 100000.0, 0.01], [&"max", "Highest", 100.0, -100000.0, 100000.0, 0.01],

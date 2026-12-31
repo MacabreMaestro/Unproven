@@ -5,8 +5,8 @@ const int DEAD = 13;
 const int BROAD_LEAVED = 12;
 
 // src/core/worldgen/forest.h: how many models there are, and which kind each is (kTreeVariants).
-const int TREE_MODELS = 48;
-const int KIND_OF[48] = int[](0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 8, 8, 9, 9, 10, 10, 10, 10, 11, 11, 11, 12, 12, 13, 13, 13);
+const int TREE_MODELS = 52;
+const int KIND_OF[52] = int[](0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 8, 8, 9, 9, 10, 10, 10, 10, 11, 11, 11, 12, 12, 13, 13, 13, 13, 13, 13, 13);
 //                                  spruce                     pine                       oak                        birch                      maple                      gnarly                     cactus                     bush                       dry bush                   palm                       rainforest tree                fern                       broad-leaved bush          dead wood
 const vec3 BARK[14] = vec3[](vec3(0.085, 0.06, 0.045), vec3(0.16, 0.085, 0.05), vec3(0.085, 0.07, 0.055), vec3(0.5, 0.48, 0.43), vec3(0.11, 0.095, 0.08), vec3(0.13, 0.105, 0.08), vec3(0.075, 0.135, 0.06), vec3(0.1, 0.075, 0.05), vec3(0.2, 0.155, 0.11), vec3(0.17, 0.125, 0.08), vec3(0.135, 0.105, 0.07), vec3(0.06, 0.085, 0.03), vec3(0.06, 0.08, 0.03), vec3(0.33, 0.3, 0.265));
 const vec3 LEAVES[14] = vec3[](vec3(0.04, 0.095, 0.05), vec3(0.065, 0.125, 0.05), vec3(0.055, 0.098, 0.03), vec3(0.085, 0.125, 0.042), vec3(0.055, 0.105, 0.032), vec3(0.085, 0.1, 0.052), vec3(0.045, 0.085, 0.042), vec3(0.056, 0.1, 0.034), vec3(0.085, 0.082, 0.045), vec3(0.062, 0.11, 0.04), vec3(0.032, 0.1, 0.026), vec3(0.05, 0.12, 0.03), vec3(0.026, 0.088, 0.026), vec3(0.1, 0.09, 0.05));

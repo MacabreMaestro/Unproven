@@ -358,10 +358,13 @@ bool PhysicsWorld::is_free(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec
 }
 
 void PhysicsWorld::set_ground(std::shared_ptr<const GroundSource> ground, bool sea) {
+	const std::shared_ptr<const GroundSource> source = ground;
+	m_shores.reset();
 	m_ground = ground ? std::make_unique<GroundCollision>(*m_system, std::move(ground)) : nullptr;
 	if (m_ground) {
 		m_ground->set_chart(m_chart);
 	}
+	m_shores = m_ground && sea ? std::make_unique<ShoreMap>(source) : nullptr;
 	m_sea = sea;
 }
 
@@ -372,17 +375,49 @@ void PhysicsWorld::set_sea_state(double time, float storm, const unp::SeaHeading
 }
 
 double PhysicsWorld::sea_level(const Place &place) const {
-	return m_ground ? wave_height(place.x, place.z, m_sea_time, -double(m_ground->ground().height(place.x, place.z)), double(m_sea_storm), m_sea_heading) : 0.0;
+	if (!m_ground) {
+		return 0.0;
+	}
+	const double height = double(m_ground->ground().height(place.x, place.z));
+	JPH::Vec3 push;
+	return wave_height(place.x, place.z, m_sea_time, -height, double(m_sea_storm), m_sea_heading) + surf(place, height, push).height;
+}
+
+// The waves that roll in to a shore, where one is near: `height` of the ground above the sea.
+Surf PhysicsWorld::surf(const Place &place, double height, JPH::Vec3 &push) const {
+	push = JPH::Vec3::sZero();
+	ShoreMap::Shore shore;
+	if (!m_shores || height < -kSurfDeepest || height > kSurfHighest || !m_shores->at(place.x, place.z, shore)) {
+		return {};
+	}
+	const Surf found = surf_at(place.x, place.z, m_sea_time, double(m_sea_storm), height, shore.out);
+	push = JPH::Vec3(float(shore.way_x * found.push), 0.0f, float(shore.way_z * found.push));
+	return found;
+}
+
+double PhysicsWorld::surf_reach(const Place &place) const {
+	ShoreMap::Shore shore;
+	return m_shores && place.altitude < kSurfHighest && m_shores->at(place.x, place.z, shore) && shore.out > -kSurfInland ? surf_run_up(double(m_sea_storm)) : -1.0;
+}
+
+void PhysicsWorld::finish_shores() const {
+	if (m_shores) {
+		m_shores->finish();
+	}
 }
 
 bool PhysicsWorld::water_at(const Place &place, Water &out) const {
 	InlandWater inland;
 	if (m_ground && m_ground->ground().inland_water(place.x, place.z, inland) && (m_arctic_rivers || !inland.arctic_river)) {
-		out = { inland.level, JPH::Vec3(inland.flow_x, 0.0f, inland.flow_z), inland.river ? Water::kRiver : Water::kLake };
+		out = { inland.level, JPH::Vec3(inland.flow_x, 0.0f, inland.flow_z), inland.river ? Water::kRiver : Water::kLake, inland.oasis };
 		return true;
 	}
 	if (m_sea && place.altitude < double(kHighestWave) && (!m_ground || m_ground->ground().sea_possible(place.x, place.z))) {
-		out = { sea_level(place), JPH::Vec3::sZero() };
+		out = { 0.0, JPH::Vec3::sZero() };
+		if (m_ground) {
+			const double height = double(m_ground->ground().height(place.x, place.z));
+			out.level = wave_height(place.x, place.z, m_sea_time, -height, double(m_sea_storm), m_sea_heading) + surf(place, height, out.flow).height;
+		}
 		return true;
 	}
 	return false;

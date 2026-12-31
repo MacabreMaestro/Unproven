@@ -133,14 +133,15 @@ Ground shape_ground(const GroundInput &in) {
 	const float plains = beach + inland + hilly * in.relief.hills * 190.0f * smoothstep(0.0f, 1500.0f, land);
 
 	// Mountains: a raised massif with sharp ridges. Height grows faster than ruggedness, so tall
-	// peaks need very mountainous surroundings. How steeply they rise follows from the room they
+	// peaks need very mountainous surroundings, and with the size of the range. How steeply they rise follows from the room they
 	// have: over the width of the range inland, within a few kilometres of a coast.
 	Ground out;
 	out.massif = smoothstep(kMountainsFrom, 0.95f, in.rugged);
 	// Ranges are narrower on smaller worlds, so they are lower there too.
 	const float room = std::min(in.world_size, 400000.0f);
 	const float tallest = WorldMap::kMaxLandMeters * std::sqrt(std::max(room / 400000.0f, 0.4f));
-	const float peak = tallest * out.massif * (0.07f + in.relief.ridges * (0.28f + 0.65f * out.massif * out.massif)) *
+	const float standing = 0.22f + 0.78f * smoothstep(0.06f, 0.55f, in.range);
+	const float peak = tallest * standing * out.massif * (0.07f + in.relief.ridges * (0.28f + 0.65f * out.massif * out.massif)) *
 			(1.0f - 0.7f * in.desert);
 	const float approach = smoothstep(0.0f, 0.012f * room, land);
 	out.height = plains + peak * approach;
@@ -304,8 +305,76 @@ void derive_elevation(WorldMap &map, const ReliefNoise &noise) {
 	parallel_rows(map.resolution(), [&](int begin, int end) { derive_part(map, noise, 0, begin, map.resolution(), end); });
 }
 
+namespace {
+int range_radius(const WorldMap &map) {
+	const double pixel = map.side() / map.resolution();
+	return std::max(2, int(0.028 * std::min(map.side(), 400000.0) / pixel + 0.5));
+}
+} // namespace
+
+int range_reach(const WorldMap &map) { return 2 * range_radius(map); }
+
+std::vector<float> mountain_ranges(const WorldMap &map, int x0, int y0, int x1, int y1) {
+	// Averages of averages over squares, in whole numbers: sums of those are exact.
+	const int res = map.resolution();
+	const int reach = range_radius(map);
+	const int wide = x1 - x0 + 4 * reach;
+	const int tall = y1 - y0 + 4 * reach;
+	std::vector<std::uint64_t> cells(std::size_t(wide) * tall);
+	for (int y = 0; y < tall; ++y) {
+		for (int x = 0; x < wide; ++x) {
+			std::int64_t px = x0 + x - 2 * reach;
+			std::int64_t py = y0 + y - 2 * reach;
+			wrap_cell(px, py, res);
+			const std::size_t i = std::size_t(py) * res + std::size_t(px);
+			cells[std::size_t(y) * wide + x] = map.shape()[i] > 0.0f ? std::uint64_t(1000.0f * smoothstep(kMountainsFrom, 0.8f, map.rugged()[i]) + 0.5f) : 0u;
+		}
+	}
+	std::vector<std::uint64_t> line(std::size_t(std::max(wide, tall)));
+	const auto pass = [&](std::size_t first, std::size_t step, int count) {
+		std::uint64_t sum = 0;
+		for (int k = 0; k < count; ++k) {
+			line[std::size_t(k)] = cells[first + std::size_t(k) * step];
+		}
+		for (int k = 0; k < std::min(reach, count); ++k) {
+			sum += line[std::size_t(k)];
+		}
+		for (int k = 0; k < count; ++k) {
+			sum += k + reach < count ? line[std::size_t(k + reach)] : 0u;
+			sum -= k - reach - 1 >= 0 ? line[std::size_t(k - reach - 1)] : 0u;
+			cells[first + std::size_t(k) * step] = sum;
+		}
+	};
+	for (int twice = 0; twice < 2; ++twice) {
+		for (int y = 0; y < tall; ++y) {
+			pass(std::size_t(y) * wide, 1, wide);
+		}
+	}
+	for (int twice = 0; twice < 2; ++twice) {
+		for (int x = 2 * reach; x < wide - 2 * reach; ++x) {
+			pass(std::size_t(x), std::size_t(wide), tall);
+		}
+	}
+	const double across = 2.0 * reach + 1.0;
+	const double all = 1000.0 * across * across * across * across;
+	std::vector<float> out(std::size_t(x1 - x0) * (y1 - y0));
+	for (int y = y0; y < y1; ++y) {
+		for (int x = x0; x < x1; ++x) {
+			out[std::size_t(y - y0) * (x1 - x0) + (x - x0)] = float(double(cells[std::size_t(y - y0 + 2 * reach) * wide + (x - x0 + 2 * reach)]) / all);
+		}
+	}
+	return out;
+}
+
+float dune_field(std::uint64_t world_seed, double side_meters, double u, double v, float rugged) {
+	const std::uint32_t seed = std::uint32_t(world_seed ^ (world_seed >> 32)) ^ 0x64756E65u;
+	const float patches = smoothstep(-0.3f, -0.12f, net_noise(seed, u, v, net_cells(side_meters / 9000.0)));
+	return std::max(smoothstep(0.07f, 0.2f, rugged), patches);
+}
+
 void derive_part(WorldMap &map, const ReliefNoise &noise, int x0, int y0, int x1, int y1) {
 	const float size = float(map.side());
+	const std::vector<float> ranges = mountain_ranges(map, x0, y0, x1, y1);
 	for (int y = y0; y < y1; ++y) {
 		for (int x = x0; x < x1; ++x) {
 			const std::size_t i = std::size_t(y) * map.resolution() + x;
@@ -315,6 +384,7 @@ void derive_part(WorldMap &map, const ReliefNoise &noise, int x0, int y0, int x1
 			in.arctic = map.arctic()[i];
 			in.desert = map.desert()[i];
 			in.rugged = map.rugged()[i];
+			in.range = ranges[std::size_t(y - y0) * (x1 - x0) + (x - x0)];
 			in.relief = noise.samples[i];
 			const float h = shape_ground(in).height;
 			// Which side of the coast a pixel is on is up to the shape layer alone.

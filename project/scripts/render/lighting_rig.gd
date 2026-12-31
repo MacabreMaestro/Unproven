@@ -30,12 +30,15 @@ const SPACE_TO := 200000.0
 const SPACE_DAY := 0.6             # the air seen from space is coloured as with the sun this high
 const PLANET_RADIUS := 40.0e6 / TAU
 const SPACE_AMBIENT := 0.12        # share of the sky's light left there: the night side is dark
-const MOON_LIGHT := 0.42           # share of the sun's energy the full moon gives
+const WATER_TAKES := 0.04           # share of the light each metre of water above the camera takes away
+const DEEPEST_LIGHT := 0.012        # and what is left of it however deep
+const IN_WATER := Color(0.45, 0.95, 1.0)   # the colour of the light deep down (red goes first)
+const MOON_LIGHT := 0.13           # share of the sun's energy the full moon gives
 
 ## Outdoor colours by the sun's height (sine of its angle above the horizon): sky, light, ambient.
 const _SKY_KEYS: Array[Dictionary] = [
-	{"at": -0.22, "zenith": Color(0.045, 0.065, 0.135), "horizon": Color(0.07, 0.095, 0.165), "glow": Color(0, 0, 0), "cloud": Color(0.11, 0.14, 0.21), "ambient": 21.0},   # only a little lighter low down: no glow. The sky gives far less than a full moon does, so the moon's light and shadows show
-	{"at": -0.08, "zenith": Color(0.1, 0.14, 0.31), "horizon": Color(0.4, 0.31, 0.39), "glow": Color(0.55, 0.2, 0.1), "cloud": Color(0.3, 0.24, 0.32), "ambient": 7.0},
+	{"at": -0.22, "zenith": Color(0.03, 0.043, 0.09), "horizon": Color(0.045, 0.062, 0.11), "glow": Color(0, 0, 0), "cloud": Color(0.07, 0.09, 0.14), "ambient": 14.0},   # only a little lighter low down: no glow. The sky gives far less than a full moon does, so the moon's light and shadows show
+	{"at": -0.08, "zenith": Color(0.1, 0.14, 0.31), "horizon": Color(0.4, 0.31, 0.39), "glow": Color(0.55, 0.2, 0.1), "cloud": Color(0.3, 0.24, 0.32), "ambient": 5.0},
 	{"at": 0.02, "zenith": Color(0.17, 0.25, 0.46), "horizon": Color(0.82, 0.5, 0.34), "glow": Color(0.98, 0.42, 0.13), "cloud": Color(0.72, 0.45, 0.4), "ambient": 3.6},
 	{"at": 0.14, "zenith": Color(0.2, 0.33, 0.58), "horizon": Color(0.84, 0.66, 0.5), "glow": Color(0.85, 0.46, 0.2), "cloud": Color(0.85, 0.7, 0.62), "ambient": 3.7},
 	{"at": 0.35, "zenith": Color(0.19, 0.37, 0.68), "horizon": Color(0.7, 0.76, 0.81), "glow": Color(0.4, 0.32, 0.2), "cloud": Color(0.92, 0.92, 0.92), "ambient": 3.9},
@@ -89,6 +92,7 @@ var _shadow_height := 0.0         # see set_shadow_reach_above()
 var _aimed := Vector3.ZERO        # the way the shadowed light was last turned to (see SHADOW_STEP)
 var _space := 0.0             # 0..1: how far the camera is out of the air
 var _altitude := 0.0
+var _water_light := 1.0            # share of the light that reaches the camera through the water (set_depth)
 var _humidity := 0.0               # 0..1: how close and damp the air is where the camera is (set_humidity)
 var _screen_effects := true
 var _simple := false              # see set_simple()
@@ -328,6 +332,22 @@ func set_humidity(level: float) -> void:
 		_apply_outdoor()
 
 
+## The camera is `metres` under water: the deeper, the less light of the sun and the sky gets to what
+## is around it (lamps keep theirs). Water is too hazy to see anything lying much higher or lower.
+func set_depth(metres: float) -> void:
+	var left := light_under_water(metres)
+	if absf(left - _water_light) < 0.004 * maxf(_water_light, 0.05) and not (left == 1.0 and _water_light < 1.0):
+		return
+	_water_light = left
+	if preset == Preset.OUTDOOR and _base.has("toward_sun"):
+		_apply_outdoor()
+
+
+## Share of the light that gets through that much water.
+static func light_under_water(metres: float) -> float:
+	return maxf(exp(-maxf(metres, 0.0) * WATER_TAKES), DEEPEST_LIGHT)
+
+
 func set_storm_level(level: float) -> void:
 	level = clampf(level, 0.0, 1.0)
 	if is_equal_approx(level, storm_level):
@@ -371,7 +391,7 @@ func _apply_outdoor() -> void:
 	var t := _key_share(key, height)
 	# Storm clouds: grey, and as bright as the daylight they let through.
 	var daylight := smoothstep(-0.2, 0.2, height)
-	var slate := Color(0.08, 0.09, 0.115).lerp(Color(0.55, 0.59, 0.63), daylight)
+	var slate := Color(0.05, 0.057, 0.075).lerp(Color(0.55, 0.59, 0.63), daylight)
 	var s := storm_level
 	var horizon := (a.horizon as Color).lerp(b.horizon, t).lerp(slate, s)
 	var zenith := (a.zenith as Color).lerp(b.zenith, t).lerp(slate.darkened(0.35), s)
@@ -382,16 +402,21 @@ func _apply_outdoor() -> void:
 	_base["stars"] = smoothstep(0.02, -0.2, height) * (1.0 - s)
 	_ambient = lerpf(float(a.ambient), float(b.ambient), t)
 	_ambient *= lerpf(1.0, SPACE_AMBIENT, _space)
-	sun.light_energy = _light_energy * lerpf(1.0, 0.2, s) * (1.0 - CLOUD_DIMS * sun_covered) * (1.0 - FOG_DIMS * sun_fogged)
+	sun.light_energy = _light_energy * lerpf(1.0, 0.2, s) * (1.0 - CLOUD_DIMS * sun_covered) * (1.0 - FOG_DIMS * sun_fogged) * _water_light
 	# Behind a cloud or in fog the light comes from a whole patch of sky: nothing mirrors a sun that
 	# isn't seen, and shadows are faint.
 	var seen := sun_seen()
 	sun.light_specular = seen * seen
 	sun.shadow_opacity = lerpf(0.5, 1.0, seen)
-	sun.visible = sun.light_energy > 0.001
+	sun.visible = sun.light_energy > 0.0005
 	sun.light_color = (_base.sun_color as Color).lerp(Color(0.62, 0.68, 0.76), s)
-	environment.ambient_light_color = zenith.lerp(horizon, 0.4)
-	environment.ambient_light_energy = _ambient * lerpf(1.0, lerpf(1.0, 1.7, daylight), s) * lerpf(1.0, 1.25, sun_fogged * daylight)   # the grey sky or the fog is all the light there is
+	# The night's light is nearly grey: as blue as its sky, white and blue things would glow in it while
+	# the ground beside them stayed black.
+	var sky_light := zenith.lerp(horizon, 0.4)
+	var grey := sky_light.srgb_to_linear().get_luminance()
+	sky_light = sky_light.lerp(Color(grey, grey, grey).linear_to_srgb(), 0.6 * (1.0 - daylight))
+	environment.ambient_light_color = (IN_WATER * Color(grey, grey, grey).linear_to_srgb()).lerp(sky_light, _water_light)
+	environment.ambient_light_energy = _ambient * lerpf(1.0, lerpf(1.0, 1.7, daylight), s) * lerpf(1.0, 1.25, sun_fogged * daylight) * _water_light   # the grey sky or the fog is all the light there is
 	environment.fog_light_color = horizon
 	environment.volumetric_fog_albedo = horizon.lerp(Color.WHITE, 0.4)
 	# Thin air high up, none in space. A little haze in the low morning and evening sun everywhere,
@@ -519,7 +544,7 @@ func light_direction() -> Vector3:
 
 ## How strongly it casts shadows: 1 in full sunlight, 0 in the dark or under thick clouds.
 func shadow_strength() -> float:
-	return clampf(sun.light_energy / sun_energy, 0.0, 1.0) * (1.0 - 0.7 * storm_level) if sun.visible else 0.0
+	return clampf(sun.light_energy / _water_light / sun_energy, 0.0, 1.0) * (1.0 - 0.7 * storm_level) if sun.visible else 0.0
 
 
 ## How bright the direct light is next to the light of the sky, 0..1: for effects that only

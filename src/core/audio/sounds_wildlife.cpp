@@ -28,6 +28,73 @@ void finish(Samples &out, float loudness, float window = 0.1f) {
 	fade_out(out, 0.05f);
 }
 
+// A lonely bird: one or two plain chirps, no song.
+Samples chirp(Random &random, int variant) {
+	Samples out(count_of(0.9f));
+	const float own = random.around(1.0f, 0.12f);
+	const int calls = 1 + variant % 2;
+	float t = 0.02f;
+	for (int i = 0; i < calls; ++i) {
+		add_note(out, t, 0.09f, 3500 * own, 4700 * own, 3300 * own, 1.0f, 0.0f, 0.0f, 0.15f);
+		t += random.between(0.22f, 0.34f);
+	}
+	finish(out, 0.10f);
+	return out;
+}
+
+// Birds of the rainforest, loud and strange: whistles that sweep up, bells, a parrot's squawks, a
+// cackle that runs down, a hollow hoot that carries far, a drawn-out scream.
+Samples jungle_bird(Random &random, int variant) {
+	Samples out(count_of(2.7f));
+	const int kind = variant % 6;
+	const float own = random.around(1.0f, 0.10f);
+	float t = 0.02f;
+	if (kind == 0) { // a long whistle that sweeps up and cracks like a whip
+		add_note(out, t, 0.95f, 1250 * own, 1300 * own, 1420 * own, 0.55f, 14.0f, 6.0f, 0.05f);
+		add_note(out, t + 0.97f, 0.13f, 1300 * own, 2600 * own, 5600 * own, 1.0f, 0.0f, 0.0f, 0.25f);
+		add_note(out, t + 1.24f, 0.10f, 2900 * own, 3300 * own, 2500 * own, 0.6f);
+		add_note(out, t + 1.40f, 0.12f, 2900 * own, 3300 * own, 2300 * own, 0.6f);
+	} else if (kind == 1) { // a bell, again and again
+		const int times = 3 + int(random.share() * 2.0f);
+		for (int i = 0; i < times; ++i) {
+			add_note(out, t, 0.34f, 2150 * own, 2140 * own, 2120 * own, 1.0f, 0.0f, 0.0f, 0.55f);
+			add_note(out, t, 0.30f, 5870 * own, 5850 * own, 5830 * own, 0.22f);
+			t += 0.56f;
+		}
+	} else if (kind == 2) { // a parrot: harsh squawks, a voice shaken so fast that it rasps
+		const int times = 2 + int(random.share() * 3.0f);
+		for (int i = 0; i < times; ++i) {
+			const float pitch = random.around(1500.0f * own, 0.16f);
+			const float seconds = random.between(0.16f, 0.30f);
+			add_note(out, t, seconds, pitch * 0.85f, pitch * 1.25f, pitch * 0.8f, 0.8f, 520.0f, 143.0f, 0.7f);
+			add_note(out, t, seconds, pitch * 2.2f, pitch * 2.9f, pitch * 1.9f, 0.45f, 800.0f, 171.0f, 0.4f);
+			t += seconds + random.between(0.08f, 0.26f);
+		}
+	} else if (kind == 3) { // a cackle that runs down and slows
+		float gap = 0.085f;
+		float pitch = 2100.0f * own;
+		for (int i = 0; i < 15 && t < 2.6f; ++i) {
+			add_note(out, t, gap * 0.72f, pitch * 0.8f, pitch * 1.18f, pitch * 0.85f, 1.0f - 0.04f * float(i), 0.0f, 0.0f, 0.4f);
+			t += gap;
+			gap *= 1.07f;
+			pitch *= 0.955f;
+		}
+	} else if (kind == 4) { // hollow hoots, low, far away
+		const int times = 3 + int(random.share() * 2.0f);
+		for (int i = 0; i < times; ++i) {
+			add_note(out, t, 0.26f, 470 * own, 560 * own, 490 * own, 1.0f, 0.0f, 0.0f, 0.3f);
+			t += i == 0 ? 0.52f : 0.34f;
+		}
+	} else { // a scream that swells and slides down, twice
+		for (int i = 0; i < 2; ++i) {
+			add_note(out, t, 0.62f, 1700 * own, 3100 * own, 1350 * own, 0.9f, 90.0f, 19.0f, 0.5f);
+			t += 0.86f;
+		}
+	}
+	finish(out, 0.14f);
+	return out;
+}
+
 // Five kinds of songbird, two songs each.
 Samples bird(Random &random, int variant) {
 	Samples out(count_of(2.6f));
@@ -169,7 +236,7 @@ Samples crickets(Random &random, int) {
 
 void list_wildlife(std::vector<Sound> &out) {
 	const Sound own[] = {
-		{ "bird", 10, false, bird }, { "owl", 2, false, owl }, { "gull", 4, false, gull }, { "frog", 4, false, frog },
+		{ "bird", 10, false, bird }, { "chirp", 2, false, chirp }, { "jungle_bird", 6, false, jungle_bird }, { "owl", 2, false, owl }, { "gull", 4, false, gull }, { "frog", 4, false, frog },
 		{ "crickets", 1, true, crickets },
 	};
 	out.insert(out.end(), std::begin(own), std::end(own));

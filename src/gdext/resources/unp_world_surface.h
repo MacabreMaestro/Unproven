@@ -39,6 +39,9 @@ public:
 	// Trunks that lie on the ground there: x, height of the ground, z, radius, length, yaw, tilt (radians:
 	// how far its own +x points up) each.
 	PackedFloat64Array get_fallen_trunks(double x, double z, double radius) const;
+	// Big rocks there: x, height of its foot, z, half its width, half its depth, its height, yaw, and how deep
+	// it goes below its foot, each.
+	PackedFloat64Array get_big_rocks(double x, double z, double radius) const;
 	// Bushes, ferns and undergrowth there: x, height of the ground, z, height each.
 	PackedFloat64Array get_bushes(double x, double z, double radius) const;
 	// The crowns of trees and bushes that have leaves (no cacti, palms or dry desert bushes) within

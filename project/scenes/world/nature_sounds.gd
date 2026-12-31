@@ -8,7 +8,8 @@ extends Node
 ##   the sea    waves break where and when the drawn ones reach the shore; beyond them the surf's
 ##              roar. Heard facing it; with one's back to it hardly at all.
 ##   rivers     from their nearest bank, a brook or white water by how steeply they fall; lakes lap.
-##   woods      leaves in the wind, birds by day and an owl by night, in trees that are there.
+##   woods      leaves in the wind, birds by day and an owl by night, in trees that are there: a chirp
+##              now and then from lonely trees, songs in the woods, strange calls in rainforest.
 ##   and        crickets, frogs, gulls, volcanoes, ice under strain, the quiet under water.
 ##
 ## The water's edge is looked for on another thread (UnpWorldSurface.get_waterside()).
@@ -22,7 +23,9 @@ const BREAKS_WITHIN := 260.0     # metres
 const WAVE_FROM := 11.0          # metres out from the edge where a coming wave is seen
 const WOODS_AGAIN := 1.5         # s between two looks for trees
 const WOODS_REACH := 70.0
-const FEWEST_TREES := 4          # within that: birds don't sing from a lone tree on a plain
+const WOODS_FROM := 9            # trees within that: from here on birds sing and owls hoot; fewer are lonely trees
+const RAINFOREST_TREE := 10      # forest.h: TreeKind Rainforest, Palm
+const PALM := 9
 const BUSH := 7                  # TreeKind::Bush
 const GROUND_AGAIN := 0.25       # s between two looks at what is under the ear and the rain
 const AIR_ENDS := [14000.0, 45000.0]   # metres: nothing carries sound up there
@@ -442,13 +445,23 @@ func _animals(surface: UnpWorldSurface, place: PackedFloat64Array, upright: Basi
 	_bird_in -= delta
 	if _bird_in <= 0.0:
 		var dawn := 1.0 - smoothstep(0.0, 0.35, absf(weather.time_of_day - 0.27) * 4.0)
-		var lively := smoothstep(-0.05, 0.15, sun) * calm * singing * mild * near * _woods * (1.0 - 0.7 * smoothstep(0.4, 0.7, _ground.g))
 		var trees := _trees.size() / 7
-		_bird_in = randf_range(1.4, 5.0) * lerpf(1.5, 0.6, dawn) / maxf(lively, 0.15)
-		if lively > 0.06 and trees >= FEWEST_TREES:
-			sounds.play_at("bird", _crown(randi() % trees), randf_range(-7.0, 0.0) - 10.0 * (1.0 - singing), randf_range(0.92, 1.08))
-		elif sun < -0.2 and calm * singing * mild * near * _woods > 0.2 and randf() < 0.22 and trees >= FEWEST_TREES:
-			sounds.play_at("owl", _crown(randi() % trees), randf_range(-6.0, 0.0) - 10.0 * (1.0 - singing), randf_range(0.94, 1.05))
+		var awake := smoothstep(-0.05, 0.15, sun) * calm * singing * mild * near
+		var faint := 10.0 * (1.0 - singing)
+		if trees < WOODS_FROM:   # out in the open
+			_bird_in = randf_range(9.0, 28.0) * lerpf(1.2, 0.7, dawn)
+			if trees > 0 and randf() < awake * (1.0 - 0.7 * smoothstep(0.4, 0.7, _ground.g)):
+				sounds.play_at("chirp", _crown(randi() % trees), randf_range(-6.0, 0.0) - faint, randf_range(0.9, 1.1))
+		else:
+			var one := randi() % trees
+			var kind := int(_trees[one * 7 + 4])
+			var exotic := kind == RAINFOREST_TREE or kind == PALM and _ground.g < 0.3   # not the palms of an oasis
+			var lively := awake * maxf(_woods, 0.35)
+			_bird_in = (randf_range(1.8, 6.0) if exotic else randf_range(1.4, 5.0)) * lerpf(1.5, 0.6, dawn) / maxf(lively, 0.15)
+			if lively > 0.06:
+				sounds.play_at("jungle_bird" if exotic else "bird", _crown(one), randf_range(-7.0, 0.0) - faint, randf_range(0.92, 1.08))
+			elif sun < -0.2 and calm * singing * mild * near * _woods > 0.2 and randf() < 0.22:
+				sounds.play_at("owl", _crown(one), randf_range(-6.0, 0.0) - faint, randf_range(0.94, 1.05))
 	# Crickets sit in the grass around one and fall silent when one comes too close.
 	var grassy := clampf(1.0 - _ground.r * 1.6 - _ground.b * 2.0 - 0.6 * _ground.g, 0.0, 1.0)
 	var dusk := (1.0 - smoothstep(-0.12, 0.05, sun)) * calm * mild * near * grassy * (1.0 - sounds.shut_in * 0.5)

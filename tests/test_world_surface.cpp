@@ -66,12 +66,12 @@ std::vector<Spot> places(int count, const Fn &ok) {
 }
 
 // How bumpy the ground is underfoot: mean difference from the average of the surroundings.
-double bumpiness(const std::vector<Spot> &where) {
+double bumpiness(const std::vector<Spot> &where, const WorldSurface &surface = *test_surface()) {
 	double sum = 0.0;
 	for (const Spot &p : where) {
 		for (int i = 0; i < 12; ++i) {
 			const double x = p.x + i * 9.0;
-			const auto h = [&](double dx, double dz) { return double(test_surface()->sample(x + dx, p.z + dz).height); };
+			const auto h = [&](double dx, double dz) { return double(surface.sample(x + dx, p.z + dz).height); };
 			sum += std::fabs(h(0, 0) - 0.25 * (h(4, 0) + h(-4, 0) + h(0, 4) + h(0, -4)));
 		}
 	}
@@ -84,8 +84,9 @@ TEST_CASE("world surface: the same for everyone, and lands where the map says") 
 	const auto surface = test_surface();
 	const WorldSurface again(test_map());
 	int wrong = 0;
-	// Not arctic: there ice shelves stand above what the map shows (WorldSurface::ice_shelf).
-	const std::vector<Spot> inland = places(300, [](float s, float a, float, float) { return s > 0.05f && a < 0.5f; });
+	// Not arctic: there ice shelves stand above what the map shows (WorldSurface::ice_shelf). Nor
+	// desert, where mesas do.
+	const std::vector<Spot> inland = places(300, [](float s, float a, float d, float) { return s > 0.05f && a < 0.5f && d < 0.3f; });
 	const std::vector<Spot> sea = places(300, [](float s, float, float, float) { return s < -0.05f; });
 	REQUIRE(inland.size() == 300);
 	for (const Spot &p : inland) {
@@ -180,15 +181,28 @@ TEST_CASE("world surface: coasts are gentle beaches or sheer cliffs, the open oc
 	CHECK(level > int(far_out.size()) * 5 / 10);
 }
 
-TEST_CASE("world surface: arctic ground is the roughest, desert the smoothest but mostly dunes") {
+TEST_CASE("world surface: arctic ground is the roughest away from its ice shelves, deserts are mostly dunes") {
 	const auto flat = [](float rugged) { return rugged < 0.065f; };
 	const double grass = bumpiness(places(60, [&](float s, float a, float d, float r) { return s > 0.1f && a < 0.01f && d < 0.01f && flat(r); }));
-	const double arctic = bumpiness(places(60, [&](float s, float a, float, float r) { return s > 0.1f && a > 0.99f && r < 0.09f; }));
-	const double desert = bumpiness(places(60, [&](float s, float, float d, float r) { return s > 0.1f && d > 0.99f && flat(r); }));
+	WorldMapSettings icy;
+	icy.seed = 9;
+	icy.size_km = 2000.0f;
+	icy.resolution = 512;
+	icy.arctic_fraction = 0.6f;
+	const WorldSurface cold_world(generate_world_map(icy));
+	std::vector<Spot> cold; // off the ice shelves: those are smooth on top
+	Rng rng(6);
+	for (int i = 0; i < 60000 && cold.size() < 60; ++i) {
+		const Spot at{ (rng.uniform() - 0.5) * cold_world.size(), (rng.uniform() - 0.5) * cold_world.size() };
+		const SurfacePoint p = cold_world.sample(at.x, at.z);
+		if (p.arctic > 0.99f && p.height > 20.0f && p.ice < 0.01f && p.rugged < 0.09f && p.wet < 0.01f) {
+			cold.push_back(at);
+		}
+	}
+	REQUIRE(cold.size() > 10);
+	const double arctic = bumpiness(cold, cold_world);
 	CHECK(grass > 0.02); // never perfectly flat
-	CHECK(desert > 0.005);
 	CHECK(arctic > grass * 1.5);
-	CHECK(desert < grass * 0.7);
 
 	int all = 0;
 	int dunes = 0;
@@ -680,7 +694,7 @@ TEST_CASE("world surface: wherever the ground is under the sea, the sea is drawn
 	CHECK(missing == 0);
 }
 
-TEST_CASE("world surface: arctic coasts have ice shelves, fjords and crevasses, and never jump") {
+TEST_CASE("world surface: arctic coasts have ice shelves and crevasses, no arms of the sea, and never jump") {
 	WorldMapSettings s;
 	s.seed = 9;
 	s.size_km = 2000.0f;
@@ -688,7 +702,7 @@ TEST_CASE("world surface: arctic coasts have ice shelves, fjords and crevasses, 
 	s.arctic_fraction = 0.6f;
 	const WorldMap map = generate_world_map(s);
 	const WorldSurface surface(map);
-	int shelf = 0, ice_cliffs = 0, fjord_sea = 0, cracks = 0, land = 0;
+	int shelf = 0, ice_cliffs = 0, inland_sea = 0, cracks = 0, land = 0;
 	float worst_step = 0.0f;
 	Rng rng(3);
 	for (int i = 0; i < 4000; ++i) {
@@ -701,7 +715,8 @@ TEST_CASE("world surface: arctic coasts have ice shelves, fjords and crevasses, 
 		const float on_map = map.elevation_m(x * 0.001, z * 0.001);
 		land += on_map > 0.0f ? 1 : 0;
 		shelf += on_map > 0.0f && on_map < 30.0f && p.height > 38.0f ? 1 : 0;
-		fjord_sea += on_map > 20.0f && p.height < -5.0f ? 1 : 0;
+		inland_sea += p.height < -5.0f && map.elevation_m(x * 0.001 + 4.0, z * 0.001) > 0.0f && map.elevation_m(x * 0.001 - 4.0, z * 0.001) > 0.0f &&
+						map.elevation_m(x * 0.001, z * 0.001 + 4.0) > 0.0f && map.elevation_m(x * 0.001, z * 0.001 - 4.0) > 0.0f && on_map > 0.0f ? 1 : 0;
 		// Walk a few hundred metres, a metre at a time: steep (ice cliffs), but no jumps.
 		float last = p.height;
 		bool face = false;
@@ -718,11 +733,11 @@ TEST_CASE("world surface: arctic coasts have ice shelves, fjords and crevasses, 
 		ice_cliffs += face ? 1 : 0;
 		CHECK(p.height <= surface.highest(x - 1.0, z - 1.0, 2.0));
 	}
-	MESSAGE("arctic land ", land, ", on a shelf ", shelf, ", walks past an ice cliff ", ice_cliffs, ", fjord sea ", fjord_sea, ", crevasse walls ", cracks,
+	MESSAGE("arctic land ", land, ", on a shelf ", shelf, ", walks past an ice cliff ", ice_cliffs, ", sea inland ", inland_sea, ", crevasse walls ", cracks,
 			", steepest step off cliffs ", worst_step, " m");
 	CHECK(shelf > 0);
 	CHECK(ice_cliffs > 0);
-	CHECK(fjord_sea > 0);
+	CHECK(inland_sea == 0);
 	CHECK(worst_step < 8.0f);   // crevasse walls are steep, but the ground never jumps
 }
 
@@ -760,4 +775,48 @@ TEST_CASE("world surface: a volcano or two on the large mountain ranges of most 
 	if (total > 0) {
 		CHECK(sum_radius / float(total) < 4000.0f);
 	}
+}
+
+TEST_CASE("deserts: more dunes than flats, and mesas and pillars of rock standing in groups") {
+	int desert = 0, dunes = 0, rock = 0, upright = 0;
+	float tallest = 0.0f;
+	for (std::uint64_t seed : { 3ull, 8ull }) {
+		WorldMapSettings settings;
+		settings.seed = seed;
+		settings.resolution = 512;
+		settings.desert_fraction = 0.5f;
+		const WorldMap map = generate_world_map(settings);
+		const WorldSurface surface(map);
+		Rng rng(5);
+		for (int i = 0; i < 60000; ++i) {
+			const double x = (rng.uniform() - 0.5) * surface.size();
+			const double z = (rng.uniform() - 0.5) * surface.size();
+			const SurfacePoint p = surface.sample(x, z);
+			if (p.desert < 0.9f || p.height < 8.0f || p.rugged > 0.36f) {
+				continue;
+			}
+			++desert;
+			CHECK(p.height <= surface.highest(x - 1.0, z - 1.0, 2.0));
+			if (p.rock > 0.5f) {
+				++rock;
+				upright += p.cliff > 0.5f ? 1 : 0;
+				tallest = std::max(tallest, p.height - surface.sample(x + 700.0, z).height);
+				continue;
+			}
+			float low = p.height, high = p.height;
+			for (int k = 1; k < 16; ++k) {
+				for (const bool across : { true, false }) {
+					const float h = surface.sample(x + (across ? k * 16.0 : 0.0), z + (across ? 0.0 : k * 16.0)).height;
+					low = std::min(low, h);
+					high = std::max(high, h);
+				}
+			}
+			dunes += high - low > 5.5f ? 1 : 0;
+		}
+	}
+	MESSAGE("of the desert " << 100.0f * dunes / desert << "% dunes, " << 100.0f * rock / desert << "% bare rock (" << 100.0f * upright / desert << "% faces), standing up to " << tallest << " m");
+	CHECK(dunes > desert * 0.7f);
+	CHECK(rock > desert * 0.01f);
+	CHECK(rock < desert * 0.12f);
+	CHECK(tallest > 60.0f);
 }

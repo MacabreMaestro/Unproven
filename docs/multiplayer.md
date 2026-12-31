@@ -31,7 +31,7 @@ Everyone is connected to the host only. Steam carries it, encrypted, through Val
 **Saves:** everyone keeps a copy of the world, written when they come in, with every autosave, whenever the host changes and when they leave. Only one copy can be opened, see below. Where each player was is saved with it, under a code made from their Steam account. Time can't be stopped while others are there.
 
 ## What follows from the world alone (nothing is sent)
-* **Map, ground, small things, islets, ice shelves, fjords, crevasses:** from the map and its seed.
+* **Map, ground, small things, islets, ice shelves, crevasses, mesas:** from the map and its seed.
 * **Forests and bushes:** every tree from the seed and the place (`forest.h`). Each machine makes a box only for the trees near what moves on it. Season and colours follow from the date; how leaves sway and bushes bend is each machine's own.
 * **Rivers and lakes:** from the map and the seed; the flow from the place, arctic ones from the date.
 * **Volcanoes, smoke, icebergs, moon, stars, clouds:** from the seed, the place, the clock and the weather.

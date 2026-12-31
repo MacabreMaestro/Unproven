@@ -14,7 +14,7 @@ render_mode cull_disabled, skip_vertex_transform;
 #include "res://assets/shaders/tree_common.gdshaderinc"
 
 uniform sampler2D pictures : source_color, filter_linear_mipmap, repeat_disable;
-uniform sampler2D directions : filter_linear_mipmap, repeat_disable;
+uniform sampler2D directions : source_color, filter_linear_mipmap, repeat_disable;
 // The wave of wind rolling over everything (WeatherEffects): its direction, how far it has
 // rolled (radians), how strongly it blows 0..1.
 uniform vec4 wave = vec4(1.0, 0.0, 0.0, 0.2);
@@ -29,8 +29,8 @@ uniform vec3 outline_wide[TREE_MODELS];
 uniform vec3 outline_high[TREE_MODELS];
 uniform sampler2D chances : filter_linear, repeat_enable;   // 64 x 64 random numbers (MaterialLibrary)
 
-const vec2 TILES = vec2(12.0, 16.0);
-const float ROWS_EACH = 4.0;     // rows of one look
+const vec2 TILES = vec2(12.0, 20.0);
+const float ROWS_EACH = 5.0;     // rows of one look
 const float TILE_SIZE = 1.2;     // of the model's height, a picture's side (Forests)
 const float WAVE_LENGTH = 38.0;  // metres, as in plant.gdshaderinc
 
@@ -179,8 +179,7 @@ void fragment() {
 	if (found.a * (1.0 + 0.35 * log2(max(pixels, 1.0))) < 0.45) {
 		discard;
 	}
-	vec3 light = found.rgb / max(found.a, 0.2);   // drawn over black
-	light = min(light, vec3(1.0));
+	vec3 light = found.rgb;   // full colour up to the edge (UnpForestView.finish_picture)
 	float leaf = smoothstep(0.06, 0.3, light.g);
 	// The shadow of a crown has gaps: patches of sunlight on the ground below. They are a few shadow
 	// texels across and stand still: finer or moving gaps fall between the shadow map's texels and
@@ -195,7 +194,11 @@ void fragment() {
 	vec3 bark = bark_color(kind, traits.w) * (0.5 + 0.7 * light.r);
 	bark = mix(bark, moss_color(traits.w, 0.5) * (0.5 + 0.7 * light.r), 0.55 * mossiness(kind, traits) * smoothstep(0.3, 0.9, kind == DEAD ? 1.0 : uv.y));
 	vec3 color = mix(bark, leaf_color(kind, traits.z) * light.r * 1.1, leaf);
-	color = mix(color, vec3(0.72, 0.77, 0.83), smoothstep(0.35, 0.75, traits.x) * smoothstep(0.1, 0.85, light.b) * 0.7);
+	// Snow lies on what faces up. Undersides of a crown are only seen at the edges of its boughs, where
+	// they would draw a dark line round every tree: there the snow is in shade.
+	float snow = smoothstep(0.35, 0.75, traits.x);
+	float topside = smoothstep(0.1, 0.85, light.b);
+	color = mix(color, vec3(0.72, 0.77, 0.83) * mix(0.8, 1.0, topside), snow * mix(topside * 0.7, 0.78, leaf));
 	ALBEDO = color;
 	BACKLIGHT = color * 0.45 * leaf;
 	EMISSION = color * sky_through_leaves();
@@ -213,7 +216,7 @@ void fragment() {
 		flip = mirrored.y;
 	}
 	vec4 way = textureGrad(directions, picture_at(seen, row), along_x / TILES, along_y / TILES);
-	vec3 look = (way.rgb / max(way.a, 0.2)) * 2.0 - 1.0;
+	vec3 look = way.rgb * 2.0 - 1.0;
 	look.x *= 1.0 - 2.0 * flip;   // a mirrored picture faces the other way across
 	vec3 toward = from_above > 0.5 ? upward : normalize(cross(sideways, upward));
 	vec3 rise = from_above > 0.5 ? -normalize(cross(sideways, upward)) : upward;

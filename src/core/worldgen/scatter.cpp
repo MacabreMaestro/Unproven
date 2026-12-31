@@ -30,6 +30,51 @@ constexpr Spread kWeed{ 150, 0.05f, 17.0, 0.2f };
 constexpr float kDeepestPlant = 40.0f; // metres of water that still let enough light through
 } // namespace
 
+std::vector<BigRock> big_rocks(const WorldSurface &surface, const ScatterKey &key) {
+	constexpr int kSide = ScatterCell::kSide;
+	std::vector<BigRock> out;
+	const std::int64_t cells = std::int64_t(surface.size()) / kSide;
+	std::int64_t kx = key.x + cells / 2;
+	std::int64_t kz = key.z + cells / 2;
+	const bool turned = wrap_cell(kx, kz, cells);
+	Rng rng((std::uint64_t(std::uint32_t(kx)) << 32 | std::uint32_t(kz)) ^ surface.scatter_seed() ^ 0xB16B0C2ull);
+	const float keep = rng.uniform();
+	if (keep > 0.12f) {
+		return out; // without looking at the ground: most cells
+	}
+	ScatterItem item{};
+	item.x = (0.1f + 0.8f * rng.uniform()) * float(kSide);
+	item.z = (0.1f + 0.8f * rng.uniform()) * float(kSide);
+	const float size = rng.uniform();
+	const float shape = rng.uniform();
+	item.stretch = 0.8f + 0.45f * rng.uniform();
+	item.yaw = rng.uniform() * 6.2831853f;
+	item.chance = rng.uniform();
+	const double x = double((kx - cells / 2) * kSide) + double(item.x);
+	const double z = double((kz - cells / 2) * kSide) + double(item.z);
+	const SurfacePoint p = surface.sample(x, z);
+	const float slope = float(std::max(std::fabs(surface.height(x + 2.0, z) - surface.height(x - 2.0, z)), std::fabs(surface.height(x, z + 2.0) - surface.height(x, z - 2.0)))) * 0.25f;
+	const float density = (0.024f + 0.03f * p.arctic + 0.06f * p.rock + 0.012f * p.desert) * (1.0f - smoothstep(0.45f, 0.75f, slope)) * (1.0f - p.volcanic) * (1.0f - p.frozen) * (1.0f - p.ice) *
+			(1.0f - p.cliff) * smoothstep(1.5f, 4.0f, p.height);
+	if (keep >= density || p.water > p.height - 0.3f) {
+		return out;
+	}
+	item.scale = kBigRock + 2.4f * size * size;
+	// Sunk in, further on a slope, so no side of it hangs in the air.
+	item.y = surface.height(x, z) - item.scale * (0.08f + 0.6f * slope);
+	item.arctic = p.arctic;
+	item.desert = p.desert;
+	item.rock = p.rock;
+	item.damp = p.rainforest;
+	if (turned) {
+		item.x = float(kSide) - item.x;
+		item.z = float(kSide) - item.z;
+		item.yaw += 3.14159265f;
+	}
+	out.push_back({ shape < 0.45f ? ScatterKind::RoundStone : shape < 0.6f ? ScatterKind::FlatStone : shape < 0.82f ? ScatterKind::TallStone : ScatterKind::PointedStone, item });
+	return out;
+}
+
 ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 	constexpr int kSide = ScatterCell::kSide;
 	constexpr int kCount = kSide + 1;
@@ -165,6 +210,9 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 			cell.items[kind].push_back(item);
 		}
 	};
+	for (const BigRock &rock : big_rocks(surface, key)) { // first: seen from the furthest
+		cell.items[int(rock.kind)].push_back(rock.item);
+	}
 	// Places are tried in random order, so drawing only the first part thins a cell out evenly.
 	if (dry) {
 		spread(int(ScatterKind::Grass), kGrass);

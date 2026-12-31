@@ -623,3 +623,42 @@ TEST_CASE("the shore: how far it is, on both sides") {
 	CHECK(beaches > 3);
 	CHECK(off * 50 < checked);
 }
+
+TEST_CASE("rivers: what is drawn follows the ground on hills, and fades where a river begins or meets a lake") {
+	const WorldSurface &surface = water_surface();
+	const Waters &w = surface.waters();
+	const auto ground = [&](double x, double z) { return surface.height(x, z); };
+	int inner = 0, buried = 0, edges = 0, hanging = 0, starts = 0, sudden = 0;
+	const auto start = std::chrono::steady_clock::now();
+	for (std::size_t n = 0; n < w.rivers().size(); n += w.rivers().size() / 40 + 1) {
+		const River &river = w.rivers()[n];
+		const RiverNode &a = w.nodes(river)[0];
+		const double x0 = std::floor(a.x / 2048.0) * 2048.0;
+		const double z0 = std::floor(a.z / 2048.0) * 2048.0;
+		const WaterMesh mesh = w.mesh(x0, z0, 2048.0, 8.0, 0.0f, ground);
+		for (std::size_t i = 0; i < mesh.positions.size() / 3; i += 3) {
+			if (mesh.kind[i * 4] > 0.5f || mesh.positions[i * 3 + 1] < 1.0f) {
+				continue; // lakes; by the sea
+			}
+			const float outside = mesh.flow[i * 4 + 3], share = mesh.kind[i * 4 + 2];
+			const float over = mesh.positions[i * 3 + 1] - ground(x0 + double(mesh.positions[i * 3]), z0 + double(mesh.positions[i * 3 + 2]));
+			if (outside > 1.9f) {
+				++edges;
+				hanging += share > 0.99f && over > 0.1f ? 1 : 0;
+			} else {
+				++inner;
+				buried += over < -0.01f ? 1 : 0;
+			}
+			if (river.spring && mesh.flow[i * 4] <= 0.0f) {
+				++starts;
+				sudden += share > 0.01f && share < 0.99f ? 1 : 0;
+			}
+		}
+	}
+	MESSAGE("inner points " << inner << ", under the ground " << buried << "; at the edge " << edges << ", in the air " << hanging << "; 40 squares in " << seconds_since(start) << " s");
+	CHECK(inner > 1000);
+	CHECK(buried * 200 <= inner);
+	CHECK(hanging * 50 <= edges);
+	CHECK(starts > 0);
+	CHECK(sudden * 4 <= starts);
+}

@@ -89,6 +89,7 @@ private:
 		float shape, arctic, desert, rugged;
 		float out; // metres from the coast, at sea
 		float rainforest;
+		float range; // see mountain_ranges()
 	};
 	// Waves across the map for noise about this many metres long.
 	struct Cells {
@@ -106,14 +107,15 @@ private:
 	static constexpr float kIsletsFrom = 300.0f;    // metres off a coast
 	static constexpr float kIsletsTo = 70000.0f;
 	static constexpr float kIsletTop = 75.0f;       // metres: none stands higher
-	// Ice shelves along arctic coasts (see sample()): how far inland they reach, how high
-	// they stand, and how far fjords cut in.
+	// Mesas, buttes and pillars of rock standing on the desert, in groups with open desert between:
+	// how high one stands here, in metres. `near`: 0..1, how close to one (no dunes there); `top`: how high the whole of it is;
+	// `face`: how much of the ground is its bare, upright side.
+	float mesas(double u, double v, float &near, float &face, float &top) const;
+	static constexpr float kMesaTop = 150.0f;       // metres: none stands higher above the desert
+	// Ice shelves along arctic coasts (see sample()): how far inland they reach and how high
+	// they stand.
 	static constexpr float kShelfReach = 22000.0f;
 	static constexpr float kShelfTop = 90.0f;
-	static constexpr float kFjordReach = 18000.0f;
-	// Fjords: the coast (metres, > 0 on land) moved inland where one runs.
-	// `wall`: 0..1, how much of the ground here is a fjord's steep, rocky side.
-	float fjords(double u, double v, float coast, float arctic, float &wall) const;
 	// The ice shelf: how high it stands here (or -1000 for none), and how much of it is a cliff
 	// face (for the look). `ground`: the height without it.
 	float ice_shelf(double u, double v, float coast, float arctic, float ground, float &face, float &top) const;
@@ -136,7 +138,10 @@ private:
 	int m_islet_groups, m_islet_shape, m_islet_detail;   // waves across the map
 	std::uint32_t m_ice_seed;
 	std::vector<Volcano> m_volcanoes;
-	int m_shelf_kind, m_shelf_height, m_shelf_wave, m_fjord_lines, m_fjord_length, m_crack_lines, m_crack_fine, m_crack_pieces, m_crack_size;
+	int m_shelf_kind, m_shelf_height, m_shelf_wave, m_crack_lines, m_crack_fine, m_crack_pieces, m_crack_size;
+	std::uint64_t m_world_seed;
+	std::uint32_t m_mesa_seed;
+	int m_mesa_groups, m_mesa_wide, m_mesa_small, m_mesa_height, m_mesa_edge; // waves across the map
 	bool m_dunes_turned; // dunes lie across the prevailing wind
 	std::vector<Layers> m_layers;
 	// For squares of pixels, each level twice as wide as the one before.

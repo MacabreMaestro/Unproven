@@ -29,7 +29,7 @@ void start() {
 	TRANSFORM = mat4(1.0);
 	float height = up * sea_strength(depth);
 	vec3 shore = shore_at(at);
-	if (shore.z > 0.5 && shore.y > 0.0 && shore.y < 40.0) {
+	if (shore.z > 0.5 && shore.y > 0.0 && shore.y < mix(20.0, 75.0, world_state.y)) {
 		height += surf_height(at, shore);
 		float past = fract(surf_phase(at, shore.y));
 		size = max(size, past < 0.12 || past > 0.95 ? 0.2 + 0.4 * random(seed + 4u) * world_state.y : 0.0);

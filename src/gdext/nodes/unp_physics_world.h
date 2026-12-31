@@ -145,6 +145,8 @@ public:
 	void set_sea_state(double time, float storm, int heading_from = 0, int heading_to = 0, double turned = 1.0);
 	// Altitude of the surface of the sea (waves included), lake or river at a position; -1e6 if there is no water.
 	double get_water_level(const Vector3 &position) const;
+	// How high above the still sea waves run up the beach there; below 0 where there is none.
+	double get_surf_reach(const Vector3 &position) const;
 	// All about the water there: level (altitude), flow (m/s east and south), kind (&"sea", &"lake",
 	// &"river"). Empty if there is none.
 	Dictionary get_water(const Vector3 &position) const;

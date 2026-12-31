@@ -50,7 +50,7 @@ TEST_CASE("sounds: every one is clean") {
 			}
 		}
 	}
-	CHECK(seconds < 560.0); // memory: 88 kB a second, so under 50 MB
+	CHECK(seconds < 580.0); // memory: 88 kB a second, so under 50 MB
 }
 
 TEST_CASE("sounds: the same every time, and every variant its own") {
