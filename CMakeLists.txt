@@ -32,6 +32,9 @@ set(GENERATE_DEBUG_SYMBOLS         OFF CACHE BOOL "" FORCE)  # we control debug 
 foreach(_gpu JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_WGPU)  # GPU compute backends: not needed yet
   set(${_gpu} OFF CACHE BOOL "" FORCE)
 endforeach()
+if(NOT MSVC)
+  set(CPP_RTTI_ENABLED             ON  CACHE BOOL "" FORCE)  # Drive derives from its vehicle classes: GCC and Clang need their type information to link
+endif()
 add_subdirectory(extern/JoltPhysics/Build ${CMAKE_BINARY_DIR}/jolt SYSTEM)
 
 # ------------------------------------------------------------- shared settings
