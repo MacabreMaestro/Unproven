@@ -221,7 +221,7 @@ func _build() -> void:
 	sun.directional_shadow_blend_splits = true
 	# The nearest of the shadow's pictures covers less ground, so what is close by (people,
 	# vehicles, what is being built) has sharp shadows; the farther ones cover the rest.
-	sun.directional_shadow_split_1 = 0.05
+	# (The first is set in _apply_shadows().)
 	sun.directional_shadow_split_2 = 0.15
 	sun.directional_shadow_split_3 = 0.4
 	sun.light_volumetric_fog_energy = 1.6   # god rays through the storm fog
@@ -603,6 +603,9 @@ func _apply_shadows() -> void:
 	sun.light_angular_distance = 0.0 if level <= 1 else sun_angular_size
 	sun.directional_shadow_mode = (DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if level <= 1 or preset == Preset.MENU
 		else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
+	# Two pictures instead of four: the nearest has to hold all of a long shadow near the camera, or the
+	# thin parts of it (one's own head) fade away in the coarse one beyond.
+	sun.directional_shadow_split_1 = 0.2 if level <= 1 and preset == Preset.OUTDOOR else 0.05
 	sun.directional_shadow_max_distance = SHADOW_DISTANCES[level] + _shadow_height * 1.3 if preset == Preset.OUTDOOR else 40.0
 
 

@@ -343,7 +343,7 @@ func _build_top() -> void:
 	row.add_theme_constant_override(&"separation", 10)
 	bar.add_child(row)
 	_spawn = _add_button(row, "Spawn", _editor.spawn)
-	_spawn.tooltip_text = "Places the vehicle in the world beyond the editor (%s)." % InputActions.text(&"editor_spawn")
+	_spawn.tooltip_text = "Places the vehicle in the world beyond the workbench (%s)." % InputActions.text(&"editor_spawn")
 	var leave := _add_button(row, "Exit", _editor.ask_close)
 	leave.tooltip_text = "Back to the world (Esc)."
 	var gap := Control.new()
@@ -491,7 +491,7 @@ func _build_settings() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_shown_settings.append(func() -> void: button.set_pressed_no_signal(str(Settings.get_value("editor", "background")) == entry[0]))
 	_add_switch(column, "Keep vehicle centered", "auto_centre",
-		"On: the vehicle stays centered in front of the vehicle editor, just above the ground.\nOff: it stays in place as parts are added.",
+		"On: the vehicle stays centered in front of the workbench, just above the ground.\nOff: it stays in place as parts are added.",
 		func() -> void: _editor.design.fixed = _editor.design.middle())
 	_add_switch(column, "Orbit mode", "orbit",
 		"On: W and S move closer to the point in the middle of the screen and further away, A and D go around it, Q and E over and under it. The middle mouse button pans.\nOff: the keys fly the camera the way it looks, and the middle mouse button orbits.",
@@ -563,7 +563,7 @@ func _build_area_size(column: Container) -> void:
 			var metres: float = _editor.design.area[[0, 2, 1][i]] * VehicleDesign.GRID
 			sliders[i].set_value_no_signal(metres)
 			sliders[i].editable = not guest and _editor.station >= 0
-			sliders[i].tooltip_text = "Each vehicle editor keeps its own size. The vehicle can't grow past it."
+			sliders[i].tooltip_text = "Each workbench keeps its own size. The vehicle can't grow past it."
 			values[i].text = "%d m" % roundi(metres))
 
 

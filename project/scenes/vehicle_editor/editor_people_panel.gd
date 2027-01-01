@@ -63,7 +63,7 @@ func refresh() -> void:
 		return
 	_unlock.set_pressed_no_signal(sharing.unlocked)
 	var others := Net.others()
-	_text.text = "No other players are in this world." if others.is_empty() else "Players at a vehicle editor can be invited to build with you."
+	_text.text = "No other players are in this world." if others.is_empty() else "Players at a workbench can be invited to build with you."
 	for who in others:
 		if sharing.guests.has(who):
 			var state: String = sharing.guests[who].state

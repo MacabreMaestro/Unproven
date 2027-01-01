@@ -141,7 +141,7 @@ func why_not_invite(who: int) -> String:
 	if guests.has(who):
 		return "Already invited"
 	if not editing.has(who):
-		return "Not at a vehicle editor"
+		return "Not at a workbench"
 	if _now() - float(_refused.get(who, -INF)) < ASK_AGAIN:
 		return "Said no just now"
 	return ""

@@ -15,7 +15,7 @@ const AHEAD := 0.4           # km ahead of somebody, to see which way is forward
 const BODIES_APART := 20.0   # pixels: a vehicle's other bodies nearer to its main one than this aren't shown
 const VEHICLE_COLOR := Color(0.45, 0.72, 1.0)
 
-## "Return to Editor" in a vehicle's menu.
+## "Return to Workbench" in a vehicle's menu.
 signal return_asked(vehicle: Vehicle)
 
 @export var physics_world: UnpPhysicsWorld
@@ -230,7 +230,7 @@ func _update_markers() -> void:
 	for i in range(pins.size(), benches.size()):
 		var pin := MapMarker.Pin.new()
 		pin.kind = &"editor_station"
-		pin.title = "Vehicle Editor"
+		pin.title = "Workbench"
 		pin.color = EditorStations.COLOR
 		pin.data = i
 		pin.where = func() -> Variant:
@@ -353,7 +353,7 @@ func _on_clicked(local: Vector2) -> void:
 			return
 		var may := vehicles.may_remove(vehicle)
 		var entries: Array = [
-			["Return to Editor", func() -> void: return_asked.emit(vehicle), not may],
+			["Return to Workbench", func() -> void: return_asked.emit(vehicle), not may],
 			["Clear Vehicle", _ask_clear.bind(vehicle), not may],
 		]
 		if vehicles.is_own(vehicle):

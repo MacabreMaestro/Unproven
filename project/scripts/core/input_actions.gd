@@ -56,7 +56,7 @@ const GROUPS := {
 	"interaction": {"title": "Interaction", "note": "Works on things within arm's reach.", "actions": {
 		&"use": ["Use what you look at", "mouse:1"],
 	}},
-	"vehicle_editor": {"title": "Vehicle editor", "note": "Open it at an editor in the world. Quick save (F5) saves the vehicle. Drag to place, delete or paint many; Shift while dragging fills a box.", "actions": {
+	"vehicle_editor": {"title": "Vehicle editor", "note": "Open it at a workbench in the world. Quick save (F5) saves the vehicle. Drag to place, delete or paint many; Shift while dragging fills a box.", "actions": {
 		&"editor_place": ["Place / delete / paint", "mouse:1"],
 		&"editor_pick_color": ["Take the part under the mouse (with Paint: its color)", "ctrl+mouse:1"],
 		&"editor_look": ["Turn the camera (hold)", "mouse:2"],
@@ -142,7 +142,7 @@ const GROUPS := {
 		&"map_menu": ["Waypoint menu", "mouse:2"],
 	}},
 	"vehicles": {"title": "Vehicles", "note": "Servos and hinges that no logic drives are used like anything else within reach.", "actions": {
-		&"return_vehicle": ["Return the vehicle you look at to the editor", "key:R"],
+		&"return_vehicle": ["Return the vehicle you look at to the workbench", "key:R"],
 		&"clear_vehicle": ["Clear the vehicle you look at", "key:Backspace"],
 	}},
 	"chat": {"title": "Chat", "note": "While typing: Enter sends, Tab goes to the next tab, Esc closes.", "actions": {

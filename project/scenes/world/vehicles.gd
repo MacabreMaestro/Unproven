@@ -478,7 +478,7 @@ func _show_tip() -> void:
 		return
 	_tip_in = INF
 	Settings.set_value("interface", "vehicle_tip_shown", true)
-	hud.show_toast("%s brings the vehicle you look at back to the vehicle editor, from its building area. %s clears it." %
+	hud.show_toast("%s brings the vehicle you look at back to the workbench, from its building area. %s clears it." %
 		[InputActions.text(&"return_vehicle"), InputActions.text(&"clear_vehicle")], 7.0)
 
 
