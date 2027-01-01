@@ -95,6 +95,7 @@ struct WaterMesh {
 	std::vector<float> positions; // x, level, z
 	std::vector<float> flow;      // metres along the river, across it, speed (m/s), metres outside the shore (< 0: in the water)
 	std::vector<float> kind;      // lake 1 / river 0, arctic, oasis (rivers: how much of it shows, 0 where it begins and ends), how steep it falls
+	std::vector<float> way;       // rivers: which way it runs there (x, z); metres between the corners there; 0
 	std::vector<std::int32_t> indices;
 	float lowest = 0.0f, highest = 0.0f;
 };
@@ -152,8 +153,10 @@ public:
 	// Water to draw in a square. Coarser squares leave out rivers too narrow to be seen.
 	// `ground`: the height of the ground as it is drawn. With it, rivers in fine squares follow the
 	// ground: they run over what stands out of their bed and never hang over what lies beside it.
+	// `cell` above 0: rivers are divided on into pieces of about that many metres, for waves to move;
+	// without them it is the same surface.
 	using GroundHeight = std::function<float(double x, double z)>;
-	WaterMesh mesh(double x0, double z0, double side, double step, float narrowest, const GroundHeight &ground = {}) const;
+	WaterMesh mesh(double x0, double z0, double side, double step, float narrowest, const GroundHeight &ground = {}, float cell = 0.0f) const;
 
 private:
 	struct Span { // of m_near

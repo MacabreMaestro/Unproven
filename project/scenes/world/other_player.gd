@@ -23,7 +23,6 @@ const LEAST_DELAY := 0.07  # s behind their clock, at least and at most
 const MOST_DELAY := 0.35
 const AHEAD := 0.25        # s it goes on past the last news, the way it was going
 const HELD_FOR := 0.35     # s without news (longer than news lost or late): they stood still
-const SWIMS_AT := 1.2      # metres above where the feet would be: the middle of a swimmer
 const JUMP := 12.0         # metres between two positions: they were moved, not walking
 const SHOWN_WITHIN := 4000.0
 
@@ -211,15 +210,6 @@ func _process(delta: float) -> void:
 ## Not in a seat: their body is about by itself.
 func is_loose() -> bool:
 	return is_known() and not _rig.seated
-
-
-## The middle of their body and its axes, y along it, as the water meets it (WaterMotion).
-func body_frame() -> Transform3D:
-	var frame := global_basis.orthonormalized()
-	if swimming:   # lying in it
-		frame = frame * Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI * 0.5)
-		return Transform3D(frame, feet + global_basis.y.normalized() * SWIMS_AT)
-	return Transform3D(frame, feet + frame.y * Player.HEIGHT * 0.5)
 
 
 ## The vehicle both `a` and `b` say they are on (the same body of it), if it is here; else null.

@@ -4,14 +4,15 @@ render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_di
 //   Lakes are clear and mirror the sky and the land behind them, until wind ruffles them: then
 //   they turn opaque, with small crests.
 //   What lies outside the picture they mirror from a ring of the land around (InlandWaters).
-//   Rivers are nearly as clear and mirror nothing. Their surface always moves: small waves, lines
-//   of the current and eddies, quickest in the middle and slower by the banks (only to look at:
-//   the physics pushes alike everywhere). They foam where they are steep, and fade into the sea
-//   where they have come down to its level.
-// The surface itself is level: the ripples are only light. Close by it looks into the water
-// behind it; further than `far_from` it is one plain colour.
+//   Rivers are the sea's water (water.gdshader): its colours, its light on the waves, its foam. Their
+//   waves are of the same kind but run with the river, quickest in the middle and slower by the banks,
+//   higher and whiter the faster it is. Near the camera they are the mesh itself, further off only
+//   light. (Only to look at: to the physics a river is level, and pushes alike everywhere.) They fade
+//   into the sea where they have come down to its level.
+// Close by it looks into the water behind it; further than `far_from` it is one plain colour.
 // CUSTOM0: metres down the river, across it, speed, metres outside the shore.
 // CUSTOM1: lake 1 / river 0, arctic, oasis (rivers: how much of it shows), how steep it falls.
+// CUSTOM2: which way a river runs (x, z), metres between the mesh's corners there.
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/rain_ripples.gdshaderinc"
@@ -34,16 +35,79 @@ varying vec3 world_pos;
 varying vec2 flat_at;
 varying vec4 stream;
 varying vec4 kind;
+varying vec2 runs;           // which way the river runs (east, south)
 varying float river_level;   // metres above the sea
+
+const float RIVER_WAVES_TO = 380.0;   // metres from the camera at which the mesh is level (InlandWaters.LEVELS)
+// A river's waves, from 11 to 1.5 m long: how steeply each runs on along and across it (radians a
+// metre), how often an hour it passes still water (some against the current, so that they churn), height.
+const vec4 RIVER_WAVES[8] = {
+	vec4(0.571, 0.0, 473.0, 1.0), vec4(0.686, 0.320, -546.0, 0.78), vec4(0.850, -0.491, 622.0, 0.61), vec4(0.859, 1.024, -722.0, 0.46),
+	vec4(1.661, -0.353, 818.0, 0.37), vec4(1.335, -1.906, -958.0, 0.28), vec4(2.574, 1.802, 1113.0, 0.21), vec4(3.937, -1.433, -1283.0, 0.16)
+};
+
+// Their height (about -0.5..1 of the highest) and slope along and across, `at` metres along and across
+// water that runs alike. What is shorter than a few `cell` is left out.
+vec3 river_pattern(vec2 at, float cell) {
+	vec3 sum = vec3(0.0);
+	float time = world_state.x * (6.2831853 / 3600.0);
+	for (int i = 0; i < 8; i++) {
+		vec4 w = RIVER_WAVES[i];
+		float shown = smoothstep(2.0 * cell, 3.5 * cell, 6.2831853 / length(w.xy));
+		if (shown > 0.0) {
+			float phase = dot(at, w.xy) - time * w.z;
+			float rise = exp(sin(phase));
+			sum += vec3(rise - 1.266, rise * cos(phase) * w.xy) * w.w * shown;
+		}
+	}
+	return sum / 2.4;
+}
+
+// How fast the water runs at a place on a river: quickest in the middle.
+float river_run(vec4 at) {
+	float q = clamp(abs(at.y) / max(abs(at.y) - at.w, 1.0), 0.0, 1.0);
+	return at.z * mix(1.3, 0.3, q * q);
+}
+
+// Two sets of waves that the water carries along take turns, so that the quick middle never tears
+// them from the slow water by the banks. How far each has come in its turn (seconds), and its share.
+const float CARRIED = 5.0;
+vec4 river_turns() {
+	float one = fract(world_state.x / CARRIED);
+	float two = fract(one + 0.5);
+	vec2 share = vec2(1.0 - abs(one * 2.0 - 1.0), 1.0 - abs(two * 2.0 - 1.0));
+	return vec4((vec2(one, two) - 0.5) * CARRIED, share / length(share));
+}
+
+// A river's surface: metres it is raised, and how it slopes along and across.
+vec3 river_waves(vec4 at, float cell) {
+	float run = river_run(at);
+	vec4 turns = river_turns();
+	// (The middle has come further than the sides, so a wave leans: the slope across takes it in.)
+	float half_wide = max(abs(at.y) - at.w, 1.0);
+	float shear = at.z * -2.0 * at.y / (half_wide * half_wide) * step(abs(at.y), half_wide);
+	vec3 a = river_pattern(at.xy - vec2(run * turns.x, 0.0), cell);
+	vec3 b = river_pattern(at.xy + vec2(137.0 - run * turns.y, 41.0), cell);
+	a.z -= a.y * shear * turns.x;
+	b.z -= b.y * shear * turns.y;
+	float high = (0.05 + 0.085 * run) * smoothstep(0.0, 2.5, -at.w);
+	return (a * turns.z + b * turns.w) * high;
+}
 
 void vertex() {
 	vec3 corner = MODEL_MATRIX[3].xyz;   // meshes are only moved, never turned
 	flat_at = corner.xz + VERTEX.xz * turn;
-	// (Its corners are some 8 m apart: only large waves move them, the others show in the light.)
-	world_pos = bend(flat_at, VERTEX.y + motion_height(flat_at, 8.0));
 	stream = CUSTOM0;
 	kind = CUSTOM1;
+	runs = CUSTOM2.xy * turn;
 	river_level = VERTEX.y;
+	// Waves the mesh is too coarse for show in the light alone.
+	float raised = motion_height(flat_at, CUSTOM2.z);
+	float calm = 1.0 - smoothstep(0.6, 1.0, sea_detail_distance(flat_at) / RIVER_WAVES_TO);
+	if (kind.x < 0.5 && calm > 0.0) {
+		raised += river_waves(stream, CUSTOM2.z).x * calm * kind.z * smoothstep(0.15, 1.0, river_level);
+	}
+	world_pos = bend(flat_at, VERTEX.y + raised);
 	// Far off the ground is coarser than the bed is wide: the water is brought a little nearer so
 	// that it isn't buried in it.
 	vec3 to_eye = world_view.xyz - world_pos;
@@ -92,23 +156,6 @@ vec2 lake_waves(vec2 at) {
 	return -lean;
 }
 
-// A river's surface at a place on it (metres across and along): how it leans. Everything on it is
-// carried `gone` metres down the river; eddies turn slowly as they go.
-vec2 river_ripple(vec2 at, float gone, float turn_by, float strong) {
-	vec2 p = at - vec2(0.0, gone);
-	// Eddies: here and there the water turns around a point that drifts along.
-	vec2 cell = floor(p / 12.0);
-	float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-	vec2 middle = (cell + 0.35 + 0.3 * vec2(h, fract(h * 17.3))) * 12.0;
-	vec2 from = p - middle;
-	float near = smoothstep(3.2, 0.0, length(from)) * step(0.6, h);
-	float angle = near * (2.5 + turn_by) * (fract(h * 5.1) > 0.5 ? 1.0 : -1.0);
-	p = middle + vec2(from.x * cos(angle) - from.y * sin(angle), from.x * sin(angle) + from.y * cos(angle));
-	vec2 broad = texture(ripple_normal, p * vec2(0.07, 0.028)).rg * 2.0 - 1.0;    // lines of the current
-	vec2 small = texture(ripple_normal, p.yx * vec2(0.13, 0.19) + 0.4).rg * 2.0 - 1.0;   // small waves
-	return broad * (0.5 + 0.5 * strong) + small * (0.35 + 0.65 * strong) + from * near * 0.12;
-}
-
 void fragment() {
 	bool in_water = world_haze.w > 0.5;
 	// Beyond the bank a river's water is cut off a metre and a half out (the mesh reaches 2 m in):
@@ -128,53 +175,48 @@ void fragment() {
 	if (shown < 0.004) {
 		discard;
 	}
-	float speed = stream.z;
 	float ruffled = lake * chop * (1.0 - oasis);
+	float pixel = length(fwidth(world_pos));
 
-	// Ripples: drifting on lakes; in rivers two sets that run with the water and take turns, so
-	// that water of different speeds never tears the pattern.
+	// The waves, as the surface's slope (-x, -z), and how high it is there.
 	vec2 ripple = vec2(0.0);
+	float crest = 0.0;
 	float foam = 0.0;
-	if (away < 400.0) {
-		float fade = 1.0 - smoothstep(60.0, 400.0, away);
-		if (lake > 0.5) {
+	if (lake > 0.5) {
+		if (away < 400.0) {
 			vec2 drift = world_state.x * vec2(0.04, 0.025);
 			ripple = (texture(ripple_normal, flat_at * (5.0 / 64.0) + drift).rg * 2.0 - 1.0) * mix(0.02, 0.3, ruffled)
 					+ (texture(ripple_normal, flat_at.yx * (2.0 / 64.0) - drift).rg * 2.0 - 1.0) * mix(0.012, 0.2, ruffled);
 			// Wind waves, short as the water is small: lines that run with the wind, a few metres apart.
 			ripple += lake_waves(flat_at) * ruffled * 0.45;
-		} else {
-			float phase = fract(world_state.x * 0.25);
-			float other = fract(phase + 0.5);
-			float half_wide = max(abs(stream.y) - stream.w, 1.0);
-			float to_bank = clamp(abs(stream.y) / half_wide, 0.0, 1.0);
-			float run = speed * mix(1.15, 0.35, to_bank * to_bank);
-			vec2 at = stream.yx;
-			vec2 a = river_ripple(at, run * 4.0 * phase, phase, smoothstep(0.8, 3.0, speed));
-			vec2 b = river_ripple(at + vec2(13.0, 31.0), run * 4.0 * other, other, smoothstep(0.8, 3.0, speed));
-			ripple = mix(a, b, abs(phase * 2.0 - 1.0)) * 0.2;
+			ripple *= 1.0 - smoothstep(60.0, 400.0, away);
 		}
-		ripple *= fade;
+		foam = smoothstep(0.35, 0.7, ripple.x + ripple.y) * smoothstep(0.4, 0.9, ruffled) * 0.7;
+	} else if (far_share < 1.0) {
+		vec3 waves = river_waves(stream, pixel);
+		vec2 along = normalize(runs + vec2(1e-5, 0.0));
+		ripple = -(along * waves.y + vec2(-along.y, along.x) * waves.z);
+		float run = river_run(stream);
+		crest = waves.x / (0.05 + 0.085 * run);
+		// White water: flecks on the crests where it runs fast, all of it where it falls. They lie in the
+		// water and are carried along with it.
+		float falls = smoothstep(0.03, 0.35, kind.w);
+		float much = smoothstep(0.9, 4.5, run) * smoothstep(0.1, 1.1, crest) * 0.75 + falls * (0.6 + 0.3 * crest);
+		much += smoothstep(-1.6, -0.2, stream.w) * smoothstep(1.2, 3.5, stream.z) * 0.3;   // against the banks
+		if (much > 0.02) {
+			vec4 turns = river_turns();
+			float blur = smoothstep(0.3, 1.5, pixel);
+			much = clamp(much, 0.0, 0.95);
+			vec2 stretched = stream.xy * vec2(0.6, 1.0);   // longer the way it runs
+			foam = (motion_foam(stretched - vec2(run * turns.x * 0.6, 0.0), much, 4096.0, blur) * turns.z
+					+ motion_foam(stretched + vec2(137.0 - run * turns.y * 0.6, 41.0), much, 4096.0, blur) * turns.w) * 0.8;
+		}
 	}
 	ripple += rain_ripples(flat_at, away);
-	vec3 stirred = motion_at(flat_at, (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, length(fwidth(world_pos)));   // by what moves in it
+	vec3 stirred = motion_at(flat_at, (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, pixel);   // by what moves in it
 	ripple -= stirred.xy * mix(1.0, 0.55, lake);   // gently on a lake: it mirrors, and would throw the hills about
 	float disturbed = max(ruffled, 0.8 * world_rain);   // what the surface still mirrors
-	float steep = kind.w;
-	float falling;
-	// White where it falls, streaks where it runs fast.
-	if (steep > 0.1 && away < 4000.0) {
-		// Falling water: long strands that run down it, denser and looser patches among them.
-		float run = world_state.x * (1.5 + 2.5 * speed);
-		float strands = texture(ripple_normal, vec2(stream.y * 0.11, (stream.x * 1.2 - run) * 0.012)).r
-				+ 0.6 * texture(ripple_normal, vec2(stream.y * 0.31 + 0.4, (stream.x * 1.2 - run * 1.3) * 0.03)).g;
-		falling = smoothstep(0.12, 0.5, steep) * mix(0.35, 1.0, smoothstep(0.62, 0.98, strands)) * (1.0 - smoothstep(-0.8, 1.2, stream.w + 2.0 * strands - 1.6));
-	} else {
-		falling = smoothstep(0.12, 0.5, steep) * 0.75;
-	}
-	foam = (1.0 - lake) * max(falling, smoothstep(0.03, 0.2, steep) * smoothstep(0.1, 0.5, ripple.x + ripple.y) * 0.7);
-	foam = max(foam, smoothstep(0.35, 0.7, ripple.x + ripple.y) * smoothstep(0.4, 0.9, ruffled) * 0.7);
-	foam = max(foam, stirred.z * 0.85);
+	foam = clamp(max(foam, stirred.z * 0.85), 0.0, 1.0);
 
 	vec3 world_normal = normalize(up + vec3(ripple.x, 0.0, ripple.y));
 	bool below = in_water && !FRONT_FACING;
@@ -183,8 +225,6 @@ void fragment() {
 	ALBEDO = vec3(0.0);
 	ROUGHNESS = mix(0.06, 0.4, max(ruffled, 1.0 - lake));
 	float daylight = clamp(dot(world_horizon_color, vec3(0.5)), 0.006, 1.0) * light_at(up);
-	// The ripples of a river catch the light of the sky on the side turned to the sun.
-	float glint = (1.0 - lake) * dot(ripple, normalize(world_sun_direction.xz + vec2(1e-4, 0.0)));
 	if (below) {
 		// (Snell's window: out to about 49 degrees from straight up; its edge sharp, so the surface
 		// overhead shows as a bright round opening in a darker mirror.)
@@ -201,18 +241,19 @@ void fragment() {
 		if (far_share < 1.0) {
 			depth = max(0.0, VERTEX.z - behind_at(SCREEN_UV, INV_PROJECTION_MATRIX));
 		}
-		// Lakes are clear, rivers carry silt, arctic ones are pale with ground rock; a puddle in the
-		// desert is mud.
-		vec3 lake_color = mix(vec3(0.012, 0.06, 0.07), vec3(0.02, 0.085, 0.085), ruffled);
-		vec3 river_color = mix(vec3(0.035, 0.12, 0.12), vec3(0.2, 0.42, 0.5), kind.y);
-		vec3 body = mix(river_color, lake_color, lake);
+		// Lakes are clear; a puddle in the desert is mud.
+		vec3 body = mix(vec3(0.012, 0.06, 0.07), vec3(0.02, 0.085, 0.085), ruffled);
+		float murk = mix(0.07, 0.8, ruffled);
+		if (lake < 0.5) {   // as the sea is (water.gdshader)
+			vec3 lit = normalize(world_sun_direction + up);
+			body = mix(sea_deep(), sea_shallow(), exp(-depth * 0.16));
+			body *= 1.0 + 0.5 * clamp(crest, -0.6, 1.0) + 1.1 * (dot(world_normal, lit) - dot(up, lit)) * (1.0 - far_share);
+			murk = mix(0.42, 0.17, world_warmth);
+		}
 		body = mix(body, vec3(0.15, 0.115, 0.07), oasis);
-		float murk = mix(mix(0.5, 1.4, kind.y), mix(0.07, 0.8, ruffled), lake);
 		murk = mix(murk, 3.5, oasis);
 		float clear = exp(-murk * depth) * (1.0 - far_share);
-		clear *= 1.0 - 0.35 * (1.0 - lake) * smoothstep(0.0, 0.25, abs(glint));
-		float edge_foam = (1.0 - lake) * (1.0 - smoothstep(0.0, 0.35, depth + ripple.x * 0.6)) * smoothstep(1.2, 3.0, speed) * 0.35;
-		foam = max(foam, edge_foam * (1.0 - far_share));
+		clear *= mix(0.72, 1.0, lake);   // a brook a hand deep is seen too: running water is never still enough to look through
 
 		vec3 to_eye = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 		float mirror = 0.0;
@@ -240,34 +281,30 @@ void fragment() {
 				vec4 land = mirrored(VERTEX, normalize((VIEW_MATRIX * vec4(way, 0.0)).xyz), PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
 				sky = mix(sky, land.rgb, land.a * sharp_land);
 			}
+		} else {
+			// The sky alone, most of it at a flat angle: that is what makes the waves show.
+			vec3 way = reflect(-to_eye, world_normal);
+			way = normalize(way + up * max(0.03 - dot(way, up), 0.0));
+			sky = mix(world_zenith_color, world_horizon_color, exp(-max(dot(way, up), 0.0) * 4.0));
+			mirror = (0.03 + 0.7 * pow(1.0 - clamp(dot(world_normal, to_eye), 0.0, 1.0), 5.0)) * (1.0 - 0.35 * world_rain);
 		}
 		// Rings and wakes: the side of each wave that leans away from the eye mirrors the sky, the other
 		// shows the dark of the water (as in the sea's shader).
 		float lean = dot(stirred.xy, -to_eye.xz / max(length(to_eye.xz), 0.2)) * (1.0 - far_share);
-		if (lean < 0.0) {
-			sky = mix(sky, world_horizon_color, 1.0 - lake);
-			mirror = clamp(mirror - lean * 1.1, 0.0, 0.85);
-		}
+		mirror = clamp(mirror + max(-lean, 0.0) * 1.1, 0.0, 0.85);
 		clear *= 1.0 - clamp(lean * 1.6, 0.0, 0.6);
 		mirror *= 1.0 - foam;
 		float see_through = clear * (1.0 - mirror) * (1.0 - foam);
 		float cover = 1.0 - see_through;
-		body *= 1.0 + clamp(glint * 3.0, -0.45, 1.6);
 		vec3 light = body * daylight * (1.0 - clear) * (1.0 - mirror) * (1.0 - foam) + sky * mirror + foam * vec3(0.8, 0.86, 0.88) * daylight;
-		// A river mirrors nothing, but its waves show: a dull sheen, light crests and dark troughs.
-		float sheen = (1.0 - lake) * (1.0 - foam) * (1.0 - far_share) * clamp(0.06 + 0.25 * pow(1.0 - facing, 3.0) + 1.0 * glint, 0.0, 0.45);
-		light = mix(light, world_horizon_color * vec3(0.62, 0.74, 0.72) * (1.0 + glint) * cover, sheen);
-		light += world_horizon_color * vec3(0.62, 0.74, 0.72) * sheen * (1.0 - cover);
-		cover = mix(cover, 1.0, sheen);
 		// The sun glinting off it, only where the eye is at the right angle: a sharp path on still
 		// water, sparkles on choppy. Where a pixel covers several ripples it is a dimmer sheen, so
 		// it never flashes from frame to frame.
-		float pixel = length(fwidth(world_pos));
 		float blur = smoothstep(0.15, 1.2, pixel);
 		vec3 mirrored_sun = reflect(-to_eye, normalize(mix(world_normal, up, blur * 0.85)));
 		float sharp = mix(5000.0, 700.0, max(ruffled, 1.0 - lake));
 		float sun_glint = pow(max(dot(mirrored_sun, world_sun_direction), 0.0), sharp) * pow(sharp / 700.0, 0.25)
-				* mix(1.0, 0.45, ruffled) * (1.0 - foam) * (1.0 - far_share) * (1.0 - 0.6 * oasis) * mix(0.35, 1.0, lake);
+				* mix(1.0, 0.45, ruffled) * (1.0 - foam) * (1.0 - far_share) * (1.0 - 0.6 * oasis) * mix(0.6, 1.0, lake);
 		if (sun_glint > 0.002) {
 			sun_glint *= sun_glitter_at(world_view.xz + world_pos.xz - world_view.xyz.xz);
 		}
@@ -278,7 +315,8 @@ void fragment() {
 		// Where a river comes down to the sea it fades out over its last metre of height: the sea's
 		// surface, with its waves, takes over, and the two never lie one in the other.
 		// By its banks it thins out, over the ground's large facets as well, so it has no hard edge.
-		float thick = smoothstep(0.0, 0.2, depth * max(facing, 0.15)) * smoothstep(1.5, 0.2, stream.w);
+		float thick = smoothstep(0.0, 0.2, depth * max(facing, 0.15) * mix(1.8, 1.0, lake)) * smoothstep(1.5, 0.2, stream.w);
+		thick = max(thick, foam * smoothstep(1.2, -0.3, stream.w));
 		ALPHA = cover * mix(smoothstep(0.15, 1.0, river_level) * shown * mix(thick, 1.0, far_share), 1.0, lake);
 		SPECULAR = 0.0;   // its own glint instead: the engine's flashes on ripples in a wind
 	}

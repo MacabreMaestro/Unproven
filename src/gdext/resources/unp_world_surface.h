@@ -80,7 +80,7 @@ public:
 	PackedFloat64Array get_waterside(double x, double z, double reach, int ways) const;
 	// The lakes and rivers of a square as a mesh for inland_water.gdshader, places from its corner:
 	// {arrays, format, low, high}, or empty. May run on any thread.
-	Dictionary make_water(double x, double z, double side, double step, double narrowest) const;
+	Dictionary make_water(double x, double z, double side, double step, double narrowest, double cell) const;
 
 	// Depth of the sea at resolution^2 points `step` metres apart around (x, z), for the waves: L8,
 	// 255 = 64 m or more, 0 = land. May run on any thread.

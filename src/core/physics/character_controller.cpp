@@ -432,18 +432,6 @@ void CharacterController::change_chart(const Chart &from, const Chart &to) {
 
 JPH::Vec3 CharacterController::get_velocity() const { return m_character->GetLinearVelocity(); }
 
-WaterMover CharacterController::water_mover() const {
-	WaterMover out;
-	out.middle = m_character->GetCenterOfMassPosition();
-	const JPH::Vec3 up = up_at(out.middle);
-	const JPH::Vec3 body = m_swimming ? m_body_up : up;
-	JPH::Vec3 side = body.GetNormalizedPerpendicular();
-	const float width = m_settings.radius;
-	out.set_box({ body, side, body.Cross(side) }, { m_swimming ? m_settings.height * 0.5f : height() * 0.5f, width, width }, up);
-	out.velocity = get_velocity();
-	return out;
-}
-
 float CharacterController::get_ground_turn() const {
 	const JPH::BodyID ground = m_character->GetGroundBodyID();
 	return is_on_ground() && m_world.is_dynamic(ground) ? m_world.system().GetBodyInterface().GetAngularVelocity(ground).Dot(up_at(m_character->GetPosition())) : 0.0f;

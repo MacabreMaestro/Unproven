@@ -858,16 +858,6 @@ PackedFloat64Array UnpPhysicsWorld::get_water_movers(const Vector3 &around, doub
 	}
 	const JPH::RVec3 middle = UNP_IN(around).position;
 	std::vector<unp::physics::WaterMover> movers = m_world->water_movers(middle, distance);
-	for (std::size_t i = 0; i < m_characters.size(); ++i) {
-		if (!m_characters[i] || m_characters[i]->is_held()) {
-			continue;
-		}
-		unp::physics::WaterMover mover = m_characters[i]->water_mover();
-		mover.id = 0xffffff00u + JPH::uint32(i & 0xffu);
-		if (double((mover.middle - middle).Length()) < std::min(distance, 60.0) && m_world->find_water(mover)) {
-			movers.push_back(mover);
-		}
-	}
 	// Those that show most first: large ones, and near ones.
 	const auto shows = [&](const unp::physics::WaterMover &m) { return double(m.half_along + m.half_across) / (4.0 + double((m.middle - middle).Length())); };
 	std::sort(movers.begin(), movers.end(), [&](const auto &a, const auto &b) { return shows(a) > shows(b); });

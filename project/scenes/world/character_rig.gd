@@ -305,6 +305,12 @@ func eyes() -> Vector3:
 	return transform * (body.transform * body.eyes())
 
 
+## What of the body water meets, in the scene: the middle of its torso, the way up it, both hands, both feet.
+func wet_parts() -> PackedVector3Array:
+	var ends := body.ends()
+	return PackedVector3Array([ends[0].lerp(ends[1], 0.5), (ends[1] - ends[0]).normalized(), ends[2], ends[3], ends[4], ends[5]])
+
+
 ## Shown or not; with its shadow only or all of it.
 func show_as(shown: bool, shadow: GeometryInstance3D.ShadowCastingSetting) -> void:
 	visible = shown

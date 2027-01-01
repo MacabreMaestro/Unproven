@@ -1220,7 +1220,7 @@ msgid "Seed"
 msgstr ""
 
 #: res://scenes/menus/map_editor_page.gd:400
-#: res://scenes/world/inland_waters.gd:236
+#: res://scenes/world/inland_waters.gd:238
 msgid "Water"
 msgstr ""
 
@@ -5770,7 +5770,7 @@ msgstr ""
 msgid "%s to %s"
 msgstr ""
 
-#: res://scenes/world/human_body.gd:366
+#: res://scenes/world/human_body.gd:374
 msgid "Mesh"
 msgstr ""
 

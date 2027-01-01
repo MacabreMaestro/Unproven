@@ -1520,7 +1520,7 @@ float river_speed(float drop) {
 
 // ------------------------------------------------------------------ meshes
 
-WaterMesh Waters::mesh(double x0, double z0, double side, double step, float narrowest, const GroundHeight &ground) const {
+WaterMesh Waters::mesh(double x0, double z0, double side, double step, float narrowest, const GroundHeight &ground, float cell) const {
 	WaterMesh out;
 	// Which rivers and lakes may reach in. The square may lie across the map's edge: places are
 	// taken as they are, so the caller asks on the map (no water lies near its edge).
@@ -1537,13 +1537,14 @@ WaterMesh Waters::mesh(double x0, double z0, double side, double step, float nar
 		std::sort(list->begin(), list->end());
 		list->erase(std::unique(list->begin(), list->end()), list->end());
 	}
-	const auto add = [&out, x0, z0](double x, float y, double z, const float (&flow)[4], const float (&kind)[4]) {
+	const auto add = [&out, x0, z0](double x, float y, double z, const float (&flow)[4], const float (&kind)[4], const float (&way)[4]) {
 		const std::int32_t index = std::int32_t(out.positions.size() / 3);
 		out.lowest = index == 0 ? y : std::min(out.lowest, y);
 		out.highest = index == 0 ? y : std::max(out.highest, y);
 		out.positions.insert(out.positions.end(), { float(x - x0), y, float(z - z0) });
 		out.flow.insert(out.flow.end(), flow, flow + 4);
 		out.kind.insert(out.kind.end(), kind, kind + 4);
+		out.way.insert(out.way.end(), way, way + 4);
 		return index;
 	};
 	const auto inside = [&](double x, double z) { return x >= x0 && z >= z0 && x < x0 + side && z < z0 + side; };
@@ -1559,11 +1560,11 @@ WaterMesh Waters::mesh(double x0, double z0, double side, double step, float nar
 		const double lz0 = oasis ? lake.z - reach : lake.z0;
 		const double across = oasis ? 2.0 * reach : double(lake.cell) * (lake.wide - 1);
 		const int cells = oasis ? 256 : 64;
-		const double cell = side / cells;
+		const double cell_side = side / cells;
 		if (lx0 + across < x0 || lz0 + across < z0 || lx0 > x0 + side || lz0 > z0 + side) {
 			continue;
 		}
-		const auto index = [&](double m, double from) { return std::clamp(int(std::floor((m - from) / cell)), 0, cells); };
+		const auto index = [&](double m, double from) { return std::clamp(int(std::floor((m - from) / cell_side)), 0, cells); };
 		const int i0 = index(lx0, x0);
 		const int j0 = index(lz0, z0);
 		const int wide = std::min(index(lx0 + across, x0) + 1, cells) - i0 + 1;
@@ -1572,17 +1573,17 @@ WaterMesh Waters::mesh(double x0, double z0, double side, double step, float nar
 		std::vector<std::int32_t> made(off.size(), -1);
 		for (int j = 0; j < deep; ++j) {
 			for (int i = 0; i < wide; ++i) {
-				const double x = x0 + (i0 + i) * cell;
-				const double z = z0 + (j0 + j) * cell;
+				const double x = x0 + (i0 + i) * cell_side;
+				const double z = z0 + (j0 + j) * cell_side;
 				off[std::size_t(j) * wide + i] = oasis ? outside(lake, x, z) : 60.0f * (0.43f - in_hollow(lake, x, z));
 			}
 		}
 		const auto corner = [&](int i, int j) {
 			std::int32_t &m = made[std::size_t(j) * wide + i];
 			if (m < 0) {
-				const double x = x0 + (i0 + i) * cell;
-				const double z = z0 + (j0 + j) * cell;
-				m = add(x, lake.level, z, { float(x - lake.x), float(z - lake.z), 0.0f, off[std::size_t(j) * wide + i] }, { 1.0f, 0.0f, oasis ? 1.0f : 0.0f, 0.0f });
+				const double x = x0 + (i0 + i) * cell_side;
+				const double z = z0 + (j0 + j) * cell_side;
+				m = add(x, lake.level, z, { float(x - lake.x), float(z - lake.z), 0.0f, off[std::size_t(j) * wide + i] }, { 1.0f, 0.0f, oasis ? 1.0f : 0.0f, 0.0f }, { 0.0f, 0.0f, float(cell_side), 0.0f });
 			}
 			return m;
 		};
@@ -1678,7 +1679,7 @@ WaterMesh Waters::mesh(double x0, double z0, double side, double step, float nar
 					float top = -kNever;
 					const float share = share_at(x, z, p.level, top);
 					next.push_back(add(x, height_at(p, x, z, o, k == kRings, top), z, { p.along, float(s * 2 < kSpokes ? o : -o), river_speed(steep), float(o) - p.half },
-							{ 0.0f, river.arctic ? 1.0f : 0.0f, share, steep }));
+							{ 0.0f, river.arctic ? 1.0f : 0.0f, share, steep }, { float(dir_x), float(dir_z), 8.0f, 0.0f }));
 				}
 				for (int k = 0; k < kRings && !spoke.empty(); ++k) {
 					out.indices.insert(out.indices.end(), { spoke[k], spoke[k + 1], next[k + 1], spoke[k], next[k + 1], next[k] });
@@ -1699,11 +1700,47 @@ WaterMesh Waters::mesh(double x0, double z0, double side, double step, float nar
 				float top = -kNever;
 				const float share = share_at(x, z, p.level, top) * end_share;
 				const float y = height_at(p, x, z, o, k == 0 || k == across, top);
-				row.push_back(add(x, y, z, { p.along, float(o), river_speed(steep), float(std::fabs(o)) - p.half }, { 0.0f, river.arctic ? 1.0f : 0.0f, share, steep }));
+				row.push_back(add(x, y, z, { p.along, float(o), river_speed(steep), float(std::fabs(o)) - p.half }, { 0.0f, river.arctic ? 1.0f : 0.0f, share, steep }, { float(dir_x), float(dir_z), cell > 0.0f ? cell : 8.0f, 0.0f }));
 			}
 			return row;
 		};
+		// (As many pieces across all along the river, so that no corner lies on another's edge.)
+		const int pieces = cell > 0.0f ? std::max(int(std::ceil(2.0f * (std::max(river.from, river.to) + 2.0f) / float(across) / cell)), 1) : 1;
 		const auto strip = [&](const std::vector<std::int32_t> &from, const std::vector<std::int32_t> &to) {
+			if (cell > 0.0f) {
+				const auto place = [&](std::int32_t i) { return &out.positions[std::size_t(i) * 3]; };
+				const float *a = place(from[std::size_t(across / 2)]), *b = place(to[std::size_t(across / 2)]);
+				const int rows = std::clamp(int(std::ceil(std::hypot(b[0] - a[0], b[2] - a[2]) / cell)), 1, 64), wide = across * pieces;
+				const std::int32_t first = std::int32_t(out.positions.size() / 3);
+				for (int j = 0; j <= rows; ++j) {
+					for (int i = 0; i <= wide; ++i) {
+						const int k = std::min(i / pieces, across - 1);
+						const float s = float(i - k * pieces) / float(pieces), t = float(j) / float(rows);
+						const std::size_t corners[4] = { std::size_t(from[k]), std::size_t(from[k + 1]), std::size_t(to[k]), std::size_t(to[k + 1]) };
+						const float shares[4] = { (1.0f - s) * (1.0f - t), s * (1.0f - t), (1.0f - s) * t, s * t };
+						const auto mix_in = [&](std::vector<float> &values, std::size_t each) {
+							for (std::size_t n = 0; n < each; ++n) {
+								float sum = 0.0f;
+								for (int c = 0; c < 4; ++c) {
+									sum += shares[c] * values[corners[c] * each + n];
+								}
+								values.push_back(sum);
+							}
+						};
+						mix_in(out.positions, 3);
+						mix_in(out.flow, 4);
+						mix_in(out.kind, 4);
+						mix_in(out.way, 4);
+					}
+				}
+				for (int j = 0; j < rows; ++j) {
+					for (int i = 0; i < wide; ++i) {
+						const std::int32_t at = first + j * (wide + 1) + i, next = at + wide + 1;
+						out.indices.insert(out.indices.end(), { at, next + 1, at + 1, at, next, next + 1 });
+					}
+				}
+				return;
+			}
 			for (int k = 0; k < across; ++k) {
 				out.indices.insert(out.indices.end(), { from[k], to[k + 1], from[k + 1], from[k], to[k], to[k + 1] });
 			}

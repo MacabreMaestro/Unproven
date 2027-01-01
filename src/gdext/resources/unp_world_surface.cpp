@@ -35,7 +35,7 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_cave_roofs", "x", "z", "radius"), &UnpWorldSurface::get_cave_roofs);
 	ClassDB::bind_method(D_METHOD("get_wetness", "x", "z"), &UnpWorldSurface::get_wetness);
 	ClassDB::bind_method(D_METHOD("get_waterside", "x", "z", "reach", "ways"), &UnpWorldSurface::get_waterside);
-	ClassDB::bind_method(D_METHOD("make_water", "x", "z", "side", "step", "narrowest"), &UnpWorldSurface::make_water);
+	ClassDB::bind_method(D_METHOD("make_water", "x", "z", "side", "step", "narrowest", "cell"), &UnpWorldSurface::make_water);
 	ClassDB::bind_method(D_METHOD("get_volcanoes"), &UnpWorldSurface::get_volcanoes);
 	ClassDB::bind_method(D_METHOD("set_clearings", "areas"), &UnpWorldSurface::set_clearings);
 	ClassDB::bind_method(D_METHOD("get_trees", "x", "z", "radius"), &UnpWorldSurface::get_trees);
@@ -194,10 +194,10 @@ Vector4 UnpWorldSurface::get_wetness(double x, double z) const {
 	return Vector4(p.wet, p.water, p.oasis, p.frozen);
 }
 
-Dictionary UnpWorldSurface::make_water(double x, double z, double side, double step, double narrowest) const {
+Dictionary UnpWorldSurface::make_water(double x, double z, double side, double step, double narrowest, double cell) const {
 	Dictionary out;
 	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
-	const unp::worldgen::WaterMesh mesh = m_surface->waters().mesh(x, z, side, std::max(step, 1.0), float(narrowest), [this](double at_x, double at_z) { return m_surface->height(at_x, at_z); });
+	const unp::worldgen::WaterMesh mesh = m_surface->waters().mesh(x, z, side, std::max(step, 1.0), float(narrowest), [this](double at_x, double at_z) { return m_surface->height(at_x, at_z); }, float(cell));
 	if (mesh.indices.empty()) {
 		return out;
 	}
@@ -218,9 +218,11 @@ Dictionary UnpWorldSurface::make_water(double x, double z, double side, double s
 	arrays[Mesh::ARRAY_VERTEX] = points;
 	arrays[Mesh::ARRAY_CUSTOM0] = floats(mesh.flow);
 	arrays[Mesh::ARRAY_CUSTOM1] = floats(mesh.kind);
+	arrays[Mesh::ARRAY_CUSTOM2] = floats(mesh.way);
 	arrays[Mesh::ARRAY_INDEX] = indices;
 	out["arrays"] = arrays;
-	out["format"] = (int64_t(Mesh::ARRAY_CUSTOM_RGBA_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT) | (int64_t(Mesh::ARRAY_CUSTOM_RGBA_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM1_SHIFT);
+	out["format"] = (int64_t(Mesh::ARRAY_CUSTOM_RGBA_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT) | (int64_t(Mesh::ARRAY_CUSTOM_RGBA_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM1_SHIFT) |
+			(int64_t(Mesh::ARRAY_CUSTOM_RGBA_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM2_SHIFT);
 	out["low"] = mesh.lowest;
 	out["high"] = mesh.highest;
 	return out;

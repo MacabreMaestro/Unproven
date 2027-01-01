@@ -613,8 +613,7 @@ func _follow_others() -> void:
 			continue
 		pushing.append(Vector4(other.feet.x, other.feet.y, other.feet.z, Player.RADIUS))
 		if other.is_loose():
-			var body := other.body_frame()
-			water_motion.add_mover((1 << 33) + who, body.origin, body.basis, Vector3(Player.RADIUS, Player.HEIGHT * 0.5, Player.RADIUS), other.velocity)
+			water_motion.add_person(who, other.rig(), other.velocity)
 	view.other_movers = pushing
 
 

@@ -411,6 +411,35 @@ TEST_CASE("rivers and lakes: meshes of water lie where the water is") {
 	CHECK(points > 100);
 	CHECK(wrong * 20 <= points);
 	CHECK(hanging * 200 <= points);
+
+	// Divided for waves to move, it covers as much, in pieces no larger than asked for, each knowing which
+	// way the river runs there.
+	const RiverNode &a = w.nodes(w.rivers()[0])[0];
+	const double x0 = std::floor(a.x / 512.0) * 512.0, z0 = std::floor(a.z / 512.0) * 512.0;
+	const WaterMesh coarse = w.mesh(x0, z0, 512.0, 8.0, 0.0f), fine = w.mesh(x0, z0, 512.0, 8.0, 0.0f, {}, 1.6f);
+	const auto covered = [](const WaterMesh &mesh, float &longest) {
+		double sum = 0.0;
+		for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+			const float *p = &mesh.positions[std::size_t(mesh.indices[i]) * 3], *q = &mesh.positions[std::size_t(mesh.indices[i + 1]) * 3], *r = &mesh.positions[std::size_t(mesh.indices[i + 2]) * 3];
+			sum += 0.5 * std::fabs(double(q[0] - p[0]) * double(r[2] - p[2]) - double(q[2] - p[2]) * double(r[0] - p[0]));
+			if (mesh.kind[std::size_t(mesh.indices[i]) * 4] < 0.5f) {
+				longest = std::max({ longest, std::hypot(q[0] - p[0], q[2] - p[2]), std::hypot(r[0] - p[0], r[2] - p[2]) });
+			}
+		}
+		return sum;
+	};
+	float longest_coarse = 0.0f, longest_fine = 0.0f;
+	const double area = covered(coarse, longest_coarse);
+	CHECK(area > 100.0);
+	CHECK(covered(fine, longest_fine) == doctest::Approx(area).epsilon(0.03));
+	CHECK(longest_fine < 0.6f * longest_coarse);
+	CHECK(fine.way.size() == fine.kind.size());
+	for (std::size_t i = 0; i < fine.way.size(); i += 4) {
+		if (fine.kind[i] < 0.5f) {
+			CHECK(std::hypot(fine.way[i], fine.way[i + 1]) > 0.5f);
+			CHECK(fine.way[i + 2] > 0.0f);
+		}
+	}
 }
 
 TEST_CASE("rivers, lakes and volcanoes drawn on the map take shape on the ground") {

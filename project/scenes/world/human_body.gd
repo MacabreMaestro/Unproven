@@ -130,6 +130,14 @@ func eyes() -> Vector3:
 	return (_global[HEAD] as Transform3D) * ((_rest[HEAD] as Transform3D).affine_inverse() * _EYES)
 
 
+## Where its hips, neck, left and right hand, left and right foot are, in the scene, as last posed.
+func ends() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for bone: int in [PELVIS, NECK_B, HAND_L, HAND_R, FOOT_L, FOOT_R]:
+		out.append(global_transform * (_global[bone] as Transform3D).origin)
+	return out
+
+
 ## How far the mouth is open, 0 (shut) to 1.
 func set_mouth(open: float) -> void:
 	_mesh.set_blend_shape_value(0, clampf(open, 0.0, 1.0))

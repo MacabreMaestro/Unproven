@@ -7,9 +7,9 @@ extends Node3D
 ## by WaterSplashes.
 ##
 ## What it needs to know of a mover are kMoverNumbers numbers (UnpPhysicsWorld.get_water_movers): where
-## it is, how long, wide and high it is, how far in the water, how it moves. Characters and all bodies
-## of the physics are in there by themselves. Anything else that isn't in the physics here (other
-## players) is added with add_mover() each frame.
+## it is, how long, wide and high it is, how far in the water, how it moves. All bodies of the physics
+## are in there by themselves. People are added each frame as they are drawn (add_person(): torso, hands
+## and feet), as is anything else that isn't a body of the physics here (add_mover()).
 ##
 ## Cost: three squares of water around the camera (LEVELS), each coarser and wider, so a ship costs no
 ## more than a swimmer. A mover stirs the squares its size suits. A square in which nothing has moved
@@ -43,11 +43,16 @@ const PUSH := 1.1                # of the water it displaces, what a mover raise
 const FROTH := 0.8               # foam left by what has run over a place fast
 const JUMP := 4.0                # metres in a frame, and more than its speed: it was put there, it didn't move
 const FALLS_IN := 1.2            # m/s from which something falling in splashes
+const LAPS := 0.5                # m/s over its waterline from which drops fly off it
+const PEOPLE_TO := 60.0          # metres from the camera within which people stir the water
+const LIMBS_TO := 25.0           # and their hands and feet by themselves
+const MOST_LIMB_SPEED := 9.0     # m/s (a pose that jumps is no stroke)
 const RUNS := 2.2                # m/s through the water from which it is thrown up
 const FLOATS := 16               # numbers to a mover in the shader's buffer
 const NUMBERS := UnpPhysicsWorld.kMoverNumbers
 
 @export var physics_world: UnpPhysicsWorld
+@export var player: Player
 @export var view: WorldView
 @export var lighting: LightingRig
 @export var vehicles: Vehicles
@@ -66,6 +71,8 @@ var _corners: Array[Vector2i] = [Vector2i.MAX, Vector2i.MAX, Vector2i.MAX]
 var _still := PackedFloat32Array([1e6, 1e6, 1e6])   # seconds since something stirred each square
 var _known := {}                   # a mover's number -> [x, z, along x, along z, metres of water displaced, above, when it splashes next]
 var _others := PackedFloat64Array()
+var _limbs := {}                   # the number of a hand or foot -> its place in the world last frame, and the frame
+var _frame := 0
 var _drift := Vector2.ZERO         # how far the current has carried the squares
 var _behind := 0.0                 # seconds not yet worked out
 var _held := false
@@ -141,6 +148,36 @@ func add_mover(number: int, middle: Vector3, frame: Basis, half: Vector3, veloci
 	_others.append_array(physics_world.make_water_mover(number, middle, frame, half, velocity))
 
 
+## Someone, for this frame, where their body is drawn: `who` they are (a peer's number), `velocity` in the scene.
+func add_person(who: int, rig: CharacterRig, velocity: Vector3) -> void:
+	var eye := get_viewport().get_camera_3d().global_position
+	var away := eye.distance_to(rig.global_position)
+	if away > PEOPLE_TO or not physics_world.is_near_water(rig.global_position, Player.HEIGHT + 0.3):
+		return
+	var number := (1 << 33) + who * 8
+	var parts := rig.wet_parts()
+	var way := parts[1]
+	var upright := physics_world.get_upright(parts[0]).y
+	var stands := absf(way.dot(upright))   # else it lies in the water, and the legs hardly stir it
+	var side := way.cross(upright)
+	side = side.normalized() if side.length() > 0.05 else way.cross(Vector3.RIGHT if absf(way.x) < 0.9 else Vector3.BACK).normalized()
+	add_mover(number, parts[0] - way * 0.35 * stands, Basis(side, way, side.cross(way)), Vector3(Player.RADIUS, lerpf(0.55, Player.HEIGHT * 0.5, stands), Player.RADIUS), velocity)
+	if away > LIMBS_TO:
+		return
+	var step := maxf(get_process_delta_time(), 1e-3)
+	for i in 4:
+		var at := parts[2 + i]
+		var place := physics_world.to_world(at)
+		var last: Array = _limbs.get(number + 1 + i, [])
+		_limbs[number + 1 + i] = [place, _frame]
+		if last.is_empty() or _frame - int(last[1]) > 2:
+			continue
+		var was := physics_world.from_world(last[0][0], last[0][1], last[0][2])
+		var moves := (at - was) / step
+		if moves.length() < MOST_LIMB_SPEED + velocity.length():
+			add_mover(number + 1 + i, at, Basis.IDENTITY, Vector3.ONE * (0.07 if i < 2 else 0.09), moves)
+
+
 ## The scene's origin moved.
 func shift(move: Transform3D) -> void:
 	splashes.shift(move)
@@ -159,6 +196,13 @@ func _process(delta: float) -> void:
 	var started := PerfStats.begin()
 	var at := camera.global_position
 	var movers := PackedFloat64Array()
+	_frame += 1
+	if player != null and not player.is_seated():
+		add_person(0, player.rig(), player.velocity())
+	if _limbs.size() > 64:
+		for number: int in _limbs.keys():
+			if _frame - int(_limbs[number][1]) > 2:
+				_limbs.erase(number)
 	if view.altitude_above_ground < 2000.0:
 		movers = physics_world.get_water_movers(at, float(_sizes[2]) * float(LEVELS[2][0]) * 0.5, MOST_MOVERS)
 		movers.append_array(_others)
@@ -251,8 +295,28 @@ func _splash(was: Array, movers: PackedFloat64Array, o: int, through: Vector2, e
 			splashes.add(at + upright * Vector3(from.x, 0.0, from.y), each * _rng.randf_range(0.8, 1.15), out, 1.0)
 		return 0.25
 	var speed := through.length()
-	if wait > 0.0 or speed < RUNS or above >= high or above <= -high:
+	if wait > 0.0 or above >= high or above <= -high:
 		return wait
+	# Drops fly off it all along its waterline, outwards, the more the faster it goes through the water or
+	# dips into it: mostly off the sides that meet the water.
+	var dips := absf(down)
+	var lively := speed + 1.5 * dips
+	if lively > LAPS:
+		var go := through / maxf(speed, 0.01)
+		var many := clampi(roundi((long + wide) * 0.6 + 0.8), 1, 8)
+		var drops := clampf((0.05 + 0.035 * lively) * pow(maxf(size, 0.05), 0.4), 0.03, 0.9)
+		for i in many:
+			var angle := _rng.randf() * TAU
+			var c := Vector2(cos(angle), sin(angle))
+			c /= pow(pow(absf(c.x), 2.5) + pow(absf(c.y), 2.5), 0.4)   # as round as the water takes it for (water_motion.glsl)
+			var from := along * c.x * long + across * c.y * wide
+			var outward := (along * c.x * wide + across * c.y * long).normalized()
+			if speed > dips and outward.dot(go) < _rng.randf_range(-0.5, 0.4):
+				continue
+			var out := (outward * 0.5 + go * 0.25) * minf(lively, 6.0) * 0.5
+			splashes.add(at + upright * Vector3(from.x, 0.0, from.y), drops * _rng.randf_range(0.6, 1.3), upright * Vector3(out.x, 0.0, out.y), 0.0)
+	if speed < RUNS:
+		return 0.12 + 0.05 * sqrt(size) if lively > LAPS else 0.0
 	# Runs through the surface: thrown up off what goes first, and to the sides.
 	var way := through / speed
 	var ahead := absf(way.dot(along)) * long + absf(way.dot(across)) * wide

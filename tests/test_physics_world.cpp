@@ -310,7 +310,6 @@ TEST_CASE("sea: it is dry in a closed space, and everything in the water is seen
 	CHECK(world.wet_at(in, place(in), water, hull)); // it floats itself, all the same
 	CHECK(world.wet_at(out, place(out), water));
 
-	CharacterController swimmer(world, JPH::RVec3(40, -1.4, 8));
 	const JPH::BodyID crate = world.create_dynamic_box(JPH::RVec3(40, 0.1, -8), JPH::Vec3(0.2f, 0.2f, 0.6f));
 	world.step(1.0f / 60.0f);
 	std::vector<WaterMover> movers = world.water_movers(middle, 500.0);
@@ -322,7 +321,10 @@ TEST_CASE("sea: it is dry in a closed space, and everything in the water is seen
 		CHECK(std::fabs(m.along.GetZ()) > 0.99f);
 		CHECK(m.touches());
 	}
-	WaterMover body = swimmer.water_mover();
+	WaterMover body; // as a person's is
+	body.middle = JPH::RVec3(40, -0.4, 8);
+	body.set_box({ JPH::Vec3::sAxisY(), JPH::Vec3::sAxisX(), JPH::Vec3::sAxisZ() }, { 0.9f, 0.2f, 0.2f }, JPH::Vec3::sAxisY());
+	CHECK(body.half_high == doctest::Approx(0.9f));
 	CHECK(world.find_water(body));
 	CHECK(body.touches());
 	CHECK(world.water_movers(JPH::RVec3(40, 0, 3000), 5000.0).empty()); // too small to be seen from there

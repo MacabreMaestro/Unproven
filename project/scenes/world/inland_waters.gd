@@ -8,12 +8,14 @@ extends Node3D
 ## Multiplayer: everything follows from the world's map and seed, and the date. Nothing is sent.
 
 ## Side of a square, metres between the rows of a river, half the width a river must have to be in
-## it, and how far away such squares are used (metres).
+## it, how far away such squares are used, and the pieces rivers are divided into for their waves to
+## move (metres; 0: not at all. The shader lets the waves go flat before the finest squares end).
 const LEVELS: Array[Array] = [
-	[2048.0, 8.0, 0.0, 3500.0],
-	[8192.0, 40.0, 2.5, 14000.0],
-	[32768.0, 160.0, 7.0, 50000.0],   # every river (the narrowest are 15 m across)
-	[131072.0, 600.0, 14.0, 180000.0],
+	[512.0, 8.0, 0.0, 420.0, 1.6],
+	[2048.0, 8.0, 0.0, 3500.0, 0.0],
+	[8192.0, 40.0, 2.5, 14000.0, 0.0],
+	[32768.0, 160.0, 7.0, 50000.0, 0.0],   # every river (the narrowest are 15 m across)
+	[131072.0, 600.0, 14.0, 180000.0, 0.0],
 ]
 ## What lakes mirror of the land that isn't on the screen (_look_around): how high it stands above
 ## the water in this many directions, and its colour; looked up at these distances (metres).
@@ -251,7 +253,7 @@ func _make(key: Vector3i) -> void:
 	if turned:
 		x = -x
 		z = -z
-	var made := _surface.make_water(x - side * 0.5, z - side * 0.5, side, level[1], level[2])
+	var made := _surface.make_water(x - side * 0.5, z - side * 0.5, side, level[1], level[2], level[4])
 	made.turned = turned
 	_lock.lock()
 	_results[key] = made

@@ -4,7 +4,7 @@ extends MultiMeshInstance3D
 ## of splash for everything, from a foot to a ship, of any size. WaterMotion says where and how large.
 ## Everything about them after that is worked out by the graphics card: a splash costs one instance.
 
-const MOST := 192
+const MOST := 384
 const TURN := 60.0               # seconds after which the shader's clock starts over
 const SIDES := 18
 const DROPS := 26

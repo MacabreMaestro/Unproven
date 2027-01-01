@@ -146,8 +146,9 @@ forests = NodePath("../Forests")
 hud = NodePath("../HUD/Hud")
 shared = NodePath("../Shared")
 
-[node name="WaterMotion" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "view", "lighting", "vehicles")]
+[node name="WaterMotion" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player", "view", "lighting", "vehicles")]
 script = ExtResource("24_motion")
+player = NodePath("../Player")
 physics_world = NodePath("../UnpPhysicsWorld")
 view = NodePath("../View")
 lighting = NodePath("../LightingRig")
