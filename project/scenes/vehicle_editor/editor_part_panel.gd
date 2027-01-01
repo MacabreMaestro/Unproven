@@ -7,6 +7,7 @@ extends PanelContainer
 signal setting_changed(cell: Vector3i, setting: StringName, value: Variant)
 signal primary_changed(body: Dictionary, on: bool)
 signal processor_wanted(cell: Vector3i)
+signal engine_wanted(cell: Vector3i)
 ## A space was made another kind (VehicleDesign.VOLUME_KINDS): the space by its first cell.
 signal volume_kind_chosen(first: Vector3i, kind: int)
 
@@ -32,6 +33,10 @@ const TIPS := {&"reach": "How far its light reaches.", &"angle": "How wide a spo
 	&"pressure": "50 suits most vehicles. Lower sinks in less on sand, snow and mud, but rolls harder on hard ground.",
 	&"brakes": "100 is as hard as a loaded tire can hold.",
 	&"low": "Higher pulls harder from a standstill.", &"high": "Lower goes faster, with less pull.",
+	&"power": "How much of its power it gives at full throttle.",
+	&"revs": "The speed it goes up to. Lower is calmer, with less power.",
+	&"idle": "How fast it turns with no throttle.",
+	&"flywheel": "Heavier runs more evenly and pulls away more easily; lighter speeds up faster.",
 	&"ratio": "Higher pulls harder but goes slower."}
 
 var _title := Label.new()
@@ -84,6 +89,7 @@ var _values := {}                  # setting -> [its control, the label of its v
 var _shown_count := -1             # sliders shown, for a slider panel
 var _shown_three := -1             # 1 if a switch shown has three positions, 0 if two
 var _drive_note: Label = null       # what the drivetrain adds up to, under a part of it
+var _engine_rows: GridContainer = null   # what an engine adds up to
 var _shown_gears := -1             # gears shown, for a gearbox (0: it has no steps)
 var _shown_room := -1              # and how many it has room for
 var _shown_toggle := -1            # 1 if a button shown is a toggle, 0 if a push button
@@ -94,6 +100,8 @@ var _shown_toggle := -1            # 1 if a button shown is a toggle, 0 if a pus
 func show_values(design: VehicleDesign, cell: Vector3i) -> void:
 	if _drive_note != null:
 		_show_drive(design, cell)
+	if _engine_rows != null:
+		_show_engine(design, cell)
 	for setting: StringName in _values:
 		var shown: Array = _values[setting]
 		var value: Variant = design.get_setting(cell, setting)
@@ -136,6 +144,7 @@ func _clear() -> void:
 	_shown_gears = -1
 	_shown_room = -1
 	_drive_note = null
+	_engine_rows = null
 	for row in _rows.get_children():
 		_rows.remove_child(row)
 		row.queue_free()
@@ -152,6 +161,8 @@ func show_part(design: VehicleDesign, cell: Vector3i) -> void:
 	_title.text = PartCatalog.title_of(id)
 	_text.text = PartCatalog.description_of(id)
 	var locked := design.locked
+	if LogicPorts.is_engine(id):
+		_add_engine(design, cell)
 	if id in LogicKeys.NAMED:   # as the logic tool, other processors and the tips in the world show it
 		_section("Name")
 		_rows.add_child(_name_field(design, cell, &"name", VehicleDesign.most_name(id), locked))
@@ -301,6 +312,48 @@ func _add_ports(design: VehicleDesign, cell: Vector3i, id: StringName) -> void:
 		_rows.add_child(row)
 
 
+## A whole engine: what it adds up to, and the button to its own page.
+func _add_engine(design: VehicleDesign, cell: Vector3i) -> void:
+	_text.text = "Every crankshaft in this line is one engine. These options are for all of it."
+	var open := Button.new()
+	open.text = "Edit Engine"
+	open.theme_type_variation = &"SmallButton"
+	open.focus_mode = Control.FOCUS_NONE
+	open.custom_minimum_size.y = 46
+	open.tooltip_text = "Its own page: how many cylinders it has, where they point, their heads and cooling (or double click the engine)."
+	open.pressed.connect(func() -> void: engine_wanted.emit(cell))
+	_rows.add_child(open)
+	_section("Engine")
+	_engine_rows = GridContainer.new()
+	_engine_rows.columns = 2
+	_rows.add_child(_engine_rows)
+	_show_engine(design, cell)
+
+
+func _show_engine(design: VehicleDesign, cell: Vector3i) -> void:
+	var state := [design.build.get_fingerprint(), design.settings.hash()]
+	if _engine_rows.has_meta(&"of") and _engine_rows.get_meta(&"of") == state:
+		return
+	_engine_rows.set_meta(&"of", state)
+	var sections := design.engine_at(cell)
+	if sections.is_empty():
+		return
+	_title.text = EngineText.name_of(sections.map(func(one: Dictionary) -> Dictionary: return UnpBuild.read_setup(int(one.shape), int(one.turn), int(one.setup))))
+	for old in _engine_rows.get_children():
+		_engine_rows.remove_child(old)
+		old.queue_free()
+	var figures := design.build.get_engine_figures(sections, design.settings)
+	var manifolds := EngineText.manifolds(figures).map(func(one: Array) -> Array: return ["%s Manifolds" % one[0], "%d of %d cylinders" % [one[1], one[2]]])
+	for row: Array in EngineText.rows(figures, sections.size()) + manifolds:
+		for k in 2:
+			var label := Label.new()
+			label.theme_type_variation = &"Caption" if k == 0 else &"Body"
+			label.text = row[k]
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if k == 1 else HORIZONTAL_ALIGNMENT_LEFT
+			_engine_rows.add_child(label)
+
+
 ## A processor's button to its own page, and whether its code works.
 func _add_processor(design: VehicleDesign, cell: Vector3i, _locked: bool) -> void:
 	var program := UnpProgram.new()
@@ -400,7 +453,7 @@ func _add_setting(design: VehicleDesign, cell: Vector3i, entry: Array, locked: b
 	var position := design.id_at(cell) == &"switch" and setting == &"start"   # 0 to 1, or 2 with three positions
 	if position:
 		_shown_three = int(design.get_setting(cell, &"three") == true)
-	if (float(entry[3]) == 0.0 and float(entry[4]) == 100.0) or position:   # a share, or a switch's position
+	if (float(entry[3]) == 0.0 and float(entry[4]) == 100.0) or position or LogicPorts.is_engine(design.id_at(cell)):   # a share, or a switch's position
 		var box := HBoxContainer.new()
 		var slider := HSlider.new()
 		slider.min_value = entry[3]

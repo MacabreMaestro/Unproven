@@ -25,6 +25,7 @@ const BLOCKED_AFTER := 1.6       # seconds: a joint that hasn't come far by then
 const MOST_SPEED := 12.0         # radians per second, at speed 100
 const MOST_SLIDE := 2.0          # metres per second a carriage slides at speed 100 (10 cells)
 const SEEN_UP_TO := 6000.0       # metres
+const DETAILS := 0.05            # metres: about the size of an engine's small details (UnpBakedVehicle.get_far_indices())
 const GLASS_CLEAR_UP_TO := 80.0  # metres: further away windows are opaque (cheaper, and so it looks from there)
 const MOST_UNPACKED := 16000000  # bytes
 const FREE := -1                 # nobody in a seat (`seated`)
@@ -143,7 +144,7 @@ func make(physics: UnpPhysicsWorld, baked: UnpBakedVehicle, frame: Transform3D, 
 		_infos.append(baked.get_body(i))
 		_keys.append("" if i == 0 else ("loose:%d" % int(_infos[i].id)) if _infos[i].kind == &"loose" else key_of(_infos[i].joint_key))
 		var node := MeshInstance3D.new()
-		node.mesh = _mesh(baked.get_mesh(i))
+		node.mesh = _mesh(baked.get_mesh(i), baked.get_far_indices(i))
 		node.material_override = MaterialLibrary.get_material(&"vehicle")
 		node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		node.visibility_range_end = SEEN_UP_TO
@@ -207,10 +208,11 @@ static func _add_glass(to: MeshInstance3D, arrays: Array, dark := false) -> void
 		to.add_child(glass)
 
 
-static func _mesh(arrays: Array) -> ArrayMesh:
+## `far`: what is drawn of it once DETAILS is less than a pixel, zoomed or not ([]: all of it).
+static func _mesh(arrays: Array, far := PackedInt32Array()) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	if not arrays.is_empty():
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {} if far.is_empty() else {DETAILS: far})
 	return mesh
 
 
@@ -1048,7 +1050,7 @@ func set_collider_view(on: bool) -> void:
 		(piston[0] as PistonLook).visible = not on
 	for i in _nodes.size():
 		_nodes[i].visible = not on or int(_infos[i].solids) > 0
-		_nodes[i].mesh = _mesh(_baked.get_collider_mesh(i) if on else _baked.get_mesh(i))
+		_nodes[i].mesh = _mesh(_baked.get_collider_mesh(i)) if on else _mesh(_baked.get_mesh(i), _baked.get_far_indices(i))
 		for child in _nodes[i].get_children():
 			(child as Node3D).visible = not on
 		if on:

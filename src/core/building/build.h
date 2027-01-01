@@ -25,7 +25,8 @@
 // Parts may share a cell where their shapes don't meet: two wedges make a block.
 //
 // A part can be stretched (turned_of()): its box is then another size, and everything about it
-// (what it takes up, how it is drawn, how it collides) follows.
+// (what it takes up, how it is drawn, how it collides) follows. So it is with the setup of an engine's
+// section (engines.h): which cylinders it has.
 namespace unp::building {
 
 constexpr std::uint32_t kWhite = 0xFFFFFF;
@@ -61,6 +62,7 @@ struct Part {
 	std::uint32_t body = 0; // the body it (a joint: its foot) belongs to; 0 the main one
 	std::uint32_t head = 0; // a servo or hinge: the body of its turning half, never 0
 	Cell size;              // its box when stretched (can_stretch()); {0, 0, 0}: as it is
+	std::uint32_t setup = 0; // of an engine's section or a manifold (Make::setup)
 	std::uint8_t material = 0; // kMaterials
 	std::array<std::uint32_t, kPaints> paint; // 0xRRGGBB
 	Part() { paint.fill(kWhite); }
@@ -68,17 +70,16 @@ struct Part {
 	// The body of one half: the turning one, or the rest.
 	std::uint32_t body_of(bool moving) const { return moving && is_joint() ? head : body; }
 	bool operator==(const Part &o) const {
-		return shape == o.shape && turn == o.turn && flags == o.flags && body == o.body && (!is_joint() || head == o.head) && material == o.material &&
+		return shape == o.shape && turn == o.turn && flags == o.flags && body == o.body && (!is_joint() || head == o.head) && material == o.material && setup == o.setup &&
 				turned().size == o.turned().size && std::equal(paint.begin(), paint.begin() + form().paints, o.paint.begin()); // the rest isn't used
 	}
 	const Shape &form() const { return shapes()[shape]; }
-	const Turned &turned() const { return turned_of(shape, turn, size); }
-	bool stretched() const { return size != Cell{} && size != form().turned[turn].size; }
+	Make make() const { return { size, setup }; }
+	const Turned &turned() const { return turned_of(shape, turn, make()); }
+	bool stretched() const { return setup == 0 && size != Cell{} && size != form().turned[turn].size; }
 	float volume() const; // cells
 	// kg: a machine weighs what it does (Shape::weight), whatever its material says.
-	float mass() const {
-		return form().weight > 0 ? form().weight * volume() / std::max(form().volume, 1e-6f) : volume() * kCell * kCell * kCell * material_density(material);
-	}
+	float mass() const;
 };
 
 // One part changed: what was at its spot (at, turn) and what is now.
@@ -110,6 +111,7 @@ struct Mesh {
 	std::vector<float> bodies;  // which body each point is of: body_key()
 	std::vector<float> grid;    // 1 where the editor may draw the lines of the grid (not on round things)
 	std::vector<std::int32_t> indices;
+	std::vector<std::int32_t> far; // the same from far away, with plain forms for details; empty: as near by
 };
 
 // A number for a body (0: the main one) that the picture carries, the same wherever it is asked for.
@@ -214,8 +216,8 @@ public:
 
 	// kNotOnGlass: a frame (Shape::frame) goes only into glass.
 	enum class Refusal { kNone, kTaken, kTooFar, kTooMany, kNoSuchPart, kNotOnGlass };
-	// `size`: its box if it is stretched, {0, 0, 0} if not (can_stretch()).
-	Refusal why_not(const Cell &at, int shape, int turn, const Cell &size = {}) const;
+	// `make`: its box if it is stretched, {0, 0, 0} if not, or its setup (can_make()).
+	Refusal why_not(const Cell &at, int shape, int turn, const Make &make = {}) const;
 	// Why two bodies can't become one: they are the same, one turns on a joint of the other, or joints
 	// already join them some other way (one body would hang on two joints, or on itself). So every
 	// servo and hinge always turns a body of its own.
@@ -223,7 +225,7 @@ public:
 	MergeRefusal why_not_merge(std::uint32_t a, std::uint32_t b) const;
 
 	// Where a part could go without going into another, and what it goes into: those parts.
-	std::vector<Spot> in_the_way(const Cell &at, int shape, int turn, const Cell &size = {}) const;
+	std::vector<Spot> in_the_way(const Cell &at, int shape, int turn, const Make &make = {}) const;
 
 	std::size_t count() const { return m_parts.size(); }
 	// The same for the same parts, however they got there (but for a chance of 1 in 2^64). Costs nothing to ask.
@@ -272,6 +274,17 @@ public:
 	// as a removal and a placing in one step, or nothing if it can't be (why_not() of the new one,
 	// leaving the part itself out).
 	bool reshape(const Spot &at, const Cell &to, const Cell &size);
+	// Sections of an engine made with other cylinders (Part::setup), each where its crankcase is. What the new
+	// cylinders would go into goes, and so do manifolds whose cylinder does: refit_cost() says which those
+	// are. False, with nothing changed, if one can't be (why_not_refit()).
+	struct Refit {
+		Spot at;
+		std::uint32_t setup = 0;
+	};
+	std::vector<Spot> refit_cost(const std::vector<Refit> &all) const;
+	Refusal why_not_refit(const std::vector<Refit> &all) const;
+	bool refit(const std::vector<Refit> &all);
+	static Cell refit_at(const Spot &at, const Part &part, std::uint32_t setup); // where its box begins then
 	// Where a frame goes on the glass at `hit` (a point on it, cells) nearest it: along the edge of a
 	// pane or across it on a line of cells, of the frames made for that glass (Shape::frames), turned
 	// and stretched to lie in it. False if there is no glass there or that frame is there already.
@@ -353,6 +366,9 @@ public:
 
 	std::vector<std::uint8_t> to_bytes() const;
 	bool take_bytes(const std::uint8_t *data, std::size_t size); // false, with nothing changed, if it can't be read
+	// Of the bytes taken last: parts there no longer are (Retired) whose settings went by another cell than those
+	// of the part they became, as (that cell, the one now).
+	const std::vector<std::pair<Cell, Cell>> &moved_keys() const { return m_moved_keys; }
 	// Changes made elsewhere, for shared building.
 	static std::vector<std::uint8_t> step_to_bytes(const Step &step);
 	static constexpr int kAllApart = -1; // body_mesh(): what is drawn apart (Piece::apart) too
@@ -364,7 +380,7 @@ private:
 	void drop(const Spot &at);
 	void apply(const Spot &at, const Part *now);
 	Step revert(const Step &step, bool back);
-	Refusal why_not(const Cell &at, int shape, int turn, const Cell &size, const Spot *leaving_out) const;
+	Refusal why_not(const Cell &at, int shape, int turn, const Make &make, const Spot *leaving_out) const;
 	// Whether something of the same body hides this face.
 	// `drawing`: glass hides only glass, since what is behind it is seen. Not drawing (collisions),
 	// frames hide nothing: they don't collide.
@@ -408,10 +424,8 @@ private:
 	Step m_step;
 	bool m_holding_frames = false; // reshape(): frames wait until the glass is in its new place
 	std::vector<Step> m_done, m_undone;
+	std::vector<std::pair<Cell, Cell>> m_moved_keys;
 	mutable std::uint64_t m_seed = 0x2545F4914F6CDD1Dull; // for new_body()
 };
-
-// A stretched part reaches over two chunks at most, as any other does.
-static_assert(kMostStretch <= Build::kChunk);
 
 } // namespace unp::building

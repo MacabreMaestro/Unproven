@@ -19,8 +19,10 @@ struct Standing {
 	Cell at;
 	int shape = 0, turn = 0;
 	Cell size; // {0, 0, 0}: its own
+	std::uint32_t setup = 0;
 	Spot spot() const { return { at, turn }; }
-	Cell box() const { return turned_of(shape, turn, size).size; }
+	Make make() const { return { size, setup }; }
+	Cell box() const { return turned_of(shape, turn, make()).size; }
 };
 Standing mirrored(const Standing &part, const Mirrors &mirrors, int axis);
 // The part and its images: first itself, then across each mirror, with those of the one before (so the

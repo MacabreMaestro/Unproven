@@ -15,17 +15,20 @@ int shape_of(const char *name) {
 	REQUIRE(shape >= 0);
 	return shape;
 }
-void put(Build &build, const char *name, const Cell &at, int turn = 0, const Cell &size = {}) {
+void put(Build &build, const char *name, const Cell &at, int turn = 0, const Make &made = {}) {
 	Part part;
 	part.shape = std::uint16_t(shape_of(name));
 	part.turn = std::uint8_t(turn);
-	part.size = size;
+	part.size = made.size;
+	part.setup = made.setup;
 	CAPTURE(name);
-	REQUIRE(build.why_not(at, part.shape, turn, size) == Build::Refusal::kNone);
+	REQUIRE(build.why_not(at, part.shape, turn, made) == Build::Refusal::kNone);
 	build.begin();
 	REQUIRE(build.place(at, part));
 	build.end(0);
 }
+// A section of a small engine with one cylinder on top, its low corner (the crankcase) at `at`.
+void put_engine(Build &build, const Cell &at) { put(build, "crankshaft_small", at, 0, Make{ {}, 1u }); }
 int turn_that(const Point &from, const Point &to, const Point &from2, const Point &to2) {
 	for (int t = 0; t < kTurns; ++t) {
 		if (turn_point(t, from).dot(to) > 0.9f && turn_point(t, from2).dot(to2) > 0.9f) {
@@ -44,9 +47,9 @@ Build truck(int gearbox = 3, bool seat = true, int gap = 1) {
 		put(build, "wheel", { 7, -2, z });
 	}
 	for (int i = 0; i < 6; ++i) {
-		put(build, "engine_small", { 3, 0, 5 + gap + i });
+		put_engine(build, { 3, 0, 5 + gap + i });
 	}
-	put(build, "gearbox_small", { 3, 0, 11 + gap }, 0, { 1, 1, gearbox });
+	put(build, "gearbox_small", { 3, 0, 11 + gap }, 0, Cell{ 1, 1, gearbox });
 	for (int z = 11 + gap + gearbox; z < 20; ++z) {
 		put(build, "shaft", { 3, 0, z });
 	}
@@ -65,8 +68,8 @@ TEST_CASE("drive plan: a truck's parts become one drivetrain") {
 	const DrivePlan plan = plan_drive(build, build.bodies());
 	CHECK(plan.problems.empty());
 	REQUIRE(plan.engines.size() == 1);
-	CHECK(plan.engines[0].cylinders == 6);
-	CHECK(plan.engines[0].litres == doctest::Approx(4.5));
+	CHECK(plan.engines[0].made.cylinders == 6);
+	CHECK(plan.engines[0].made.litres == doctest::Approx(4.5));
 	REQUIRE(plan.gearboxes.size() == 1);
 	CHECK(plan.gearboxes[0].gears == 5);
 	CHECK(plan.gearboxes[0].in == plan.engines[0].node);
@@ -244,7 +247,7 @@ TEST_CASE("drive plan: hubs, twin wheels, free wheels, corners and a differentia
 	CHECK(plan.axles[0].wheels[1].size() == 1);
 	// A hub with a shaft into it, and wheels on nothing but a block.
 	Build cart;
-	put(cart, "engine_small", { 0, 0, 0 });
+	put_engine(cart, { 0, 0, 0 });
 	put(cart, "gearbox_small", { 0, 0, 1 });
 	put(cart, "shaft_corner", { 0, 0, 3 }, turn_that({ 0, 0, -1 }, { 0, 0, -1 }, { 0, 1, 0 }, { 1, 0, 0 }));
 	put(cart, "hub", { 1, 0, 3 });
@@ -262,13 +265,15 @@ TEST_CASE("drive plan: hubs, twin wheels, free wheels, corners and a differentia
 
 TEST_CASE("drive plan: a gearbox is as strong as it is thick, and says when it is too weak") {
 	// Nine cylinders in a star, sections in a row: 405 N m each.
-	const auto rig = [](int sections, int thick) {
+	Crank nine;
+	nine.count = 3;
+	const auto rig = [&](int sections, int thick) {
 		Build build;
 		const int off = (5 - thick) / 2;
 		for (int i = 0; i < sections; ++i) {
-			put(build, "engine_small_radial_9", { 0, 0, i });
+			put(build, "radial_small", { -1, -1, i }, 0, Make{ {}, nine.setup() });
 		}
-		put(build, "gearbox_small", { off, off, sections }, 0, { thick, thick, 3 });
+		put(build, "gearbox_small", { off, off, sections }, 0, Cell{ thick, thick, 3 });
 		put(build, "shaft", { 2, 2, sections + 3 });
 		put(build, "shaft", { 2, 2, sections + 4 });
 		put(build, "differential", { 2, 2, sections + 5 });
@@ -324,9 +329,9 @@ TEST_CASE("drive plan: a transfer case drives both axles, and its low range pull
 		put(build, "wheel", { 7, -2, z });
 	}
 	for (int i = 0; i < 6; ++i) {
-		put(build, "engine_small", { 3, 1, 6 + i });
+		put_engine(build, { 3, 1, 6 + i });
 	}
-	put(build, "gearbox_small", { 3, 1, 12 }, 0, { 1, 1, 3 });
+	put(build, "gearbox_small", { 3, 1, 12 }, 0, Cell{ 1, 1, 3 });
 	put(build, "transfer_case", { 3, 0, 15 });
 	for (int z = 5; z < 15; ++z) {
 		put(build, "shaft", { 3, 0, z });
@@ -390,9 +395,9 @@ TEST_CASE("drive plan: wheels on suspension arms, each with the one across from 
 		put(build, "wheel", { -1, -1, z - 1 });
 	};
 	for (int i = 0; i < 4; ++i) {
-		put(build, "engine_small", { 3, 1, 8 + i });
+		put_engine(build, { 3, 1, 8 + i });
 	}
-	put(build, "gearbox_small", { 3, 1, 12 }, 0, { 1, 1, 3 });
+	put(build, "gearbox_small", { 3, 1, 12 }, 0, Cell{ 1, 1, 3 });
 	put(build, "differential", { 3, 1, 15 });
 	arms(14);
 	put(build, "block", { 3, 1, 1 });
@@ -461,19 +466,19 @@ TEST_CASE("drive plan: the room a wheel needs as it steers and its springs give"
 }
 
 TEST_CASE("drive plan: a machine put against a shaft or a hub is joined to it, whatever way it is turned") {
-	const auto fit = [](const Build &build, const Spot &on, int side, const Point &at, const char *name, const Cell &size, int turn, bool keep, ShaftFit &out) {
+	const auto fit = [](const Build &build, const Spot &on, int side, const Point &at, const char *name, const Make &size, int turn, bool keep, ShaftFit &out) {
 		return fit_shaft(build, on, side, at, shape_of(name), size, turn, keep, out);
 	};
 	Build build;
 	put(build, "leaf_axle", { 0, 0, 0 });
 	ShaftFit out;
 	// A wheel as wide as two cells and seven across on the axle's -x end, pointed at anywhere there.
-	REQUIRE(fit(build, { { 0, 0, 0 }, 0 }, 0, { 0, 0.2f, 2.3f }, "wheel", { 2, 7, 7 }, 0, false, out));
+	REQUIRE(fit(build, { { 0, 0, 0 }, 0 }, 0, { 0, 0.2f, 2.3f }, "wheel", Cell{ 2, 7, 7 }, 0, false, out));
 	CHECK(out.at == Cell{ -2, -3, -1 });
-	CHECK(build.why_not(out.at, shape_of("wheel"), out.turn, { 2, 7, 7 }) == Build::Refusal::kNone);
-	put(build, "wheel", out.at, out.turn, { 2, 7, 7 });
+	CHECK(build.why_not(out.at, shape_of("wheel"), out.turn, Cell{ 2, 7, 7 }) == Build::Refusal::kNone);
+	put(build, "wheel", out.at, out.turn, Cell{ 2, 7, 7 });
 	// The next outside it, however far from its middle it is pointed at.
-	REQUIRE(fit(build, { out.at, out.turn }, 0, { -2, 3.5f, 5.5f }, "wheel", { 1, 7, 7 }, 0, false, out));
+	REQUIRE(fit(build, { out.at, out.turn }, 0, { -2, 3.5f, 5.5f }, "wheel", Cell{ 1, 7, 7 }, 0, false, out));
 	CHECK(out.at == Cell{ -3, -3, -1 });
 	// A shaft into its differential, only near its end; an engine on that, its cylinders up, though it was turned on its side.
 	CHECK_FALSE(fit(build, { { 0, 0, 0 }, 0 }, 5, { 0.5f, 1.7f, 5 }, "shaft", {}, 0, false, out));
@@ -481,11 +486,15 @@ TEST_CASE("drive plan: a machine put against a shaft or a hub is joined to it, w
 	REQUIRE(fit(build, { { 0, 0, 0 }, 0 }, 5, { 3.4f, 0.6f, 5 }, "shaft", {}, across, false, out));
 	CHECK(out.at == Cell{ 3, 0, 5 });
 	put(build, "shaft", out.at, out.turn);
+	Crank two; // at 30 degrees to both sides
+	two.mask = 0b100001u;
+	two.roll = 1;
+	const Make v{ {}, two.setup() };
 	const Spot shaft{ out.at, out.turn };
-	REQUIRE(fit(build, shaft, 3, { 3.5f, 0.7f, 5.8f }, "engine_small_v90", {}, across, false, out)); // on top of it: its nearer end
-	CHECK(out.at == Cell{ 2, 0, 6 });
+	REQUIRE(fit(build, shaft, 3, { 3.5f, 0.7f, 5.8f }, "crankshaft_small", v, across, false, out)); // on top of it: its nearer end
+	CHECK(out.at == Cell{ 1, 0, 6 });
 	CHECK(turn_point(out.turn, { 0, 1, 0 }).y > 0.9f);
-	CHECK_FALSE(fit(build, shaft, 3, { 3.5f, 0.7f, 5.8f }, "engine_small_v90", {}, across, true, out)); // held across: it can't
+	CHECK_FALSE(fit(build, shaft, 3, { 3.5f, 0.7f, 5.8f }, "crankshaft_small", v, across, true, out)); // held across: it can't
 	CHECK_FALSE(fit(build, shaft, 5, { 3.5f, 0.5f, 6 }, "block", {}, 0, false, out));
 	CHECK_FALSE(fit(build, shaft, 5, { 3.5f, 0.5f, 6 }, "wheel", {}, 0, false, out)); // a wheel goes on a hub
 }

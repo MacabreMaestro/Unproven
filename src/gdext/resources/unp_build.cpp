@@ -1,5 +1,6 @@
 #include "gdext/resources/unp_build.h"
 
+#include "core/building/engines.h"
 #include "core/building/mirror.h"
 #include "gdext/resources/drive_info.h"
 #include "gdext/resources/unp_baked_vehicle.h"
@@ -10,6 +11,8 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
+#include <map>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -19,6 +22,7 @@ using unp::building::Build;
 using unp::building::Cell;
 using unp::building::CellHash;
 using unp::building::Point;
+using unp::building::Make;
 using unp::building::Spot;
 
 namespace {
@@ -29,6 +33,8 @@ Vector3 from_point(const Point &p) { return Vector3(p.x, p.y, p.z); }
 int floor_div(int a, int b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }
 
 bool is_shape(int shape) { return shape >= 0 && shape < int(unp::building::shapes().size()); }
+// A box it is stretched to, or a setup: that says what size it is.
+Make make_of(const Vector3i &size, int setup) { return setup != 0 ? Make{ {}, std::uint32_t(setup) } : Make{ to_cell(size), 0 }; }
 bool is_turn(int turn) { return turn >= 0 && turn < unp::building::kTurns; }
 
 PackedByteArray to_packed(const std::vector<std::uint8_t> &bytes) {
@@ -80,10 +86,10 @@ Array to_arrays(const unp::building::Mesh &mesh) {
 
 void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shapes"), &UnpBuild::get_shapes);
-	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_size", "shape", "turn"), &UnpBuild::get_shape_size);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_size", "shape", "turn", "setup"), &UnpBuild::get_shape_size, DEFVAL(0));
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_paints", "shape"), &UnpBuild::get_shape_paints);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_volume", "shape"), &UnpBuild::get_shape_volume);
-	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_mesh", "shape", "turn", "size"), &UnpBuild::get_shape_mesh, DEFVAL(Vector3i()));
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_mesh", "shape", "turn", "size", "setup"), &UnpBuild::get_shape_mesh, DEFVAL(Vector3i()), DEFVAL(0));
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_meshes", "shape", "turn"), &UnpBuild::get_shape_meshes);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_dragged_box", "shape", "turn", "at", "size", "side", "cells"), &UnpBuild::get_dragged_box);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("can_stretch", "shape", "turn", "size"), &UnpBuild::can_stretch);
@@ -101,7 +107,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_mirrored_paint", "shape", "turn", "axis", "paint"), &UnpBuild::get_mirrored_paint);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_turns"), &UnpBuild::get_turns);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_turns_like", "turn"), &UnpBuild::get_turns_like);
-	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_key", "shape", "turn", "size"), &UnpBuild::get_shape_key);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_key", "shape", "turn", "size", "setup"), &UnpBuild::get_shape_key, DEFVAL(0));
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_same_turn", "shape", "turn"), &UnpBuild::get_same_turn);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_retired", "name"), &UnpBuild::get_retired);
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_images", "part", "on", "at"), &UnpBuild::get_images);
@@ -109,7 +115,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_reach"), &UnpBuild::get_reach);
 	ClassDB::bind_method(D_METHOD("get_count"), &UnpBuild::get_count);
 	ClassDB::bind_method(D_METHOD("get_fingerprint"), &UnpBuild::get_fingerprint);
-	ClassDB::bind_method(D_METHOD("why_not", "cell", "shape", "turn", "size"), &UnpBuild::why_not, DEFVAL(Vector3i()));
+	ClassDB::bind_method(D_METHOD("why_not", "cell", "shape", "turn", "size", "setup"), &UnpBuild::why_not, DEFVAL(Vector3i()), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("get_part", "cell", "turn"), &UnpBuild::get_part, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("get_keyed", "key"), &UnpBuild::get_keyed);
 	ClassDB::bind_method(D_METHOD("get_placing", "groups"), &UnpBuild::get_placing);
@@ -120,7 +126,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_high"), &UnpBuild::get_high);
 	ClassDB::bind_method(D_METHOD("get_parts_in", "low", "high"), &UnpBuild::get_parts_in);
 	ClassDB::bind_method(D_METHOD("begin"), &UnpBuild::begin);
-	ClassDB::bind_method(D_METHOD("place", "cell", "shape", "turn", "body", "head", "color", "size"), &UnpBuild::place, DEFVAL(Vector3i()));
+	ClassDB::bind_method(D_METHOD("place", "cell", "shape", "turn", "body", "head", "color", "size", "setup"), &UnpBuild::place, DEFVAL(Vector3i()), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("remove", "at", "turn"), &UnpBuild::remove, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("set_paint", "at", "paint", "color", "turn"), &UnpBuild::set_paint, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("set_flags", "at", "flags", "turn"), &UnpBuild::set_flags, DEFVAL(-1));
@@ -137,7 +143,7 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_plane_faces", "at", "paint", "turn"), &UnpBuild::get_plane_faces, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("get_paint_faces", "which", "color", "most"), &UnpBuild::get_paint_faces);
 	ClassDB::bind_method(D_METHOD("get_face_lines", "faces"), &UnpBuild::get_face_lines);
-	ClassDB::bind_method(D_METHOD("get_in_the_way", "cell", "shape", "turn", "size"), &UnpBuild::get_in_the_way, DEFVAL(Vector3i()));
+	ClassDB::bind_method(D_METHOD("get_in_the_way", "cell", "shape", "turn", "size", "setup"), &UnpBuild::get_in_the_way, DEFVAL(Vector3i()), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("paint_all", "color"), &UnpBuild::paint_all);
 	ClassDB::bind_method(D_METHOD("paint_outside", "color"), &UnpBuild::paint_outside);
 	ClassDB::bind_method(D_METHOD("replace_color", "from", "to"), &UnpBuild::replace_color);
@@ -167,7 +173,22 @@ void UnpBuild::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("bake", "fills"), &UnpBuild::bake, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("get_drive", "settings"), &UnpBuild::get_drive);
 	ClassDB::bind_method(D_METHOD("get_wheel_room", "settings", "at"), &UnpBuild::get_wheel_room);
-	ClassDB::bind_method(D_METHOD("get_shaft_fit", "on", "on_turn", "side", "point", "shape", "size", "turn", "keep_turn"), &UnpBuild::get_shaft_fit);
+	ClassDB::bind_method(D_METHOD("get_shaft_fit", "on", "on_turn", "side", "point", "shape", "size", "turn", "keep_turn", "setup"), &UnpBuild::get_shaft_fit, DEFVAL(0));
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_engine_size", "size"), &UnpBuild::get_engine_size);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("read_setup", "shape", "turn", "setup"), &UnpBuild::read_setup);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("make_setup", "shape", "turn", "layout"), &UnpBuild::make_setup);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_engine_frame", "turn"), &UnpBuild::get_engine_frame);
+	ClassDB::bind_method(D_METHOD("get_engine_at", "cell", "turn"), &UnpBuild::get_engine_at, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("get_engine_figures", "sections", "settings"), &UnpBuild::get_engine_figures);
+	ClassDB::bind_method(D_METHOD("get_manifolds_for", "on", "on_turn", "point", "shape"), &UnpBuild::get_manifolds_for);
+	ClassDB::bind_method(D_METHOD("get_manifolds_on", "sections"), &UnpBuild::get_manifolds_on);
+	ClassDB::bind_method(D_METHOD("get_refit_cost", "sections", "setups"), &UnpBuild::get_refit_cost);
+	ClassDB::bind_method(D_METHOD("why_not_refit", "sections", "setups"), &UnpBuild::why_not_refit);
+	ClassDB::bind_method(D_METHOD("refit", "sections", "setups"), &UnpBuild::refit);
+	ClassDB::bind_method(D_METHOD("get_moved_keys"), &UnpBuild::get_moved_keys);
+	ClassDB::bind_method(D_METHOD("get_couplings"), &UnpBuild::get_couplings);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_couplings", "shape", "turn", "setup"), &UnpBuild::get_shape_couplings);
+	ClassDB::bind_static_method("UnpBuild", D_METHOD("get_shape_outline", "shape", "turn", "setup"), &UnpBuild::get_shape_outline);
 	ClassDB::bind_method(D_METHOD("to_bytes"), &UnpBuild::to_bytes);
 	ClassDB::bind_method(D_METHOD("take_bytes", "bytes"), &UnpBuild::take_bytes);
 }
@@ -180,8 +201,9 @@ PackedStringArray UnpBuild::get_shapes() {
 	return out;
 }
 
-Vector3i UnpBuild::get_shape_size(int shape, int turn) {
-	return is_shape(shape) && is_turn(turn) ? from_cell(unp::building::shapes()[std::size_t(shape)].turned[std::size_t(turn)].size) : Vector3i(1, 1, 1);
+Vector3i UnpBuild::get_shape_size(int shape, int turn, int setup) {
+	const Make make{ {}, std::uint32_t(setup) };
+	return unp::building::can_make(shape, turn, make) ? from_cell(unp::building::turned_of(shape, turn, make).size) : Vector3i(1, 1, 1);
 }
 
 int UnpBuild::get_shape_paints(int shape) { return is_shape(shape) ? unp::building::shapes()[std::size_t(shape)].paints : 0; }
@@ -191,14 +213,15 @@ double UnpBuild::get_shape_volume(int shape) {
 	return is_shape(shape) ? double(unp::building::shapes()[std::size_t(shape)].volume) * cell * cell * cell : 0.0;
 }
 
-Array UnpBuild::get_shape_mesh(int shape, int turn, const Vector3i &size) {
-	if (!is_shape(shape) || !is_turn(turn) || !unp::building::can_stretch(shape, turn, to_cell(size))) {
+Array UnpBuild::get_shape_mesh(int shape, int turn, const Vector3i &size, int setup) {
+	if (!is_shape(shape) || !is_turn(turn) || !unp::building::can_make(shape, turn, make_of(size, setup))) {
 		return Array();
 	}
 	unp::building::Part part;
 	part.shape = std::uint16_t(shape);
 	part.turn = std::uint8_t(turn);
-	part.size = to_cell(size);
+	part.size = make_of(size, setup).size;
+	part.setup = std::uint32_t(setup);
 	return to_arrays(Build::part_mesh(part));
 }
 
@@ -249,6 +272,9 @@ Dictionary UnpBuild::get_shape_info(int shape) {
 	out["decor_colors"] = decor_colors;
 	out["ladder"] = of.ladder;         // -1, or 0 a grab handle, 1 a wide one, 2 a ladder of rails
 	out["grip"] = from_point(of.turned[0].joint_point); // as placed: the middle of its grip (cells)
+	out["engine"] = of.drive == unp::building::Drive::kEngine ? of.engine_size : -1; // of a crankshaft's section: how large it is (get_engine_size())
+	out["radial"] = of.radial;
+	out["manifold"] = of.drive == unp::building::Drive::kManifold ? int(of.service) : -1; // air, fuel, coolant, exhaust
 	out["grip_span"] = of.grip_span;   // how long the grip is, across x (cells)
 	return out;
 }
@@ -305,9 +331,10 @@ PackedInt32Array UnpBuild::get_turns_like(int turn) {
 	return out;
 }
 
-Vector3i UnpBuild::get_shape_key(int shape, int turn, const Vector3i &size) {
-	ERR_FAIL_COND_V(!is_shape(shape) || !is_turn(turn), Vector3i());
-	return from_cell(unp::building::turned_of(shape, turn, to_cell(size)).key);
+Vector3i UnpBuild::get_shape_key(int shape, int turn, const Vector3i &size, int setup) {
+	const Make make = make_of(size, setup);
+	ERR_FAIL_COND_V(!unp::building::can_make(shape, turn, make), Vector3i());
+	return from_cell(unp::building::turned_of(shape, turn, make).key);
 }
 
 int UnpBuild::get_same_turn(int shape, int turn) {
@@ -317,7 +344,7 @@ int UnpBuild::get_same_turn(int shape, int turn) {
 
 Array UnpBuild::get_retired(const String &name) {
 	const unp::building::Retired *was = unp::building::find_retired(name.utf8().get_data());
-	return was == nullptr ? Array() : Array::make(String(unp::building::shapes()[std::size_t(was->shape)].name.c_str()), was->turn);
+	return was == nullptr ? Array() : Array::make(String(unp::building::shapes()[std::size_t(was->shape)].name.c_str()), was->turn, int64_t(was->setup));
 }
 
 int UnpBuild::get_mirrored_turn(int shape, int turn, int axis) {
@@ -360,8 +387,8 @@ String refusal_text(Build::Refusal refusal) {
 
 } // namespace
 
-String UnpBuild::why_not(const Vector3i &cell, int shape, int turn, const Vector3i &size) const {
-	return refusal_text(m_build.why_not(to_cell(cell), shape, turn, to_cell(size)));
+String UnpBuild::why_not(const Vector3i &cell, int shape, int turn, const Vector3i &size, int setup) const {
+	return refusal_text(m_build.why_not(to_cell(cell), shape, turn, make_of(size, setup)));
 }
 
 bool UnpBuild::spot_of(const Vector3i &at, int turn, Spot &out) const {
@@ -401,13 +428,18 @@ unp::building::Mirrors mirrors_of(int on, const Vector3i &at) {
 	return out;
 }
 
-// {at, shape, turn, size?}; false if there can be no such part.
+// {at, shape, turn, size?, setup?}; false if there can be no such part.
 bool standing_of(const Dictionary &part, unp::building::Standing &out) {
 	out.at = to_cell(Vector3i(part["at"]));
 	out.shape = int(part["shape"]);
 	out.turn = int(part["turn"]);
 	out.size = to_cell(Vector3i(part.get("size", Vector3i())));
-	return is_shape(out.shape) && is_turn(out.turn) && unp::building::can_stretch(out.shape, out.turn, out.size);
+	out.setup = std::uint32_t(int(part.get("setup", 0)));
+	if (!is_shape(out.shape) || !is_turn(out.turn)) {
+		return false;
+	}
+	out.size = out.setup != 0 ? Cell{} : out.size; // (it says what size it is)
+	return unp::building::can_make(out.shape, out.turn, out.make());
 }
 
 } // namespace
@@ -524,6 +556,7 @@ Dictionary UnpBuild::part_info(const Spot &at) const {
 	out["turn"] = part.turn;
 	out["size"] = from_cell(part.turned().size);
 	out["stretched"] = part.stretched();
+	out["setup"] = int64_t(part.setup);
 	out["flags"] = part.flags;
 	out["material"] = part.material;
 	out["body"] = int64_t(part.body);
@@ -554,7 +587,7 @@ TypedArray<Dictionary> UnpBuild::get_parts_in(const Vector3i &low, const Vector3
 
 void UnpBuild::begin() { m_build.begin(); }
 
-bool UnpBuild::place(const Vector3i &cell, int shape, int turn, int64_t body, int64_t head, int color, const Vector3i &size) {
+bool UnpBuild::place(const Vector3i &cell, int shape, int turn, int64_t body, int64_t head, int color, const Vector3i &size, int setup) {
 	if (!is_shape(shape) || !is_turn(turn) || body < 0 || body > 0xFFFFFFFFll || head < 0 || head > 0xFFFFFFFFll) {
 		return false;
 	}
@@ -562,7 +595,8 @@ bool UnpBuild::place(const Vector3i &cell, int shape, int turn, int64_t body, in
 	part.shape = std::uint16_t(shape);
 	part.turn = std::uint8_t(turn);
 	part.body = std::uint32_t(body);
-	part.size = to_cell(size);
+	part.size = make_of(size, setup).size;
+	part.setup = std::uint32_t(setup);
 	if (part.is_joint()) {
 		part.head = head > 0 && std::uint32_t(head) != part.body ? std::uint32_t(head) : m_build.new_body();
 	}
@@ -741,9 +775,9 @@ PackedVector3Array UnpBuild::get_face_lines(const Array &faces) const {
 	return out;
 }
 
-TypedArray<Dictionary> UnpBuild::get_in_the_way(const Vector3i &cell, int shape, int turn, const Vector3i &size) const {
+TypedArray<Dictionary> UnpBuild::get_in_the_way(const Vector3i &cell, int shape, int turn, const Vector3i &size, int setup) const {
 	TypedArray<Dictionary> out;
-	for (const Spot &at : m_build.in_the_way(to_cell(cell), shape, turn, to_cell(size))) {
+	for (const Spot &at : m_build.in_the_way(to_cell(cell), shape, turn, make_of(size, setup))) {
 		out.push_back(part_info(at));
 	}
 	return out;
@@ -859,9 +893,14 @@ TypedArray<Vector3i> UnpBuild::get_chunks() const {
 	for (const auto &[spot, part] : m_build.parts()) {
 		const Cell &at = spot.at;
 		const Cell size = part.turned().size;
-		for (int corner = 0; corner < 8; ++corner) { // no part is longer than a chunk (kMostStretch)
-			seen.insert({ floor_div(at.x + (corner & 1 ? size.x - 1 : 0), Build::kChunk), floor_div(at.y + (corner & 2 ? size.y - 1 : 0), Build::kChunk),
-					floor_div(at.z + (corner & 4 ? size.z - 1 : 0), Build::kChunk) });
+		const Cell low{ floor_div(at.x, Build::kChunk), floor_div(at.y, Build::kChunk), floor_div(at.z, Build::kChunk) };
+		const Cell high{ floor_div(at.x + size.x - 1, Build::kChunk), floor_div(at.y + size.y - 1, Build::kChunk), floor_div(at.z + size.z - 1, Build::kChunk) };
+		for (int x = low.x; x <= high.x; ++x) {
+			for (int y = low.y; y <= high.y; ++y) {
+				for (int z = low.z; z <= high.z; ++z) {
+					seen.insert({ x, y, z });
+				}
+			}
 		}
 	}
 	TypedArray<Vector3i> out;
@@ -1024,7 +1063,7 @@ Dictionary UnpBuild::get_wheel_room(const Dictionary &settings, const Vector3i &
 
 // Where a part goes for its shaft to meet one of the part at `on` ({at, turn}), {} if none could:
 // unp::building::fit_shaft(). `point` in metres, `size` as the part is made (0: its own).
-Dictionary UnpBuild::get_shaft_fit(const Vector3i &on, int on_turn, const Vector3i &side, const Vector3 &point, int shape, const Vector3i &size, int turn, bool keep_turn) const {
+Dictionary UnpBuild::get_shaft_fit(const Vector3i &on, int on_turn, const Vector3i &side, const Vector3 &point, int shape, const Vector3i &size, int turn, bool keep_turn, int setup) const {
 	Dictionary out;
 	Spot spot;
 	ERR_FAIL_COND_V(!is_shape(shape) || !is_turn(turn), out);
@@ -1039,9 +1078,287 @@ Dictionary UnpBuild::get_shaft_fit(const Vector3i &on, int on_turn, const Vector
 	}
 	unp::building::ShaftFit fit;
 	const unp::building::Point at = unp::building::Point{ float(point.x), float(point.y), float(point.z) } * (1.0f / unp::building::kCell);
-	if (unp::building::fit_shaft(m_build, spot, pointed, at, shape, to_cell(size), turn, keep_turn, fit)) {
+	if (unp::building::fit_shaft(m_build, spot, pointed, at, shape, make_of(size, setup), turn, keep_turn, fit)) {
 		out["at"] = from_cell(fit.at);
 		out["turn"] = fit.turn;
+	}
+	return out;
+}
+
+// ------------------------------------------------------------------ engines (core/building/engines.h)
+
+Dictionary UnpBuild::get_engine_size(int size) {
+	Dictionary out;
+	ERR_FAIL_COND_V(size < 0 || size >= unp::building::kEngineSizes, out);
+	const unp::building::EngineSize &of = unp::building::kEngineSize[std::size_t(size)];
+	out["across"] = of.across;
+	out["length"] = of.length;
+	out["reach"] = of.reach;
+	out["litres"] = of.litres;
+	out["limit"] = of.limit;
+	out["idle"] = of.idle;
+	PackedInt32Array counts;
+	for (int i = 0; i < unp::building::kRadialCounts[std::size_t(size)]; ++i) {
+		counts.push_back(unp::building::kCounts[std::size_t(i)]);
+	}
+	counts.sort();
+	out["counts"] = counts;
+	return out;
+}
+
+Dictionary UnpBuild::read_setup(int shape, int turn, int setup) {
+	Dictionary out;
+	ERR_FAIL_COND_V(!unp::building::can_make(shape, turn, { {}, std::uint32_t(setup) }) || unp::building::shapes()[std::size_t(shape)].drive != unp::building::Drive::kEngine, out);
+	const unp::building::Layout layout = unp::building::layout_of(shape, turn, std::uint32_t(setup));
+	out["radial"] = layout.radial;
+	out["places"] = int64_t(layout.places);
+	out["intakes"] = int64_t(layout.intakes);
+	out["edge"] = layout.edge;
+	out["cylinders"] = layout.cylinders;
+	out["head"] = int(layout.head);
+	out["liquid"] = layout.liquid;
+	return out;
+}
+
+int UnpBuild::make_setup(int shape, int turn, const Dictionary &layout) {
+	ERR_FAIL_COND_V(!is_shape(shape) || !is_turn(turn) || unp::building::shapes()[std::size_t(shape)].drive != unp::building::Drive::kEngine, 0);
+	unp::building::Layout of;
+	of.radial = unp::building::shapes()[std::size_t(shape)].radial;
+	of.places = std::uint32_t(int64_t(layout.get("places", 0))) & 0xFFFu;
+	of.intakes = std::uint32_t(int64_t(layout.get("intakes", 0))) & 0xFFFu;
+	of.edge = bool(layout.get("edge", false));
+	of.cylinders = int(layout.get("cylinders", 0));
+	of.head = unp::building::Head(std::clamp(int(layout.get("head", 0)), 0, unp::building::kHeadKinds - 1));
+	of.liquid = bool(layout.get("liquid", false));
+	return int(unp::building::setup_of(shape, turn, of));
+}
+
+Basis UnpBuild::get_engine_frame(int turn) {
+	ERR_FAIL_COND_V(!is_turn(turn), Basis());
+	const Point along = unp::building::turn_point(turn, { 0, 0, 1 });
+	Point up, right;
+	unp::building::engine_frame(std::fabs(along.x) > 0.5f ? 0 : std::fabs(along.y) > 0.5f ? 1 : 2, up, right);
+	const Point back = right.cross(up);
+	return Basis(from_point(right), from_point(up), from_point(back));
+}
+
+Array UnpBuild::get_engine_at(const Vector3i &cell, int turn) const {
+	Array out;
+	Spot at;
+	if (!spot_of(cell, turn, at) && (turn >= 0 || m_build.keyed(to_cell(cell), at) == nullptr)) {
+		return out;
+	}
+	for (const Spot &spot : unp::building::engine_at(m_build, at)) {
+		out.push_back(part_info(spot));
+	}
+	return out;
+}
+
+std::vector<Spot> UnpBuild::spots_of(const Array &parts) const {
+	std::vector<Spot> out;
+	for (int64_t i = 0; i < parts.size(); ++i) {
+		const Dictionary part = parts[i];
+		out.push_back({ to_cell(Vector3i(part["at"])), int(part["turn"]) });
+	}
+	return out;
+}
+
+// What sections ([{at, turn, shape, setup}], of this build or not) come to, with the manifolds they have here:
+// {cylinders, litres, power, torque, limit, idle, weight, served, liquid, curve: [[rpm, N m, W], ...]}.
+Dictionary UnpBuild::get_engine_figures(const Array &sections, const Dictionary &settings) const {
+	unp::building::DrivePlan plan;
+	plan.forward = { 0, 0, -1 };
+	unp::building::DrivePlan::Engine &engine = plan.engines.emplace_back();
+	for (int64_t i = 0; i < sections.size(); ++i) {
+		const Dictionary part = sections[i];
+		unp::building::Part made;
+		const int shape = int(part["shape"]), turn = int(part["turn"]);
+		const std::uint32_t setup = std::uint32_t(int(part.get("setup", 0)));
+		if (!unp::building::can_make(shape, turn, { {}, setup })) {
+			continue;
+		}
+		made.shape = std::uint16_t(shape);
+		made.turn = std::uint8_t(turn);
+		made.setup = setup;
+		engine.made.add(made.form(), setup);
+		engine.weight += made.mass();
+		const Spot spot{ to_cell(Vector3i(part["at"])), turn };
+		const unp::building::Part *here = m_build.part(spot);
+		if (here == nullptr || here->shape != made.shape) {
+			continue;
+		}
+		engine.sections.push_back(Build::key_of(spot, *here));
+		std::vector<Spot> gone = m_build.refit_cost({ { spot, setup } });
+		for (const Spot &on : unp::building::manifolds_on(m_build, { spot })) {
+			if (std::find(gone.begin(), gone.end(), on) == gone.end()) {
+				const unp::building::Part &manifold = *m_build.part(on);
+				++engine.made.served[std::size_t(manifold.form().service)];
+				engine.weight += manifold.mass();
+			}
+		}
+	}
+	Dictionary out;
+	out["cylinders"] = engine.made.cylinders;
+	out["weight"] = engine.weight;
+	if (engine.made.cylinders == 0) {
+		return out;
+	}
+	apply_engine_settings(engine, settings);
+	const unp::vehicles::EngineSpec spec = unp::building::engine_spec(engine);
+	out["litres"] = spec.litres;
+	out["power"] = spec.power();
+	out["torque"] = spec.peak_torque();
+	out["limit"] = spec.limit;
+	out["idle"] = spec.idle;
+	out["served"] = served_of(engine.made);
+	out["liquid"] = engine.made.liquid;
+	PackedVector3Array curve;
+	constexpr int kSteps = 40;
+	for (int i = 0; i <= kSteps; ++i) {
+		const float rpm = spec.idle + (spec.limit - spec.idle) * float(i) / float(kSteps), torque = spec.torque_at(rpm / spec.limit);
+		curve.push_back(Vector3(rpm, torque, torque * rpm * 0.10471976f));
+	}
+	out["curve"] = curve;
+	return out;
+}
+
+Array UnpBuild::get_manifolds_for(const Vector3i &on, int on_turn, const Vector3 &point, int shape) const {
+	Array out;
+	Spot spot;
+	if (!spot_of(on, on_turn, spot)) {
+		return out;
+	}
+	for (const unp::building::ManifoldSpot &one : unp::building::manifolds_for(m_build, spot, Point{ float(point.x), float(point.y), float(point.z) } * (1.0f / unp::building::kCell), shape)) {
+		Dictionary part;
+		part["at"] = from_cell(one.at);
+		part["shape"] = shape;
+		part["turn"] = one.turn;
+		part["setup"] = int64_t(one.setup);
+		part["size"] = get_shape_size(shape, one.turn, int(one.setup));
+		out.push_back(part);
+	}
+	return out;
+}
+
+Array UnpBuild::get_manifolds_on(const Array &sections) const {
+	Array out;
+	for (const Spot &spot : unp::building::manifolds_on(m_build, spots_of(sections))) {
+		out.push_back(part_info(spot));
+	}
+	return out;
+}
+
+namespace {
+std::vector<Build::Refit> refits(const std::vector<Spot> &at, const PackedInt32Array &setups) {
+	std::vector<Build::Refit> out;
+	for (std::size_t i = 0; i < at.size() && int64_t(i) < setups.size(); ++i) {
+		out.push_back({ at[i], std::uint32_t(setups[int64_t(i)]) });
+	}
+	return out;
+}
+} // namespace
+
+Array UnpBuild::get_refit_cost(const Array &sections, const PackedInt32Array &setups) const {
+	Array out;
+	for (const Spot &spot : m_build.refit_cost(refits(spots_of(sections), setups))) {
+		out.push_back(part_info(spot));
+	}
+	return out;
+}
+
+String UnpBuild::why_not_refit(const Array &sections, const PackedInt32Array &setups) const { return refusal_text(m_build.why_not_refit(refits(spots_of(sections), setups))); }
+
+bool UnpBuild::refit(const Array &sections, const PackedInt32Array &setups) { return m_build.refit(refits(spots_of(sections), setups)); }
+
+namespace {
+void add_couplings(Array &out, const unp::building::Turned &turned, const Point &low, float half, const std::vector<Point> &joined) {
+	for (const unp::building::Shaft &shaft : turned.shafts) {
+		const Point at = low + shaft.at;
+		if (std::none_of(joined.begin(), joined.end(), [&](const Point &other) { return (other - at).length() < 0.01f; })) {
+			out.push_back(Array::make(from_point(at * unp::building::kCell), from_point(shaft.way), half * unp::building::kCell));
+		}
+	}
+}
+float coupling_of(const unp::building::Shape &form) { return 0.36f * float(unp::building::kEngineSize[std::size_t(form.engine_size)].across); }
+} // namespace
+
+Array UnpBuild::get_couplings() const {
+	Array out;
+	std::map<std::tuple<int, int, int>, int> ends; // in eighths of a cell: how many sections end there
+	const auto place = [](const Point &p) { return std::tuple{ int(std::lround(p.x * 8.0f)), int(std::lround(p.y * 8.0f)), int(std::lround(p.z * 8.0f)) }; };
+	const auto low_of = [](const Spot &spot) { return Point{ float(spot.at.x), float(spot.at.y), float(spot.at.z) }; };
+	for (const auto &[spot, part] : m_build.parts()) {
+		if (part.form().drive == unp::building::Drive::kEngine) {
+			for (const unp::building::Shaft &shaft : part.turned().shafts) {
+				++ends[place(low_of(spot) + shaft.at)];
+			}
+		}
+	}
+	for (const auto &[spot, part] : m_build.parts()) {
+		if (part.form().drive == unp::building::Drive::kEngine) {
+			std::vector<Point> joined;
+			for (const unp::building::Shaft &shaft : part.turned().shafts) {
+				if (ends[place(low_of(spot) + shaft.at)] > 1) {
+					joined.push_back(low_of(spot) + shaft.at);
+				}
+			}
+			add_couplings(out, part.turned(), low_of(spot), coupling_of(part.form()), joined);
+		}
+	}
+	return out;
+}
+
+Array UnpBuild::get_shape_couplings(int shape, int turn, int setup) {
+	Array out;
+	const Make make{ {}, std::uint32_t(setup) };
+	ERR_FAIL_COND_V(!unp::building::can_make(shape, turn, make), out);
+	const unp::building::Shape &form = unp::building::shapes()[std::size_t(shape)];
+	if (form.drive == unp::building::Drive::kEngine) {
+		add_couplings(out, unp::building::turned_of(shape, turn, make), {}, coupling_of(form), {});
+	}
+	return out;
+}
+
+PackedVector3Array UnpBuild::get_shape_outline(int shape, int turn, int setup) {
+	PackedVector3Array out;
+	const Make make{ {}, std::uint32_t(setup) };
+	ERR_FAIL_COND_V(!unp::building::can_make(shape, turn, make), out);
+	for (const unp::building::Hull &hull : unp::building::turned_of(shape, turn, make).hulls) {
+		std::vector<float> offsets;
+		for (const Point &normal : hull.normals) {
+			float most = -1e9f;
+			for (const Point &p : hull.points) {
+				most = std::max(most, normal.dot(p));
+			}
+			offsets.push_back(most);
+		}
+		for (std::size_t i = 0; i < hull.normals.size(); ++i) {
+			for (std::size_t k = i + 1; k < hull.normals.size(); ++k) { // where two of its sides meet
+				const Point along = hull.normals[i].cross(hull.normals[k]);
+				if (along.length() < 0.02f) {
+					continue;
+				}
+				const Point *first = nullptr, *last = nullptr;
+				for (const Point &p : hull.points) {
+					if (hull.normals[i].dot(p) > offsets[i] - 0.005f && hull.normals[k].dot(p) > offsets[k] - 0.005f) {
+						first = first == nullptr || p.dot(along) < first->dot(along) ? &p : first;
+						last = last == nullptr || p.dot(along) > last->dot(along) ? &p : last;
+					}
+				}
+				if (first != nullptr && (*last - *first).length() > 0.01f) {
+					out.push_back(from_point(*first * unp::building::kCell));
+					out.push_back(from_point(*last * unp::building::kCell));
+				}
+			}
+		}
+	}
+	return out;
+}
+
+Dictionary UnpBuild::get_moved_keys() const {
+	Dictionary out;
+	for (const auto &[was, now] : m_build.moved_keys()) {
+		out[from_cell(was)] = from_cell(now);
 	}
 	return out;
 }

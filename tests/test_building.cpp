@@ -43,6 +43,9 @@ Solid only(const Build &build) {
 
 TEST_CASE("building: every part is closed and as big as it says in all its turns") {
 	for (const Shape &shape : shapes()) {
+		if (shape.drive == Drive::kEngine || shape.drive == Drive::kManifold) {
+			continue; // drawn larger than what they take up, of pieces that stand in each other (test_engines.cpp)
+		}
 		std::set<int> sizes;
 		for (int turn = 0; turn < kTurns; ++turn) {
 			INFO(shape.name << " turn " << turn);
@@ -168,6 +171,9 @@ TEST_CASE("building: collisions are a tenth of a cell smaller all round, and few
 		}
 		if (shape.ladder >= 0) {
 			continue; // they are climbed, not run into (below)
+		}
+		if (shape.drive == Drive::kEngine && shape.radial) {
+			continue; // a crankcase and its cylinders (tests/test_engines.cpp)
 		}
 		Build one;
 		one.place({}, make(shape.name.c_str()));
@@ -1046,7 +1052,7 @@ TEST_CASE("building: machines weigh what they are, more when they are stretched"
 	CHECK_FALSE(can_stretch(find_shape("gearbox_small"), 0, { 2, 1, 2 }));
 	CHECK_FALSE(can_stretch(find_shape("leaf_axle"), 0, { 8, 2, 5 }));
 	CHECK_FALSE(can_stretch(find_shape("wheel"), 0, { 1, 5, 7 }));
-	CHECK_FALSE(can_stretch(find_shape("engine_small"), 0, { 1, 3, 2 }));
+	CHECK_FALSE(can_stretch(find_shape("crankshaft_small"), 0, { 1, 1, 2 }));
 	for (const char *name : { "leaf_axle", "wheel" }) {
 		CAPTURE(name);
 		const Cell own = shapes()[std::size_t(find_shape(name))].turned[0].size;

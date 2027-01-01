@@ -223,7 +223,7 @@ func _transform(cells: Callable, change: Callable) -> void:
 		var one: Dictionary = part.duplicate()
 		change.call(one)
 		one.at = Vector3i(lows[i] - from)
-		one.key = one.at + UnpBuild.get_shape_key(one.shape, one.turn, one.size)
+		one.key = one.at + UnpBuild.get_shape_key(one.shape, one.turn, one.size, int(one.get("setup", 0)))
 		moved.append(one)
 		var key := VehicleDesign.key_of(part.key)
 		new_keys[key] = VehicleDesign.key_of(one.key)

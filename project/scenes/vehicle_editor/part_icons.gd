@@ -46,7 +46,11 @@ func _init() -> void:
 		picture.mesh = mesh
 		# The shader goes by the part's own directions, so a part keeps its light however it is turned.
 		var middle := Vector3(UnpBuild.get_shape_size(shape, 0)) * VehicleDesign.GRID * 0.5
-		var scaled := turn * (0.66 / (middle.length() * 2.0 * 0.82))
+		var large := middle.length() * 2.0 * 0.82
+		if LogicPorts.is_engine(id) or VehicleEditor.is_manifold(id):   # not as large as their cells
+			middle = mesh.get_aabb().get_center()
+			large = mesh.get_aabb().size.length() * 0.9
+		var scaled := turn * (0.66 / large)
 		if VehicleEditor.PLACED_FLIPPED.has(id):   # upside down, as they are placed: their pistons on top
 			scaled = scaled * Basis(Vector3.BACK, PI)
 			var paint := PackedInt32Array()

@@ -42,6 +42,9 @@ public:
 		const Variant value = m_own.get(StringName(name), Variant());
 		return value.get_type() == Variant::BOOL ? bool(value) : otherwise;
 	}
+	bool any(std::initializer_list<const char *> names) const {
+		return std::any_of(names.begin(), names.end(), [&](const char *name) { return m_own.has(StringName(name)); });
+	}
 	// 1 at 50, half at 0, twice at 100.
 	float twice(const char *name) const { return std::pow(2.0f, (number(name, 50.0f, 0.0f, 100.0f) - 50.0f) / 50.0f); }
 
@@ -52,6 +55,7 @@ private:
 const char *name_of(DrivePlan::Trouble what) {
 	switch (what) {
 		case DrivePlan::Trouble::kLooseEngine: return "loose_engine";
+		case DrivePlan::Trouble::kNoCylinders: return "no_cylinders";
 		case DrivePlan::Trouble::kNoPower: return "no_power";
 		case DrivePlan::Trouble::kTurnedRound: return "turned_round";
 		case DrivePlan::Trouble::kFlatWheel: return "flat_wheel";
@@ -66,7 +70,31 @@ const char *name_of(DrivePlan::Trouble what) {
 }
 } // namespace
 
+PackedInt32Array served_of(const unp::building::EnginePower &made) {
+	PackedInt32Array out;
+	for (const int one : made.served) {
+		out.push_back(one);
+	}
+	return out;
+}
+
+void apply_engine_settings(DrivePlan::Engine &engine, const Dictionary &settings) {
+	for (const Cell &at : engine.sections) { // they share their settings: those of the first that has any
+		const Settings own(settings, at);
+		if (own.any({ "power", "revs", "idle", "flywheel" })) {
+			engine.power = 0.01f * own.number("power", 100.0f, 20.0f, 100.0f);
+			engine.revs = 0.01f * own.number("revs", 100.0f, 50.0f, 100.0f);
+			engine.idle = 0.01f * own.number("idle", 100.0f, 70.0f, 200.0f);
+			engine.flywheel = own.twice("flywheel");
+			return;
+		}
+	}
+}
+
 void apply_settings(DrivePlan &plan, const Dictionary &settings) {
+	for (DrivePlan::Engine &engine : plan.engines) {
+		apply_engine_settings(engine, settings);
+	}
 	for (DrivePlan::Gearbox &box : plan.gearboxes) {
 		const Settings own(settings, box.at);
 		box.lowest = own.number("low", box.lowest, 1.0f, 12.0f);
@@ -141,8 +169,17 @@ Dictionary drive_info(const DrivePlan &plan) {
 			sections.push_back(cell(at));
 		}
 		one["sections"] = sections;
-		one["cylinders"] = engine.cylinders;
-		one["litres"] = engine.litres;
+		const unp::vehicles::EngineSpec made = unp::building::engine_spec(engine);
+		one["cylinders"] = engine.made.cylinders;
+		one["litres"] = engine.made.litres;
+		one["power"] = made.power();
+		one["torque"] = made.peak_torque();
+		one["limit"] = made.limit;
+		one["idle"] = made.idle;
+		one["weight"] = engine.weight;
+		one["served"] = served_of(engine.made);
+		one["liquid"] = engine.made.liquid;
+		one["connected"] = engine.node >= 0;
 		one["body"] = int(engine.body);
 		one["middle"] = vec(engine.middle);
 		engines.push_back(one);

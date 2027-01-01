@@ -138,7 +138,7 @@ TEST_CASE("mirror: every part's image looks and works as in a mirror, and its im
 // Settings and links go by one cell (Build::key_of()): if two parts could have the same, one would lose them.
 TEST_CASE("mirror: whatever has settings or links has a cell of its own, however it is turned") {
 	for (const Shape &shape : shapes()) {
-		if (shape.joint == Joint::kNone && shape.drive == Drive::kNone && !shape.faced) {
+		if (shape.joint == Joint::kNone && (shape.drive == Drive::kNone || shape.drive == Drive::kManifold) && !shape.faced) {
 			continue;
 		}
 		for (int turn = 0; turn < kTurns; ++turn) {

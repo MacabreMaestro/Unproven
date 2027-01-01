@@ -42,6 +42,7 @@ const POINTING := {&"servo": Vector3i.UP, &"servo_3x3": Vector3i.UP, &"servo_hea
 const KEYS := {Tool.DELETE: &"editor_delete", Tool.PAINT: &"editor_paint", Tool.LOGIC: &"editor_logic", Tool.TUNE: &"editor_tune",
 	Tool.BODIES: &"editor_bodies", Tool.SELECT: &"editor_select", Tool.MOVE: &"editor_move_tool", Tool.STRETCH: &"editor_stretch",
 	Tool.VOLUMES: &"editor_volumes", Tool.MATERIAL: &"editor_material", EditorToolPanel.MIRROR: &"editor_mirror"}
+const MOST_COUPLINGS := 200        # ends of engines marked at most
 const MOST_VOLUMES := 400          # closed spaces the volume tool shows at most
 ## How strongly the volume tool shows a space of each kind (VehicleDesign.VOLUME_KINDS).
 const VOLUME_ALPHA: Array[float] = [0.3, 0.55, 0.78]
@@ -74,6 +75,7 @@ var _dialog: Control               # a question or the list of vehicles over the
 
 var _turn := 0                     # how the part is turned (0..23)
 var _turned_by_hand := false       # else POINTING parts turn by themselves
+var _setup := 0                    # the cylinders a crankshaft is placed with (Ctrl + click on one that has some)
 var _stretch := Vector3i.ZERO      # the part is placed stretched to this box before it is turned (Ctrl + click on a stretched one), or as it is
 var _aim := {}                     # UnpBuild.cast() under the mouse (or the floor of an empty editor)
 var _press := {}                   # what the mouse went down on, while it is held; see _press_*()
@@ -423,8 +425,9 @@ func target_for(aim: Dictionary) -> Dictionary:
 			return on_glass
 		return {"at": aim.free, "shape": shape, "turn": _turn, "body": 0}   # refused: not on glass
 	var turn := _turn_for(side)
+	var setup := _setup
 	var stretched := VehicleDesign.turned_box(_stretch, turn) if _stretch != Vector3i.ZERO else Vector3i.ZERO
-	var size := stretched if stretched != Vector3i.ZERO else UnpBuild.get_shape_size(shape, turn)
+	var size := stretched if stretched != Vector3i.ZERO else UnpBuild.get_shape_size(shape, turn, setup)
 	var at: Vector3i = aim.free
 	for axis in 3:
 		if side[axis] < 0:
@@ -435,19 +438,79 @@ func target_for(aim: Dictionary) -> Dictionary:
 	var body := int(on.get("head", 0)) if aim.moving else int(on.get("body", 0))
 	var standing := {"at": on.at, "turn": on.turn, "moving": aim.moving} if not on.is_empty() else {}   # what its images' bodies are found by
 	if not on.is_empty() and not aim.moving:   # against a shaft or a wheel's hub: in line with it
-		var joined := design.build.get_shaft_fit(on.at, int(on.turn), side, aim.point, shape, _stretch, turn, _turned_by_hand)
+		var fit := func(with: int) -> Dictionary:
+			return design.build.get_shaft_fit(on.at, int(on.turn), side, aim.point, shape, _stretch, turn, _turned_by_hand, with)
+		var joined: Dictionary = fit.call(setup)
+		if not joined.is_empty() and setup == 0 and shape == int(on.shape) and int(on.setup) != 0:   # a crankshaft on an engine: with its cylinders, if they fit
+			var with := UnpBuild.make_setup(shape, joined.turn, UnpBuild.read_setup(shape, int(on.turn), int(on.setup)))
+			var grown: Dictionary = fit.call(with)
+			if not grown.is_empty() and grown.turn == joined.turn and design.build.why_not(grown.at, shape, grown.turn, Vector3i.ZERO, with).is_empty():
+				joined = grown
+				setup = with
 		if not joined.is_empty():
-			return {"at": joined.at, "shape": shape, "turn": joined.turn, "body": body, "on": standing, "side": side, "size": VehicleDesign.turned_box(_stretch, joined.turn) if _stretch != Vector3i.ZERO else Vector3i.ZERO}
+			return {"at": joined.at, "shape": shape, "turn": joined.turn, "setup": setup, "body": body, "on": standing, "side": side, "size": VehicleDesign.turned_box(_stretch, joined.turn) if _stretch != Vector3i.ZERO else Vector3i.ZERO}
 	# On a slope: in the room the part leaves in its own cells, if this one fits there (turned as it
 	# is, or unless it was turned by hand the first way that fits), the two sharing those cells.
 	var front: Vector3i = aim.get("front", aim.free)
-	if not on.is_empty() and front != aim.free and size == Vector3i.ONE and stretched == Vector3i.ZERO:
+	if not on.is_empty() and front != aim.free and size == Vector3i.ONE and stretched == Vector3i.ZERO and setup == 0:
 		var turns: Array = [turn] if _turned_by_hand else [turn] + Array(UnpBuild.get_turns_like(turn))
 		for tried: int in turns:
 			if design.build.why_not(front, shape, tried).is_empty():
 				return {"at": front, "shape": shape, "turn": tried, "body": body, "on": standing}
-	return {"at": at, "shape": shape, "turn": turn, "body": body, "on": standing, "side": side, "size": stretched}
+	return {"at": at, "shape": shape, "turn": turn, "setup": setup, "body": body, "on": standing, "side": side, "size": stretched}
 
+
+## The manifolds a click on `aim` puts on: one for each cylinder of the bank under the mouse, as target_for()
+## gives a part. [] where there are none to put on (why_no_manifolds()).
+func manifolds_for(aim: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var on: Dictionary = {} if aim.is_empty() or aim.get("floor", false) else _part_at(aim)
+	if not on.is_empty() and int(UnpBuild.get_shape_info(int(on.shape)).manifold) >= 0:   # on one that is there already: beside it
+		on = _engine_of_manifold(on)
+	if on.is_empty():
+		return out
+	for one: Dictionary in design.build.get_manifolds_for(on.at, int(on.turn), aim.point, PartCatalog.number_of(part)):
+		one.body = int(on.body)
+		one.on = {"at": on.at, "turn": on.turn, "moving": false}
+		out.append(one)
+	return out
+
+
+## The part the tune tool is for where it points (UnpBuild.get_part()): the engine for its manifolds.
+func _tunable_at(aim: Dictionary) -> Dictionary:
+	if aim.is_empty() or aim.get("floor", false):
+		return {}
+	var at := _part_at(aim)
+	return _engine_of_manifold(at) if int(UnpBuild.get_shape_info(int(at.shape)).manifold) >= 0 else at
+
+
+## The section a manifold is on, {} if it is on none.
+func _engine_of_manifold(one: Dictionary) -> Dictionary:
+	var size := VehicleDesign.box_of(one)
+	for near: Dictionary in design.build.get_parts_in(one.at - Vector3i.ONE, one.at + size):
+		if int(UnpBuild.get_shape_info(int(near.shape)).engine) >= 0:
+			for on: Dictionary in design.build.get_manifolds_on([near]):
+				if VehicleDesign.spot_of(on) == VehicleDesign.spot_of(one):
+					return near
+	return {}
+
+
+static func is_manifold(id: StringName) -> bool:
+	return String(PartCatalog.catalog_id(id)).begins_with("manifold_")
+
+
+func _why_no_manifolds(aim: Dictionary) -> String:
+	var on: Dictionary = {} if aim.is_empty() or aim.get("floor", false) else _part_at(aim)
+	if not on.is_empty() and int(UnpBuild.get_shape_info(int(on.shape)).manifold) >= 0:
+		on = _engine_of_manifold(on)
+	if on.is_empty() or int(UnpBuild.get_shape_info(int(on.shape)).engine) < 0:
+		return "Manifolds go on the cylinders of an engine."
+	var layout := UnpBuild.read_setup(int(on.shape), int(on.turn), int(on.setup))
+	if int(layout.cylinders) == 0:
+		return "This crankshaft has no cylinders. Click it with the Tune tool and choose Edit Engine."
+	if PartCatalog.catalog_id(part) == &"manifold_coolant" and not bool(layout.liquid):
+		return "These cylinders are cooled by air. Edit the engine with the Tune tool to make them liquid-cooled."
+	return "These cylinders have this manifold already."
 
 ## The part a ray found (or {}): with its turn, as more than one can begin in a cell.
 func _part_at(aim: Dictionary) -> Dictionary:
@@ -456,7 +519,7 @@ func _part_at(aim: Dictionary) -> Dictionary:
 
 ## Why a part ({at, shape, turn, size?}) can't go where it says: "" if it can.
 func _why_not(one: Dictionary) -> String:
-	return design.build.why_not(one.at, one.shape, one.turn, one.get("size", Vector3i.ZERO))
+	return design.build.why_not(one.at, one.shape, one.turn, one.get("size", Vector3i.ZERO), int(one.get("setup", 0)))
 
 
 ## Whether the building area is large enough for the vehicle with these parts too.
@@ -556,7 +619,7 @@ func _place_parts(parts: Array[Dictionary]) -> void:
 	var material := ui.tools.made_of
 	design.edit(func(build: UnpBuild) -> void:
 		for one in parts:
-			if build.place(one.at, one.shape, one.turn, int(one.get("body", 0)), 0, color, one.get("size", Vector3i.ZERO)) and material != 0:
+			if build.place(one.at, one.shape, one.turn, int(one.get("body", 0)), 0, color, one.get("size", Vector3i.ZERO), int(one.get("setup", 0))) and material != 0:
 				build.set_material(one.at, material, one.turn))
 	if not _program.is_empty() and _may_change_extras():   # chosen from the Processors tab
 		for one in parts:
@@ -572,7 +635,15 @@ func _place_parts(parts: Array[Dictionary]) -> void:
 func place_on(aim: Dictionary) -> void:
 	if aim.is_empty():
 		return
-	var found := _placeable([target_for(aim)])
+	var wanted: Array[Dictionary] = []
+	if is_manifold(part):
+		wanted = manifolds_for(aim)
+	else:
+		wanted.append(target_for(aim))
+	if wanted.is_empty():
+		ui.say(_why_no_manifolds(aim))
+		return
+	var found := _placeable(wanted)
 	if found.parts.is_empty():
 		ui.say(found.why)
 	else:
@@ -603,7 +674,7 @@ func _find_aim(point: Vector2) -> Dictionary:
 static func _tunable_shapes() -> PackedInt32Array:
 	if _tunable.is_empty():
 		for id: StringName in PartCatalog.PARTS:
-			if VehicleDesign.is_tunable(id):
+			if VehicleDesign.is_tunable(id) or is_manifold(id):   # (a manifold is for its engine)
 				_tunable.append(PartCatalog.number_of(id))
 	return _tunable
 
@@ -638,6 +709,21 @@ func pick_material() -> void:
 		return
 	ui.tools.set_made_of(int(_part_at(_aim).get("material", 0)))
 	refresh_tools()
+
+
+## Parts to delete and the manifolds on those of them that are engines: nothing holds those after.
+func _with_manifolds(parts: Array[Dictionary]) -> Array[Dictionary]:
+	var sections := parts.filter(func(one: Dictionary) -> bool: return LogicPorts.is_engine(PartCatalog.id_of(int(one.shape))))
+	if sections.is_empty():
+		return parts
+	var out := parts.duplicate()
+	var has := {}
+	for one in parts:
+		has[VehicleDesign.spot_of(one)] = true
+	for one: Dictionary in design.build.get_manifolds_on(sections):
+		if not has.has(VehicleDesign.spot_of(one)):
+			out.append(one)
+	return out
 
 
 func delete_parts(parts: Array[Dictionary]) -> void:
@@ -903,6 +989,8 @@ func pick_part() -> void:
 		_turn = int(one.turn)
 		_turned_by_hand = true
 	ui.show_readout(id)
+	if LogicPorts.is_engine(id):
+		_setup = int(one.setup)
 	if bool(one.stretched):   # placed as it is stretched, however it is turned
 		_stretch = VehicleDesign.own_box_of(one)
 		var box := VehicleDesign.box_of(one)
@@ -947,6 +1035,7 @@ func choose_part(id: StringName) -> void:
 		return
 	_program = {}
 	_stretch = Vector3i.ZERO
+	_setup = 0
 	if id != part:
 		if PLACED_FLIPPED.has(id):
 			_turn = flipped_turn()
@@ -1064,7 +1153,7 @@ func _show_editable() -> void:
 	elif on and build.get_count() > 0:
 		for part: Dictionary in build.get_parts_in(build.get_low(), build.get_high()):
 			var id := PartCatalog.id_of(part.shape)
-			var editable := LogicPorts.has_ports(id) if tool == Tool.LOGIC else VehicleDesign.is_tunable(id)
+			var editable := LogicPorts.has_ports(id) if tool == Tool.LOGIC else VehicleDesign.is_tunable(id) or is_manifold(id)
 			if editable and cells.size() < EditorStage.MOST_MARKED:
 				cells.append(part)
 	stage.set_see_through(on, build, cells, tool == Tool.TUNE)
@@ -1077,7 +1166,8 @@ func _set_tuned(cell: Variant) -> void:
 		if tool == Tool.TUNE:
 			ui.part_panel.close()
 	else:
-		ui.part_panel.show_part(design, cell)
+		_tuned = design.engine_cell(cell)   # (an engine: any part of it is the whole)
+		ui.part_panel.show_part(design, _tuned)
 
 
 ## The room a tuned wheel needs, or those of a tuned axle or suspension arm.
@@ -1113,6 +1203,19 @@ func open_processor(cell: Vector3i) -> void:
 			if not unused.is_empty():
 				ui.say("%d %s the code doesn't use %s unlinked." % [unused.size(), "input" if unused.size() == 1 else "inputs", "was" if unused.size() == 1 else "were"])
 		_set_tuned(cell))
+	ui.add_child(page)
+	_dialog = page
+
+
+## The engine's own page (EnginePage): which cylinders it has. It changes the vehicle when Apply is pressed.
+func open_engine(cell: Vector3i) -> void:
+	if _is_busy() or design.engine_at(cell).is_empty():
+		return
+	var page := EnginePage.new()
+	page.setup(design, cell, design.locked)
+	page.closed.connect(func() -> void:
+		if not design.id_at(cell).is_empty():
+			_set_tuned(cell))
 	ui.add_child(page)
 	_dialog = page
 
@@ -1200,7 +1303,10 @@ static func _clear_for_processor(build: UnpBuild, cell: Vector3i, span: Vector3i
 ## From the tune panel: an option of a part. (Only of that one, whatever mirrors are on.)
 func change_setting(cell: Vector3i, setting: StringName, value: Variant) -> void:
 	if _may_change_extras():
-		design.set_setting(cell, setting, value)
+		if LogicPorts.is_engine(design.id_at(cell)):
+			design.set_engine(cell, setting, value)
+		else:
+			design.set_setting(cell, setting, value)
 	else:
 		ui.part_panel.show_part(design, cell)
 
@@ -1455,7 +1561,7 @@ func _paste_plan(at: Vector3i) -> Dictionary:
 			keys.append({})
 		for k in images.size():
 			copies[k].append(images[k])
-			keys[k][VehicleDesign.key_of(one.key)] = VehicleDesign.key_of(images[k].at + UnpBuild.get_shape_key(images[k].shape, images[k].turn, images[k].size))
+			keys[k][VehicleDesign.key_of(one.key)] = VehicleDesign.key_of(images[k].at + UnpBuild.get_shape_key(images[k].shape, images[k].turn, images[k].size, int(images[k].setup)))
 	var gone := {}
 	var refused: Array[Dictionary] = []
 	var taken := {}
@@ -1475,7 +1581,7 @@ func _paste_plan(at: Vector3i) -> Dictionary:
 				continue
 			so_far = _ends_of(so_far + ([one] as Array[Dictionary]))
 			if not _why_not(one).is_empty():
-				var way := design.build.get_in_the_way(one.at, one.shape, one.turn, one.size)
+				var way := design.build.get_in_the_way(one.at, one.shape, one.turn, one.size, int(one.setup))
 				if way.is_empty():
 					refused.append(one)
 					continue
@@ -1563,7 +1669,7 @@ func _paste_into(at: Vector3i) -> void:
 		for one: Dictionary in gone:   # what is pasted takes the place of what is in its way
 			build.remove(one.at, one.turn)
 		for one in placed:
-			if not build.place(one.at, one.shape, one.turn, int(one.body), int(one.get("head", 0)), 0xFFFFFF, one.size):
+			if not build.place(one.at, one.shape, one.turn, int(one.body), int(one.get("head", 0)), 0xFFFFFF, one.size, int(one.setup)):
 				refused += 1
 			else:
 				var paints: PackedInt32Array = one.paint
@@ -2066,7 +2172,10 @@ func _on_press(event: InputEvent) -> void:
 		return
 	match tool:
 		Tool.PLACE:
-			if not _aim.is_empty() and _may_change():
+			if is_manifold(part):   # a whole bank at once, without dragging
+				if _may_change():
+					place_on(_aim)
+			elif not _aim.is_empty() and _may_change():
 				_press = {"target": target_for(_aim), "point": _aim.point, "mouse": point}
 		Tool.DELETE, Tool.MATERIAL:
 			if not _aim.is_empty() and not _aim.get("floor", false) and _may_change():
@@ -2082,11 +2191,14 @@ func _on_press(event: InputEvent) -> void:
 				else:
 					_press = {"logic": true}
 		Tool.TUNE:
-			if not _aim.is_empty() and not _aim.get("floor", false):
-				var at: Vector3i = _part_at(_aim).key
+			var wanted := _tunable_at(_aim)
+			if not wanted.is_empty():
+				var at: Vector3i = wanted.key
 				_set_tuned(at)
 				if event is InputEventMouseButton and (event as InputEventMouseButton).double_click and LogicKeys.is_processor(design.id_at(at)):
 					open_processor(at)
+				elif event is InputEventMouseButton and (event as InputEventMouseButton).double_click and LogicPorts.is_engine(design.id_at(at)):
+					open_engine(at)
 		Tool.BODIES:
 			_press_body()
 		Tool.SELECT:
@@ -2171,7 +2283,7 @@ func _release() -> void:
 	elif _press.has("from") and _press.get("material", false):
 		set_materials(parts_between(_press.from, _press.to, true), ui.tools.made_of)
 	elif _press.has("from"):
-		delete_parts(parts_between(_press.from, _press.to))
+		delete_parts(_with_manifolds(parts_between(_press.from, _press.to)))
 	elif _press.has("logic"):
 		ui.logic_view.release(point, Input.is_key_pressed(KEY_CTRL))
 	elif _press.has("stretch"):
@@ -2440,6 +2552,8 @@ func _show_aim(point: Vector2) -> void:
 			var parts: Array[Dictionary] = []
 			if _press.has("target"):
 				parts = _dragged(point)
+			elif is_manifold(part):
+				parts = manifolds_for(_aim)
 			elif not _aim.is_empty():
 				parts = [target_for(_aim)]
 			if not parts.is_empty():
@@ -2455,13 +2569,13 @@ func _show_aim(point: Vector2) -> void:
 			color = EditorStage.DELETE
 			fill = 0.45
 			if _press.has("from"):
-				marked = parts_between(_press.from, _press.to)
+				marked = _with_manifolds(parts_between(_press.from, _press.to))
 				if VehicleDesign.spot_of(_press.to) != VehicleDesign.spot_of(_press.from):
 					box = _box_of(_press.from, _press.to)
 					ui.show_size(design, box[1] - box[0], marked.size())
 			elif not _aim.is_empty() and not _aim.get("floor", false):
 				var one := _part_at(_aim)
-				marked = parts_between(one, one)
+				marked = _with_manifolds(parts_between(one, one))
 		Tool.MATERIAL:
 			color = PartCatalog.MATERIALS[ui.tools.made_of][2]
 			fill = 0.45
@@ -2490,11 +2604,11 @@ func _show_aim(point: Vector2) -> void:
 				marked = [_part_at(_aim)]
 		Tool.TUNE:
 			fill = 0.0
-			if _tuned != null:
-				marked = [design.build.get_keyed(_tuned)]
-				color = Color.WHITE
-			elif not _aim.is_empty() and not _aim.get("floor", false):
-				marked = [_part_at(_aim)]
+			var shown := design.build.get_keyed(_tuned) if _tuned != null else _tunable_at(_aim)
+			if not shown.is_empty():
+				marked.assign(design.engine_at(shown.key))   # all of an engine
+				if marked.is_empty():
+					marked = [shown]
 				color = Color.WHITE
 		Tool.STRETCH:
 			fill = 0.0
@@ -2774,6 +2888,8 @@ func _show_turns() -> void:
 				joints.append(_slide_mark(body.hinge, body.axis, turn))
 				continue
 			joints.append(_turn_mark(body.hinge, body.axis, StringName(body.kind) == &"servo", float(body.low), float(body.high), bool(body.large), turn))
+		for end: Array in design.build.get_couplings().slice(0, MOST_COUPLINGS):
+			joints.append(_coupling_mark(end))
 	stage.show_turns(joints)
 
 
@@ -2797,6 +2913,11 @@ static func _turn_mark(point: Vector3, axis: Vector3, servo: bool, low: float, h
 		"low": -1e9 if servo else -rad_to_deg(high), "high": 1e9 if servo else -rad_to_deg(low)}
 
 
+## The green circle where a shaft goes on an engine (UnpBuild.get_couplings()), just out from its end.
+static func _coupling_mark(end: Array, by := Vector3.ZERO) -> Dictionary:
+	return {"ring": true, "point": by + (end[0] as Vector3) + (end[1] as Vector3) * 0.025, "axis": end[1], "radius": end[2]}
+
+
 ## A carriage's arrows (EditorStage.show_turns()): along `axis` both ways, just over the top of its
 ## block, which stands on `point` (metres, where it meets its track) on the part's own up (`turn`).
 static func _slide_mark(point: Vector3, axis: Vector3, turn: int) -> Dictionary:
@@ -2815,6 +2936,8 @@ func _show_ghost_turns(parts: Array[Dictionary]) -> void:
 				joints.append({"point": (Vector3(one.at) + (line[0] as Vector3)) * VehicleDesign.GRID, "axis": (line[1] as Vector3).normalized(),
 					"radius": VehicleDesign.GRID * 1.4, "slides": true})
 				continue
+			for end: Array in UnpBuild.get_shape_couplings(one.shape, one.turn, int(one.get("setup", 0))):
+				joints.append(_coupling_mark(end, Vector3(one.at) * VehicleDesign.GRID))
 			if not UnpBuild.is_joint(one.shape):
 				continue
 			if info.joint == &"carriage":

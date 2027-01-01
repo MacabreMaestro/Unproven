@@ -454,6 +454,7 @@ func _build_tools() -> void:
 	part_panel.setting_changed.connect(_editor.change_setting)
 	part_panel.primary_changed.connect(_editor.set_primary)
 	part_panel.processor_wanted.connect(_editor.open_processor)
+	part_panel.engine_wanted.connect(_editor.open_engine)
 	part_panel.volume_kind_chosen.connect(_editor.set_volume_kind_of)
 
 

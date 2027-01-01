@@ -1,5 +1,7 @@
 #include "core/building/mirror.h"
 
+#include "core/building/engines.h"
+
 #include <algorithm>
 #include <cmath>
 #include <unordered_set>
@@ -10,7 +12,7 @@ namespace {
 
 constexpr float kClose = 1e-3f;
 
-Standing standing_of(const Spot &at, const Part &part) { return { at.at, part.shape, at.turn, part.stretched() ? part.turned().size : Cell{} }; }
+Standing standing_of(const Spot &at, const Part &part) { return { at.at, part.shape, at.turn, part.stretched() ? part.turned().size : Cell{}, part.setup }; }
 
 // The part at an image's place that is the same.
 const Part *find_same(const Build &build, const Standing &image, Spot &at) {
@@ -123,6 +125,19 @@ std::vector<Standing> images(const Standing &part, const Mirrors &mirrors) {
 
 bool same_part(const Standing &a, const Standing &b) {
 	const Shape &form = shapes()[std::size_t(a.shape)];
+	if (a.shape == b.shape && a.at == b.at && (form.drive == Drive::kEngine || form.drive == Drive::kManifold)) {
+		// By where its cylinders and ports are, whichever way round it was put there.
+		const Turned &one = turned_of(a.shape, a.turn, a.make()), &other = turned_of(b.shape, b.turn, b.make());
+		if (one.size != other.size) {
+			return false;
+		}
+		if (form.drive == Drive::kManifold) {
+			return (one.ports[0].at - other.ports[0].at).length() < kClose * 10.0f && one.ports[0].way.dot(other.ports[0].way) > 0.99f;
+		}
+		const Point along = one.shafts[0].way;
+		const Layout mine = layout_of(a.shape, a.turn, a.setup), theirs = layout_of(b.shape, b.turn, b.setup);
+		return std::fabs(along.dot(other.shafts[0].way)) > 0.9f && mine.places == theirs.places && mine.cylinders == theirs.cylinders && mine.edge == theirs.edge;
+	}
 	return a.shape == b.shape && a.at == b.at && form.same[std::size_t(a.turn)] == form.same[std::size_t(b.turn)] && a.box() == b.box();
 }
 
@@ -134,6 +149,7 @@ std::vector<std::vector<Placing>> plan_placing(const Build &build, const std::ve
 		part.shape = std::uint16_t(one.shape);
 		part.turn = std::uint8_t(one.turn);
 		part.size = one.size;
+		part.setup = one.setup;
 		return placed.place(one.at, part);
 	};
 	const auto is_there = [](const Build &in, const Standing &one) {
@@ -152,7 +168,7 @@ std::vector<std::vector<Placing>> plan_placing(const Build &build, const std::ve
 				fit.fit = Fit::kThere;
 				continue;
 			}
-			fit.why = build.why_not(one.at, one.shape, one.turn, one.size);
+			fit.why = build.why_not(one.at, one.shape, one.turn, one.make());
 			const bool frame = shapes()[std::size_t(one.shape)].frame; // goes into glass, not beside it
 			if (fit.why == Build::Refusal::kNone && !frame && !put(one)) {
 				fit.why = Build::Refusal::kTaken;
@@ -208,7 +224,7 @@ std::vector<Spot> reached(const Build &build, const std::vector<Spot> &from, con
 					add(there);
 				}
 			});
-			for (const Spot &there : build.in_the_way(image.at, image.shape, image.turn, image.size)) {
+			for (const Spot &there : build.in_the_way(image.at, image.shape, image.turn, image.make())) {
 				bool inside = true;
 				const Cell there_end = there.at + build.part(there)->turned().size;
 				for (int axis = 0; axis < 3; ++axis) {
@@ -270,7 +286,7 @@ std::vector<std::pair<Spot, int>> mirrored_faces(const Build &build, const Spot 
 		for (int axis = 0; axis < 3; ++axis) {
 			looks[axis] = image.flipped[std::size_t(axis)] ? -looks[axis] : looks[axis];
 		}
-		const Turned &form = turned_of(image.part.shape, image.part.turn, image.part.size);
+		const Turned &form = turned_of(image.part.shape, image.part.turn, image.part.make());
 		for (const Face &face : form.faces) {
 			const bool square = is_square(face);
 			if (face.paint != image.paint || face.side < 0 || !(square || is_whole(form, face.side)) || (way.length() > 0.5f && face.normal.dot(looks) < 0.99f)) {

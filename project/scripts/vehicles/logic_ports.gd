@@ -38,12 +38,17 @@ const CARRIAGES: Array[StringName] = [&"carriage", &"carriage_heavy"]   # JOINTS
 const PARTS: Array[StringName] = [&"servo", &"servo_3x3", &"hinge", &"hinge_bent", &"hinge_3x3", &"hinge_half", &"hinge_bent_half",
 	&"hinge_heavy", &"hinge_heavy_large", &"servo_heavy", &"servo_heavy_turned", &"servo_heavy_large", &"servo_heavy_large_turned",
 	&"carriage", &"carriage_heavy", &"dial", &"knob", &"switch", &"button", &"slider", &"light", &"indicator", &"bulb", &"processor", &"processor_1x2", &"processor_2x2",
-	&"engine_small", &"engine_small_v60", &"engine_small_v90", &"engine_small_flat", &"engine_small_radial_3", &"engine_small_radial_5", &"engine_small_radial_7", &"engine_small_radial_9",
+	&"crankshaft_small", &"crankshaft_medium", &"crankshaft_large", &"crankshaft_huge", &"radial_small", &"radial_medium", &"radial_large",
 	&"gearbox_small", &"transfer_case", &"differential", &"leaf_axle", &"wheel", &"driver_seat"]
 ## Parts of a drivetrain with ports: what their outputs are called after ("Engine RPM").
-const MACHINES := {&"engine_small": "Engine", &"engine_small_v60": "Engine", &"engine_small_v90": "Engine", &"engine_small_flat": "Engine",
-	&"engine_small_radial_3": "Engine", &"engine_small_radial_5": "Engine", &"engine_small_radial_7": "Engine", &"engine_small_radial_9": "Engine",
+const MACHINES := {&"crankshaft_small": "Engine", &"crankshaft_medium": "Engine", &"crankshaft_large": "Engine", &"crankshaft_huge": "Engine",
+	&"radial_small": "Engine", &"radial_medium": "Engine", &"radial_large": "Engine",
 	&"gearbox_small": "Gearbox", &"transfer_case": "Transfer Case", &"differential": "Differential", &"leaf_axle": "Axle", &"wheel": "Wheel", &"driver_seat": "Seat"}
+
+
+## Whether a part is a section of an engine.
+static func is_engine(id: StringName) -> bool:
+	return MACHINES.get(id, "") == "Engine"
 
 
 static func has_ports(id: StringName) -> bool:
@@ -115,7 +120,7 @@ static func of(id: StringName, setting: Callable) -> Array[Dictionary]:
 			out.append(_port("out", "/out/Reverse", "Reverse", Kind.SWITCH, "1 while the driver has the vehicle in reverse, else 0."))
 			out.append(_port("out", "/out/Handbrake", "Handbrake", Kind.SWITCH, "1 while the handbrake is on, else 0."))
 			out.append(_port("out", "/out/Speed", "Speed", Kind.NUMBER, "How fast the vehicle goes, in km/h: below 0 backward."))
-	if id.begins_with("engine_"):
+	if is_engine(id):
 		out.append(_port("in", "", "Throttle", Kind.NUMBER, "0 to 100. Linked, the engine runs by this alone (above 0.5) and the driver's seat no longer moves it. Any part of an engine can take it."))
 		out.append(_port("out", "", "RPM", Kind.NUMBER, "Turns a minute of its shaft, 0 while it is off."))
 		out.append(_port("out", "/out/Load", "Load", Kind.NUMBER, "How hard it works, 0 to 100."))

@@ -460,6 +460,7 @@ func _test_vehicles() -> void:
 	_test_mirror(editor)
 	await _test_area_and_tuning(editor)
 	await _test_drive_parts(editor)
+	await _test_engines(editor)
 	await _test_processor_tools(editor)
 	_test_tiles()
 	_test_commands()
@@ -1779,6 +1780,100 @@ func _test_drive_parts(editor: VehicleEditor) -> void:
 	design.reset()
 
 
+## Crankshafts put end to end are one engine: its panel, its own page, its manifolds, and what goes with it.
+func _test_engines(editor: VehicleEditor) -> void:
+	var design := editor.design
+	var build := design.build
+	var small := PartCatalog.number_of(&"crankshaft_small")
+	var point_at := func(from: Vector3, way: Vector3) -> Dictionary: return build.cast(from * VehicleDesign.GRID, way)
+	design.reset()
+	design.edit(func(b: UnpBuild) -> void:
+		b.remove(Vector3i.ZERO)
+		b.place(Vector3i.ZERO, small, 0, 0, 0, 0xFFFFFF))
+	editor.set_tool(VehicleEditor.Tool.PLACE)
+	editor.choose_part(&"crankshaft_small")
+	_check(build.get_couplings().size() == 2 and editor.stage._turns != null, "Engine: a crankshaft has %d couplings" % build.get_couplings().size())
+	for i in 2:
+		editor.place_on(point_at.call(Vector3(0.5, 0.5, 20.0), Vector3.FORWARD))
+	_check(design.engine_at(Vector3i.ZERO).size() == 3 and build.get_couplings().size() == 2, "Engine: three crankshafts put end to end are an engine of %d" % design.engine_at(Vector3i.ZERO).size())
+	# The panel is of the whole engine, whichever part of it is clicked.
+	editor.set_tool(VehicleEditor.Tool.TUNE)
+	editor._set_tuned(Vector3i(0, 0, 2))
+	var panel := editor.ui.part_panel
+	_check(panel.visible and panel._title.text == "Crankshaft Without Cylinders" and panel._engine_rows != null, "Engine: the panel of bare crankshafts is called “%s”" % panel._title.text)
+	editor.change_setting(editor._tuned, &"power", 60.0)
+	_check(design.engine_at(Vector3i.ZERO).all(func(one: Dictionary) -> bool: return design.get_setting(one.key, &"power") == 60.0), "Engine: its power was set for a part of it only")
+	editor.change_setting(editor._tuned, &"power", 100.0)
+	# Its page: nothing changes on the vehicle before Apply.
+	editor.open_engine(Vector3i(0, 0, 1))
+	var page := editor._dialog as EnginePage
+	if not _check(page != null and page._sections.size() == 3 and not page.is_changed() and page._apply.disabled, "Engine: its page didn't open"):
+		return
+	page.choose_arrangement(3)
+	page.choose_head(3)
+	page.choose_cooling(true)
+	_check(page._title.text == "V6, 60°" and not page._apply.disabled and not page._warning.visible and int(design.engine_at(Vector3i.ZERO)[0].setup) == 0, "Engine: a V of six is called “%s”" % page._title.text)
+	page.ask_close()
+	_check(is_instance_valid(page._dialog), "Engine: its page closes with changes without asking")
+	_answer(page._dialog, "Apply")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var figures := build.get_engine_figures(design.engine_at(Vector3i.ZERO), design.settings)
+	_check(int(figures.cylinders) == 6 and int(figures.liquid) == 6 and not is_instance_valid(page) and panel._title.text == "V6, 60°", "Engine: applied it has %d cylinders, and the panel says “%s”" % [int(figures.cylinders), panel._title.text])
+	# Manifolds go along a whole bank; one more section has the cylinders of the engine.
+	editor.set_tool(VehicleEditor.Tool.PLACE)
+	for id: StringName in [&"manifold_air", &"manifold_fuel", &"manifold_coolant", &"manifold_exhaust"]:
+		editor.choose_part(id)
+		for x: float in [-0.7, 1.7]:
+			editor.place_on(point_at.call(Vector3(x, 20.0, 0.5), Vector3.DOWN))
+	figures = build.get_engine_figures(design.engine_at(Vector3i.ZERO), design.settings)
+	_check(Array(figures.served) == [6, 6, 6, 6] and build.get_count() == 3 + 24, "Engine: manifolds on both banks serve %s" % [figures.served])
+	editor.choose_part(&"crankshaft_small")
+	editor.place_on(point_at.call(Vector3(0.5, 0.5, 20.0), Vector3.FORWARD))
+	_check(int(build.get_engine_figures(design.engine_at(Vector3i.ZERO), design.settings).cylinders) == 8, "Engine: one more section has other cylinders")
+	# Another arrangement: what it costs is said, and it comes back with Undo.
+	var count := build.get_count()
+	editor.open_engine(Vector3i.ZERO)
+	page = editor._dialog as EnginePage
+	page.choose_arrangement(1)
+	_check(page._cost.size() == 24 and page._warning.visible and page._warning.text.contains("24 manifolds"), "Engine: the warning is “%s”" % page._warning.text)
+	page.set_alone(true)
+	page.choose_arrangement(3)
+	page.choose_arrangement(1)
+	page.set_alone(false)
+	_check(page.apply() and build.get_count() == count - 24 and not page.is_changed(), "Engine: made an inline one it has %d parts of %d" % [build.get_count(), count])
+	page.ask_close()
+	await get_tree().process_frame
+	editor.undo()
+	_check(build.get_count() == count, "Engine: undone it has %d parts of %d" % [build.get_count(), count])
+	# The manifolds of a deleted section go with it.
+	editor.delete_parts(editor._with_manifolds([build.get_keyed(Vector3i.ZERO)] as Array[Dictionary]))
+	_check(build.get_count() == count - 9, "Engine: a section deleted took %d parts" % (count - build.get_count()))
+	# Every arrangement says what it is, and is read back as it was made.
+	for entry: Array in EngineText.ARRANGEMENTS:
+		var places := EngineText.bits_of(entry[1])
+		for ports in EnginePage.Ports.size():
+			var layout := {"places": places, "edge": places & 0b010101010101 == 0 and places != 0, "intakes": EnginePage.intakes_for(places, ports as EnginePage.Ports)}
+			var back := UnpBuild.read_setup(small, 0, UnpBuild.make_setup(small, 0, layout))
+			_check(int(back.places) == places and int(back.intakes) == int(layout.intakes) and int(back.cylinders) == (entry[1] as Array).size(), "Engine: %s comes back as %s" % [entry[0], back])
+	# A radial's own number of cylinders.
+	design.reset()
+	design.edit(func(b: UnpBuild) -> void:
+		b.remove(Vector3i.ZERO)
+		b.place(Vector3i.ZERO, PartCatalog.number_of(&"radial_small"), 0, 0, 0, 0xFFFFFF))
+	var key: Vector3i = build.get_parts_in(build.get_low(), build.get_high())[0].key
+	editor.open_engine(key)
+	page = editor._dialog as EnginePage
+	page.choose_count(9)
+	_check(page._title.text == "Radial 9" and page.apply() and int(build.get_engine_figures(design.engine_at(key), design.settings).cylinders) == 9, "Engine: a radial of nine is “%s”" % page._title.text)
+	page.ask_close()
+	await get_tree().process_frame
+	editor.ui.part_panel.close()
+	editor.set_tool(VehicleEditor.Tool.PLACE)
+	editor.choose_part(&"block")
+	design.reset()
+
+
 ## A gearbox's kinds and its own gears, a transfer case, suspension arms, and the room their wheels need.
 func _test_all_wheel_parts(editor: VehicleEditor) -> void:
 	var design := editor.design
@@ -1880,7 +1975,7 @@ func _test_area_and_tuning(editor: VehicleEditor) -> void:
 	var from := Vector3(-1.0, 0.1, 0.1)
 	_check(build.cast(from, Vector3.RIGHT).part == Vector3i.ZERO and build.cast(from, Vector3.RIGHT, VehicleEditor._tunable_shapes()).get("part") == Vector3i(2, 0, 0), "Tune tool: it doesn't go through blocks")
 	for id: StringName in PartCatalog.PARTS:
-		_check(VehicleEditor._tunable_shapes().has(PartCatalog.number_of(id)) == (VehicleDesign.PART_SETTINGS.has(id) or id in LogicKeys.NAMED), "Tune tool: whether it takes the %s" % id)
+		_check(VehicleEditor._tunable_shapes().has(PartCatalog.number_of(id)) == (VehicleDesign.PART_SETTINGS.has(id) or id in LogicKeys.NAMED or VehicleEditor.is_manifold(id)), "Tune tool: whether it takes the %s" % id)
 	# The new link in place of the old, dragged from an output and from the input.
 	design.edit(func(b: UnpBuild) -> void:
 		b.place(Vector3i(3, 0, 0), PartCatalog.number_of(&"knob"), 0, 0, 0, 0xFFFFFF)
@@ -1968,7 +2063,8 @@ func _test_mirror(editor: VehicleEditor) -> void:
 			b.place(Vector3i(0, 1, 0), PartCatalog.number_of(&"knob"), 0, 0, 0, 0xFFFFFF))
 		var before := build.get_count()
 		editor.choose_part(id)
-		editor.place_on({"part": Vector3i(8, 0, 0), "turn": 0, "free": Vector3i(8, 1, 0), "front": Vector3i(8, 1, 0), "side": Vector3i.UP, "moving": false, "paint": 0, "point": Vector3(1.7, 0.2, 0.1), "normal": Vector3.UP})
+		var x := 8 if UnpBuild.get_shape_size(PartCatalog.number_of(id), 0).x <= 12 else 13   # clear of its image
+		editor.place_on({"part": Vector3i(x, 0, 0), "turn": 0, "free": Vector3i(x, 1, 0), "front": Vector3i(x, 1, 0), "side": Vector3i.UP, "moving": false, "paint": 0, "point": Vector3(0.2 * x + 0.1, 0.2, 0.1), "normal": Vector3.UP})
 		var made: Array = all_parts.call().filter(func(p: Dictionary) -> bool: return PartCatalog.id_of(p.shape) == id and p.at.y > 0 and p.at.x != 0)
 		if not _check(build.get_count() == before + 2 and made.size() == 2, "Mirror: placing the %s made %d parts" % [id, build.get_count() - before]):
 			continue

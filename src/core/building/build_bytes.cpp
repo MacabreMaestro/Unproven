@@ -1,5 +1,7 @@
 #include "core/building/build.h"
 
+#include "core/building/engines.h"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -13,9 +15,9 @@ namespace unp::building {
 namespace {
 
 constexpr std::uint8_t kMagic[4] = { 'U', 'N', 'P', 'B' };
-constexpr std::uint8_t kFormat = 7;   // 1: before servos and hinges (legacy()); 2: bodies by the cell of their joint;
+constexpr std::uint8_t kFormat = 8;   // 1: before servos and hinges (legacy()); 2: bodies by the cell of their joint;
                                       // 3: bodies by number; 4: parts of many colours say how many; 5: stretched parts;
-                                      // 6: materials; 7: mirrored parts (is_mirrored())
+                                      // 6: materials; 7: mirrored parts (is_mirrored()); 8: setups (Part::setup)
 
 struct Writer {
 	std::vector<std::uint8_t> bytes;
@@ -70,9 +72,12 @@ struct Reader {
 	}
 };
 
-// A part's box if it is stretched: 0, or 1 and its size.
-void write_size(Writer &out, const Part &part) {
-	if (part.stretched()) {
+// How a part is made: 0 as it is, 1 and its box if it is stretched, or 2 and its setup.
+void write_make(Writer &out, const Part &part) {
+	if (part.setup != 0) {
+		out.number(2);
+		out.number(part.setup);
+	} else if (part.stretched()) {
 		out.number(1);
 		out.cell(part.turned().size);
 	} else {
@@ -80,17 +85,21 @@ void write_size(Writer &out, const Part &part) {
 	}
 }
 
-Cell read_size(Reader &in) {
-	const std::uint32_t stretched = in.number();
-	in.good &= stretched <= 1;
-	if (stretched != 1) {
+Make read_make(Reader &in) {
+	const std::uint32_t how = in.number();
+	in.good &= how <= 2;
+	if (how == 2) {
+		const std::uint32_t setup = in.number();
+		return { {}, in.good ? setup : 0u };
+	}
+	if (how != 1) {
 		return {};
 	}
 	const Cell size = in.cell();
 	for (int axis = 0; axis < 3; ++axis) {
 		in.good &= size[axis] >= 1 && size[axis] <= kMostStretch;
 	}
-	return in.good ? size : Cell{};
+	return { in.good ? size : Cell{} };
 }
 
 bool one_color(const Part &part) {
@@ -297,7 +306,7 @@ std::vector<std::uint8_t> Build::to_bytes() const {
 		out.number(names[part->shape]);
 		out.number(part->turn);
 		out.cell(at - before);
-		write_size(out, *part);
+		write_make(out, *part);
 		out.number(bodies[part->body]);
 		write_paint(out, *part, [&](std::uint32_t c) { return colors[c]; });
 		out.number(part->material);
@@ -362,11 +371,12 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 	};
 	Build read;
 	Cell at;
-	std::vector<std::pair<Cell, Part>> pending;
+	std::vector<std::pair<Cell, Part>> pending, engines; // engines: those of a set shape, once all else stands
+	std::vector<std::pair<Cell, Cell>> moved;
 	for (std::uint32_t i = 0; i < count; ++i) {
 		const std::uint32_t shape = in.number(), turn = in.number();
 		at = at + in.cell();
-		const Cell size = format >= 5 ? read_size(in) : Cell{};
+		const Make make = format >= 5 ? read_make(in) : Make{};
 		const std::uint32_t body = in.number();
 		if (!in.good || shape >= names.size() || turn >= std::uint32_t(kTurns) || (format >= 3 ? body >= bodies.size() : body > joints.size())) {
 			return false;
@@ -375,13 +385,19 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 		Part part;
 		part.shape = std::uint16_t(kind.shape);
 		part.turn = std::uint8_t(kind.was != nullptr ? turn_after(int(turn), kind.was->turn) : int(turn));
-		part.size = size;
+		part.size = make.size;
+		part.setup = make.setup;
 		part.body = format >= 3 ? bodies[body] : body > 0 ? legacy_body(joints[body - 1]) : 0u;
 		read_paint(in, part, color);
 		if (kind.was != nullptr) {
 			const std::array<std::uint32_t, kPaints> paint = part.paint;
-			for (int i = 0; i < part.form().paints; ++i) {
-				part.paint[std::size_t(kind.was->paint[std::size_t(i)])] = paint[std::size_t(i)];
+			if (part.form().drive == Drive::kEngine) { // colours it didn't have are as it is placed now
+				std::copy(part.form().own_colors.begin(), part.form().own_colors.begin() + part.form().paints, part.paint.begin());
+			}
+			for (int i = 0; i < kPaints; ++i) {
+				if (kind.was->paint[std::size_t(i)] >= 0 && (i < part.form().paints || part.form().drive == Drive::kEngine)) {
+					part.paint[std::size_t(kind.was->paint[std::size_t(i)])] = paint[std::size_t(i)];
+				}
 			}
 		}
 		if (format >= 6) {
@@ -407,6 +423,18 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 		if (!in.good) {
 			return false;
 		}
+		if (kind.was != nullptr && kind.was->size != Cell{}) { // an engine of a set shape: its crankcase stays where it is
+			const Retired &was = *kind.was;
+			const auto cell_of = [](const Point &p) { return Cell{ int(std::floor(p.x + 0.01f)), int(std::floor(p.y + 0.01f)), int(std::floor(p.z + 0.01f)) }; };
+			const Cell far = turned_cell(part.turn, was.size);
+			const Point middle = turn_point(part.turn, was.middle);
+			const Cell crank = at + Cell{ std::max(0, -far.x), std::max(0, -far.y), std::max(0, -far.z) } + cell_of(middle - Point{ 0.5f, 0.5f, 0.5f });
+			part.setup = was.setup;
+			const Cell to = crank - part.turned().key;
+			moved.push_back({ at, crank });
+			engines.push_back({ to, part });
+			continue;
+		}
 		for (const auto &one : old ? from_legacy(kind, at, part) : std::vector<std::pair<Cell, Part>>{ { at, part } }) {
 			pending.push_back(one);
 		}
@@ -425,15 +453,50 @@ bool Build::take_bytes(const std::uint8_t *data, std::size_t size) {
 		}
 	}
 	for (const auto &[where, piece] : pending) {
-		if (read.why_not(where, piece.shape, piece.turn, piece.size) != Refusal::kNone) {
+		if (read.why_not(where, piece.shape, piece.turn, piece.make()) != Refusal::kNone) {
 			return false;
 		}
 		read.put(where, piece);
+	}
+	// Engines without their cylinders first, which took up other room than they do now: those that fit go on.
+	for (auto &[where, piece] : engines) {
+		const Cell crank = where + piece.turned().key;
+		Part bare = piece;
+		bare.setup = 0;
+		const Cell at_bare = crank - bare.turned().key;
+		if (!piece.form().radial) {
+			if (read.why_not(at_bare, bare.shape, bare.turn) != Refusal::kNone) {
+				return false;
+			}
+			read.put(at_bare, bare);
+		}
+	}
+	for (auto &[where, piece] : engines) {
+		const Cell crank = where + piece.turned().key;
+		if (!piece.form().radial) {
+			Part bare = piece;
+			bare.setup = 0;
+			read.drop({ crank - bare.turned().key, piece.turn });
+			read.put(read.why_not(where, piece.shape, piece.turn, piece.make()) == Refusal::kNone ? where : crank - bare.turned().key,
+					read.why_not(where, piece.shape, piece.turn, piece.make()) == Refusal::kNone ? piece : bare);
+			continue;
+		}
+		// One with cylinders all around can't be without them: as many as there is room for, or none of it.
+		for (int count = cylinders_of(piece.form(), piece.setup); count >= 3; count -= 2) {
+			Crank fewer = Crank::of(piece.setup);
+			fewer.count = int(std::find(kCounts.begin(), kCounts.end(), count) - kCounts.begin());
+			piece.setup = fewer.setup();
+			if (read.why_not(crank - piece.turned().key, piece.shape, piece.turn, piece.make()) == Refusal::kNone) {
+				read.put(crank - piece.turned().key, piece);
+				break;
+			}
+		}
 	}
 	if (!in.good || read.m_parts.size() > kMostParts) {
 		return false;
 	}
 	*this = std::move(read);
+	m_moved_keys = std::move(moved);
 	return true;
 }
 
@@ -447,7 +510,7 @@ std::vector<std::uint8_t> Build::step_to_bytes(const Step &step) {
 		out.number(std::uint32_t(change.turn));
 		out.number(change.has ? 1u + std::uint32_t(change.after.shape) : 0u);
 		if (change.has) {
-			write_size(out, change.after);
+			write_make(out, change.after);
 			out.number(change.after.body);
 			write_paint(out, change.after, [](std::uint32_t c) { return c; });
 			out.number(change.after.material);
@@ -482,13 +545,14 @@ bool Build::take_step(const std::uint8_t *data, std::size_t size, Step &done) {
 		change.turn = int(turn);
 		change.has = shape > 0;
 		if (change.has) {
-			const Cell size = read_size(in);
-			if (!in.good || shape > shapes().size() || !can_stretch(int(shape - 1), int(turn), size)) {
+			const Make make = read_make(in);
+			if (!in.good || shape > shapes().size() || !can_make(int(shape - 1), int(turn), make)) {
 				return false;
 			}
 			change.after.shape = std::uint16_t(shape - 1);
 			change.after.turn = std::uint8_t(turn);
-			change.after.size = size;
+			change.after.size = make.size;
+			change.after.setup = make.setup;
 			change.after.body = in.number();
 			read_paint(in, change.after, [](std::uint32_t c) { return c & 0xFFFFFF; });
 			const std::uint32_t material = in.number();
@@ -523,10 +587,10 @@ bool Build::take_step(const std::uint8_t *data, std::size_t size, Step &done) {
 			take_away(change.spot());
 		}
 		if (change.has) {
-			for (const Spot &other : in_the_way(change.at, change.after.shape, change.after.turn, change.after.size)) {
+			for (const Spot &other : in_the_way(change.at, change.after.shape, change.after.turn, change.after.make())) {
 				take_away(other);
 			}
-			if (why_not(change.at, change.after.shape, change.after.turn, change.after.size) == Refusal::kNone) {
+			if (why_not(change.at, change.after.shape, change.after.turn, change.after.make()) == Refusal::kNone) {
 				put(change.at, change.after);
 				change.had = false;
 				done.push_back(change);

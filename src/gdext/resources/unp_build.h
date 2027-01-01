@@ -28,10 +28,10 @@ class UnpBuild : public RefCounted {
 
 public:
 	static PackedStringArray get_shapes();
-	static Vector3i get_shape_size(int shape, int turn);
+	static Vector3i get_shape_size(int shape, int turn, int setup);
 	static int get_shape_paints(int shape);
 	static double get_shape_volume(int shape); // m^3
-	static Array get_shape_mesh(int shape, int turn, const Vector3i &size); // for ArrayMesh, the low corner at 0
+	static Array get_shape_mesh(int shape, int turn, const Vector3i &size, int setup); // for ArrayMesh, the low corner at 0
 	static Array get_shape_meshes(int shape, int turn); // [the same but its glass, its glass] ([] where it has none)
 	// Whether a part can be stretched to that box (Vector3i.ZERO: as it is).
 	static bool can_stretch(int shape, int turn, const Vector3i &size);
@@ -59,11 +59,11 @@ public:
 	static int get_mirrored_turn(int shape, int turn, int axis);
 	static int get_mirrored_paint(int shape, int turn, int axis, int paint);
 	// The cell the settings and links of a part go by (get_part()'s `key`), from its low corner. `size`: ZERO its own.
-	static Vector3i get_shape_key(int shape, int turn, const Vector3i &size);
+	static Vector3i get_shape_key(int shape, int turn, const Vector3i &size, int setup);
 	// The first turn a part looks and works the same in (a block: 0). One that is its own mirror image
 	// needs no mirrored turn.
 	static int get_same_turn(int shape, int turn);
-	// What a part there no longer is under that name is now: [name, turn (then turned as it was)], [] if none.
+	// What a part there no longer is under that name is now: [name, turn (then turned as it was), setup], [] if none.
 	static Array get_retired(const String &name);
 	static double get_grid() { return double(unp::building::kCell); }
 	static int get_reach() { return unp::building::Build::kReach; }
@@ -71,7 +71,7 @@ public:
 	int get_count() const { return int(m_build.count()); }
 	std::int64_t get_fingerprint() const { return std::int64_t(m_build.fingerprint()); }
 	// "" or why a part can't go there.
-	String why_not(const Vector3i &cell, int shape, int turn, const Vector3i &size) const;
+	String why_not(const Vector3i &cell, int shape, int turn, const Vector3i &size, int setup) const;
 	// What is there: {at, key (the cell its settings and links go by), shape, turn, size (its box), stretched, flags, material, body, head, paint: colours}; {}
 	// if nothing. With turn -1 and no part beginning there, a part that has the cell.
 	Dictionary get_part(const Vector3i &cell, int turn) const;
@@ -102,7 +102,7 @@ public:
 	// take_step() return the chunks to draw again.
 	void begin();
 	// `body`: what it belongs to (0 the main one); `head`: a joint's turning half, 0 for a new body.
-	bool place(const Vector3i &cell, int shape, int turn, int64_t body, int64_t head, int color, const Vector3i &size);
+	bool place(const Vector3i &cell, int shape, int turn, int64_t body, int64_t head, int color, const Vector3i &size, int setup);
 	bool remove(const Vector3i &at, int turn);
 	bool set_paint(const Vector3i &at, int paint, int color, int turn);
 	bool set_flags(const Vector3i &at, int flags, int turn);
@@ -128,7 +128,7 @@ public:
 	// by side the same way are left out.
 	PackedVector3Array get_face_lines(const Array &faces) const;
 	// The parts a part would go into there, as get_part() gives them.
-	TypedArray<Dictionary> get_in_the_way(const Vector3i &cell, int shape, int turn, const Vector3i &size) const;
+	TypedArray<Dictionary> get_in_the_way(const Vector3i &cell, int shape, int turn, const Vector3i &size, int setup) const;
 	// Every face, those that can be seen from outside, or those of one colour. How many changed.
 	int paint_all(int color);
 	int paint_outside(int color);
@@ -179,7 +179,33 @@ public:
 	// What its machines make together, with the settings of its parts (drive_info.h). Found anew each time.
 	Dictionary get_drive(const Dictionary &settings) const;
 	Dictionary get_wheel_room(const Dictionary &settings, const Vector3i &at) const;
-	Dictionary get_shaft_fit(const Vector3i &on, int on_turn, const Vector3i &side, const Vector3 &point, int shape, const Vector3i &size, int turn, bool keep_turn) const;
+	Dictionary get_shaft_fit(const Vector3i &on, int on_turn, const Vector3i &side, const Vector3 &point, int shape, const Vector3i &size, int turn, bool keep_turn, int setup) const;
+
+	// Engines (core/building/engines.h). A crankshaft's section has a `setup` (get_part()), which says what
+	// cylinders it has; what is called a layout here is that in directions of the vehicle, the same for all sections
+	// of an engine: {radial, places (bits: every 30 degrees from get_engine_frame()'s y toward its x), intakes,
+	// edge, cylinders, head, liquid}. Sections are parts as get_part() gives them.
+	static Dictionary get_engine_size(int size); // {across, length, reach (cells), litres, limit, idle, counts (radial ones)}
+	static Dictionary read_setup(int shape, int turn, int setup);
+	static int make_setup(int shape, int turn, const Dictionary &layout);
+	static Basis get_engine_frame(int turn);
+	// The sections of the engine that the one in a cell is of (-1: the one whose settings go by that cell, too), [] if it is of none.
+	Array get_engine_at(const Vector3i &cell, int turn) const;
+	Dictionary get_engine_figures(const Array &sections, const Dictionary &settings) const;
+	// Where manifolds go for the cylinder nearest `point` (metres): parts to place, one for each cylinder of its bank.
+	Array get_manifolds_for(const Vector3i &on, int on_turn, const Vector3 &point, int shape) const;
+	Array get_manifolds_on(const Array &sections) const;
+	// Other setups for sections, and which parts go for it (Build::refit()).
+	Array get_refit_cost(const Array &sections, const PackedInt32Array &setups) const;
+	String why_not_refit(const Array &sections, const PackedInt32Array &setups) const;
+	bool refit(const Array &sections, const PackedInt32Array &setups);
+	// Of take_bytes(): cells that settings went by -> those they go by now (Build::moved_keys()).
+	Dictionary get_moved_keys() const;
+	// The ends of engines, where shafts go on: [point, way (metres, unit), radius]; a section's alone.
+	Array get_couplings() const;
+	static Array get_shape_couplings(int shape, int turn, int setup);
+	// The edges of what a machine takes up, two points each (metres from its low corner).
+	static PackedVector3Array get_shape_outline(int shape, int turn, int setup);
 
 	PackedByteArray to_bytes() const;
 	bool take_bytes(const PackedByteArray &bytes);
@@ -194,6 +220,7 @@ private:
 	// The part meant by a cell and a turn (-1: the one that begins there); false if none.
 	bool spot_of(const Vector3i &at, int turn, unp::building::Spot &out) const;
 	Dictionary part_info(const unp::building::Spot &at) const;
+	std::vector<unp::building::Spot> spots_of(const godot::Array &parts) const;
 
 	const unp::building::Volumes &volumes() const; // found again when the parts have changed
 

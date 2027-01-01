@@ -1,5 +1,7 @@
 #include "core/building/build.h"
 
+#include "core/building/engines.h"
+
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -93,10 +95,10 @@ float area_in_square(const std::vector<Point> &points, int axis, float low_a, fl
 
 float Part::volume() const {
 	const Cell own = form().turned[turn].size, now = turned().size;
-	if (form().window < 0 || !stretched()) {
+	if (setup == 0 && (form().window < 0 || !stretched())) {
 		return form().volume * float(now.x * now.y * now.z) / float(own.x * own.y * own.z);
 	}
-	// Glass and frames are made anew stretched (Shape::window): pyramids from 0 over every plane.
+	// Glass and frames are made anew stretched (Shape::window), engines by their setup: pyramids from 0 over every plane.
 	float out = 0;
 	for (const Piece &piece : turned().pieces) {
 		for (const Piece::Plane &plane : piece.planes) {
@@ -108,6 +110,13 @@ float Part::volume() const {
 		}
 	}
 	return out;
+}
+
+float Part::mass() const {
+	if (form().drive == Drive::kEngine || form().drive == Drive::kManifold) {
+		return engine_mass(form(), setup);
+	}
+	return form().weight > 0 ? form().weight * volume() / std::max(form().volume, 1e-6f) : volume() * kCell * kCell * kCell * material_density(material);
 }
 
 bool Build::track_under(const Cell &at, int shape, int turn, std::uint32_t body, int &back, int &ahead) const {
@@ -152,15 +161,15 @@ bool Build::track_under(const Cell &at, int shape, int turn, std::uint32_t body,
 	return true;
 }
 
-Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Cell &size) const {
-	return why_not(at, shape, turn, size, nullptr);
+Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Make &make) const {
+	return why_not(at, shape, turn, make, nullptr);
 }
 
-Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Cell &size, const Spot *leaving_out) const {
-	if (!can_stretch(shape, turn, size)) {
+Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Make &make, const Spot *leaving_out) const {
+	if (!can_make(shape, turn, make)) {
 		return Refusal::kNoSuchPart;
 	}
-	const Cell box = turned_of(shape, turn, size).size;
+	const Cell box = turned_of(shape, turn, make).size;
 	for (int axis = 0; axis < 3; ++axis) {
 		if (at[axis] < -kReach || at[axis] + box[axis] > kReach) {
 			return Refusal::kTooFar;
@@ -170,13 +179,13 @@ Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Cell &s
 	if (m_parts.count(spot) && !(leaving_out && *leaving_out == spot)) { // a part is known by where it begins and its turn
 		return Refusal::kTaken;
 	}
-	for (const Spot &other : in_the_way(at, shape, turn, size)) {
+	for (const Spot &other : in_the_way(at, shape, turn, make)) {
 		if (!(leaving_out && *leaving_out == other)) {
 			return Refusal::kTaken;
 		}
 	}
 	if (shapes()[std::size_t(shape)].frame) {
-		const Turned &frame = turned_of(shape, turn, size);
+		const Turned &frame = turned_of(shape, turn, make);
 		if (!in_glass(at, frame, leaving_out)) {
 			return Refusal::kNotOnGlass;
 		}
@@ -187,12 +196,12 @@ Build::Refusal Build::why_not(const Cell &at, int shape, int turn, const Cell &s
 	return m_parts.size() >= kMostParts + (leaving_out ? 1 : 0) ? Refusal::kTooMany : Refusal::kNone;
 }
 
-std::vector<Spot> Build::in_the_way(const Cell &at, int shape, int turn, const Cell &size) const {
+std::vector<Spot> Build::in_the_way(const Cell &at, int shape, int turn, const Make &make) const {
 	std::vector<Spot> out;
-	if (!can_stretch(shape, turn, size)) {
+	if (!can_make(shape, turn, make)) {
 		return out;
 	}
-	const Turned &mine = turned_of(shape, turn, size);
+	const Turned &mine = turned_of(shape, turn, make);
 	each_cell(at, mine.size, [&](const Cell &c) {
 		each_in(c, [&](const Spot &other_at) {
 			if (std::find(out.begin(), out.end(), other_at) != out.end()) {
@@ -293,6 +302,9 @@ std::uint64_t print_of(const Cell &at, const Part &part) {
 	take(part.is_joint() ? part.head : 0x80000000u);
 	take(std::uint32_t(part.shape) << 16 | std::uint32_t(part.flags) << 8 | part.turn);
 	take(part.material);
+	if (part.setup != 0) {
+		take(part.setup);
+	}
 	for (int i = 0; i < part.form().paints; ++i) {
 		take(part.paint[std::size_t(i)]);
 	}
@@ -366,7 +378,7 @@ void Build::apply(const Spot &at, const Part *now) {
 }
 
 bool Build::place(const Cell &at, const Part &given) {
-	if (why_not(at, given.shape, given.turn, given.size) != Refusal::kNone) {
+	if (why_not(at, given.shape, given.turn, given.make()) != Refusal::kNone) {
 		return false;
 	}
 	Part part = given;
@@ -442,6 +454,85 @@ bool Build::reshape(const Spot &at, const Cell &to, const Cell &size) {
 		drop_loose_frames(old_low, old_high, mark);
 	}
 	return true;
+}
+
+Cell Build::refit_at(const Spot &at, const Part &part, std::uint32_t setup) {
+	const Point moved = part.turned().joint_point - turned_of(part.shape, part.turn, Make{ {}, setup }).joint_point;
+	return at.at + Cell{ int(std::lround(moved.x)), int(std::lround(moved.y)), int(std::lround(moved.z)) };
+}
+
+std::vector<Spot> Build::refit_cost(const std::vector<Refit> &all) const {
+	std::vector<Spot> out, sections;
+	for (const Refit &one : all) {
+		sections.push_back(one.at);
+	}
+	for (const Refit &one : all) {
+		const Part *old = part(one.at);
+		if (old == nullptr || !can_make(old->shape, old->turn, Make{ {}, one.setup }) || old->setup == one.setup) {
+			continue;
+		}
+		const auto add = [&](const Spot &spot) {
+			if (std::find(out.begin(), out.end(), spot) == out.end() && std::find(sections.begin(), sections.end(), spot) == sections.end()) {
+				out.push_back(spot);
+			}
+		};
+		const Cell to = refit_at(one.at, *old, one.setup);
+		for (const Spot &other : in_the_way(to, old->shape, old->turn, Make{ {}, one.setup })) {
+			add(other);
+		}
+		// Manifolds that are on a port there no longer is.
+		const Turned &now = turned_of(old->shape, old->turn, Make{ {}, one.setup });
+		for (const Spot &on : manifolds_on(*this, { one.at })) {
+			const Port &theirs = part(on)->turned().ports[0];
+			const bool stays = std::any_of(now.ports.begin(), now.ports.end(), [&](const Port &port) {
+				return port.kind == theirs.kind && (to_point(to) + port.at - to_point(on.at) - theirs.at).length() < 0.05f && port.way.dot(theirs.way) < -0.9f;
+			});
+			if (!stays) {
+				add(on);
+			}
+		}
+	}
+	return out;
+}
+
+Build::Refusal Build::why_not_refit(const std::vector<Refit> &all) const {
+	for (const Refit &one : all) {
+		const Part *old = part(one.at);
+		if (old == nullptr || old->form().drive != Drive::kEngine || !can_make(old->shape, old->turn, Make{ {}, one.setup })) {
+			return Refusal::kNoSuchPart;
+		}
+		const Cell to = refit_at(one.at, *old, one.setup), box = turned_of(old->shape, old->turn, Make{ {}, one.setup }).size;
+		for (int axis = 0; axis < 3; ++axis) {
+			if (to[axis] < -kReach || to[axis] + box[axis] > kReach) {
+				return Refusal::kTooFar;
+			}
+		}
+	}
+	return Refusal::kNone;
+}
+
+bool Build::refit(const std::vector<Refit> &all) {
+	if (why_not_refit(all) != Refusal::kNone) {
+		return false;
+	}
+	for (const Spot &spot : refit_cost(all)) {
+		remove(spot);
+	}
+	std::vector<std::pair<Cell, Part>> made;
+	for (const Refit &one : all) {
+		const Part old = *part(one.at);
+		if (old.setup == one.setup) {
+			continue;
+		}
+		made.push_back({ refit_at(one.at, old, one.setup), old });
+		made.back().second.setup = one.setup;
+		made.back().second.size = {};
+		remove(one.at);
+	}
+	for (const auto &[at, now] : made) { // (all old ones are gone: two may have swapped)
+		place(at, now);
+	}
+	return !made.empty();
 }
 
 bool Build::set_paint(const Spot &at, int paint, std::uint32_t color) {
@@ -655,7 +746,7 @@ Step Build::revert(const Step &step, bool back) {
 		if (now.had ? !here || !(*here == now.before) : here != nullptr) {
 			return; // it isn't what this step left
 		}
-		if (!now.had && why_not(now.at, now.after.shape, now.after.turn, now.after.size) != Refusal::kNone) {
+		if (!now.had && why_not(now.at, now.after.shape, now.after.turn, now.after.make()) != Refusal::kNone) {
 			return;
 		}
 
@@ -820,6 +911,17 @@ bool Build::cast(const Point &from, const Point &way, Hit &out, const std::vecto
 				}
 				const int axis = out.side / 2;
 				out.free[axis] = out.side % 2 ? at[axis] + size[axis] : at[axis] - 1;
+				if (part.form().drive == Drive::kEngine) { // the first cell that way with room beside its cylinders
+					const Hull cell = hull_of({ { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 1, 1, 0 }, { 0, 0, 1 }, { 1, 0, 1 }, { 0, 1, 1 }, { 1, 1, 1 } });
+					const auto taken = [&](const Cell &c) {
+						return std::any_of(part.turned().hulls.begin(), part.turned().hulls.end(), [&](const Hull &hull) { return overlap(hull, to_point(at), cell, to_point(c)); });
+					};
+					Cell c = out.free;
+					for (c[axis] = int(std::floor(in[axis])); c[axis] != out.free[axis] && taken(c);) {
+						c[axis] += out.side % 2 ? 1 : -1;
+					}
+					out.free = c;
+				}
 				const Point front = p + to_point(at) + normal * 0.02f;
 				out.front = { int(std::floor(front.x)), int(std::floor(front.y)), int(std::floor(front.z)) };
 			};
@@ -1179,6 +1281,9 @@ bool Build::side_filled(const Cell &behind, int side, std::int64_t body, bool wi
 
 bool Build::hidden(const Spot &spot, const Part &part, const Face &face, bool drawing) const {
 	const bool with_glass = !drawing || face.glass, with_frames = drawing;
+	if (face.side < 0 && face.detail) {
+		return false;
+	}
 	if (face.side < 0) {
 		return face_against(spot, part, face, with_glass, with_frames);
 	}
@@ -1190,6 +1295,8 @@ bool Build::hidden(const Spot &spot, const Part &part, const Face &face, bool dr
 }
 
 struct Build::Drawn {
+	std::vector<std::int32_t> near, far; // indices of what is only there near by, and only far away
+	bool with_far = false;
 	int apart = kAllApart; // only faces of this (Piece::apart)
 	// Whole squares by the plane they are on: (side, place along it, colour, body) -> (a, b).
 	std::map<std::tuple<int, int, std::uint32_t, float>, std::vector<std::pair<int, int>>> squares;
@@ -1657,8 +1764,25 @@ void Build::draw(const Spot &spot, const Part &part, int moving, const Cell *low
 			to.mesh.bodies.push_back(body);
 			to.mesh.grid.push_back(face.grid ? 1.0f : 0.0f);
 		}
+		std::vector<std::int32_t> &indices = face.seen == Seen::kNear ? to.near : to.mesh.indices;
 		for (std::int32_t i = 2; i < std::int32_t(face.points.size()); ++i) { // Godot: clockwise
-			to.mesh.indices.insert(to.mesh.indices.end(), { first, first + i, first + i - 1 });
+			indices.insert(indices.end(), { first, first + i, first + i - 1 });
+		}
+	}
+	if (!out.with_far || moving == 1) {
+		return;
+	}
+	for (const Face &face : turned.far_faces) {
+		const std::int32_t first = std::int32_t(out.mesh.points.size());
+		for (const Point &p : face.points) {
+			out.mesh.points.push_back((p + to_point(at)) * kCell);
+			out.mesh.normals.push_back(face.normal);
+			out.mesh.colors.push_back(part.paint[std::size_t(face.paint)]);
+			out.mesh.bodies.push_back(body_key(part.body));
+			out.mesh.grid.push_back(0.0f);
+		}
+		for (std::int32_t i = 2; i < std::int32_t(face.points.size()); ++i) {
+			out.far.insert(out.far.end(), { first, first + i, first + i - 1 });
 		}
 	}
 }
@@ -1723,6 +1847,11 @@ Mesh Build::finish(const Drawn &drawn) {
 			}
 		}
 	}
+	if (drawn.with_far && !drawn.near.empty()) {
+		mesh.far = mesh.indices;
+		mesh.far.insert(mesh.far.end(), drawn.far.begin(), drawn.far.end());
+	}
+	mesh.indices.insert(mesh.indices.end(), drawn.near.begin(), drawn.near.end());
 	return mesh;
 }
 
@@ -1752,6 +1881,7 @@ Mesh Build::body_mesh(const std::vector<BodyPlan> &plan, int body, const Filling
 	const BodyPlan &own = plan[std::size_t(body)];
 	Drawn drawn, glassy, darker;
 	drawn.apart = apart;
+	drawn.with_far = apart == 0;
 	drawn.glass = glass != nullptr ? &glassy : nullptr;
 	drawn.dark = dark != nullptr ? &darker : nullptr;
 	for (const auto &[at, part] : m_parts) {

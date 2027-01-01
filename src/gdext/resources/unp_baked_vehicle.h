@@ -56,6 +56,7 @@ public:
 	// toward its +x end)}], one for each wheel, axle and driver's seat.
 	Array get_apart() const;
 	Array get_mesh(int body) const;          // for ArrayMesh
+	PackedInt32Array get_far_indices(int body) const; // of get_mesh() as seen from far away, without small details; empty: the same
 	Array get_glass_mesh(int body) const;    // the same for its glass ([] if it has none)
 	Array get_dark_glass_mesh(int body) const; // its glass that isn't seen through: in the walls of hidden spaces
 	Array get_collider_mesh(int body) const; // the same for what the physics has

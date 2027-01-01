@@ -4,8 +4,8 @@ extends RefCounted
 ## strokes, louder the more cylinders it has and the harder it works; the gears and shafts behind it;
 ## and shift; and the wheels, that roll over the ground or slide on it, each kind of ground its own way.
 
-const RUNS := 120.0              # rpm: less than this it is off
-const FULL := 2800.0
+const RUNS := 0.2                # of its idle speed: slower than this it is off
+const MUFFLED := 0.35            # how much quieter an engine is with exhaust manifolds on all its cylinders
 const LOW_FIRES := 20.0          # strokes a second in "engine_low" ...
 const HIGH_FIRES := 90.0         # ... and in "engine_high" and "engine_roar"
 const MOST_ENGINES := 6          # of one vehicle that are heard, the first
@@ -28,7 +28,7 @@ func _init(sounds: WorldSounds, vehicle: Vehicle) -> void:
 	_vehicle = vehicle
 	_drive = vehicle.machines
 	for i in mini(_drive.engine_count(), MOST_ENGINES):
-		_on.append(_drive.rpm(i) > RUNS)   # it ran before one came near
+		_on.append(_runs(i))   # it ran before one came near
 	_gears = _gears_now()
 	_low = _drive.is_low()
 
@@ -38,7 +38,7 @@ func hush() -> void:
 		loop.queue_free()
 	_loops.clear()
 	for i in _on.size():
-		_on[i] = _drive.rpm(i) > RUNS
+		_on[i] = _runs(i)
 	_gears = _gears_now()
 	_low = _drive.is_low()
 
@@ -98,17 +98,22 @@ func _gears_now() -> PackedInt32Array:
 	return out
 
 
+func _runs(i: int) -> bool:
+	return _drive.rpm(i) > RUNS * float(_drive.info.engines[i].idle)
+
+
 func _engine(i: int, delta: float) -> void:
 	var engine: Dictionary = _drive.info.engines[i]
 	var at := _vehicle.body_frame(engine.body) * (engine.middle as Vector3)
 	var rpm := _drive.rpm(i)
-	var size := clampf(sqrt(float(engine.cylinders) / 6.0), 0.45, 1.7)
-	if (rpm > RUNS) != _on[i]:
+	var size := clampf(sqrt(float(engine.litres) / 4.5), 0.45, 1.7)
+	var idle := float(engine.idle)
+	if _runs(i) != _on[i]:
 		_on[i] = not _on[i]
 		_sounds.play_at("engine_start" if _on[i] else "engine_stop", at, linear_to_db(size), clampf(1.25 - 0.2 * size, 0.85, 1.15))
 	var works := _drive.load_of(i)
 	var fires := rpm / 60.0 * float(engine.cylinders) * 0.5   # each cylinder every second turn
-	var loud := smoothstep(RUNS, 450.0, rpm) * size * lerpf(0.4, 1.0, clampf(rpm / FULL, 0.0, 1.0)) * lerpf(0.6, 1.0, works) if _on[i] else 0.0
+	var loud := smoothstep(RUNS * idle, 0.75 * idle, rpm) * size * (1.0 - MUFFLED * float(engine.served[3]) / float(engine.cylinders)) * lerpf(0.4, 1.0, clampf(rpm / float(engine.limit), 0.0, 1.0)) * lerpf(0.6, 1.0, works) if _on[i] else 0.0
 	var high := smoothstep(28.0, 60.0, fires)
 	_run("engine_low", at, loud * sqrt(1.0 - high), delta, fires / LOW_FIRES, i)
 	_run("engine_high", at, loud * sqrt(high), delta, fires / HIGH_FIRES, i)

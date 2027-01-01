@@ -26,6 +26,7 @@ void UnpBakedVehicle::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_drive", "settings"), &UnpBakedVehicle::get_drive);
 	ClassDB::bind_method(D_METHOD("get_apart"), &UnpBakedVehicle::get_apart);
 	ClassDB::bind_method(D_METHOD("get_mesh", "body"), &UnpBakedVehicle::get_mesh);
+	ClassDB::bind_method(D_METHOD("get_far_indices", "body"), &UnpBakedVehicle::get_far_indices);
 	ClassDB::bind_method(D_METHOD("get_glass_mesh", "body"), &UnpBakedVehicle::get_glass_mesh);
 	ClassDB::bind_method(D_METHOD("get_dark_glass_mesh", "body"), &UnpBakedVehicle::get_dark_glass_mesh);
 	ClassDB::bind_method(D_METHOD("get_collider_mesh", "body"), &UnpBakedVehicle::get_collider_mesh);
@@ -220,6 +221,15 @@ Dictionary UnpBakedVehicle::get_body(int index) const {
 Array UnpBakedVehicle::get_mesh(int body) const {
 	ERR_FAIL_INDEX_V(body, int(m_bodies.size()), Array());
 	return to_arrays(m_bodies[std::size_t(body)].mesh);
+}
+
+PackedInt32Array UnpBakedVehicle::get_far_indices(int body) const {
+	PackedInt32Array out;
+	ERR_FAIL_INDEX_V(body, int(m_bodies.size()), out);
+	const std::vector<std::int32_t> &far = m_bodies[std::size_t(body)].mesh.far;
+	out.resize(int64_t(far.size()));
+	std::copy(far.begin(), far.end(), out.ptrw());
+	return out;
 }
 
 Array UnpBakedVehicle::get_glass_mesh(int body) const {

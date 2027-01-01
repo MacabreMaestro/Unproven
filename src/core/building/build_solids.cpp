@@ -205,6 +205,84 @@ Solid machine_solid(const Cell &at, const Part &part) {
 	return out;
 }
 
+// Engines and manifolds: their crankcase, and each cylinder a box. Those alike in a row along their shaft are one.
+void add_engines(std::vector<std::pair<Spot, const Part *>> &engines, std::vector<Solid> &out) {
+	const auto along = [](const Part &part) { // (of a manifold, the axis its crankshaft is along)
+		const Point way = turn_point(part.turn, { 0, 0, 1 });
+		return std::fabs(way.x) > 0.5f ? 0 : std::fabs(way.y) > 0.5f ? 1 : 2;
+	};
+	const auto key = [&](const std::pair<Spot, const Part *> &one) {
+		const int axis = along(*one.second), a = (axis + 1) % 3, b = (axis + 2) % 3;
+		return std::tuple{ one.second->shape, one.second->turn, one.second->setup, one.first.at[a], one.first.at[b], one.first.at[axis] };
+	};
+	std::sort(engines.begin(), engines.end(), [&](const auto &p, const auto &q) { return key(p) < key(q); });
+	for (std::size_t i = 0; i < engines.size();) {
+		const auto &[spot, part] = engines[i];
+		const int axis = along(*part), a = (axis + 1) % 3, b = (axis + 2) % 3;
+		const Turned &turned = part->turned();
+		const int length = turned.size[axis];
+		std::size_t end = i + 1;
+		while (end < engines.size() && engines[end].second->shape == part->shape && engines[end].second->turn == part->turn && engines[end].second->setup == part->setup &&
+				engines[end].first.at[a] == spot.at[a] && engines[end].first.at[b] == spot.at[b] && engines[end].first.at[axis] == spot.at[axis] + int(end - i) * length) {
+			++end;
+		}
+		const float more = float((int(end - i) - 1) * length);
+		const Point low{ float(spot.at.x), float(spot.at.y), float(spot.at.z) };
+		float space = 0; // m^3
+		const std::size_t first = out.size();
+		for (const Hull &hull : turned.hulls) {
+			Point middle;
+			for (const Point &p : hull.points) {
+				middle = middle + p * (1.0f / float(hull.points.size()));
+			}
+			float from = 1e9f, to = -1e9f, thick = 1e9f;
+			for (const Point &normal : hull.normals) { // how far it reaches each way
+				float most = 0;
+				for (const Point &p : hull.points) {
+					most = std::max(most, std::fabs(normal.dot(p - middle)));
+				}
+				thick = std::fabs(normal[axis]) > 0.9f ? thick : std::min(thick, most);
+			}
+			const float shrink = std::max(0.2f, 1.0f - Build::kGive / std::max(thick, 1e-3f)); // about kGive smaller all round
+			Solid solid;
+			solid.box = false;
+			for (const Point &p : hull.points) {
+				Point q = middle + (p - middle) * shrink;
+				const bool far = p[axis] > middle[axis];
+				q[axis] = far ? p[axis] - Build::kGive + more : p[axis] + Build::kGive;
+				from = std::min(from, q[axis]);
+				to = std::max(to, q[axis]);
+				solid.points.push_back((q + low) * kCell);
+			}
+			// Its volume: that of its outline across the shaft, as long as it is.
+			float area = 0;
+			for (const Piece &piece : turned.pieces) {
+				for (const Piece::Plane &plane : piece.planes) {
+					if (std::fabs(plane.normal[axis]) > 0.9f && std::all_of(plane.points.begin(), plane.points.end(), [&](const Point &p) {
+							return std::any_of(hull.points.begin(), hull.points.end(), [&](const Point &q) { return (p - q).length() < 1e-3f; });
+						})) {
+						Point twice;
+						for (std::size_t k = 2; k < plane.points.size(); ++k) {
+							twice = twice + (plane.points[k - 1] - plane.points[0]).cross(plane.points[k] - plane.points[0]);
+						}
+						area = std::max(area, 0.5f * twice.length());
+					}
+				}
+			}
+			space += area * shrink * shrink * (to - from) * kCell * kCell * kCell;
+			out.push_back(std::move(solid));
+		}
+		float mass = 0;
+		for (std::size_t k = i; k < end; ++k) {
+			mass += engines[k].second->mass();
+		}
+		for (std::size_t k = first; k < out.size(); ++k) {
+			out[k].density = mass / std::max(space, 1e-6f);
+		}
+		i = end;
+	}
+}
+
 } // namespace
 
 std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int body, const Filling *filling) const {
@@ -228,6 +306,7 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 		const Piece *piece;
 	};
 	std::vector<Wedged> pieces;
+	std::vector<std::pair<Spot, const Part *>> engines;
 	for (const auto &[spot, part] : m_parts) {
 		const Cell &at = spot.at;
 		const bool mine = own.has(part.body);
@@ -237,7 +316,9 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			continue;
 		}
 		if (part.form().drive != Drive::kNone && part.form().drive != Drive::kSeat) {
-			if (mine) {
+			if (mine && (part.form().drive == Drive::kEngine || part.form().drive == Drive::kManifold)) {
+				engines.push_back({ spot, &part });
+			} else if (mine) {
 				out.push_back(machine_solid(at, part));
 			}
 			continue;
@@ -275,6 +356,8 @@ std::vector<Solid> Build::body_solids(const std::vector<BodyPlan> &plan, int bod
 			}
 		}
 	}
+
+	add_engines(engines, out);
 
 	// A filled space of this body: every cell of it, but those where something of another body or
 	// a joint is (a door's leaf, the head of a servo), which keep their room to move. Its cells join

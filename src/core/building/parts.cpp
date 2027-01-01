@@ -1,5 +1,8 @@
 #include "core/building/parts.h"
 
+#include "core/building/engine_shapes.h"
+#include "core/building/engines.h"
+
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -289,10 +292,11 @@ struct Options {
 	bool faced = false;      // Shape::faced; what has `decor` is
 	int ladder = -1;        // Shape::ladder
 	float grip_span = 0;    // Shape::grip_span
-	Drive drive = Drive::kNone; // Shape::drive, cylinders, litres, weight; Turned::shafts
-	int cylinders = 0;
-	float litres = 0, weight = 0;
+	Drive drive = Drive::kNone; // Shape::drive, weight; Turned::shafts
+	float weight = 0;
 	std::vector<Shaft> shafts;
+	const EngineDrawing *drawing = nullptr; // what is seen, in place of the sides of its pieces
+	int only = -1;              // the one turn it is made in; -1: all
 };
 
 std::vector<Point> box(float x0, float y0, float z0, float x1, float y1, float z1) {
@@ -319,8 +323,6 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	shape.ladder = options.ladder;
 	shape.grip_span = options.grip_span;
 	shape.drive = options.drive;
-	shape.cylinders = options.cylinders;
-	shape.litres = options.litres;
 	shape.weight = options.weight;
 	shape.faced = options.faced || !options.decor.empty();
 	shape.own_colors.fill(Shape::kPlacedColor);
@@ -367,6 +369,23 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			}
 		}
 	}
+	if (options.drawing != nullptr) {
+		for (const EngineDrawing::Side &side : options.drawing->sides) {
+			Face face;
+			face.points = side.points;
+			face.normal = side.normal;
+			face.paint = side.paint;
+			face.side = side_of(side.normal, side.normal.dot(side.points[0]), size);
+			face.grid = false;
+			face.detail = true;
+			face.seen = side.seen;
+			face.piece = 0;
+			(side.seen == Seen::kFar ? base.far_faces : base.faces).push_back(std::move(face));
+		}
+		shape.paints = int(options.drawing->colors.size());
+		std::copy(options.drawing->colors.begin(), options.drawing->colors.end(), shape.own_colors.begin());
+		base.ports = options.drawing->ports;
+	}
 	// What is seen of it. Triangles that together fill a whole side become that side.
 	// Not where glass and what isn't (a frame) share a side: each keeps faces of its own.
 	std::array<float, kSides> filled{};
@@ -387,7 +406,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	std::array<bool, kSides> full{};
 	// Which colour each face has: a whole side one of its own, else as its piece says.
 	std::vector<std::pair<int, int>> keys;
-	for (int side = 0; side < kSides; ++side) {
+	for (int side = 0; side < kSides && options.drawing == nullptr; ++side) {
 		const int a = (side / 2 + 1) % 3, b = (side / 2 + 2) % 3;
 		full[side] = std::fabs(filled[side] - float(size[a] * size[b])) < 0.01f && glass_on[side] != 3 && moving_on[side] != 3;
 		if (!full[side]) {
@@ -415,7 +434,7 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		// A window's whole side is in the colour of its pane (or frame), not one of its own.
 		keys.push_back(shape.glass && group_on[side] >= 0 ? std::pair<int, int>{ 1, group_on[side] } : std::pair<int, int>{ 0, side });
 	}
-	for (std::size_t i = 0; i < base.pieces.size(); ++i) {
+	for (std::size_t i = 0; i < base.pieces.size() && options.drawing == nullptr; ++i) {
 		const Piece &piece = base.pieces[i];
 		for (const Piece::Plane &plane : piece.planes) {
 			if (!piece.ramp && !plane.inner && !(plane.side >= 0 && full[plane.side])) {
@@ -441,12 +460,12 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	std::vector<std::pair<int, int>> known = keys;
 	std::sort(known.begin(), known.end());
 	known.erase(std::unique(known.begin(), known.end()), known.end());
-	for (std::size_t i = 0; i < base.faces.size(); ++i) {
+	for (std::size_t i = 0; i < keys.size(); ++i) {
 		base.faces[i].paint = std::min(int(std::lower_bound(known.begin(), known.end(), keys[i]) - known.begin()), kPaints - 1);
 	}
-	shape.paints = std::max(1, std::min(int(known.size()), kPaints));
+	shape.paints = options.drawing != nullptr ? shape.paints : std::max(1, std::min(int(known.size()), kPaints));
 	for (const Face &face : base.faces) {
-		if (face.piece >= 0) {
+		if (face.piece >= 0 && options.drawing == nullptr) {
 			shape.own_colors[std::size_t(face.paint)] = bodies[std::size_t(face.piece)].color;
 		}
 	}
@@ -482,6 +501,9 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 	}
 
 	for (int t = 0; t < kTurns; ++t) {
+		if (options.only >= 0 && t != options.only) {
+			continue;
+		}
 		const Matrix &m = turns()[t];
 		const Cell far = apply(m, size);
 		const Point shift{ float(std::max(0, -far.x)), float(std::max(0, -far.y)), float(std::max(0, -far.z)) };
@@ -506,6 +528,11 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			shaft.at = move(shaft.at);
 			shaft.way = image(m, shaft.way);
 		}
+		for (Port &port : out.ports) {
+			port.at = move(port.at);
+			port.way = image(m, port.way);
+			port.out = image(m, port.out);
+		}
 		for (Rod &rod : out.rods) {
 			rod.base = move(rod.base);
 			rod.head = move(rod.head);
@@ -522,15 +549,17 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 		if (base.has_base_box()) {
 			box_of(base.base_low, base.base_high, out.base_low, out.base_high);
 		}
-		for (Face &face : out.faces) {
-			for (Point &p : face.points) {
-				p = move(p);
+		for (std::vector<Face> *faces : { &out.faces, &out.far_faces }) {
+			for (Face &face : *faces) {
+				for (Point &p : face.points) {
+					p = move(p);
+				}
+				if (is_mirrored(t)) { // counterclockwise again
+					std::reverse(face.points.begin(), face.points.end());
+				}
+				face.normal = image(m, face.normal);
+				face.side = side_of(face.normal, face.normal.dot(face.points[0]), out.size);
 			}
-			if (is_mirrored(t)) { // counterclockwise again
-				std::reverse(face.points.begin(), face.points.end());
-			}
-			face.normal = image(m, face.normal);
-			face.side = side_of(face.normal, face.normal.dot(face.points[0]), out.size);
 		}
 		for (Piece &piece : out.pieces) {
 			for (Piece::Plane &plane : piece.planes) {
@@ -586,6 +615,10 @@ Shape make(const std::string &name, const Cell &size, const std::vector<Body> &b
 			}
 		}
 		out.key = own_cell(out.hulls, out.size);
+		if (options.drive == Drive::kEngine) { // one of its crankcase, the same whatever cylinders it has
+			const Point in = out.joint_point - Point{ 0.25f, 0.25f, 0.25f };
+			out.key = { int(std::floor(in.x)), int(std::floor(in.y)), int(std::floor(in.z)) };
+		}
 	}
 
 	return shape;
@@ -2004,39 +2037,42 @@ Shape wheel() {
 	return make("wheel", { 1, 5, 5 }, bodies, -1, machine(Drive::kWheel, 65, { { { 0, kC, kC }, { -1, 0, 0 }, true }, { { 1, kC, kC }, { 1, 0, 0 }, true } }));
 }
 
-// One slice of a small engine: the crankcase, one cell every way, with its shaft along z through
-// the middle, and cylinders that stand out of it at `angles` (degrees from +y toward +x), `reach`
-// cells long from the shaft.
-Shape engine(const std::string &name, const Cell &size, float cx, float cy, const std::vector<float> &angles, float reach, float half, float r) {
+// A section of an engine, or a manifold, with a setup (engines.h); `form` as new_engine() or new_manifold()
+// makes it. In one turn only, or all.
+Shape engineered(const Shape &form, std::uint32_t setup, int only = -1) {
+	const bool engine = form.drive == Drive::kEngine;
+	const EngineDrawing drawing = engine ? draw_engine(form, setup) : draw_manifold(form, setup);
 	std::vector<Body> bodies;
-	if (r > 0) { // round, for cylinders all around
-		bodies.push_back(rod({ cx, cy, 0 }, { cx, cy, 1 }, r, 0, kIron));
-	} else {
-		bodies.push_back(part_of(box(cx - 0.5f, cy - 0.5f, 0, cx + 0.5f, cy + 0.5f, 1), 0, kIron));
-		r = 0.5f;
+	for (const std::vector<Point> &solid : drawing.solids) {
+		bodies.push_back(part_of(solid, 0, kIron));
 	}
-	for (const float degrees : angles) {
-		const float angle = degrees * kPi / 180.0f, s = std::sin(angle), c = std::cos(angle);
-		const auto slab = [&](float out0, float out1, float wide, float z0, float z1, int group, std::uint32_t color) {
-			std::vector<Point> points;
-			for (const float z : { z0, z1 }) {
-				for (const float out : { out0, out1 }) {
-					for (const float across : { -wide, wide }) {
-						points.push_back({ cx + out * s + across * c, cy + out * c - across * s, z });
-					}
-				}
-			}
-			bodies.push_back(part_of(std::move(points), group, color));
-		};
-		slab(r - 0.05f, reach - 0.42f, half * 0.8f, 0.1f, 0.9f, 1, kIron);      // the cylinder
-		slab(r - 0.05f, reach - 0.42f, half * 0.6f, 0, 1, 1, kIron);            // the block it is in, on to the next one's
-		slab(reach - 0.42f, reach - 0.14f, half, 0.02f, 0.98f, 2, kDarkIron);   // its head
-		slab(reach - 0.14f, reach, half * 0.6f, 0.02f, 0.98f, 3, Shape::kPlacedColor); // and the cover on that
-	}
-	Options options = machine(Drive::kEngine, 12.0f + 34.0f * float(angles.size()), { { { cx, cy, 0 }, { 0, 0, -1 } }, { { cx, cy, 1 }, { 0, 0, 1 } } });
-	options.cylinders = int(angles.size());
-	options.litres = 0.75f;
-	return make(name, size, bodies, -1, options);
+	Options options = machine(form.drive, engine_mass(form, setup), drawing.shafts);
+	options.boxed = false; // others may stand between its cylinders
+	options.drawing = &drawing;
+	options.only = only;
+	options.point = drawing.middle;
+	Shape out = make(form.name, drawing.size, bodies, -1, options);
+	out.engine_size = form.engine_size;
+	out.radial = form.radial;
+	out.service = form.service;
+	return out;
+}
+
+Shape new_engine(const std::string &name, int size, bool radial) {
+	Shape form;
+	form.name = name;
+	form.drive = Drive::kEngine;
+	form.engine_size = size;
+	form.radial = radial;
+	return engineered(form, 0);
+}
+
+Shape new_manifold(const std::string &name, Service service) {
+	Shape form;
+	form.name = name;
+	form.drive = Drive::kManifold;
+	form.service = service;
+	return engineered(form, 0);
 }
 
 // Whoever sits in it looks toward -z. Only what is seen of it is in the way of other parts; its
@@ -2126,7 +2162,9 @@ void find_mirrors(Shape &shape) {
 	for (int t = 0; t < kTurns; ++t) {
 		Way way;
 		way.turn = t;
-		if ((!shape.faced || t == 0 || t == left_right) && alike(shape, shape.turned[std::size_t(t)], shape.turned[0], way.paint)) {
+		// (An engine's sides may all look alike, but its setup says which is which: only itself, mirrored if it has to be.)
+		const bool made_ways = shape.drive == Drive::kEngine || shape.drive == Drive::kManifold;
+		if ((!made_ways || t == 0) && (!shape.faced || t == 0 || t == left_right) && alike(shape, shape.turned[std::size_t(t)], shape.turned[0], way.paint)) {
 			all.push_back(way);
 			if (is_mirrored(t) && turn_after(t, t) == 0) { // a mirror undoes itself; turned and mirrored at once isn't one
 				mirrored.push_back(way);
@@ -2345,17 +2383,6 @@ std::vector<Shape> make_all() {
 	out.push_back(ladder(Ladder::kWideHandle, "handle_wide"));
 	out.push_back(ladder(Ladder::kLadder, "ladder"));
 	// Machines (Shape::drive): the parts of a drivetrain, its wheels and who drives it.
-	out.push_back(engine("engine_small", { 1, 3, 1 }, 0.5f, 0.5f, { 0 }, 2.5f, 0.42f, 0));
-	out.push_back(engine("engine_small_v60", { 3, 3, 1 }, 1.5f, 0.5f, { -30, 30 }, 2.25f, 0.42f, 0));
-	out.push_back(engine("engine_small_v90", { 3, 2, 1 }, 1.5f, 0.5f, { -45, 45 }, 1.7f, 0.4f, 0));
-	out.push_back(engine("engine_small_flat", { 5, 1, 1 }, 2.5f, 0.5f, { -90, 90 }, 2.5f, 0.42f, 0));
-	for (const int count : { 3, 5, 7, 9 }) {
-		std::vector<float> angles;
-		for (int i = 0; i < count; ++i) {
-			angles.push_back(360.0f * float(i) / float(count));
-		}
-		out.push_back(engine("engine_small_radial_" + std::to_string(count), { 5, 5, 1 }, 2.5f, 2.5f, angles, 2.45f, std::min(0.45f, 2.6f / float(count)), 0.85f));
-	}
 	out.push_back(shaft_straight());
 	out.push_back(shaft_bent("shaft_corner", false));
 	out.push_back(shaft_bent("shaft_tee", true));
@@ -2367,6 +2394,19 @@ std::vector<Shape> make_all() {
 	out.push_back(driver_seat());
 	out.push_back(transfer_case());
 	out.push_back(wishbone("wishbone", 3));
+	// Engines: sections of crankshaft to put cylinders on (engines.h), and what goes on those.
+	const char *const sizes[kEngineSizes] = { "small", "medium", "large", "huge" };
+	for (const bool radial : { false, true }) {
+		for (int size = 0; size < kEngineSizes; ++size) {
+			if (!radial || kRadialCounts[std::size_t(size)] > 0) {
+				out.push_back(new_engine(std::string(radial ? "radial_" : "crankshaft_") + sizes[size], size, radial));
+			}
+		}
+	}
+	const char *const services[kServices] = { "manifold_air", "manifold_fuel", "manifold_coolant", "manifold_exhaust" };
+	for (int i = 0; i < kServices; ++i) {
+		out.push_back(new_manifold(services[i], Service(i)));
+	}
 	// What follows from what a part is, the same for every part, new ones too:
 	//   stretchy   what isn't boxed and has no joint (blocks, wedges, panels), and a straight pipe
 	//              along its length; not joints, controls, lights, bends or junctions
@@ -2497,9 +2537,21 @@ Shape remade(const Shape &form, const Cell &size) {
 
 Hull hull_of(const std::vector<Point> &points) { return make_hull(points, hull_planes(points)); }
 
-const Turned &turned_of(int shape, int turn, const Cell &size) {
+const Turned &turned_of(int shape, int turn, const Make &make) {
 	const Shape &form = shapes()[std::size_t(shape)];
 	const Turned &own = form.turned[std::size_t(turn)];
+	const Cell &size = make.size;
+	if (make.setup != 0) {
+		static std::mutex lock;
+		static std::unordered_map<std::uint64_t, std::unique_ptr<Turned>> made; // (its elements never move)
+		const std::uint64_t key = std::uint64_t(make.setup) | std::uint64_t(shape) << 32 | std::uint64_t(turn) << 48;
+		const std::lock_guard<std::mutex> hold(lock);
+		std::unique_ptr<Turned> &found = made[key];
+		if (!found) {
+			found = std::make_unique<Turned>(engineered(form, make.setup, turn).turned[std::size_t(turn)]);
+		}
+		return *found;
+	}
 	if (size.x <= 0 || size.y <= 0 || size.z <= 0 || size == own.size) {
 		return own;
 	}
@@ -2586,6 +2638,10 @@ void drag_side(int shape, int turn, Cell &at, Cell &size, int side, int cells) {
 	}
 }
 
+bool can_make(int shape, int turn, const Make &make) {
+	return make.setup == 0 ? can_stretch(shape, turn, make.size) : shape >= 0 && shape < int(shapes().size()) && turn >= 0 && turn < kTurns && setup_fits(shapes()[std::size_t(shape)], make.setup);
+}
+
 bool can_stretch(int shape, int turn, const Cell &size) {
 	if (shape < 0 || shape >= int(shapes().size()) || turn < 0 || turn >= kTurns) {
 		return false;
@@ -2656,6 +2712,37 @@ const Retired *find_retired(const std::string &name) {
 			}
 			out.push_back(left);
 			add(heavy_servo(std::string(kind) + "_turned_right", size, true, 0), std::string(kind) + "_turned", true);
+		}
+		// Engines of a set shape (until 0.3.16): sections that are made with the same cylinders. Their colours were
+		// the crankcase, cylinders, heads and covers, those of the one in line after one for its underside.
+		const auto engine = [&](const std::string &name, const std::string &now, const Crank &crank, const Cell &size, const Point &middle) {
+			Retired one;
+			one.name = name;
+			one.shape = find_shape(now);
+			one.setup = crank.setup();
+			one.size = size;
+			one.middle = middle;
+			one.paint = name == "engine_small" ? std::array<int, kPaints>{ 0, 0, 1, 2, 3 } : std::array<int, kPaints>{ 0, 1, 2, 3 };
+			for (std::size_t i = name == "engine_small" ? 5 : 4; i < one.paint.size(); ++i) {
+				one.paint[i] = -1;
+			}
+			out.push_back(one);
+		};
+		Crank line, v, flat;
+		line.mask = 1u;
+		v.mask = 0b100001u; // the sides at 30 degrees to the left and right of an edge on top
+		v.roll = 1;
+		v.sides = 0b000001u; // their intakes between them
+		flat.mask = 0b010010u; // at 90 and 270 degrees
+		flat.roll = 1;
+		engine("engine_small", "crankshaft_small", line, { 1, 3, 1 }, { 0.5f, 0.5f, 0.5f });
+		engine("engine_small_v60", "crankshaft_small", v, { 3, 3, 1 }, { 1.5f, 0.5f, 0.5f });
+		engine("engine_small_v90", "crankshaft_small", v, { 3, 2, 1 }, { 1.5f, 0.5f, 0.5f });
+		engine("engine_small_flat", "crankshaft_small", flat, { 5, 1, 1 }, { 2.5f, 0.5f, 0.5f });
+		for (const auto &[cylinders, count] : { std::pair{ 3, 1 }, std::pair{ 5, 0 }, std::pair{ 7, 2 }, std::pair{ 9, 3 } }) {
+			Crank all_round;
+			all_round.count = count;
+			engine("engine_small_radial_" + std::to_string(cylinders), "radial_small", all_round, { 5, 5, 1 }, { 2.5f, 2.5f, 0.5f });
 		}
 		return out;
 	}();

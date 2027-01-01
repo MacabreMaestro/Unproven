@@ -44,7 +44,7 @@ Point middle_of(const Machine &machine) {
 Point left_of(const Point &forward) { return Point{ 0, 1, 0 }.cross(forward); }
 } // namespace
 
-bool fit_shaft(const Build &build, const Spot &on, int side, const Point &point, int shape, const Cell &size, int turn, bool keep_turn, ShaftFit &out) {
+bool fit_shaft(const Build &build, const Spot &on, int side, const Point &point, int shape, const Make &make, int turn, bool keep_turn, ShaftFit &out) {
 	constexpr float kNear = 1.3f; // cells from a shaft's end that still mean it; a hub is meant by the whole side
 	const Part *under = build.part(on);
 	if (under == nullptr || shape < 0 || shape >= int(shapes().size()) || shapes()[std::size_t(shape)].turned[0].shafts.empty()) {
@@ -61,7 +61,7 @@ bool fit_shaft(const Build &build, const Spot &on, int side, const Point &point,
 		}
 		const Point there = shaft.at + Point{ float(on.at.x), float(on.at.y), float(on.at.z) };
 		const float away = (there - point).length();
-		if (away < nearest && (shaft.hub || away < kNear)) {
+		if (away < nearest && (shaft.hub || away < kNear || under->form().drive == Drive::kEngine)) {
 			nearest = away;
 			end = &shaft;
 			end_at = there;
@@ -72,6 +72,9 @@ bool fit_shaft(const Build &build, const Spot &on, int side, const Point &point,
 	}
 	std::vector<int> turns = { turn };
 	if (!keep_turn) {
+		if (under->form().drive == Drive::kEngine && under->shape == shape) { // as the section before it
+			turns.insert(turns.begin(), under->turn);
+		}
 		turns.push_back(under->turn);
 		for (const bool upright : { true, false }) {
 			for (int t = 0; t < kRotations; ++t) {
@@ -83,10 +86,10 @@ bool fit_shaft(const Build &build, const Spot &on, int side, const Point &point,
 	}
 	bool found = false;
 	for (const int t : turns) {
-		Cell box;
-		if (size.x > 0) {
-			const Point turned = turn_point(t, { float(size.x), float(size.y), float(size.z) });
-			box = { int(std::lround(std::fabs(turned.x))), int(std::lround(std::fabs(turned.y))), int(std::lround(std::fabs(turned.z))) };
+		Make box{ {}, make.setup };
+		if (make.size.x > 0) {
+			const Point turned = turn_point(t, { float(make.size.x), float(make.size.y), float(make.size.z) });
+			box.size = { int(std::lround(std::fabs(turned.x))), int(std::lround(std::fabs(turned.y))), int(std::lround(std::fabs(turned.z))) };
 		}
 		for (const Shaft &shaft : turned_of(shape, t, box).shafts) {
 			if (shaft.hub != end->hub || shaft.way.dot(end->way) > -0.9f) {
@@ -184,7 +187,7 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 				on_hubs[m].push_back({ int(s), found->second.machine });
 			}
 			if (machines[m].part->form().drive == Drive::kEngine) {
-				if (other.part->form().drive == Drive::kEngine) {
+				if (other.part->form().drive == Drive::kEngine && other.part->shape == machines[m].part->shape) {
 					engines.join(int(m), found->second.machine);
 				} else {
 					turns_something[m] = true;
@@ -219,21 +222,40 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 	}
 	const Point left = left_of(plan.forward);
 	std::map<int, int> engine_of; // first section's set -> engine
+	std::map<int, bool> has_cylinders; // (of a set of sections; without any they are only a shaft)
+	for (std::size_t m = 0; m < machines.size(); ++m) {
+		if (machines[m].part->form().drive == Drive::kEngine) {
+			bool &has = has_cylinders.try_emplace(engines.find(int(m)), false).first->second;
+			has = has || cylinders_of(machines[m].part->form(), machines[m].part->setup) > 0;
+		}
+	}
+	std::map<int, bool> said; // sets without cylinders
 	for (std::size_t m = 0; m < machines.size(); ++m) {
 		const Machine &one = machines[m];
 		if (one.part->form().drive != Drive::kEngine) {
 			continue;
 		}
-		const auto [entry, added] = engine_of.try_emplace(engines.find(int(m)), int(plan.engines.size()));
+		const int set = engines.find(int(m));
+		if (!has_cylinders[set]) {
+			if (said.try_emplace(set, true).second) {
+				plan.problems.push_back({ DrivePlan::Trouble::kNoCylinders, Build::key_of(one.spot, *one.part) });
+			}
+			continue;
+		}
+		const auto [entry, added] = engine_of.try_emplace(set, int(plan.engines.size()));
 		if (added) {
 			plan.engines.push_back({});
 			plan.engines.back().body = std::uint32_t(one.body);
 		}
 		DrivePlan::Engine &engine = plan.engines[std::size_t(entry->second)];
 		engine.sections.push_back(Build::key_of(one.spot, *one.part));
-		engine.cylinders += one.part->form().cylinders;
-		engine.litres += one.part->form().litres * float(one.part->form().cylinders);
+		engine.made.add(one.part->form(), one.part->setup);
 		engine.weight += one.part->mass();
+		for (const Spot &on : manifolds_on(build, { one.spot })) {
+			const Part &manifold = *build.part(on);
+			++engine.made.served[std::size_t(manifold.form().service)];
+			engine.weight += manifold.mass();
+		}
 		engine.middle = engine.middle + middle_of(one);
 		if (turns_something[m]) {
 			engine.node = node(one.ends[0]);
@@ -478,13 +500,22 @@ DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies) {
 	return plan;
 }
 
+vehicles::EngineSpec engine_spec(const DrivePlan::Engine &engine) {
+	vehicles::EngineSpec out;
+	out.litres = engine.made.litres;
+	out.pressure = engine.made.all_pressure() * engine.power;
+	out.best = engine.made.best;
+	out.limit = engine.made.limit * engine.revs;
+	out.idle = std::min(engine.made.idle * engine.idle, 0.6f * out.limit);
+	out.heavy = engine.made.spin * engine.flywheel;
+	return out;
+}
+
 std::vector<float> strain(const DrivePlan &plan) {
 	std::vector<float> torque(std::size_t(plan.nodes), 0.0f), out;
 	for (const DrivePlan::Engine &engine : plan.engines) {
 		if (engine.node >= 0) {
-			vehicles::EngineSpec spec;
-			spec.litres = engine.litres;
-			torque[std::size_t(engine.node)] += spec.peak_torque();
+			torque[std::size_t(engine.node)] += engine_spec(engine).peak_torque();
 		}
 	}
 	const auto pass = [&](int from, int to, float by) { torque[std::size_t(to)] = std::max(torque[std::size_t(to)], std::min(torque[std::size_t(from)] * by, 1e9f)); };
@@ -599,9 +630,8 @@ vehicles::DriveSpec make_spec(const DrivePlan &plan) {
 	spec.nodes = plan.nodes;
 	const auto extra = [&spec] { return spec.nodes++; };
 	for (const DrivePlan::Engine &engine : plan.engines) {
-		vehicles::EngineSpec one;
+		vehicles::EngineSpec one = engine_spec(engine);
 		one.node = engine.node >= 0 ? engine.node : extra();
-		one.litres = engine.litres;
 		spec.engines.push_back(one);
 	}
 	for (const DrivePlan::Gearbox &box : plan.gearboxes) {
@@ -808,8 +838,8 @@ DriveSummary summarize(const DrivePlan &plan) {
 	// How fast each node turns for the engine it is driven by at its limit, in top gear.
 	std::vector<double> speed(std::size_t(spec.nodes), 0.0);
 	for (std::size_t e = 0; e < plan.engines.size(); ++e) {
-		out.cylinders += plan.engines[e].cylinders;
-		out.litres += plan.engines[e].litres;
+		out.cylinders += plan.engines[e].made.cylinders;
+		out.litres += plan.engines[e].made.litres;
 		out.power += spec.engines[e].power();
 		out.torque += spec.engines[e].peak_torque();
 		speed[std::size_t(spec.engines[e].node)] = double(spec.engines[e].limit) * 6.283185307 / 60.0;

@@ -9,7 +9,6 @@ namespace unp::vehicles {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRpm = 2.0 * kPi / 60.0;   // rad/s
-constexpr double kPressure = 7.5e5;         // Pa: the mean in the cylinders at full throttle, without a supercharger
 constexpr double kNodeInertia = 0.05;       // kg m^2 of shafts and gears
 constexpr float kShiftTime = 0.3f;          // seconds between two gears
 constexpr float kTakesOver = 0.6f;          // seconds an automatic has to bring the engine down to the next gear's speed
@@ -17,13 +16,14 @@ constexpr double kVaries = 2.0;             // 1/s: how fast a ratio without ste
 constexpr double kRubs = 0.1;               // of the torque through a differential, between its sides
 constexpr double kStill = 1.0;              // rad/s of the shaft out of a gearbox: slow enough to change between forward and reverse
 
-double factor_at(double share) { // of the peak torque, at this share of the limit
-	return share < 0.55 ? 0.72 + 0.28 * std::sin(0.5 * kPi * share / 0.55) : 1.0 - 0.06 * (share - 0.55) / 0.45;
+double factor_at(const EngineSpec &engine, double share) { // of the peak torque, at this share of the limit
+	const double best = engine.best, slow = 0.72 + 0.5 * (0.55 - best), falls = std::max(0.02, 0.06 + 0.6 * (0.55 - best));
+	return share < best ? slow + (1.0 - slow) * std::sin(0.5 * kPi * share / best) : 1.0 - falls * (share - best) / (1.0 - best);
 }
 double friction_of(const EngineSpec &engine, double speed) { // N m that turning it takes
 	return engine.peak_torque() * (0.1 + 0.1 * speed / (engine.limit * kRpm));
 }
-double inertia_of(const EngineSpec &engine) { return 0.05 + 0.18 * double(engine.litres); }
+double inertia_of(const EngineSpec &engine) { return 0.05 + 0.18 * double(engine.litres) * double(engine.heavy); }
 
 // a = l l^T in place, lower half. False if it isn't positive.
 bool factorize(std::vector<double> &a, std::size_t n) {
@@ -61,8 +61,9 @@ void substitute(const std::vector<double> &l, std::size_t n, double *b) {
 }
 } // namespace
 
-float EngineSpec::peak_torque() const { return float(kPressure * double(litres) * 0.001 / (4.0 * kPi)); }
-float EngineSpec::power() const { return float(double(peak_torque()) * factor_at(1.0) * double(limit) * kRpm); }
+float EngineSpec::peak_torque() const { return float(1e5 * double(pressure) * double(litres) * 0.001 / (4.0 * kPi)); }
+float EngineSpec::torque_at(float share) const { return float(double(peak_torque()) * factor_at(*this, double(share))); }
+float EngineSpec::power() const { return float(double(peak_torque()) * factor_at(*this, 1.0) * double(limit) * kRpm); }
 
 std::vector<float> spread_ratios(int count, float lowest, float highest) {
 	std::vector<float> out;
@@ -516,7 +517,7 @@ void Drivetrain::begin(float dt) {
 		}
 		one.load = 0;
 		if (one.running) {
-			const double full = double(spec.peak_torque()) * factor_at(speed / limit) + friction;
+			const double full = double(spec.peak_torque()) * factor_at(spec, speed / limit) + friction;
 			const double keep = std::clamp(friction / full + 4.0 * (idle - speed) / idle, 0.0, 1.0); // it doesn't go under its idle speed
 			const double cut = std::clamp((1.02 - speed / limit) / 0.04, 0.0, 1.0);                 // nor over its limit
 			const double asked = std::max(keep, double(one.throttle) * (shifting ? 0.1 : slows ? 0.4 : 1.0) * cut);

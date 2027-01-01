@@ -90,7 +90,7 @@ static func kinds_of(info_of: Dictionary) -> Dictionary:
 	var out := {}
 	for engine: Dictionary in info_of.engines:
 		for at: Vector3i in engine.sections:
-			out[LogicKeys.key_of(at)] = &"engine_small"
+			out[LogicKeys.key_of(at)] = &"crankshaft_small"   # (all engines have the same ports)
 	for box: Dictionary in info_of.gearboxes:
 		out[LogicKeys.key_of(box.at)] = &"gearbox_small"
 	for transfer: Dictionary in info_of.transfers:
@@ -327,7 +327,7 @@ func tip_of(key: String, kind: StringName) -> String:
 	var name: String = LogicPorts.MACHINES.get(kind, "")
 	var at := LogicKeys.cell(key)
 	match kind:
-		&"engine_small":
+		&"crankshaft_small":
 			var i := int(_outputs[key][1])
 			return "%s: %s" % [name, "%d rpm, load %d %%" % [roundi(rpm(i)), roundi(load_of(i) * 100.0)] if rpm(i) > 1.0 else "Off"]
 		&"gearbox_small":

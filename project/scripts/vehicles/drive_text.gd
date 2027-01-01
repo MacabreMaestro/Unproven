@@ -6,6 +6,7 @@ extends RefCounted
 const HORSEPOWER := 745.7   # W
 const PROBLEMS := {
 	&"loose_engine": "An engine's shaft is joined to nothing.",
+	&"no_cylinders": "A crankshaft has no cylinders, so it only passes on what turns it. Click it with the Tune tool and choose Edit Engine.",
 	&"no_power": "No engine's shaft reaches a gearbox, a transfer case or a differential. What is behind it only rolls.",
 	&"turned_round": "The power comes into a differential or a transfer case where it should go out. Turn it round: a differential takes it at its front or back, a transfer case at its upper shaft.",
 	&"flat_wheel": "A wheel lies on its side. It can't roll.",

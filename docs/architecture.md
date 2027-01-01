@@ -112,7 +112,7 @@ There are no sound files: `src/core/audio/` computes every sound from tones and 
 * **Interface:** the `Sounds` autoload finds every button, slider, tab and list by itself; a new menu needs nothing. The vehicle editor is silent (`Sounds.hushed`).
 * **Multiplayer:** nothing about sound is sent. Steps, strikes, waves, joints and engines are the same everywhere, so each computer makes their sounds itself.
 
-## What exists today (v0.3.16)
+## What exists today (v0.3.17)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

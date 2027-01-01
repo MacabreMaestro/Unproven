@@ -27,6 +27,7 @@ const CLASH := Color(1.0, 0.12, 0.1)  # parts in the ground or in the way, with 
 const SELECTION := Color(0.3, 0.7, 1.0)
 const NAMES_FROM := 1.2            # metres between two cameras: closer, the other one isn't shown
 const NAMES_ALL := 2.6             # ... and from here on clearly
+const RIM := 0.012             # metres: the line around an engine
 const MOST_MARKED := 600           # parts shown one by one, above that only the box
 const EDGE_HEIGHT := 0.6           # metres: the band around the area
 const VOLUME_SHADER := preload("res://assets/shaders/volume_shape.gdshader")
@@ -53,6 +54,7 @@ var _environment := Environment.new()
 var _eye := Camera3D.new()         # of the overlay
 var _over := Node3D.new()          # the vehicle's frame in the overlay
 var _ghosts: Array[MeshInstance3D] = []
+var _ghost_fills: Array[StandardMaterial3D] = []   # of each of them
 var _face_lines: MeshInstance3D      # what the paint tool would paint
 var _face_lines_key := ""
 var _ghost_meshes := {}            # "shape|turn" -> [ArrayMesh, ArrayMesh]: faces, edges
@@ -287,7 +289,7 @@ func show_materials(groups: Array, centre: Variant) -> void:
 		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var any := false
 		for part: Dictionary in group[0]:
-			var meshes := _meshes_of(part.shape, part.turn, VehicleDesign.box_of(part))
+			var meshes := _meshes_of(part)
 			if (meshes[0] as ArrayMesh).get_surface_count() > 0:
 				tool.append_from(meshes[0], 0, Transform3D(Basis.IDENTITY, Vector3(part.at) * VehicleDesign.GRID))
 				any = true
@@ -566,7 +568,7 @@ func show_parts(parts: Array, color: Color, fill: float, edges := false) -> void
 		var node := MeshInstance3D.new()
 		var lines := MeshInstance3D.new()
 		node.add_child(lines)
-		node.material_override = _overlay_material(Color.WHITE, 0.2)
+		_ghost_fills.append(_overlay_material(Color.WHITE, 0.2))
 		lines.material_override = _overlay_material(Color.WHITE, 1.0)
 		_over.add_child(node)
 		_ghosts.append(node)
@@ -575,13 +577,17 @@ func show_parts(parts: Array, color: Color, fill: float, edges := false) -> void
 		node.visible = i < parts.size()
 		if not node.visible:
 			continue
-		var meshes := _meshes_of(parts[i].shape, parts[i].turn, VehicleDesign.box_of(parts[i]))
+		var meshes := _meshes_of(parts[i])
 		var lines: MeshInstance3D = node.get_child(0)
 		node.mesh = meshes[0]
-		lines.mesh = meshes[1]
+		var rim: ArrayMesh = _rim_of(parts[i]) if fill == 0.0 and not parts[i].get("refused", false) else null
+		lines.mesh = meshes[1] if rim == null else rim
+		(lines.material_override as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED if rim == null else BaseMaterial3D.CULL_FRONT
+		node.material_override = _ghost_fills[i] if rim == null else _depth_material   # in front of its rim, also where the vehicle is see-through
+		(lines.material_override as StandardMaterial3D).grow_amount = 0.002 if rim == null else RIM
 		node.position = Vector3(parts[i].at) * VehicleDesign.GRID
 		var shown: Color = REFUSED if parts[i].get("refused", false) else color
-		(node.material_override as StandardMaterial3D).albedo_color = Color(shown, maxf(fill, 0.25) if parts[i].get("refused", false) else fill)
+		_ghost_fills[i].albedo_color = Color(shown, maxf(fill, 0.25) if parts[i].get("refused", false) else fill)
 		(lines.material_override as StandardMaterial3D).albedo_color = shown
 		lines.visible = edges or parts[i].get("refused", false)
 
@@ -651,7 +657,7 @@ func _outline(parts: Array, marks: Array[MeshInstance3D]) -> void:
 		var lines := marks[i]
 		lines.visible = i < parts.size()
 		if lines.visible:
-			lines.mesh = _meshes_of(parts[i].shape, parts[i].turn, VehicleDesign.box_of(parts[i]))[1]
+			lines.mesh = _meshes_of(parts[i])[1]
 			lines.position = Vector3(parts[i].at) * VehicleDesign.GRID
 
 
@@ -806,11 +812,27 @@ func show_ghost_turns(joints: Array) -> void:
 
 
 ## {point, axis, up, radius, low, high}: an arrow each way a joint turns, on top of everything; with
-## `slides` (a carriage), straight arrows both ways along `axis` from `point`, green ahead.
+## `slides` (a carriage), straight arrows both ways along `axis` from `point`, green ahead; with `ring` (the
+## coupling at the end of an engine) a green circle around `axis`.
 func _fill_turns(holder: Node3D, joints: Array) -> void:
 	for old in holder.get_children():
 		old.queue_free()
 	for joint: Dictionary in joints:
+		if joint.get("ring", false):
+			var ring := MeshInstance3D.new()
+			var round := TorusMesh.new()
+			round.outer_radius = float(joint.radius)
+			round.inner_radius = float(joint.radius) - clampf(float(joint.radius) * 0.2, 0.014, 0.05)
+			round.rings = 40
+			round.ring_segments = 8
+			ring.mesh = round
+			var look := _overlay_material(ColorVision.positive(), 0.95)
+			look.grow = false
+			look.render_priority = 2
+			ring.material_override = look
+			ring.transform = Transform3D(Basis(Quaternion(Vector3.UP, joint.axis)) if absf((joint.axis as Vector3).y) < 0.9 else Basis.IDENTITY, joint.point)
+			holder.add_child(ring)
+			continue
 		if joint.get("slides", false):
 			for way: int in [1, -1]:
 				var line := MeshInstance3D.new()
@@ -930,14 +952,63 @@ func _overlay_material(color: Color, alpha: float) -> StandardMaterial3D:
 	return out
 
 
-func _meshes_of(shape: int, turn: int, size: Vector3i) -> Array:
-	var key := "%d|%d|%s" % [shape, turn, size]
+## A part ({shape, turn, size?, setup?}) as ghosts are drawn: [its faces, its edges].
+func _meshes_of(part: Dictionary) -> Array:
+	var shape := int(part.shape)
+	var turn := int(part.turn)
+	var setup := int(part.get("setup", 0))
+	var size := VehicleDesign.box_of(part)
+	var key := "%d|%d|%s|%d" % [shape, turn, size, setup]
 	if not _ghost_meshes.has(key):
-		var arrays := UnpBuild.get_shape_mesh(shape, turn, size)
+		var arrays := UnpBuild.get_shape_mesh(shape, turn, size, setup)
 		var faces := ArrayMesh.new()
 		faces.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		_ghost_meshes[key] = [faces, _edges(arrays)]
+		var info := UnpBuild.get_shape_info(shape)
+		# Of an engine and its manifolds, which have thousands of edges: of what they take up.
+		var outlined := int(info.engine) >= 0 or int(info.manifold) >= 0
+		_ghost_meshes[key] = [faces, _bars(UnpBuild.get_shape_outline(shape, turn, setup)) if outlined else _edges(arrays)]
 	return _ghost_meshes[key]
+
+
+## The mesh that gives an engine or manifold that is there a line around all of it, null for other parts:
+## itself with round normals, drawn a little larger and only from behind.
+func _rim_of(part: Dictionary) -> ArrayMesh:
+	var info := UnpBuild.get_shape_info(int(part.shape))
+	if int(info.engine) < 0 and int(info.manifold) < 0:
+		return null
+	var key := "rim|%d|%d|%d" % [part.shape, part.turn, int(part.get("setup", 0))]
+	if not _ghost_meshes.has(key):
+		_ghost_meshes[key] = rim(UnpBuild.get_shape_mesh(part.shape, part.turn, Vector3i.ZERO, int(part.get("setup", 0))))
+	return _ghost_meshes[key]
+
+
+static func rim(arrays: Array) -> ArrayMesh:
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var sums := {}
+	for i in points.size():
+		var at := points[i].snappedf(0.001)
+		sums[at] = sums.get(at, Vector3.ZERO) + normals[i]
+	for i in points.size():
+		var round: Vector3 = (sums[points[i].snappedf(0.001)] as Vector3).normalized()
+		normals[i] = round if round != Vector3.ZERO else normals[i]
+	var own := []
+	own.resize(Mesh.ARRAY_MAX)
+	own[Mesh.ARRAY_VERTEX] = points
+	own[Mesh.ARRAY_NORMAL] = normals
+	own[Mesh.ARRAY_INDEX] = arrays[Mesh.ARRAY_INDEX]
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, own)
+	return out
+
+
+## Lines (two points each) as thin bars.
+static func _bars(lines: PackedVector3Array) -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, lines.size() - 1, 2):
+		_bar(tool, lines[i], lines[i + 1], 0.006)
+	return tool.commit()
 
 
 ## The edges between faces that look different ways, as thin bars: lines would be one pixel wide.

@@ -63,6 +63,9 @@ constexpr bool is_mirrored(int turn) { return turn >= kRotations; }
 constexpr int kPaints = 12;  // faces of one part that can have a colour of their own, at most
 
 // A flat side of a part.
+// A machine has details that are only drawn near by, and plain forms in their place from further away.
+enum class Seen : std::uint8_t { kAlways, kNear, kFar };
+
 struct Face {
 	std::vector<Point> points;   // convex, counterclockwise seen from outside
 	Point normal;
@@ -75,6 +78,8 @@ struct Face {
 	bool joint = false;          // of a frame's end, where another frame may meet it (Piece::joint)
 	int apart = 0;               // Piece::apart
 	int piece = -1;              // the piece it is a side of; -1: a whole side of the box
+	Seen seen = Seen::kAlways;   // (the kFar ones are Turned::far_faces)
+	bool detail = false;         // of a machine drawn apart from what is solid of it (engines): inside the box nothing is looked for that hides it
 };
 
 // A convex piece of a part, for collisions.
@@ -122,6 +127,7 @@ enum class Drive {
 	kHub,          // a shaft face in, a wheel's hub out, held fast
 	kArm,          // an independent suspension: a shaft face on the vehicle, a wheel's hub that goes up and down
 	kTransfer,     // a shaft face in, above, and two out that share its torque, one each way
+	kManifold,     // on the ports of an engine's cylinders
 	kWheel,        // a hub face on each side
 	kSeat,         // whoever sits in it drives
 };
@@ -135,6 +141,19 @@ struct Shaft {
 	Point at;         // cells, on a side of the part's box
 	Point way;        // out of the part
 	bool hub = false; // a wheel goes on it, or this is the wheel's; else a shaft
+};
+
+// What goes through a manifold (engines.h), in the order of the parts.
+enum class Service : std::uint8_t { kAir, kFuel, kCoolant, kExhaust };
+constexpr int kServices = 4;
+
+// Where a manifold goes on a cylinder, or is on one.
+struct Port {
+	Service kind = Service::kAir;
+	int slot = 0;     // which cylinder of its section
+	Point at;         // cells, on the side of the cylinder
+	Point way;        // out of the part
+	Point out;        // the way its cylinder points, from the shaft
 };
 
 // What turns on a servo (around an axis through its head, without end) or a hinge (between limits).
@@ -175,13 +194,15 @@ struct Rod {
 struct Turned {
 	Cell size;
 	std::vector<Face> faces;
+	std::vector<Face> far_faces;                  // only drawn, and only far away, in place of those that are Seen::kNear
 	std::vector<Piece> pieces;
 	std::array<std::vector<bool>, kSides> covers; // per side and cell on it: hides what is behind
 	int run_axis = -1;                            // parts in a row along it can be one piece
 	int fixed_axes = 0;                           // bits of the axes it isn't stretched along (a panel's thickness)
 	int uniform_axes = 0;                         // of glass: bits of the axes it is the same cell after cell along (a flat pane's face)
 	// Of a servo or hinge: what its moving half turns around, the right-hand way (so that a mirrored one
-	// turns as its mirror image does); a carriage slides along it.
+	// turns as its mirror image does); a carriage slides along it. Of an engine's section and of a manifold
+	// on it, joint_point is the middle of the crankcase.
 	Point joint_point, joint_axis;
 	Point track_at;                               // of a carriage: the middle of its own cell of track
 	// The cell its settings and links go by, from its low corner: the first that is all its own
@@ -189,6 +210,7 @@ struct Turned {
 	Cell key;
 	std::vector<Rod> rods;                        // its pistons (Rod)
 	std::vector<Shaft> shafts;                    // of a part of a drivetrain (Shape::drive)
+	std::vector<Port> ports;                      // of an engine's section or a manifold
 	// Of a joint that collides as boxes (Shape::box_collision): the cells of its box that are its
 	// moving half's (heavy duty hinges); none (head_high not above head_low) for the rest, whose
 	// whole box is what they stand on. With a base box as well, only these two boxes are the part's,
@@ -251,8 +273,9 @@ struct Shape {
 	// game gives it that share of this its strength setting is.
 	float torque = 0;
 	Drive drive = Drive::kNone;
-	int cylinders = 0;   // of an engine's section
-	float litres = 0;    // of one cylinder
+	int engine_size = 0; // of an engine's section: kEngineSize
+	bool radial = false; // with cylinders all around
+	Service service = Service::kAir; // of a manifold
 	float weight = 0;    // kg, of a machine as it is made (stretched, by its volume); 0: as its material
 	float volume = 0;    // cells
 	int paints = 1;
@@ -293,6 +316,10 @@ struct Retired {
 	std::string name;
 	int shape = -1;
 	int turn = 0;                    // turned t, it is the new one turned turn_after(t, this)
+	std::uint32_t setup = 0;         // Make::setup
+	// Of an engine: its box as it was made, and where in it the middle of its crankcase was, which stays where it is.
+	Cell size;
+	Point middle;
 	std::array<int, kPaints> paint{}; // which of the new one's paints each of its was
 	bool reversed = false;           // a servo whose angles counted the other way (Part::kReversed)
 };
@@ -300,12 +327,24 @@ const Retired *find_retired(const std::string &name); // null: none
 
 constexpr int kMostStretch = 16; // cells a stretched part's box reaches along any axis at most
 
+// How one part of a shape is made: stretched to a box ({0, 0, 0}: its own), or of a shape that can be made
+// in many ways (engines.h: an engine's section, a manifold) which of them. Those aren't stretched: their
+// size follows from their setup.
+struct Make {
+	Cell size;
+	std::uint32_t setup = 0;
+	Make() = default;
+	Make(const Cell &size_, std::uint32_t setup_ = 0) : size(size_), setup(setup_) {}
+};
+
 // A part turned, with its box `size` in cells: {0, 0, 0} or its own size is the part as it is; any
 // other is it stretched to that box, every corner scaled along the axes (flat sides stay flat,
 // convex pieces convex, so it shares cells, collides and is drawn as any part); glass and frames
 // are made anew at that size (Shape::window). The same object for the same arguments, for as long
 // as the program runs.
-const Turned &turned_of(int shape, int turn, const Cell &size);
+const Turned &turned_of(int shape, int turn, const Make &make);
+// Whether there can be such a part.
+bool can_make(int shape, int turn, const Make &make);
 // Whether a part can have that box: its own, or a stretch of it (Shape::stretchy, 1..kMostStretch
 // along each axis, a straight pipe only along its length, none along its fixed_axes).
 bool can_stretch(int shape, int turn, const Cell &size);

@@ -15,9 +15,13 @@ struct EngineSpec {
 	int node = 0;         // what its shaft is joined to, by a clutch that works by itself
 	float litres = 4.5f;  // of all its cylinders
 	float idle = 600.0f, limit = 2800.0f; // rpm
+	float pressure = 7.5f; // bar: the mean in its cylinders at full throttle
+	float best = 0.55f;    // at which share of its limit it has its peak torque: the higher, the less it has when slow and the less it falls off at its limit
+	float heavy = 1.0f;    // how hard it is to turn: of what one of its litres is
 	float clutch = 1.7f;  // of its peak torque: the most its clutch passes on (less: what is behind it takes no more)
 	float peak_torque() const; // N m
 	float power() const;       // W, at its limit
+	float torque_at(float share) const; // N m at this share of its limit
 };
 // kAutomatic: shifts under power. kManual: lets go of the engine between two gears. kContinuous: any
 // ratio between its first and its last, so that the engine turns as fast as is best. kRange: only as it

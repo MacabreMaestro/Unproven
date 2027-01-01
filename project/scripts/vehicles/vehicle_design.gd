@@ -35,10 +35,13 @@ var shift := Vector3i.ZERO           # moved by the move tool
 var fixed := Vector3i.ZERO           # where it stands if it isn't centred by itself
 var settings := {}                   # "x,y,z" -> {setting: value}: speeds, ranges (PART_SETTINGS)
 var links := {}                      # an input -> the output it takes (LogicKeys)
+var _holding := false                # many settings at once: extras_changed after the last
 var _outputs_seen := {}              # "room:code" -> the outputs it names (outputs_of())
 ## What can be set for a part: id -> [[setting, label, default, lowest, highest, step]], a bool for a switch.
 ## A choice has its names last: [setting, label, default, 0, last, 1, [names]] (a whole number).
 const PART_SETTINGS := {
+	&"crankshaft_small": ENGINE_SETTINGS, &"crankshaft_medium": ENGINE_SETTINGS, &"crankshaft_large": ENGINE_SETTINGS, &"crankshaft_huge": ENGINE_SETTINGS,
+	&"radial_small": ENGINE_SETTINGS, &"radial_medium": ENGINE_SETTINGS, &"radial_large": ENGINE_SETTINGS,
 	&"servo": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0], [&"spin", "Free spin", false]],
 	&"servo_3x3": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0], [&"spin", "Free spin", false]],
 	&"hinge": [[&"speed", "Speed", 30.0, 0.0, 100.0, 1.0], [&"strength", "Strength", 50.0, 0.0, 100.0, 1.0]],
@@ -91,6 +94,9 @@ const PART_SETTINGS := {
 	&"wishbone": [[&"travel", "Spring travel (cm)", 16.0, 4.0, 30.0, 1.0], [&"height", "Ride height (cm)", 0.0, -8.0, 12.0, 1.0],
 		[&"stiffness", "Spring stiffness", 50.0, 0.0, 100.0, 1.0], [&"damping", "Damping", 50.0, 0.0, 100.0, 1.0], [&"anti_roll", "Anti-roll", 50.0, 0.0, 100.0, 1.0]],
 }
+## Of a whole engine: every section has the same (set_engine()). Read in C++ too (apply_engine_settings()).
+const ENGINE_SETTINGS := [[&"power", "Power (%)", 100.0, 20.0, 100.0, 1.0], [&"revs", "Rev Limit (%)", 100.0, 50.0, 100.0, 1.0],
+	[&"idle", "Idle Speed (%)", 100.0, 70.0, 200.0, 1.0], [&"flywheel", "Flywheel", 50.0, 0.0, 100.0, 1.0]]
 const SLIDER_NAMES: Array[StringName] = [&"name", &"name_2", &"name_3"]
 ## Characters of a processor's name, which its top shows: as many as fit across it at one size, in
 ## two rows on a 2x2.
@@ -305,14 +311,18 @@ static func _has_extras(id: StringName) -> bool:
 static func own_keys(its_build: UnpBuild, its_settings: Dictionary, its_links: Dictionary) -> Array:
 	var out_settings := {}
 	var out_links := {}
+	var moved := its_build.get_moved_keys()   # parts that go by another cell than in the file
+	var own := func(key: String) -> String:
+		var at := LogicKeys.cell(key)
+		return key_of(moved[at]) + LogicKeys.suffix(key) if moved.has(at) else own_key(its_build, key)
 	for key: String in its_settings:
 		if its_settings[key].has(VOLUME):   # the mark of a space: of the cell itself
 			out_settings.get_or_add(key, {})[VOLUME] = its_settings[key][VOLUME]
 		for setting: Variant in its_settings[key]:
 			if setting != VOLUME:
-				out_settings.get_or_add(own_key(its_build, key), {})[setting] = its_settings[key][setting]
+				out_settings.get_or_add(own.call(key), {})[setting] = its_settings[key][setting]
 	for key: String in its_links:
-		out_links[own_key(its_build, key)] = own_key(its_build, its_links[key])
+		out_links[own.call(key)] = own.call(its_links[key])
 	return [out_settings, out_links]
 
 
@@ -349,6 +359,37 @@ static func default_of(id: StringName, setting: StringName) -> Variant:
 func set_setting(cell: Vector3i, setting: StringName, value: Variant) -> void:
 	if not locked:
 		apply_extra(["set", key_of(cell), String(setting), value])
+
+
+## The sections of the engine the part with this key is of ([] for any other part): UnpBuild.get_part()s.
+func engine_at(cell: Vector3i) -> Array:
+	var part := build.get_keyed(cell)
+	return build.get_engine_at(part.at, int(part.turn)) if not part.is_empty() and LogicPorts.is_engine(PartCatalog.id_of(part.shape)) else []
+
+
+## Which section's settings an engine goes by: the first that has any, as in C++ (apply_engine_settings()).
+func engine_cell(cell: Vector3i) -> Vector3i:
+	for section: Dictionary in engine_at(cell):
+		for entry: Array in ENGINE_SETTINGS:
+			if (settings.get(key_of(section.key), {}) as Dictionary).has(entry[0]):
+				return section.key
+	return cell
+
+
+## A setting of a whole engine: all its sections get it, and the others as they are, so that it stays as it
+## is whichever of them is taken away.
+func set_engine(cell: Vector3i, setting: StringName, value: Variant) -> void:
+	var from := engine_cell(cell)
+	var now := {}
+	for entry: Array in ENGINE_SETTINGS:
+		now[entry[0]] = value if entry[0] == setting else get_setting(from, entry[0])
+	_holding = true   # said once, not for every section
+	for section: Dictionary in engine_at(cell):
+		for one: StringName in now:
+			if get_setting(section.key, one) != now[one] or (one == setting and not (settings.get(key_of(section.key), {}) as Dictionary).has(one)):
+				set_setting(section.key, one, now[one])
+	_holding = false
+	extras_changed.emit()
 
 
 ## Links `to` (an input) to `from` (an output); `from` empty unlinks it.
@@ -411,7 +452,8 @@ func apply_extra(op: Array, quiet := false) -> bool:
 	unsaved = true
 	if not quiet:
 		extra_set.emit(op)
-	extras_changed.emit()
+	if not _holding:
+		extras_changed.emit()
 	return true
 
 

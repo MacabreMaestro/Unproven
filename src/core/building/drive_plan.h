@@ -1,5 +1,6 @@
 #pragma once
 #include "core/building/build.h"
+#include "core/building/engines.h"
 #include "core/vehicles/drivetrain.h"
 #include "core/vehicles/tires.h"
 
@@ -18,8 +19,9 @@ struct DrivePlan {
 	struct Engine {
 		std::vector<Cell> sections; // `at` of each, along its shaft
 		std::uint32_t body = 0;
-		int cylinders = 0;
-		float litres = 0, weight = 0;
+		EnginePower made;           // what its sections and manifolds come to
+		float weight = 0;
+		float power = 1.0f, revs = 1.0f, idle = 1.0f, flywheel = 1.0f; // settings: of what it is made for
 		int node = -1;              // what its shaft turns; -1: nothing is joined to it
 		Point middle;               // metres
 	};
@@ -94,6 +96,7 @@ struct DrivePlan {
 	// What doesn't work as it was built, and why.
 	enum class Trouble {
 		kLooseEngine,  // its shaft is joined to nothing
+		kNoCylinders,  // crankshafts that nothing turns
 		kNoPower,      // a gearbox, a transfer case or a differential that no engine's shaft reaches
 		kTurnedRound,  // a differential or transfer case whose power comes in where it should go out
 		kFlatWheel,    // its axle isn't level: it doesn't roll
@@ -129,6 +132,8 @@ struct DrivePlan {
 // The same for the same parts, whatever order they are kept in.
 DrivePlan plan_drive(const Build &build, const std::vector<BodyPlan> &bodies);
 
+// An engine of it as a drivetrain has it, whatever its shaft is joined to.
+vehicles::EngineSpec engine_spec(const DrivePlan::Engine &engine);
 // Finds what is wrong as a whole again (all from kNoWheels on), after settings.
 void check(DrivePlan &plan);
 // How much of what each gearbox takes reaches it in the lowest gears: above 1 it is too much.
@@ -136,14 +141,14 @@ std::vector<float> strain(const DrivePlan &plan);
 
 // Where a machine goes to be joined to the one at `on`, whose side `side` is pointed at, at `point`
 // (cells): its shaft (or its hub) against the nearest shaft (or hub) of that one, in line with it. On a
-// shaft, whichever end is nearer. `size`: the box of the new one as it is made, {} its own; `turn` is
+// shaft, whichever end is nearer. `make`: the box of the new one as it is made, {} its own, or its setup; `turn` is
 // tried first, and with `keep_turn` alone. False if nothing there could be joined to it; if it could
 // but is in the way of something, where it would go.
 struct ShaftFit {
 	Cell at;
 	int turn = 0;
 };
-bool fit_shaft(const Build &build, const Spot &on, int side, const Point &point, int shape, const Cell &size, int turn, bool keep_turn, ShaftFit &out);
+bool fit_shaft(const Build &build, const Spot &on, int side, const Point &point, int shape, const Make &make, int turn, bool keep_turn, ShaftFit &out);
 
 // Its gearboxes are the plan's and then its transfer cases (their ranges: gear 1 low, 2 high); its
 // differentials the plan's and then those of its transfer cases.
