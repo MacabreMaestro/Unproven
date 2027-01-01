@@ -54,7 +54,7 @@ namespace {
 // Gentle rolling ground, or a steady slope into the sea.
 class TestGround final : public unp::GroundSource {
 public:
-	explicit TestGround(bool shore = false) : m_shore(shore) {}
+	explicit TestGround(bool shore = false, bool rock = false) : m_shore(shore), m_rock(rock) {}
 	void heights(std::int64_t x0, std::int64_t z0, int count, float *out) const override {
 		for (int j = 0; j < count; ++j) {
 			for (int i = 0; i < count; ++i) {
@@ -64,12 +64,29 @@ public:
 		}
 	}
 
+	// One: 4 m wide, 2 m high, its middle at (10, 10).
+	void rocks(std::int64_t cell_x, std::int64_t cell_z, std::vector<unp::GroundRock> &out) const override {
+		if (!m_rock || cell_x != 0 || cell_z != 0) {
+			return;
+		}
+		unp::GroundRock rock;
+		rock.x = rock.z = 10.0;
+		rock.altitude = height(10.0, 10.0);
+		for (int i = 0; i < 8; ++i) {
+			for (const float p : { i & 1 ? 2.0f : -2.0f, i & 2 ? 2.0f : -1.0f, i & 4 ? 2.0f : -2.0f }) {
+				rock.points.push_back(p);
+			}
+		}
+		rock.triangles = { 0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5 };
+		out.push_back(rock);
+	}
+
 private:
-	bool m_shore;
+	bool m_shore, m_rock;
 };
 
-std::shared_ptr<const TestGround> make_ground(unp::physics::PhysicsWorld &world, bool shore = false) {
-	auto ground = std::make_shared<const TestGround>(shore);
+std::shared_ptr<const TestGround> make_ground(unp::physics::PhysicsWorld &world, bool shore = false, bool rock = false) {
+	auto ground = std::make_shared<const TestGround>(shore, rock);
 	world.set_ground(ground, shore);
 	return ground;
 }
@@ -267,6 +284,51 @@ TEST_CASE("sea: timber floats, stone sinks, the player swims and walks out again
 	}
 	CHECK_FALSE(player.is_swimming());
 	CHECK(double(player.get_feet_position().GetX()) < 0.0);
+}
+
+TEST_CASE("sea: it is dry in a closed space, and everything in the water is seen the same way") {
+	using namespace unp::physics;
+	PhysicsWorld world;
+	make_ground(world, true); // 4 m deep at x = 40
+	// A hull 3 x 2 x 5 m, its closed space a little smaller, held 1.5 m under water by its weight.
+	const JPH::BodyID hull = world.create_dynamic_box(JPH::RVec3(40, -0.2, 0), JPH::Vec3(1.5f, 1.0f, 2.5f), JPH::Quat::sIdentity(), { 700.0f, 0.6f, 0.0f });
+	auto spaces = std::make_shared<unp::DrySpaces>();
+	spaces->low[0] = -1.4f, spaces->low[1] = -0.9f, spaces->low[2] = -2.4f;
+	spaces->step = 0.2f;
+	spaces->size[0] = 14, spaces->size[1] = 9, spaces->size[2] = 24;
+	spaces->dry.assign(14 * 9 * 24, 255);
+	world.set_dry_spaces(hull, spaces);
+	for (int i = 0; i < 30; ++i) {
+		world.step(1.0f / 60.0f);
+	}
+	const JPH::RVec3 middle = world.get_position(hull);
+	PhysicsWorld::Water water;
+	const auto place = [&](JPH::RVec3 at) { return world.chart().place(to_planet(at)); };
+	const JPH::RVec3 in = middle + JPH::Vec3(0.5f, -0.6f, 1.0f), out = middle + JPH::Vec3(3.0f, -0.6f, 1.0f);
+	CHECK(world.water_at(place(in), water));
+	CHECK_FALSE(world.wet_at(in, place(in), water));
+	CHECK(world.wet_at(in, place(in), water, hull)); // it floats itself, all the same
+	CHECK(world.wet_at(out, place(out), water));
+
+	CharacterController swimmer(world, JPH::RVec3(40, -1.4, 8));
+	const JPH::BodyID crate = world.create_dynamic_box(JPH::RVec3(40, 0.1, -8), JPH::Vec3(0.2f, 0.2f, 0.6f));
+	world.step(1.0f / 60.0f);
+	std::vector<WaterMover> movers = world.water_movers(middle, 500.0);
+	REQUIRE(movers.size() == 2);
+	for (const WaterMover &m : movers) {
+		const bool is_hull = m.id == hull.GetIndexAndSequenceNumber();
+		CHECK(m.half_along == doctest::Approx(is_hull ? 2.5f : 0.6f).epsilon(0.02));
+		CHECK(m.half_across == doctest::Approx(is_hull ? 1.5f : 0.2f).epsilon(0.05));
+		CHECK(std::fabs(m.along.GetZ()) > 0.99f);
+		CHECK(m.touches());
+	}
+	WaterMover body = swimmer.water_mover();
+	CHECK(world.find_water(body));
+	CHECK(body.touches());
+	CHECK(world.water_movers(JPH::RVec3(40, 0, 3000), 5000.0).empty()); // too small to be seen from there
+	world.remove_body(hull);
+	CHECK(world.wet_at(in, place(in), water));
+	world.remove_body(crate);
 }
 
 TEST_CASE("wind pushes light, exposed blocks more than heavy ones") {
@@ -799,6 +861,48 @@ TEST_CASE("hull: made in a hillside, it rises to the surface and stays there") {
 		CHECK(fastest < 20.0f);
 		world.remove_body(car);
 	}
+}
+
+TEST_CASE("ground: a rock is as solid as the ground, for people, blocks and vehicles, until it is cleared away") {
+	using namespace unp::physics;
+	PhysicsWorld world;
+	const auto ground = make_ground(world, false, true);
+	const double top = ground->height(10, 10) + 2.0;
+	CHECK(world.ground()->top_at(10.5, 9.5, 0.0) == doctest::Approx(top));
+	CHECK(world.ground()->top_at(13.0, 9.5, 0.7) == doctest::Approx(0.7));
+	const JPH::BodyID box = world.create_dynamic_box(JPH::RVec3(11, top + 2.0, 11), JPH::Vec3(0.5f, 0.5f, 0.5f));
+	CharacterController walker(world, JPH::RVec3(4, ground->height(4, 10) + 0.1, 11.5));
+	CharacterController above(world, JPH::RVec3(8.3, top + 1.0, 11.7));
+	const auto tick = [&](int frames, float speed) {
+		for (int i = 0; i < frames; ++i) {
+			walker.set_input({ JPH::Vec3(speed, 0, 0) });
+			walker.update(1.0f / 60.0f);
+			above.update(1.0f / 60.0f);
+			world.step(1.0f / 60.0f);
+		}
+	};
+	tick(240, 4.0f);
+	CHECK(double(world.get_position(box).GetY()) == doctest::Approx(top + 0.5).epsilon(0.02));
+	CHECK(double(above.get_feet_position().GetY()) == doctest::Approx(top).epsilon(0.03));
+	CHECK(double(walker.get_feet_position().GetX()) < 8.0); // stopped by its side
+	CHECK(double(walker.get_feet_position().GetX()) > 7.3);
+	CHECK(world.ground()->solid_rocks().size() == 1);
+
+	world.ground()->set_taken([](double x, double z) { return std::hypot(x - 10.0, z - 10.0) < 1.0; });
+	CHECK(world.ground()->solid_rocks().empty());
+	CHECK(world.ground()->top_at(10.5, 9.5, 0.7) == doctest::Approx(0.7));
+	tick(60, 4.0f);
+	CHECK(double(walker.get_feet_position().GetX()) > 8.5);
+
+	PhysicsWorld other; // a vehicle put down over it stands on it, level
+	make_ground(other, false, true);
+	const JPH::BodyID car = other.create_hull(make_hull(cabin()), JPH::RVec3(8.5, top + 0.5, 7.0), JPH::Quat::sIdentity(), 4000.0f, 0.6f);
+	for (int i = 0; i < 240; ++i) {
+		other.step(1.0f / 60.0f);
+	}
+	const JPH::RVec3 floor = other.get_world_transform(car) * JPH::Vec3(1.5f, 0.0f, 3.0f);
+	CHECK(double(floor.GetY()) == doctest::Approx(top).epsilon(0.02));
+	CHECK(other.get_rotation(car).RotateAxisY().GetY() > 0.99f);
 }
 
 TEST_CASE("hull: one stands on the deck of a long ship") {

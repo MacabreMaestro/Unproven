@@ -2,8 +2,10 @@
 
 #include "core/common/planet.h"
 #include "core/common/waves.h"
+#include "gdext/nodes/fade_in.h"
 
 #include <godot_cpp/classes/rendering_server.hpp>
+#include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/classes/world3d.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
@@ -682,7 +684,7 @@ void UnpTerrainView::update_scatter(const unp::worldgen::TerrainView &view, floa
 	const double full = 90.0 * view.zoom; // up to here all of them are drawn
 	unp::worldgen::ScatterCell data;
 	while (m_scatter->take(data)) {
-		upload(data, std::hypot((data.key.x + 0.5) * kSide - view.x, (data.key.z + 0.5) * kSide - view.z) - kHalfCell > full * 0.8);
+		upload(data, std::hypot((data.key.x + 0.5) * kSide - view.x, (data.key.z + 0.5) * kSide - view.z) - kHalfCell > full * 0.5);
 		if (!in_time()) {
 			break;
 		}
@@ -710,7 +712,7 @@ void UnpTerrainView::update_scatter(const unp::worldgen::TerrainView &view, floa
 		}
 		const double grown = std::min(1.0, double(std::chrono::duration<float>(now - cell.since).count() / kComeUp));
 		const double share = std::min(1.0, full / std::max(1.0, away)) * grown;
-		const bool simple = away - kHalfCell > full * 0.8;
+		const bool simple = away - kHalfCell > full * 0.5;
 		if (simple != cell.simple && in_time()) {
 			change_meshes(cell, simple);
 		}
@@ -738,6 +740,7 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data, bool simple)
 	Cell cell;
 	cell.simple = simple;
 	cell.since = std::chrono::steady_clock::now();
+	const double made = double(Time::get_singleton()->get_ticks_usec()) * 1e-6;
 	for (int kind = 0; kind < unp::worldgen::kScatterKinds; ++kind) {
 		const std::vector<unp::worldgen::ScatterItem> &items = data.items[kind];
 		if (unp::worldgen::is_stone(unp::worldgen::ScatterKind(kind))) {
@@ -755,10 +758,12 @@ void UnpTerrainView::upload(const unp::worldgen::ScatterCell &data, bool simple)
 			const float c = std::cos(item.yaw) * item.scale;
 			const float s = std::sin(item.yaw) * item.scale;
 			const float height = item.scale * item.stretch;
-			// Its feet follow the slope. The shader gets: snow, desert, chance, damp.
+			// Its feet follow the slope. The shader gets: snow, desert, chance, damp and when it begins to
+			// fade in (fade_in.h).
 			const float along_x = item.slope_x * c - item.slope_z * s;
 			const float along_z = item.slope_x * s + item.slope_z * c;
-			const float row[16] = { c, 0.0f, s, item.x, along_x, height, along_z, item.y, -s, 0.0f, c, item.z, item.arctic, item.desert, item.chance, item.damp };
+			const float row[16] = { c, 0.0f, s, item.x, along_x, height, along_z, item.y, -s, 0.0f, c, item.z, item.arctic, item.desert, item.chance,
+				with_start(item.damp, made + double(kComeUp) * double(&item - items.data()) / double(items.size())) };
 			std::copy(row, row + 16, out);
 			out += 16;
 		}

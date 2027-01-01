@@ -23,13 +23,14 @@ uniform int pusher_count = 0;
 // that: at 0.73 about 20 degrees above the ground, never flat on it.
 const float MOST_BENT = 0.73;
 
-// Everything shrinks away just before the object view distance, so nothing pops in or out.
+// Everything shrinks away just before the object view distance and grows when it is put there (`both`:
+// INSTANCE_CUSTOM.w), so nothing pops in or out.
 // None at all while the camera is inside the ground (photo mode): seen from below they'd float.
-float plant_size(vec2 flat_at) {
+float plant_size(vec2 flat_at, float both) {
 	if (world_place.w > 0.5) {
 		return 0.0;
 	}
-	return 1.0 - smoothstep(0.8, 1.0, length(vec2(distance(flat_at, world_place.xz), world_place.y)) / fade_distance);
+	return (1.0 - smoothstep(0.8, 1.0, length(vec2(distance(flat_at, world_place.xz), world_place.y)) / fade_distance)) * item_shown(both);
 }
 
 // How far what moves through them pushes a plant with its foot at `base` aside (xy), and down (z).

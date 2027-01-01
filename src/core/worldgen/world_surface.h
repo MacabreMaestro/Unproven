@@ -16,6 +16,7 @@
 #include "core/worldgen/relief.h"
 #include "core/worldgen/sea_floor.h"
 #include "core/worldgen/basins.h"
+#include "core/worldgen/fjords.h"
 #include "core/worldgen/waters.h"
 #include "core/worldgen/world_map.h"
 
@@ -69,6 +70,7 @@ public:
 	bool reef_at(double x, double z, SeaCave &cave) const;
 	std::vector<SeaCave> reefs_near(double x, double z, double radius) const;
 	const Waters &waters() const { return *m_waters; }
+	const Fjords &fjords() const { return *m_fjords; }
 	bool inland_water(double x, double z, InlandWater &out) const override;
 	GroundMix mix(double x, double z) const override;
 	// count_x * count_z points, `step` metres apart, from a multiple of `step`. At kGroundCell these
@@ -77,6 +79,7 @@ public:
 	void lattice(std::int64_t x0, std::int64_t z0, std::int64_t step, int count_x, int count_z, SurfacePoint *out) const;
 	void lattice_on_triangles(std::int64_t x0, std::int64_t z0, std::int64_t step, int count_x, int count_z, SurfacePoint *out) const;
 	void heights(std::int64_t x0, std::int64_t z0, int count, float *out) const override;
+	void rocks(std::int64_t cell_x, std::int64_t cell_z, std::vector<GroundRock> &out) const override;
 	bool sea_possible(double x, double z) const override { return has_sea(std::floor(x / 64.0) * 64.0, std::floor(z / 64.0) * 64.0, 64.0); }
 
 	// No ground in the square is higher than this. Cheap: from the map, without sampling.
@@ -97,6 +100,8 @@ private:
 		int bend, crest_across, crest_along, ripple_across, ripple_along, tall;
 	};
 	Layers layers(double u, double v) const;
+	// Metres from the coast, negative at sea, as it winds between the map's pixels; without fjords.
+	float coast_at(double u, double v, const Layers &l) const;
 	// The ground before rivers and lakes shaped it, on the map. `uneven`: the bumps in it.
 	SurfacePoint dry(double x, double z, float &uneven) const;
 	SurfacePoint without_reefs(double x, double z, float &uneven) const;
@@ -149,6 +154,7 @@ private:
 	float look_up(const Pyramid &pyramid, double x0, double z0, double side) const;
 	Pyramid m_highest; // metres
 	Pyramid m_sea;     // 1 where there may be sea
+	std::unique_ptr<const Fjords> m_fjords;
 	std::unique_ptr<const Basins> m_basins; // drawn lakes, null if there are none
 	std::unique_ptr<const Waters> m_waters;
 };

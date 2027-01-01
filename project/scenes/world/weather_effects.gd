@@ -6,7 +6,8 @@ extends Node3D
 ## plants bending in the wind. All of it goes by the weather there (Weather.look); clouds and
 ## distant rain are CloudLayer's, lightning is Lightning's.
 ##
-## Rain and dust come in two layers each: ordinary drops, and many more tiny faint ones that look
+## Rain comes in three layers and dust in two: ordinary drops, for the rain fewer and larger ones up to
+## three times as far away, each standing for several, and many more tiny faint ones that look
 ## like the rain further away (each the smaller and slower the further it is from the camera), so
 ## it seems to go on into the distance without drawing it. Dust and snow keep to the ground and are
 ## blown over hills (a small picture of the ground around the camera, _update_ground_map). Zooming
@@ -23,6 +24,8 @@ extends Node3D
 ## harder it blows; in a breeze they fade away, and below about 3 km/h there are none. They hang in
 ## the air around the camera, as many at every height: near the ground their box is lifted so that
 ## little of it is under the ground, and none are under water.
+##
+## Bugs hover over lakes and rivers and in the woods (Bugs), unless it blows or rains.
 ##
 ## Quality: the number of particles (QUALITY_SHARE), and no spray or dust on the lowest setting.
 
@@ -44,6 +47,7 @@ const SPECK_DRIFT := Vector3(0.1, -0.09, 0.06)   # m/s: they sink; the flow of a
 const LAYERS := {
 	"rain": [22000, Vector3(20, 14, 20), 0.6, 0.014, 1.0, 0.6, Grain.STREAK, 0.0],
 	"rain_fine": [40000, Vector3(14, 10, 14), 0.24, 0.005, 0.6, 0.3, Grain.STREAK, 7.0],
+	"rain_far": [15000, Vector3(60, 30, 60), 1.1, 0.035, 0.85, 4.0, Grain.STREAK, 0.0],
 	"dust": [3000, Vector3(26, 4, 26), 0.3, 0.06, 1.0, 0.6, Grain.ON_GROUND, 0.0],
 	"dust_fine": [5000, Vector3(16, 4, 16), 0.1, 0.022, 0.8, 0.3, Grain.ON_GROUND, 7.0],
 	"wind": [320, Vector3(50, 25, 50), 14.0, 0.25, 1.0, 5.0, Grain.STREAK, 0.0],
@@ -77,6 +81,7 @@ var _ground_checked_at := Vector3.INF
 var _spray: GPUParticles3D
 var _leaves: FallingLeaves
 var _splashes: RainSplashes
+var _bugs: Bugs
 var _effects := true   # Settings graphics.effects
 var _wetness := 0.0
 var _frozen := false              # photo mode or the vehicle editor
@@ -105,6 +110,8 @@ func _ready() -> void:
 	_splashes = RainSplashes.new()
 	_splashes.physics_world = physics_world
 	add_child(_splashes)
+	_bugs = Bugs.new()
+	add_child(_bugs)
 	_read_quality()
 	Settings.changed.connect(func(section: String, _key: String, _value: Variant) -> void:
 		if section == "graphics":
@@ -243,9 +250,9 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	var wet_light := (sky * lerpf(1.0, RAIN_SHINE, smoothstep(0.1, 0.6, look.rain))).max(Vector3.ONE * 0.09)   # at night a glint
 	RenderingServer.global_shader_parameter_set(&"world_rain", rain / maxf(_quality_scale, 0.01))   # whatever the quality
 	var splash_light := wet_light * 0.85   # as bright as the drops themselves
-	_splashes.update(camera, upright, fall, rain if _effects and not _lowest and zoom < 2.0 else 0.0,
+	_splashes.update(camera, upright, fall, rain if _effects and not _lowest else 0.0, zoom,
 			Color(SPLASH_COLOR.r * splash_light.x, SPLASH_COLOR.g * splash_light.y, SPLASH_COLOR.b * splash_light.z, SPLASH_COLOR.a), _frozen, delta)
-	for layer: String in ["rain", "rain_fine"]:
+	for layer: String in ["rain", "rain_fine", "rain_far"]:
 		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"floor_", view.water_top - view.altitude)   # none into the water
 		(_layers[layer][1] as ShaderMaterial).set_shader_parameter(&"floor_fade", 0.15)
 		_drive(layer, camera, upright, fall, rain, RAIN_COLOR, wet_light, zoom, 0.0, 0.0)
@@ -300,8 +307,12 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	drop_look.albedo_color = Color(SPRAY_COLOR.r * sky.x, SPRAY_COLOR.g * sky.y, SPRAY_COLOR.b * sky.z, SPRAY_COLOR.a)
 	if view.surface() and _leaves._surface == null:
 		_leaves.setup(view.surface(), physics_world)
+		_bugs.setup(view.surface(), physics_world)
 	if not _frozen:   # frozen, they hang where they are
 		_leaves.update(camera, _breeze, view.altitude_above_ground, _effects and not _lowest and not view.underwater, delta)
+	# Bugs stay out of wind and rain: from a fresh breeze or a shower on, hardly any are about.
+	var calm := (1.0 - 0.95 * smoothstep(3.0, 9.0, look.wind.length())) * (1.0 - 0.95 * smoothstep(0.04, 0.3, look.rain))
+	_bugs.update(camera, zoom, view.altitude_above_ground, calm, lighting.night() if lighting else 0.0, _effects and not _lowest and not view.underwater, _frozen, delta)
 	MaterialLibrary.spray().set_shader_parameter(&"wind", wind)
 
 	var raining := look.rain > 0.08
@@ -457,3 +468,4 @@ func shift(move: Transform3D) -> void:
 		(_layers[layer][0] as GPUParticles3D).restart()
 	_spray.restart()
 	_splashes.clear()
+	_bugs.shift()

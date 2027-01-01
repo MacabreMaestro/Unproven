@@ -25,9 +25,9 @@ varying vec4 traits;
 void vertex() {
 	vec2 flat_at = MODEL_MATRIX[3].xz;
 	vec3 base = bend(flat_at, MODEL_MATRIX[3].y);
-	float keep = plant_size(flat_at);
+	float keep = plant_size(flat_at, INSTANCE_CUSTOM.w);
 	height = clamp(UV.y, 0.0, 1.0);
-	traits = INSTANCE_CUSTOM;
+	traits = vec4(INSTANCE_CUSTOM.xyz, item_damp(INSTANCE_CUSTOM.w));
 	model_pos = VERTEX;
 	vec3 point = (MODEL_MATRIX * vec4(VERTEX * keep, 0.0)).xyz;
 	world_normal = stone ? normalize(mat3(MODEL_MATRIX) * NORMAL) : vec3(0.0, 1.0, 0.0);
@@ -50,6 +50,7 @@ void fragment() {
 	float away = length(VERTEX);
 	if (stone) {
 		vec3 facet = normalize(world_normal);
+		AO = sky_share(facet, up_at(world_pos));
 		NORMAL = normalize((VIEW_MATRIX * vec4(facet, 0.0)).xyz);
 		color = mix(color, color_desert * (0.75 + 0.5 * height), traits.y);
 		color *= 0.85 + 0.3 * traits.z;
@@ -75,10 +76,8 @@ void fragment() {
 		color *= 0.88 + 0.24 * traits.z;
 		color *= mix(0.8, 1.0, height);   // less light reaches down between the leaves
 	}
-	// At night, with no sun to outline them, plants catch as much of the sky as the ground around them.
-	EMISSION = stone ? vec3(0.0) : color * (world_zenith_color + world_horizon_color) * 0.16;
 	ALBEDO = color;
 	ROUGHNESS = roughness;
-	SPECULAR = 0.2;
+	SPECULAR = 0.12;
 	FOG = world_haze_at(world_pos);
 }

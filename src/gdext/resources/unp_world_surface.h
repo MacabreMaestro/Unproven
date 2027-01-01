@@ -39,9 +39,8 @@ public:
 	// Trunks that lie on the ground there: x, height of the ground, z, radius, length, yaw, tilt (radians:
 	// how far its own +x points up) each.
 	PackedFloat64Array get_fallen_trunks(double x, double z, double radius) const;
-	// Big rocks there: x, height of its foot, z, half its width, half its depth, its height, yaw, and how deep
-	// it goes below its foot, each.
-	PackedFloat64Array get_big_rocks(double x, double z, double radius) const;
+	// The faces of a kind of stone (ScatterMeshes.Stone) at size 1, three corners each, anticlockwise from outside.
+	static PackedVector3Array get_stone_shape(int kind);
 	// Bushes, ferns and undergrowth there: x, height of the ground, z, height each.
 	PackedFloat64Array get_bushes(double x, double z, double radius) const;
 	// The crowns of trees and bushes that have leaves (no cacti, palms or dry desert bushes) within
@@ -55,6 +54,9 @@ public:
 	const std::vector<unp::worldgen::Clearing> &clearings() const { return m_clearings; }
 	// Woods there, 0..1 (how much of the ground trees cover).
 	double get_forest_cover(double x, double z) const;
+	// What may live there, all at once: height of the ground, level of the lake or river there (or -1e5),
+	// woods, rainforest, arctic, desert, and wet ground, 0..1 each.
+	PackedFloat32Array get_habitat(double x, double z) const;
 
 	// Every lake: {x, z, radius, level, depth (metres), kind ("clear", "frozen", "oasis")}.
 	Array get_lakes() const;

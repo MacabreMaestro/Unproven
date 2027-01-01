@@ -248,12 +248,12 @@ func _fog_before_sun(sun: Vector3, altitude: float, back: Vector2, blend: float,
 	var here := Vector2(place[0], place[2])
 	var air := _sample(_air_images[0], (here - _centres[0]) / _extents[0] + Vector2(0.5, 0.5), false).lerp(
 			_sample(_air_images[1], (here - _centres[1]) / _extents[1] + Vector2(0.5, 0.5), false), blend)
-	if air.r < 0.005 or altitude > air.g + 22.0:
+	if air.r < 0.005 or altitude > air.g + 40.0:
 		return 0.0
-	var lumps := _sample(_cover_image, _moved(Vector2.ONE * _broad, back) * 5.0, true).r
+	var lumps := _sample(_cover_image, _moved(Vector2.ONE * _broad, back) * 2.0, true).r
 	var thick := air.r * smoothstep(0.62 - 0.9 * air.r, 0.78 - 0.5 * air.r, lumps)
-	var lid := air.g + (lumps - 0.5) * 44.0
-	var way := minf(maxf(lid - 22.0 - altitude, 0.0) / maxf(sun.y, 0.05), 1500.0)
+	var lid := air.g + (lumps - 0.5) * 80.0
+	var way := minf(maxf(lid - 40.0 - altitude, 0.0) / maxf(sun.y, 0.05), 1500.0)
 	return (1.0 - exp(-thick * way * FOG_THICK)) * lerpf(0.35, 0.99, smoothstep(0.05, 0.45, air.r))
 
 

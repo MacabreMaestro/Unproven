@@ -267,6 +267,7 @@ void fragment() {
 	vec3 aside = world_facet - upright * up;
 	float exaggerate = mix(2.6, 1.0, smoothstep(0.03, 0.3, length(aside)));
 	NORMAL = normalize((VIEW_MATRIX * vec4(upright * up + aside * exaggerate, 0.0)).xyz);
+	AO = sky_share(world_facet, upright);
 
 	// Each pattern fades before it is seen to repeat. Far away the ground has one plain colour per
 	// place and nothing is looked up.

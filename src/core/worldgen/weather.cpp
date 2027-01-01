@@ -299,13 +299,13 @@ WeatherSample Weather::at(const std::vector<Storm> &storms, double x, double z, 
 		const float evening = smoothstep(17.0f, 19.5f, hour) * (1.0f - smoothstep(21.5f, 24.0f, hour));
 		const float day = smoothstep(6.0f, 11.0f, hour) * (1.0f - smoothstep(15.0f, 19.0f, hour));
 		const float likely = std::max({ morning, 0.75f * evening, 0.45f * (1.0f - day), 0.5f * smoothstep(0.7f, 1.0f, damp) });
-		const float land_n = changing_noise(11, u, v, net_cells(m_side / 34000.0), clock, 1600.0) + 0.5f * changing_noise(12, u, v, net_cells(m_side / 11000.0), clock, 900.0);
-		const float sea_n = changing_noise(13, u, v, net_cells(m_side / 60000.0), clock, 2400.0) + 0.5f * changing_noise(14, u, v, net_cells(m_side / 16000.0), clock, 1100.0);
+		const float land_n = changing_noise(11, u, v, net_cells(m_side / 58000.0), clock, 1600.0) + 0.5f * changing_noise(12, u, v, net_cells(m_side / 22000.0), clock, 1100.0);
+		const float sea_n = changing_noise(13, u, v, net_cells(m_side / 90000.0), clock, 2400.0) + 0.5f * changing_noise(14, u, v, net_cells(m_side / 32000.0), clock, 1300.0);
 		const float land_fog = smoothstep(0.0f, 0.6f, land_n + 1.2f * (damp - 0.5f) - 0.06f - 0.45f * (1.0f - likely)) * smoothstep(0.0f, 0.4f, likely);
 		const float sea_fog = smoothstep(0.05f, 0.6f, sea_n + 0.25f * here.cold + 0.06f * std::max(morning, evening) - 0.03f * day);
 		const float speed = std::sqrt(out.wind_x * out.wind_x + out.wind_z * out.wind_z);
 		out.fog = 0.85f * mix(land_fog, sea_fog, here.sea) * (1.0f - smoothstep(mix(5.0f, 9.0f, here.sea), mix(12.0f, 18.0f, here.sea), speed)) * (1.0f - out.rain);
-		out.fog_top = here.ground + 35.0f + 97.0f * out.fog;
+		out.fog_top = here.ground + 70.0f + 194.0f * out.fog;
 	}
 	if (!moment.local.empty()) {
 		put_local(out, x, z, moment);
@@ -349,7 +349,7 @@ void Weather::put_local(WeatherSample &out, double x, double z, const WeatherMom
 		}
 		if (l.fog >= 0.0f) {
 			s.fog = l.fog;
-			s.fog_top = std::max(own.fog_top, l.ground + 26.0f + 106.0f * l.fog);
+			s.fog_top = std::max(own.fog_top, l.ground + 52.0f + 212.0f * l.fog);
 		}
 		if (l.wind >= 0.0f || l.heading >= 0.0f) {
 			const float blowing = std::sqrt(own.wind_x * own.wind_x + own.wind_z * own.wind_z);

@@ -73,11 +73,14 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_altitude", "position"), &UnpPhysicsWorld::get_altitude);
 	ClassDB::bind_method(D_METHOD("get_height_above_ground", "position"), &UnpPhysicsWorld::get_height_above_ground);
 	ClassDB::bind_method(D_METHOD("put_on_ground", "position", "height"), &UnpPhysicsWorld::put_on_ground, DEFVAL(0.0));
+	ClassDB::bind_method(D_METHOD("find_ground", "places", "most"), &UnpPhysicsWorld::find_ground);
 	ClassDB::bind_method(D_METHOD("move_over_ground", "position", "movement"), &UnpPhysicsWorld::move_over_ground);
 	ClassDB::bind_method(D_METHOD("get_upright", "position"), &UnpPhysicsWorld::get_upright);
 	ClassDB::bind_method(D_METHOD("to_world_rotation", "position", "rotation"), &UnpPhysicsWorld::to_world_rotation);
 	ClassDB::bind_method(D_METHOD("from_world_rotation", "position", "rotation"), &UnpPhysicsWorld::from_world_rotation);
 	ClassDB::bind_method(D_METHOD("get_moving", "around", "distance", "most"), &UnpPhysicsWorld::get_moving);
+	ClassDB::bind_method(D_METHOD("get_water_movers", "around", "distance", "most"), &UnpPhysicsWorld::get_water_movers);
+	BIND_CONSTANT(kMoverNumbers);
 	ClassDB::bind_method(D_METHOD("get_origin_x"), &UnpPhysicsWorld::get_origin_x);
 	ClassDB::bind_method(D_METHOD("get_origin_z"), &UnpPhysicsWorld::get_origin_z);
 	ClassDB::bind_method(D_METHOD("to_world", "position"), &UnpPhysicsWorld::to_world);
@@ -85,6 +88,8 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_paths", "seconds", "most"), &UnpPhysicsWorld::get_paths);
 	ClassDB::bind_method(D_METHOD("get_distance_to_paths", "position", "seconds"), &UnpPhysicsWorld::get_distance_to_paths);
 	ClassDB::bind_method(D_METHOD("get_ground_tiles"), &UnpPhysicsWorld::get_ground_tiles);
+	ClassDB::bind_method(D_METHOD("get_solid_rocks"), &UnpPhysicsWorld::get_solid_rocks);
+	ClassDB::bind_method(D_METHOD("refresh_clearings"), &UnpPhysicsWorld::refresh_clearings);
 	ClassDB::bind_method(D_METHOD("get_ground_tile_size"), &UnpPhysicsWorld::get_ground_tile_size);
 	ClassDB::bind_method(D_METHOD("get_ground_tile_count"), &UnpPhysicsWorld::get_ground_tile_count);
 	ClassDB::bind_method(D_METHOD("is_character_swimming", "handle"), &UnpPhysicsWorld::is_character_swimming);
@@ -95,7 +100,9 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("apply_wind", "wind_velocity", "drag_scale"), &UnpPhysicsWorld::apply_wind, DEFVAL(1.0f));
 	ClassDB::bind_method(D_METHOD("apply_weather", "weather", "moment", "drag_scale"), &UnpPhysicsWorld::apply_weather);
 	ClassDB::bind_method(D_METHOD("set_sea_state", "time", "storm", "heading_from", "heading_to", "turned"), &UnpPhysicsWorld::set_sea_state, DEFVAL(0), DEFVAL(0), DEFVAL(1.0));
-	ClassDB::bind_method(D_METHOD("get_water_level", "position"), &UnpPhysicsWorld::get_water_level);
+	ClassDB::bind_method(D_METHOD("get_water_level", "position", "through_hulls"), &UnpPhysicsWorld::get_water_level, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("is_near_water", "middle", "radius"), &UnpPhysicsWorld::is_near_water);
+	ClassDB::bind_method(D_METHOD("make_water_mover", "number", "middle", "axes", "half", "velocity"), &UnpPhysicsWorld::make_water_mover);
 	ClassDB::bind_method(D_METHOD("get_surf_reach", "position"), &UnpPhysicsWorld::get_surf_reach);
 	ClassDB::bind_method(D_METHOD("get_water", "position"), &UnpPhysicsWorld::get_water);
 	ClassDB::bind_method(D_METHOD("set_arctic_rivers", "running"), &UnpPhysicsWorld::set_arctic_rivers);
@@ -312,6 +319,9 @@ Dictionary UnpPhysicsWorld::spawn_vehicle(const Ref<UnpBakedVehicle> &vehicle, c
 			} else {
 				hinge = join(part.plan.hinge, part.plan.axis, part.plan.low, part.plan.high);
 			}
+		}
+		if (bodies.is_empty()) {
+			m_world->set_dry_spaces(id, vehicle->dry());
 		}
 		bodies.push_back(from_body_id(id));
 		hinges.push_back(hinge);
@@ -663,7 +673,18 @@ void UnpPhysicsWorld::set_ground(const Ref<UnpWorldSurface> &surface, bool sea) 
 	ensure_world();
 	m_ground = surface->surface();
 	m_map_side = surface->surface()->size();
+	m_corners.clear();
 	m_world->set_ground(m_ground, sea);
+	m_surface = surface;
+	refresh_clearings();
+}
+
+void UnpPhysicsWorld::refresh_clearings() {
+	if (m_world && m_world->ground() && m_surface.is_valid()) {
+		m_world->ground()->set_taken([surface = m_surface](double x, double z) {
+			return std::any_of(surface->clearings().begin(), surface->clearings().end(), [&](const unp::worldgen::Clearing &area) { return area.holds(x, z); });
+		});
+	}
 }
 
 void UnpPhysicsWorld::set_ground_wetness(double wet) {
@@ -695,8 +716,55 @@ double UnpPhysicsWorld::get_height_above_ground(const Vector3 &position) const {
 
 Vector3 UnpPhysicsWorld::put_on_ground(const Vector3 &position, double height) const {
 	unp::Place place = m_scene.place(to_vec3d(position));
-	place.altitude = (m_ground ? double(m_ground->height(place.x, place.z)) : 0.0) + height;
+	const double ground = m_ground ? double(m_ground->height(place.x, place.z)) : 0.0;
+	place.altitude = (m_world && m_world->ground() ? m_world->ground()->top_at(place.x, place.z, ground) : ground) + height;
 	return to_godot(m_scene.position(place));
+}
+
+PackedVector4Array UnpPhysicsWorld::find_ground(const PackedVector3Array &places, int most) const {
+	PackedVector4Array out;
+	out.resize(places.size());
+	out.fill(Vector4(0.0f, 0.0f, 0.0f, -1.0f));
+	if (!m_ground) {
+		return out;
+	}
+	constexpr double kStep = unp::kGroundCell;
+	constexpr std::size_t kMost = 20000;
+	if (m_corners.size() > kMost) {
+		m_corners.clear();
+	}
+	Vector4 *row = out.ptrw();
+	for (int64_t i = 0; i < places.size(); ++i) {
+		unp::Place place = m_scene.place(to_vec3d(places[i]));
+		const double x = std::floor(place.x / kStep), z = std::floor(place.z / kStep);
+		Corner corners[4];
+		bool known = true;
+		for (int k = 0; k < 4 && known; ++k) {
+			const double cx = x + (k & 1), cz = z + (k >> 1);
+			const std::uint64_t key = std::uint64_t(std::int64_t(cx)) << 32 | (std::uint64_t(std::int64_t(cz)) & 0xffffffff);
+			auto found = m_corners.find(key);
+			if (found == m_corners.end()) {
+				if (most-- <= 0) {
+					known = false;
+					break;
+				}
+				const float height = float(m_ground->height(cx * kStep, cz * kStep));
+				unp::physics::PhysicsWorld::Water water;
+				const bool wet = m_world && m_world->water_at({ cx * kStep, double(height), cz * kStep }, water) && water.level > double(height) - 2.0; // waves
+				found = m_corners.insert({ key, { height, wet } }).first;
+			}
+			corners[k] = found->second;
+		}
+		if (!known) {
+			continue;
+		}
+		const float u = float(place.x / kStep - x), v = float(place.z / kStep - z);
+		const float heights[4] = { corners[0].height, corners[1].height, corners[2].height, corners[3].height };
+		place.altitude = double(unp::GroundSource::on_triangles(heights, u, v));
+		const Vector3 at = to_godot(m_scene.position(place));
+		row[i] = Vector4(at.x, at.y, at.z, corners[0].wet || corners[1].wet || corners[2].wet || corners[3].wet ? 1.0f : 0.0f);
+	}
+	return out;
 }
 
 Vector3 UnpPhysicsWorld::move_over_ground(const Vector3 &position, const Vector3 &movement) const {
@@ -773,6 +841,64 @@ PackedVector4Array UnpPhysicsWorld::get_moving(const Vector3 &around, double dis
 	return out;
 }
 
+// Its kMoverNumbers numbers.
+static void put_mover(const unp::physics::WaterMover &m, double number, double *to) {
+	const JPH::Quat level = unp::physics::upright_at(m.middle).Conjugated(); // to the map's east, up and south
+	const JPH::Vec3 along = level * m.along, velocity = level * m.velocity;
+	for (const double one : { number, m.x, m.z, m.level, m.above, double(m.half_high), double(along.GetX()), double(along.GetZ()), double(m.half_along),
+				 double(m.half_across), double(velocity.GetX()), double(velocity.GetY()), double(velocity.GetZ()), double(m.flow.GetX()), double(m.flow.GetZ()) }) {
+		*to++ = one;
+	}
+}
+
+PackedFloat64Array UnpPhysicsWorld::get_water_movers(const Vector3 &around, double distance, int most) const {
+	PackedFloat64Array out;
+	if (!m_world) {
+		return out;
+	}
+	const JPH::RVec3 middle = UNP_IN(around).position;
+	std::vector<unp::physics::WaterMover> movers = m_world->water_movers(middle, distance);
+	for (std::size_t i = 0; i < m_characters.size(); ++i) {
+		if (!m_characters[i] || m_characters[i]->is_held()) {
+			continue;
+		}
+		unp::physics::WaterMover mover = m_characters[i]->water_mover();
+		mover.id = 0xffffff00u + JPH::uint32(i & 0xffu);
+		if (double((mover.middle - middle).Length()) < std::min(distance, 60.0) && m_world->find_water(mover)) {
+			movers.push_back(mover);
+		}
+	}
+	// Those that show most first: large ones, and near ones.
+	const auto shows = [&](const unp::physics::WaterMover &m) { return double(m.half_along + m.half_across) / (4.0 + double((m.middle - middle).Length())); };
+	std::sort(movers.begin(), movers.end(), [&](const auto &a, const auto &b) { return shows(a) > shows(b); });
+	movers.resize(std::min(movers.size(), std::size_t(std::max(most, 0))));
+	out.resize(int64_t(movers.size()) * kMoverNumbers);
+	double *to = out.ptrw();
+	for (const unp::physics::WaterMover &m : movers) {
+		put_mover(m, double(m.id), to);
+		to += kMoverNumbers;
+	}
+	return out;
+}
+
+PackedFloat64Array UnpPhysicsWorld::make_water_mover(int64_t number, const Vector3 &middle, const Basis &axes, const Vector3 &half, const Vector3 &velocity) const {
+	PackedFloat64Array out;
+	if (!m_world) {
+		return out;
+	}
+	const unp::physics::Move in = UNP_IN(middle);
+	unp::physics::WaterMover mover;
+	mover.middle = in.position;
+	const auto axis = [&](int i) { return in.turn * to_jolt_vec3(axes.get_column(i).normalized()); };
+	mover.set_box({ axis(0), axis(1), axis(2) }, { float(half.x), float(half.y), float(half.z) }, unp::physics::up_at(in.position));
+	mover.velocity = in.turn * to_jolt_vec3(velocity);
+	if (m_world->find_water(mover)) {
+		out.resize(kMoverNumbers);
+		put_mover(mover, double(number), out.ptrw());
+	}
+	return out;
+}
+
 PackedVector4Array UnpPhysicsWorld::get_paths(double seconds, int most) const {
 	PackedVector4Array out;
 	if (!m_world) {
@@ -823,6 +949,21 @@ PackedVector2Array UnpPhysicsWorld::get_ground_tiles() const {
 	if (m_world && m_world->ground()) {
 		for (const auto &[x, z] : m_world->ground()->tile_corners()) {
 			out.push_back(Vector2(float(x - m_scene.x), float(z - m_scene.z)));
+		}
+	}
+	return out;
+}
+
+PackedVector3Array UnpPhysicsWorld::get_solid_rocks() const {
+	PackedVector3Array out;
+	if (m_world && m_world->ground()) {
+		for (const unp::GroundRock &rock : m_world->ground()->solid_rocks()) {
+			for (std::size_t t = 0; t + 2 < rock.triangles.size(); t += 3) {
+				for (const std::size_t k : { t, t + 2, t + 1 }) { // Godot's front faces are clockwise
+					const float *p = &rock.points[std::size_t(rock.triangles[k]) * 3];
+					out.push_back(to_godot(m_scene.position({ rock.x + double(p[0]), rock.altitude + double(p[1]), rock.z + double(p[2]) })));
+				}
+			}
 		}
 	}
 	return out;
@@ -914,9 +1055,16 @@ void UnpPhysicsWorld::set_sea_state(double time, float storm, int heading_from, 
 	m_world->set_sea_state(time, storm, unp::SeaHeading{ heading_from, heading_to, turned });
 }
 
-double UnpPhysicsWorld::get_water_level(const Vector3 &position) const {
+double UnpPhysicsWorld::get_water_level(const Vector3 &position, bool through_hulls) const {
 	unp::physics::PhysicsWorld::Water water;
-	return m_world && m_world->water_at(m_scene.place(to_vec3d(position)), water) ? water.level : -1e6;
+	const unp::Place place = m_scene.place(to_vec3d(position));
+	return m_world && (through_hulls ? m_world->water_at(place, water) : m_world->wet_at(UNP_IN(position).position, place, water)) ? water.level : -1e6;
+}
+
+bool UnpPhysicsWorld::is_near_water(const Vector3 &middle, double radius) const {
+	unp::physics::PhysicsWorld::Water water;
+	const unp::Place place = m_scene.place(to_vec3d(middle));
+	return m_world && m_world->water_at(place, water) && std::fabs(place.altitude - water.level) < radius + 3.0; // waves
 }
 
 double UnpPhysicsWorld::get_surf_reach(const Vector3 &position) const {
@@ -927,7 +1075,7 @@ Dictionary UnpPhysicsWorld::get_water(const Vector3 &position) const {
 	using Water = unp::physics::PhysicsWorld::Water;
 	Dictionary out;
 	Water water;
-	if (m_world && m_world->water_at(m_scene.place(to_vec3d(position)), water)) {
+	if (m_world && m_world->wet_at(UNP_IN(position).position, m_scene.place(to_vec3d(position)), water)) {
 		out["level"] = water.level;
 		out["flow"] = Vector2(water.flow.GetX(), water.flow.GetZ());
 		out["muddy"] = water.muddy;

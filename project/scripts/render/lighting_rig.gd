@@ -24,6 +24,8 @@ const CLOUD_DIMS := 0.7          # share of the sun's light a cloud in front of 
 const SHADOW_STEP := 0.0015      # radians (0.09°) the sun or moon moves before its light turns with it
 const SHADOW_DISTANCES: Array[float] = [1.0, 60.0, 160.0, 280.0]   # m, per Settings.SHADOW_LEVELS
 
+const CONTRAST := 1.1              # by day
+const NIGHT_BRIGHTNESS := 0.75     # and at night none: it would press the darkest colours to pure black, and whatever is a little paler would seem to glow
 const SKY_SHADER := preload("res://assets/shaders/sky.gdshader")
 const SPACE_FROM := 40000.0        # altitudes between which the camera leaves the air (world_common: in_space)
 const SPACE_TO := 200000.0
@@ -141,7 +143,7 @@ func _build() -> void:
 	environment.adjustment_enabled = true
 	# AgX pales colours on its own: a little more contrast and colour back, for daylight that
 	# doesn't look flat. Costs nothing (part of the tonemap pass).
-	environment.adjustment_contrast = 1.1
+	environment.adjustment_contrast = CONTRAST
 	environment.adjustment_saturation = 1.08
 	# Glare: wide multi-level glow on HDR highlights (sun glints, lightning, emissives).
 	environment.glow_intensity = 0.6
@@ -288,6 +290,11 @@ func _sun_height(toward_sun: Vector3) -> float:
 ## One shadowed light does both: the sun by day, the moon by night (as bright as its phase, and
 ## only while it is up). It is dark for a moment in between, so the change doesn't show.
 ## From space the sun always shines: the planet's day side is lit whatever is below the camera.
+## 0 while the sun is up, 1 once it is well below the horizon.
+func night() -> float:
+	return 1.0 - smoothstep(-0.12, 0.12, _sun_height(_base.toward_sun))
+
+
 func _point_sun(toward_sun: Vector3) -> void:
 	var height := _sun_height(toward_sun)
 	var day := height > -0.07 or _space > 0.5
@@ -410,13 +417,16 @@ func _apply_outdoor() -> void:
 	sun.shadow_opacity = lerpf(0.5, 1.0, seen)
 	sun.visible = sun.light_energy > 0.0005
 	sun.light_color = (_base.sun_color as Color).lerp(Color(0.62, 0.68, 0.76), s)
-	# The night's light is nearly grey: as blue as its sky, white and blue things would glow in it while
-	# the ground beside them stayed black.
+	# Half of what reaches the shade has come off the ground: not as blue as the sky, or stone and cloth
+	# in the shade would look dyed. At night it is nearly grey.
 	var sky_light := zenith.lerp(horizon, 0.4)
 	var grey := sky_light.srgb_to_linear().get_luminance()
-	sky_light = sky_light.lerp(Color(grey, grey, grey).linear_to_srgb(), 0.6 * (1.0 - daylight))
+	sky_light = sky_light.lerp(Color(grey, grey, grey).linear_to_srgb(), lerpf(0.6, 0.5, daylight))
 	environment.ambient_light_color = (IN_WATER * Color(grey, grey, grey).linear_to_srgb()).lerp(sky_light, _water_light)
 	environment.ambient_light_energy = _ambient * lerpf(1.0, lerpf(1.0, 1.7, daylight), s) * lerpf(1.0, 1.25, sun_fogged * daylight) * _water_light   # the grey sky or the fog is all the light there is
+	var bright := smoothstep(-0.16, 0.06, height)
+	environment.adjustment_contrast = lerpf(1.0, CONTRAST, bright)
+	environment.adjustment_brightness = lerpf(NIGHT_BRIGHTNESS, 1.0, bright)
 	environment.fog_light_color = horizon
 	environment.volumetric_fog_albedo = horizon.lerp(Color.WHITE, 0.4)
 	# Thin air high up, none in space. A little haze in the low morning and evening sun everywhere,

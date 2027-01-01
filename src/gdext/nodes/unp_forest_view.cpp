@@ -1,8 +1,10 @@
 #include "gdext/nodes/unp_forest_view.h"
 
 #include "core/common/planet.h"
+#include "gdext/nodes/fade_in.h"
 
 #include <godot_cpp/classes/rendering_server.hpp>
+#include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/classes/world3d.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
@@ -20,7 +22,7 @@ using unp::worldgen::ScatterKey;
 using unp::worldgen::TreeItem;
 
 namespace {
-constexpr int kFloats = 16; // per tree: 3 x 4 transform, then arctic, model, chance, damp
+constexpr int kFloats = 16; // per tree: 3 x 4 transform, then arctic, model, chance, damp and when it begins to fade in (fade_in.h)
 // Beyond this fewer of them are drawn, down to kFewest: there each is a few pixels high.
 constexpr double kAllWithin = 1400.0;
 constexpr double kFewest = 0.45;
@@ -28,14 +30,14 @@ constexpr float kUndergrowth = 0.5f; // the thick undergrowth of rainforest is d
 constexpr double kComeUp = 1.0; // seconds until all trees of a new cell stand there
 constexpr double kSteps = 12.0; // in so many steps
 
-void write(const TreeItem &tree, double x, double z, float *out) {
+void write(const TreeItem &tree, double x, double z, double from, float *out) {
 	const float across = tree.height * tree.width;
 	const float cos = std::cos(tree.yaw), sin = std::sin(tree.yaw);
 	const float level = std::cos(tree.tilt), rise = std::sin(tree.tilt); // of its own x
 	const float row[kFloats] = { cos * across * level, -cos * tree.height * rise, sin * across, float(x),
 		across * rise, tree.height * level, 0.0f, tree.y,
 		-sin * across * level, sin * tree.height * rise, cos * across, float(z),
-		tree.arctic, float(tree.model()), tree.chance, tree.damp };
+		tree.arctic, float(tree.model()), tree.chance, with_start(tree.damp, from) };
 	std::copy(row, row + kFloats, out);
 }
 
@@ -399,13 +401,17 @@ void UnpForestView::refresh_clearings() {
 	}
 	for (ForestCell &data : changed) {
 		const ScatterKey key = data.key;
-		upload(std::move(data));
+		upload(std::move(data), true);
 		m_cells[key].since = {}; // it stands already
 		m_stale = true;
 	}
 }
 
-void UnpForestView::upload(ForestCell &&data) {
+double UnpForestView::starts(const Cell &cell, std::size_t item) {
+	return cell.made > 0.0 ? cell.made + kComeUp * double(item) / double(cell.data.items.size()) : 0.0;
+}
+
+void UnpForestView::upload(ForestCell &&data, bool again) {
 	const ScatterKey key = data.key;
 	Cell &cell = m_cells[key];
 	RenderingServer *rs = RenderingServer::get_singleton();
@@ -415,14 +421,16 @@ void UnpForestView::upload(ForestCell &&data) {
 	cell = Cell{};
 	cell.data = std::move(data);
 	cell.since = std::chrono::steady_clock::now();
+	cell.made = again ? 0.0 : double(Time::get_singleton()->get_ticks_usec()) * 1e-6;
 	if (cell.data.items.empty()) {
 		return;
 	}
 	PackedFloat32Array buffer;
 	buffer.resize(int64_t(cell.data.items.size()) * kFloats);
 	float *out = buffer.ptrw();
-	for (const TreeItem &tree : cell.data.items) {
-		write(tree, tree.x, tree.z, out);
+	for (std::size_t i = 0; i < cell.data.items.size(); ++i) {
+		const TreeItem &tree = cell.data.items[i];
+		write(tree, tree.x, tree.z, starts(cell, i), out);
 		out += kFloats;
 	}
 	cell.multimesh.instantiate();
@@ -488,7 +496,7 @@ void UnpForestView::gather(double x, double z, double reach) {
 				list.trees.resize(list.trees.size() + kFloats);
 				const float at_x = float(tx - double(m_origin_x));
 				const float at_z = float(tz - double(m_origin_z));
-				write(tree, at_x, at_z, list.trees.data() + list.trees.size() - kFloats);
+				write(tree, at_x, at_z, starts(found->second, i), list.trees.data() + list.trees.size() - kFloats);
 				list.low_x = std::min(list.low_x, at_x - around);
 				list.high_x = std::max(list.high_x, at_x + around);
 				list.low_z = std::min(list.low_z, at_z - around);

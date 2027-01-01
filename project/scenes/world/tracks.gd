@@ -319,7 +319,7 @@ func foot_down(left: bool, at: Vector3, heading: Vector3, speed: float, who: int
 	var lasts := _washed_in(at)
 	if lasts > 0.0:
 		_wet.append([_kept_order.back(), 0.0, lasts])
-	if speed > SPRINTING:
+	if speed > SPRINTING and lasts != UNDER_WATER:
 		_scuff(flat, angle, speed)
 
 

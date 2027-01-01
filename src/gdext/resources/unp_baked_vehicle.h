@@ -13,6 +13,7 @@
 #include "core/building/build.h"
 #include "core/building/drive_plan.h"
 
+#include <memory>
 #include <vector>
 
 namespace unp::gdext {
@@ -62,6 +63,11 @@ public:
 	// The low corners of parts that stand in hidden spaces: not drawn, nor what they show besides.
 	TypedArray<Vector3i> get_hidden() const;
 	int get_filled() const { return m_filled; } // spaces made solid
+	// Its closed spaces, where no water gets to (DrySpaces).
+	void set_dry(unp::DrySpaces spaces) { m_dry = std::make_shared<const unp::DrySpaces>(std::move(spaces)); }
+	const std::shared_ptr<const unp::DrySpaces> &dry() const { return m_dry; }
+	// {low, size (metres), images (one for each layer along z, for an ImageTexture3D)}, {} if it has none.
+	Dictionary get_dry_spaces() const;
 
 protected:
 	static void _bind_methods();
@@ -71,6 +77,7 @@ private:
 	AABB m_bounds;
 	std::vector<unp::building::Cell> m_hidden;
 	int m_filled = 0;
+	std::shared_ptr<const unp::DrySpaces> m_dry;
 	unp::building::DrivePlan m_drive;
 	struct Apart {
 		unp::building::Spot spot;

@@ -12,6 +12,7 @@ void vertex() {
 
 void fragment() {
 	ALBEDO = pow(COLOR.rgb, vec3(2.2)) * 0.68;
+	AO = sky_share((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz, up_at(world_pos));
 	ROUGHNESS = 0.8;
 	SPECULAR = 0.15;
 	FOG = world_haze_at(world_pos);

@@ -196,7 +196,7 @@ void CharacterController::update(float dt) {
 		m_rising = false;
 	}
 	PhysicsWorld::Water water{ 0.0, JPH::Vec3::sZero() };
-	const bool wet = m_world.water_at(place, water);
+	const bool wet = m_world.wet_at(at, place, water);
 	// From the water's surface; lying in shallow water, no lower than the ground (so they stand up).
 	const float feet = wet ? float(std::max(place.altitude, floor) - water.level) : 0.0f;
 	m_swimming = wet && feet < -(m_swimming ? kSwimUntil : kSwimFrom) * m_settings.height;
@@ -431,6 +431,18 @@ void CharacterController::change_chart(const Chart &from, const Chart &to) {
 }
 
 JPH::Vec3 CharacterController::get_velocity() const { return m_character->GetLinearVelocity(); }
+
+WaterMover CharacterController::water_mover() const {
+	WaterMover out;
+	out.middle = m_character->GetCenterOfMassPosition();
+	const JPH::Vec3 up = up_at(out.middle);
+	const JPH::Vec3 body = m_swimming ? m_body_up : up;
+	JPH::Vec3 side = body.GetNormalizedPerpendicular();
+	const float width = m_settings.radius;
+	out.set_box({ body, side, body.Cross(side) }, { m_swimming ? m_settings.height * 0.5f : height() * 0.5f, width, width }, up);
+	out.velocity = get_velocity();
+	return out;
+}
 
 float CharacterController::get_ground_turn() const {
 	const JPH::BodyID ground = m_character->GetGroundBodyID();

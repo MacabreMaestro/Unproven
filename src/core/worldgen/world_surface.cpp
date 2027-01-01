@@ -5,6 +5,7 @@
 
 #include "core/worldgen/noise.h"
 #include "core/worldgen/parallel.h"
+#include "core/worldgen/stone_shape.h"
 
 #include <algorithm>
 #include <cmath>
@@ -109,6 +110,11 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 		}
 	}
 
+	m_fjords = std::make_unique<const Fjords>(m_ice_seed + 10u, m_size, [this](double x, double z) {
+		const Layers l = layers(x / m_size, z / m_size);
+		return Fjords::Land{ coast_at(x / m_size, z / m_size, l), l.arctic, l.rugged };
+	});
+
 	// Highest ground around each pixel, then around ever larger squares of pixels. Fine ridges
 	// and local detail can rise above what a map pixel shows, hence the margin.
 	const int res = m_resolution;
@@ -145,6 +151,17 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 			sea[i] = wet;
 		}
 	});
+	for (const Fjords::Arm &arm : m_fjords->arms()) {
+		for (const Fjords::Point &p : arm.points) {
+			const int cx = int((p.x / m_size + 0.5) * res), cz = int((p.z / m_size + 0.5) * res);
+			const int reach = int(400.0 / pixel);
+			for (int dz = -reach; dz <= reach; ++dz) {
+				for (int dx = -reach; dx <= reach; ++dx) {
+					sea[wrapped_index(cx + dx, cz + dz, res)] = 1.0f;
+				}
+			}
+		}
+	}
 	// The highest of the 5 x 5 pixels around each: first across, then down.
 	for (std::vector<float> *layer : { &level, &sea }) {
 		for (const bool across : { true, false }) {
@@ -690,26 +707,56 @@ SurfacePoint WorldSurface::dry(double x, double z, float &uneven) const {
 	return p;
 }
 
+float WorldSurface::coast_at(double u, double v, const Layers &l) const {
+	float coast = l.shape * WorldMap::kShapeRange * float(m_size);
+	// Coasts wander a little between map pixels.
+	if (m_wander_octaves > 0 && std::fabs(coast) < 6.0f * m_wander) {
+		coast += (1.0f - smoothstep(3.0f * m_wander, 6.0f * m_wander, std::fabs(coast))) * m_wander *
+				net_fbm(m_coast_seed + 7u, u, v, m_cells.wander, m_wander_octaves);
+	}
+	const float coastal = 1.0f - smoothstep(1500.0f, 3000.0f, std::fabs(coast));
+	if (coastal > 0.0f) {
+		coast += coastal * 35.0f * net_fbm(m_coast_seed, u, v, m_cells.coast, 2);
+	}
+	return coast;
+}
+
+// The big rocks that stand in a square, with the shapes they are drawn with (UnpTerrainView).
+void WorldSurface::rocks(std::int64_t cell_x, std::int64_t cell_z, std::vector<GroundRock> &out) const {
+	static_assert(kRockCell == ScatterCell::kSide);
+	for (const BigRock &rock : big_rocks(*this, { std::int32_t(cell_x), std::int32_t(cell_z) })) {
+		const ScatterItem &item = rock.item;
+		const StoneShape &shape = stone_shape(rock.kind);
+		const float c = std::cos(item.yaw) * item.scale;
+		const float s = std::sin(item.yaw) * item.scale;
+		GroundRock one;
+		one.x = double(cell_x * kRockCell) + double(item.x);
+		one.z = double(cell_z * kRockCell) + double(item.z);
+		one.altitude = item.y;
+		for (const StoneShape::Point &p : shape.points) {
+			one.points.insert(one.points.end(), { c * p.x + s * p.z, item.scale * item.stretch * p.y, c * p.z - s * p.x });
+		}
+		for (const StoneShape::Triangle &t : shape.triangles) {
+			one.triangles.insert(one.triangles.end(), { t.a, t.b, t.c });
+		}
+		out.push_back(std::move(one));
+	}
+}
+
 SurfacePoint WorldSurface::without_reefs(double x, double z, float &uneven) const {
 	const double u = x / m_size;
 	const double v = z / m_size;
 	const Layers l = layers(u, v);
 	GroundInput in;
 	in.world_size = float(m_size);
-	in.coast = l.shape * WorldMap::kShapeRange * in.world_size;
+	in.coast = coast_at(u, v, l);
+	if (l.arctic > 0.55f) {
+		in.coast = m_fjords->coast(x, z, in.coast);
+	}
 	in.arctic = l.arctic;
 	in.desert = l.desert;
 	in.rugged = l.rugged;
 	in.range = l.range;
-	// Coasts wander a little between map pixels.
-	if (m_wander_octaves > 0 && std::fabs(in.coast) < 6.0f * m_wander) {
-		in.coast += (1.0f - smoothstep(3.0f * m_wander, 6.0f * m_wander, std::fabs(in.coast))) * m_wander *
-				net_fbm(m_coast_seed + 7u, u, v, m_cells.wander, m_wander_octaves);
-	}
-	const float coastal = 1.0f - smoothstep(1500.0f, 3000.0f, std::fabs(in.coast));
-	if (coastal > 0.0f) {
-		in.coast += coastal * 35.0f * net_fbm(m_coast_seed, u, v, m_cells.coast, 2);
-	}
 	const float from_coast = std::fabs(in.coast);
 	in.cliff_edge = in.coast;
 	const bool cliffs = from_coast < 150.0f && in.rugged > 0.36f;

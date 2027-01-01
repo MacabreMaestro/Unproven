@@ -8,6 +8,7 @@
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 
 #include "core/common/planet.h"
+#include "core/physics/water_mover.h"
 
 namespace unp::physics {
 
@@ -82,6 +83,8 @@ public:
 	JPH::RVec3 get_feet_position() const;
 	void set_feet_position(JPH::RVec3Arg position); // teleport, clears velocity; lets go if held
 	JPH::Vec3 get_velocity() const;
+	// Their body as the water meets it, but for what only the world knows (PhysicsWorld::find_water).
+	WaterMover water_mover() const;
 	// After PhysicsWorld::set_chart(): the same place seen from the new chart.
 	void change_chart(const Chart &from, const Chart &to);
 	bool is_on_ground() const;

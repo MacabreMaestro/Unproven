@@ -108,14 +108,15 @@ float through_rain(vec3 local, float behind, float start) {
 // The same for the fog. It fills the low places up to an altitude that follows the land (air_map),
 // in patches; hills and mountains stand out of it. Its top rolls slowly. Mist is thin: never a wall
 // however far one looks through it. Thick fog hides all there is, the sun too (CloudLayer._fog_before_sun
-// works the same out for the camera).
-vec2 through_fog(vec3 local, float behind, float start) {
+// works the same out for the camera). Returns what gets through, light and shadow of the swells, how far
+// away the fog is that one sees.
+vec3 through_fog(vec3 local, float behind, float start) {
 	float curve = (1.0 - local.y * local.y) / (2.0 * (PLANET_RADIUS + eye));
 	float end = min(behind, 40000.0);
 	float end_altitude = eye + end * local.y + end * end * curve;
-	float top = max(air_near(vec2(0.0)).g, air_near(local.xz * end).g) + 20.0;
+	float top = max(air_near(vec2(0.0)).g, air_near(local.xz * end).g) + 40.0;
 	if (eye > top && end_altitude > top) {
-		return vec2(1.0, 0.0);
+		return vec3(1.0, 0.0, 0.0);
 	}
 	float from = eye > top ? end * (eye - top) / (eye - end_altitude) : 0.0;
 	float to = end_altitude > top ? end * (top - eye) / (end_altitude - eye) : end;
@@ -126,6 +127,7 @@ vec2 through_fog(vec3 local, float behind, float start) {
 	float most = 0.0;   // the thickest fog on the way
 	float swells = 0.0;  // light and shadow of the swells on its top, where the view first meets it
 	float met = 0.0;
+	float away = 0.0;
 	float flow = world_state.x;   // s, wrapped every hour: the rolls move by whole turns of the pattern in that time
 	for (int i = 0; i < count; i++) {
 		// Closer together near the camera if it is in the fog.
@@ -135,24 +137,26 @@ vec2 through_fog(vec3 local, float behind, float start) {
 		vec2 flat_at = local.xz * t;
 		vec4 air = air_near(flat_at);
 		if (air.r > 0.005) {
-			float lumps = textureLod(cover_map, (broad_at + flat_at * broad_turns) * 5.0, clamp(log2(t / 4000.0), 0.0, 5.0)).r;
+			float lumps = textureLod(cover_map, (broad_at + flat_at * broad_turns) * 2.0, clamp(log2(t / 10000.0), 0.0, 5.0)).r;
 			float thick = air.r * smoothstep(0.62 - 0.9 * air.r, 0.78 - 0.5 * air.r, lumps);
 			// The top: broad swells, and smaller ones that roll along with time.
 			vec2 rolls = (broad_at + flat_at * broad_turns) * 23.0;
 			float swell = textureLod(cover_map, rolls + vec2(flow / 900.0, flow / 1800.0), clamp(log2(t / 1500.0), 0.0, 5.0)).r
 					- textureLod(cover_map, rolls * 0.6 - vec2(flow / 1800.0, -flow / 1200.0), clamp(log2(t / 2500.0), 0.0, 5.0)).r;
-			float lid = air.g + (lumps - 0.5) * 44.0 + swell * 26.0;
+			float lid = air.g + (lumps - 0.5) * 80.0 + swell * 40.0;
 			most = max(most, air.r);
 			float altitude = eye + t * local.y + t * t * curve;
-			float inside = thick * (1.0 - smoothstep(lid - 45.0, lid, altitude));
+			float inside = thick * (1.0 - smoothstep(lid - 80.0, lid, altitude));
 			swells += swell * inside * (1.0 - met);
-			met = max(met, min(inside * 3.0, 1.0));
+			float meets = max(met, min(inside * 3.0, 1.0));
+			away += t * (meets - met);
+			met = meets;
 			depth += thick * inside * (s - last);
 		}
 		last = s;
 	}
 	float seen_through = exp(-depth * (to - from) * 0.025);
-	return vec2(1.0 - (1.0 - seen_through) * mix(0.35, 0.99, smoothstep(0.05, 0.45, most)), clamp(swells, -1.0, 1.0));
+	return vec3(1.0 - (1.0 - seen_through) * mix(0.35, 0.99, smoothstep(0.05, 0.45, most)), clamp(swells, -1.0, 1.0), away / max(met, 0.001));
 }
 
 void fragment() {
@@ -265,13 +269,17 @@ void fragment() {
 		stay *= clear;
 	}
 	if (foggy > 0.5) {
-		vec2 fog = through_fog(local, behind, grain);
-		float clear = mix(1.0, fog.x, strength);
+		vec3 fog = through_fog(local, behind, grain);
+		// Seen along the ground from afar a bank is too flat for the few steps through it: it melts into the air.
+		float far_off = smoothstep(0.45, 0.95, fog.z / (10000.0 + 30.0 * eye));
+		float clear = mix(1.0, mix(fog.x, 1.0, far_off), strength);
 		float toward = max(dot(ray, world_sun_direction), 0.0);
 		vec3 lit = (sky_color * 0.85 + fog_sun * (0.12 + 0.35 * pow(toward, 6.0) * (1.0 - 0.8 * in_fog))) * (1.0 + 0.35 * fog.y);
 		// Lit from all of the sky at once: paler than the part of it toward a low sun.
 		lit = mix(lit, vec3(dot(lit, vec3(0.3, 0.59, 0.11))), 0.5);
-		color = mix(lit * light_at(up_at(world_view.xyz)), color, clear);
+		// Far away it is in the air's haze like everything else.
+		vec4 air = world_haze_at(world_view.xyz + ray * fog.z);
+		color = mix(mix(lit * light_at(up_at(world_view.xyz)), air.rgb, air.a), color, clear);
 		stay *= clear;
 	}
 	if (flat_clouds > 0.0 && behind > eye * 0.5) {

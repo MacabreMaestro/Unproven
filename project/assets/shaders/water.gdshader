@@ -16,6 +16,7 @@ render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_di
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/rain_ripples.gdshaderinc"
+#include "res://assets/shaders/water_motion.gdshaderinc"
 #include "res://assets/shaders/sea.gdshaderinc"
 #include "res://assets/shaders/cloud_cover.gdshaderinc"
 #include "res://assets/shaders/surf.gdshaderinc"
@@ -72,6 +73,7 @@ void vertex() {
 			slope += (vec2(surf_height(flat_at + beside, shore_at(flat_at + beside)), surf_height(flat_at + beside.yx, shore_at(flat_at + beside.yx))) - surf) / 1.5 * calm;
 		}
 	}
+	height += motion_height(flat_at, cell) * calm;
 	world_pos = bend(flat_at, height);
 	VERTEX = (world_pos - corner) / cell;
 	NORMAL = vec3(0.0, 1.0, 0.0);
@@ -81,6 +83,9 @@ void fragment() {
 	bool in_water = world_haze.w > 0.5;
 	// Under the ground (the depth map says land) or seen from below from outside the water.
 	if ((!FRONT_FACING && !in_water) || (floor_depth < driest && sea_detail_distance(flat_at) < depth_place.z * 0.45)) {
+		discard;
+	}
+	if (dry_count > 0 && in_dry_space(world_pos)) {
 		discard;
 	}
 	float away = length(VERTEX);
@@ -97,6 +102,8 @@ void fragment() {
 	float blur = smoothstep(0.25, 1.5, pixel);
 	facet = normalize(mix(facet, up, blur));
 	vec2 drops = rain_ripples(flat_at, length(VERTEX));
+	vec3 stirred = motion_at(flat_at, (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, pixel);   // by what moves in it
+	drops -= stirred.xy;
 	vec3 world_normal = normalize(facet + vec3(drops.x, 0.0, drops.y));
 	// Patches for the foam, drifting with the waves (whole turns of 4096 m in the sea's hour).
 	float patches = sea_cap_patches(flat_at);
@@ -161,6 +168,7 @@ void fragment() {
 		float flecks = drawn < 1.0 ? min(sea_specks(flat_at, pixel, rough, wind_way) * clamp(1.0 + 1.8 * patches, 0.15, 1.8), 1.0) : 0.0;
 		caps = mix(flecks, caps * mix(0.6, 0.85, capping), drawn);
 		foam = max(foam, caps * (1.0 - far_share));
+		foam = max(foam, stirred.z * 0.85);
 		// The sky in the surface: little looking down, most of it at a flat angle, so the facets
 		// turned away from the eye shine pale and the ones turned toward it are dark water. That
 		// is what makes waves show from afar. A grey sky in a storm, as many clouds as there are.
@@ -172,6 +180,12 @@ void fragment() {
 		sky = mix(sky, world_horizon_color * vec3(0.72, 0.74, 0.76), smoothstep(0.2, 0.9, storm) * 0.6);
 		// Heavy rain dulls it: the drops break up what it mirrors.
 		float mirror = (0.03 + 0.7 * pow(1.0 - clamp(dot(world_normal, eye), 0.0, 1.0), 5.0)) * (1.0 - foam) * (1.0 - 0.35 * world_rain);
+		// Rings and wakes: the side of each wave that leans away from the eye mirrors the sky, the other
+		// shows the dark of the water, so they are seen in the clearest water too.
+		vec2 across_view = -eye.xz / max(length(eye.xz), 0.2);
+		float lean = dot(stirred.xy, across_view) * (1.0 - far_share);
+		mirror = clamp(mirror + max(-lean, 0.0) * 1.1 * (1.0 - foam), 0.0, 0.85);
+		clear *= 1.0 - clamp(lean * 1.6, 0.0, 0.6);
 		float body = 1.0 - foam;
 		float cover = 1.0 - clear * body * (1.0 - mirror);
 		vec3 light = color * (1.0 - clear) * body * (1.0 - mirror) + sky * mirror + foam * vec3(0.8, 0.85, 0.87) * daylight * 1.2;

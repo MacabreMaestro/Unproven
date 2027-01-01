@@ -56,7 +56,8 @@ void finish(Samples &out, float loudness) {
 	fade_out(out, 0.03f);
 }
 
-constexpr float kSoft = 0.10f, kHard = 0.20f; // loudness of a soft and a hard step
+// Loudness of a soft and a hard step. Low on purpose: a slap is short, and louder its peak would be bent flat.
+constexpr float kSoft = 0.05f, kHard = 0.10f;
 
 Samples step_grass(Random &random, float hard) {
 	Samples out(count_of(0.42f));
@@ -77,11 +78,19 @@ Samples step_soil(Random &random, float hard) {
 	return out;
 }
 
+// Bare stone: a soft pad that gives, then the skin that rolls over it and lets go, and a grain of grit.
 Samples step_rock(Random &random, float hard) {
-	Samples out(count_of(0.30f));
-	add_foot(out, random, { 0.7f, 1.0f, 1500.0f }, hard);
-	add_burst(out, random, 0.001f, 2600.0f, 1900.0f, 0.9f, 0.0008f, 0.005f, mix(0.10f, 0.8f, hard));
-	add_grains(out, random, 0.01f, 0.09f, [](float t) { return 130.0f * (1.0f - t); }, 3900.0f, 0.5f, 0.30f);
+	Samples out(count_of(0.40f));
+	const float at = 0.004f;
+	const float low = random.around(mix(96.0f, 112.0f, hard), 0.1f);
+	add_tone(out, at, low * 1.5f, low, 0.02f, 0.005f, mix(0.030f, 0.040f, hard), mix(0.16f, 0.26f, hard));
+	add_burst(out, random, at, 420.0f, 300.0f, 0.7f, 0.004f, 0.026f, mix(0.45f, 0.8f, hard));
+	const float roll = at + mix(0.050f, 0.016f, hard) * random.between(0.85f, 1.15f);
+	const float skin = random.around(980.0f, 0.15f);
+	add_burst(out, random, roll, skin, skin * 0.7f, 0.7f, mix(0.007f, 0.003f, hard), mix(0.018f, 0.022f, hard), mix(0.35f, 0.95f, hard));
+	add_burst(out, random, roll + random.between(0.012f, 0.022f), skin * 1.5f, skin, 0.7f, 0.006f, 0.016f, mix(0.16f, 0.32f, hard));
+	add_swish(out, random, roll, 1500.0f, 2300.0f, 0.020f, 0.040f, mix(0.10f, 0.16f, hard), 0.4f);
+	add_grains(out, random, roll, 0.12f, [](float t) { return 45.0f * (1.0f - t); }, 2600.0f, 0.5f, 0.10f, 0.001f, 0.004f);
 	finish(out, mix(kSoft, kHard, hard));
 	return out;
 }
@@ -163,7 +172,7 @@ Samples land(Random &random, int) {
 	add_burst(out, random, 0.0f, 230.0f, 110.0f, 0.8f, 0.003f, 0.045f, 1.1f);
 	add_burst(out, random, 0.012f, 700.0f, 420.0f, 0.9f, 0.002f, 0.016f, 1.0f);
 	add_swish(out, random, 0.03f, 900.0f, 500.0f, 0.03f, 0.05f, 0.3f, 0.5f);
-	finish(out, 0.24f);
+	finish(out, 0.12f);
 	return out;
 }
 
@@ -173,7 +182,7 @@ Samples jump(Random &random, int) {
 	add_swish(out, random, 0.0f, 900.0f, 2100.0f, 0.03f, 0.03f, 0.4f, 0.5f);
 	add_burst(out, random, 0.03f, 1100.0f, 1500.0f, 1.0f, 0.002f, 0.010f, 0.35f);
 	add_tone(out, 0.01f, 90.0f, 120.0f, 0.03f, 0.012f, 0.025f, 0.12f);
-	finish(out, 0.10f);
+	finish(out, 0.05f);
 	return out;
 }
 
@@ -217,37 +226,54 @@ Samples splash(Random &random, float size) {
 Samples splash_small(Random &random, int) { return splash(random, random.between(0.0f, 0.12f)); }
 Samples splash_big(Random &random, int) { return splash(random, random.between(0.9f, 1.0f)); }
 
-// An arm that pulls through the water: a hollow rush, then drops and bubbles in its wake.
+// Legs that push through water that comes up to the shins or higher: it is shoved along, swells
+// round them and runs together behind. Nothing strikes anything.
+Samples wade(Random &random, int) {
+	Samples out(count_of(1.25f));
+	add_swish(out, random, 0.0f, 480.0f, 900.0f, random.between(0.13f, 0.18f), 0.15f, 0.9f, 0.5f);
+	add_swish(out, random, 0.07f, 1300.0f, 2300.0f, 0.15f, 0.13f, 0.34f, 0.7f);
+	add_swish(out, random, 0.32f, 1000.0f, 620.0f, 0.12f, 0.14f, 0.30f, 0.6f);
+	for (int i = 0; i < 38; ++i) {
+		const float t = 0.08f + std::pow(random.share(), 1.2f) * 0.85f;
+		add_bubble(out, t, mix(1.0f, 5.0f, std::pow(random.share(), 2.0f)), random.between(0.02f, 0.10f) * std::exp(-t * 1.3f), 0.12f);
+	}
+	clear_lows(out, 140.0f);
+	set_loudness(out, 0.11f, 0.15f);
+	fade_out(out, 0.3f);
+	return out;
+}
+
+// An arm that pulls through the water: a long, soft rush, then drops and bubbles in its wake.
 Samples swim(Random &random, int) {
-	Samples out(count_of(1.3f));
-	add_swish(out, random, 0.0f, 380.0f, 950.0f, 0.17f, 0.11f, 0.9f, 0.55f);
-	add_swish(out, random, 0.10f, 1900.0f, 3000.0f, 0.12f, 0.10f, 0.20f, 0.8f);
+	Samples out(count_of(1.6f));
+	add_swish(out, random, 0.0f, 620.0f, 1050.0f, 0.34f, 0.22f, 0.7f, 0.45f);
+	add_swish(out, random, 0.14f, 1700.0f, 2600.0f, 0.26f, 0.20f, 0.24f, 0.7f);
 	for (int i = 0; i < 34; ++i) {
 		const float t = 0.12f + std::pow(random.share(), 1.3f) * 0.8f;
-		add_bubble(out, t, mix(1.0f, 6.0f, std::pow(random.share(), 2.0f)), random.between(0.03f, 0.14f) * std::exp(-t * 1.6f), 0.12f);
+		add_bubble(out, t, mix(1.0f, 6.0f, std::pow(random.share(), 2.0f)), random.between(0.02f, 0.09f) * std::exp(-t * 1.2f), 0.12f);
 	}
-	clear_lows(out, 60.0f);
-	set_loudness(out, 0.12f, 0.12f);
+	clear_lows(out, 180.0f);
+	set_loudness(out, 0.08f, 0.25f);
 	fade_out(out, 0.3f);
 	return out;
 }
 
 // The same under water: only the push and the bubbles, dull.
 Samples swim_under(Random &random, int) {
-	Samples out(count_of(1.4f));
-	add_swish(out, random, 0.0f, 190.0f, 330.0f, 0.22f, 0.13f, 1.0f, 0.35f);
+	Samples out(count_of(1.7f));
+	add_swish(out, random, 0.0f, 330.0f, 460.0f, 0.42f, 0.26f, 1.0f, 0.35f);
 	float t = 0.15f;
-	while (t < 0.95f) {
-		add_bubble(out, t, random.between(3.5f, 11.0f), random.between(0.06f, 0.2f), 0.2f);
-		t += random.between(0.02f, 0.09f);
+	while (t < 1.1f) {
+		add_bubble(out, t, random.between(2.5f, 7.0f), random.between(0.02f, 0.07f), 0.2f);
+		t += random.between(0.03f, 0.12f);
 	}
 	Filter dull;
 	dull.set(1100.0f, 0.7f);
 	for (float &s : out) {
 		s = dull.low(s);
 	}
-	clear_lows(out, 45.0f);
-	set_loudness(out, 0.12f, 0.12f);
+	clear_lows(out, 150.0f);
+	set_loudness(out, 0.07f, 0.3f);
 	fade_out(out, 0.3f);
 	return out;
 }
@@ -292,7 +318,7 @@ void list_steps(std::vector<Sound> &out) {
 		{ "step_wet_soft", 6, false, soft<step_wet> }, { "step_wet_hard", 6, false, hard<step_wet> },
 		{ "land", 3, false, land }, { "jump", 3, false, jump }, { "slide", 1, true, slide },
 		{ "splash_small", 6, false, splash_small }, { "splash_big", 3, false, splash_big },
-		{ "swim", 5, false, swim }, { "swim_under", 4, false, swim_under },
+		{ "wade", 6, false, wade }, { "swim", 5, false, swim }, { "swim_under", 4, false, swim_under },
 		{ "rung", 6, false, rung }, { "mantle", 3, false, mantle },
 	};
 	out.insert(out.end(), std::begin(own), std::end(own));

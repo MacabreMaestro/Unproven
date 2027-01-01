@@ -1626,6 +1626,66 @@ WaterMesh Waters::mesh(double x0, double z0, double side, double step, float nar
 		};
 		std::vector<std::int32_t> last;
 		float before = -kNever;
+		// Height of its water at a place `o` metres off its middle, over what stands out of the bed,
+		// thinner toward the bank; `edge`: it ends there, on the ground, not in the air.
+		const auto height_at = [&](const Course::Point &p, double x, double z, double o, bool edge, float top) {
+			float y = p.level - 0.04f;
+			if (fine && ground) {
+				const float g = ground(x, z);
+				const float q = float(std::fabs(o)) / p.half;
+				y = edge ? std::min(y, g + 0.02f) : std::max(y, std::min(g + 0.16f * std::max(1.0f - q * q, 0.0f), p.level + 0.8f));
+			}
+			return top > -kNever ? std::max(y, top + 0.03f) : y;
+		};
+		// Where it goes on from rivers that come another way, the bend's outer corner: beyond their ends
+		// and behind its own beginning. Round, as the bed is.
+		const auto corner_at = [&](const Course::Point &p, double dir_x, double dir_z, float steep) {
+			std::vector<std::pair<double, double>> coming; // the ways they come
+			for (const std::uint32_t other : rivers) {
+				const River &from = m_rivers[other];
+				if (other == r || from.nodes < 2 || from.to < 0.5f * p.half) {
+					continue;
+				}
+				const Course &its = course(other);
+				if (its.main < 2 || std::hypot(its.points[its.main - 1].x - p.x, its.points[its.main - 1].z - p.z) > 1.0) {
+					continue;
+				}
+				const Course::Point &a = its.points[its.main - 2], &b = its.points[its.main - 1];
+				const double length = std::max(std::hypot(b.x - a.x, b.z - a.z), 0.01);
+				coming.push_back({ (b.x - a.x) / length, (b.z - a.z) / length });
+			}
+			if (coming.empty()) {
+				return; // from a lake
+			}
+			constexpr int kSpokes = 48, kRings = 3;
+			const double wide = double(p.half) + 2.0;
+			const double first = std::atan2(dir_z, dir_x) + 1.5707963267948966; // along its first row, then round behind it
+			const auto open = [&](double angle) {
+				const double x = std::cos(angle), z = std::sin(angle);
+				return std::all_of(coming.begin(), coming.end(), [x, z](const std::pair<double, double> &c) { return x * c.first + z * c.second > -0.08; });
+			};
+			std::vector<std::int32_t> spoke;
+			for (int s = 0; s <= kSpokes; ++s) {
+				const double angle = first + 3.141592653589793 * s / kSpokes;
+				if (!open(angle)) {
+					spoke.clear();
+					continue;
+				}
+				std::vector<std::int32_t> next;
+				for (int k = 0; k <= kRings; ++k) {
+					const double o = wide * k / kRings;
+					const double x = p.x + std::cos(angle) * o, z = p.z + std::sin(angle) * o;
+					float top = -kNever;
+					const float share = share_at(x, z, p.level, top);
+					next.push_back(add(x, height_at(p, x, z, o, k == kRings, top), z, { p.along, float(s * 2 < kSpokes ? o : -o), river_speed(steep), float(o) - p.half },
+							{ 0.0f, river.arctic ? 1.0f : 0.0f, share, steep }));
+				}
+				for (int k = 0; k < kRings && !spoke.empty(); ++k) {
+					out.indices.insert(out.indices.end(), { spoke[k], spoke[k + 1], next[k + 1], spoke[k], next[k + 1], next[k] });
+				}
+				spoke = std::move(next);
+			}
+		};
 		// One row of points across it.
 		const auto row_at = [&](const Course::Point &p, double dir_x, double dir_z, float steep, float end_share) {
 			std::vector<std::int32_t> row;
@@ -1638,20 +1698,7 @@ WaterMesh Waters::mesh(double x0, double z0, double side, double step, float nar
 				const double z = p.z + dir_x * o;
 				float top = -kNever;
 				const float share = share_at(x, z, p.level, top) * end_share;
-				float y = p.level - 0.04f;
-				if (fine && ground) {
-					const float g = ground(x, z);
-					if (k == 0 || k == across) {
-						y = std::min(y, g + 0.02f); // it ends on the ground, not in the air
-					} else {
-						// Over what stands out of the bed, thinner toward the bank.
-						const float q = float(std::fabs(o)) / p.half;
-						y = std::max(y, std::min(g + 0.16f * std::max(1.0f - q * q, 0.0f), p.level + 0.8f));
-					}
-				}
-				if (top > -kNever) {
-					y = std::max(y, top + 0.03f);
-				}
+				const float y = height_at(p, x, z, o, k == 0 || k == across, top);
 				row.push_back(add(x, y, z, { p.along, float(o), river_speed(steep), float(std::fabs(o)) - p.half }, { 0.0f, river.arctic ? 1.0f : 0.0f, share, steep }));
 			}
 			return row;
@@ -1728,6 +1775,9 @@ WaterMesh Waters::mesh(double x0, double z0, double side, double step, float nar
 			std::vector<std::int32_t> row = row_at(p, dx / length, dz / length, steep, share);
 			if (!last.empty()) {
 				strip(last, row);
+			}
+			if (i == 0 && !river.spring && here) {
+				corner_at(p, dx / length, dz / length, steep);
 			}
 			previous = p;
 			previous_x = dx / length;

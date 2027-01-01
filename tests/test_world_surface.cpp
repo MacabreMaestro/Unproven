@@ -694,7 +694,7 @@ TEST_CASE("world surface: wherever the ground is under the sea, the sea is drawn
 	CHECK(missing == 0);
 }
 
-TEST_CASE("world surface: arctic coasts have ice shelves and crevasses, no arms of the sea, and never jump") {
+TEST_CASE("world surface: arctic coasts have ice shelves and crevasses, and never jump") {
 	WorldMapSettings s;
 	s.seed = 9;
 	s.size_km = 2000.0f;
@@ -702,7 +702,7 @@ TEST_CASE("world surface: arctic coasts have ice shelves and crevasses, no arms 
 	s.arctic_fraction = 0.6f;
 	const WorldMap map = generate_world_map(s);
 	const WorldSurface surface(map);
-	int shelf = 0, ice_cliffs = 0, inland_sea = 0, cracks = 0, land = 0;
+	int shelf = 0, ice_cliffs = 0, cracks = 0, land = 0;
 	float worst_step = 0.0f;
 	Rng rng(3);
 	for (int i = 0; i < 4000; ++i) {
@@ -715,8 +715,6 @@ TEST_CASE("world surface: arctic coasts have ice shelves and crevasses, no arms 
 		const float on_map = map.elevation_m(x * 0.001, z * 0.001);
 		land += on_map > 0.0f ? 1 : 0;
 		shelf += on_map > 0.0f && on_map < 30.0f && p.height > 38.0f ? 1 : 0;
-		inland_sea += p.height < -5.0f && map.elevation_m(x * 0.001 + 4.0, z * 0.001) > 0.0f && map.elevation_m(x * 0.001 - 4.0, z * 0.001) > 0.0f &&
-						map.elevation_m(x * 0.001, z * 0.001 + 4.0) > 0.0f && map.elevation_m(x * 0.001, z * 0.001 - 4.0) > 0.0f && on_map > 0.0f ? 1 : 0;
 		// Walk a few hundred metres, a metre at a time: steep (ice cliffs), but no jumps.
 		float last = p.height;
 		bool face = false;
@@ -733,12 +731,55 @@ TEST_CASE("world surface: arctic coasts have ice shelves and crevasses, no arms 
 		ice_cliffs += face ? 1 : 0;
 		CHECK(p.height <= surface.highest(x - 1.0, z - 1.0, 2.0));
 	}
-	MESSAGE("arctic land ", land, ", on a shelf ", shelf, ", walks past an ice cliff ", ice_cliffs, ", sea inland ", inland_sea, ", crevasse walls ", cracks,
+	MESSAGE("arctic land ", land, ", on a shelf ", shelf, ", walks past an ice cliff ", ice_cliffs, ", crevasse walls ", cracks,
 			", steepest step off cliffs ", worst_step, " m");
 	CHECK(shelf > 0);
 	CHECK(ice_cliffs > 0);
-	CHECK(inland_sea == 0);
 	CHECK(worst_step < 8.0f);   // crevasse walls are steep, but the ground never jumps
+}
+
+TEST_CASE("world surface: fjords are short, on low arctic coasts, and open to the sea") {
+	WorldMapSettings s;
+	s.seed = 9;
+	s.size_km = 600.0f;
+	s.resolution = 1024;
+	s.arctic_fraction = 0.4f;
+	const WorldMap map = generate_world_map(s);
+	const WorldSurface surface(map);
+	double longest = 0.0;
+	int blocked = 0, high = 0, dry_sea = 0, jumps = 0;
+	for (const Fjords::Arm &arm : surface.fjords().arms()) {
+		double length = 0.0;
+		CHECK(surface.sample(arm.points.front().x, arm.points.front().z).height < 0.0f);
+		for (std::size_t i = 0; i + 1 < arm.points.size(); ++i) {
+			const Fjords::Point &a = arm.points[i], &b = arm.points[i + 1];
+			const double way = std::hypot(b.x - a.x, b.z - a.z);
+			length += way;
+			for (double t = 0.0; t < 1.0; t += 0.1) { // water all along its middle
+				const double x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+				const SurfacePoint p = surface.sample(x, z);
+				blocked += p.height > -0.2f ? 1 : 0;
+				high += p.rugged > 0.36f ? 1 : 0;
+				dry_sea += surface.has_sea(x, z, 1.0) ? 0 : 1;
+			}
+			// Across it: steep at most, never a jump.
+			float last = surface.sample(a.x, a.z).height, cliff = 1.0f;
+			for (int k = 1; k < 500; ++k) {
+				const SurfacePoint q = surface.sample(a.x - (b.z - a.z) / way * k, a.z + (b.x - a.x) / way * k);
+				jumps += std::fabs(q.height - last) > 12.0f && q.cliff < 0.01f && cliff < 0.01f ? 1 : 0; // walls of ice are steep
+				cliff = q.cliff;
+				last = q.height;
+			}
+		}
+		longest = std::max(longest, length);
+	}
+	MESSAGE(surface.fjords().arms().size() << " fjords, the longest " << longest << " m; blocked " << blocked << ", in mountains " << high << ", not known as sea " << dry_sea << ", jumps " << jumps);
+	CHECK(surface.fjords().arms().size() > 10);
+	CHECK(longest < 6000.0);
+	CHECK(blocked == 0);
+	CHECK(high == 0);
+	CHECK(dry_sea == 0);
+	CHECK(jumps == 0);
 }
 
 TEST_CASE("world surface: a volcano or two on the large mountain ranges of most worlds") {

@@ -19,7 +19,7 @@ varying float chance;
 void vertex() {
 	vec2 flat_at = MODEL_MATRIX[3].xz;
 	vec3 base = bend(flat_at, MODEL_MATRIX[3].y);
-	float keep = plant_size(flat_at);
+	float keep = plant_size(flat_at, INSTANCE_CUSTOM.w);
 	height = clamp(UV.y, 0.0, 1.0);
 	chance = INSTANCE_CUSTOM.z;
 	vec3 point = (MODEL_MATRIX * vec4(VERTEX * keep, 0.0)).xyz;

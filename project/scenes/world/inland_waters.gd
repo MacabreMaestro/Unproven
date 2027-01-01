@@ -48,6 +48,8 @@ var _around := Image.create_empty(DIRECTIONS, 1, false, Image.FORMAT_RGBAF)   # 
 var _around_texture: ImageTexture
 var _around_next := 0
 var _around_from := Vector2.INF
+var _around_level := 0.0       # of the water, when it was last begun anew
+var _around_left := 0          # directions still to be looked in
 var _shown := {}                # where from and how the squares on show were chosen; empty: choose anew
 
 
@@ -111,18 +113,25 @@ func _process(_delta: float) -> void:
 
 
 ## Keeps a ring of the land around the camera for lakes to mirror (inland_water.gdshader): two
-## directions a frame, all of them at once when the camera has gone far.
+## directions a frame, all of them at once when the camera has gone far, none while it stays.
 func _look_around(place: PackedFloat64Array, at: Vector3) -> void:
 	if view.altitude_above_ground > 400.0 or get_child_count() == 0:
 		return
 	var here := Vector2(place[0], place[2])
-	var all := _around_from.distance_to(here) > 400.0
-	if all:
-		_around_from = here
+	var gone := _around_from.distance_to(here)
+	var all := gone > 400.0
 	var level := physics_world.get_water_level(at)
 	if level < 0.5:
 		level = place[1] - view.altitude_above_ground
-	for k in DIRECTIONS if all else 2:
+	if gone > 15.0 or absf(level - _around_level) > 1.0:
+		_around_from = here
+		_around_level = level
+		_around_left = DIRECTIONS
+	if _around_left <= 0:
+		return
+	var looks := DIRECTIONS if all else 2
+	_around_left -= looks
+	for k in looks:
 		_around_next = (_around_next + 1) % DIRECTIONS
 		var way := Vector2.from_angle((_around_next + 0.5) / DIRECTIONS * TAU - PI)
 		var most := 0.0

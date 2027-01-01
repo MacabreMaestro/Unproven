@@ -24,6 +24,7 @@ void fragment() {
 	float growth = smoothstep(0.5, 0.7, texture(noise, at * 0.07 + 0.4).r) * smoothstep(0.4, 0.8, side.y);
 	vec3 color = mix(vec3(0.045, 0.045, 0.05), vec3(0.135, 0.125, 0.115), fine);
 	ALBEDO = mix(color, vec3(0.06, 0.09, 0.05), growth * 0.7);   // weeds on top
+	AO = sky_share((INV_VIEW_MATRIX * vec4(facet, 0.0)).xyz, up_at(world_pos));
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.1;
 	FOG = world_haze_at(world_pos);

@@ -3,17 +3,21 @@ extends MultiMeshInstance3D
 ## Raindrops landing around the camera (rain_splash.gdshader). Every frame a few places are picked
 ## near the camera and followed along the falling rain from high above them: the splash lies on the
 ## first thing there, whatever it is (ground, stones, roofs, vehicles on the move, people, the leaves
-## of trees), and nowhere else: never in the air, under a roof or under the ground. Water shows rings
-## instead (rain_ripples.gdshaderinc).
+## of trees), and nowhere else: never in the air, under a roof or under the ground. Water close by
+## shows rings instead (rain_ripples.gdshaderinc).
 ##
 ## They go with the rain where the camera is, on every machine by itself: nothing is sent.
 
-const MOST := 1800               # shown at once
-const EACH_SECOND := 5600.0      # in the worst downpour
+const MOST := 2700               # shown at once
+const EACH_SECOND := 9000.0      # in the worst downpour
 const LASTS := 0.3               # seconds
 const TURN := 4.0                # seconds after which the shader's clock starts over
-const REACH := 14.0              # metres around the camera
-const AHEAD := 6.0               # metres the middle of that lies ahead of it
+const REACH := 45.0              # metres around the camera; as many times that as it magnifies
+const CLOSE := 10.0              # metres around it within which they land on all sides, beyond only where it looks
+const MOST_ZOOM := 6.0           # beyond that they are no larger to the eye than drops far away
+const WATER_FROM := 7.0          # metres from the camera
+const LOOK_UPS := 5              # corners of the ground looked up in a frame at most (UnpPhysicsWorld.find_ground):
+                                 # the physics know it only near what moves
 const FROM_ABOVE := 30.0         # metres above the camera the drops are followed from
 const TALLEST := 60.0            # metres: no tree is taller
 const DOWN_TO := 30.0            # and below it
@@ -40,7 +44,7 @@ func _init() -> void:
 	_look.render_priority = 101   # after the clouds and the fog, as the rain
 	_look.set_shader_parameter(&"lasts", LASTS)
 	_look.set_shader_parameter(&"turn", TURN)
-	_look.set_shader_parameter(&"seen_to", REACH + 1.0)
+	_look.set_shader_parameter(&"seen_to", REACH)
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_custom_data = true
@@ -78,13 +82,13 @@ func _make_mesh() -> ArrayMesh:
 
 ## `fall`: how the rain falls (m/s, in the scene); `amount`: 0..1 of the worst downpour; `color`: how
 ## the light makes it look; `held`: the world stands still.
-func update(camera: Camera3D, upright: Basis, fall: Vector3, amount: float, color: Color, held: bool, delta: float) -> void:
+func update(camera: Camera3D, upright: Basis, fall: Vector3, amount: float, zoom: float, color: Color, held: bool, delta: float) -> void:
 	if held:
 		return
 	_clock = fposmod(_clock + delta, TURN)
 	_live = maxf(_live - delta, 0.0)
 	if amount > 0.01:
-		_land(camera, upright, fall, amount, delta)
+		_land(camera, upright, fall, amount, clampf(zoom, 1.0, MOST_ZOOM), delta)
 	visible = _live > 0.0
 	if visible:
 		_look.set_shader_parameter(&"clock", _clock)
@@ -100,7 +104,7 @@ func clear() -> void:
 		multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
 
 
-func _land(camera: Camera3D, upright: Basis, fall: Vector3, amount: float, delta: float) -> void:
+func _land(camera: Camera3D, upright: Basis, fall: Vector3, amount: float, zoom: float, delta: float) -> void:
 	_due = minf(_due + EACH_SECOND * amount * delta, MOST * delta / LASTS + 1.0)
 	var count := int(_due)
 	_due -= count
@@ -110,22 +114,37 @@ func _land(camera: Camera3D, upright: Basis, fall: Vector3, amount: float, delta
 	if down > -0.1:
 		return
 	var way := fall * (-(FROM_ABOVE + DOWN_TO) / down)
-	var ahead := (-camera.global_basis.z).slide(upright.y).limit_length(1.0) * AHEAD
+	var ahead := -camera.global_basis.z
+	var looks := Vector2(ahead.dot(upright.x), ahead.dot(upright.z))
+	var level := looks.length() > 0.5   # not nearly straight up or down
+	var off_far := zoom > 1.0
+	var before := way * (FROM_ABOVE / (FROM_ABOVE + DOWN_TO))
 	var from := PackedVector3Array()
 	for i in count:
-		var flat := Vector2.from_angle(_rng.randf() * TAU) * REACH * pow(_rng.randf(), 0.75)   # denser close by
-		from.append(camera.global_position + ahead + upright * Vector3(flat.x, 0.0, flat.y) - way * (FROM_ABOVE / (FROM_ABOVE + DOWN_TO)))
+		var off := REACH * zoom * pow(_rng.randf(), 1.45)   # denser close by
+		var half_turn := PI if not level or (zoom < 1.5 and off < CLOSE) else 1.15 / zoom
+		var flat := Vector2.from_angle(looks.angle() + _rng.randf_range(-half_turn, half_turn)) * off
+		var over := camera.global_position + upright * Vector3(flat.x, 0.0, flat.y)
+		from.append(over)
+	# Drops where the ground isn't known yet are not seen.
+	var found := physics_world.find_ground(from, LOOK_UPS)
+	for i in count:
+		if off_far and found[i].w >= 0.0:   # it may lie far higher or lower there
+			from[i] = Vector3(found[i].x, found[i].y, found[i].z)
+		from[i] -= before
 	var hits := physics_world.cast_rays(from, way)
 	# Trees stand in the way of the drops that would land near them.
 	var above := PackedVector3Array()
 	var grounds := PackedVector3Array()
 	for i in count:
 		var share := hits[i * 8]
-		var at := from[i] + way * (share if share >= 0.0 else 1.0)
+		var at := from[i] + way * share if share >= 0.0 else Vector3(found[i].x, found[i].y, found[i].z)
 		grounds.append(at)
 		above.append(at + upright.y * TALLEST)
 	var tops := forests.find_tops(above) if forests else PackedVector4Array()
 	for i in count:
+		if hits[i * 8] < 0.0 and found[i].w < 0.0:
+			continue
 		var at := grounds[i]
 		var normal := Vector3(hits[i * 8 + 1], hits[i * 8 + 2], hits[i * 8 + 3])
 		var moves := Vector3(hits[i * 8 + 4], hits[i * 8 + 5], hits[i * 8 + 6])
@@ -135,16 +154,22 @@ func _land(camera: Camera3D, upright: Basis, fall: Vector3, amount: float, delta
 			normal = Vector3(tops[i].x, tops[i].y, tops[i].z)
 			moves = Vector3.ZERO
 			size *= 0.6
-		elif hits[i * 8] < 0.0:
-			continue
 		else:
-			if scatter and hits[i * 8 + 7] == 0.0:
+			if hits[i * 8] < 0.0:   # the physics know the ground only near what moves
+				normal = upright.y
+			if scatter and hits[i * 8 + 7] == 0.0 and at.distance_squared_to(camera.global_position) < 400.0:   # further away stones are too small to tell
 				var stone := scatter.cast_down_on_scatter(at + upright.y * 2.5, 2.5)
 				if stone.hit:
 					at = stone.position
 					normal = stone.normal
-			if physics_world.get_water_level(at) > physics_world.get_altitude(at) - 0.01:
-				continue
+			var deep := physics_world.get_water_level(at) - physics_world.get_altitude(at) if found[i].w != 0.0 else -1.0
+			if deep > -0.01:
+				# Close by the rings on the water show them (rain_ripples.gdshaderinc); further away these can't
+				# be told, and a drop's crown stands up from the surface.
+				if at.distance_to(camera.global_position) < WATER_FROM * zoom * _rng.randf_range(0.6, 1.4):
+					continue
+				at += upright.y * deep
+				normal = upright.y
 		_put(at, normal, moves, size)
 
 

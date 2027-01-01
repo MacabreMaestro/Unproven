@@ -15,6 +15,7 @@ render_mode depth_draw_always, cull_disabled, shadows_disabled, ambient_light_di
 
 #include "res://assets/shaders/world_common.gdshaderinc"
 #include "res://assets/shaders/rain_ripples.gdshaderinc"
+#include "res://assets/shaders/water_motion.gdshaderinc"
 #include "res://assets/shaders/cloud_cover.gdshaderinc"
 
 uniform vec2 turn = vec2(1.0);          // -1 in a copy of the map that is turned half way round
@@ -38,7 +39,8 @@ varying float river_level;   // metres above the sea
 void vertex() {
 	vec3 corner = MODEL_MATRIX[3].xyz;   // meshes are only moved, never turned
 	flat_at = corner.xz + VERTEX.xz * turn;
-	world_pos = bend(flat_at, VERTEX.y);
+	// (Its corners are some 8 m apart: only large waves move them, the others show in the light.)
+	world_pos = bend(flat_at, VERTEX.y + motion_height(flat_at, 8.0));
 	stream = CUSTOM0;
 	kind = CUSTOM1;
 	river_level = VERTEX.y;
@@ -114,6 +116,9 @@ void fragment() {
 	if (stream.w > mix(1.5, 2.5, kind.x) || (!FRONT_FACING && !in_water) || (!arctic_runs && kind.y > 0.5)) {
 		discard;
 	}
+	if (dry_count > 0 && in_dry_space(world_pos)) {
+		discard;
+	}
 	float away = length(VERTEX);
 	float far_share = smoothstep(far_from, far_to, away);
 	vec3 up = up_at(world_pos);
@@ -152,6 +157,8 @@ void fragment() {
 		ripple *= fade;
 	}
 	ripple += rain_ripples(flat_at, away);
+	vec3 stirred = motion_at(flat_at, (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, length(fwidth(world_pos)));   // by what moves in it
+	ripple -= stirred.xy * mix(1.0, 0.55, lake);   // gently on a lake: it mirrors, and would throw the hills about
 	float disturbed = max(ruffled, 0.8 * world_rain);   // what the surface still mirrors
 	float steep = kind.w;
 	float falling;
@@ -167,6 +174,7 @@ void fragment() {
 	}
 	foam = (1.0 - lake) * max(falling, smoothstep(0.03, 0.2, steep) * smoothstep(0.1, 0.5, ripple.x + ripple.y) * 0.7);
 	foam = max(foam, smoothstep(0.35, 0.7, ripple.x + ripple.y) * smoothstep(0.4, 0.9, ruffled) * 0.7);
+	foam = max(foam, stirred.z * 0.85);
 
 	vec3 world_normal = normalize(up + vec3(ripple.x, 0.0, ripple.y));
 	bool below = in_water && !FRONT_FACING;
@@ -233,6 +241,14 @@ void fragment() {
 				sky = mix(sky, land.rgb, land.a * sharp_land);
 			}
 		}
+		// Rings and wakes: the side of each wave that leans away from the eye mirrors the sky, the other
+		// shows the dark of the water (as in the sea's shader).
+		float lean = dot(stirred.xy, -to_eye.xz / max(length(to_eye.xz), 0.2)) * (1.0 - far_share);
+		if (lean < 0.0) {
+			sky = mix(sky, world_horizon_color, 1.0 - lake);
+			mirror = clamp(mirror - lean * 1.1, 0.0, 0.85);
+		}
+		clear *= 1.0 - clamp(lean * 1.6, 0.0, 0.6);
 		mirror *= 1.0 - foam;
 		float see_through = clear * (1.0 - mirror) * (1.0 - foam);
 		float cover = 1.0 - see_through;

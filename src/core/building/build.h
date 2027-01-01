@@ -1,5 +1,6 @@
 #pragma once
 #include "core/building/parts.h"
+#include "core/common/dry_spaces.h"
 
 #include <algorithm>
 #include <array>
@@ -318,6 +319,10 @@ public:
 	// pairs of points (their ends).
 	static std::vector<Point> edges_of(const Mesh &mesh);
 	std::vector<Point> volume_edges(const Volumes &volumes, int volume, bool outer = false) const; // of volume_mesh(), on the walls
+	// Where no water gets to, in the frame of the build: all of its spaces, in cubes of half a cell (of
+	// a whole one in a large build). Empty if there are none.
+	DrySpaces dry_spaces(const Volumes &volumes) const;
+	static constexpr std::size_t kMostFineDryCells = 1000000;
 	// The spaces, each what the mark in it says (a cell in it, and what it becomes; of several
 	// marks in one space the last kind of Fill counts), else a room.
 	Filling filling(const std::vector<std::pair<Cell, Fill>> &marks) const;

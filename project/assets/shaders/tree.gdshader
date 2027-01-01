@@ -30,7 +30,7 @@ varying vec3 grown;               // metres in the tree's own frame
 void vertex() {
 	vec2 flat_at = MODEL_MATRIX[3].xz;
 	vec3 base = bend(flat_at, MODEL_MATRIX[3].y - 0.12);   // its foot a little in the ground
-	traits = INSTANCE_CUSTOM;
+	traits = vec4(INSTANCE_CUSTOM.xyz, item_damp(INSTANCE_CUSTOM.w));
 	kind = tree_kind(traits.y);
 	vec3 point = (MODEL_MATRIX * vec4(VERTEX, 0.0)).xyz;
 	float tall = length(MODEL_MATRIX[1].xyz);
@@ -58,7 +58,7 @@ void vertex() {
 	}
 	world_pos = base + point;
 	float away = length(vec2(distance(flat_at, world_place.xz), world_place.y));
-	shown = world_place.w > 0.5 ? 0.0 : 1.0 - smoothstep(reach.x, reach.y, away);
+	shown = world_place.w > 0.5 ? 0.0 : (1.0 - smoothstep(reach.x, reach.y, away)) * item_shown(INSTANCE_CUSTOM.w);
 	NORMAL = normalize((VIEW_MATRIX * vec4(facing, 0.0)).xyz);
 	VERTEX = (VIEW_MATRIX * vec4(world_pos, 1.0)).xyz;
 }

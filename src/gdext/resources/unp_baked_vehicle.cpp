@@ -7,6 +7,7 @@
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/TransformedShape.h>
 
+#include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
@@ -31,6 +32,7 @@ void UnpBakedVehicle::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_bounds"), &UnpBakedVehicle::get_bounds);
 	ClassDB::bind_method(D_METHOD("get_hidden"), &UnpBakedVehicle::get_hidden);
 	ClassDB::bind_method(D_METHOD("get_filled"), &UnpBakedVehicle::get_filled);
+	ClassDB::bind_method(D_METHOD("get_dry_spaces"), &UnpBakedVehicle::get_dry_spaces);
 }
 
 void UnpBakedVehicle::bake(const unp::building::Build &build, const unp::building::Filling *filling) {
@@ -127,6 +129,26 @@ void UnpBakedVehicle::bake(const unp::building::Build &build, const unp::buildin
 	const float cell = unp::building::kCell;
 	m_bounds = AABB(Vector3(float(low.x), float(low.y), float(low.z)) * cell,
 			Vector3(float(high.x - low.x + 1), float(high.y - low.y + 1), float(high.z - low.z + 1)) * cell);
+}
+
+Dictionary UnpBakedVehicle::get_dry_spaces() const {
+	Dictionary out;
+	if (!m_dry || m_dry->empty()) {
+		return out;
+	}
+	const unp::DrySpaces &from = *m_dry;
+	TypedArray<Image> images;
+	const std::size_t layer = std::size_t(from.size[0]) * std::size_t(from.size[1]);
+	for (int z = 0; z < from.size[2]; ++z) {
+		PackedByteArray bytes;
+		bytes.resize(int64_t(layer));
+		std::copy_n(from.dry.begin() + std::ptrdiff_t(layer * std::size_t(z)), layer, bytes.ptrw());
+		images.push_back(Image::create_from_data(from.size[0], from.size[1], false, Image::FORMAT_R8, bytes));
+	}
+	out["low"] = Vector3(from.low[0], from.low[1], from.low[2]);
+	out["size"] = Vector3(float(from.size[0]), float(from.size[1]), float(from.size[2])) * from.step;
+	out["images"] = images;
+	return out;
 }
 
 TypedArray<Vector3i> UnpBakedVehicle::get_hidden() const {

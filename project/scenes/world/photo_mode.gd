@@ -45,6 +45,7 @@ static var _remembered := {}     # get_options() when photo mode was last left
 @export var hud: Hud
 @export var physics_world: UnpPhysicsWorld
 @export var tracks: Tracks
+@export var water_motion: WaterMotion
 
 var active := false
 var camera: Camera3D
@@ -393,6 +394,7 @@ func set_frozen(on: bool) -> void:
 	weather.set_physics_process(not on)
 	weather_effects.set_frozen(on)
 	tracks.set_held(on)
+	water_motion.set_held(on)
 	CharacterRig.held = on
 
 

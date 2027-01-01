@@ -29,12 +29,14 @@ void vertex() {
 	vec3 centre = MODEL_MATRIX[3].xyz + COLOR.rgb * age * lasts;   // it stays on what it hit
 	float size = length(MODEL_MATRIX[1].xyz);
 	float away = distance(centre, CAMERA_POSITION_WORLD);
-	fades = (1.0 - smoothstep(seen_to * 0.6, seen_to, away)) * smoothstep(0.15, 0.5, away);
+	float seems = away * 1.3 / PROJECTION_MATRIX[1][1];   // as far as it seems: nearer when zooming
+	size *= mix(1.0, 2.4, smoothstep(12.0, 45.0, seems));  // further away each stands for several
+	fades = (1.0 - smoothstep(seen_to * 0.7, seen_to, seems)) * smoothstep(0.15, 0.5, away);
 	mat3 lie = mat3(normalize(MODEL_MATRIX[0].xyz), normalize(MODEL_MATRIX[1].xyz), normalize(MODEL_MATRIX[2].xyz));
 	vec3 at = centre;
 	if (part < 0.5) {
 		at += lie * vec3(VERTEX.x, 0.0, VERTEX.z) * size * mix(0.02, 0.1, sqrt(clamp(age, 0.0, 1.0)));
-		at += normalize(CAMERA_POSITION_WORLD - centre) * min(0.012 + away * 0.004, away * 0.3);   // clear of the ground
+		at += normalize(CAMERA_POSITION_WORLD - centre) * min(0.012 + seems * 0.004, away * 0.3);   // clear of the ground
 	} else if (part < 1.5) {
 		// Rises and opens, then sinks back.
 		float t = clamp(age / 0.6, 0.0, 1.0);
@@ -52,7 +54,7 @@ void vertex() {
 			fades = 0.0;
 		}
 		// A dot that faces the camera, never smaller than about a pixel.
-		float dot_size = max(mix(0.003, 0.0065, random(n + 1.3)) * size, away * 0.0009);
+		float dot_size = max(mix(0.003, 0.0065, random(n + 1.3)) * size, 1.3 * away / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y));
 		at += (INV_VIEW_MATRIX[0].xyz * VERTEX.x + INV_VIEW_MATRIX[1].xyz * VERTEX.y * 1.4) * dot_size;
 	}
 	if (age >= 1.0 || fades <= 0.0) {
@@ -73,5 +75,5 @@ void fragment() {
 		shape = (1.0 - smoothstep(0.5, 1.0, length(UV * 2.0 - 1.0))) * (1.0 - smoothstep(0.7, 1.0, age));
 	}
 	ALBEDO = tint.rgb;
-	ALPHA = tint.a * shape * fades;
+	ALPHA = tint.a * max(shape, 0.0) * fades;
 }

@@ -13,6 +13,7 @@
 #include "core/common/planet.h"
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <utility>
@@ -45,7 +46,14 @@ public:
 	std::size_t tile_count() const { return m_tiles.size(); }
 	// The corner (least x and z) of each tile there is, in metres.
 	std::vector<std::pair<double, double>> tile_corners() const;
-	// Whether a body is one of the ground's tiles.
+	// Rocks for which this is true (their middles) aren't there. Takes effect at once.
+	using Taken = std::function<bool(double x, double z)>;
+	void set_taken(Taken taken);
+	// The top of the rock that stands over a place, or `ground` if there is none.
+	double top_at(double x, double z, double ground) const;
+	// Every rock that is solid now.
+	std::vector<GroundRock> solid_rocks() const;
+	// Whether a body is one of the ground's tiles (not a rock).
 	static bool is_tile(std::uint64_t user_data) { return user_data == kTileTag; }
 	// Drops the tiles in the square, to be made again when needed: for a tile that turned out to
 	// disagree with the ground (see CharacterController::update).
@@ -57,14 +65,22 @@ private:
 		JPH::BodyID body;
 		double last_required = 0.0;
 	};
+	struct Rocks {
+		JPH::BodyID body; // none: no rock stands there
+		double last_required = 0.0;
+	};
 	void require_square(double x, double z, double radius);
-	void remove(const Tile &tile);
+	std::vector<GroundRock> rocks_in(std::int64_t cell_x, std::int64_t cell_z) const;
+	JPH::BodyID make_rocks(std::int64_t cell_x, std::int64_t cell_z);
+	void remove(const JPH::BodyID &body);
 	JPH::BodyID make_tile(std::int64_t x, std::int64_t z);
 
 	JPH::PhysicsSystem &m_system;
 	std::shared_ptr<const GroundSource> m_ground;
 	Chart m_chart;
 	std::unordered_map<std::uint64_t, Tile> m_tiles;
+	std::unordered_map<std::uint64_t, Rocks> m_rocks; // by squares of GroundSource::kRockCell
+	Taken m_taken;
 	std::vector<float> m_heights;
 	double m_time = 0.0;
 	double m_next_sweep = 0.0;

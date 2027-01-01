@@ -27,6 +27,7 @@
 [ext_resource type="Script" path="res://scenes/world/vehicles.gd" id="21_vehicles"]
 [ext_resource type="Script" path="res://scenes/world/world_sounds.gd" id="22_sounds"]
 [ext_resource type="Script" path="res://scenes/world/seating.gd" id="23_seating"]
+[ext_resource type="Script" path="res://scenes/world/water_motion.gd" id="24_motion"]
 
 [node name="World" type="Node3D"]
 script = ExtResource("1_world")
@@ -145,6 +146,13 @@ forests = NodePath("../Forests")
 hud = NodePath("../HUD/Hud")
 shared = NodePath("../Shared")
 
+[node name="WaterMotion" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "view", "lighting", "vehicles")]
+script = ExtResource("24_motion")
+physics_world = NodePath("../UnpPhysicsWorld")
+view = NodePath("../View")
+lighting = NodePath("../LightingRig")
+vehicles = NodePath("../Vehicles")
+
 [node name="ColliderView" type="Node" parent="." node_paths=PackedStringArray("vehicles", "view", "editor_stations", "player", "forests", "lighting", "icebergs", "sea_caves", "decorations")]
 script = ExtResource("13_colliders")
 editor_stations = NodePath("../EditorStations")
@@ -155,10 +163,11 @@ forests = NodePath("../Forests")
 lighting = NodePath("../LightingRig")
 icebergs = NodePath("../Icebergs")
 sea_caves = NodePath("../SeaCaves")
-decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes"), NodePath("../InlandWaters")]
+decorations = [NodePath("../WeatherEffects"), NodePath("../Lightning"), NodePath("../Tracks"), NodePath("../Volcanoes"), NodePath("../InlandWaters"), NodePath("../WaterMotion")]
 
-[node name="Shared" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player", "weather", "tracks", "view", "hud", "vehicles")]
+[node name="Shared" type="Node3D" parent="." node_paths=PackedStringArray("physics_world", "player", "weather", "tracks", "view", "hud", "vehicles", "water_motion")]
 script = ExtResource("14_shared")
+water_motion = NodePath("../WaterMotion")
 vehicles = NodePath("../Vehicles")
 physics_world = NodePath("../UnpPhysicsWorld")
 player = NodePath("../Player")
@@ -192,8 +201,9 @@ script = ExtResource("40_map")
 physics_world = NodePath("../UnpPhysicsWorld")
 editor_stations = NodePath("../EditorStations")
 
-[node name="PhotoMode" type="Node" parent="." node_paths=PackedStringArray("player", "weather", "weather_effects", "lighting", "view", "hud", "physics_world", "tracks")]
+[node name="PhotoMode" type="Node" parent="." node_paths=PackedStringArray("player", "weather", "weather_effects", "lighting", "view", "hud", "physics_world", "tracks", "water_motion")]
 script = ExtResource("11_photo")
+water_motion = NodePath("../WaterMotion")
 player = NodePath("../Player")
 weather = NodePath("../Weather")
 weather_effects = NodePath("../WeatherEffects")

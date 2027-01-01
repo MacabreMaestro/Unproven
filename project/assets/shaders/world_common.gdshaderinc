@@ -47,6 +47,8 @@ vec3 grass_in_season(vec3 color, float chance) {
 }
 // Metres the camera is under the surface of the sea, a lake or a river; 0 above it.
 global uniform float world_under;
+// Seconds since the engine started, whatever the world's clock does (WorldView).
+global uniform float world_ticks;
 vec3 sea_deep() {
 	return mix(vec3(0.016, 0.052, 0.075), vec3(0.006, 0.075, 0.135), world_warmth);
 }
@@ -66,6 +68,14 @@ vec3 bend(vec2 flat_at, float altitude) {
 	float half_sine = 0.5 * angle * sinc(0.5 * angle);
 	vec2 along = flat_at * ((1.0 + altitude / PLANET_RADIUS) * sinc(angle));
 	return vec3(along.x, altitude - (PLANET_RADIUS + altitude) * 2.0 * half_sine * half_sine, along.y);
+}
+
+// One light for everything near the camera: ground, stones, people, vehicles, ice. The sun, the moon and
+// lamps are the engine's own light, the same for all (no shader here has a light() of its own), and
+// of the sky's light, which comes from above, a face gets this share (AO): all of it looking up, less
+// the further it looks down.
+float sky_share(vec3 facing, vec3 up) {
+	return 0.5 + 0.5 * pow(0.5 + 0.5 * clamp(dot(facing, up), -1.0, 1.0), 1.5);
 }
 
 vec3 up_at(vec3 position) {
@@ -291,6 +301,16 @@ vec3 water_light(vec3 ray) {
 	float toward = dot(ray, up_at(world_view.xyz));
 	float near = exp(-world_under * 0.04);
 	return world_water_color * mix(0.55, 1.0 + 1.8 * near, smoothstep(-0.5, 1.0, toward));
+}
+
+// Trees, plants and stones carry two things in INSTANCE_CUSTOM.w (src/gdext/nodes/fade_in.h): how damp it is
+// where they stand, 0..1 ...
+float item_damp(float both) {
+	return fract(both) * (32.0 / 31.0);
+}
+// ... and when they were put there: how much of them has faded in, 0..1, over half a second.
+float item_shown(float both) {
+	return smoothstep(0.0, 0.5, world_ticks - floor(both) / 16.0);
 }
 
 // Colour and strength of the air between the camera and a position in the scene, for FOG.

@@ -7,6 +7,7 @@
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
+#include "core/common/dry_spaces.h"
 #include "core/common/surf.h"
 #include "core/common/waves.h"
 #include "core/physics/drive.h"
@@ -14,6 +15,7 @@
 #include "core/physics/ground_collision.h"
 #include "core/physics/layers.h"
 #include "core/physics/shore_map.h"
+#include "core/physics/water_mover.h"
 
 #include <cstddef>
 #include <functional>
@@ -159,6 +161,16 @@ public:
 		bool muddy = false;  // an oasis: one can't see far in it
 	};
 	bool water_at(const Place &place, Water &out) const;
+	// The same for something there: none in a vehicle's closed spaces, where it is dry however deep
+	// the vehicle lies. `itself`: a body whose own spaces don't count.
+	bool wet_at(JPH::RVec3Arg at, const Place &place, Water &out, const JPH::BodyID &itself = JPH::BodyID()) const;
+	// The closed spaces of a body, in its frame.
+	void set_dry_spaces(const JPH::BodyID &id, std::shared_ptr<const DrySpaces> spaces);
+	bool is_dry(JPH::RVec3Arg at, const JPH::BodyID &itself = JPH::BodyID()) const;
+	// The bodies that are awake and in the water or about to be, not further than `reach` metres.
+	std::vector<WaterMover> water_movers(JPH::RVec3Arg around, double reach) const;
+	// Fills in what depends on where it is; false if there is no water, or it isn't in it nor near.
+	bool find_water(WaterMover &mover, const JPH::BodyID &itself = JPH::BodyID()) const;
 	// How wet the rain has made the ground, 0 to 1: tires hold less on it.
 	void set_wetness(float wet) { m_wet = wet; }
 	// Arctic rivers run in summer only.
@@ -261,6 +273,7 @@ private:
 	std::vector<Hinge> m_hinges;
 	// Points all around a hull, from its centre of mass: where its depth in the ground is taken.
 	std::unordered_map<JPH::uint32, std::vector<JPH::Vec3>> m_hulls;
+	std::unordered_map<JPH::uint32, std::shared_ptr<const DrySpaces>> m_dry; // by body
 };
 
 } // namespace unp::physics

@@ -6,6 +6,7 @@
 // you stand on.
 
 #include <cstdint>
+#include <vector>
 
 namespace unp {
 
@@ -28,8 +29,17 @@ struct GroundMix {
 	float soil = 0.0f, sand = 0.0f, snow = 0.0f, mud = 0.0f, ice = 0.0f;
 };
 
+// A rock too large to step over: part of the ground, with the shape it is drawn with.
+struct GroundRock {
+	double x = 0.0, z = 0.0, altitude = 0.0; // what its points are measured from
+	std::vector<float> points;               // x, y, z each, metres, y up
+	std::vector<int> triangles;              // three points each, anticlockwise seen from outside
+};
+
 class GroundSource {
 public:
+	static constexpr int kRockCell = 32;      // metres
+	static constexpr double kRockReach = 5.0; // metres: none reaches further from its middle
 	virtual ~GroundSource() = default;
 	// Heights of the corners: out[j * count + i] is the point (x0 + i * kGroundCell, z0 + j * kGroundCell).
 	// x0 and z0 are multiples of kGroundCell.
@@ -40,6 +50,9 @@ public:
 	static float on_triangles(const float (&h)[4], float tx, float tz) {
 		return tx >= tz ? h[0] + (h[1] - h[0]) * tx + (h[3] - h[1]) * tz : h[0] + (h[3] - h[2]) * tx + (h[2] - h[0]) * tz;
 	}
+	// The rocks that stand (with their middles) in the square of kRockCell metres from
+	// (cell_x, cell_z) * kRockCell. height() doesn't count them.
+	virtual void rocks(std::int64_t cell_x, std::int64_t cell_z, std::vector<GroundRock> &out) const {}
 	// False where there is certainly no sea, even below sea level (nothing is drawn there, so
 	// nothing should swim there either).
 	virtual bool sea_possible(double x, double z) const { return true; }

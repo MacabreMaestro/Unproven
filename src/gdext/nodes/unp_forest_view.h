@@ -82,6 +82,7 @@ private:
 		int shown = -1;
 		bool casts = false;
 		std::chrono::steady_clock::time_point since; // its trees come up one after another
+		double made = 0.0; // the same in seconds since the engine started; 0: they stand already
 		double grown = 0.0; // share of them that stand, 0..1
 	};
 	// What a model shows from above: heights and slopes over a square of kTops x kTops, as the model
@@ -94,7 +95,9 @@ private:
 	};
 	Tops m_tops[unp::worldgen::kTreeModels];
 	void clear();
-	void upload(unp::worldgen::ForestCell &&data);
+	void upload(unp::worldgen::ForestCell &&data, bool again = false);
+	// Seconds since the engine started when one of its trees begins to fade in.
+	static double starts(const Cell &cell, std::size_t item);
 	void place(const Cell &cell) const;
 	void free_near();
 	void gather(double x, double z, double reach);

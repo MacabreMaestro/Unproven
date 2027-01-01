@@ -47,18 +47,20 @@ void vertex() {
 	vec3 along = MODEL_MATRIX[1].xyz;
 	float size = length(MODEL_MATRIX[0].xyz);
 	vec3 to_camera = CAMERA_POSITION_WORLD - centre;
-	float w = width * size;
+	// Never thinner than a pixel, but fainter: thinner ones would only flicker.
+	float drawn = width * size;
+	float w = max(drawn, 1.6 * length(to_camera) / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y));
 	vec3 side = cross(along, to_camera);
 	side = length(side) > 1e-6 ? normalize(side) : INV_VIEW_MATRIX[0].xyz;
 	vec3 at = centre + side * VERTEX.x * w + along * VERTEX.y * mix(1.0, w / max(length(along), 1e-4), round_);
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(at, 1.0);
 	float away = length(to_camera);
-	alpha = COLOR.a * smoothstep(near_fade * zoom, near_fade * zoom * 4.0, away) * (1.0 - behind);
+	alpha = COLOR.a * smoothstep(near_fade * zoom, near_fade * zoom * 4.0, away) * (1.0 - behind) * drawn / w;
 }
 
 void fragment() {
 	float across = abs(UV.x * 2.0 - 1.0);
 	float shape = round_ > 0.5 ? 1.0 - smoothstep(0.4, 1.0, length(UV * 2.0 - 1.0)) : (1.0 - across) * smoothstep(0.0, 0.25, UV.y) * smoothstep(0.0, 0.25, 1.0 - UV.y);
 	ALBEDO = tint.rgb;
-	ALPHA = tint.a * alpha * shape;
+	ALPHA = tint.a * alpha * max(shape, 0.0);   // smoothing the edges samples a little outside of it
 }

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://i7dual1sst30"
+path="res://.godot/imported/water_motion.glsl-2be7d1474e7f1bb6268ca58328778c40.res"
+
+[deps]
+
+source_file="res://assets/shaders/water_motion.glsl"
+dest_files=["res://.godot/imported/water_motion.glsl-2be7d1474e7f1bb6268ca58328778c40.res"]
+
+[params]
+

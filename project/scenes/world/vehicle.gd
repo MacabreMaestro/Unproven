@@ -70,6 +70,7 @@ var _changed := true                  # something its links follow changed: they
 var _angles := PackedFloat32Array()   # each joint's angle when its links were last followed
 var _cells: UnpBuild                  # the parts, read when first asked which part is where (part_at())
 var _ladders: Variant = null          # ladders(), found when first asked
+var _dry: Variant = null              # dry_spaces(), made when first asked
 var _baked: UnpBakedVehicle
 var _physics: UnpPhysicsWorld
 
@@ -351,6 +352,18 @@ func get_place() -> PackedFloat64Array:
 
 func bounds() -> AABB:
 	return _baked.get_bounds()
+
+
+## Its closed spaces, where no water is drawn (WaterMotion): {low, size (metres), texture}, {} if none.
+func dry_spaces() -> Dictionary:
+	if _dry == null:
+		_dry = _baked.get_dry_spaces()
+		if not _dry.is_empty():
+			var layers: Array[Image] = _dry.images
+			var texture := ImageTexture3D.new()
+			texture.create(Image.FORMAT_R8, layers[0].get_width(), layers[0].get_height(), layers.size(), false, layers)
+			_dry = {"low": _dry.low, "size": _dry.size, "texture": texture}
+	return _dry
 
 
 # ------------------------------------------------------------------ what moves on it

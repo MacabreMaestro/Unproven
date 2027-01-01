@@ -11,8 +11,10 @@
 #include <godot_cpp/variant/dictionary.hpp>
 
 #include "core/common/planet.h"
+#include "gdext/resources/unp_world_surface.h"
 
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace unp {
@@ -113,6 +115,8 @@ public:
 	// --- Ground and origin ---
 	// The world's ground; with `sea`, water at height 0. Collision exists only around things.
 	void set_ground(const Ref<UnpWorldSurface> &surface, bool sea);
+	// The surface has other clearings: big rocks in them are gone.
+	void refresh_clearings();
 	void set_ground_wetness(double wet); // by rain, 0 to 1: tires hold less
 	// Altitude of the ground below or above a position.
 	double get_ground_height(const Vector3 &position) const;
@@ -126,6 +130,10 @@ public:
 	double get_height_above_ground(const Vector3 &position) const;
 	// The position `height` above the ground (below or above the given one).
 	Vector3 put_on_ground(const Vector3 &position, double height) const;
+	// For many small things at once, like raindrops: where the ground is under or over these places in the
+	// scene. Its corners are remembered, `most` new ones in a call. w: 1 where water may stand over it, 0
+	// where none does, -1: not known yet.
+	PackedVector4Array find_ground(const PackedVector3Array &places, int most) const;
 	// Moves over the ground: x and z along it, y up. Far from the ground you circle the planet.
 	Vector3 move_over_ground(const Vector3 &position, const Vector3 &movement) const;
 	// +y = up there. Turns directions meant for the origin into those at another position.
@@ -144,7 +152,10 @@ public:
 	// The sea's waves: their clock (s) and how stormy it is, 0..1. Set every tick.
 	void set_sea_state(double time, float storm, int heading_from = 0, int heading_to = 0, double turned = 1.0);
 	// Altitude of the surface of the sea (waves included), lake or river at a position; -1e6 if there is no water.
-	double get_water_level(const Vector3 &position) const;
+	// None (as over dry land) in a vehicle's closed spaces, unless `through_hulls`.
+	double get_water_level(const Vector3 &position, bool through_hulls = false) const;
+	// Whether the surface of any water crosses a ball there, vehicles or not.
+	bool is_near_water(const Vector3 &middle, double radius) const;
 	// How high above the still sea waves run up the beach there; below 0 where there is none.
 	double get_surf_reach(const Vector3 &position) const;
 	// All about the water there: level (altitude), flow (m/s east and south), kind (&"sea", &"lake",
@@ -205,6 +216,16 @@ public:
 	// Things on the move near a position, nearest first, as (x, y, z, radius): characters and
 	// bodies. For what they push aside, like grass.
 	PackedVector4Array get_moving(const Vector3 &around, double distance, int most) const;
+	// What moves in water or is about to fall into it, up to `distance` away, `most` of them, those that
+	// show most first; the same for characters, blocks and vehicles. kMoverNumbers each: a number that
+	// stays the same, x and z on the map, the water's level there, how far its middle is above it, half
+	// its height, the way it is longest (east, south), half its length and half its width, its velocity
+	// (east, up, south) and the water's (east, south).
+	static constexpr int kMoverNumbers = 15;
+	PackedFloat64Array get_water_movers(const Vector3 &around, double distance, int most) const;
+	// The same numbers for something that isn't in the physics here (another player, an animal):
+	// `axes` its own, `half` half its size along them. Empty where there is no water near it.
+	PackedFloat64Array make_water_mover(int64_t number, const Vector3 &middle, const Basis &axes, const Vector3 &half, const Vector3 &velocity) const;
 
 	// Where things must be solid: near everything that moves, and ahead of it as far as it gets in
 	// `seconds`, not to its sides or behind it. As pairs of (x, y, z, radius) and (how far it gets
@@ -216,6 +237,8 @@ public:
 	// --- Stats ---
 	// The corners of the squares of ground that are solid now, from the scene's origin, as if the planet were flat.
 	PackedVector2Array get_ground_tiles() const;
+	// The big rocks that are solid now, three corners in the scene for each of their faces.
+	PackedVector3Array get_solid_rocks() const;
 	int get_ground_tile_size() const;
 	int get_body_count() const;
 	int get_active_body_count() const;
@@ -238,6 +261,12 @@ private:
 	struct DriveOf; // a vehicle's plan, and its drive in the physics
 	std::vector<std::unique_ptr<DriveOf>> m_drives;
 	std::shared_ptr<const unp::GroundSource> m_ground;
+	struct Corner {
+		float height;
+		bool wet;
+	};
+	mutable std::unordered_map<std::uint64_t, Corner> m_corners; // of find_ground()
+	Ref<UnpWorldSurface> m_surface; // m_ground's, for its clearings
 	bool same_origin() const;
 	void follow_characters();
 	unp::Chart m_scene;

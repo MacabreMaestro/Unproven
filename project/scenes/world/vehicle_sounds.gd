@@ -278,7 +278,7 @@ func _knock(machine: Machine, delta: float) -> void:
 	var bounds := vehicle.bounds()
 	var middle := frame * bounds.get_center()
 	# Into the water.
-	var level := physics.get_water_level(middle)
+	var level := physics.get_water_level(middle, true)
 	var wet := level > physics.get_altitude(middle) - bounds.size.y * 0.25
 	if wet and not machine.in_water and speed.y < -2.0 and level > physics.get_ground_height(middle) + 0.5:
 		var size := bounds.size.length()

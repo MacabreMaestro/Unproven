@@ -423,6 +423,80 @@ bool PhysicsWorld::water_at(const Place &place, Water &out) const {
 	return false;
 }
 
+bool PhysicsWorld::wet_at(JPH::RVec3Arg at, const Place &place, Water &out, const JPH::BodyID &itself) const {
+	return water_at(place, out) && !(place.altitude < out.level && is_dry(at, itself));
+}
+
+void PhysicsWorld::set_dry_spaces(const JPH::BodyID &id, std::shared_ptr<const DrySpaces> spaces) {
+	if (spaces && !spaces->empty() && is_valid(id)) {
+		m_dry[id.GetIndexAndSequenceNumber()] = std::move(spaces);
+	}
+}
+
+bool PhysicsWorld::is_dry(JPH::RVec3Arg at, const JPH::BodyID &itself) const {
+	const JPH::BodyInterface &bodies = m_system->GetBodyInterface();
+	for (const auto &[key, spaces] : m_dry) {
+		const JPH::BodyID id(key);
+		if (id == itself) {
+			continue;
+		}
+		JPH::RVec3 origin;
+		JPH::Quat turn;
+		bodies.GetPositionAndRotation(id, origin, turn);
+		const JPH::Vec3 local = turn.Conjugated() * JPH::Vec3(at - origin);
+		if (spaces->at(local.GetX(), local.GetY(), local.GetZ())) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool PhysicsWorld::find_water(WaterMover &mover, const JPH::BodyID &itself) const {
+	const Place place = m_chart.place(to_planet(mover.middle));
+	Water water;
+	if (!wet_at(mover.middle, place, water, itself)) {
+		return false;
+	}
+	mover.x = place.x;
+	mover.z = place.z;
+	mover.level = water.level;
+	mover.above = place.altitude - water.level;
+	mover.flow = water.flow;
+	// Falling in, it is known a moment before.
+	return mover.above < double(mover.half_high) + 0.5 + 0.1 * double(mover.velocity.Length());
+}
+
+std::vector<WaterMover> PhysicsWorld::water_movers(JPH::RVec3Arg around, double reach) const {
+	std::vector<WaterMover> out;
+	const JPH::BodyLockInterface &locks = m_system->GetBodyLockInterface();
+	for (const JPH::BodyID &id : m_active) {
+		WaterMover mover;
+		{
+			JPH::BodyLockRead lock(locks, id);
+			if (!lock.Succeeded() || !lock.GetBody().IsDynamic() || lock.GetBody().GetObjectLayer() == Layers::GHOST) {
+				continue;
+			}
+			const JPH::Body &body = lock.GetBody();
+			const JPH::AABox bounds = body.GetShape()->GetLocalBounds();
+			const JPH::RMat44 frame = body.GetCenterOfMassTransform();
+			const JPH::Vec3 half = bounds.GetExtent();
+			mover.id = id.GetIndexAndSequenceNumber();
+			mover.middle = frame * bounds.GetCenter();
+			// Small things are only noticed close by.
+			const double size = double(half.Length());
+			if (double((mover.middle - around).Length()) - size > std::min(reach, 16.0 + 60.0 * size)) {
+				continue;
+			}
+			mover.set_box({ frame.GetAxisX(), frame.GetAxisY(), frame.GetAxisZ() }, { half.GetX(), half.GetY(), half.GetZ() }, up_at(mover.middle));
+			mover.velocity = body.GetLinearVelocity();
+		}
+		if (find_water(mover, id)) {
+			out.push_back(mover);
+		}
+	}
+	return out;
+}
+
 void PhysicsWorld::set_chart(const Chart &chart, double side) {
 	if (m_ground) {
 		m_ground->set_chart(chart); // its tiles are made again when something needs them
@@ -536,7 +610,7 @@ void PhysicsWorld::prepare_bodies(float dt) {
 		lock.ReleaseLock(); // adding ground tiles locks bodies itself
 		require_ground(at, velocity, double(half.ReduceMax()));
 		Water water;
-		if (water_at(place, water) && place.altitude < water.level + double(half.Length())) {
+		if (wet_at(at, place, water, id) && place.altitude < water.level + double(half.Length())) {
 			JPH::BodyLockWrite again(m_system->GetBodyLockInterface(), id);
 			if (again.Succeeded()) {
 				JPH::Body &wet = again.GetBody();
@@ -745,6 +819,7 @@ void PhysicsWorld::remove_body(const JPH::BodyID &id) {
 		}
 	}
 	m_hulls.erase(id.GetIndexAndSequenceNumber());
+	m_dry.erase(id.GetIndexAndSequenceNumber());
 	const bool held = is_dynamic(id); // what lies on it or leans against it must notice
 	JPH::AABox around = bi.GetTransformedShape(id).GetWorldSpaceBounds();
 	bi.RemoveBody(id);

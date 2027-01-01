@@ -267,6 +267,7 @@ func _on_origin_shifted(move: Transform3D) -> void:
 	player.shift(move)
 	climb.shift(move)
 	weather_effects.shift(move)
+	($WaterMotion as WaterMotion).shift(move)
 	photo_mode.shift(move)   # after the player, which it may follow
 	sounds.shift(move)
 

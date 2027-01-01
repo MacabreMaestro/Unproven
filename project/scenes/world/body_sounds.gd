@@ -5,7 +5,10 @@ extends Node
 ## comes down (CharacterRig.foot_down), soft at a walk, a slap at a run.
 
 const HARD_FROM := 3.0           # m/s: faster than this the foot slaps
-const WADES_FROM := 0.05         # metres of water over the ground: a splash instead of a step
+const WADES_FROM := 0.05         # metres of water over the ground: a splash with the step
+const WADES_DEEP := 0.22         # and from here on the legs push through it: no step is heard
+const NO_STEP := 0.55            # of their height under water: they float more than they walk
+const SURFACE_AGAIN := 1.5       # s: bobbing in and out of swimming is no splash each time
 const SAME_STEP := 0.09          # metres: a foot set down where it already was
 const HARD_LANDING := 3.0        # m/s
 const HEAVY_LANDING := 12.0
@@ -22,6 +25,7 @@ class Body:
 	var swimming := false
 	var swum := 0.0
 	var stroke_in := 0.0
+	var changed_ago := 10.0  # s since they last began or stopped swimming
 	var last := {}           # left -> where that foot last came down, in the world
 	var climb := 0           # as CharacterRig.climb
 	var climbed := 0.0
@@ -88,7 +92,7 @@ func _follow(who: int, rig: CharacterRig, feet: Vector3, ground: bool, swimming:
 	else:
 		if body.ground and sinking < -1.5 and not swimming:   # off the ground, upward
 			sounds.play_at("jump", feet, 0.0, randf_range(0.94, 1.06))
-		body.in_air += delta
+		body.in_air = body.in_air + delta if not swimming else 0.0   # bobbing on the waves isn't falling
 		body.falling = maxf(lerpf(body.falling, sinking, minf(delta * 20.0, 1.0)), 0.0)
 	body.ground = ground or body.climb != 0
 	_swim(body, feet, swimming, moved, delta)
@@ -120,11 +124,14 @@ func step(at: Vector3, speed: float) -> void:
 	# A creep is nearly silent, a walk soft, a run loud, a sprint louder still.
 	var db := lerpf(-7.0, 0.0, smoothstep(0.4, 1.7, speed)) if not hard else lerpf(-1.5, 3.5, smoothstep(HARD_FROM, 7.5, speed))
 	var pitch := randf_range(0.93, 1.07) * lerpf(0.97, 1.04, smoothstep(1.0, 7.5, speed))
+	if under.deep > WADES_DEEP:
+		if under.deep < Player.HEIGHT * NO_STEP:
+			var deep := smoothstep(WADES_DEEP, 0.9, under.deep)
+			var surface := at + sounds.physics_world.get_upright(at).y * float(under.deep)
+			sounds.play_at("wade", surface, lerpf(-7.0, 1.0, smoothstep(0.4, 4.5, speed)), pitch * lerpf(1.12, 0.88, deep))
+		return   # the foot meets the bottom slowly
 	if under.deep > WADES_FROM:
-		var deep := smoothstep(0.0, 0.5, under.deep)
-		sounds.play_at("splash_small", at, db - 3.0 + 3.0 * deep, pitch * lerpf(1.15, 0.85, deep))
-		if under.deep > 0.2:
-			return   # the foot meets the bottom slowly
+		sounds.play_at("splash_small", at, db - 7.0, pitch * 1.15)
 		db -= 6.0
 	var gait := "_hard" if hard else "_soft"
 	sounds.play_at("step_" + str(under.kind) + gait, at, db, pitch)
@@ -156,12 +163,14 @@ func ground_under(at: Vector3) -> Dictionary:
 		out.kind = "rock"
 		out.wet = rain * 0.7
 		return out
+	if sounds.view.is_bare_stone(place[0], place[2]):   # where it takes no footprints either
+		out.kind = "rock"
+		out.wet = rain * 0.8
+		return out
 	var kind := sounds.view.ground_kind(place[0], place[2])   # rock, desert, arctic, cliff
 	var beach := (1.0 - smoothstep(2.2, 4.2, place[1])) * (1.0 - kind.a) * (1.0 - 0.8 * kind.b)
 	if kind.b > 0.5:
 		out.kind = "snow"
-	elif maxf(kind.r, kind.a) > 0.5:
-		out.kind = "rock"
 	elif maxf(kind.g, beach) > 0.5:
 		out.kind = "sand"
 	elif kind.r + kind.g < 0.35:
@@ -179,16 +188,23 @@ func _land(body: Body, feet: Vector3) -> void:
 	sounds.play_at("land", feet, lerpf(-9.0, 5.0, hit), lerpf(1.1, 0.85, hit))
 
 
+func physics_up(at: Vector3) -> Vector3:
+	return sounds.physics_world.get_upright(at).y
+
+
 # ------------------------------------------------------------------ in water
 
 func _swim(body: Body, feet: Vector3, swimming: bool, moved: Vector3, delta: float) -> void:
+	body.changed_ago += delta
 	if swimming != body.swimming:
+		var bobbing := body.changed_ago < SURFACE_AGAIN
+		body.changed_ago = 0.0
 		body.swimming = swimming
 		body.swum = 0.0
 		if swimming and body.falling > DIVE:
 			sounds.play_at("splash_big", feet, lerpf(-7.0, 3.0, smoothstep(DIVE, 16.0, body.falling)), randf_range(0.92, 1.08))
-		else:
-			sounds.play_at("splash_small", feet, 0.0, 0.85)
+		elif not bobbing:
+			sounds.play_at("wade", feet + physics_up(feet) * 1.2, -2.0, 0.9)
 	if not swimming:
 		return
 	body.falling = 0.0

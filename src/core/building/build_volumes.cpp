@@ -718,4 +718,59 @@ std::vector<Point> Build::edges_of(const Mesh &mesh) {
 	return out;
 }
 
+DrySpaces Build::dry_spaces(const Volumes &volumes) const {
+	DrySpaces out;
+	if (volumes.list.empty()) {
+		return out;
+	}
+	Cell low = volumes.list.front().low, high = volumes.list.front().high;
+	for (const Volumes::One &one : volumes.list) {
+		low = { std::min(low.x, one.low.x), std::min(low.y, one.low.y), std::min(low.z, one.low.z) };
+		high = { std::max(high.x, one.high.x), std::max(high.y, one.high.y), std::max(high.z, one.high.z) };
+	}
+	low = low - Cell{ 1, 1, 1 }; // cells of the walls may be partly of a space
+	high = high + Cell{ 1, 1, 1 };
+	const Cell size = high + Cell{ 1, 1, 1 } - low;
+	const std::size_t cells = std::size_t(size.x) * std::size_t(size.y) * std::size_t(size.z);
+	const int parts = cells <= kMostFineDryCells ? 2 : 1; // to a cell, along each side
+	constexpr int kFine = Volumes::kFine;
+	const int wide = kFine / parts; // small cells to one of them
+	out.step = kCell / float(parts);
+	out.low[0] = float(low.x) * kCell, out.low[1] = float(low.y) * kCell, out.low[2] = float(low.z) * kCell;
+	out.size[0] = size.x * parts, out.size[1] = size.y * parts, out.size[2] = size.z * parts;
+	out.dry.assign(cells * std::size_t(parts * parts * parts), 0);
+	const auto dry_at = [&](const Cell &c, int px, int py, int pz) {
+		const std::int32_t label = volumes.at(c);
+		const Cell in = c - volumes.low;
+		if (in.x < 0 || in.y < 0 || in.z < 0 || in.x >= volumes.size.x || in.y >= volumes.size.y || in.z >= volumes.size.z) {
+			return false;
+		}
+		const auto mixed = volumes.mixed.find(std::size_t(in.x) + std::size_t(volumes.size.x) * (std::size_t(in.y) + std::size_t(volumes.size.y) * std::size_t(in.z)));
+		if (mixed == volumes.mixed.end()) {
+			return label >= 0;
+		}
+		// Partly wall: of a space where more of its air is than of the outside's.
+		int inside = 0, outside = 0;
+		for (int z = 0; z < wide; ++z) {
+			for (int y = 0; y < wide; ++y) {
+				for (int x = 0; x < wide; ++x) {
+					const std::int32_t l = volumes.fine[std::size_t(mixed->second)][std::size_t(px * wide + x + kFine * (py * wide + y + kFine * (pz * wide + z)))];
+					inside += l >= 0 ? 1 : 0;
+					outside += l == Volumes::kOutside ? 1 : 0;
+				}
+			}
+		}
+		return inside > outside;
+	};
+	std::size_t i = 0;
+	for (int z = 0; z < out.size[2]; ++z) {
+		for (int y = 0; y < out.size[1]; ++y) {
+			for (int x = 0; x < out.size[0]; ++x, ++i) {
+				out.dry[i] = dry_at(low + Cell{ x / parts, y / parts, z / parts }, x % parts, y % parts, z % parts) ? 255 : 0;
+			}
+		}
+	}
+	return out;
+}
+
 } // namespace unp::building

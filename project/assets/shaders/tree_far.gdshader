@@ -49,20 +49,20 @@ varying flat vec2 mirrored;      // the front's, the right side's: 1 seen from b
 void vertex() {
 	vec2 flat_at = MODEL_MATRIX[3].xz;
 	vec3 base = bend(flat_at, MODEL_MATRIX[3].y - 0.12);
-	traits = INSTANCE_CUSTOM;
+	traits = vec4(INSTANCE_CUSTOM.xyz, item_damp(INSTANCE_CUSTOM.w));
 	kind = tree_kind(traits.y);
 	float model = floor(traits.y + 0.5);
 	float tall = length(MODEL_MATRIX[1].xyz);
 	float wide = length(vec2(MODEL_MATRIX[0].x, MODEL_MATRIX[0].z));
 	float away = length(vec2(distance(flat_at, world_place.xz), world_place.y));
-	shown = smoothstep(reach.x, reach.y, away);
+	shown = smoothstep(reach.x, reach.y, away) * item_shown(INSTANCE_CUSTOM.w);
 	float size = (1.0 - smoothstep(reach.z, reach.w, away)) * step(0.001, shown) * (world_place.w > 0.5 ? 0.0 : 1.0);
 	vec3 up = up_at(base);
 	vec3 to_eye = normalize(world_view.xyz - (base + up * tall * 0.5));
 	float above = dot(to_eye, up);
 	if (IN_SHADOW_PASS) {
 		shown = 1.0;
-		size = 1.0 - smoothstep(shadow_reach * 0.8, shadow_reach, away);
+		size = (1.0 - smoothstep(shadow_reach * 0.8, shadow_reach, away)) * item_shown(INSTANCE_CUSTOM.w);
 		// The undergrowth of rainforest stands in the shade of the trees already.
 		size *= traits.w > 0.6 && (kind == 7 || kind == 8 || kind == 11 || kind == BROAD_LEAVED) ? 0.0 : 1.0;
 		to_eye = world_sun_direction;

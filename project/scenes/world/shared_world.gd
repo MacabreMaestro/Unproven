@@ -39,6 +39,7 @@ const STRIKES_APART := 2000.0      # players closer together than this share the
 @export var view: WorldView
 @export var hud: Hud
 @export var vehicles: Vehicles
+@export var water_motion: WaterMotion
 
 ## The world scene.
 var world: Node
@@ -611,6 +612,9 @@ func _follow_others() -> void:
 		if not other.visible:
 			continue
 		pushing.append(Vector4(other.feet.x, other.feet.y, other.feet.z, Player.RADIUS))
+		if other.is_loose():
+			var body := other.body_frame()
+			water_motion.add_mover((1 << 33) + who, body.origin, body.basis, Vector3(Player.RADIUS, Player.HEIGHT * 0.5, Player.RADIUS), other.velocity)
 	view.other_movers = pushing
 
 

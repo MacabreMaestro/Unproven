@@ -70,34 +70,33 @@ Samples leaves(Random &random, int) {
 	return loop_of(out, 1.6f, 0.10f, 300.0f);
 }
 
-// Something goes through a bush: leaves brush along it, twigs bend, crunch and break.
+// Something goes through a bush: leaves brush along it and crackle, branches bend and swing back.
+// Only noise, no pitch and no knocks: anything that rings or clicks one by one sounds like bones.
 Samples bush(Random &random, int) {
-	Samples out(count_of(5.5f));
+	Samples out(count_of(6.5f));
 	Filter low, high;
-	low.set(5200.0f, 0.7f);
-	high.set(900.0f, 0.7f);
-	Wander push(random, 3.2f), shiver(random, 17.0f);
+	low.set(6400.0f, 0.7f);
+	high.set(1500.0f, 0.7f);
+	Wander push(random, 2.6f), shiver(random, 13.0f), quick(random, 45.0f);
 	for (float &s : out) {
-		s = low.low(high.high(random.white())) * mix(0.25f, 1.0f, push.next()) * mix(0.4f, 1.0f, shiver.next()) * 0.7f;
+		s = low.low(high.high(random.white())) * mix(0.25f, 1.0f, push.next()) * mix(0.45f, 1.0f, shiver.next()) * mix(0.55f, 1.0f, quick.next());
 	}
-	add_grains(out, random, 0.0f, 5.5f, [](float) { return 260.0f; }, 2900.0f, 0.9f, 1.0f, 0.0008f, 0.005f);
-	add_grains(out, random, 0.0f, 5.5f, [](float) { return 26.0f; }, 1300.0f, 0.7f, 2.2f, 0.002f, 0.009f);
-	return loop_of(out, 1.0f, 0.12f, 220.0f);
+	add_grains(out, random, 0.0f, 6.5f, [](float) { return 900.0f; }, 5200.0f, 0.5f, 0.55f, 0.0005f, 0.002f); // dry leaves
+	for (float t = 0.1f; t < 6.2f; t += random.between(0.16f, 0.5f)) { // a branch gives way
+		const float hertz = random.around(620.0f, 0.4f);
+		add_burst(out, random, t, hertz, hertz * 1.5f, 0.6f, random.between(0.06f, 0.14f), random.between(0.05f, 0.10f), random.between(0.15f, 0.42f));
+	}
+	return loop_of(out, 1.0f, 0.10f, 220.0f);
 }
 
-// A thin branch snaps.
+// A thin green branch gives with a dull crackle in the leaves.
 Samples twig(Random &random, int) {
-	Samples out(count_of(0.34f));
-	const int cracks = 1 + int(random.next() % 3);
-	float at = 0.004f;
-	for (int i = 0; i < cracks; ++i) {
-		const float hertz = random.around(1700.0f, 0.45f);
-		add_burst(out, random, at, hertz, hertz * 0.6f, 1.6f, 0.0006f, 0.006f, i == 0 ? 1.0f : 0.55f);
-		add_tone(out, at, random.around(620.0f, 0.3f), 380.0f, 0.01f, 0.0008f, 0.009f, 0.35f);
-		at += random.between(0.012f, 0.05f);
-	}
-	add_grains(out, random, 0.01f, 0.2f, [](float t) { return 240.0f * (1.0f - t); }, 3400.0f, 0.8f, 0.30f);
-	set_loudness(out, 0.12f, 0.05f);
+	Samples out(count_of(0.42f));
+	const float hertz = random.around(1050.0f, 0.3f);
+	add_burst(out, random, 0.03f, hertz, hertz * 0.6f, 0.6f, 0.004f, 0.016f, 0.8f);
+	add_burst(out, random, 0.0f, 2400.0f, 3400.0f, 0.6f, 0.04f, 0.06f, 0.55f);
+	add_grains(out, random, 0.0f, 0.3f, [](float t) { return 900.0f * (1.0f - t); }, 4600.0f, 0.5f, 0.4f, 0.0005f, 0.002f);
+	set_loudness(out, 0.08f, 0.08f);
 	fade_out(out, 0.05f);
 	return out;
 }

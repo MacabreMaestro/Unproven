@@ -274,8 +274,8 @@ static func _create(material_name: StringName) -> Material:
 					m.set_shader_parameter(&"color_top", Color(0.42, 0.43, 0.24))
 					m.set_shader_parameter(&"sway", _SWAY[&"shrub"])
 				&"pebble":
-					m.set_shader_parameter(&"color_bottom", Color(0.3, 0.29, 0.28))
-					m.set_shader_parameter(&"color_top", Color(0.46, 0.45, 0.43))
+					m.set_shader_parameter(&"color_bottom", Color(0.235, 0.225, 0.21))
+					m.set_shader_parameter(&"color_top", Color(0.345, 0.33, 0.305))
 					m.set_shader_parameter(&"stone", true)
 			return m
 		&"seagrass", &"weed":

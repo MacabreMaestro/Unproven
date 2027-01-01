@@ -16,7 +16,7 @@ varying float shown;
 void vertex() {
 	vec2 flat_at = MODEL_MATRIX[3].xz;
 	vec3 base = bend(flat_at, MODEL_MATRIX[3].y);
-	float keep = plant_size(flat_at);
+	float keep = plant_size(flat_at, INSTANCE_CUSTOM.w);
 	vec3 point = (MODEL_MATRIX * vec4(VERTEX * keep, 0.0)).xyz;
 	point = plant_bend(point, flat_at, base, clamp(UV.y, 0.0, 1.0), length(MODEL_MATRIX[1].xyz) * keep, INSTANCE_CUSTOM.z);
 	// The model's feet follow the ground (unp_terrain_view.cpp), which tells its slope.

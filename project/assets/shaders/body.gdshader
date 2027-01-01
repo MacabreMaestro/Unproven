@@ -3,9 +3,7 @@ shader_type spatial;
 // a shirt, trousers (the clothes are meshes of their own, HumanBody.wear()). The blue says which
 // clothes cover a triangle of the body (bits: 1 the shirt, 2 the trousers): those `covered` (the
 // clothes worn) shrink to nothing, so no skin comes through the clothes over it.
-// Light wraps a little round the shaded side, as it does on skin, so the body isn't half black in low
-// sun. The light of the sky comes from above: faces turned down get less of it, so under a grey sky
-// (where it is all the light there is) the body still has its shape. The sun's shadow of the body is
+// Light falls on them as on everything else (world_common: sky_share). The sun's shadow of the body is
 // cast from a few centimetres behind it: the world's shadow bias is set for the ground, and on a body
 // this small its flat faces would speckle with their own shadow. The air between it and the camera
 // (haze, storm, under water) is the world's own (world_common).
@@ -61,23 +59,9 @@ void fragment() {
 		rough = 0.92;
 	}
 	ALBEDO = colour;
-	vec3 up = normalize(MODEL_MATRIX[1].xyz);
-	vec3 facing_up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
-	AO = 0.42 + 0.58 * pow(0.5 + 0.5 * dot(facing_up, up), 1.5);   // the sky's light, from above
-	FOG = world_haze_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);   // the air between, as on everything else
+	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	AO = sky_share((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz, up_at(at));
+	FOG = world_haze_at(at);   // the air between, as on everything else
 	ROUGHNESS = rough;
-	SPECULAR = mix(0.25, 0.1, step(0.8, rough));
-}
-
-void light() {
-	float facing = dot(NORMAL, LIGHT);
-	float wrapped = clamp((facing + 0.2) / 1.2, 0.0, 1.0);
-	// Faces the light only grazes would still speckle: they get little light anyway.
-	float shadow = mix(1.0, ATTENUATION, smoothstep(0.1, 0.5, facing));
-	DIFFUSE_LIGHT += wrapped * shadow * LIGHT_COLOR / PI;
-	// A soft highlight, as skin has.
-	vec3 half_way = normalize(LIGHT + VIEW);
-	float power = mix(48.0, 6.0, ROUGHNESS);
-	float shine = pow(max(dot(NORMAL, half_way), 0.0), power) * (power + 2.0) / 8.0;
-	SPECULAR_LIGHT += shine * max(facing, 0.0) * ATTENUATION * LIGHT_COLOR * mix(0.08, 0.02, ROUGHNESS) / PI;
+	SPECULAR = mix(0.25, 0.12, step(0.8, rough));
 }

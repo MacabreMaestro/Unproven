@@ -88,6 +88,8 @@ const _STONES := {
 const PLANT_SHADOWS: Array[float] = [0.0, 30.0, 70.0, 160.0]
 const STONE_SHADOWS: Array[float] = [0.0, 60.0, 140.0, 280.0]
 
+const BARE_STONE := 0.65           # of the ground's colour that is rock's: no footprints from here on
+
 @export var physics_world: UnpPhysicsWorld
 @export var lighting: LightingRig
 @export var weather: Weather
@@ -137,6 +139,8 @@ var _arriving := -1.0             # seconds since the camera came somewhere else
 var _usual_frame := 0.016         # seconds
 var _collider_view := false       # F3: only what physics sees (ColliderView)
 var _collider_ground: ShaderMaterial
+var _collider_rocks: MeshInstance3D
+var _rocks_shown := PackedVector3Array()
 var _shadow_reach := 0.0          # last height above the ground the sun's shadows were set for
 ## Milliseconds per frame for putting finished ground, plants, trees and water into the scene, a piece
 ## at a time. Less when frames come late, more when there is time to spare.
@@ -283,6 +287,27 @@ func ground_kind(x: float, z: float) -> Color:
 	return _surface.get_materials(x, z) if _surface else Color()
 
 
+## Whether the ground there is drawn as bare stone (terrain.gdshader: `rock`): where it is, it takes
+## no footprints and feet sound on it. Each triangle has one look, that of its square's first corner.
+func is_bare_stone(x: float, z: float) -> bool:
+	if _surface == null:
+		return false
+	const CELL := 4.0   # kGroundCell
+	var corner := Vector2(floorf(x / CELL), floorf(z / CELL)) * CELL
+	var kind := _surface.get_materials(corner.x, corner.y)
+	var height := _surface.get_height(x, z)
+	# Along the triangle this place is on.
+	var step_x := 0.1 if x - corner.x < CELL * 0.5 else -0.1
+	var step_z := 0.1 if z - corner.y < CELL * 0.5 else -0.1
+	var slope := Vector2((_surface.get_height(x + step_x, z) - height) / step_x, (_surface.get_height(x, z + step_z) - height) / step_z)
+	var up := 1.0 / sqrt(1.0 + slope.length_squared())
+	var rock := maxf(kind.r, 1.0 - smoothstep(0.55, 0.75, up))
+	rock *= 1.0 - 0.6 * smoothstep(0.86, 0.97, up) * (1.0 - kind.a)
+	if height > 900.0 + 4000.0 * kind.g and up > 0.7:   # the snow of the tops lies on it
+		return false
+	return rock > BARE_STONE and not (kind.b > 0.5 and up > 0.7)
+
+
 ## Roughly the colour the ground is drawn with at a place in the world (as terrain.gdshader paints
 ## it, without the fine patterns): grass, desert, arctic snow and ice, beach sand, snow caps, rock.
 ## For what is kicked up from it.
@@ -397,6 +422,7 @@ func _process(delta: float) -> void:
 		_collider_ground.set_shader_parameter(&"solid_count", solid.size())
 		solid.resize(64)
 		_collider_ground.set_shader_parameter(&"solid", solid)
+		_show_solid_rocks()
 	_reach_shadows(above_ground)
 	var sea_range := _terrain.get_sea_base_range(detail_zoom)
 	var water := MaterialLibrary.water()
@@ -470,7 +496,31 @@ func set_collider_view(on: bool) -> void:
 	_terrain.set_material(_collider_ground if on else _material)
 	_terrain.set_sea_visible(not on)
 	_terrain.set_scatter_visible(not on)   # plants and stones have no colliders
+	if _collider_rocks != null:
+		_collider_rocks.visible = on
 	# The globe goes too (_show_planet).
+
+
+## Collider view: the big rocks that are solid now are ground, in its colour and with their real shape.
+func _show_solid_rocks() -> void:
+	var faces := physics_world.get_solid_rocks()
+	if faces == _rocks_shown:
+		return
+	_rocks_shown = faces
+	if _collider_rocks == null:
+		_collider_rocks = MeshInstance3D.new()
+		var flat := ShaderMaterial.new()
+		flat.shader = _collider_ground.shader
+		flat.set_shader_parameter(&"color", Color(0.55, 0.72, 0.5))   # collider.gdshader: solid_color
+		_collider_rocks.material_override = flat
+		add_child(_collider_rocks)
+	var mesh := ArrayMesh.new()
+	if not faces.is_empty():
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = faces
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_collider_rocks.mesh = mesh
 
 
 ## The sun's shadows reach down to the ground from as high as the camera is, so what flies
@@ -520,6 +570,7 @@ func _set_air(at: Vector3, place: PackedFloat64Array, above_ground: float) -> vo
 	var water: Vector3 = WATER_COLORS[_water_kind] * brightness * exp(-under_by * 0.035)   # darker the deeper (world_common: water_light)
 	var north := _map.direction_at(Vector2(place[0], place[2]) / 1000.0).y
 	rs.global_shader_parameter_set(&"world_under", under_by)
+	rs.global_shader_parameter_set(&"world_ticks", Time.get_ticks_msec() * 0.001)
 	rs.global_shader_parameter_set(&"world_warmth", 1.0 - smoothstep(0.3, 0.75, absf(north)))
 	rs.global_shader_parameter_set(&"world_water_color", water)
 

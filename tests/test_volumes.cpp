@@ -54,6 +54,20 @@ std::vector<int> turns_with(const char *name, const Cell &size, int side, bool w
 }
 } // namespace
 
+TEST_CASE("volumes: no water gets into closed spaces, whatever their walls are like") {
+	const auto dry_at = [](const unp::DrySpaces &dry, float x, float y, float z) { return dry.at(x * kCell, y * kCell, z * kCell); };
+	Build box = shell({ 0, 0, 0 }, { 2, 2, 2 });
+	const unp::DrySpaces dry = box.dry_spaces(box.volumes());
+	CHECK(dry_at(dry, 1.5f, 1.5f, 1.5f));
+	CHECK(dry_at(dry, 0.05f, 2.95f, 0.05f));
+	CHECK_FALSE(dry_at(dry, -0.5f, 1.5f, 1.5f)); // its wall
+	CHECK_FALSE(dry_at(dry, -1.5f, 1.5f, 1.5f)); // outside
+	CHECK_FALSE(dry_at(dry, 100.0f, 1.5f, 1.5f));
+	REQUIRE(box.remove({ { -1, 1, 1 }, 0 }));
+	CHECK(box.dry_spaces(box.volumes()).empty()); // it has a hole
+	CHECK(Build().dry_spaces(Build().volumes()).empty());
+}
+
 TEST_CASE("volumes: a closed shell holds one space; an opening lets it out") {
 	Build box = shell({ 0, 0, 0 }, { 2, 2, 2 });
 	Volumes v = box.volumes();

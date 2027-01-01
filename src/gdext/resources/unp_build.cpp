@@ -1061,6 +1061,7 @@ Ref<UnpBakedVehicle> UnpBuild::bake(const Dictionary &fills) const {
 			marks.push_back({ to_cell(keys[i]), k == 1 ? unp::building::Fill::kSolid : unp::building::Fill::kHidden });
 		}
 	}
+	out->set_dry(m_build.dry_spaces(volumes()));
 	if (marks.empty()) {
 		out->bake(m_build, nullptr);
 	} else {

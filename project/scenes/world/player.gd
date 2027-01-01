@@ -32,6 +32,9 @@ const WATER_CLEARANCE := 0.3      # m the camera behind stays above the water wh
 const THIRD_PERSON_LAG := 6.0     # 1/s: how quickly the camera catches up with jumps and falls
 const ZOOM_FOV := 20.0
 const ZOOM_STEPS := 5
+const WADING := 0.6                # share of the speed left with the shins in water: a sprint is about a jog
+const WADING_DEEP := 0.5           # and up to the chest: about as fast as they swim
+const HEAD_OUT := 0.14             # m the eyes stay above the water swimming along its surface
 const WIND_EFFECT := 0.022        # share of the speed lost or won per m/s of wind from ahead or behind
 const MOST_SLOWED := 0.5
 const MOST_PUSHED := 0.25
@@ -89,6 +92,7 @@ var _collider_view := false
 var _inside := false              # first person: the camera is in the body's head
 var _view_eye := Vector3(0.0, EYE_HEIGHT, 0.0)   # first person: where the camera is, in this frame (eased)
 var _eye := EYE_HEIGHT            # eases between standing and crouching
+var _swim_eye := 0.0              # third person: how much lower than standing the head is, swimming
 var _camera_rise := 0.0           # third person: how far the camera lags behind the feet, up or down
 var _last_feet := Vector3.ZERO
 var _going := Vector3.ZERO        # what the legs give along the ground, eased (as the keys' way below)
@@ -313,6 +317,8 @@ func _physics_process(delta: float) -> void:
 	var crouch := controlled and InputActions.held(&"crouch")
 	if is_crouched():
 		speed *= CROUCHED_SPEED
+	if is_on_ground() and not is_swimming():
+		speed *= wading(physics_world.get_water_level(_curr_feet) - physics_world.get_altitude(_curr_feet))
 	if not is_swimming():   # wind holds them back or helps, but never moves them by itself
 		speed *= 1.0 + clampf(wind.dot(Vector2(way.x, way.z).normalized()) * WIND_EFFECT, -MOST_SLOWED, MOST_PUSHED)
 	var jump_key := controlled and (Input.is_action_pressed(&"jump") or Input.is_action_just_pressed(&"jump"))   # however short
@@ -367,9 +373,14 @@ func _process(delta: float) -> void:
 	_camera_rise -= (feet - _last_feet).dot(up) if _last_feet.distance_to(feet) < 5.0 else 0.0
 	_camera_rise = clampf(_camera_rise * exp(-delta * THIRD_PERSON_LAG), -0.8, 0.8)
 	_last_feet = feet
-	# First person: the camera goes with the body's eyes (as it was posed last frame, a little eased);
-	# swimming, at the capsule's eye height as before, so it doesn't dip in and out of the water.
-	var eyes := _rig.eyes() if not is_swimming() else Vector3(0.0, _eye, 0.0)
+	# First person: the camera goes with the body's eyes (as it was posed last frame, a little eased).
+	var eyes := _rig.eyes()
+	if is_swimming():
+		# Along the surface they hold their head up, so the view doesn't dip in and out of the water.
+		var level := physics_world.get_water_level(feet) - physics_world.get_altitude(feet)
+		var at_surface := 1.0 - smoothstep(0.3, 0.55, level - eyes.y)
+		eyes.y = maxf(eyes.y, lerpf(eyes.y, level + HEAD_OUT, at_surface))
+	_swim_eye = move_toward(_swim_eye, minf(eyes.y - _eye, 0.0) if is_swimming() else 0.0, delta * 2.0)
 	_view_eye = _view_eye.lerp(eyes, 1.0 - exp(-25.0 * delta)) if _view_eye.distance_to(eyes) < 1.0 else eyes
 	_place_camera(feet)
 	# Its legs step as fast as it moves over what it stands on: a moving deck doesn't count.
@@ -388,6 +399,11 @@ func _process(delta: float) -> void:
 ## The knees are bending for a jump (the moment before it leaves the ground).
 func is_preparing_jump() -> bool:
 	return _jump_wait >= 0.0
+
+
+## Share of their speed left in water that stands this high above their feet (m).
+static func wading(deep: float) -> float:
+	return lerpf(lerpf(1.0, WADING, smoothstep(0.06, 0.3, deep)), WADING_DEEP, smoothstep(0.5, 1.0, deep))
 
 
 ## The velocity the legs give, eased toward what the keys ask: it speeds up and slows down over a
@@ -471,7 +487,7 @@ func _place_camera(feet: Vector3) -> void:
 		camera.position = _first_person_eye()
 		return
 	# Behind and above the head, pulled in where the ground or something solid is in the way.
-	var eye := Vector3(0.0, _eye + THIRD_PERSON_RISE + _camera_rise, 0.0)
+	var eye := Vector3(0.0, _eye + _swim_eye + THIRD_PERSON_RISE + _camera_rise, 0.0)
 	var back := camera.basis.z * THIRD_PERSON_DISTANCE
 	var from := global_transform * eye
 	var to := global_transform * (eye + back)

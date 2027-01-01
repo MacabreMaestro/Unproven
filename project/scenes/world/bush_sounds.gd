@@ -1,16 +1,16 @@
 class_name BushSounds
 extends Node
 ## Bushes, ferns and undergrowth that something goes through: people and vehicles, one's own and
-## everyone else's, whatever pushes them aside (WorldView). Leaves brush and twigs crunch for as long as
+## everyone else's, whatever pushes them aside (WorldView). Leaves crackle and branches bend for as long as
 ## it moves among them, louder the faster and the larger it is, and die away as soon as it is out of
-## them or stands still. Now and then a branch snaps.
+## them or stands still. Now and then a branch gives. In water nothing is heard, whatever grows there.
 
 const HEARD_WITHIN := 60.0       # metres from the ear
 const MOST := 6                  # things at once, the nearest
 const LOOK_EVERY := 0.12         # s between two looks at which bushes something is in
 const REACHES := 0.42            # how far out a bush's branches reach, as a share of its height
 const FOLLOWS := 9.0             # 1/s: how quickly the sound does (gone within a third of a second)
-const SNAP_EVERY := 1.6          # metres through bushes between two snaps, about
+const SNAP_EVERY := 4.5          # metres through bushes between two snaps, about
 const SAME := 3.0                # metres a thing may have moved between two frames and still be it, over its radius
 
 class Mover:
@@ -70,7 +70,8 @@ func _follow(at: Vector3, radius: float, delta: float) -> void:
 	mover.look_in -= delta
 	if mover.look_in <= 0.0:
 		mover.look_in = LOOK_EVERY
-		mover.inside = _inside(place, radius) if mover.speed > 0.15 else 0.0
+		var wet := physics.get_water_level(at) > place[1] - radius * 0.5
+		mover.inside = _inside(place, radius) if mover.speed > 0.15 and not wet else 0.0
 	var pace := smoothstep(0.2, 5.0, mover.speed)
 	var strength := mover.inside * pow(pace, 0.6) * lerpf(0.75, 1.5, smoothstep(0.3, 3.0, radius))
 	if mover.loop == null:
