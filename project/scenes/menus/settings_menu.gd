@@ -260,7 +260,7 @@ func _build_accessibility(page: VBoxContainer) -> void:
 	_add_toggle(page, "Chat Messages", "interface", "hud_chat",
 		"New chat messages in the corner while the chat is closed. Off: they show only when you open the chat.")
 	_add_choice(page, "Vehicle editor background", "editor", "background", ["light", "dark", "world"], ["Light", "Dark", "World"],
-		"What is behind the vehicle you are building: a plain color, or the workbench and the land around it. Also in the editor itself, behind the gear.")
+		"What is behind the vehicle you are building: a plain color, or the editor and the land around it. Also in the editor itself, behind the gear.")
 
 
 # ------------------------------------------------------------------ draft / footer

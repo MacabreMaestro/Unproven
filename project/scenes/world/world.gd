@@ -307,7 +307,7 @@ func _return_vehicle(vehicle: Vehicle) -> void:
 		return
 	var index := editor_stations.area_holding(vehicle.frame() * vehicle.bounds().get_center())
 	if index < 0:
-		hud.show_toast("Vehicles go back to a workbench only from within %d m of its building area" % roundi(EditorStations.RETURN_FROM), 3.0)
+		hud.show_toast("Vehicles go back to a vehicle editor only from within %d m of its building area" % roundi(EditorStations.RETURN_FROM), 3.0)
 		return
 	_bring_back(vehicle, index)
 

@@ -1,7 +1,6 @@
 class_name EditorStations
 extends Node3D
-## The workbenches of this world, where vehicles are built (players read "workbench" for these, and
-## "vehicle editor" for the screen that opens at one). Each is a green console on a dark
+## The vehicle editors of this world, where vehicles are built. Each is a green console on a dark
 ## plinth, its screen (-z) turned to the one using it and the building area behind it (+z), so that
 ## what is built stands in front of them beyond the console; with a mast and a yellow beacon to be found
 ## from afar; solid as a cube of SIZE (the mast is only to be seen). A new world starts with one in
@@ -97,8 +96,8 @@ func _make_solid() -> void:
 		var away := physics_world.get_distance_to_paths(at, AHEAD) - SIZE
 		if station.body < 0 and away < SOLID_FROM:
 			station.body = physics_world.add_static_box(at, Vector3.ONE * SIZE * 0.5)
-			reach.add(station.body, func() -> void: opened.emit(i), "Use the workbench",
-				"%s: return a vehicle within 50 m to the workbench" % InputActions.text(&"return_vehicle"))
+			reach.add(station.body, func() -> void: opened.emit(i), "Open the vehicle editor",
+				"%s: return a vehicle within 50 m to the editor" % InputActions.text(&"return_vehicle"))
 		elif station.body >= 0 and away > SOLID_UNTIL:
 			_let_go(station)
 

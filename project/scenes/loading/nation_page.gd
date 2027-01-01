@@ -5,7 +5,7 @@ extends UiPage
 ##
 ##   Main     the main nations of this world, and Neutral Nation
 ##   Neutral  the largest of the neutral nations
-##   Start    where to begin. Only the workbench for now; naval bases, airfields and trenches
+##   Start    where to begin. Only the vehicle editor for now; naval bases, airfields and trenches
 ##            come later. Left out for someone who has been in this world before.
 ##
 ## A click on a card selects it and tells more about it on the right. Continue goes on, Back and
@@ -226,7 +226,7 @@ func _open(to: Leaf) -> void:
 		Leaf.START:
 			_title.text = "Choose Where to Start"
 			_lead.text = "You play for the %s. Naval bases, airfields and trenches become places to start in later updates." % _entry(_nation()).title
-			_add_card(0, "Workbench", "Next to a workbench, ready to build", "", CARD_HEIGHT)
+			_add_card(0, "Vehicle Editor", "Next to a vehicle editor, ready to build", "", CARD_HEIGHT)
 			_selected[Leaf.START] = 0
 	_refresh()
 
@@ -252,8 +252,8 @@ func _tell(id: Variant) -> void:
 		_about_title.text = "No Nation Selected"
 		_about_text.text = "Select a card to read more about it."
 	elif _leaf == Leaf.START:
-		_about_title.text = "Workbench"
-		_about_text.text = "You begin on foot in front of a workbench, on open ground in a mild climate. Build a vehicle at it, or load one that you have saved."
+		_about_title.text = "Vehicle Editor"
+		_about_text.text = "You begin on foot in front of a vehicle editor, on open ground in a mild climate. Build a vehicle in it, or load one that you have saved."
 	elif id == NEUTRAL:
 		_about_title.text = "Neutral Nation"
 		_about_text.text = "Every world has its own neutral nations, with their own flags and histories, made from the land they live on.\n\nThey belong to neither side of a war and are smaller than the main nations, with fewer towns and less industry.\n\nSelect Continue to see the ones in this world."

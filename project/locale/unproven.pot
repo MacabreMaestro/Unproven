@@ -411,11 +411,11 @@ msgstr ""
 #: res://scenes/loading/nation_page.gd:229
 #: res://scenes/loading/nation_page.gd:255
 #: res://scenes/world/world_map.gd:233
-msgid "Workbench"
+msgid "Vehicle Editor"
 msgstr ""
 
 #: res://scenes/loading/nation_page.gd:229
-msgid "Next to a workbench, ready to build"
+msgid "Next to a vehicle editor, ready to build"
 msgstr ""
 
 #: res://scenes/loading/nation_page.gd:239
@@ -2852,7 +2852,7 @@ msgid "Dark"
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:263
-msgid "What is behind the vehicle you are building: a plain color, or the workbench and the land around it. Also in the editor itself, behind the gear."
+msgid "What is behind the vehicle you are building: a plain color, or the editor and the land around it. Also in the editor itself, behind the gear."
 msgstr ""
 
 #: res://scenes/menus/settings_menu.gd:27
@@ -3520,7 +3520,7 @@ msgid "No other players are in this world."
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_people_panel.gd:66
-msgid "Players at a workbench can be invited to build with you."
+msgid "Players at a vehicle editor can be invited to build with you."
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_people_panel.gd:70
@@ -3659,7 +3659,7 @@ msgid "Move"
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:33
-msgid "Where the vehicle spawns, beyond the workbench."
+msgid "Where the vehicle spawns, beyond the editor."
 msgstr ""
 
 #: res://scenes/vehicle_editor/editor_tool_panel.gd:331
@@ -5115,12 +5115,12 @@ msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor.gd:1774
 #: res://scenes/vehicle_editor/vehicle_editor.gd:1788
-msgid "“%s” is back at the workbench"
+msgid "“%s” is back in the editor"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor.gd:1774
 #: res://scenes/vehicle_editor/vehicle_editor.gd:1788
-msgid "The vehicle is back at the workbench"
+msgid "The vehicle is back in the editor"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor.gd:1778
@@ -5196,7 +5196,7 @@ msgid "Don't Save"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor.gd:20
-msgid "This vehicle is larger than the building area of this workbench. Editor Settings, Building Area makes it larger."
+msgid "This vehicle is larger than the building area of this editor. Editor Settings, Building Area makes it larger."
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor.gd:203
@@ -5205,7 +5205,7 @@ msgid "This vehicle"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor.gd:21
-msgid "The vehicle would be larger than the building area of this workbench. Editor Settings sets its size."
+msgid "The vehicle would be larger than the building area of this editor. Editor Settings sets its size."
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor.gd:2276
@@ -5475,7 +5475,7 @@ msgid "Spawn"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:346
-msgid "Places the vehicle in the world beyond the workbench (%s)."
+msgid "Places the vehicle in the world beyond the editor (%s)."
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:347
@@ -5527,7 +5527,7 @@ msgid "Keep vehicle centered"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:494
-msgid "On: the vehicle stays centered in front of the workbench, just above the ground.\nOff: it stays in place as parts are added."
+msgid "On: the vehicle stays centered in front of the vehicle editor, just above the ground.\nOff: it stays in place as parts are added."
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:496
@@ -5588,7 +5588,7 @@ msgid "Building Area (only the host changes it)"
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_editor_ui.gd:566
-msgid "Each workbench keeps its own size. The vehicle can't grow past it."
+msgid "Each vehicle editor keeps its own size. The vehicle can't grow past it."
 msgstr ""
 
 #: res://scenes/vehicle_editor/vehicle_picker.gd:116
@@ -5837,11 +5837,11 @@ msgid "Draw the weather"
 msgstr ""
 
 #: res://scenes/world/editor_stations.gd:100
-msgid "Use the workbench"
+msgid "%s: return a vehicle within 50 m to the editor"
 msgstr ""
 
-#: res://scenes/world/editor_stations.gd:101
-msgid "%s: return a vehicle within 50 m to the workbench"
+#: res://scenes/world/editor_stations.gd:99
+msgid "Open the vehicle editor"
 msgstr ""
 
 #: res://scenes/world/falling_leaves.gd:29
@@ -6016,11 +6016,11 @@ msgid "Jump, sprint, crouch"
 msgstr ""
 
 #: res://scenes/world/hud.gd:175
-msgid "Use (workbench, doors, controls)"
+msgid "Use (editor, doors, controls)"
 msgstr ""
 
 #: res://scenes/world/hud.gd:176
-msgid "Vehicle you look at: back to the workbench, clear"
+msgid "Vehicle you look at: back to the editor, clear"
 msgstr ""
 
 #: res://scenes/world/hud.gd:180
@@ -6293,7 +6293,7 @@ msgid "Already invited"
 msgstr ""
 
 #: res://scenes/world/shared_build.gd:144
-msgid "Not at a workbench"
+msgid "Not at a vehicle editor"
 msgstr ""
 
 #: res://scenes/world/shared_build.gd:146
@@ -6523,7 +6523,7 @@ msgid "Cleared %s"
 msgstr ""
 
 #: res://scenes/world/vehicles.gd:481
-msgid "%s brings the vehicle you look at back to the workbench, from its building area. %s clears it."
+msgid "%s brings the vehicle you look at back to the vehicle editor, from its building area. %s clears it."
 msgstr ""
 
 #: res://scenes/world/voice.gd:129
@@ -6950,7 +6950,7 @@ msgid "This world isn't shared. "
 msgstr ""
 
 #: res://scenes/world/world.gd:310
-msgid "Vehicles go back to a workbench only from within %d m of its building area"
+msgid "Vehicles go back to a vehicle editor only from within %d m of its building area"
 msgstr ""
 
 #: res://scenes/world/world.gd:321
@@ -7216,7 +7216,7 @@ msgid "Clear All Waypoints"
 msgstr ""
 
 #: res://scenes/world/world_map.gd:356
-msgid "Return to Workbench"
+msgid "Return to Editor"
 msgstr ""
 
 #: res://scenes/world/world_map.gd:357
@@ -7514,7 +7514,7 @@ msgid "Servos and hinges that no logic drives are used like anything else within
 msgstr ""
 
 #: res://scripts/core/input_actions.gd:145
-msgid "Return the vehicle you look at to the workbench"
+msgid "Return the vehicle you look at to the editor"
 msgstr ""
 
 #: res://scripts/core/input_actions.gd:146
@@ -7823,7 +7823,7 @@ msgid "Vehicle editor"
 msgstr ""
 
 #: res://scripts/core/input_actions.gd:59
-msgid "Open it at a workbench in the world. Quick save (F5) saves the vehicle. Drag to place, delete or paint many; Shift while dragging fills a box."
+msgid "Open it at an editor in the world. Quick save (F5) saves the vehicle. Drag to place, delete or paint many; Shift while dragging fills a box."
 msgstr ""
 
 #: res://scripts/core/input_actions.gd:60
@@ -8941,11 +8941,11 @@ msgstr ""
 msgid "Fill"
 msgstr ""
 
-#: res://scripts/render/lighting_rig.gd:646
+#: res://scripts/render/lighting_rig.gd:643
 msgid "Lightning"
 msgstr ""
 
-#: res://scripts/render/lighting_rig.gd:685
+#: res://scripts/render/lighting_rig.gd:682
 msgid "LightningTimer"
 msgstr ""
 

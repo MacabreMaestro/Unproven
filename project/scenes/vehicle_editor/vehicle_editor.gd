@@ -17,8 +17,8 @@ extends CanvasLayer
 signal closed
 signal area_wanted(cells: Vector3i)   # another size of the building area was chosen (the world decides)
 
-const TOO_LARGE := "This vehicle is larger than the building area of this workbench. Editor Settings, Building Area makes it larger."
-const NO_AREA := "The vehicle would be larger than the building area of this workbench. Editor Settings sets its size."
+const TOO_LARGE := "This vehicle is larger than the building area of this editor. Editor Settings, Building Area makes it larger."
+const NO_AREA := "The vehicle would be larger than the building area of this editor. Editor Settings sets its size."
 
 ## What a click does. Placing is what happens when no other tool is chosen; the mirror is only a
 ## menu (EditorToolPanel.MIRROR) and leaves the tool as it is. The colors stay open while parts are placed.
@@ -1771,7 +1771,7 @@ func take_back(title: String, parts: PackedByteArray, extras: Dictionary, own: b
 	if not visible or is_visiting() or _is_busy():
 		return
 	if _is_same_vehicle(parts, extras):   # what is in the editor already: nothing to lose
-		ui.say("“%s” is back at the workbench" % title if not title.is_empty() else "The vehicle is back at the workbench")
+		ui.say("“%s” is back in the editor" % title if not title.is_empty() else "The vehicle is back in the editor")
 		then.call()
 		return
 	# Cancel leaves the vehicle in the world and closes the editor again, as if R had not been pressed.
@@ -1785,7 +1785,7 @@ func take_back(title: String, parts: PackedByteArray, extras: Dictionary, own: b
 			or saved.build.get_fingerprint() != design.build.get_fingerprint() or saved.extras() != design.extras()
 		VehicleLibrary.keep_current()
 		_refresh()
-		ui.say("“%s” is back at the workbench" % title if not title.is_empty() else "The vehicle is back at the workbench")
+		ui.say("“%s” is back in the editor" % title if not title.is_empty() else "The vehicle is back in the editor")
 		then.call(), close)
 
 

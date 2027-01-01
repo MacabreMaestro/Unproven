@@ -30,7 +30,7 @@ const BUTTONS: Array = [
 	[10, "material", "Material", &"editor_material", "What parts are made of: how heavy they are, and where the weight is."],
 	[5, "bodies", "Bodies", &"editor_bodies", "Physics bodies: see, merge, primary or secondary."],
 	[9, "volumes", "Volume", &"editor_volumes", "Closed spaces: see them, and make them rooms, solid or hidden."],
-	[7, "move", "Move", &"editor_move_tool", "Where the vehicle spawns, beyond the workbench."],
+	[7, "move", "Move", &"editor_move_tool", "Where the vehicle spawns, beyond the editor."],
 ]
 const SWATCHES: Array[int] = [0xFFFFFF, 0xC4C8CE, 0x7C828C, 0x3A3F48, 0x15181D, 0x7A2E22, 0xC23B2E, 0xE67E30, 0xF0C23C, 0x8FBF4A,
 	0x3F7D44, 0x2B5C57, 0x55A5C8, 0x2F5FA8, 0x27365F, 0x6B4C9A, 0xC77BA6, 0x8A6242, 0xC9A877, 0x5A6440]
