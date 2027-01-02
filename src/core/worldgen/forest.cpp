@@ -124,7 +124,9 @@ Cover cover_at(const WorldSurface &surface, double x, double z, const SurfacePoi
 	const float dry = p.desert * (0.00022f + 0.0016f * smoothstep(0.3f, 0.65f, n));
 	// Round an oasis few enough stand that it shows between them.
 	const float all = (wooded + dry) * (1.0f - p.oasis) + 0.07f * p.oasis;
-	return { std::clamp(all * ground, 0.0f, 1.0f), dry / std::max(wooded + dry, 1e-6f) };
+	// Among houses only a few are left in the gardens, more in the rainforest; none where something was built.
+	const float room = (1.0f - mix(0.9f, 0.6f, in_rainforest) * p.settled) * (1.0f - smoothstep(0.0f, 0.3f, p.built));
+	return { std::clamp(all * ground * room, 0.0f, 1.0f), dry / std::max(wooded + dry, 1e-6f) };
 }
 } // namespace
 
@@ -197,7 +199,7 @@ void build_trees(const WorldSurface &surface, std::int64_t block_x, std::int64_t
 		item.arctic = here.arctic;
 		item.desert = here.desert;
 		item.damp = here.rainforest;
-		if (here.height < 3.5f || here.water > here.height || here.wet > 0.5f || here.frozen > 0.0f) {
+		if (here.height < 3.5f || here.water > here.height || here.wet > 0.5f || here.frozen > 0.0f || here.built > 0.0f) {
 			return;
 		}
 		// Nor on a triangle of ground that dips into water at a corner: by a shore its slope may

@@ -9,6 +9,7 @@ const std::vector<Sound> &sounds() {
 		list_nature(out);
 		list_wildlife(out);
 		list_machines(out);
+		list_structures(out);
 		list_interface(out);
 		return out;
 	}();

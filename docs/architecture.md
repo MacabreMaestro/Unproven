@@ -67,6 +67,8 @@ From space the planet is a globe with the map on it once, whatever the world's s
 | `shared_build.gd` | Building one vehicle together, between the editors of the players who do |
 | `vehicles.gd`, `vehicle.gd` | The vehicles in this world: making, using, removing, saving, keeping them the same for everyone |
 | `vehicle_drive.gd`, `seating.gd` | What drives a vehicle, and who sits in it ([vehicles/drivetrain.md](vehicles/drivetrain.md)) |
+| `structures.gd` | `Structures`: towns, roads, works and defenses: what became of each, what of them is solid (see Towns below) |
+| `structure_effects.gd` | `StructureEffects`: dust, sparks and sounds as they fall or go up, and the light of the nearest street lamps |
 | `weather.gd` | The world's weather around player and camera, what the player has set by hand (it forms around them only), wind and waves (C++ forces on all bodies), lightning strikes |
 | `world_map.gd` | The map (M): globe or flat (MapView, dragged with the left button), an arrow per player in their colour (`Net.color_of`), pins for vehicle editors, a badge per vehicle and per body apart from it, coordinates, the right-click menu for waypoints, left-click menus on a waypoint (remove it or all) and on a vehicle (back to its editor, clear, lock) |
 | `waypoints.gd` | `Waypoints`: numbered teardrops placed on the map (up to 20), drawn over the world where they are, held at the screen's edge or on the horizon, with the distance; #1 or the one looked at is clear. Each player's own, saved with the player |
@@ -101,6 +103,19 @@ The ground behaves as one mesh of triangles `kGroundCell` (4 m) wide for the who
 * **Small things:** `ScatterStreamer` places grass, stones, shrubs and, on the floor of seas and lakes, seagrass and weeds (`seaweed.gdshader`) in 32 m cells from the seed, all around close by and further away only in and just outside the view. Doors, people and the like should use the same distances (`WorldView.object_distance()`).
 * **Shaders:** `assets/shaders/world_common.gdshaderinc` bends the world and adds the haze, and gives every face near the camera its share of the light of the sky (`sky_share()`): ground, stones, people, vehicles and ice alike. No shader has a `light()` of its own. Any shader for things that can be far away must use it; standard materials get matching fog from the environment.
 
+### Towns, roads and defenses
+Everything people built comes from one system (`src/core/structures/`), and follows from the seed and the map's nations alone. It has the same rule as woods and stones: frames first, and nothing that appears or vanishes at once.
+
+* **Where things stand:** `StructurePlan` knows the places of a world (`PlaceKind`: town, site, road, front). Each is laid out (`Layout`) the first time somebody comes near, on a worker thread. Towns are laid out first, then sites, roads and fronts; each keeps clear of what belongs to the kinds before it and never waits for a later one. `settle()` picks the levellest ground around the spot on the map: small towns like rivers and lakes close by, ports lie at the sea, nothing lies in water or on bare mountainsides. Only `+ - * /` and `sqrt` decide, so every machine has the same town.
+* **Level with the ground:** streets and floors are part of the ground. A layout's `Level`s change the height that `WorldSurface` gives for everybody (drawing, physics, plants), so a house on a hill stands on a terrace that blends into the slope and a road climbs evenly. Bridges leave the ground alone.
+* **Models:** `structure_models.cpp` builds each kind once from flat pieces with `Kit`: near model, middle model, a block, its ruin and its solid shapes. A `Slot` names what a face is made of and `palette.h` gives the slot its color by nation and region, so one model serves everywhere. To add a kind: a name in `structure_book.h`, a function and a line in `structure_models.cpp`, and a layout that puts it somewhere.
+* **Drawn:** `UnpStructureView` keeps MultiMeshes per cell: details close by, then large shapes with painted windows, then one block for each building, then nothing. `reach_of()` decides by size. Neighboring steps fade into each other with opposite dot patterns. Signs are words in one picture made at the start; no image files are used.
+* **What became of them:** each structure has a number that is the same on every machine and in every session (place and index). `Structures.fall()` and `raise()` are all that anything needs to destroy or build. Only those that are not as planned are kept (saved with the world, shared by the host), so what falls far away costs nothing and is found as it was left. Small things vanish instead of leaving a ruin (`kVanishes`); lamps and fences are run over (`kKnockedOver`).
+* **Going up and falling:** `assembly.gdshaderinc` moves each part of a model from where it lies to its place, in the vertex shader, by numbers that `Kit` puts into the mesh. It costs the CPU nothing. Any mesh with those numbers can use it; vehicles made in the world are meant to.
+* **Solid:** only within 10 m of something that moves, like trees.
+
+If a change moves what stands in an existing world, raise `kPlanVersion`: ruins saved under another version are left out.
+
 ### Sound
 There are no sound files: `src/core/audio/` computes every sound from tones and noise when the game starts (about 2 s of work on two worker threads, about 45 MB; a dedicated server skips it).
 
@@ -112,7 +127,7 @@ There are no sound files: `src/core/audio/` computes every sound from tones and 
 * **Interface:** the `Sounds` autoload finds every button, slider, tab and list by itself; a new menu needs nothing. The vehicle editor is silent (`Sounds.hushed`).
 * **Multiplayer:** nothing about sound is sent. Steps, strikes, waves, joints and engines are the same everywhere, so each computer makes their sounds itself.
 
-## What exists today (v0.3.19)
+## What exists today (v0.3.20)
 | Piece | File(s) | Role |
 |---|---|---|
 | `UI` autoload | `project/autoload/ui.gd` | Palette + generated theme, Tab focus navigation, click-focus release, minimum window size |

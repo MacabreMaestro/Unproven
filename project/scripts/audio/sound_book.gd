@@ -34,6 +34,11 @@ const HOW := {
 	# Bushes that something goes through (scenes/world/bush_sounds.gd)
 	"bush": [&"SFX", -9.0, 2.5, 70.0, -3.0],
 	"twig": [&"SFX", -16.0, 2.5, 60.0, -3.0],
+	# Buildings that fall or are put together (scenes/world/structure_effects.gd)
+	"collapse": [&"SFX", 1.0, 12.0, 1400.0, -4.0],
+	"timber": [&"SFX", -6.0, 4.0, 220.0, -4.0],
+	"zap": [&"SFX", -8.0, 4.0, 160.0, -4.0],
+	"knock_home": [&"SFX", -11.0, 4.0, 180.0, -4.0],
 	# The air (scenes/world/nature_sounds.gd). With one's back to the wind it is about 40 % quieter (-7.4 dB).
 	"wind_low": [&"Outside", -6.0, 10.0, 0.0, -8.0],
 	"wind_high": [&"Outside", -13.0, 10.0, 0.0, -7.0],

@@ -31,6 +31,9 @@ const CHECK_TICKS := 8          # physics ticks between looks at what is near
 static var _pictures: Texture2D   # the same for every world
 static var _directions: Texture2D
 
+## A rectangle was cleared: x, z, half its sides, yaw (world metres). Structures there go too.
+signal area_cleared(area: PackedFloat64Array)
+
 @export var physics_world: UnpPhysicsWorld
 @export var view: WorldView
 @export var player: Player
@@ -139,6 +142,7 @@ func clear_area(area: PackedFloat64Array) -> void:
 	_forest.refresh_clearings()
 	view.get_terrain().refresh_clearings()
 	physics_world.refresh_clearings()
+	area_cleared.emit(area)
 
 
 ## Where rain coming down on these places in the scene meets the leaves of trees (UnpForestView.find_tops).

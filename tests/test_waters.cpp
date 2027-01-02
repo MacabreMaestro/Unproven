@@ -1,3 +1,5 @@
+#include "wild_world.h"
+
 #include <doctest/doctest.h>
 
 #include "core/worldgen/map_painter.h"
@@ -16,12 +18,12 @@ using namespace unp;
 using namespace unp::worldgen;
 
 namespace {
-WorldMap make_map(std::uint64_t seed, float size_km) {
+WorldMap make_map(std::uint64_t seed, float size_km, bool nations = false) {
 	WorldMapSettings settings;
 	settings.seed = seed;
 	settings.resolution = 1024;
 	settings.size_km = size_km;
-	return generate_world_map(settings);
+	return nations ? generate_world_map(settings) : generate_wild_map(settings);
 }
 
 // Large enough for real rivers.
@@ -443,7 +445,7 @@ TEST_CASE("rivers and lakes: meshes of water lie where the water is") {
 }
 
 TEST_CASE("rivers, lakes and volcanoes drawn on the map take shape on the ground") {
-	WorldMap map = make_map(77, 400.0f);
+	WorldMap map = make_map(77, 400.0f, true); // only a world with nations can be saved
 	const int res = map.resolution();
 	// Land well away from the coast, not iced over.
 	const auto find = [&](float desert_from, float desert_to, int skip, float most_rugged = 0.3f) {

@@ -1,3 +1,5 @@
+#include "wild_world.h"
+
 #include <doctest/doctest.h>
 
 #include "core/common/planet.h"
@@ -25,7 +27,7 @@ const WorldMap &test_map() {
 		WorldMapSettings settings;
 		settings.seed = 4242;
 		settings.resolution = 512;
-		return generate_world_map(settings);
+		return generate_wild_map(settings);
 	}();
 	return map;
 }
@@ -136,13 +138,13 @@ TEST_CASE("world surface: coasts are gentle beaches or sheer cliffs, the open oc
 			map.pixel_to_km(x, y, kx, ky);
 			// From this land pixel east into the sea, a metre at a time.
 			const double pixel = map.km_per_pixel() * 1000.0;
-			float last = surface->sample(kx * 1000.0, ky * 1000.0).height;
+			float last = surface->natural(kx * 1000.0, ky * 1000.0).height;
 			float steepest = 0.0f;
 			bool rock = false;
 			bool river = false; // its banks are no beach
 			InlandWater water;
 			for (double d = 1.0; d < pixel * 1.5; d += 1.0) {
-				const SurfacePoint p = surface->sample(kx * 1000.0 + d, ky * 1000.0);
+				const SurfacePoint p = surface->natural(kx * 1000.0 + d, ky * 1000.0); // without quays and bunkers
 				steepest = std::max(steepest, std::fabs(p.height - last));
 				rock = rock || p.rock > 0.0f || p.cliff > 0.0f;   // rock or ice cliffs
 				river = river || (p.height > 0.5f && surface->inland_water(kx * 1000.0 + d, ky * 1000.0, water));
@@ -189,7 +191,7 @@ TEST_CASE("world surface: arctic ground is the roughest away from its ice shelve
 	icy.size_km = 2000.0f;
 	icy.resolution = 512;
 	icy.arctic_fraction = 0.6f;
-	const WorldSurface cold_world(generate_world_map(icy));
+	const WorldSurface cold_world(generate_wild_map(icy));
 	std::vector<Spot> cold; // off the ice shelves: those are smooth on top
 	Rng rng(6);
 	for (int i = 0; i < 60000 && cold.size() < 60; ++i) {
@@ -210,7 +212,7 @@ TEST_CASE("world surface: arctic ground is the roughest away from its ice shelve
 		WorldMapSettings settings;
 		settings.seed = seed;
 		settings.resolution = 256;
-		const WorldMap map = generate_world_map(settings);
+		const WorldMap map = generate_wild_map(settings);
 		for (std::size_t i = 0; i < map.pixel_count(); ++i) {
 			if (map.shape()[i] > 0.05f && map.desert()[i] > 0.9f) {
 				++all;
@@ -475,7 +477,7 @@ TEST_CASE("weather: the same for everyone, smooth in time, goes by the climate a
 	settings.seed = 7;
 	settings.resolution = 512;
 	settings.size_km = 700.0f;
-	const WorldMap map = generate_world_map(settings);
+	const WorldMap map = generate_wild_map(settings);
 	const double side = map.side();
 	const Weather weather(7, side, &map);
 	const Weather again(7, side, &map);
@@ -700,7 +702,7 @@ TEST_CASE("world surface: arctic coasts have ice shelves and crevasses, and neve
 	s.size_km = 2000.0f;
 	s.resolution = 512;
 	s.arctic_fraction = 0.6f;
-	const WorldMap map = generate_world_map(s);
+	const WorldMap map = generate_wild_map(s);
 	const WorldSurface surface(map);
 	int shelf = 0, ice_cliffs = 0, cracks = 0, land = 0;
 	float worst_step = 0.0f;
@@ -744,7 +746,7 @@ TEST_CASE("world surface: fjords are short, on low arctic coasts, and open to th
 	s.size_km = 600.0f;
 	s.resolution = 1024;
 	s.arctic_fraction = 0.4f;
-	const WorldMap map = generate_world_map(s);
+	const WorldMap map = generate_wild_map(s);
 	const WorldSurface surface(map);
 	double longest = 0.0;
 	int blocked = 0, high = 0, dry_sea = 0, jumps = 0;
@@ -790,7 +792,7 @@ TEST_CASE("world surface: a volcano or two on the large mountain ranges of most 
 		s.seed = seed;
 		s.size_km = 800.0f;
 		s.resolution = 1024;
-		const WorldMap map = generate_world_map(s);
+		const WorldMap map = generate_wild_map(s);
 		const WorldSurface surface(map);
 		const int n = int(surface.volcanoes().size());
 		MESSAGE("seed " << seed << ": " << n << " volcanoes");
@@ -826,7 +828,7 @@ TEST_CASE("deserts: more dunes than flats, and mesas and pillars of rock standin
 		settings.seed = seed;
 		settings.resolution = 512;
 		settings.desert_fraction = 0.5f;
-		const WorldMap map = generate_world_map(settings);
+		const WorldMap map = generate_wild_map(settings);
 		const WorldSurface surface(map);
 		Rng rng(5);
 		for (int i = 0; i < 60000; ++i) {

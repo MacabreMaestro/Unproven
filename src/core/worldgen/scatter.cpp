@@ -56,7 +56,7 @@ std::vector<BigRock> big_rocks(const WorldSurface &surface, const ScatterKey &ke
 	const float slope = float(std::max(std::fabs(surface.height(x + 2.0, z) - surface.height(x - 2.0, z)), std::fabs(surface.height(x, z + 2.0) - surface.height(x, z - 2.0)))) * 0.25f;
 	const float density = (0.024f + 0.03f * p.arctic + 0.06f * p.rock + 0.012f * p.desert) * (1.0f - smoothstep(0.45f, 0.75f, slope)) * (1.0f - p.volcanic) * (1.0f - p.frozen) * (1.0f - p.ice) *
 			(1.0f - p.cliff) * smoothstep(1.5f, 4.0f, p.height);
-	if (keep >= density || p.water > p.height - 0.3f) {
+	if (keep >= density || p.water > p.height - 0.3f || p.built > 0.0f) {
 		return out;
 	}
 	item.scale = kBigRock + 2.4f * size * size;
@@ -150,6 +150,7 @@ ScatterCell build_scatter(const WorldSurface &surface, const ScatterKey &key) {
 			density *= which < 2 || which == int(ScatterKind::SmallFern) ? 1.0f - smoothstep(0.1f, 0.6f, a.wet) : 1.0f;
 			density *= undergrowth || which == int(ScatterKind::SmallFern) ? smoothstep(0.2f, 0.8f, a.rainforest) : 1.0f;
 			density *= 1.0f - a.frozen;
+			density *= which == 0 ? 1.0f - smoothstep(0.45f, 0.85f, a.built) : 1.0f - smoothstep(0.1f, 0.5f, a.built);
 			const bool under = grows_under_water(ScatterKind(which));
 			if (under) {
 				// Under water: meadows on sand where light gets down to, weeds rather among rocks.

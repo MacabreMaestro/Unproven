@@ -3,7 +3,7 @@ render_mode cull_back;
 // The ground. Tiles of several detail levels (src/core/worldgen/terrain_chunk.h) slide into each
 // other with distance; every triangle is shaded flat and has one colour of its own. What the ground is made of comes per vertex:
 // CUSTOM0 = height in the next level, cell width, how wooded it is (below 0: mud by water), where cliffs end at the top; CUSTOM1 = rock, desert, arctic, cliff;
-// CUSTOM2.r = rainforest. Beaches and snow caps follow from the height.
+// CUSTOM2.r = rainforest, .g = built on: streets, yards and floors, from afar all of a town. Beaches and snow caps follow from the height.
 // Texture scales are multiples of 1/4096, so moving the scene's origin in 4096 m steps
 // (WorldView) never shows.
 
@@ -20,6 +20,7 @@ uniform vec2 tree_reach = vec2(2600.0, 3000.0);   // Forests: single trees are d
 uniform float tree_shadow_reach = 160.0;          // and throw shadows up to here (tree_far.gdshader)
 uniform vec3 sand_color : source_color = vec3(0.7, 0.62, 0.45);
 uniform vec3 seabed_color : source_color = vec3(0.36, 0.38, 0.32);
+uniform vec3 trodden_color : source_color = vec3(0.41, 0.35, 0.25);   // where people built: packed earth and gravel
 uniform vec3 mud_color : source_color = vec3(0.4, 0.36, 0.28);
 uniform vec3 cold_mud_color : source_color = vec3(0.6, 0.68, 0.74);   // ice and ground rock
 uniform vec3 desert_color : source_color = vec3(0.76, 0.56, 0.34);
@@ -77,6 +78,7 @@ varying flat float cell;    // metres: width of the triangles here
 varying float coarser;       // 0..1: how far they have turned into the next level's, twice as wide
 varying float crest;        // metres above the sea: the edge of the land above a cliff here
 varying float muddy;        // the bed and banks of rivers and lakes
+varying float built;
 
 void vertex() {
 	vec3 corner = MODEL_MATRIX[3].xyz;   // tiles are only moved, never turned
@@ -91,6 +93,7 @@ void vertex() {
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	materials = CUSTOM1;
 	rainforest = CUSTOM2.r;
+	built = CUSTOM2.g;
 	wooded = max(CUSTOM0.z, 0.0);
 	muddy = max(-CUSTOM0.z, 0.0);
 	crest = max(CUSTOM0.w, 40.0);
@@ -323,6 +326,10 @@ void fragment() {
 	color = mix(color, mix(forest_color, rainforest_canopy_color, lush) * (0.75 + 0.5 * broad), wooded * 0.9 * (1.0 - desert) * smoothstep(tree_reach.x, tree_reach.y, away));
 	// Beyond where trees throw shadows, the shade of their crowns on the ground under the woods.
 	color *= 1.0 - 0.4 * woods * smoothstep(tree_shadow_reach * 0.8, tree_shadow_reach, away) * (1.0 - smoothstep(tree_reach.x, tree_reach.y, away));
+
+	// Around what people built the ground is trodden bare, in patches.
+	float trodden = smoothstep(0.25, 0.9, built + 0.5 * (large - 0.5) + 0.25 * (fine - 0.5)) * (1.0 - 0.75 * arctic);
+	color = mix(color, mix(trodden_color, desert_color * 0.86, desert) * (0.78 + 0.4 * fine), 0.72 * trodden);
 
 	// Beaches, then the sea floor.
 	float sand = (1.0 - smoothstep(2.2, 4.2, facet_height + 2.5 * (large - 0.5))) * (1.0 - materials.a) * (1.0 - 0.8 * arctic) * (1.0 - smoothstep(0.3, 0.9, muddy));

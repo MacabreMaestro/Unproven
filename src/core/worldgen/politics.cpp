@@ -6,13 +6,16 @@
 #include "core/worldgen/noise.h"
 #include "core/worldgen/parallel.h"
 #include "core/worldgen/world_map.h"
+#include "core/worldgen/world_surface.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
 #include <numeric>
+#include <map>
 #include <queue>
+#include <set>
 #include <utility>
 
 namespace unp::worldgen {
@@ -57,7 +60,7 @@ struct Grid {
 		const std::int64_t y = std::int64_t(std::floor((y_km / side_km + 0.5) * cells));
 		return at(x, y);
 	}
-	float cell_angle() const { return float(cell_km / (side_km * 2.0 / std::sqrt(kPi))); } // radians, about
+	float cell_angle() const { return float(cell_km / side_km * 2.0 * std::sqrt(kPi)); } // radians, about: net and sphere have the same area
 };
 
 Grid make_grid(const WorldMap &map) {
@@ -429,6 +432,16 @@ float distance_km(float ax, float ay, float bx, float by) { return std::sqrt((ax
 
 // ------------------------------------------------------------------ the derived parts
 
+// e^x from additions and multiplications alone, so it is the same on every computer.
+float exp_of(float x) {
+	double y = double(std::clamp(x, -20.0f, 20.0f)) / 256.0;
+	double sum = 1.0 + y * (1.0 + y * (0.5 + y * (1.0 / 6.0 + y * (1.0 / 24.0))));
+	for (int i = 0; i < 8; ++i) {
+		sum *= sum;
+	}
+	return float(sum);
+}
+
 struct Derive {
 	WorldMap &map;
 	Politics &p;
@@ -486,14 +499,18 @@ struct Derive {
 			const double u = (double(c % g.cells) + 0.5) / g.cells - 0.5;
 			const double v = (double(c / g.cells) + 0.5) / g.cells - 0.5;
 			const float r = g.rugged[c];
-			ore[c] = smoothstep(0.25f, 0.55f, r) * (1.0f - smoothstep(0.8f, 1.0f, r)) * smoothstep(0.0f, 0.6f, net_fbm(ore_seed, u, v, waves, 3) + 0.25f);
-			const float coastal = std::exp(-float(g.coast[c]) / 3.0f);
+			// The cold is rich in ore, and hardly anybody lives there; oil lies under deserts and off coasts.
+			ore[c] = (1.0f + 0.35f * g.arctic[c]) * smoothstep(0.25f, 0.55f, r) * (1.0f - smoothstep(0.8f, 1.0f, r)) * smoothstep(0.0f, 0.6f, net_fbm(ore_seed, u, v, waves, 3) + 0.25f);
+			const float coastal = exp_of(-float(g.coast[c]) / 3.0f);
 			oil[c] = (0.8f * g.desert[c] + 0.35f * coastal + 0.15f * g.grass[c]) * smoothstep(0.15f, 0.65f, net_fbm(oil_seed, u, v, waves, 3) + 0.2f);
+			if (under_ice(c)) {
+				ore[c] = oil[c] = 0.0f;
+			}
 			const float suits = g.grass[c] + 0.35f * g.rainforest[c] + 0.12f * g.desert[c] + 0.03f * g.arctic[c];
 			const float flat = (1.0f - r) * (1.0f - r);
 			const float low = 1.0f - smoothstep(0.15f, 0.55f, g.height[c]);
 			const float wobble = 0.7f + 0.3f * net_fbm(people_seed, u, v, waves * 2, 2);
-			density[c] = std::max(0.0f, suits * flat * low * (1.0f + 0.9f * coastal) * wobble);
+			density[c] = under_ice(c) ? 0.0f : std::max(0.0f, suits * flat * low * (1.0f + 0.9f * coastal) * wobble);
 		}
 	}
 
@@ -536,8 +553,9 @@ struct Derive {
 			for (int dy = -6; dy <= 6; ++dy) {
 				for (int dx = -6; dx <= 6; ++dx) {
 					const std::size_t c = g.at(std::int64_t(h.cell % g.cells) + dx, std::int64_t(h.cell / g.cells) + dy);
-					if (g.land[c]) {
-						density[c] += 0.9f * std::exp(-float(dx * dx + dy * dy) / 18.0f);
+					if (g.land[c] && !under_ice(c)) {
+						const float level = 1.0f - smoothstep(0.2f, 0.7f, g.rugged[c]); // a few miners live up there, the rest below
+						density[c] += (0.04f + 0.86f * level) * exp_of(-float(dx * dx + dy * dy) / 18.0f);
 					}
 				}
 			}
@@ -596,9 +614,11 @@ struct Derive {
 	// A place near (x, y) on the nation's land, `away` km off in a random direction if it can.
 	void place_near(float x, float y, float away, int nation, float &out_x, float &out_y) {
 		for (int attempt = 0; attempt < 8; ++attempt) {
-			const float a = rng.range(0.0f, float(2.0 * kPi));
-			const float tx = x + std::cos(a) * away;
-			const float ty = y + std::sin(a) * away;
+			float dx = rng.range(-1.0f, 1.0f);
+			float dy = rng.range(-1.0f, 1.0f);
+			const float length = std::max(0.05f, std::sqrt(dx * dx + dy * dy));
+			const float tx = x + dx / length * away;
+			const float ty = y + dy / length * away;
 			if (owned_land(tx, ty, nation) && map.elevation_m(tx, ty) > 3.0f) {
 				out_x = tx;
 				out_y = ty;
@@ -627,7 +647,7 @@ struct Derive {
 		if (all_people <= 0.0) {
 			return;
 		}
-		const int total = std::clamp(int(land_km2 / 120.0), 12, 1500);
+		const int total = std::clamp(int(land_km2 / 38.0), 12, 2500);
 		for (std::size_t n = 1; n < p.nations.size(); ++n) {
 			Nation &nation = p.nations[n];
 			const std::vector<std::size_t> &mine = cells[n];
@@ -640,7 +660,8 @@ struct Derive {
 			want = std::min<int>(want, int(mine.size()) / 2 + 1);
 			const float spacing = float(0.5 * std::sqrt(area / want));
 			const float per_town_km2 = float(area / want);
-			// The capital first, where many live, well inside the country.
+			// The capital first, where many live, well inside the country and on open land: ore draws people
+			// into the mountains, but no great city has room there.
 			std::vector<std::uint8_t> inside(g.count(), 0);
 			std::vector<std::size_t> edge;
 			for (const std::size_t c : mine) {
@@ -658,7 +679,7 @@ struct Derive {
 			std::size_t capital = mine.front();
 			float best = -1.0f;
 			for (const std::size_t c : mine) {
-				const float score = (0.2f + local_density(c)) * std::min(1.0f, float(std::max(0, depth[c])) / 6.0f + 0.05f);
+				const float score = (0.2f + local_density(c)) * std::min(1.0f, float(std::max(0, depth[c])) / 6.0f + 0.05f) * room_for_a_city(c);
 				if (score > best) {
 					best = score;
 					capital = c;
@@ -705,14 +726,14 @@ struct Derive {
 					continue;
 				}
 				const float spread = rng.range(-1.0f, 1.0f) + rng.range(-1.0f, 1.0f) + rng.range(-1.0f, 1.0f);
-				s.population = local_density(c) * per_town_km2 * 60.0f * std::exp(0.75f * spread) * (g.coast[c] <= 1 ? 1.4f : 1.0f);
+				s.population = local_density(c) * per_town_km2 * 60.0f * exp_of(0.75f * spread) * (g.coast[c] <= 1 ? 1.4f : 1.0f);
 				for (const Hub &h : hubs) {
 					if (h.nation == int(n) && angle_between(g.dir[h.cell], g.dir[c]) / g.cell_angle() < 5.0f) {
 						s.population *= 2.2f;
 						s.flags |= kHub;
 					}
 				}
-				s.population = std::max(s.population, 120.0f);
+				s.population = std::clamp(s.population, 90.0f, people_within(widest(c)));
 				if (g.coast[c] <= 1) {
 					s.flags |= kPort;
 				}
@@ -726,7 +747,7 @@ struct Derive {
 			}
 			// Kinds from the size; the capital is the largest, and a great power has cities.
 			Settlement &cap = p.settlements[first];
-			cap.population = std::max(most * 1.6f, nation.great >= 0 ? 120000.0f : 18000.0f);
+			cap.population = std::clamp(most * 1.6f, nation.great >= 0 ? 120000.0f : 18000.0f, people_within(3.2f));
 			cap.kind = std::uint8_t(SettlementKind::Capital);
 			nation.capital_x_km = cap.x_km;
 			nation.capital_y_km = cap.y_km;
@@ -735,22 +756,65 @@ struct Derive {
 				by_size.push_back(k);
 			}
 			std::sort(by_size.begin(), by_size.end(), [&](std::size_t a, std::size_t b) { return p.settlements[a].population > p.settlements[b].population; });
-			for (std::size_t r = 0; r < by_size.size(); ++r) {
-				Settlement &s = p.settlements[by_size[r]];
-				if (nation.great >= 0 && r < 2) {
+			std::vector<std::size_t> cities{ g.cell_of(cap.x_km, cap.y_km) };
+			for (const std::size_t at : by_size) {
+				Settlement &s = p.settlements[at];
+				const std::size_t c = g.cell_of(s.x_km, s.y_km);
+				// Cities stand well apart, on open ground that can feed them.
+				const bool apart = std::all_of(cities.begin(), cities.end(), [&](std::size_t o) {
+					return angle_between(g.dir[o], g.dir[c]) / g.cell_angle() * float(g.cell_km) >= 11.0f;
+				});
+				const bool can = apart && people_within(widest(c)) >= 40000.0f;
+				if (nation.great >= 0 && cities.size() < 3 && can) {
 					s.population = std::max(s.population, 40000.0f);
 				}
+				if (!can) {
+					s.population = std::min(s.population, 15000.0f);
+				}
 				s.kind = std::uint8_t(s.population >= 40000.0f ? SettlementKind::City : (s.population >= 2500.0f ? SettlementKind::Town : SettlementKind::Village));
+				if (s.population >= 40000.0f) {
+					cities.push_back(c);
+				}
 				if (s.kind == std::uint8_t(SettlementKind::Village)) {
 					s.flags &= std::uint8_t(~kPort); // a village has a jetty at most
 				}
 			}
 			for (std::size_t k = first; k < p.settlements.size(); ++k) {
 				Settlement &s = p.settlements[k];
-				s.radius_km = std::clamp(0.22f * std::sqrt(s.population / 1000.0f), 0.12f, 7.0f);
+				s.radius_km = std::clamp(0.22f * std::sqrt(s.population / 1000.0f), 0.07f, 3.2f);
 			}
 		}
 	}
+
+	// Cold coasts lie under an ice shelf for some kilometres inland (WorldSurface::ice_shelf).
+	bool under_ice(std::size_t c) const { return g.arctic[c] > 0.55f && float(g.coast[c]) * float(g.cell_km) * 1000.0f < 0.8f * kShelfReach; }
+
+	// 0..1: how open the land is over the few kilometres that a city takes up. Never quite 0, and
+	// still more where it is calmer: a country all of mountains has its capital in the widest valley.
+	float room_for_a_city(std::size_t c) const {
+		float rugged = 0.0f, most = 0.0f;
+		int dry = 0;
+		for (int dy = -1; dy <= 1; ++dy) {
+			for (int dx = -1; dx <= 1; ++dx) {
+				const std::size_t at = g.at(std::int64_t(c % g.cells) + dx, std::int64_t(c / g.cells) + dy);
+				rugged += g.rugged[at] / 9.0f;
+				most = std::max(most, g.rugged[at]);
+				dry += g.land[at] ? 1 : 0;
+			}
+		}
+		const float rough = 0.6f * rugged + 0.4f * most, calm = std::max(0.02f, 1.0f - rough);
+		const float open = 1.0f - smoothstep(0.08f, 0.45f, rough);
+		return (0.04f * calm * calm * calm * calm + open) * (float(dry) / 9.0f) * (1.0f - 0.8f * g.arctic[c]) * (under_ice(c) ? 0.001f : 1.0f);
+	}
+
+	// How far from its middle a settlement may reach there, in km: the land feeds and carries only so many.
+	float widest(std::size_t c) const {
+		float most = g.desert[c] > 0.5f ? 2.0f : 3.2f;
+		most = g.rainforest[c] > 0.5f ? 1.25f : most;
+		most = g.arctic[c] > 0.5f ? 1.0f : most;
+		return g.rugged[c] > 0.45f ? std::min(most, 0.8f) : most;
+	}
+	static float people_within(float radius_km) { return radius_km * radius_km / (0.22f * 0.22f) * 1000.0f; }
 
 	bool rail = false; // what route_cost() is for
 	std::vector<std::uint8_t> on_road, on_rail;
@@ -863,13 +927,140 @@ struct Derive {
 				continue;
 			}
 			mark(path, on);
-			add_route(g, p, kind, path, sa.x_km, sa.y_km, sb.x_km, sb.y_km);
+			if (rails) {
+				add_route(g, p, kind, path, sa.x_km, sa.y_km, sb.x_km, sb.y_km);
+			} else {
+				join(path, kind);
+			}
 			p.settlements[std::size_t(places[a])].flags |= rails ? kRail : kRoad;
 			p.settlements[std::size_t(places[b])].flags |= rails ? kRail : kRoad;
 		}
 	}
 
+	// The roads as a net: which cells are joined to which, and by what. Ways that run together are one.
+	std::map<std::uint32_t, std::vector<std::pair<std::uint32_t, RouteKind>>> joined;
+	void join(const std::vector<std::size_t> &cells, RouteKind kind) {
+		const auto put = [&](std::size_t a, std::size_t b) {
+			auto &to = joined[std::uint32_t(a)];
+			for (auto &[cell, as] : to) {
+				if (cell == b) {
+					as = std::min(as, kind); // the better road
+					return;
+				}
+			}
+			to.push_back({ std::uint32_t(b), kind });
+		};
+		for (std::size_t k = 1; k < cells.size(); ++k) {
+			put(cells[k - 1], cells[k]);
+			put(cells[k], cells[k - 1]);
+		}
+	}
+
+	// A road from each crossing or settlement to the next.
+	void lay_roads() {
+		std::map<std::uint32_t, int> lives; // the largest settlement of a cell
+		for (std::size_t k = 0; k < p.settlements.size(); ++k) {
+			const std::uint32_t c = std::uint32_t(g.cell_of(p.settlements[k].x_km, p.settlements[k].y_km));
+			const auto [entry, added] = lives.try_emplace(c, int(k));
+			if (!added) { // a second one there: a lane from the one to the other
+				Settlement &s = p.settlements[k];
+				const Settlement &o = p.settlements[std::size_t(entry->second)];
+				Route r;
+				r.kind = std::uint8_t(RouteKind::DirtRoad);
+				r.points = { s.x_km, s.y_km, o.x_km, o.y_km };
+				r.from = int(p.crossings.size());
+				p.crossings.push_back({ s.x_km, s.y_km, int(k) });
+				r.to = crossing(std::uint32_t(c), entry->second);
+				p.routes.push_back(std::move(r));
+				s.flags |= kRoad;
+			}
+		}
+		const auto ends = [&](std::uint32_t c) {
+			const auto &to = joined[c];
+			return to.size() != 2 || to[0].second != to[1].second || lives.count(c) > 0;
+		};
+		std::set<std::pair<std::uint32_t, std::uint32_t>> done;
+		for (const auto &[start, to] : joined) {
+			if (!ends(start)) {
+				continue;
+			}
+			for (const auto &[second, kind] : to) {
+				if (done.count({ start, second }) > 0) {
+					continue;
+				}
+				std::vector<std::uint32_t> cells{ start, second };
+				while (!ends(cells.back()) && cells.back() != start) {
+					const auto &next = joined[cells.back()];
+					cells.push_back(next[0].first == cells[cells.size() - 2] ? next[1].first : next[0].first);
+				}
+				for (std::size_t k = 1; k < cells.size(); ++k) {
+					done.insert({ cells[k - 1], cells[k] });
+					done.insert({ cells[k], cells[k - 1] });
+				}
+				lay_road(cells, kind, lives);
+			}
+		}
+	}
+	std::map<std::uint32_t, int> crossing_of;
+	int crossing(std::uint32_t cell, int settlement) {
+		const auto [entry, added] = crossing_of.try_emplace(cell, int(p.crossings.size()));
+		if (added) {
+			Crossing c;
+			c.settlement = settlement;
+			if (settlement >= 0) {
+				c.x_km = p.settlements[std::size_t(settlement)].x_km;
+				c.y_km = p.settlements[std::size_t(settlement)].y_km;
+			} else {
+				g.centre_km(cell, c.x_km, c.y_km);
+			}
+			p.crossings.push_back(c);
+		}
+		return entry->second;
+	}
+	void lay_road(const std::vector<std::uint32_t> &cells, RouteKind kind, const std::map<std::uint32_t, int> &lives) {
+		std::vector<std::uint32_t> run;
+		const auto flush = [&]() {
+			if (run.size() >= 2) {
+				const auto node = [&](std::uint32_t c) {
+					const auto found = lives.find(c);
+					return crossing(c, found != lives.end() ? found->second : -1);
+				};
+				Route r;
+				r.kind = std::uint8_t(kind);
+				r.from = node(run.front());
+				r.to = node(run.back());
+				std::vector<float> points;
+				for (std::size_t k = 0; k < run.size(); ++k) {
+					float x, y;
+					g.centre_km(run[k], x, y);
+					if (k == 0 || k + 1 == run.size()) {
+						const Crossing &c = p.crossings[std::size_t(k == 0 ? r.from : r.to)];
+						x = c.x_km;
+						y = c.y_km;
+					}
+					points.insert(points.end(), { x, y });
+				}
+				simplify(points, float(g.cell_km) * 0.45f, r.points);
+				p.routes.push_back(std::move(r));
+			}
+			run.clear();
+		};
+		for (const std::uint32_t c : cells) {
+			if (!run.empty()) { // over the edge: the map goes on mirrored there
+				const int dx = int(c % std::uint32_t(g.cells)) - int(run.back() % std::uint32_t(g.cells));
+				const int dy = int(c / std::uint32_t(g.cells)) - int(run.back() / std::uint32_t(g.cells));
+				if (std::abs(dx) > 1 || std::abs(dy) > 1) {
+					flush();
+				}
+			}
+			run.push_back(c);
+		}
+		flush();
+	}
+
 	void routes() {
+		joined.clear();
+		crossing_of.clear();
 		on_road.assign(g.count(), 0);
 		on_rail.assign(g.count(), 0);
 		// Rails: cities, capitals and the towns at the hubs and harbours, all over each landmass.
@@ -908,11 +1099,10 @@ struct Derive {
 				continue;
 			}
 			mark(path, dirt);
-			float ex, ey;
-			g.centre_km(path.back(), ex, ey);
-			add_route(g, p, RouteKind::DirtRoad, path, s.x_km, s.y_km, ex, ey);
+			join(path, RouteKind::DirtRoad);
 			s.flags |= kRoad;
 		}
+		lay_roads();
 	}
 
 	void add_site(SiteKind kind, int settlement, float away) {
@@ -959,44 +1149,57 @@ struct Derive {
 				continue;
 			}
 			std::sort(mine.begin(), mine.end(), [&](int a, int b) { return p.settlements[std::size_t(a)].population > p.settlements[std::size_t(b)].population; });
-			const std::size_t before = p.sites.size();
-			const int most = great ? 30 : 8;
-			const auto room = [&]() { return int(p.sites.size() - before) < most; };
 			const auto kind_of = [&](int k) { return SettlementKind(p.settlements[std::size_t(k)].kind); };
 			const auto radius = [&](int k) { return p.settlements[std::size_t(k)].radius_km; };
-			// Harbours: every port town and city; the largest builds ships.
-			int shipyards = 0;
+			const auto cell = [&](int k) { return g.cell_of(p.settlements[std::size_t(k)].x_km, p.settlements[std::size_t(k)].y_km); };
+			// Harbours: the largest ports; the first of them build ships.
+			int shipyards = 0, docks = 0;
 			for (const int k : mine) {
-				if ((p.settlements[std::size_t(k)].flags & kPort) && room()) {
+				if ((p.settlements[std::size_t(k)].flags & kPort) && docks < (great ? 10 : 3)) {
 					add_site(SiteKind::Dock, k, 0.0f);
+					++docks;
 					if (shipyards < (great ? 2 : 1) && kind_of(k) >= SettlementKind::City) {
 						add_site(SiteKind::Shipyard, k, 0.0f);
 						++shipyards;
 					}
 				}
 			}
-			// Research and the main factories in the capital and the largest city.
+			// Research in the capital and the largest city.
 			if (great) {
 				add_site(SiteKind::Research, mine[0], radius(mine[0]) * 0.6f);
 				if (mine.size() > 1) {
 					add_site(SiteKind::Research, mine[1], radius(mine[1]) * 0.6f);
 				}
 			}
-			int towns_with = 0;
+			// Things are made where many people live in a mild climate; in hot, wet or frozen land there is
+			// less of it, and more of what comes out of the ground.
+			float turn = 0.5f;
+			int factories = 0;
 			for (const int k : mine) {
-				if (!room()) {
+				if (kind_of(k) == SettlementKind::Village || factories >= (great ? 14 : 4)) {
 					break;
 				}
-				if (kind_of(k) >= SettlementKind::City) {
+				const std::size_t c = cell(k);
+				const float suits = std::clamp(1.0f - 0.6f * g.rainforest[c] - 0.7f * g.arctic[c] - 0.45f * g.desert[c], 0.15f, 1.0f);
+				turn += suits * (kind_of(k) >= SettlementKind::City ? 1.0f : 0.5f);
+				if (turn >= 1.0f || (factories == 0 && k == mine[0])) {
+					turn = std::max(0.0f, turn - 1.0f);
 					add_site(SiteKind::Factory, k, radius(k) * 1.1f);
-				} else if (kind_of(k) == SettlementKind::Town && towns_with++ % 3 == 0) {
-					add_site(SiteKind::Factory, k, radius(k) * 1.2f);
+					++factories;
 				}
 			}
-			// Steelworks and refineries by their hubs, in the nearest town.
+			// What the ground gives, where it lies; steelworks and refineries in the nearest town.
 			for (const Hub &h : hubs) {
-				if (h.nation != int(n) || !room()) {
+				if (h.nation != int(n)) {
 					continue;
+				}
+				Site pit;
+				pit.kind = std::uint8_t(h.oil ? SiteKind::OilField : SiteKind::Mine);
+				pit.nation = std::uint8_t(n);
+				float hx, hy;
+				g.centre_km(h.cell, hx, hy);
+				if (land_spot(hx, hy, int(n), pit.x_km, pit.y_km)) {
+					p.sites.push_back(pit);
 				}
 				int nearest = -1;
 				float far = kInf;
@@ -1004,7 +1207,7 @@ struct Derive {
 					if (kind_of(k) == SettlementKind::Village) {
 						continue;
 					}
-					const float d = angle_between(g.dir[g.cell_of(p.settlements[std::size_t(k)].x_km, p.settlements[std::size_t(k)].y_km)], g.dir[h.cell]);
+					const float d = angle_between(g.dir[cell(k)], g.dir[h.cell]);
 					if (d < far) {
 						far = d;
 						nearest = k;
@@ -1020,16 +1223,16 @@ struct Derive {
 				if (kind_of(k) < SettlementKind::City && !(k == mine[0])) {
 					continue;
 				}
-				if (airfields < (great ? 4 : 1) && room()) {
+				if (airfields < (great ? 4 : 1)) {
 					add_site(SiteKind::Airfield, k, radius(k) + 1.5f);
 					++airfields;
 				}
-				if (cities++ % 2 == 0 && room()) {
+				if (cities++ % 2 == 0) {
 					add_site(SiteKind::PowerStation, k, radius(k) * 1.4f);
 				}
 			}
 			for (const int k : mine) {
-				if (kind_of(k) >= SettlementKind::City && (p.settlements[std::size_t(k)].flags & kRail) && room()) {
+				if (kind_of(k) >= SettlementKind::City && (p.settlements[std::size_t(k)].flags & kRail)) {
 					add_site(SiteKind::RailYard, k, radius(k) * 0.8f);
 				}
 			}
@@ -1051,6 +1254,35 @@ struct Derive {
 				}
 			}
 		}
+		// The line itself: from the middle of each side of a cell where they meet to that of the next one.
+		// Around each corner between four cells there are four such sides.
+		std::map<std::pair<int, int>, std::vector<float>> lines;
+		for (int cy = 1; cy < g.cells; ++cy) {
+			for (int cx = 1; cx < g.cells; ++cx) {
+				// Clockwise around the corner, and where the middle of the side between each and the next is.
+				const int who[4] = { owner[std::size_t(cy - 1) * g.cells + cx - 1], owner[std::size_t(cy - 1) * g.cells + cx],
+					owner[std::size_t(cy) * g.cells + cx], owner[std::size_t(cy) * g.cells + cx - 1] };
+				constexpr float kMiddle[4][2] = { { 0.0f, -0.5f }, { 0.5f, 0.0f }, { 0.0f, 0.5f }, { -0.5f, 0.0f } };
+				int sides[4], count = 0;
+				for (int k = 0; k < 4; ++k) {
+					const int a = who[k], b = who[(k + 1) % 4];
+					const auto side_of = [&](int n) { return n > 0 ? p.nations[std::size_t(n)].side : 0; };
+					if (side_of(a) != 0 && side_of(b) != 0 && side_of(a) != side_of(b)) {
+						sides[count++] = k;
+					}
+				}
+				if (count != 2) {
+					continue;
+				}
+				// Going from the first to the second, who comes after the first side (clockwise) is on the left
+				// where y points down... so the ends are swapped when that isn't the lower number.
+				const int after = who[(sides[0] + 1) % 4], before = who[sides[0]];
+				const int from = after < before ? sides[0] : sides[1], to = after < before ? sides[1] : sides[0];
+				const auto at = [&](float offset, int corner) { return float((double(corner + offset) / g.cells - 0.5) * g.side_km); };
+				std::vector<float> &out = lines[{ std::min(after, before), std::max(after, before) }];
+				out.insert(out.end(), { at(kMiddle[from][0], cx), at(kMiddle[from][1], cy), at(kMiddle[to][0], cx), at(kMiddle[to][1], cy) });
+			}
+		}
 		const float band = std::clamp(float(g.cell_km) * 3.0f, 3.0f, 25.0f);
 		for (std::size_t a = 1; a < p.nations.size(); ++a) {
 			for (std::size_t b = a + 1; b < p.nations.size(); ++b) {
@@ -1069,6 +1301,7 @@ struct Derive {
 					f.points.push_back(x);
 					f.points.push_back(y);
 				}
+				f.lines = lines[{ int(a), int(b) }];
 				// The ground for trenches and battle lines: a band along it.
 				const std::size_t step = std::max<std::size_t>(1, std::size_t(band * 0.8f / float(g.cell_km)));
 				for (std::size_t k = 0; k < cells.size(); k += step) {
@@ -1093,7 +1326,7 @@ struct Derive {
 				case SiteKind::Shipyard: kind = AreaKind::Port; radius = 0.9f; break;
 				case SiteKind::Airfield: kind = AreaKind::Airfield; radius = 1.2f; break;
 				case SiteKind::RailYard: kind = AreaKind::Rail; radius = 0.5f; break;
-				case SiteKind::Steelworks: case SiteKind::Refinery: radius = 0.8f; break;
+				case SiteKind::Steelworks: case SiteKind::Refinery: case SiteKind::Mine: case SiteKind::OilField: radius = 0.8f; break;
 				default: break;
 			}
 			p.areas.push_back({ site.x_km, site.y_km, radius, std::uint8_t(kind), site.nation });
@@ -1136,6 +1369,7 @@ struct Derive {
 		p.settlements.clear();
 		p.sites.clear();
 		p.routes.clear();
+		p.crossings.clear();
 		p.fronts.clear();
 		p.areas.clear();
 		cell_owners();
@@ -1584,6 +1818,7 @@ void derive_politics(WorldMap &map) {
 		p.settlements.clear();
 		p.sites.clear();
 		p.routes.clear();
+		p.crossings.clear();
 		p.fronts.clear();
 		p.areas.clear();
 		return;
@@ -1805,7 +2040,7 @@ const char *settlement_kind_name(SettlementKind kind) {
 	return kNames[std::min(int(kind), int(SettlementKind::Count) - 1)];
 }
 const char *site_kind_name(SiteKind kind) {
-	static const char *kNames[] = { "Dock", "Shipyard", "Factory", "Steelworks", "Refinery", "Airfield", "Rail Yard", "Power Station", "Research Site" };
+	static const char *kNames[] = { "Dock", "Shipyard", "Factory", "Steelworks", "Refinery", "Airfield", "Rail Yard", "Power Station", "Research Site", "Mine", "Oil Field" };
 	return kNames[std::min(int(kind), int(SiteKind::Count) - 1)];
 }
 const char *route_kind_name(RouteKind kind) {

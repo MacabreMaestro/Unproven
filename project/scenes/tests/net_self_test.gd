@@ -142,6 +142,19 @@ func _sent_bytes() -> int:
 	return int((multiplayer.multiplayer_peer as ENetMultiplayerPeer).host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA))
 
 
+## What became of the towns.
+func _ruins() -> String:
+	var ruins: Dictionary = _world.structures.serialize()
+	ruins.fallen.sort()
+	return JSON.stringify(ruins)
+
+
+## One of such a kind in the towns closest to the start.
+func _structure(kind: String) -> PackedInt64Array:
+	var here := (_world.physics_world as UnpPhysicsWorld).to_world(_world.player.feet_position())
+	return PackedInt64Array(_world.structures.find_kind([kind], here[0], here[2]).ids)
+
+
 ## Whether this copy is the world, on disk as well as here, in this turn.
 func _has_ball(turn: int) -> bool:
 	var saved: Dictionary = SaveSystem.load_world(_world.slot).share
@@ -233,7 +246,7 @@ func _free_lane() -> float:
 		var free := true
 		for ahead: float in range(0, 30, 4):
 			var at: PackedFloat64Array = _world.physics_world.to_world(area * Vector3(right, 0.0, -ahead))
-			free = free and _world.surface.get_trees(at[0], at[2], 4.0).is_empty()
+			free = free and _world.surface.get_trees(at[0], at[2], 4.0).is_empty() and _world.surface.get_structures_in([at[0], at[2], 3.0, 3.0, 0.0]).is_empty()
 		if free:
 			return right
 	return -5.0
@@ -518,11 +531,14 @@ func _test_together(port: int) -> void:
 	# Time and weather.
 	_world.weather.choose({"cloud": 0.7, "rain": 0.0, "fog": 0.6}, true)
 	_world.set_time_of_day(0.8)
+	_world.structures.fall(_structure("House") + _structure("Street Lamp"))
 	_say("weather")
 	var ben: Variant = await _hear("b_weather")
 	_check(absf(ben.time - _world.time_of_day) * _world.config.cycle_minutes * 60.0 < 6.0, "Ben's clock is off (%.3f, %.3f)" % [ben.time, _world.time_of_day])
 	_check(absf(ben.cloud - 0.7) < 0.02 and absf(ben.fog - 0.6) < 0.02, "Ben doesn't see the weather Maker set (%s)" % ben)
 	_same_vehicles(ben.vehicles, "Ben")
+	await _until(func() -> bool: return _ruins() == ben.ruins, "Maker and Ben don't see the same ruins: %s, not %s" % [ben.ruins, _ruins()], 15.0)
+	_check(_world.structures.serialize().fallen.size() == 3, "Ben ran over a fence, and Maker has %s" % _ruins())
 	_check(ben.own == 0, "Ben took Maker's weather for his own")
 
 	# Two menus open don't stop the world.
@@ -554,6 +570,8 @@ func _test_together(port: int) -> void:
 	await _until(func() -> bool: return Net.others().size() == 1, "Ben didn't come along")
 	_say("ada_gone")
 	_same_world(await _hear("b_still_there"), "Ben without Ada")
+	var ruins: String = await _hear("b_ruins")
+	_check(ruins == _ruins(), "Ben without Ada sees other ruins: %s, not %s" % [ruins, _ruins()])
 	_same_vehicles(await _hear("b_vehicles"), "Ben without Ada")
 
 	_check(_has_ball(3), "Maker has taken over without the ball")
@@ -676,7 +694,8 @@ func _run_ben(port: int) -> void:
 	_say("b_there", _world.editor_stations.serialize())
 	await _hear("weather", 90.0)
 	await get_tree().create_timer(1.0).timeout
-	_say("b_weather", {"time": _world.time_of_day, "cloud": _world.weather.here.cloud, "fog": _world.weather.here.fog, "own": _world.weather.choices.size(), "vehicles": _vehicles()})
+	_world.structures.fall(_structure("Fence"))
+	_say("b_weather", {"ruins": _ruins(), "time": _world.time_of_day, "cloud": _world.weather.here.cloud, "fog": _world.weather.here.fog, "own": _world.weather.choices.size(), "vehicles": _vehicles()})
 	await _hear("cut")
 	var usual := [Net.follow_for, Net.wait_for_rejoin]
 	Net.follow_for = 3.0
@@ -700,6 +719,9 @@ func _run_ben(port: int) -> void:
 	_say("b_followed")
 	await _hear("ada_gone")
 	_say("b_still_there", _world.editor_stations.serialize())
+	_say("b_ruins", _ruins())
+	# What Ada held moves by itself on each side until there is another holder, who tells every place now and then.
+	await get_tree().create_timer(1.0 + Vehicles.PLACES_EVERY + 1.0).timeout
 	_say("b_vehicles", _vehicles())
 	await _hear("m_left")
 	await _until(func() -> bool: return Net.role == Net.Role.HOST, "Maker left and Ben isn't the host")
@@ -718,6 +740,7 @@ func _run_ben(port: int) -> void:
 	await get_tree().create_timer(1.0).timeout
 	await _join(port)
 	_say("b_again")
-	_check((await _until_put_out()).begins_with("The host removed"), "Ben wasn't told why")
+	var why: String = await _until_put_out()
+	_check(why.begins_with("The host removed"), "Ben wasn't told why, but \"%s\"" % why)
 	_check((await _join(port, "nope")).begins_with("The host removed"), "Ben could come back after being removed")
 	_say("b_out")

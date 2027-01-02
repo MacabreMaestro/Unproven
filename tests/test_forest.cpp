@@ -1,3 +1,5 @@
+#include "wild_world.h"
+
 #include <doctest/doctest.h>
 
 #include "core/worldgen/forest.h"
@@ -17,7 +19,7 @@ std::shared_ptr<const WorldSurface> forest_surface() {
 		WorldMapSettings settings;
 		settings.seed = 77;
 		settings.resolution = 512;
-		return std::make_shared<const WorldSurface>(generate_world_map(settings));
+		return std::make_shared<const WorldSurface>(generate_wild_map(settings));
 	}();
 	return surface;
 }

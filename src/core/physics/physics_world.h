@@ -79,6 +79,10 @@ public:
 	JPH::BodyID create_static_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents);
 	// The smallest convex shape around the points (relative to `position`). Invalid id if they are flat.
 	JPH::BodyID create_static_hull(JPH::RVec3Arg position, const std::vector<JPH::Vec3> &points, bool stairs = false);
+	// Several of them as one body. Those with the same `key` (not negative) share one shape: has_pieces() tells
+	// whether it is known, then `pieces` may be empty. Invalid id if one is flat.
+	bool has_pieces(std::int64_t key) const { return m_pieces.count(key) != 0; }
+	JPH::BodyID create_static_pieces(JPH::RVec3Arg position, JPH::QuatArg rotation, const std::vector<std::vector<JPH::Vec3>> &pieces, std::int64_t key = -1);
 	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
 			JPH::QuatArg rotation = JPH::Quat::sIdentity());
 	JPH::BodyID create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
@@ -107,6 +111,8 @@ public:
 	int create_drive(vehicles::DriveSpec spec, const std::vector<WheelSetup> &wheels, const std::vector<JPH::BodyID> &bodies);
 	Drive *drive(int index) { return index >= 0 && index < int(m_drives.size()) ? m_drives[std::size_t(index)].get() : nullptr; }
 	// Whether no body is in a box.
+	// Whether a body that is awake, not a ghost, reaches into a box.
+	bool is_touched(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec3Arg half_extents) const;
 	bool is_free(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec3Arg half_extents) const;
 	// The world's ground and, optionally, a sea around height 0 that things float and swim in.
 	// Collision with the ground only exists around moving things (see GroundCollision).
@@ -233,6 +239,7 @@ private:
 	std::unique_ptr<JPH::JobSystemThreadPool> m_jobs;
 	std::unique_ptr<JPH::PhysicsSystem> m_system;
 	std::unique_ptr<GroundCollision> m_ground;
+	std::unordered_map<std::int64_t, JPH::RefConst<JPH::Shape>> m_pieces; // create_static_pieces()
 	std::unique_ptr<ShoreMap> m_shores; // for the waves that roll in to them (surf.h)
 	Surf surf(const Place &place, double height, JPH::Vec3 &push) const;
 	Chart m_chart;

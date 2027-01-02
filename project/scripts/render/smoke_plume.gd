@@ -77,16 +77,21 @@ func _layer(amount: int, size_share: float, life_scale: float) -> GPUParticles3D
 	var quad := QuadMesh.new()
 	var size := maxf(width, rise * size_share)
 	quad.size = Vector2(size, size)
-	var draw := ShaderMaterial.new()
-	draw.shader = _PUFF_SHADER
-	draw.render_priority = 101   # after the clouds (CloudLayer), which fade it only where nearer
-	draw.set_shader_parameter(&"albedo", color)
-	draw.set_shader_parameter(&"puff", _texture())
-	draw.set_shader_parameter(&"proximity_fade_distance", size * 0.3)
-	quad.material = draw
+	quad.material = puff_material(color, size * 0.3)
 	particles.draw_pass_1 = quad
 	add_child(particles)
 	return particles
+
+
+## For puffs of anything. `soft`: metres over which they fade where they meet the ground.
+static func puff_material(albedo: Color, soft: float) -> ShaderMaterial:
+	var draw := ShaderMaterial.new()
+	draw.shader = _PUFF_SHADER
+	draw.render_priority = 101   # after the clouds (CloudLayer), which fade it only where nearer
+	draw.set_shader_parameter(&"albedo", albedo)
+	draw.set_shader_parameter(&"puff", _texture())
+	draw.set_shader_parameter(&"proximity_fade_distance", soft)
+	return draw
 
 
 static func _curve_texture(curve: Curve) -> CurveTexture:

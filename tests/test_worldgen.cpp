@@ -1,3 +1,5 @@
+#include "wild_world.h"
+
 #include <doctest/doctest.h>
 
 #include "core/worldgen/map_painter.h"
@@ -363,7 +365,7 @@ TEST_CASE("islets: small islands off the coasts, under the map's bound") {
 	s.seed = 5;
 	s.size_km = 4000.0f;
 	s.resolution = 1024;
-	const WorldMap map = generate_world_map(s);
+	const WorldMap map = generate_wild_map(s);
 	const WorldSurface surface(map);
 	int sea_on_map = 0;
 	int islet_land = 0;

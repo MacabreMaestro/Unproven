@@ -39,6 +39,8 @@ struct SurfacePoint {
 	float oasis = 0.0f;  // green land around a puddle in the desert
 	float frozen = 0.0f; // 1 on a lake that is frozen over
 	float volcanic = 0.0f; // 1 on a volcano's black rock (its upper slopes and crater), where no stones lie
+	float built = 0.0f;  // 0..1, people levelled the ground here: a street, a yard, a floor
+	float settled = 0.0f; // 0..1, among the houses of a town: woods give way
 	float water = kNoWater; // level of a lake or river standing above the ground here
 };
 
@@ -54,9 +56,18 @@ struct Volcano {
 	float base;     // height of the ground around its foot
 };
 
+} // namespace unp::worldgen
+namespace unp::structures {
+class StructurePlan;
+}
+namespace unp::worldgen {
+
+constexpr float kShelfReach = 22000.0f; // metres inland from a cold coast that an ice shelf may reach
+
 class WorldSurface final : public GroundSource {
 public:
 	explicit WorldSurface(const WorldMap &map);
+	~WorldSurface();
 	WorldSurface(const WorldSurface &) = delete; // its Waters look at it
 	WorldSurface &operator=(const WorldSurface &) = delete;
 
@@ -66,6 +77,10 @@ public:
 	std::uint64_t scatter_seed() const { return m_scatter_seed; }
 	// `finest`: metres between the points of a coarse view; rivers narrower than that are left out.
 	SurfacePoint sample(double x, double z, double finest = 1.0) const;
+	// The land before anybody built on it.
+	SurfacePoint natural(double x, double z, double finest = 1.0) const;
+	// What people built; the ground is levelled for it.
+	const structures::StructurePlan &structures() const { return *m_structures; }
 	// The reef whose hill covers a place, if any: its cave has a roof (SeaFloor::roof).
 	bool reef_at(double x, double z, SeaCave &cave) const;
 	std::vector<SeaCave> reefs_near(double x, double z, double radius) const;
@@ -119,7 +134,6 @@ private:
 	static constexpr float kMesaTop = 150.0f;       // metres: none stands higher above the desert
 	// Ice shelves along arctic coasts (see sample()): how far inland they reach and how high
 	// they stand.
-	static constexpr float kShelfReach = 22000.0f;
 	static constexpr float kShelfTop = 90.0f;
 	// The ice shelf: how high it stands here (or -1000 for none), and how much of it is a cliff
 	// face (for the look). `ground`: the height without it.
@@ -157,6 +171,7 @@ private:
 	std::unique_ptr<const Fjords> m_fjords;
 	std::unique_ptr<const Basins> m_basins; // drawn lakes, null if there are none
 	std::unique_ptr<const Waters> m_waters;
+	std::unique_ptr<const structures::StructurePlan> m_structures; // last: it looks at all of the above
 };
 
 } // namespace unp::worldgen

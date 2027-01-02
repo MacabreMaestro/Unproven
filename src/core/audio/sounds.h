@@ -27,6 +27,7 @@ void list_steps(std::vector<Sound> &out);
 void list_nature(std::vector<Sound> &out);
 void list_wildlife(std::vector<Sound> &out);
 void list_machines(std::vector<Sound> &out);
+void list_structures(std::vector<Sound> &out);
 void list_interface(std::vector<Sound> &out);
 
 } // namespace unp::audio

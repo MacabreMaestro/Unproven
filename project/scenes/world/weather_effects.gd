@@ -84,6 +84,7 @@ var _splashes: RainSplashes
 var _bugs: Bugs
 var _effects := true   # Settings graphics.effects
 var _wetness := 0.0
+var _shown_wetness := 0.0         # what buildings and roads were last told
 var _frozen := false              # photo mode or the vehicle editor
 var _photo_frozen := false
 var _still := false
@@ -318,6 +319,10 @@ func _drive_all(camera: Camera3D, delta: float) -> void:
 	var raining := look.rain > 0.08
 	_wetness = move_toward(_wetness, 1.0 if raining else 0.0, delta * (0.08 * look.rain if raining else 0.01))
 	MaterialLibrary.terrain().set_shader_parameter(&"wetness", _wetness)
+	if _wetness != _shown_wetness:
+		_shown_wetness = _wetness
+		for material in MaterialLibrary.structures():
+			material.set_shader_parameter(&"wetness", _wetness)
 	physics_world.set_ground_wetness(_wetness)
 	if not _frozen:
 		var blowing := look.wind if look.wind.length() > BREEZE.length() else BREEZE

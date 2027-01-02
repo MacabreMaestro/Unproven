@@ -313,6 +313,11 @@ float item_shown(float both) {
 	return smoothstep(0.0, 0.5, world_ticks - floor(both) / 16.0);
 }
 
+// 0..1 in a fine, even pattern on screen, for fading without blending.
+float screen_pattern(vec2 pixel) {
+	return fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715))));
+}
+
 // Colour and strength of the air between the camera and a position in the scene, for FOG.
 vec4 world_haze_at(vec3 position) {
 	vec3 to = position - world_view.xyz;

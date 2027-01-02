@@ -395,7 +395,28 @@ func _add_commands() -> void:
 				_add(Channel.SYSTEM, _line_of(Net.member, text, true), &"admin")
 				if Net.is_online():
 					Net.send(SharedWorld.Kind.CHAT, write(number, ANNOUNCE, text)))
+	for how: Array in [["demolish", "de", "Makes a building fall: the one you look at.", "fall"], ["construct", "co", "Puts a building up, or up again: the one you look at.", "raise"]]:
+		var order := commands.add(how[0], [how[1]], "[meters]", how[2], "With a number: everything that far around you, 100 meters at most.",
+			func(args: PackedStringArray) -> void: _order_structures(Callable(shared.structures, how[3]), how[3] == "fall", args))
+		order.allowed = Net.is_authority
 	announce.allowed = func() -> bool: return Net.role == Net.Role.ALONE or Net.is_admin(Net.member)
+
+
+func _order_structures(order: Callable, falls: bool, args: PackedStringArray) -> void:
+	var ids := PackedInt64Array()
+	if args.is_empty():
+		var camera := get_viewport().get_camera_3d()
+		var id := shared.structures.look_at_one(camera.global_position, -camera.global_basis.z, 300.0)
+		if id >= 0:
+			ids.append(id)
+	elif args[0].is_valid_float() and args[0].to_float() > 0.0:
+		ids = shared.structures.find_around(player.feet_position(), minf(args[0].to_float(), 100.0), falls)
+	else:
+		own("Type a number of meters after it, or nothing for the building you look at.")
+		return
+	var done: PackedInt64Array = order.call(ids)
+	if done.is_empty():
+		own("There is nothing to %s there." % ("demolish" if falls else "construct"))
 
 
 ## The chat settings, a small window (UiWindow); the mouse is free while it is open.

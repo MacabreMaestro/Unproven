@@ -3,6 +3,8 @@
 
 #include "core/worldgen/world_surface.h"
 
+#include "core/structures/structure_plan.h"
+
 #include "core/worldgen/noise.h"
 #include "core/worldgen/parallel.h"
 #include "core/worldgen/stone_shape.h"
@@ -14,6 +16,8 @@ namespace unp::worldgen {
 
 namespace {
 
+// Views coarser than this (metres between points) show the land as if nobody had levelled it.
+constexpr double kLevelledTo = 16.0;
 constexpr double kEverything = 1e9; // relief of any fineness
 // A mountain range at least this large (km² of WorldMap::mountain pixels) may have a volcano.
 constexpr double kVolcanoRangeKm2 = 1000.0;
@@ -227,6 +231,7 @@ WorldSurface::WorldSurface(const WorldMap &map) :
 		}
 		return p;
 	});
+	m_structures = std::make_unique<const structures::StructurePlan>(map, *this);
 }
 
 WorldSurface::Layers WorldSurface::layers(double u, double v) const {
@@ -616,7 +621,19 @@ float WorldSurface::with_volcanoes(double x, double z, float ground, float &rock
 	return ground;
 }
 
+WorldSurface::~WorldSurface() = default;
+
 SurfacePoint WorldSurface::sample(double x, double z, double finest) const {
+	SurfacePoint p = natural(x, z, finest);
+	wrap_place(x, z, m_size);
+	p.settled = m_structures->settled(x, z);
+	if (finest <= kLevelledTo) {
+		m_structures->shape(x, z, p, finest <= 2.0);
+	}
+	return p;
+}
+
+SurfacePoint WorldSurface::natural(double x, double z, double finest) const {
 	wrap_place(x, z, m_size);
 	float uneven = 0.0f;
 	SurfacePoint p = dry(x, z, uneven);

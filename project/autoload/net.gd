@@ -37,6 +37,7 @@ var follow_for := 24.0         # seconds spent trying to reach a new host
 const JOIN_FOR := 20.0
 const RESEND := 3.0              # seconds of own changes that are sent again to a new host
 var wait_for_rejoin := 35.0    # seconds a new host keeps the places of the others
+const REMOVED := "The host removed you from this session."
 const STUBBORN := 40.0           # seconds the only guest looks for a host who seems to be there
 const MEASURE_EVERY := 2.0
 const FLUSH_EVERY := 1.0 / 30.0  # quick messages go out together, only the newest of each kind
@@ -462,7 +463,7 @@ func _hello(info: Dictionary) -> void:
 	var claimed: Variant = info.get("address")
 	var address: int = transport.address_of(multiplayer.multiplayer_peer, peer, claimed if claimed is int else 0)
 	if address == 0 or _removed.has(address):
-		_turn_away(peer, "The host removed you from this session.")
+		_turn_away(peer, REMOVED)
 		return
 	var known: Variant = info.get("member", 0)
 	var who: int = known if known is int else 0
@@ -550,7 +551,7 @@ func _do(what: String, about: String, by: int) -> void:
 					_put_out("%s removed you from this session." % member_name(by))
 			elif peer != null:
 				_removed[roster[who].address] = true
-				_turn_away(peer, "The host removed you from this session.")
+				_turn_away(peer, REMOVED)
 		"host":
 			if not await _give_to(int(about), true) and role == Role.HOST:
 				notice.emit("%s can't take over right now." % member_name(int(about)))
@@ -1235,7 +1236,7 @@ func _on_lost() -> void:
 			return
 		if not _refused.is_empty():   # the host is there, but has given the place away
 			_busy = false
-			_put_out("Your connection broke for too long. Join again.")
+			_put_out(REMOVED if _refused == REMOVED else "Your connection broke for too long. Join again.")
 			return
 		if Time.get_ticks_msec() > give_up:
 			if transport.is_online() and can_move():

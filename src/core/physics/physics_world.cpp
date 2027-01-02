@@ -74,6 +74,35 @@ JPH::BodyID PhysicsWorld::create_static_hull(JPH::RVec3Arg position, const std::
 	return m_system->GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
 }
 
+JPH::BodyID PhysicsWorld::create_static_pieces(JPH::RVec3Arg position, JPH::QuatArg rotation, const std::vector<std::vector<JPH::Vec3>> &pieces, std::int64_t key) {
+	JPH::RefConst<JPH::Shape> shape;
+	if (const auto known = m_pieces.find(key); key >= 0 && known != m_pieces.end()) {
+		shape = known->second;
+	} else {
+		JPH::StaticCompoundShapeSettings all;
+		for (const std::vector<JPH::Vec3> &points : pieces) {
+			const JPH::ShapeSettings::ShapeResult one = JPH::ConvexHullShapeSettings(points.data(), int(points.size())).Create();
+			if (one.HasError()) {
+				return JPH::BodyID();
+			}
+			shape = one.Get();
+			all.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), shape);
+		}
+		if (pieces.size() != 1) {
+			const JPH::ShapeSettings::ShapeResult together = all.Create();
+			if (together.HasError()) {
+				return JPH::BodyID();
+			}
+			shape = together.Get();
+		}
+		if (key >= 0) {
+			m_pieces[key] = shape;
+		}
+	}
+	const JPH::BodyCreationSettings bcs(shape, position, rotation, JPH::EMotionType::Static, Layers::NON_MOVING);
+	return m_system->GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
+}
+
 JPH::BodyID PhysicsWorld::create_dynamic_box(JPH::RVec3Arg position, JPH::Vec3Arg half_extents,
 		JPH::QuatArg rotation) {
 	JPH::BodyCreationSettings bcs(new JPH::BoxShape(half_extents), position, rotation,
@@ -345,6 +374,22 @@ void PhysicsWorld::drive_hinges(float dt) {
 		}
 	}
 	(void)dt;
+}
+
+namespace {
+class AwakeFilter final : public JPH::BodyFilter {
+public:
+	bool ShouldCollideLocked(const JPH::Body &body) const override { return body.IsActive(); }
+};
+} // namespace
+
+bool PhysicsWorld::is_touched(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec3Arg half_extents) const {
+	const JPH::BoxShape box(half_extents, 0.0f);
+	box.SetEmbedded();
+	JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> found;
+	const JPH::SpecifiedBroadPhaseLayerFilter moving(BroadPhaseLayers::MOVING);
+	m_system->GetNarrowPhaseQuery().CollideShape(&box, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sRotationTranslation(rotation, middle), {}, middle, found, moving, NotGhostFilter(), AwakeFilter());
+	return found.HadHit();
 }
 
 bool PhysicsWorld::is_free(JPH::RVec3Arg middle, JPH::QuatArg rotation, JPH::Vec3Arg half_extents) const {

@@ -23,6 +23,7 @@ const MORNING := 0.36   # time of day a new world starts at (0 = midnight, 0.5 =
 @onready var icebergs: IcebergField = $Icebergs
 @onready var volcanoes: Volcanoes = $Volcanoes
 @onready var forests: Forests = $Forests
+@onready var structures: Structures = $Structures
 @onready var player: Player = $Player
 @onready var reach: Reach = $Reach
 @onready var climb: Climb = $Climb
@@ -196,7 +197,7 @@ func spawn_km() -> Vector2:
 
 ## False while the surroundings are still being built; Game keeps the screen covered until then.
 func is_loaded() -> bool:
-	return _failed or (_built and shared.is_ready and vehicles.is_loaded() and view.is_loaded() and forests.is_loaded() and inland_waters.is_loaded())
+	return _failed or (_built and shared.is_ready and vehicles.is_loaded() and view.is_loaded() and forests.is_loaded() and structures.is_loaded() and inland_waters.is_loaded())
 
 
 ## Whether it couldn't be opened, or was closed before it was shown.
@@ -216,7 +217,7 @@ func join_nation(id: int) -> void:
 func report_loading(screen: LoadingScreen) -> void:
 	if not _built:
 		return
-	var parts := {&"terrain": view, &"woods": forests, &"water": inland_waters}
+	var parts := {&"terrain": view, &"woods": forests, &"towns": structures, &"water": inland_waters}
 	if shared.is_ready:
 		screen.end(&"joining")
 	else:
@@ -250,6 +251,7 @@ func _build_world(pictures: Dictionary) -> void:
 		Game.loading_step(&"plants")
 		await get_tree().process_frame
 	await forests.setup(surface, world_map)   # at once, if nothing is drawn
+	await structures.setup(surface)
 	Game.loading_step(&"")
 	inland_waters.setup(surface, world_map)
 	sea_caves.setup(surface)
@@ -263,6 +265,7 @@ func _place_origin(near: Vector2) -> void:
 
 func _on_origin_shifted(move: Transform3D) -> void:
 	icebergs.shift(move)
+	structures.shift(move)
 	vehicles.shift(move)
 	player.shift(move)
 	climb.shift(move)
@@ -273,17 +276,25 @@ func _on_origin_shifted(move: Transform3D) -> void:
 
 
 ## Scene position of the start point, on the ground: beside a river or lake, if it lies in one (the
-## map it was chosen on doesn't show them).
+## map it was chosen on doesn't show them), and outside what is built.
 func start_position() -> Vector3:
 	var start := spawn_km() * 1000.0
 	for i in 3000:
 		var at := start + Vector2.from_angle(i * 2.4) * 25.0 * sqrt(i) * (1.0 + maxf(i - 300, 0.0) / 1000.0)   # ever further out: 430 m, then up to 5 km, over the largest lakes
 		var here := surface.get_wetness(at.x, at.y)
-		if here.x < 0.05 and here.y < -1.0e4 and here.w <= 0.0:
+		if here.x < 0.05 and here.y < -1.0e4 and here.w <= 0.0 and _is_open(at):
 			if surface.get_height(at.x, at.y) > 0.5 or i == 0:
 				start = at
 				break
 	return physics_world.put_on_ground(physics_world.from_world(start.x, 0.0, start.y), 0.05)
+
+
+## Nothing is built there, nor where the first vehicle editor and its vehicles will be.
+func _is_open(at: Vector2) -> bool:
+	for off: Vector2 in [Vector2.ZERO, Vector2(0, -12), Vector2(12, -4), Vector2(-12, -4), Vector2(0, 12), Vector2(0, -24)]:
+		if surface.get_built(at.x + off.x, at.y + off.y) > 0.05:
+			return false
+	return true
 
 
 func _spawn_new() -> void:
@@ -384,6 +395,7 @@ func _process(delta: float) -> void:
 		PerfStats.count(&"Physics", &"moving", physics_world.get_active_body_count())
 		PerfStats.count(&"Physics", &"ground tiles", physics_world.get_ground_tile_count())
 		PerfStats.count(&"Physics", &"solid trees", forests.get_solid_count())
+		PerfStats.count(&"Physics", &"solid structures", structures.get_solid_count())
 		if Net.is_online():
 			PerfStats.count(&"Network", &"players", Net.roster.size())
 			var pings := Net.stats.values().map(func(of: Dictionary) -> int: return of.ping) if Net.is_authority() else [Net.stats.get(Net.member, {}).get("ping", 0)]
@@ -574,6 +586,7 @@ func collect_state() -> Dictionary:
 		"editors": editor_stations.serialize(),
 		"vehicles": vehicles.serialize(),
 		"cleared": forests.serialize(),
+		"structures": structures.serialize(),
 		"players": shared.all_places(),
 		"nations": shared.all_nations(),
 	}
@@ -690,9 +703,17 @@ func restore(state: Dictionary) -> void:
 		weather.deserialize(state.weather, Net.role != Net.Role.GUEST)
 	editor_stations.deserialize(state.get("editors", state.get("vehicle editors")))
 	forests.deserialize(state.get("cleared"))
+	_restore_structures(state)
 	vehicles.deserialize(state.get("vehicles"))
 	if state.get("players") is Dictionary:
 		shared.places = state.players
+
+
+## Buildings as they were saved. None stands where a vehicle or a vehicle editor was put, also not in a world
+## from before there were any.
+func _restore_structures(state: Dictionary) -> void:
+	structures.deserialize(state.get("structures"))
+	structures.set_clearings(PackedFloat64Array(forests.serialize()) + editor_stations.get_areas())
 
 
 ## The world as it was in `state`, with everyone staying where they are.
@@ -703,6 +724,7 @@ func go_back_to(state: Dictionary) -> void:
 		state.get("time_held") == true, float(state.get("clock", clock)), true)
 	editor_stations.deserialize(state.get("editors", state.get("vehicle editors")))
 	forests.deserialize(state.get("cleared"))
+	_restore_structures(state)
 	vehicles.deserialize(state.get("vehicles"))
 	if state.get("players") is Dictionary:
 		shared.places = state.players
@@ -1018,7 +1040,7 @@ func _open_ground() -> Transform3D:
 				uneven = maxf(uneven, 4.0 * (absf(surface.get_height(x + side, z + 6.0 - 2.0 * step) - here) - 0.15 - 0.03 * absf(6.0 - 2.0 * step)))
 		if uneven >= best_uneven or not surface.get_trees(x, z - 30.0, 45.0).is_empty() or editor_stations.get_children().any(func(station: Node) -> bool: return station is Node3D and (station as Node3D).global_position.distance_to(physics_world.from_world(x, here, z)) < 80.0):
 			continue
-		if physics_world.get_water_level(physics_world.from_world(x, here, z)) > here:
+		if physics_world.get_water_level(physics_world.from_world(x, here, z)) > here or not surface.get_structures_in([x, z - 35.0, 25.0, 55.0, 0.0]).is_empty():
 			continue
 		best = Vector3(x, here, z)
 		best_uneven = uneven
@@ -1388,6 +1410,44 @@ func _check_sounds(failures: PackedStringArray) -> void:
 		failures.append("the world stayed silent after the vehicle editor")
 
 
+## A lamp is run over and a house falls, in the town closest to the start.
+func _check_structures(failures: PackedStringArray) -> void:
+	var here := physics_world.to_world(player.feet_position())
+	var found := structures.find_kind(["House", "Row House", "Desert House", "Stilt House"], here[0], here[2])
+	var lamp := structures.find_kind(["Street Lamp"], here[0], here[2])
+	if found.is_empty() or lamp.is_empty():
+		failures.append("no house or no street lamp in the nearest towns")
+		return
+	var place := PackedFloat64Array(lamp.spots)   # nothing moves where nobody is, so the player goes there
+	player.spawn(physics_world.put_on_ground(physics_world.from_world(place[0] + place[3] * 6.0, 0.0, place[2] + place[4] * 6.0), 0.05))
+	await _physics_frames(30)
+	while not is_loaded():
+		await get_tree().process_frame
+	var at := physics_world.from_world(place[0], place[1] + 1.2, place[2])
+	var way := Vector3(place[4], 0.0, -place[3])   # along the street: nothing else is in the way
+	var box := physics_world.spawn_block(at - way * 7.0, Vector3.ONE, Quaternion(Vector3.UP, atan2(way.x, way.z)), 300.0, 0.05, 0.0)
+	await _physics_frames(20)
+	physics_world.apply_impulse(box, way * 12.0 * 2400.0)
+	for i in 90:
+		await _physics_frames(1)
+		if structures.condition(lamp.ids[0], false) != Structures.WHOLE:
+			break
+	if structures.condition(lamp.ids[0], false) != Structures.FALLEN:
+		failures.append("a heavy box didn't knock a street lamp over")
+	physics_world.remove_body(box)
+	player.spawn(physics_world.put_on_ground(physics_world.from_world(here[0], 0.0, here[2]), 0.05))
+	await _physics_frames(30)
+	while not is_loaded():
+		await get_tree().process_frame
+	var house := PackedInt64Array([found.ids[0]])
+	if structures.fall(house) != house or structures.fall(house).size() > 0 or structures.condition(house[0], false) != Structures.FALLEN:
+		failures.append("a house didn't fall, or fell twice")
+	structures.raise(house)
+	if structures.condition(house[0], false) != Structures.WHOLE:
+		failures.append("a house wasn't put up again")
+	structures.fall(house)
+
+
 func _run_smoke_test() -> void:
 	var failures: PackedStringArray = []
 	SaveSystem.root = "user://test_saves_%d" % OS.get_process_id()   # never touch real saves
@@ -1414,6 +1474,7 @@ func _run_smoke_test() -> void:
 	await _check_truck(failures)
 	await _check_shifting(failures)
 	await _check_sounds(failures)
+	await _check_structures(failures)
 
 	# 3. A storm.
 	weather.choose(STORMY, true)
@@ -1459,8 +1520,12 @@ func _run_smoke_test() -> void:
 			failures.append("reloaded map differs from the saved one")
 		if WorldConfig.sanitize(data.config) != WorldConfig.sanitize(config):
 			failures.append("reloaded config differs")
+		var ruins := JSON.stringify(structures.serialize())
+		structures.deserialize({})
 		editor_stations.clear()
 		restore(data.state)
+		if JSON.stringify(structures.serialize()) != ruins or ruins.count(",") < 2:
+			failures.append("reload restored other ruins: %s, not %s" % [structures.serialize(), ruins])
 		if editor_stations.count() != 1 or absf(editor_stations.serialize()[0][0] - benches_before[0][0]) + absf(editor_stations.serialize()[0][1] - benches_before[0][1]) > 0.001:
 			failures.append("reload restored vehicle editors at %s, not %s" % [editor_stations.serialize(), benches_before])
 		if weather.choices != storm_before.choices or weather.here.rain < 0.3:

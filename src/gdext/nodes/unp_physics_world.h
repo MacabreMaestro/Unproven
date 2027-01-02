@@ -61,6 +61,9 @@ public:
 	int64_t add_static_box(const Vector3 &position, const Vector3 &half_extents);
 	// The same with the smallest convex shape around the points (relative to `position`, in map directions).
 	int64_t add_static_hull(const Vector3 &position, const PackedVector3Array &points);
+	// Several such shapes as one body, turned as `frame` is. `pieces`: for each the number of its corners (x), then those.
+	// `key`: bodies with the same one, if not negative, share one shape (the pieces must be the same).
+	int64_t add_static_pieces(const Transform3D &frame, const PackedVector3Array &pieces, int64_t key = -1);
 	int64_t spawn_box(const Vector3 &position, const Vector3 &half_extents, const Quaternion &rotation);
 	Transform3D get_body_transform(int64_t body_id) const;
 	// Dynamic box with a physical material (density kg/m^3, friction, restitution).
@@ -94,6 +97,8 @@ public:
 	// Turns what is on a hinge to an angle (radians), strongly but not at any cost.
 	void set_hinge_drive(int hinge, bool spin, double value, double speed, double torque);
 	double get_hinge_angle(int hinge) const;
+	// Whether a body that is awake (a vehicle that moves) reaches into a box. Characters don't count.
+	bool is_box_touched(const Transform3D &frame, const Vector3 &half_extents) const;
 	// Whether no moving body is in a box around the middle of `frame`, and no character either.
 	bool is_box_free(const Transform3D &frame, const Vector3 &half_extents) const;
 	// Puts the bodies of a vehicle (the main one first) where another computer has it, moving as it

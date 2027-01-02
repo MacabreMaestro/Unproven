@@ -1,5 +1,6 @@
 #include "gdext/resources/unp_world_surface.h"
 
+#include "core/structures/structure_plan.h"
 #include "core/worldgen/waterside.h"
 #include "core/worldgen/shore.h"
 #include "core/worldgen/clouds.h"
@@ -43,6 +44,17 @@ void UnpWorldSurface::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_fallen_trunks", "x", "z", "radius"), &UnpWorldSurface::get_fallen_trunks);
 	ClassDB::bind_method(D_METHOD("get_bushes", "x", "z", "radius"), &UnpWorldSurface::get_bushes);
 	ClassDB::bind_method(D_METHOD("get_crowns", "x", "z", "radius", "most"), &UnpWorldSurface::get_crowns);
+	ClassDB::bind_method(D_METHOD("get_places"), &UnpWorldSurface::get_places);
+	ClassDB::bind_method(D_METHOD("get_structures", "x", "z", "half", "wait"), &UnpWorldSurface::get_structures);
+	ClassDB::bind_method(D_METHOD("get_structures_near", "ways", "reach"), &UnpWorldSurface::get_structures_near);
+	ClassDB::bind_method(D_METHOD("get_structures_in", "areas"), &UnpWorldSurface::get_structures_in);
+	ClassDB::bind_method(D_METHOD("get_places_to_lay_out", "x", "z", "within"), &UnpWorldSurface::get_places_to_lay_out);
+	ClassDB::bind_method(D_METHOD("lay_out", "place"), &UnpWorldSurface::lay_out);
+	ClassDB::bind_method(D_METHOD("is_structure_known", "id"), &UnpWorldSurface::is_structure_known);
+	ClassDB::bind_method(D_METHOD("get_built", "x", "z"), &UnpWorldSurface::get_built);
+	ClassDB::bind_method(D_METHOD("get_structure", "id", "x", "z"), &UnpWorldSurface::get_structure);
+	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("get_plan_version"), &UnpWorldSurface::get_plan_version);
+	ClassDB::bind_static_method("UnpWorldSurface", D_METHOD("get_structure_solids", "kind", "ruin"), &UnpWorldSurface::get_structure_solids);
 	ClassDB::bind_method(D_METHOD("get_forest_cover", "x", "z"), &UnpWorldSurface::get_forest_cover);
 	ClassDB::bind_method(D_METHOD("get_habitat", "x", "z"), &UnpWorldSurface::get_habitat);
 	ClassDB::bind_method(D_METHOD("make_depths", "x", "z", "step", "resolution"), &UnpWorldSurface::make_depths);
@@ -66,6 +78,191 @@ bool UnpWorldSurface::create_in_background(const Ref<UnpWorldMap> &map) {
 	const bool done = create(map);
 	unp::worldgen::parallel_threads = before;
 	return done;
+}
+
+Array UnpWorldSurface::get_places() const {
+	ERR_FAIL_COND_V_MSG(!m_surface, Array(), "UnpWorldSurface: call create() first.");
+	static const char *kNames[] = { "town", "site", "road", "front" };
+	Array out;
+	const unp::structures::StructurePlan &plan = m_surface->structures();
+	for (std::size_t i = 0; i < plan.place_count(); ++i) {
+		const unp::structures::StructurePlan::Place &p = plan.place(i);
+		const bool town = p.kind == unp::structures::PlaceKind::Town;
+		Dictionary d;
+		d["kind"] = kNames[int(p.kind)];
+		d["x"] = town ? p.town_x : p.x;
+		d["z"] = town ? p.town_z : p.z;
+		d["radius"] = town ? p.radius : p.reach;
+		d["settlement"] = p.settlement;
+		d["site"] = p.site;
+		d["nation"] = p.nation;
+		d["laid_out"] = plan.is_laid_out(i);
+		out.push_back(d);
+	}
+	return out;
+}
+
+namespace {
+Dictionary describe_structures(const std::vector<unp::structures::Standing> &found) {
+	PackedInt64Array ids;
+	PackedByteArray kinds, prepared;
+	PackedFloat64Array spots;
+	ids.resize(int64_t(found.size())), kinds.resize(int64_t(found.size())), prepared.resize(int64_t(found.size())), spots.resize(int64_t(found.size()) * 7);
+	for (std::size_t i = 0; i < found.size(); ++i) {
+		const unp::structures::Standing &s = found[i];
+		const double spot[7] = { s.x, s.what->y, s.z, s.sin, s.cos, s.what->roll, s.what->pitch };
+		ids.ptrw()[i] = int64_t(s.id);
+		kinds.ptrw()[i] = std::uint8_t(s.what->kind);
+		prepared.ptrw()[i] = s.what->prepared ? 1 : 0;
+		std::copy(spot, spot + 7, spots.ptrw() + i * 7);
+	}
+	Dictionary out;
+	out["ids"] = ids;
+	out["kinds"] = kinds;
+	out["prepared"] = prepared;
+	out["spots"] = spots;
+	return out;
+}
+} // namespace
+
+Dictionary UnpWorldSurface::get_structures(double x, double z, double half, bool wait) const {
+	ERR_FAIL_COND_V_MSG(!m_surface, Dictionary(), "UnpWorldSurface: call create() first.");
+	std::vector<unp::structures::Standing> found;
+	m_surface->structures().in_square(x - half, z - half, half * 2.0, found, wait);
+	return describe_structures(found);
+}
+
+namespace {
+// The ground one covers, seen from a place: how far it is from a way (a point and where it leads).
+struct Ground {
+	double x, z;
+	float sin, cos, x0, x1, z0, z1;
+	explicit Ground(const unp::structures::Standing &s) :
+			x(s.x), z(s.z), sin(s.sin), cos(s.cos) {
+		const unp::structures::Shape &shape = unp::structures::model(s.what->kind).whole;
+		x0 = shape.lo.x, x1 = shape.hi.x, z0 = shape.lo.z, z1 = shape.hi.z;
+	}
+	float away(double px, double pz) const {
+		const float dx = float(px - x), dz = float(pz - z);
+		const float u = dx * cos - dz * sin, v = dx * sin + dz * cos;
+		const float a = std::max({ x0 - u, u - x1, 0.0f }), b = std::max({ z0 - v, v - z1, 0.0f });
+		return std::sqrt(a * a + b * b);
+	}
+};
+constexpr double kWidest = 40.0; // metres from the middle of a structure to its corner, at most
+} // namespace
+
+Dictionary UnpWorldSurface::get_structures_near(const PackedFloat64Array &ways, double reach) const {
+	ERR_FAIL_COND_V_MSG(!m_surface, Dictionary(), "UnpWorldSurface: call create() first.");
+	ERR_FAIL_COND_V_MSG(ways.size() % 6 != 0, Dictionary(), "get_structures_near: six numbers for each.");
+	std::vector<unp::structures::Standing> found, near;
+	std::vector<unp::structures::StructureId> taken;
+	for (int64_t i = 0; i < ways.size(); i += 6) {
+		const double x = ways[i], y = ways[i + 1], z = ways[i + 2], to_x = ways[i + 3], to_z = ways[i + 4], radius = ways[i + 5];
+		const double half = std::max(std::fabs(to_x - x), std::fabs(to_z - z)) * 0.5 + radius + reach + kWidest;
+		near.clear();
+		m_surface->structures().in_square((x + to_x) * 0.5 - half, (z + to_z) * 0.5 - half, half * 2.0, near, false);
+		for (const unp::structures::Standing &s : near) {
+			if (y - radius > double(s.what->y + unp::structures::model(s.what->kind).whole.hi.y) + reach) {
+				continue; // flies over it
+			}
+			const Ground ground(s);
+			const auto away = [&](double t) { return ground.away(x + (to_x - x) * t, z + (to_z - z) * t); };
+			double low = 0.0, high = 1.0; // between them it is nearest
+			for (int k = 0; k < 12 && (to_x != x || to_z != z); ++k) {
+				const double a = low + (high - low) / 3.0, b = high - (high - low) / 3.0;
+				if (away(a) < away(b)) {
+					high = b;
+				} else {
+					low = a;
+				}
+			}
+			if (double(away((low + high) * 0.5)) < radius + reach && std::find(taken.begin(), taken.end(), s.id) == taken.end()) {
+				taken.push_back(s.id);
+				found.push_back(s);
+			}
+		}
+	}
+	return describe_structures(found);
+}
+
+PackedInt64Array UnpWorldSurface::get_structures_in(const PackedFloat64Array &areas) const {
+	PackedInt64Array out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	ERR_FAIL_COND_V_MSG(areas.size() % 5 != 0, out, "get_structures_in: five numbers for each.");
+	std::vector<unp::structures::Standing> near;
+	for (int64_t i = 0; i < areas.size(); i += 5) {
+		const double x = areas[i], z = areas[i + 1];
+		const float half_x = float(areas[i + 2]), half_z = float(areas[i + 3]), sin = float(std::sin(areas[i + 4])), cos = float(std::cos(areas[i + 4]));
+		const double half = double(half_x + half_z) + kWidest;
+		near.clear();
+		m_surface->structures().in_square(x - half, z - half, half * 2.0, near);
+		for (const unp::structures::Standing &s : near) {
+			const Ground ground(s);
+			const float mx = (ground.x0 + ground.x1) * 0.5f, mz = (ground.z0 + ground.z1) * 0.5f;
+			const unp::structures::Drafter::Rect one{ float(s.x - x) + mx * s.cos + mz * s.sin, float(s.z - z) - mx * s.sin + mz * s.cos, s.sin, s.cos, (ground.x1 - ground.x0) * 0.5f, (ground.z1 - ground.z0) * 0.5f };
+			if (unp::structures::Drafter::overlap({ 0.0f, 0.0f, sin, cos, half_x, half_z }, one, 0.0f)) {
+				out.push_back(int64_t(s.id));
+			}
+		}
+	}
+	return out;
+}
+
+double UnpWorldSurface::get_built(double x, double z) const {
+	ERR_FAIL_COND_V_MSG(!m_surface, 0.0, "UnpWorldSurface: call create() first.");
+	return double(m_surface->sample(x, z).built);
+}
+
+int UnpWorldSurface::get_plan_version() { return unp::structures::kPlanVersion; }
+
+PackedInt32Array UnpWorldSurface::get_places_to_lay_out(double x, double z, double within) const {
+	PackedInt32Array out;
+	ERR_FAIL_COND_V_MSG(!m_surface, out, "UnpWorldSurface: call create() first.");
+	const unp::structures::StructurePlan &plan = m_surface->structures();
+	for (const unp::structures::StructurePlan::Near &near : plan.places_in(x - within, z - within, within * 2.0)) {
+		if (!plan.is_laid_out(near.place)) {
+			out.push_back(int32_t(near.place));
+		}
+	}
+	return out;
+}
+
+void UnpWorldSurface::lay_out(int place) const {
+	ERR_FAIL_COND_MSG(!m_surface, "UnpWorldSurface: call create() first.");
+	ERR_FAIL_INDEX(std::size_t(place), m_surface->structures().place_count());
+	m_surface->structures().layout(std::size_t(place));
+}
+
+bool UnpWorldSurface::is_structure_known(int64_t id) const {
+	ERR_FAIL_COND_V_MSG(!m_surface, false, "UnpWorldSurface: call create() first.");
+	const std::size_t place = std::size_t(unp::structures::place_of(unp::structures::StructureId(id)));
+	return id >= 0 && place < m_surface->structures().place_count() && m_surface->structures().is_laid_out(place);
+}
+
+Dictionary UnpWorldSurface::get_structure(int64_t id, double x, double z) const {
+	ERR_FAIL_COND_V_MSG(!m_surface, Dictionary(), "UnpWorldSurface: call create() first.");
+	unp::structures::Standing found;
+	if (id < 0 || !m_surface->structures().find(unp::structures::StructureId(id), x, z, found)) {
+		return Dictionary();
+	}
+	return describe_structures({ found });
+}
+
+PackedVector3Array UnpWorldSurface::get_structure_solids(int kind, bool ruin) {
+	ERR_FAIL_INDEX_V(kind, unp::structures::kKinds, PackedVector3Array());
+	const unp::structures::Model &m = unp::structures::model(unp::structures::Kind(kind));
+	PackedVector3Array out;
+	for (const unp::structures::Solid &solid : (ruin ? m.ruin : m.whole).solids) {
+		std::vector<unp::structures::V3> corners = solid.corners();
+		// (A cylinder has more, a ramp fewer.)
+		const std::size_t each = corners.size();
+		out.push_back(Vector3(float(each), 0.0f, 0.0f));
+		for (const unp::structures::V3 &p : corners) {
+			out.push_back(Vector3(p.x, p.y, p.z));
+		}
+	}
+	return out;
 }
 
 double UnpWorldSurface::get_height(double x, double z) const {

@@ -68,8 +68,3 @@ float leaves_left(int kind, float chance) {
 vec3 sky_through_leaves() {
 	return (world_zenith_color + world_horizon_color) * 0.16;
 }
-
-// 0..1 in a fine, even pattern on screen, for fading without blending.
-float screen_pattern(vec2 pixel) {
-	return fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715))));
-}

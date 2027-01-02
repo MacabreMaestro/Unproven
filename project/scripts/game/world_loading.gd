@@ -18,6 +18,7 @@ const STEPS := [
 	[&"joining", "Joining the world", 0.2],
 	[&"terrain", "Building the terrain around you", 1.5],
 	[&"woods", "Planting the forests", 0.5],
+	[&"towns", "Raising towns and roads", 0.5],
 	[&"water", "Filling rivers and lakes", 0.5],
 	[&"character", "Getting your character ready", 0.5],
 ]

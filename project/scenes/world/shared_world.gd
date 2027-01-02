@@ -18,11 +18,12 @@ extends Node3D
 ##   VOICE    sound from someone's microphone (Voice); the host passes it only to those near
 ##   NATION   the nation somebody plays for here
 ##   EDITOR_SIZES   the host: how large the building area of each vehicle editor is (EditorStations)
+##   STRUCTURES   what fell or was put up (Structures)
 ##   BUILD_TALK   chat and voice of those who build together, a channel of their own (SharedBuild)
 ##
 ## The host checks and passes on what guests send (receive() returning true).
 
-enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT, VOICE, BUILD_TALK, NATION, EDITOR_SIZES }
+enum Kind { WEATHER, CLOCK, STRIKE, PLAYER, VEHICLE, VEHICLE_GONE, VEHICLE_USED, VEHICLE_HOLDERS, VEHICLE_MOVES, EDITING, BUILD, BUILD_LOOK, CHAT, VOICE, BUILD_TALK, NATION, EDITOR_SIZES, STRUCTURES }
 
 const MOST_BYTES := 65536          # in one message
 const PLAYER_EVERY := 1.0 / 20.0
@@ -40,6 +41,7 @@ const STRIKES_APART := 2000.0      # players closer together than this share the
 @export var hud: Hud
 @export var vehicles: Vehicles
 @export var water_motion: WaterMotion
+@export var structures: Structures
 
 ## The world scene.
 var world: Node
@@ -93,6 +95,7 @@ func _ready() -> void:
 	if Net.is_online():
 		_on_changed()
 	weather.patches_changed.connect(_tell_weather)
+	structures.changed_here.connect(_tell_structures)
 	weather.struck_here.connect(func(record: Dictionary) -> void:
 		if Net.is_online():
 			Net.send(Kind.STRIKE, _write_strike(record)))
@@ -407,6 +410,9 @@ func receive(kind: int, from: int, data: PackedByteArray) -> bool:
 		Kind.EDITOR_SIZES:
 			if from == Net.host_member and Net.role == Net.Role.GUEST and data.size() % 12 == 0:
 				world.editor_stations.take_sizes(data.to_int32_array())
+		Kind.STRUCTURES:
+			if data.size() > 1 and data.size() % 8 == 1:
+				return structures.take(data.slice(1).to_int64_array(), data[0] != 0, from == Net.host_member and Net.role == Net.Role.GUEST)
 		Kind.CHAT: return hud.chat.take(from, data)
 		Kind.VOICE:
 			if Net.role == Net.Role.HOST and voice.may_pass(from, data.size()):
@@ -615,6 +621,15 @@ func _follow_others() -> void:
 		if other.is_loose():
 			water_motion.add_person(who, other.rig(), other.velocity)
 	view.other_movers = pushing
+
+
+# ------------------------------------------------------------------ structures
+
+## They fell, or were put up, on this computer.
+func _tell_structures(ids: PackedInt64Array, stand: bool) -> void:
+	if Net.is_online():
+		for i in range(0, ids.size(), Structures.MOST_AT_ONCE):
+			_tell(Kind.STRUCTURES, PackedByteArray([int(stand)]) + ids.slice(i, i + Structures.MOST_AT_ONCE).to_byte_array())
 
 
 # ------------------------------------------------------------------ vehicles

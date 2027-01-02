@@ -48,6 +48,11 @@ TEST_CASE("politics: timing of one map") {
 	const auto t3 = std::chrono::steady_clock::now();
 	MESSAGE("map ", std::chrono::duration<double>(t1 - t0).count(), " s, politics ", std::chrono::duration<double>(t2 - t1).count(),
 			" s, derive ", std::chrono::duration<double>(t3 - t2).count(), " s; problems: ", problems_of(map));
+	int kinds[4] = {};
+	for (const Settlement &one : map.politics().settlements) {
+		++kinds[one.kind];
+	}
+	MESSAGE("villages ", kinds[0], " towns ", kinds[1], " cities ", kinds[2], " capitals ", kinds[3], " side km ", map.side() / 1000.0);
 	MESSAGE("settlements ", map.politics().settlements.size(), " sites ", map.politics().sites.size(), " routes ", map.politics().routes.size(),
 			" fronts ", map.politics().fronts.size(), " nations ", map.politics().nations.size());
 }
@@ -119,7 +124,7 @@ TEST_CASE("politics: towns, sites and routes where they belong") {
 	for (const Settlement &s : p.settlements) {
 		CHECK(map.is_land(s.x_km, s.y_km));
 		CHECK(s.nation > 0);
-		CHECK(s.radius_km >= 0.12f);
+		CHECK(s.radius_km >= 0.07f);
 		capitals += s.kind == std::uint8_t(SettlementKind::Capital) ? 1 : 0;
 		cities += s.kind == std::uint8_t(SettlementKind::City) ? 1 : 0;
 		if (s.kind == std::uint8_t(SettlementKind::Capital)) {
@@ -127,7 +132,7 @@ TEST_CASE("politics: towns, sites and routes where they belong") {
 		}
 	}
 	for (const Site &site : p.sites) {
-		CHECK(site.settlement >= 0);
+		CHECK((site.settlement >= 0) != (site.kind == std::uint8_t(SiteKind::Mine) || site.kind == std::uint8_t(SiteKind::OilField)));
 		CHECK(site.settlement < int(p.settlements.size()));
 		docks += site.kind == std::uint8_t(SiteKind::Dock) ? 1 : 0;
 	}
@@ -137,6 +142,24 @@ TEST_CASE("politics: towns, sites and routes where they belong") {
 		rails += r.kind == std::uint8_t(RouteKind::Rail) ? 1 : 0;
 		roads += r.kind == std::uint8_t(RouteKind::Road) ? 1 : 0;
 		dirt += r.kind == std::uint8_t(RouteKind::DirtRoad) ? 1 : 0;
+		if (r.kind != std::uint8_t(RouteKind::Rail)) { // joins two crossings, and begins and ends right at them
+			REQUIRE(r.from >= 0);
+			REQUIRE(r.to < int(p.crossings.size()));
+			const Crossing &a = p.crossings[std::size_t(r.from)], &b = p.crossings[std::size_t(r.to)];
+			CHECK(std::fabs(a.x_km - r.points[0]) + std::fabs(a.y_km - r.points[1]) < 1e-3f);
+			CHECK(std::fabs(b.x_km - r.points[r.points.size() - 2]) + std::fabs(b.y_km - r.points[r.points.size() - 1]) < 1e-3f);
+		}
+	}
+	// No town or city is right beside another.
+	for (const Settlement &a : p.settlements) {
+		for (const Settlement &b : p.settlements) {
+			if (&a != &b && a.kind >= std::uint8_t(SettlementKind::City) && b.kind >= std::uint8_t(SettlementKind::City)) {
+				CHECK(std::hypot(a.x_km - b.x_km, a.y_km - b.y_km) > 6.0f);
+			}
+		}
+	}
+	for (const Front &f : p.fronts) {
+		CHECK(f.lines.size() >= 4);
 	}
 	CHECK(capitals == int(p.nations.size()) - 1 - int(std::count_if(p.nations.begin() + 1, p.nations.end(), [](const Nation &n) { return n.area_km2 < 200.0f; })));
 	CHECK(cities >= 8); // each great power has at least two

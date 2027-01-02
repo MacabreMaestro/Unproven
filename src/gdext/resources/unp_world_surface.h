@@ -52,6 +52,31 @@ public:
 	// Not for get_forest_cover(), and not for a UnpForestView until it is told (refresh_clearings()).
 	void set_clearings(const PackedFloat64Array &areas);
 	const std::vector<unp::worldgen::Clearing> &clearings() const { return m_clearings; }
+	// What people built (core/structures/structure_plan.h). Towns, works, airfields, roads and fronts: {kind
+	// ("town", "site", "road", "front"), x, z (metres), radius, settlement, site, nation, laid_out}, in the order
+	// that the numbers of structures go by.
+	Array get_places() const;
+	// What stands with its middle within `half` metres of a place east-west and north-south: {ids,
+	// kinds, prepared, spots: x, altitude of the floor, z, sin and cos of where its front looks, rise along its own x and z: 7 numbers each}.
+	// `wait`: false leaves out places that nobody has worked out yet (that can take a second or two).
+	Dictionary get_structures(double x, double z, double half, bool wait) const;
+	// The same for one of them, nearest to a place; empty if there is none of that number.
+	// The same for those within `reach` metres of something that moves. Of each: where it is (x, altitude, z), where
+	// it will be (x, z) and its radius. Only what is laid out already.
+	Dictionary get_structures_near(const PackedFloat64Array &ways, double reach) const;
+	// Ids of those that reach into rectangles: x, z, half their sides, yaw of each (as set_clearings()).
+	PackedInt64Array get_structures_in(const PackedFloat64Array &areas) const;
+	double get_built(double x, double z) const; // SurfacePoint::built
+	// Towns, roads and so on that nobody came near yet (laying one out can take a second or two), and doing so.
+	PackedInt32Array get_places_to_lay_out(double x, double z, double within) const;
+	void lay_out(int place) const; // any thread
+	// One by its id. Lays out its place first, which takes a while for a city: see is_structure_known().
+	bool is_structure_known(int64_t id) const;
+	Dictionary get_structure(int64_t id, double x, double z) const;
+	// What one bumps into, in the thing's own frame: for each convex piece how many corners it has (x), then those.
+	// As UnpPhysicsWorld.add_static_pieces() takes them.
+	static int get_plan_version(); // ids mean the same only within one
+	static PackedVector3Array get_structure_solids(int kind, bool ruin);
 	// Woods there, 0..1 (how much of the ground trees cover).
 	double get_forest_cover(double x, double z) const;
 	// What may live there, all at once: height of the ground, level of the lake or river there (or -1e5),

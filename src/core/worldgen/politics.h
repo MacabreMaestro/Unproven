@@ -78,18 +78,24 @@ struct Settlement {
 };
 
 // Key sites: real places in the world, each a target later on.
-enum class SiteKind : std::uint8_t { Dock, Shipyard, Factory, Steelworks, Refinery, Airfield, RailYard, PowerStation, Research, Count };
+enum class SiteKind : std::uint8_t { Dock, Shipyard, Factory, Steelworks, Refinery, Airfield, RailYard, PowerStation, Research, Mine, OilField, Count };
 struct Site {
 	float x_km = 0.0f, y_km = 0.0f;
 	std::uint8_t kind = 0;     // SiteKind
 	std::uint8_t nation = 0;
-	int settlement = -1;       // the town it belongs to
+	int settlement = -1;       // the town it belongs to; -1: out in the country (Mine, OilField)
 };
 
 enum class RouteKind : std::uint8_t { Rail, Road, DirtRoad, Count }; // Road: two lanes
 struct Route {
 	std::uint8_t kind = 0;     // RouteKind
 	std::vector<float> points; // x, y, x, y ... (map km); never across an edge of the map
+	int from = -1, to = -1;    // roads only: the crossings at its ends. No two roads share a way
+};
+// Where roads end or meet: in a settlement, or out in the country.
+struct Crossing {
+	float x_km = 0.0f, y_km = 0.0f;
+	int settlement = -1;
 };
 
 // Ground set aside for what will be built or fought there. Circles.
@@ -105,6 +111,7 @@ struct Front {
 	std::uint8_t a = 0, b = 0;
 	float length_km = 0.0f;
 	std::vector<float> points; // x, y, ... along it, not in order
+	std::vector<float> lines;  // x, y, x, y: pieces that join up, each with the land of `a` on its left (+x right, +y down)
 };
 
 struct Politics {
@@ -116,6 +123,7 @@ struct Politics {
 	std::vector<Settlement> settlements;
 	std::vector<Site> sites;
 	std::vector<Route> routes;
+	std::vector<Crossing> crossings;
 	std::vector<Front> fronts;
 	std::vector<Area> areas;
 	std::vector<std::string> problems; // what check_politics() found; empty: as it should be

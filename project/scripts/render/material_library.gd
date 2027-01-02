@@ -13,6 +13,15 @@ const WATER_FAR_SHADER := preload("res://assets/shaders/water_far.gdshader")
 const INLAND_WATER_SHADER := preload("res://assets/shaders/inland_water.gdshader")
 const SCATTER_SHADER := preload("res://assets/shaders/scatter.gdshader")
 
+const STRUCTURE_SHADERS := {
+	&"structure": preload("res://assets/shaders/structure.gdshader"),
+	&"structure_middle": preload("res://assets/shaders/structure_middle.gdshader"),
+	&"structure_block": preload("res://assets/shaders/structure_block.gdshader"),
+	&"structure_way": preload("res://assets/shaders/structure_way.gdshader"),
+	&"structure_way_far": preload("res://assets/shaders/structure_way.gdshader"),
+	&"structure_wire": preload("res://assets/shaders/structure_wire.gdshader"),
+}
+
 const PLANT_SHADOW_SHADER := preload("res://assets/shaders/plant_shadow.gdshader")
 const SPRAY_SHADER := preload("res://assets/shaders/spray.gdshader")
 const PLANTS: Array[StringName] = [&"grass", &"grass_shadow", &"shrub", &"shrub_shadow", &"small_fern"]
@@ -63,6 +72,15 @@ static func trees() -> Array[ShaderMaterial]:
 	var out: Array[ShaderMaterial] = []
 	for kind in TREES:
 		out.append(get_material(kind) as ShaderMaterial)
+	return out
+
+
+## Buildings and roads (Structures); the wires have nothing in common with them.
+static func structures() -> Array[ShaderMaterial]:
+	var out: Array[ShaderMaterial] = []
+	for kind: StringName in STRUCTURE_SHADERS:
+		if kind != &"structure_wire":
+			out.append(get_material(kind) as ShaderMaterial)
 	return out
 
 
@@ -296,6 +314,16 @@ static func _create(material_name: StringName) -> Material:
 			m.set_shader_parameter(&"sway", 0.4 if material_name in PUSHED else 0.08)
 			if material_name in [&"tree_leaves", &"bush_leaves"]:
 				m.set_shader_parameter(&"leaves", leaf_texture())
+			return m
+		&"structure", &"structure_middle", &"structure_block", &"structure_way", &"structure_way_far", &"structure_wire":
+			var m := ShaderMaterial.new()
+			m.shader = STRUCTURE_SHADERS[material_name]
+			if material_name != &"structure_wire":
+				m.set_shader_parameter(&"noise", noise_texture(0.012))
+				m.set_shader_parameter(&"reaches", UnpStructureView.get_reaches())
+				m.set_shader_parameter(&"palette", ImageTexture.create_from_image(UnpStructureView.get_palette()))
+			if material_name == &"structure_way_far":
+				m.set_shader_parameter(&"plain_bands", true)
 			return m
 		&"tree_far":
 			var m := ShaderMaterial.new()

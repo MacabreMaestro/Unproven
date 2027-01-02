@@ -222,6 +222,15 @@ func get_places() -> Array[PackedFloat64Array]:
 	return out
 
 
+## The ground each stands on: x, z, half its sides, yaw (Structures.set_clearings()).
+func get_areas() -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	for station in _stations:
+		var place: Array = station.place
+		out.append_array([place[0], place[2], SIZE * 0.5 + 0.3, SIZE * 0.5 + 0.3, place[3] if place.size() > 3 else 0.0])
+	return out
+
+
 func serialize() -> Array:
 	return _stations.map(func(station: Dictionary) -> Array: return station.place)
 

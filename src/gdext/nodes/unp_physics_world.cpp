@@ -55,6 +55,7 @@ void UnpPhysicsWorld::_bind_methods() {
 	BIND_CONSTANT(kWheelNumbers);
 	ClassDB::bind_method(D_METHOD("set_hinge_drive", "hinge", "spin", "value", "speed", "torque"), &UnpPhysicsWorld::set_hinge_drive);
 	ClassDB::bind_method(D_METHOD("get_hinge_angle", "hinge"), &UnpPhysicsWorld::get_hinge_angle);
+	ClassDB::bind_method(D_METHOD("is_box_touched", "frame", "half_extents"), &UnpPhysicsWorld::is_box_touched);
 	ClassDB::bind_method(D_METHOD("is_box_free", "frame", "half_extents"), &UnpPhysicsWorld::is_box_free);
 	ClassDB::bind_method(D_METHOD("set_vehicle_place", "bodies", "place", "velocity", "angular_velocity", "awake", "share"), &UnpPhysicsWorld::set_vehicle_place, DEFVAL(1.0));
 	ClassDB::bind_method(D_METHOD("get_character_ground_turn", "handle"), &UnpPhysicsWorld::get_character_ground_turn);
@@ -95,6 +96,7 @@ void UnpPhysicsWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_character_swimming", "handle"), &UnpPhysicsWorld::is_character_swimming);
 	ClassDB::bind_method(D_METHOD("add_static_box", "position", "half_extents"), &UnpPhysicsWorld::add_static_box);
 	ClassDB::bind_method(D_METHOD("add_static_hull", "position", "points"), &UnpPhysicsWorld::add_static_hull);
+	ClassDB::bind_method(D_METHOD("add_static_pieces", "frame", "pieces", "key"), &UnpPhysicsWorld::add_static_pieces, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("cast_rays", "from", "way"), &UnpPhysicsWorld::cast_rays);
 	ClassDB::bind_method(D_METHOD("raycast", "from", "to", "ignore_body_id"), &UnpPhysicsWorld::raycast, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("apply_wind", "wind_velocity", "drag_scale"), &UnpPhysicsWorld::apply_wind, DEFVAL(1.0f));
@@ -523,6 +525,14 @@ void UnpPhysicsWorld::set_hinge_drive(int hinge, bool spin, double value, double
 
 double UnpPhysicsWorld::get_hinge_angle(int hinge) const { return m_world ? double(m_world->hinge_angle(hinge)) : 0.0; }
 
+bool UnpPhysicsWorld::is_box_touched(const Transform3D &frame, const Vector3 &half_extents) const {
+	if (!m_world) {
+		return false;
+	}
+	const unp::physics::Move in = UNP_IN(frame.origin);
+	return m_world->is_touched(in.position, (in.turn * to_jolt_quat(frame.basis.get_rotation_quaternion())).Normalized(), to_jolt_vec3(half_extents));
+}
+
 bool UnpPhysicsWorld::is_box_free(const Transform3D &frame, const Vector3 &half_extents) const {
 	if (!m_world) {
 		return true;
@@ -665,6 +675,24 @@ int64_t UnpPhysicsWorld::add_static_hull(const Vector3 &position, const PackedVe
 	}
 	const JPH::BodyID id = m_world->create_static_hull(UNP_IN(position).position, corners);
 	ERR_FAIL_COND_V_MSG(id.IsInvalid(), -1, "add_static_hull: Jolt rejected the points.");
+	return from_body_id(id);
+}
+
+int64_t UnpPhysicsWorld::add_static_pieces(const Transform3D &frame, const PackedVector3Array &pieces, int64_t key) {
+	ensure_world();
+	std::vector<std::vector<JPH::Vec3>> shapes;
+	for (int64_t i = 0; i < pieces.size() && !m_world->has_pieces(key);) {
+		const int64_t corners = int64_t(pieces[i].x);
+		ERR_FAIL_COND_V_MSG(corners < 4 || i + corners >= pieces.size(), -1, "add_static_pieces: a piece without its corners.");
+		std::vector<JPH::Vec3> &one = shapes.emplace_back();
+		for (int64_t k = 1; k <= corners; ++k) {
+			one.push_back(to_jolt_vec3(pieces[i + k]));
+		}
+		i += corners + 1;
+	}
+	const unp::physics::Move in = UNP_IN(frame.origin);
+	const JPH::BodyID id = m_world->create_static_pieces(in.position, (in.turn * to_jolt_quat(frame.basis.get_rotation_quaternion())).Normalized(), shapes, key);
+	ERR_FAIL_COND_V_MSG(id.IsInvalid(), -1, "add_static_pieces: Jolt rejected them.");
 	return from_body_id(id);
 }
 
